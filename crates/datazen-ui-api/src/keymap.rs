@@ -26,11 +26,13 @@ impl NativeExecuteShortcut {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeymapPreset {
-    Default,
-    Dbeaver,
-    Navicat,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum KeymapPreset {
+        Default => "default",
+        Dbeaver => "dbeaver",
+        Navicat => "navicat",
+    }
 }
 
 impl Default for KeymapPreset {
@@ -40,12 +42,8 @@ impl Default for KeymapPreset {
 }
 
 impl KeymapPreset {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Dbeaver => "dbeaver",
-            Self::Navicat => "navicat",
-        }
+    pub fn from_value(value: &str) -> Self {
+        Self::parse(value).unwrap_or_default()
     }
 
     pub fn parse(value: &str) -> Option<Self> {
@@ -73,26 +71,15 @@ impl NativeKeymapSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeymapAction {
-    Execute,
-    ExecuteAll,
-    NewQuery,
-    CloseTab,
-    SaveQuery,
-    FormatSql,
-}
-
-impl KeymapAction {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Execute => "execute",
-            Self::ExecuteAll => "executeAll",
-            Self::NewQuery => "newQuery",
-            Self::CloseTab => "closeTab",
-            Self::SaveQuery => "saveQuery",
-            Self::FormatSql => "formatSql",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum KeymapAction {
+        Execute => "execute",
+        ExecuteAll => "executeAll",
+        NewQuery => "newQuery",
+        CloseTab => "closeTab",
+        SaveQuery => "saveQuery",
+        FormatSql => "formatSql",
     }
 }
 
@@ -149,12 +136,14 @@ fn preset_bindings(preset: &str) -> &'static [(KeymapAction, &'static str); 6] {
         .unwrap_or(&KEYMAP_PRESETS[0].1)
 }
 
-fn binding_of(bindings: &[(KeymapAction, &'static str); 6], action: KeymapAction) -> &'static str {
-    bindings
-        .iter()
-        .find(|(candidate, _)| *candidate == action)
-        .map(|(_, shortcut)| *shortcut)
-        .unwrap_or(KEYMAP_PRESETS[0].1[0].1)
+impl KeymapAction {
+    pub fn preset_binding(self, preset: &str) -> &'static str {
+        preset_bindings(preset)
+            .iter()
+            .find(|(candidate, _)| *candidate == self)
+            .map(|(_, shortcut)| *shortcut)
+            .unwrap_or(KEYMAP_PRESETS[0].1[0].1)
+    }
 }
 
 pub fn get_action_shortcut(
@@ -164,10 +153,7 @@ pub fn get_action_shortcut(
 ) -> String {
     match custom.get(action.as_str()) {
         Some(value) if !value.is_empty() => value.clone(),
-        _ => {
-            let bindings = preset_bindings(preset);
-            binding_of(bindings, action).to_owned()
-        }
+        _ => action.preset_binding(preset).to_owned(),
     }
 }
 
@@ -220,33 +206,16 @@ pub fn format_mod_key(platform: &str) -> String {
 }
 
 pub fn format_shortcut_for_display(key: &str, is_mac: bool) -> String {
-    key.split(|character| character == '-' || character == '+')
+    key.split(['-', '+'])
         .map(|part| {
             let lower = part.trim().to_lowercase();
             match lower.as_str() {
-                "mod" => {
-                    if is_mac {
-                        "Cmd".to_owned()
-                    } else {
-                        "Ctrl".to_owned()
-                    }
-                }
-                "ctrl" => "Ctrl".to_owned(),
-                "alt" => {
-                    if is_mac {
-                        "Option".to_owned()
-                    } else {
-                        "Alt".to_owned()
-                    }
-                }
+                "mod" if is_mac => "Cmd".to_owned(),
+                "mod" | "ctrl" => "Ctrl".to_owned(),
+                "alt" if is_mac => "Option".to_owned(),
+                "alt" => "Alt".to_owned(),
                 "shift" => "Shift".to_owned(),
                 "enter" => "Enter".to_owned(),
-                _ if lower.len() > 1
-                    && lower.starts_with('f')
-                    && lower[1..].bytes().all(|byte| byte.is_ascii_digit()) =>
-                {
-                    lower.to_uppercase()
-                }
                 _ => lower.to_uppercase(),
             }
         })
@@ -254,60 +223,41 @@ pub fn format_shortcut_for_display(key: &str, is_mac: bool) -> String {
         .join("+")
 }
 
-fn collapse_platform_words(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out = String::new();
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index].is_ascii_alphabetic() {
-            let start = index;
-            while index < bytes.len()
-                && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
-            {
-                index += 1;
-            }
-            let word = &input[start..index];
+/// Match React's ASCII word boundaries for platform aliases. Keep other
+/// words, punctuation and non-ASCII key names intact.
+fn platform_words(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        let (word, suffix) = rest.split_at(end);
+        out.push_str(
             if word.eq_ignore_ascii_case("cmd") || word.eq_ignore_ascii_case("command") {
-                out.push_str("Mod");
+                "Mod"
             } else if word.eq_ignore_ascii_case("option") {
-                out.push_str("Alt");
+                "Alt"
             } else {
-                out.push_str(word);
-            }
-        } else {
-            let character = input[index..].chars().next().unwrap_or('\0');
-            out.push(character);
-            index += character.len_utf8();
-        }
-    }
-    out
-}
-
-fn strip_space_around_signs(input: &str) -> String {
-    let chars: Vec<char> = input.chars().collect();
-    let mut out = String::new();
-    for (index, character) in chars.iter().enumerate() {
-        if character.is_whitespace()
-            && (chars
-                .get(index + 1)
-                .is_some_and(|next| *next == '+' || *next == '-')
-                || index > 0 && (chars[index - 1] == '+' || chars[index - 1] == '-'))
-        {
-            continue;
-        }
-        out.push(*character);
+                word
+            },
+        );
+        let Some(separator) = suffix.chars().next() else {
+            break;
+        };
+        out.push(separator);
+        rest = &suffix[separator.len_utf8()..];
     }
     out
 }
 
 pub fn normalize_shortcut_input(key: &str) -> String {
-    let collapsed = collapse_platform_words(key.trim());
-    let joined = strip_space_around_signs(&collapsed).replace('+', "-");
-    joined
-        .split('-')
+    platform_words(key)
+        .split(['-', '+'])
+        .map(|part| part.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
         .filter(|part| !part.is_empty())
         .map(|part| {
-            let lower = part.trim().to_lowercase();
+            let lower = part.to_ascii_lowercase();
             match lower.as_str() {
                 "mod" => "Mod".to_owned(),
                 "ctrl" => "Ctrl".to_owned(),
@@ -320,7 +270,7 @@ pub fn normalize_shortcut_input(key: &str) -> String {
                     && lower.starts_with('f')
                     && lower[1..].bytes().all(|byte| byte.is_ascii_digit()) =>
                 {
-                    lower.to_uppercase()
+                    lower.to_ascii_uppercase()
                 }
                 _ => part.to_owned(),
             }
@@ -455,6 +405,20 @@ mod tests {
             "Ctrl+Alt+Enter"
         );
         assert_eq!(format_shortcut_for_display("shift+F3", false), "Shift+F3");
+    }
+
+    #[test]
+    fn shortcut_input_keeps_key_spelling_and_handles_platform_word_boundaries() {
+        for (input, expected) in [
+            ("  cmd  +   shift -   x ", "Mod-Shift-x"),
+            ("Ctrl+   É", "Ctrl-É"),
+            ("3cmd+f03", "3cmd-F03"),
+            ("cmd_x+option", "cmd_x-Alt"),
+            ("cmd中文+esc", "Mod中文-Escape"),
+            ("option+ +enter", "Alt-Enter"),
+        ] {
+            assert_eq!(normalize_shortcut_input(input), expected);
+        }
     }
 
     #[test]

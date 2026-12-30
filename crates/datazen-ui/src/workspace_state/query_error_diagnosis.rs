@@ -1,7 +1,7 @@
 //! Native query-error diagnosis, scoped to the failed result's editor target.
 use datazen_ui_api::{
     native_query_diagnosis::{NativeQueryDiagnosisRequest, NativeQueryDiagnosisUpdate},
-    NativeQueryDatabase, QueryActionBuildResult, QueryDiagnosisContext, TabKind,
+    NativeQueryDatabase, QueryActionBuildResult, QueryDiagnosisContext,
 };
 use rune::Tx;
 
@@ -198,8 +198,8 @@ impl AppState {
         let editor_tab = result.owner_editor_tab?;
         if !self
             .tabs
-            .selected()
-            .is_some_and(|tab| tab.kind == TabKind::Query && tab.id == editor_tab)
+            .selected_query()
+            .is_some_and(|tab| tab.id == editor_tab)
         {
             return None;
         }
@@ -212,11 +212,7 @@ impl AppState {
         {
             return None;
         }
-        let profile = self
-            .desktop_connections
-            .as_ref()?
-            .iter()
-            .find(|profile| profile.id == target.connection_id)?;
+        let profile = self.desktop_profile(&target.connection_id)?;
         let error_key = result.error_key?;
         let error = result
             .error_message

@@ -1,8 +1,13 @@
 //! Redis connection overview layout, extracted from the workbench renderer.
 use super::{control, AppState, KvWorkbench};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use rune::{
     col, row, text,
-    tok::{self, type_},
+    tok::{self},
     El, TextStyle,
 };
 
@@ -54,16 +59,16 @@ fn overview_card(
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(
-            text(title.to_uppercase())
-                .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                .color(theme.text_secondary)
-                .truncate(),
+            styled_text(
+                title.to_uppercase(),
+                typography::SMALL_SEMIBOLD,
+                theme.text_secondary,
+            )
+            .truncate(),
         );
     if let Some(source) = source {
         header = header.child(
-            text(source)
-                .font(TextStyle::new(10.0, 400.0).lh(14.0).mono())
-                .color(k.c.text_muted)
+            k.muted_text(source, TextStyle::new(10.0, 400.0).lh(14.0).mono())
                 .px(6.0)
                 .py(2.0)
                 .radius(3.0)
@@ -72,16 +77,11 @@ fn overview_card(
         );
     }
     header = header.child(rune::el().grow(1.0));
-    col()
-        .key(key)
-        .w_full()
-        .min_w(0.0)
-        .radius(8.0)
-        .border(1.0, k.c.border_base)
+    crate::ui::layout::flexible_column(key)
+        .outlined(k, 8.0)
         .child(header)
         .child(
-            body.w_full()
-                .min_w(0.0)
+            body.fit_width()
                 .padding(body_padding)
                 // Rune draws the card border outside its child origin; the
                 // React card body starts one pixel inside the border.
@@ -92,14 +92,13 @@ fn overview_card(
 fn overview_columns(left: El, right: El, wide: bool) -> El {
     if wide {
         row()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(8.0)
             .items_stretch()
             .child(col().min_w(0.0).grow(1.0).child(left))
             .child(col().min_w(0.0).grow(1.0).child(right))
     } else {
-        col().w_full().min_w(0.0).gap(8.0).child(left).child(right)
+        col().fit_width().gap(8.0).child(left).child(right)
     }
 }
 
@@ -114,22 +113,19 @@ fn overview_lines(lines: &[&str], theme: tok::Theme) -> El {
 fn overview_metric_lines(lines: &[&str], theme: tok::Theme, dark: bool) -> El {
     let mut body = col().gap(12.0);
     let k = crate::ui::kit::kit(dark);
-    let value_style = TextStyle::new(12.0, 400.0).lh(16.0).mono();
+    let value_style = typography::SMALL.mono();
     for &line in lines {
         if let Some((label, value)) = line.split_once(": ") {
             body = body.child(
                 row()
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .gap(8.0)
                     .flex_wrap()
                     .child(text(label).min_w(0.0).color(k.c.text_muted).wrap())
                     .child(rune::el().grow(1.0))
                     .child(
-                        text(value)
-                            .font(value_style)
+                        styled_text(value, value_style, theme.text)
                             .min_w(0.0)
-                            .color(theme.text)
                             .wrap(),
                     ),
             );
@@ -176,20 +172,14 @@ fn overview_memory_meter(memory: datazen_ui_api::native_kv::KvOverviewMemory, da
         OverviewMemoryUsage::Unlimited => "unlimited".into(),
         OverviewMemoryUsage::Unavailable => "unavailable".into(),
     };
-    let mut meter = col()
-        .key("native-kv-overview-memory-meter")
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0);
+    let mut meter = crate::ui::layout::flexible_stack("native-kv-overview-memory-meter", 4.0);
     let bar_fraction = match usage {
         OverviewMemoryUsage::Finite(fraction) => Some(fraction),
         OverviewMemoryUsage::Unlimited => Some(1.0),
         OverviewMemoryUsage::Unavailable => None,
     };
     if let Some(fraction) = bar_fraction {
-        let mut track = row()
-            .key("native-kv-overview-memory-track")
-            .w_full()
+        let mut track = crate::ui::layout::full_row("native-kv-overview-memory-track")
             .h(7.0)
             .label("Redis memory usage")
             .role("progressbar")
@@ -244,12 +234,7 @@ fn overview_used_percent_line(
         .gap(8.0)
         .child(text("Used of max").color(k.c.text_muted).wrap())
         .child(rune::el().grow(1.0))
-        .child(
-            text(value)
-                .font(TextStyle::new(12.0, 400.0).lh(16.0).mono())
-                .color(theme.text)
-                .wrap(),
-        )
+        .child(styled_text(value, typography::SMALL.mono(), theme.text).wrap())
 }
 
 fn overview_banner_badge(
@@ -266,14 +251,15 @@ fn overview_banner_badge(
         .gap(4.0)
         .px(8.0)
         .py(3.0)
-        .radius(12.0)
-        .border(1.0, k.c.border_base)
+        .outlined(k, 12.0)
         .child(text(label).color(k.c.text_muted))
         .child(
-            text(value)
-                .key(key)
-                .font(TextStyle::new(11.0, 600.0).lh(14.0).mono())
-                .color(theme.text),
+            styled_text(
+                value,
+                TextStyle::new(11.0, 600.0).lh(14.0).mono(),
+                theme.text,
+            )
+            .key(key),
         )
 }
 
@@ -293,10 +279,8 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
     let sections = report.and_then(|report| overview_sections(&report.summary));
     let memory_sample = report.map(|report| report.memory).unwrap_or_default();
     let name = app
-        .visible_connections()
-        .into_iter()
-        .find(|profile| profile.id == state.connection_id)
-        .map(|profile| profile.name);
+        .visible_profile(&state.connection_id)
+        .map(|profile| profile.name.clone());
     let mut badges = row().min_w(0.0).gap(6.0);
     if let Some(sections) = &sections {
         let version = sections
@@ -324,27 +308,15 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
             }
         }
     }
-    let title = text(name.unwrap_or_else(|| "Redis Overview".into()))
+    let title = typography::title(theme, name.unwrap_or_else(|| "Redis Overview".into()))
         .key("native-kv-overview-title")
-        .font(type_::TITLE)
-        .color(theme.text)
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .truncate();
-    let controls = row()
-        .key("native-kv-overview-actions")
-        .gap(6.0)
-        .center_y()
-        .child(
-            control("native-kv-overview-refresh", "Refresh", theme)
-                .on_press(AppState::kv_refresh_overview),
-        );
-    let mut heading = row()
-        .key("native-kv-overview-heading")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    let controls = crate::ui::layout::control_group("native-kv-overview-actions", 6.0).child(
+        control("native-kv-overview-refresh", "Refresh", theme)
+            .on_press(AppState::kv_refresh_overview),
+    );
+    let mut heading = crate::ui::layout::flexible_aligned_row("native-kv-overview-heading", 8.0)
         .child(crate::components::db_type_badge::driver_badge(
             "redis",
             "native-kv-overview-icon",
@@ -353,17 +325,14 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
         ))
         .child(title);
     heading = heading.child(badges);
-    let banner = col()
-        .key("native-kv-overview-banner")
-        .w_full()
-        .min_w(0.0)
+    let banner = crate::ui::layout::flexible_column("native-kv-overview-banner")
         .px(16.0)
         .py(8.0)
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(heading.child(controls));
 
-    let mut contents = col().w_full().min_w(0.0).padding(12.0).gap(8.0);
+    let mut contents = col().fit_width().padding(12.0).gap(8.0);
     // Pin to the measured Overview lane, not the window; resizing Navigator
     // naturally changes the available width.
     if let Some(width) = viewport_width {
@@ -456,7 +425,7 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
             .collect::<Vec<_>>();
         if !slow.is_empty() {
             perf = perf
-                .child(text("Slow queries").font(type_::LABEL).color(theme.text))
+                .child(typography::label(theme, "Slow queries"))
                 .child(overview_lines(&slow, theme));
         }
         perf = perf.child(super::super::overview_big_keys::view(state, theme, dark));
@@ -509,19 +478,13 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
         }
     }
 
-    col()
-        .key("native-kv-overview-page")
-        .w_full()
+    crate::ui::layout::full_column("native-kv-overview-page")
         .h_full()
         .min_h(0.0)
         .color(theme.text)
         .child(banner)
         .child(
-            col()
-                .key("native-kv-overview-scroll")
-                .w_full()
-                .min_h(0.0)
-                .grow(1.0)
+            crate::ui::layout::pane("native-kv-overview-scroll")
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })

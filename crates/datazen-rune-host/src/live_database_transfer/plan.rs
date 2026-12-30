@@ -1,3 +1,5 @@
+use super::super::live_sql_transfer::Side;
+use datazen_driver_bundle::operations as ops;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{
@@ -24,140 +26,14 @@ use datazen::migration::data_transfer::{
     DdlPreviewKind, TransferPreviewAdapters,
 };
 use datazen_driver_api::{
-    ConnectionConfig, ConnectionHandle, DatabaseDriver, SyncSourceAdapter, SyncTargetAdapter,
-    TableInfo, TableSchema, TableType,
+    ConnectionHandle, DatabaseDriver, SyncSourceAdapter, SyncTargetAdapter, TableSchema, TableType,
 };
 use datazen_ui_api::{
     native_database_transfer::{PlanRequest, Reviewed, Statement, StatementKind, WritePreview},
-    native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferEndpoint, TransferSide},
+    native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferSide},
 };
 
-use super::super::{live_sql_transfer, live_transfer, live_transfer_scope};
-
-enum Side {
-    SQLite {
-        config: ConnectionConfig,
-        driver: Arc<dyn DatabaseDriver>,
-    },
-    Server(live_sql_transfer::Side),
-}
-
-impl Side {
-    async fn load(
-        service: &ConnectionService,
-        registry: &DriverRegistry,
-        endpoint: &TransferEndpoint,
-        side: TransferSide,
-    ) -> Result<Self, String> {
-        if endpoint.sql_scope.is_some() {
-            return Ok(Self::Server(
-                live_sql_transfer::Side::load(service, registry, endpoint, side).await?,
-            ));
-        }
-        Ok(Self::SQLite {
-            config: live_transfer::profile(service, &endpoint.connection_id).await?,
-            driver: live_transfer::driver(registry).await?,
-        })
-    }
-
-    fn driver(&self) -> &dyn DatabaseDriver {
-        match self {
-            Self::SQLite { driver, .. } => driver.as_ref(),
-            Self::Server(side) => side.driver.as_ref(),
-        }
-    }
-
-    fn driver_arc(&self) -> Arc<dyn DatabaseDriver> {
-        match self {
-            Self::SQLite { driver, .. } => Arc::clone(driver),
-            Self::Server(side) => Arc::clone(&side.driver),
-        }
-    }
-
-    fn config(&self) -> &ConnectionConfig {
-        match self {
-            Self::SQLite { config, .. } => config,
-            Self::Server(side) => &side.config,
-        }
-    }
-
-    fn read_only(&self) -> bool {
-        match self {
-            Self::SQLite { config, .. } => config.read_only,
-            Self::Server(side) => side.config.read_only,
-        }
-    }
-
-    async fn open(
-        &self,
-        endpoint: &TransferEndpoint,
-        read_only: bool,
-    ) -> Result<ConnectionHandle, String> {
-        match self {
-            Self::Server(side) => side.open(endpoint, read_only).await,
-            Self::SQLite { config, driver } => {
-                live_transfer::validate_named_file(config, &endpoint.identity)?;
-                let mut config = config.clone();
-                config.read_only = read_only;
-                let handle = driver
-                    .connect(&config)
-                    .await
-                    .map_err(|_| "Could not open the selected SQLite database.")?;
-                if live_transfer::identity(driver.as_ref(), &handle)
-                    .await
-                    .as_deref()
-                    != Ok(endpoint.identity.as_str())
-                    || live_transfer::validate_named_file(&config, &endpoint.identity).is_err()
-                {
-                    let _ = driver.disconnect(handle).await;
-                    return Err(
-                        "The selected SQLite file changed. Select the connection again.".into(),
-                    );
-                }
-                Ok(handle)
-            }
-        }
-    }
-
-    fn endpoint(&self, handle: &ConnectionHandle) -> Endpoint {
-        match self {
-            Self::SQLite { .. } => Endpoint {
-                db_session_id: handle.id.clone(),
-                database: "main".into(),
-                schema: None,
-            },
-            Self::Server(side) => side.endpoint(handle),
-        }
-    }
-
-    async fn catalog(
-        &self,
-        handle: &ConnectionHandle,
-        endpoint: &Endpoint,
-    ) -> Result<Vec<TableInfo>, String> {
-        let mut tables = self
-            .driver()
-            .get_tables(handle, &endpoint.database, endpoint.schema.as_deref())
-            .await
-            .map_err(|_| "Could not read the selected table catalog.")?;
-        if let Some(scope) = endpoint.schema.as_deref() {
-            tables.retain(|table| table.schema.as_deref() == Some(scope));
-        }
-        Ok(tables)
-    }
-
-    async fn schema(
-        &self,
-        handle: &ConnectionHandle,
-        endpoint: &Endpoint,
-        name: &str,
-    ) -> Result<TableSchema, String> {
-        self.driver()
-            .get_table_schema(handle, name, &endpoint.database, endpoint.schema.as_deref())
-            .await
-            .map_err(|_| "Could not read the selected table structure.".into())
-    }
-}
+use super::super::{live_sql_transfer, live_transfer_scope, transfer_support};
 
 pub(super) struct Sides {
     source: Side,
@@ -182,7 +58,7 @@ impl Sides {
             return Err("Choose different source and target database scopes.".into());
         }
         let target = Side::load(service, registry, &request.target, TransferSide::Target).await?;
-        if target.read_only() {
+        if target.config.read_only {
             return Err("The target is read-only.".into());
         }
         Ok(Self {
@@ -200,26 +76,26 @@ impl Sides {
         match self.target.open(&request.target, !writable).await {
             Ok(target) => Ok(Handles { source, target }),
             Err(error) => {
-                let _ = self.source.driver().disconnect(source).await;
+                let _ = self.source.driver.disconnect(source).await;
                 Err(error)
             }
         }
     }
 
     pub(super) fn source_driver(&self) -> &dyn DatabaseDriver {
-        self.source.driver()
+        self.source.driver.as_ref()
     }
 
     pub(super) fn target_driver(&self) -> &dyn DatabaseDriver {
-        self.target.driver()
+        self.target.driver.as_ref()
     }
 
     pub(super) fn source_driver_arc(&self) -> Arc<dyn DatabaseDriver> {
-        self.source.driver_arc()
+        Arc::clone(&self.source.driver)
     }
 
     pub(super) fn target_driver_arc(&self) -> Arc<dyn DatabaseDriver> {
-        self.target.driver_arc()
+        Arc::clone(&self.target.driver)
     }
 
     pub(super) fn endpoint_identities(
@@ -233,9 +109,9 @@ impl Sides {
     > {
         use datazen::services::migration_endpoint::checked_identify;
 
-        let source = checked_identify(self.source.config(), self.source_driver())
+        let source = checked_identify(&self.source.config, self.source_driver())
             .map_err(|_| "Could not verify the source service identity.")?;
-        let target = checked_identify(self.target.config(), self.target_driver())
+        let target = checked_identify(&self.target.config, self.target_driver())
             .map_err(|_| "Could not verify the target service identity.")?;
         Ok((source, target))
     }
@@ -392,11 +268,8 @@ pub(super) async fn prepare(
         NativeSqlFileWriteMode::TruncateInsert => WriteMode::TruncateInsert,
         NativeSqlFileWriteMode::DropCreateInsert => WriteMode::DropCreateInsert,
     };
-    if matches!(&sides.target, Side::SQLite { .. }) && write_mode == WriteMode::TruncateInsert {
-        return Err(
-            "SQLite does not support Truncate + Insert. Choose Insert or Drop + Create + Insert."
-                .into(),
-        );
+    if write_mode == WriteMode::TruncateInsert {
+        ops::validate_transfer_truncate(&target_engine)?;
     }
     let mode = match (request.mode, write_mode) {
         (NativeSqlFileMode::Structure, WriteMode::Insert) => TransferMode::Structure,
@@ -416,8 +289,8 @@ pub(super) async fn prepare(
         confirmed_destructive: write_mode.is_destructive(),
     };
     options.validate().map_err(|err| err.to_string())?;
-    let source_catalog = sides.source.catalog(&handles.source, &source).await?;
-    let target_catalog = sides.target.catalog(&handles.target, &target).await?;
+    let source_catalog = sides.source.catalog(&handles.source).await?;
+    let target_catalog = sides.target.catalog(&handles.target).await?;
     let mut schemas = HashMap::new();
     let mut targets = HashMap::new();
     let mut names = HashSet::new();
@@ -463,8 +336,8 @@ pub(super) async fn prepare(
             {
                 return Err("A selected target table no longer exists.".into());
             }
-            let schema = sides.target.schema(&handles.target, &target, name).await?;
-            if matches!(&sides.target, Side::Server(_))
+            let schema = sides.target.schema(&handles.target, name).await?;
+            if ops::server(&target_engine).is_some()
                 && schema.table_options.supports_consistent_snapshot != Some(true)
             {
                 return Err("The selected target table is not proven transactional.".into());
@@ -473,7 +346,7 @@ pub(super) async fn prepare(
         }
         let schema = sides
             .source
-            .schema(&handles.source, &source, &selected.source_table)
+            .schema(&handles.source, &selected.source_table)
             .await?;
         let mut mapping = TableMapping::auto(&selected.source_table);
         mapping.target_table.clone_from(name);
@@ -627,7 +500,7 @@ pub(super) async fn prepare(
             entry.target_table.clone(),
             metadata.into_iter().collect::<BTreeMap<_, _>>(),
         );
-        if source_engine == "mysql" && target_engine == "postgresql" {
+        if ops::requires_reverse_validation(&source_engine, &target_engine) {
             let columns: Vec<_> = entry
                 .column_mappings
                 .iter()
@@ -721,7 +594,7 @@ pub(super) async fn prepare(
     reorder_preview_write_plans(&mut preview, &dependencies);
     // Keep a digest of the generated plan before applying any editor changes.
     // The window can then distinguish a DDL edit from catalog or scope drift.
-    let generated_scope = live_transfer::fingerprint(&(
+    let generated_scope = transfer_support::fingerprint(&(
         &schema_fingerprint,
         &character_metadata,
         &job.tables,
@@ -749,7 +622,7 @@ pub(super) async fn prepare(
         )
         .map_err(|message| format!("{}: {message}", statement.source_table))?;
     }
-    let fingerprint = live_transfer::fingerprint(&(
+    let fingerprint = transfer_support::fingerprint(&(
         schema_fingerprint,
         character_metadata,
         &job.tables,

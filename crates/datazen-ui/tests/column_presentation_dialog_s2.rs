@@ -72,7 +72,9 @@ fn global_options_json() -> Value {
 
 fn valid_unix_ms_options() -> TimestampOptions {
     TimestampOptions {
-        interpretation: TimestampInterpretation::Unix(UnixUnit::Milliseconds),
+        interpretation: TimestampInterpretation::Unix {
+            unit: UnixUnit::Milliseconds,
+        },
         format: TimestampOutputFormat::IsoTz,
         display_time_zone: TimeZoneSpec::Iana {
             name: "Asia/Shanghai".to_owned(),
@@ -173,7 +175,7 @@ fn presenter_stub() -> TimestampPresenter {
                 };
             }
             match &options.interpretation {
-                TimestampInterpretation::Unix(unit) => {
+                TimestampInterpretation::Unix { unit } => {
                     let Some(number) = sample.as_i64() else {
                         return PresentationResult::Unchanged {
                             reason: Some("not-applicable".to_owned()),
@@ -1610,10 +1612,7 @@ fn click<S>(runtime: &mut Runtime<S>, key: &str) {
     runtime.frame(0.0);
 }
 
-/// 把对话框 body 滚到底：保存/取消行在 body 流末尾，body 内容超过
-/// `BODY_MAX_HEIGHT`（448）时它们在折叠下方，直接点的坐标会落在面
-/// 板外（`tests/dialog.rs` 的 `scrolling_the_tall_body_to_its_end_*`
-/// 同款手法：对面板中心滚轮 -400，多次直到底）。
+/// 滚到预览区底部，验证滚动正文不会移走保存操作。
 fn scroll_dialog_body_to_end(runtime: &mut Runtime<Scene>) {
     let (bx, by) = runtime
         .find("column-presentation-dialog")
@@ -1861,4 +1860,30 @@ fn escape_closes_dialog() {
     assert!(maybe(&runtime, "column-presentation-dialog").is_some());
     escape(&mut runtime);
     assert!(maybe(&runtime, "column-presentation-dialog").is_none());
+}
+
+#[test]
+fn time_form_shows_labels_and_actions_without_scrolling() {
+    let mut config = dialog_config();
+    config.column_name = "placed_at".into();
+    config.column_type = Some("TEXT".into());
+    config.has_on_save = true;
+    let mut scene = open_scene(config);
+    scene.snapshot = snapshot_with(global_options_json(), false, Vec::new(), Vec::new());
+    let mut runtime = scene_runtime(scene);
+    click(&mut runtime, "column-presentation-mode-item-2");
+
+    assert_eq!(runtime.state.state.draft().mode, PresentationMode::Custom);
+    let elements = runtime.elements();
+    let labels: Vec<_> = elements
+        .iter()
+        .filter_map(|el| el.text.as_deref())
+        .collect();
+    assert!(labels.contains(&"原生时间值"));
+    assert!(!labels.contains(&"native"));
+    assert!(!labels.contains(&"iso-tz"));
+    assert!(maybe(&runtime, "column-presentation-dialog-footer").is_some());
+    click(&mut runtime, "column-presentation-cancel");
+    assert!(maybe(&runtime, "column-presentation-dialog").is_none());
+    assert!(runtime.state.state.save_requests().is_empty());
 }

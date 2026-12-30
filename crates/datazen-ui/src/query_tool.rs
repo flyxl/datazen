@@ -7,7 +7,7 @@ pub use datazen_ui_api::native_query_tool_metadata::{
     Column, QualifiedRelation, ReadData, ReadError, ReadKind, RelationKind,
 };
 use datazen_ui_api::native_query_tool_metadata::{ReadReceiver, ReadRequest};
-use datazen_ui_api::{BuiltinLanguage, NativeQueryDatabase, TabKind};
+use datazen_ui_api::{BuiltinLanguage, NativeQueryDatabase};
 use rune::{tok::Theme, El, TextEdit};
 use std::{any::Any, collections::BTreeMap, rc::Rc, sync::mpsc::TryRecvError};
 
@@ -151,11 +151,7 @@ impl AppState {
         }
         self.query_editor_viewport()
             .filter(|editor| editor.owns_current_query(self))?;
-        let tab_id = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == TabKind::Query)?
-            .id;
+        let tab_id = self.tabs.selected_query()?.id;
         if self.connect_loading.is_some() {
             return None;
         }

@@ -68,12 +68,14 @@
 // stays silenced here rather than in a crate-wide allow: the
 // T088/T169-owned surface (store seeders, on_run_code / on_new_query
 // pass-throughs) still has no production caller.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
-use rune::{col, text, El, Key, KeyEvent, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use rune::{El, ScrollSpec, Tx};
+use rune_kit::ButtonVariant;
 
 use super::ai_chat_header::{AiChatHeader, AiChatTab};
 use super::ai_chat_input_area::AiChatInputArea;
@@ -93,14 +95,30 @@ use crate::ui::kit::kit;
 pub struct AiChatPanel<'a, S: 'static> {
     state: &'a AiChatPanelState,
     panel: Option<Rc<dyn Fn(&mut S) -> &mut AiChatPanelState>>,
-    on_insert_sql: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_run_code: Option<Rc<dyn Fn(&mut S, &str, &str)>>,
-    on_new_query: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_open_ai_help: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_workflow_help: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_settings: Option<Rc<dyn Fn(&mut S)>>,
     workflow_content: Option<El>,
     workflow_configured: bool,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiChatPanel<'_, S> {
+        /// `AiMessageContent`'s `onInsertSql` prop (T169). Stored only
+        /// until that slice lands; passed through to the message list.
+        on_insert_sql(&mut S, &str);
+        /// `AiMessageContent`'s `onRunCode` prop (T169). Stored only.
+        on_run_code(&mut S, &str, &str);
+        /// `AiMessageContent`'s `onNewQuery` prop (T169). Stored only.
+        on_new_query(&mut S, &str);
+        /// Called when the AI help button is pressed; the caller owns
+        /// `openDocsWindow('context')`.
+        on_open_ai_help(&mut S);
+        /// Called when the workflow help button is pressed; the caller
+        /// owns `openDocsWindow('workflows')`.
+        on_open_workflow_help(&mut S);
+        /// Called when the unconfigured view's settings button is pressed;
+        /// the caller owns `openSettingsWindow('ai')`.
+        on_open_settings(&mut S);
+    }
 }
 
 impl<'a, S: 'static> AiChatPanel<'a, S> {
@@ -108,12 +126,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         Self {
             state,
             panel: None,
-            on_insert_sql: None,
-            on_run_code: None,
-            on_new_query: None,
-            on_open_ai_help: None,
-            on_open_workflow_help: None,
-            on_open_settings: None,
+            callbacks: Default::default(),
             workflow_content: None,
             workflow_configured: false,
         }
@@ -127,54 +140,9 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         self
     }
 
-    /// `AiMessageContent`'s `onInsertSql` prop (T169). Stored only
-    /// until that slice lands; passed through to the message list.
-    pub fn on_insert_sql(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_insert_sql = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onRunCode` prop (T169). Stored only.
-    pub fn on_run_code(mut self, f: impl Fn(&mut S, &str, &str) + 'static) -> Self {
-        self.on_run_code = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onNewQuery` prop (T169). Stored only.
-    pub fn on_new_query(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_new_query = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the AI help button is pressed; the caller owns
-    /// `openDocsWindow('context')`.
-    pub fn on_open_ai_help(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_ai_help = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the workflow help button is pressed; the caller
-    /// owns `openDocsWindow('workflows')`.
-    pub fn on_open_workflow_help(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_workflow_help = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the unconfigured view's settings button is pressed;
-    /// the caller owns `openSettingsWindow('ai')`.
-    pub fn on_open_settings(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_settings = Some(Rc::new(f));
-        self
-    }
-
-    pub(crate) fn workflow_content(mut self, content: Option<El>) -> Self {
-        self.workflow_content = content;
-        self
-    }
-
-    pub(crate) fn workflow_configured(mut self, configured: bool) -> Self {
-        self.workflow_configured = configured;
-        self
+    crate::ui::setters! {
+        pub(crate) workflow_content: Option<El>;
+        pub(crate) workflow_configured: bool;
     }
 
     pub fn build(mut self, dark: bool, layer: &mut Vec<El>) -> El {
@@ -182,9 +150,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         if !chat_ready && !self.workflow_configured {
             return self.unconfigured(dark);
         }
-        let mut root = col()
-            .key("ai-chat-panel")
-            .w_full()
+        let mut root = layout::full_column("ai-chat-panel")
             .h_full()
             .min_w(0.0)
             .min_h(0.0);
@@ -195,7 +161,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         {
             // T195's mount point: an empty keyed shell while open,
             // nothing while closed (see the module docs).
-            root = root.child(col().key("ai-session-history").w_full().min_w(0.0));
+            root = root.child(layout::flexible_column("ai-session-history"));
         }
         if self.state.header().tab() == AiChatTab::Workflows {
             root = root.child(Self::workflows(self.workflow_content.take()));
@@ -205,18 +171,11 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         } else {
             let k = kit(dark);
             root = root.child(
-                col()
-                    .key("ai-chat-transport-unavailable")
-                    .w_full()
+                layout::full_column("ai-chat-transport-unavailable")
                     .grow(1.0)
                     .center()
                     .padding(16.0)
-                    .child(
-                        text(t("ai.nativeChatUnavailable"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
-                            .wrap(),
-                    ),
+                    .child(typography::caption(k, t("ai.nativeChatUnavailable")).wrap()),
             );
         }
         root
@@ -228,30 +187,12 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     fn unconfigured(&self, dark: bool) -> El {
         let k = kit(dark);
         let label = t("settings.ai.goToConfigure").to_string();
-        let mut button = Button::new(label.clone())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
+        let button = button::small(label.clone(), ButtonVariant::Contrast)
             .icon(&ICON_SETTINGS)
             .help(label)
-            .build(k)
-            .key("ai-not-configured-settings");
-        if let Some(action) = &self.on_open_settings {
-            let press = Rc::clone(action);
-            let keyed = Rc::clone(action);
-            button = button.on_press(move |state: &mut S| press(state)).on_key(
-                move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        keyed(state);
-                        true
-                    } else {
-                        false
-                    }
-                },
-            );
-        }
-        col()
-            .key("ai-not-configured")
-            .w_full()
+            .build_keyed(k, "ai-not-configured-settings");
+        let button = super::chat_actions::wire_button(button, &self.callbacks.on_open_settings);
+        layout::full_column("ai-not-configured")
             .h_full()
             .min_w(0.0)
             .min_h(0.0)
@@ -264,10 +205,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
                     .key("ai-not-configured-icon"),
             )
             .child(
-                text(t("common.aiNotConfigured"))
-                    .key("ai-not-configured-text")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("common.aiNotConfigured")).key("ai-not-configured-text"),
             )
             .child(button)
     }
@@ -276,10 +214,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     /// scrollable wrapper around the `WorkflowPanel` mount. T334 owns
     /// the panel itself; this shell is the mount point.
     fn workflows(content: Option<El>) -> El {
-        col()
-            .key("ai-chat-workflows")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_column("ai-chat-workflows")
             .grow(1.0)
             .min_h(0.0)
             .px(12.0)
@@ -287,13 +222,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(
-                col()
-                    .key("ai-workflows-panel")
-                    .w_full()
-                    .min_w(0.0)
-                    .children(content),
-            )
+            .child(layout::flexible_column("ai-workflows-panel").children(content))
     }
 
     fn header(&self, dark: bool, layer: &mut Vec<El>) -> El {
@@ -347,11 +276,11 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
                 panel.header_mut().set_sharing(next);
             });
         }
-        if let Some(action) = &self.on_open_ai_help {
+        if let Some(action) = &self.callbacks.on_open_ai_help {
             let press = Rc::clone(action);
             header = header.on_open_ai_help(move |state: &mut S| press(state));
         }
-        if let Some(action) = &self.on_open_workflow_help {
+        if let Some(action) = &self.callbacks.on_open_workflow_help {
             let press = Rc::clone(action);
             header = header.on_open_workflow_help(move |state: &mut S| press(state));
         }
@@ -363,17 +292,17 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
         if let Some(dialect) = self.state.sql_dialect() {
             list = list.sql_dialect(dialect.to_string());
         }
-        if let Some(action) = &self.on_insert_sql {
+        if let Some(action) = &self.callbacks.on_insert_sql {
             let f = Rc::clone(action);
             list = list.on_insert_sql(move |state: &mut S, sql: &str| f(state, sql));
         }
-        if let Some(action) = &self.on_run_code {
+        if let Some(action) = &self.callbacks.on_run_code {
             let f = Rc::clone(action);
             list = list.on_run_code(move |state: &mut S, sql: &str, dialect: &str| {
                 f(state, sql, dialect);
             });
         }
-        if let Some(action) = &self.on_new_query {
+        if let Some(action) = &self.callbacks.on_new_query {
             let f = Rc::clone(action);
             list = list.on_new_query(move |state: &mut S, sql: &str| f(state, sql));
         }

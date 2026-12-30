@@ -11,8 +11,11 @@ mod landing;
 mod recent;
 use super::home::home_hero::{self, HomeHeroVm};
 use super::*;
-use crate::components::db_type_badge::canonical_db_type;
+use crate::database_types::canonical_db_type;
 use crate::i18n::t;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use landing::landing;
 pub(super) use recent::recent_queries_card;
 
@@ -20,8 +23,8 @@ use crate::icons::{ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PLUS};
 use crate::state_def::AppState;
 use crate::ui::dialog::focused_enter;
 use datazen_ui_api::ConnectionProfile;
-use rune::tok::{self, type_};
-use rune::{col, icon, row, text, Align, Color, El, TextStyle};
+use rune::tok;
+use rune::{col, icon, row, Align, Color, El, TextStyle};
 
 use crate::ui::palette;
 
@@ -59,14 +62,12 @@ pub fn connections_home(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 
 /// The honest banners the connections page shows over either body: the
 /// desktop adapter's failure sentence and an open job in flight.
-pub(super) fn banners(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
+pub(super) fn banners(state: &AppState, theme: tok::Theme) -> Vec<El> {
     let mut found = Vec::new();
     if state.failed_connection_open.is_none() {
         if let Some(message) = &state.desktop_error {
             found.push(
-                row()
-                    .key("desktop-adapter-banner")
-                    .w_full()
+                layout::full_row("desktop-adapter-banner")
                     .min_h(30.0)
                     .px(12.0)
                     .py(6.0)
@@ -75,10 +76,8 @@ pub(super) fn banners(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El
                     .radius(8.0)
                     .fill(palette::warning_banner_fill(false))
                     .child(
-                        text(message.clone())
+                        typography::label(theme, message.clone())
                             .key("desktop-adapter-message")
-                            .font(type_::LABEL)
-                            .color(theme.text)
                             .w_full(),
                     ),
             );
@@ -87,19 +86,14 @@ pub(super) fn banners(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El
     if state.connect_loading.is_some() && !super::connection_open_view::shows_connecting_open(state)
     {
         found.push(
-            row()
-                .key("connect-loading-row")
-                .w_full()
+            layout::full_row("connect-loading-row")
                 .h(30.0)
                 .px(12.0)
                 .center_y()
                 .radius(8.0)
                 .fill(theme.control_track)
                 .child(
-                    text(t("conn.connecting"))
-                        .key("connect-loading")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
+                    typography::secondary_label(theme, t("conn.connecting")).key("connect-loading"),
                 ),
         );
     }
@@ -114,14 +108,8 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
     let create_label = t("main.createFirst");
     let button_font = TextStyle::new(13.0, 600.0).lh(19.5);
     let focus = colors.accent.alpha(0.60);
-    let mut page = col()
-        .key("connection-list")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .px(24.0)
-        .center();
-    for banner in banners(state, theme, dark) {
+    let mut page = layout::pane("connection-list").px(24.0).center();
+    for banner in banners(state, theme) {
         page = page.child(banner.mb(12.0));
     }
     page.child(react_key("connection-workspace-home")).child(
@@ -144,29 +132,27 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
             )
             .child(react_key("connections-empty-title"))
             .child(
-                text(t("main.noConnections"))
-                    .key("home-empty-title-i18n")
-                    .font(TextStyle::new(14.0, 500.0).lh(20.0))
-                    .color(colors.fg),
+                styled_text(t("main.noConnections"), typography::BODY_MEDIUM, colors.fg)
+                    .key("home-empty-title-i18n"),
             )
             .child(react_key("connections-empty-hint"))
             .child(
-                text(t("connWin.home.emptyNoConnectionsHint"))
-                    .key("home-empty-hint-i18n")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(colors.fg_muted)
-                    .mt(6.0)
-                    .w_full()
-                    .wrap()
-                    .align(Align::Center),
+                styled_text(
+                    t("connWin.home.emptyNoConnectionsHint"),
+                    typography::SMALL,
+                    colors.fg_muted,
+                )
+                .key("home-empty-hint-i18n")
+                .mt(6.0)
+                .w_full()
+                .wrap()
+                .align(Align::Center),
             )
             // Legacy React probe aliases do not occupy a gap inside buttons.
             .child(react_key("import-connections-button"))
             .child(react_key("new-connection-button"))
             .child(
-                row()
-                    .key("connections-empty-actions")
-                    .w_full()
+                layout::full_row("connections-empty-actions")
                     .min_h(36.0)
                     .mt(16.0)
                     .gap(8.0)
@@ -184,18 +170,10 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                             .radius(crate::ui::BUTTON_RADIUS)
                             .hover(colors.surface_raised)
                             .child(icon(&ICON_DOWNLOAD, 16.0).color(colors.fg_secondary))
-                            .child(
-                                text(import_label)
-                                    .font(button_font)
-                                    .color(colors.fg_secondary),
-                            ),
+                            .child(styled_text(import_label, button_font, colors.fg_secondary)),
                     ))
                     .child(
-                        row()
-                            .key("connections-create-first")
-                            .role("button")
-                            .label(create_label)
-                            .focusable(true)
+                        crate::ui::button::action("connections-create-first", create_label)
                             .focus_ring(2.0, 0.0, focus)
                             .h(36.0)
                             .px(18.0)
@@ -207,10 +185,8 @@ pub(super) fn empty_page(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                             .shadow(1.0, 2.0, Color::BLACK.alpha(0.10))
                             .child(icon(&ICON_PLUS, 16.0).color(colors.on_accent))
                             .child(
-                                text(create_label)
-                                    .key("home-create-first-i18n")
-                                    .font(button_font)
-                                    .color(colors.on_accent),
+                                styled_text(create_label, button_font, colors.on_accent)
+                                    .key("home-create-first-i18n"),
                             )
                             .on_press(AppState::open_connection_dialog),
                     ),
@@ -268,27 +244,7 @@ pub(super) fn home_hero(
     home_hero::render(&vm, theme, dark, parity_layout)
 }
 
-/// Display label for an engine id ("postgres" → "PostgreSQL").
-pub fn engine_label(engine: &str) -> String {
-    match engine.to_lowercase().as_str() {
-        "postgres" | "postgresql" | "pg" => "PostgreSQL".into(),
-        "sqlite" | "sqlite3" => "SQLite".into(),
-        "mysql" => "MySQL".into(),
-        "mariadb" => "MariaDB".into(),
-        "mongodb" | "mongo" => "MongoDB".into(),
-        "redis" => "Redis".into(),
-        "sqlserver" | "mssql" => "SQL Server".into(),
-        "clickhouse" => "ClickHouse".into(),
-        "duckdb" => "DuckDB".into(),
-        other => {
-            let mut chars = other.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        }
-    }
-}
+pub use crate::database_types::engine_label;
 
 #[cfg(test)]
 mod tests;

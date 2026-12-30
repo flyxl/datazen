@@ -57,12 +57,15 @@
 //!   row builds the small chip directly (accent fill at 15%, 10pt
 //!   medium, `text_accent`).
 
-use rune::{col, row, text, El, ScrollSpec, TextStyle};
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
+use rune::{row, text, El, ScrollSpec, TextStyle};
 use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::support::data_type_colors::data_type_color;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 
 /// React `ExportColumnPickerColumn`: one row of the list. `type` is
@@ -70,7 +73,6 @@ use crate::ui::toggle::Checkbox;
 /// greyed next to the name when known, and `is_primary_key` shows the
 /// PK chip.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 pub struct ExportColumnPickerColumn {
     pub name: String,
     pub col_type: Option<String>,
@@ -78,7 +80,6 @@ pub struct ExportColumnPickerColumn {
     identity: Option<String>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 impl ExportColumnPickerColumn {
     /// A column with no known type and no PK mark.
     pub fn new(name: impl Into<String>) -> Self {
@@ -110,21 +111,17 @@ impl ExportColumnPickerColumn {
 }
 
 /// React's `selected.has(name)` on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 pub type IsSelectedFn<S> = fn(&S, &str) -> bool;
 
 /// React's `onToggle(name)` on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 pub type ToggleColumnFn<S> = fn(&mut S, String);
 
 /// One of React's `onSelectAll` / `onClearAll` / `onResetDefault` on the
 /// app's `S`.
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 pub type PickerActionFn<S> = fn(&mut S);
 
 /// The picker. Columns are given in display order; the export writes
 /// them in exactly this order.
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 pub struct ExportColumnPicker<S: 'static> {
     key: String,
     columns: Vec<ExportColumnPickerColumn>,
@@ -135,7 +132,6 @@ pub struct ExportColumnPicker<S: 'static> {
     on_reset_default: PickerActionFn<S>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the export dialogs
 impl<S: 'static> ExportColumnPicker<S> {
     pub fn new(
         columns: Vec<ExportColumnPickerColumn>,
@@ -156,11 +152,10 @@ impl<S: 'static> ExportColumnPicker<S> {
         }
     }
 
-    /// Override the key prefix (two pickers in one dialog need distinct
-    /// keys; the default is one fixed string).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two pickers in one dialog need distinct
+        /// keys; the default is one fixed string).
+        pub key: impl Into<String> => Into::into;
     }
 
     /// Builds the picker: the header (`export.selectColumns` label plus
@@ -168,10 +163,7 @@ impl<S: 'static> ExportColumnPicker<S> {
     /// (`max-h-40`, bordered, `bg-surface`).
     pub fn build(self, s: &S, dark: bool) -> El {
         let k = kit(dark);
-        col()
-            .key(self.key.clone())
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_column(self.key.clone())
             .child(self.header(&k))
             .child(self.list(s, &k, dark))
     }
@@ -190,27 +182,17 @@ impl<S: 'static> ExportColumnPicker<S> {
                 .role("button")
                 .focusable(true)
                 .center_y()
-                .child(
-                    text(label.to_owned())
-                        .key(format!("{key}-label"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_accent),
-                )
+                .child(typography::accent_caption(k, label.to_owned()).key(format!("{key}-label")))
                 .on_press(move |state: &mut S| run(state))
         };
-        row()
-            .key(format!("{}-header", self.key))
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row(format!("{}-header", self.key))
             .items_center()
             .justify_between()
             .gap(8.0)
             .mb(4.0)
             .child(
-                text(t("export.selectColumns"))
-                    .key(format!("{}-label", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("export.selectColumns"))
+                    .key(format!("{}-label", self.key)),
             )
             .child(
                 row()
@@ -239,17 +221,12 @@ impl<S: 'static> ExportColumnPicker<S> {
     /// An empty column list renders the empty box, as React does (no
     /// empty-state text).
     fn list(&self, s: &S, k: &Kit, dark: bool) -> El {
-        let mut list = col()
-            .key(format!("{}-list", self.key))
-            .w_full()
-            .min_w(0.0)
+        let mut list = layout::flexible_column(format!("{}-list", self.key))
             .max_h(160.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base)
+            .framed(k, k.radius.md, k.c.surface_base)
             .padding(8.0);
         for col in &self.columns {
             list = list.child(self.row(s, k, col, dark));
@@ -270,26 +247,20 @@ impl<S: 'static> ExportColumnPicker<S> {
 
         let choice = identity.to_owned();
         let checkbox = Checkbox::new(format!("{base}-checkbox"), checked)
-            .label(col.name.clone())
+            .labelled_by(format!("{base}-name"))
             .on_toggle(move |state: &mut S| toggle(state, choice.clone()))
             .build(k);
 
         let toggle_name = identity.to_owned();
-        let mut row_el = row()
-            .key(base.clone())
-            .w_full()
-            .items_center()
-            .gap(8.0)
+        let mut row_el = layout::aligned_row(base.clone(), 8.0)
             .px(4.0)
             .py(2.0)
             .radius(k.radius.sm)
             .hover(k.c.hover)
             .child(checkbox)
             .child(
-                text(col.name.clone())
+                typography::caption(k, col.name.clone())
                     .key(format!("{base}-name"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .on_press(move |state: &mut S| toggle(state, toggle_name.clone())),
             );
         if col.is_primary_key {
@@ -301,10 +272,8 @@ impl<S: 'static> ExportColumnPicker<S> {
                     .radius(4.0)
                     .fill(k.alpha(k.c.bg_accent, 0.15))
                     .child(
-                        text("PK")
-                            .key(format!("{base}-pk-text"))
-                            .font(TextStyle::new(10.0, 500.0))
-                            .color(k.c.text_accent),
+                        k.accent_text("PK", TextStyle::new(10.0, 500.0))
+                            .key(format!("{base}-pk-text")),
                     ),
             );
         }

@@ -1,5 +1,6 @@
 //! Groups are explicitly requested, never inferred from the Entries preview.
 use super::{control, AppState, KvRead, KvReadKind, KvReply, KvWorkbench};
+use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{KvCollectionPreview, KvStreamGroup};
 use rune::{col, row, text, tok, El};
 
@@ -128,13 +129,13 @@ pub(super) fn view(
                 s.dispatch_kv(req);
             }
         };
-        tabs = tabs.child(crate::ui::dialog::focused_enter(
-            button.on_press_tx(activate.clone()),
+        tabs = tabs.child(crate::ui::dialog::on_activate(
+            button,
             id.to_owned(),
             activate,
         ));
     }
-    let body = col().w_full().min_w(0.0).gap(4.0).child(tabs);
+    let body = col().fit_width().gap(4.0).child(tabs);
     if !vm.groups.visible {
         return body.child(super::collection_preview::view(entries, dark));
     }
@@ -156,13 +157,7 @@ pub(super) fn view(
         Some(Ok(rows)) => rows,
     };
     let line = |values: [String; 4], heading: bool| {
-        let mut line = row()
-            .role("row")
-            .w_full()
-            .min_w(0.0)
-            .gap(6.0)
-            .px(6.0)
-            .py(4.0);
+        let mut line = row().role("row").fit_width().gap(6.0).px(6.0).py(4.0);
         for (i, value) in values.into_iter().enumerate() {
             let cell = text(value)
                 .role(if heading { "columnheader" } else { "cell" })

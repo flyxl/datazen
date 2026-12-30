@@ -1,4 +1,5 @@
 use super::*;
+use crate::support::sql_dialects::sqlite_transaction_control;
 use crate::{sql_editor::SqlEditor, types::Section};
 use datazen_ui_api::{
     native_navigator_objects::Attachment, ColumnFilter, ColumnSort, ConnectionProfile,
@@ -8,6 +9,8 @@ use std::{
     cell::{Cell, RefCell},
     ops::Range,
 };
+
+const SQLITE_TRANSACTION_NOTICE: &str = "Transaction-control SQL is unavailable in this SQLite editor because it cannot guarantee the same database session across runs.";
 
 const UNSAFE: &str = "UPDATE example SET v = 'review only'";
 const OTHER: &str = "DELETE FROM example";
@@ -31,35 +34,58 @@ struct Spy {
     largest_witness_knobs: Option<Rc<Cell<(bool, bool)>>>,
 }
 
-impl DesktopAdapter for Spy {
+datazen_ui_api::default_desktop_ports!(Spy, except PreferencesPort, QueryPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Spy {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(vec![])
     }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        panic!("unexpected read")
+
+    fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+        Some(Attachment {
+            connection: "review-fixture".into(),
+            generation: self.generation.get(),
+            attachment_token: "synthetic".into(),
+            engine: "sqlite".into(),
+            quote_char: '"',
+            default_database: Some("main".into()),
+            object_kinds: vec![],
+            object_databases: vec![],
+            database_counts: false,
+            relation_reads: false,
+            batch_export: false,
+            file_csv_import: false,
+            server_status: false,
+            process_list: false,
+            terminate_process: false,
+            privileges: false,
+            grant_options: Vec::new(),
+            revoke_table_privilege: false,
+            drop_privilege_role: false,
+            document_reads: false,
+            document_writes: false,
+        })
     }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        panic!("unexpected write")
-    }
-    fn supports_native_query_stop(&self) -> bool {
-        true
-    }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for Spy {
     fn read_native_safe_mode(&self) -> Result<bool, String> {
         Ok(self
             .largest_witness_knobs
             .as_ref()
             .is_some_and(|values| values.get().0))
     }
+}
+
+impl datazen_ui_api::ports::QueryPort for Spy {
+    fn supports_native_query_stop(&self) -> bool {
+        true
+    }
+
     fn confirm_dangerous_execution(&self) -> Option<bool> {
         self.largest_witness_knobs.as_ref().map(|_| true)
     }
+
     fn editor_statement_ranges(&self, doc: &str) -> Option<Result<Vec<Range<usize>>, String>> {
         self.valid_parser.get().then(|| {
             Ok(if doc == format!(" {UNSAFE}; SELECT 1;;") {
@@ -84,37 +110,14 @@ impl DesktopAdapter for Spy {
             })
         })
     }
+
     fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
         Some(NativeQueryDatabase {
             connection_id: "review-fixture".into(),
             database: "main".into(),
         })
     }
-    fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
-        Some(Attachment {
-            connection: "review-fixture".into(),
-            generation: self.generation.get(),
-            attachment_token: "synthetic".into(),
-            engine: "sqlite".into(),
-            quote_char: '"',
-            default_database: Some("main".into()),
-            object_kinds: vec![],
-            object_databases: vec![],
-            database_counts: false,
-            relation_reads: false,
-            batch_export: false,
-            sqlite_csv_import: false,
-            server_status: false,
-            process_list: false,
-            terminate_process: false,
-            privileges: false,
-            grant_options: Vec::new(),
-            revoke_table_privilege: false,
-            drop_privilege_role: false,
-            document_reads: false,
-            document_writes: false,
-        })
-    }
+
     fn begin_owned_native_query(
         &mut self,
         tab: u32,
@@ -131,6 +134,25 @@ impl DesktopAdapter for Spy {
         true
     }
 }
+
+impl datazen_ui_api::ports::TablePort for Spy {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("unexpected read")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("unexpected write")
+    }
+}
+
+impl DesktopAdapter for Spy {}
 
 fn fixture() -> (AppState, Calls, Rc<Cell<u32>>, Rc<Cell<bool>>, u32) {
     fixture_with_largest_policy(None)
@@ -160,73 +182,10 @@ fn token(s: &AppState) -> Rc<()> {
     s.query_editor_tabs
         .execution_review
         .pending
-        .as_ref()
+        .current()
         .unwrap()
         .0
         .clone()
-}
-
-#[test]
-fn largest_model_review_revalidates_without_dispatch_or_current_fallback() {
-    use super::super::largest_target::PlanRefusal;
-    use largest_review_witness::{Refused, Witness};
-    let policy = Rc::new(Cell::new((false, false)));
-    let (mut s, calls, attachment, parser, _) = fixture_with_largest_policy(Some(policy.clone()));
-    let sql = format!(" {UNSAFE}; SELECT 1;;");
-    let end = sql.len();
-    s.sql = SqlEditor::from_doc(sql.as_str());
-    s.sql.set_main_selection(end, end);
-
-    let mut exact = Witness::freeze(&s).unwrap();
-    assert_eq!(
-        exact.sql(),
-        UNSAFE,
-        "Largest is not the trailing Current target"
-    );
-    assert_eq!(exact.validate(&s), Ok(()));
-    assert_eq!(exact.validate(&s), Err(Refused::Consumed));
-    let mut policy_changed = Witness::freeze(&s).unwrap();
-    policy.set((true, false));
-    assert_eq!(policy_changed.validate(&s), Err(Refused::Policy));
-    policy.set((false, false));
-
-    let mut changed_slot = Witness::freeze(&s).unwrap();
-    policy.set((false, true));
-    assert_eq!(
-        changed_slot.validate(&s),
-        Err(Refused::Target),
-        "same payload does not match a different authoritative span"
-    );
-    policy.set((false, false));
-
-    let mut lost_parser = Witness::freeze(&s).unwrap();
-    parser.set(false);
-    assert_eq!(
-        lost_parser.validate(&s),
-        Err(Refused::Plan(PlanRefusal::Authority))
-    );
-    parser.set(true);
-
-    let mut stale_route = Witness::freeze(&s).unwrap();
-    attachment.set(5);
-    assert_eq!(stale_route.validate(&s), Err(Refused::Owner));
-
-    let mut stale_draft = Witness::freeze(&s).unwrap();
-    s.sql.replace_range(end, end, " ");
-    s.sql.replace_range(end, end + 1, "");
-    s.sql.set_main_selection(end, end);
-    assert_eq!(s.sql.doc(), sql);
-    assert_eq!(stale_draft.validate(&s), Err(Refused::Draft));
-
-    s.sql = SqlEditor::from_doc(" ".repeat(4097));
-    assert!(matches!(
-        Witness::freeze(&s),
-        Err(Refused::Plan(PlanRefusal::Input))
-    ));
-    assert!(
-        calls.borrow().is_empty(),
-        "even the exact positive witness must not dispatch"
-    );
 }
 
 #[test]
@@ -313,7 +272,7 @@ fn selection_review_holds_only_the_explicit_canonical_statement() {
         s.query_editor_tabs
             .execution_review
             .pending
-            .as_ref()
+            .current()
             .unwrap()
             .1
             .sql,
@@ -335,7 +294,7 @@ fn sqlite_transaction_head_is_not_a_substring_or_trigger_body() {
         "RELEASE SAVEPOINT 'name'",
         "\u{feff} /* lead */ -- covered\n\tBEGIN EXCLUSIVE",
     ] {
-        assert!(authored_sqlite_transaction_control(input), "{input}");
+        assert!(sqlite_transaction_control(input), "{input}");
     }
     for input in [
         "",
@@ -356,7 +315,7 @@ fn sqlite_transaction_head_is_not_a_substring_or_trigger_body() {
         "START TRANSACTION",
         "WITH a AS (SELECT 'ROLLBACK') SELECT * FROM a",
     ] {
-        assert!(!authored_sqlite_transaction_control(input), "{input}");
+        assert!(!sqlite_transaction_control(input), "{input}");
     }
 }
 
@@ -414,7 +373,7 @@ fn copy_uses_only_the_live_frozen_selection_and_never_dispatches() {
         .query_editor_tabs
         .execution_review
         .pending
-        .as_ref()
+        .current()
         .unwrap()
         .1
         .display;
@@ -473,7 +432,7 @@ fn review_freezes_and_copies_only_the_terminator_inside_the_resolved_target() {
             .query_editor_tabs
             .execution_review
             .pending
-            .as_ref()
+            .current()
             .unwrap()
             .1;
         assert_eq!(pending.sql, expected);
@@ -536,7 +495,7 @@ fn projection_uses_authoritative_outer_boundary_not_inner_semicolons() {
     editor.set_main_selection(doc.len(), doc.len());
     let authoritative = |_: &str| Ok(vec![0..raw.len()]);
     assert_eq!(
-        editor.sqlite_review_execution_text(authoritative).unwrap(),
+        editor.review_execution_text(authoritative).unwrap(),
         Some(format!("{raw};"))
     );
     assert_eq!(
@@ -547,13 +506,13 @@ fn projection_uses_authoritative_outer_boundary_not_inner_semicolons() {
     );
     editor.set_main_selection(0, raw.len());
     assert_eq!(
-        editor.sqlite_review_execution_text(authoritative).unwrap(),
+        editor.review_execution_text(authoritative).unwrap(),
         Some(raw.to_owned())
     );
     // No successful framing: do not fall back to a lexical search or
     // infer a separator from the raw document.
     assert!(editor
-        .sqlite_review_execution_text(|_| Err("no authoritative frame".into()))
+        .review_execution_text(|_| Err("no authoritative frame".into()))
         .is_err());
 }
 
@@ -639,7 +598,7 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
         .read_only_flight
         .as_ref()
         .unwrap();
-    assert!(flight.delivered && flight.notice.owns(&s));
+    assert!(flight.delivered && flight.notice.lease.owns(&s));
     assert_eq!(flight.notice.text_key(), READ_ONLY_NOTICE_TEXT);
     assert!(s
         .query_result_tabs
@@ -734,7 +693,7 @@ fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
         s.query_editor_tabs
             .execution_review
             .safe_notice
-            .as_ref()
+            .current()
             .unwrap()
             .0
             .clone()
@@ -752,8 +711,66 @@ fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
     attachment.set(5);
     assert!(!s.query_safety_notice_active());
     assert!(s.retire_stale_query_review(&mut tx));
-    assert!(s.query_editor_tabs.execution_review.safe_notice.is_none());
+    assert!(s
+        .query_editor_tabs
+        .execution_review
+        .safe_notice
+        .current()
+        .is_none());
     assert!(calls.borrow().is_empty());
     assert_eq!(s.query_generation, generation);
     assert_eq!(s.sql.doc(), original);
+}
+
+#[test]
+fn stale_review_token_cannot_copy_or_consume_a_new_confirmation() {
+    let (mut s, calls, _, _, _) = fixture();
+    let mut tx = Tx::default();
+    s.run_query_from(&mut tx, Opener::Toolbar);
+    let first = token(&s);
+    s.finish_query_review(&mut tx, &first, false);
+    s.run_query_from(&mut tx, Opener::Toolbar);
+    let current = token(&s);
+    assert!(!Rc::ptr_eq(&first, &current));
+    s.copy_query_review(&mut tx, &first);
+    s.finish_query_review(&mut tx, &first, true);
+    let (active, review) = s
+        .query_editor_tabs
+        .execution_review
+        .pending
+        .current()
+        .unwrap();
+    assert!(Rc::ptr_eq(active, &current));
+    assert!(review.copied_until.is_none());
+    assert!(calls.borrow().is_empty());
+    s.copy_query_review(&mut tx, &current);
+    assert!(s
+        .query_editor_tabs
+        .execution_review
+        .pending
+        .current()
+        .unwrap()
+        .1
+        .copied_until
+        .is_some());
+    s.finish_query_review(&mut tx, &current, false);
+    assert!(!s.query_review_pending());
+    assert!(calls.borrow().is_empty());
+}
+
+#[test]
+fn only_the_exact_registered_engine_uses_the_extra_review() {
+    assert!(statement_review("sqlite").is_some());
+    for other in [
+        "",
+        "sqlite3",
+        "SQLITE",
+        "sqlite ",
+        "rqlite",
+        "turso",
+        "postgresql",
+        "unknown",
+    ] {
+        assert!(statement_review(other).is_none(), "{other}");
+    }
 }

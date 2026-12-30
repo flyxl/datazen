@@ -106,13 +106,13 @@
 // The onboarding wizard host (T114's `sample` seat) is the production
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
-#![allow(dead_code)]
 
 use rune::{col, icon, row, text, El, LoopSpec, TextStyle};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CIRCLE_CHECK, ICON_CONNECTIONS, ICON_FLASK_CONICAL};
 use crate::ui::kit::kit;
+use crate::ui::typography::KitText;
 
 use super::step_tag::step_tag;
 
@@ -221,11 +221,10 @@ impl SampleStep {
         }
     }
 
-    /// `readyConnectionName` — `None` is React's undefined (the prop is
-    /// absent until the wizard has a seeded path to hand over).
-    pub fn ready_connection_name(mut self, name: Option<String>) -> Self {
-        self.ready_connection_name = name;
-        self
+    crate::ui::setters! {
+        /// `readyConnectionName` — `None` is React's undefined (the prop is
+        /// absent until the wizard has a seeded path to hand over).
+        pub ready_connection_name: Option<String>;
     }
 
     /// Paint the step. `dark` drives the kit tokens.
@@ -297,17 +296,16 @@ impl SampleStep {
             // <b>: block text-[13.5px] font-semibold tracking-tight text-fg
             // — the label follows the LOCAL status alone (see `ready`).
             .child(
-                text(
+                k.base_text(
                     match self.vm.status {
                         SampleStatus::Preparing => t("onboarding.s1.samplePreparing"),
                         SampleStatus::Failed => t("onboarding.s1.sampleFailed"),
                         SampleStatus::Ready => t("onboarding.s1.sampleReady"),
                     }
                     .to_owned(),
+                    TextStyle::new(13.5, 600.0).tracking(-0.3375).lh(20.25),
                 )
-                .key("onboarding-sample-status-label")
-                .font(TextStyle::new(13.5, 600.0).tracking(-0.3375).lh(20.25))
-                .color(k.c.text_base), // text-fg
+                .key("onboarding-sample-status-label"), // text-fg
             )
             // The description: mt-0.5 block text-[12.5px] leading-relaxed
             // text-fg-secondary.

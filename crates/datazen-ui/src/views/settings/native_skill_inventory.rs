@@ -3,7 +3,7 @@ use super::{owns_model_settings, AppState, El};
 use crate::views::skills_section::{SkillsSection, SkillsSectionState};
 use datazen_ui_api::{AiSkillSummary, AiSkillsSettings};
 use rune::{TextEdit, Tx};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -55,34 +55,24 @@ impl AppState {
             panel.section = Some(SkillsSectionState::new(settings.skills.as_ref()));
             return true;
         }
-        if let Some(receiver) = &panel.pending {
-            match receiver.try_recv() {
-                Err(TryRecvError::Empty) => {
-                    tx.wake_after(std::time::Duration::from_millis(50));
-                    return false;
-                }
-                Err(TryRecvError::Disconnected) => {
-                    panel.pending = None;
-                    if let Some(section) = &mut panel.section {
-                        section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
+        if panel.pending.is_some() {
+            let Some(result) = crate::worker_reply::take(
+                &mut panel.pending,
+                tx,
+                std::time::Duration::from_millis(50),
+                (),
+            ) else {
+                return false;
+            };
+            if let Some(section) = &mut panel.section {
+                match result {
+                    Ok(rows) => section.note_listing(rows),
+                    Err(()) => {
+                        section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"))
                     }
-                    return true;
-                }
-                Ok(Err(())) => {
-                    panel.pending = None;
-                    if let Some(section) = &mut panel.section {
-                        section.note_refresh_error(&crate::i18n::t("settings.ai.skills.loadError"));
-                    }
-                    return true;
-                }
-                Ok(Ok(rows)) => {
-                    panel.pending = None;
-                    if let Some(section) = &mut panel.section {
-                        section.note_listing(rows);
-                    }
-                    return true;
                 }
             }
+            return true;
         }
         let due = panel
             .section

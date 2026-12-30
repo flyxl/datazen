@@ -91,6 +91,12 @@ impl SqlScopeDialect {
         None
     }
 
+    /// File profiles carry a path in the database field. Expose only their
+    /// actual SQL catalog to statement approval and database allowlists.
+    pub fn fixed_catalog(self) -> Option<&'static str> {
+        (self == Self::Sqlite).then_some("main")
+    }
+
     /// Whether this engine has a schema/namespace level in addition to its
     /// database/catalog. Used to decide whether a null profile schema must be
     /// probed.
@@ -109,8 +115,7 @@ impl SqlScopeDialect {
     /// comment forms that the parser treats as whitespace.
     pub fn verify_single_mutation(self, sql: &str) -> Result<(), &'static str> {
         let invalid = "The MCP query tool accepts one INSERT, UPDATE, or DELETE.";
-        if self == Self::MySql
-            && (sql.contains("/*!") || sql.to_ascii_lowercase().contains("/*m!"))
+        if self == Self::MySql && (sql.contains("/*!") || sql.to_ascii_lowercase().contains("/*m!"))
         {
             return Err(invalid);
         }
@@ -727,20 +732,33 @@ mod tests {
     fn unqualified_mutations_use_actual_saved_defaults() {
         let sql = "UPDATE customers SET customer_name = 'fixture' WHERE id = 1";
         let sqlite = validate_mutation_scope(
-            sql, SqlScopeDialect::Sqlite, Some("main"), None, &dbs(&["main"]), &[],
+            sql,
+            SqlScopeDialect::Sqlite,
+            Some("main"),
+            None,
+            &dbs(&["main"]),
+            &[],
         )
         .expect("an unqualified SQLite table uses the saved main database");
         assert_eq!(sqlite.database_label().as_deref(), Some("main"));
 
         let postgres = validate_sql_scope(
-            sql, SqlScopeDialect::PostgreSql, Some("db"), Some("warehouse"),
-            &dbs(&["db"]), &dbs(&["warehouse"]),
+            sql,
+            SqlScopeDialect::PostgreSql,
+            Some("db"),
+            Some("warehouse"),
+            &dbs(&["db"]),
+            &dbs(&["warehouse"]),
         )
         .expect("an unqualified PostgreSQL table uses the actual namespace");
         assert_eq!(postgres.namespace_label().as_deref(), Some("warehouse"));
         assert!(validate_sql_scope(
-            sql, SqlScopeDialect::PostgreSql, Some("db"), Some("outside"),
-            &dbs(&["db"]), &dbs(&["customers"]),
+            sql,
+            SqlScopeDialect::PostgreSql,
+            Some("db"),
+            Some("outside"),
+            &dbs(&["db"]),
+            &dbs(&["customers"]),
         )
         .is_err());
     }
@@ -748,7 +766,9 @@ mod tests {
     #[test]
     fn mutation_scope_never_hides_a_physical_target_behind_a_same_named_cte() {
         let sql = "INSERT INTO destination WITH destination AS (SELECT id FROM allowed.source) SELECT id FROM destination";
-        assert!(SqlScopeDialect::PostgreSql.verify_single_mutation(sql).is_ok());
+        assert!(SqlScopeDialect::PostgreSql
+            .verify_single_mutation(sql)
+            .is_ok());
         let error = validate_mutation_scope(
             sql,
             SqlScopeDialect::PostgreSql,

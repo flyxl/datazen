@@ -10,12 +10,15 @@
 //! `data_grid::view` mounts this strip for Native table pages; the Native
 //! table transaction state bridge supplies its snapshot and retry action.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 
@@ -35,18 +38,6 @@ pub enum TableStatusBannersAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, TableStatusBannersAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: TableStatusBannersAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Build the three conditional banners into one column (React's fragment).
 pub fn build<S: 'static>(
     vm: &TableStatusBannersVm,
@@ -54,23 +45,16 @@ pub fn build<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut column = col().key("table-status-banners").w_full().min_w(0.0);
+    let mut column = crate::ui::layout::flexible_column("table-status-banners");
     let has_error = vm.error.as_deref().is_some_and(|error| !error.is_empty());
 
     if has_error {
         let message = vm.error.clone().unwrap_or_default();
-        let retry = Button::new(t("common.retry"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let retry = button::small(t("common.retry"), ButtonVariant::Ghost)
             .on_press(emit(&on_action, TableStatusBannersAction::Retry))
-            .build(k)
-            .key("table-status-retry");
+            .build_keyed(k, "table-status-retry");
         column = column.child(
-            row()
-                .key("table-status-error")
-                .w_full()
-                .gap(12.0)
-                .center_y()
+            crate::ui::layout::aligned_row("table-status-error", 12.0)
                 .flex_wrap()
                 .px(12.0)
                 .py(8.0)
@@ -79,16 +63,13 @@ pub fn build<S: 'static>(
                     CopyableError::new("table-status-error-copy", message)
                         .copy_button(true)
                         .build::<S>(k)
-                        .grow(1.0)
-                        .min_w(0.0),
+                        .flex_width(),
                 )
                 .child(retry),
         );
         if vm.has_work {
             column = column.child(
-                row()
-                    .key("table-status-pending-hint")
-                    .w_full()
+                crate::ui::layout::full_row("table-status-pending-hint")
                     .px(12.0)
                     .py(6.0)
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.warning.border)
@@ -107,15 +88,13 @@ pub fn build<S: 'static>(
             row()
                 .key("table-insert-degraded")
                 .role("status")
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .px(12.0)
                 .py(6.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .child(
                     text(notice.to_owned())
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .color(k.c.text_muted)
                         .wrap_anywhere(),
                 ),

@@ -1,6 +1,9 @@
 //! Shared Cartesian coordinates, axes and interaction for area, bar and line charts.
 //! Each renderer paints its series and overlays between the frame and the hit layer.
 
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -12,7 +15,7 @@ use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartRenderContext
 use super::super::log_scale_tooltip::{
     chart_payload, format_entry, LogScaleTooltip, LogScaleTooltipEntry,
 };
-use super::area_chart_renderer::{js_string, to_number, FormatSeams, XTick, YTick};
+use super::series::{js_string, to_number, FormatSeams, LogScaleHint, XTick, YTick};
 
 const Y_AXIS_W: f32 = 60.0;
 const X_AXIS_H: f32 = 30.0;
@@ -30,6 +33,7 @@ const MAX_X_TICKS: usize = 8;
 
 /// Public keys stay in the renderer modules so existing callers retain their selectors.
 pub(super) struct FrameKeys {
+    pub series_prefix: &'static str,
     pub root: &'static str,
     pub plot_row: &'static str,
     pub plot: &'static str,
@@ -45,6 +49,62 @@ pub(super) struct FrameKeys {
     pub legend_label_prefix: &'static str,
     pub tooltip: &'static str,
 }
+
+/// Generate the public selectors and their frame bindings from a single root.
+/// Per-chart layers (dots and value labels) keep their own selectors.
+macro_rules! frame_keys {
+    ($root:literal) => {
+        /// Root of this chart's frame.
+        pub const ROOT_KEY: &str = $root;
+        /// The Y-axis + plot stack row.
+        pub const PLOT_ROW_KEY: &str = concat!($root, "-plot-row");
+        /// The plot itself — every canvas and the hit layer share its rect.
+        pub const PLOT_KEY: &str = concat!($root, "-plot");
+        /// The `CartesianGrid` canvas.
+        pub const GRID_KEY: &str = concat!($root, "-grid");
+        /// The axis frame canvas (recharts' axis lines).
+        pub const AXES_KEY: &str = concat!($root, "-axes");
+        /// One canvas per series: `{root}-series-{key}`.
+        pub const SERIES_KEY_PREFIX: &str = concat!($root, "-series-");
+        /// The pointer/press layer over the plot.
+        pub const HIT_ZONE_KEY: &str = concat!($root, "-hit-zone");
+        /// One hit cell per data row: `{root}-hit-{i}`.
+        pub const HIT_CELL_PREFIX: &str = concat!($root, "-hit-");
+        /// The Y-axis label column.
+        pub const Y_AXIS_KEY: &str = concat!($root, "-yaxis");
+        /// The X-axis label row.
+        pub const X_AXIS_KEY: &str = concat!($root, "-xaxis");
+        /// The legend (multiSeries only).
+        pub const LEGEND_KEY: &str = concat!($root, "-legend");
+        /// One entry per series: `{root}-legend-item-{key}` (+ `-swatch-`/`-label-`).
+        pub const LEGEND_ITEM_PREFIX: &str = concat!($root, "-legend-item-");
+        /// The swatch of legend entry `{key}`.
+        pub const LEGEND_SWATCH_PREFIX: &str = concat!($root, "-legend-swatch-");
+        /// The label of legend entry `{key}` (dims to 0.35 when hidden).
+        pub const LEGEND_LABEL_PREFIX: &str = concat!($root, "-legend-label-");
+        /// The plain (non-log) `<Tooltip>` content box.
+        pub const TOOLTIP_KEY: &str = concat!($root, "-tooltip");
+
+        const FRAME_KEYS: super::cartesian::FrameKeys = super::cartesian::FrameKeys {
+            root: ROOT_KEY,
+            series_prefix: SERIES_KEY_PREFIX,
+            plot_row: PLOT_ROW_KEY,
+            plot: PLOT_KEY,
+            grid: GRID_KEY,
+            axes: AXES_KEY,
+            y_axis: Y_AXIS_KEY,
+            x_axis: X_AXIS_KEY,
+            hit_zone: HIT_ZONE_KEY,
+            hit_cell_prefix: HIT_CELL_PREFIX,
+            legend: LEGEND_KEY,
+            legend_item_prefix: LEGEND_ITEM_PREFIX,
+            legend_swatch_prefix: LEGEND_SWATCH_PREFIX,
+            legend_label_prefix: LEGEND_LABEL_PREFIX,
+            tooltip: TOOLTIP_KEY,
+        };
+    };
+}
+pub(super) use frame_keys;
 
 /// Only these fields are shared by legends and tooltips. Points, rectangles
 /// and value labels stay in each renderer's series plan.
@@ -279,43 +339,61 @@ fn entry_line(entry: &LogScaleTooltipEntry) -> String {
 fn plain_tooltip_box(key: &'static str, entries: &[LogScaleTooltipEntry], k: &Kit) -> El {
     col()
         .key(key)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.md)
+        .framed(k, k.radius.md, k.c.layer_01)
         .children(entries.iter().enumerate().map(|(i, entry)| {
-            text(entry_line(entry))
+            styled_text(entry_line(entry), k.ty.text_xsmall, k.c.text_strong)
                 .key(format!("{key}-item-{i}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_strong)
         }))
 }
 
-pub(super) struct Frame<'a> {
-    pub keys: &'static FrameKeys,
-    pub chart_data: &'a [ChartDataPoint],
-    pub use_log: bool,
+/// Everything one frame of the engine paints, computed before any element:
+/// the memoised pipeline of the React component (logHint → chartData →
+/// dashMap → geometry), observable without a runtime.
+#[derive(Clone, Debug)]
+pub struct ChartPlan<T> {
+    /// `chartData`: `mapToLogScale`'s output when `log_hint.use_log`, else the
+    /// input.
+    pub chart_data: Vec<ChartDataPoint>,
+    pub log_hint: LogScaleHint,
+    /// `config.xAxis ?? '__index'`.
+    pub x_key: String,
+    /// `config.yAxes.length > 1` (the legend gate).
     pub multi_series: bool,
-    pub x_ticks: &'a [XTick],
-    pub y_ticks: &'a [YTick],
-    pub grid_xs: &'a [f32],
-    pub grid_ys: &'a [f32],
+    pub series: Vec<T>,
+    pub y_domain: [f64; 2],
+    /// Top first (the first is the domain max).
+    pub y_ticks: Vec<YTick>,
+    pub x_ticks: Vec<XTick>,
+    pub row_count: usize,
+    /// Vertical grid line fractions (the X tick positions).
+    pub grid_xs: Vec<f32>,
+    /// Horizontal grid line fractions, top first (the Y tick positions).
+    pub grid_ys: Vec<f32>,
+}
+
+pub(super) struct Frame<'a, T> {
+    pub keys: &'static FrameKeys,
+    pub plan: &'a ChartPlan<T>,
     pub hovered: Option<usize>,
     pub seams: &'a FormatSeams,
 }
 
-impl Frame<'_> {
+impl<T> Frame<'_, T> {
     /// Build the background canvases before the renderer adds its series.
     pub fn plot(&self, k: &Kit, show_grid: bool) -> El {
         el().key(self.keys.plot)
-            .grow(1.0)
-            .min_w(0.0)
-            .min_h(0.0)
+            .flex_pane()
             .child(
-                canvas(grid_shape(self.grid_xs, self.grid_ys, k, show_grid))
-                    .key(self.keys.grid)
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full(),
+                canvas(grid_shape(
+                    &self.plan.grid_xs,
+                    &self.plan.grid_ys,
+                    k,
+                    show_grid,
+                ))
+                .key(self.keys.grid)
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h_full(),
             )
             .child(
                 canvas(axes_shape(k))
@@ -333,11 +411,11 @@ impl Frame<'_> {
         dark: bool,
         k: &Kit,
     ) -> El {
-        let point = &self.chart_data[index];
+        let point = &self.plan.chart_data[index];
         let entries: Vec<_> = series
             .filter(|s| !s.hidden)
             .map(|series| {
-                if self.use_log {
+                if self.plan.log_hint.use_log {
                     format_entry(
                         point.get(series.key).unwrap_or(&ChartValue::Null),
                         &ChartValue::Text(series.key.to_owned()),
@@ -356,7 +434,7 @@ impl Frame<'_> {
                 }
             })
             .collect();
-        let body = if self.use_log {
+        let body = if self.plan.log_hint.use_log {
             LogScaleTooltip::new(&entries).build(dark)
         } else {
             plain_tooltip_box(self.keys.tooltip, &entries, k)
@@ -373,12 +451,12 @@ impl Frame<'_> {
         series: impl Iterator<Item = Series<'s>> + Clone,
         mut plot: El,
     ) -> El {
-        let row_count = self.chart_data.len();
+        let row_count = self.plan.chart_data.len();
         let y_axis = col()
             .key(self.keys.y_axis)
             .w(Y_AXIS_W)
             .justify_between()
-            .children(self.y_ticks.iter().enumerate().map(|(t, tick)| {
+            .children(self.plan.y_ticks.iter().enumerate().map(|(t, tick)| {
                 text(tick.label.clone())
                     .key(format!("{}-tick-{t}", self.keys.y_axis))
                     .w_full()
@@ -415,18 +493,14 @@ impl Frame<'_> {
         }
         plot = plot.child(zone);
 
-        let mut root = col()
-            .key(self.keys.root)
-            .w_full()
+        let mut root = crate::ui::layout::full_column(self.keys.root)
             .h_full()
             .min_w(0.0)
             .min_h(0.0)
             .child(
                 row()
                     .key(self.keys.plot_row)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
+                    .flex_pane()
                     .child(y_axis)
                     .child(plot),
             );
@@ -434,10 +508,10 @@ impl Frame<'_> {
         // ---- The X-axis row: under the plot area, beside the Y axis --------
         // (recharts lays the X axis inside the chart's plot frame, right of the
         // Y axis — the row keeps that alignment with a Y_AXIS_W shim.)
-        let mut x_axis = row().key(self.keys.x_axis).h(X_AXIS_H).grow(1.0).min_w(0.0);
+        let mut x_axis = row().key(self.keys.x_axis).h(X_AXIS_H).flex_width();
         for row in 0..row_count {
             let band = 1.0 / row_count as f32;
-            match self.x_ticks.iter().find(|t| t.row == row) {
+            match self.plan.x_ticks.iter().find(|t| t.row == row) {
                 Some(tick) => {
                     x_axis = x_axis.child(
                         text(tick.label.clone())
@@ -455,7 +529,7 @@ impl Frame<'_> {
         root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
 
         // ---- The legend (multiSeries gate, as React mounts it) ----------------
-        if self.multi_series {
+        if self.plan.multi_series {
             root = root.child(self.legend_row::<S>(series, k, state));
         }
         root
@@ -497,34 +571,32 @@ impl Frame<'_> {
         for series in series {
             let toggle_state = Rc::clone(state);
             let key = series.key.to_owned();
-            let item = row()
-                .key(format!("{}{key}", self.keys.legend_item_prefix))
-                .role("button")
-                .label(key.clone())
-                .help(key.clone())
-                .center()
-                .gap(LEGEND_ENTRY_GAP)
-                .radius(k.radius.sm)
-                .focusable(true)
-                .focus_ring(2.0, 2.0, k.c.border_focus)
-                .child(
-                    el().key(format!("{}{key}", self.keys.legend_swatch_prefix))
-                        .w(SWATCH)
-                        .h(SWATCH)
-                        .radius(k.radius.sm)
-                        .fill(series.color),
-                )
-                .child(
-                    text(key.clone())
-                        .key(format!("{}{key}", self.keys.legend_label_prefix))
-                        .font(k.ty.text_xsmall) // wrapperStyle fontSize: 12
-                        .color(k.c.text_strong) // color: var(--c-fg, #eee)
-                        .opacity(if series.hidden { 0.35 } else { 1.0 }), // the formatter's dimmed span
-                )
-                .on_press_tx(move |_s: &mut S, tx: &mut Tx| {
-                    toggle_state.borrow_mut().toggle_series(&key);
-                    tx.instant();
-                });
+            let item = crate::ui::button::hinted_action(
+                format!("{}{key}", self.keys.legend_item_prefix),
+                key.clone(),
+            )
+            .center()
+            .gap(LEGEND_ENTRY_GAP)
+            .radius(k.radius.sm)
+            .focus_ring(2.0, 2.0, k.c.border_focus)
+            .child(
+                el().key(format!("{}{key}", self.keys.legend_swatch_prefix))
+                    .w(SWATCH)
+                    .h(SWATCH)
+                    .radius(k.radius.sm)
+                    .fill(series.color),
+            )
+            .child(
+                text(key.clone())
+                    .key(format!("{}{key}", self.keys.legend_label_prefix))
+                    .font(k.ty.text_xsmall) // wrapperStyle fontSize: 12
+                    .color(k.c.text_strong) // color: var(--c-fg, #eee)
+                    .opacity(if series.hidden { 0.35 } else { 1.0 }), // the formatter's dimmed span
+            )
+            .on_press_tx(move |_s: &mut S, tx: &mut Tx| {
+                toggle_state.borrow_mut().toggle_series(&key);
+                tx.instant();
+            });
             bar = bar.child(item);
         }
         bar

@@ -5,7 +5,7 @@ use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 use super::LiveAction;
 use super::{
@@ -45,9 +45,7 @@ pub fn build<S: 'static>(
                     .color(k.c.danger.fg)
                     .px(8.0)
                     .py(8.0)
-                    .radius(k.radius.sm)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.surface_base)
+                    .framed(k, k.radius.sm, k.c.surface_base)
                     .max_h(160.0)
                     .clip_soft(0.0)
                     .wrap_anywhere(),

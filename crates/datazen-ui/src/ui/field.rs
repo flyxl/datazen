@@ -14,6 +14,16 @@ use rune::tok::type_;
 use rune::{text_input, Color, El, TextEdit, TextStyle};
 
 use super::kit::kit;
+use rune_kit::TextInput;
+
+/// Choose the editor only at build time. Each event owns one callback,
+/// even when a later ink override selects the direct Rune editor.
+enum Editor {
+    Kit(TextInput),
+    Direct(El),
+}
+
+type Binding = Option<Box<dyn FnOnce(Editor) -> Editor>>;
 
 /// A single-line text field.
 ///
@@ -50,18 +60,13 @@ pub struct TextField<'a> {
     ink: Option<Color>,
     secure: bool,
     label: Option<String>,
-    bound: bool,
     /// A disabled field keeps its box and text but cannot take a caret. Used by
     /// forms that disable an input while an async action is in flight.
     disabled: bool,
-    on_edit_act: Option<Box<dyn FnOnce(rune_kit::TextInput) -> rune_kit::TextInput>>,
-    on_submit_act: Option<Box<dyn FnOnce(rune_kit::TextInput) -> rune_kit::TextInput>>,
-    on_key_act: Option<Box<dyn FnOnce(rune_kit::TextInput) -> rune_kit::TextInput>>,
-    on_change_act: Option<Box<dyn FnOnce(rune_kit::TextInput) -> rune_kit::TextInput>>,
-    on_edit_el: Option<Box<dyn FnOnce(El) -> El>>,
-    on_submit_el: Option<Box<dyn FnOnce(El) -> El>>,
-    on_key_el: Option<Box<dyn FnOnce(El) -> El>>,
-    on_change_el: Option<Box<dyn FnOnce(El) -> El>>,
+    on_edit: Binding,
+    on_submit: Binding,
+    on_key: Binding,
+    on_change: Binding,
 }
 
 impl<'a> TextField<'a> {
@@ -84,16 +89,11 @@ impl<'a> TextField<'a> {
             ink: None,
             secure: false,
             label: None,
-            bound: false,
             disabled: false,
-            on_edit_act: None,
-            on_submit_act: None,
-            on_key_act: None,
-            on_change_act: None,
-            on_edit_el: None,
-            on_submit_el: None,
-            on_key_el: None,
-            on_change_el: None,
+            on_edit: None,
+            on_submit: None,
+            on_key: None,
+            on_change: None,
         }
     }
 
@@ -103,16 +103,25 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// The box's height in points (default 28).
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
-    /// A fixed width in points; without it the field fills its parent.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    crate::ui::setters! {
+        /// The box's height in points (default 28).
+        pub height: f32;
+        /// Horizontal padding inside the box, for a field that draws its own border (default 0).
+        pub pad_x: f32;
+        /// Refuse input and focus (React's `disabled`): the box is neither a
+        /// tab stop nor editable and dims. T070's workflow form disables the id
+        /// field while editing a saved workflow. T023-S1's column-mapping rows
+        /// also honour it; the kit renders the disabled state and takes no caret.
+        pub disabled: bool;
+        /// A fixed width in points; without it the field fills its parent.
+        pub width: f32 => Some;
+        /// Let the field shrink below its width instead of pushing its row wider.
+        pub min_width: f32 => Some;
+        pub radius: f32 => Some;
+        pub fill: Color => Some;
+        /// The typed text's colour, in place of the kit/theme default. Setting
+        /// this opts into the direct-build path so the colour reaches the editor.
+        pub ink: Color => Some;
     }
 
     /// Fill the parent's width (the default; spelled out where it matters).
@@ -127,31 +136,9 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Let the field shrink below its width instead of pushing its row wider.
-    pub fn min_width(mut self, width: f32) -> Self {
-        self.min_width = Some(width);
-        self
-    }
-
     /// Allow the field to shrink when the row is tight.
     pub fn shrink(mut self) -> Self {
         self.shrink = true;
-        self
-    }
-
-    /// Horizontal padding inside the box, for a field that draws its own border (default 0).
-    pub fn pad_x(mut self, pad: f32) -> Self {
-        self.pad_x = pad;
-        self
-    }
-
-    pub fn radius(mut self, radius: f32) -> Self {
-        self.radius = Some(radius);
-        self
-    }
-
-    pub fn fill(mut self, fill: Color) -> Self {
-        self.fill = Some(fill);
         self
     }
 
@@ -160,18 +147,12 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Placeholder text shown until the field has a value. The colour is
-    /// determined by the kit's theme tokens.
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = Some(text.into());
-        self
-    }
-
-    /// The typed text's colour, in place of the kit/theme default. Setting
-    /// this opts into the direct-build path so the colour reaches the editor.
-    pub fn ink(mut self, ink: Color) -> Self {
-        self.ink = Some(ink);
-        self
+    crate::ui::setters! {
+        /// Placeholder text shown until the field has a value. The colour is
+        /// determined by the kit's theme tokens.
+        pub placeholder: impl Into<String> => Into::into => Some;
+        /// The accessible name, when no visible label names the field.
+        pub label: impl Into<String> => Into::into => Some;
     }
 
     /// Protect the value like a password field.
@@ -180,39 +161,22 @@ impl<'a> TextField<'a> {
         self
     }
 
-    /// Refuse input and focus (React's `disabled`): the box is neither a
-    /// tab stop nor editable and dims. T070's workflow form disables the id
-    /// field while editing a saved workflow. T023-S1's column-mapping rows
-    /// also honour it; the kit renders the disabled state and takes no caret.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// The accessible name, when no visible label names the field.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
     pub fn on_edit<S: 'static>(
         mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
+        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
     ) -> Self {
-        self.bound = true;
-        let f1 = f.clone();
-        self.on_edit_act = Some(Box::new(move |e| e.on_edit(f1)));
-        self.on_edit_el = Some(Box::new(move |e: El| e.on_edit(f)));
+        self.on_edit = Some(Box::new(move |editor| match editor {
+            Editor::Kit(input) => Editor::Kit(input.on_edit(f)),
+            Editor::Direct(input) => Editor::Direct(input.on_edit(f)),
+        }));
         self
     }
 
-    pub fn on_submit<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
-    ) -> Self {
-        let f1 = f.clone();
-        self.on_submit_act = Some(Box::new(move |e| e.on_submit(f1)));
-        self.on_submit_el = Some(Box::new(move |e: El| e.on_submit(f)));
+    pub fn on_submit<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
+        self.on_submit = Some(Box::new(move |editor| match editor {
+            Editor::Kit(input) => Editor::Kit(input.on_submit(f)),
+            Editor::Direct(input) => Editor::Direct(input.on_submit(f)),
+        }));
         self
     }
 
@@ -223,11 +187,12 @@ impl<'a> TextField<'a> {
     /// element key, so both build paths install this there.
     pub fn on_key<S: 'static>(
         mut self,
-        f: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + Clone + 'static,
+        f: impl Fn(&mut S, &rune::KeyEvent, &mut rune::Tx) -> bool + 'static,
     ) -> Self {
-        let f1 = f.clone();
-        self.on_key_act = Some(Box::new(move |e| e.on_key(f1)));
-        self.on_key_el = Some(Box::new(move |e: El| e.on_input_key(f)));
+        self.on_key = Some(Box::new(move |editor| match editor {
+            Editor::Kit(input) => Editor::Kit(input.on_key(f)),
+            Editor::Direct(input) => Editor::Direct(input.on_input_key(f)),
+        }));
         self
     }
 
@@ -235,13 +200,11 @@ impl<'a> TextField<'a> {
     /// `TextEdit` (the kit's `on_change`, installed on both build paths via
     /// the input change event). T070's workflow command-input fields coerce
     /// their typed text into the draft here.
-    pub fn on_change<S: 'static>(
-        mut self,
-        f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
-    ) -> Self {
-        let f1 = f.clone();
-        self.on_change_act = Some(Box::new(move |e| e.on_change(f1)));
-        self.on_change_el = Some(Box::new(move |e: El| e.on_input_change(f)));
+    pub fn on_change<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
+        self.on_change = Some(Box::new(move |editor| match editor {
+            Editor::Kit(input) => Editor::Kit(input.on_change(f)),
+            Editor::Direct(input) => Editor::Direct(input.on_input_change(f)),
+        }));
         self
     }
 
@@ -250,62 +213,82 @@ impl<'a> TextField<'a> {
         // edits (`can_focus` asks the input for its accessor), and that comes
         // from `on_edit`: a field without it never takes a caret.
         debug_assert!(
-            self.bound || self.disabled,
+            self.on_edit.is_some() || self.disabled,
             "a text field without on_edit cannot take focus"
         );
 
-        // A caller-specified ink colour must reach the editor text; kit's
-        // TextInput owns the inner element colour, so use the direct
-        // text_input path in that case (it still fills the full box height).
-        if self.ink.is_some() {
-            return self.build_direct(dark);
-        }
+        let mut editor = if let Some(ink) = self.ink {
+            let mut input = text_input(self.edit, self.style)
+                .key("input")
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .disabled(self.disabled)
+                .single_line()
+                .color(ink);
+            if let Some(text) = self.placeholder {
+                let hint = if dark { Color::WHITE } else { Color::BLACK };
+                input = input.placeholder(text, hint.alpha(0.45));
+            }
+            if self.secure {
+                input = input.secure();
+            }
+            if let Some(label) = self.label {
+                input = input.label(label);
+            }
+            Editor::Direct(input)
+        } else {
+            let mut input = TextInput::new(self.edit)
+                .text_style(self.style)
+                .height(self.height)
+                .width(self.width)
+                .disabled(self.disabled);
+            // A search row with its own surface should not get a second shell.
+            if self.border.is_none() && self.fill.as_ref().map_or(true, |c| c.a == 0.0) {
+                input = input.plain();
+            }
+            if let Some(text) = self.placeholder {
+                input = input.placeholder(text);
+            }
+            if self.secure {
+                input = input.secure();
+            }
+            if let Some(label) = self.label {
+                input = input.label(label);
+            }
+            Editor::Kit(input)
+        };
 
-        let k = kit(dark);
-
-        // A field embedded inside a caller-drawn container (nav search row,
-        // home filter row) sets no chrome of its own; render the kit field
-        // plain so it doesn't paint a second shell. Explicit chrome (fill /
-        // border / radius) or an explicit transparent fill means the caller
-        // wants to own the surface — plain keeps the kit's default shell out
-        // of the way and we apply the requested chrome after.
-        let embedded = self.border.is_none() && self.fill.as_ref().map_or(true, |c| c.a == 0.0);
-
-        let mut ti = rune_kit::TextInput::new(self.edit)
-            .text_style(self.style)
-            .height(self.height)
-            .width(self.width)
-            .disabled(self.disabled);
-        if embedded {
-            ti = ti.plain();
-        }
-        if let Some(text) = &self.placeholder {
-            ti = ti.placeholder(text.clone());
-        }
-        if self.secure {
-            ti = ti.secure();
-        }
-        if let Some(label) = self.label {
-            ti = ti.label(label);
-        }
-        // A disabled field must not bind `on_edit`: that accessor is what makes
-        // a rune text box focusable, so leaving it on would keep a "disabled"
-        // field editable from the keyboard.
+        // Only the change observer is installed on disabled fields.
         if !self.disabled {
-            if let Some(act) = self.on_edit_act {
-                ti = act(ti);
-            }
-            if let Some(act) = self.on_submit_act {
-                ti = act(ti);
-            }
-            if let Some(act) = self.on_key_act {
-                ti = act(ti);
+            for bind in [self.on_edit, self.on_submit, self.on_key]
+                .into_iter()
+                .flatten()
+            {
+                editor = bind(editor);
             }
         }
-        if let Some(act) = self.on_change_act {
-            ti = act(ti);
+        if let Some(bind) = self.on_change {
+            editor = bind(editor);
         }
-        let mut e = ti.build(k).key(self.key);
+
+        let mut e = match editor {
+            Editor::Kit(input) => input.build(kit(dark)).key(self.key),
+            Editor::Direct(input) => {
+                let mut row = rune::row()
+                    .key(self.key)
+                    .h(self.height)
+                    .center_y()
+                    .child(input);
+                if self.disabled {
+                    row = row.layer_opacity(0.5);
+                }
+                match self.width {
+                    Some(width) => row.w(width),
+                    None => row.w_full(),
+                }
+            }
+        };
         if self.disabled {
             e = e.disabled(true);
         }
@@ -336,88 +319,14 @@ impl<'a> TextField<'a> {
         }
         e
     }
+}
 
-    /// Direct `text_input` build used when the caller needs control the kit
-    /// cannot express (custom text/placeholder ink). Keeps the whole box as
-    /// the hit target and exposes an inner "input" element so audits/tests can
-    /// inspect the editor, mirroring the kit's structure.
-    fn build_direct(self, dark: bool) -> El {
-        let mut input = text_input(self.edit, self.style)
-            .key("input")
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .disabled(self.disabled)
-            .single_line();
-        if let Some(text) = self.placeholder {
-            // No caller-specified placeholder colour in the kit-delegated
-            // contract; use a theme-aware hint colour.
-            let hint = if dark {
-                Color::WHITE.alpha(0.45)
-            } else {
-                Color::BLACK.alpha(0.45)
-            };
-            input = input.placeholder(text, hint);
-        }
-        if let Some(ink) = self.ink {
-            input = input.color(ink);
-        }
-        if self.secure {
-            input = input.secure();
-        }
-        if let Some(label) = self.label {
-            input = input.label(label);
-        }
-        if !self.disabled {
-            if let Some(act) = self.on_edit_el {
-                input = act(input);
-            }
-            if let Some(act) = self.on_submit_el {
-                input = act(input);
-            }
-            if let Some(act) = self.on_key_el {
-                input = act(input);
-            }
-        }
-        if let Some(act) = self.on_change_el {
-            input = act(input);
-        }
+impl super::kit::KitBorder for TextField<'_> {
+    fn outlined(self, kit: &rune_kit::Kit, radius: f32) -> Self {
+        self.radius(radius).border(1.0, kit.c.border_base)
+    }
 
-        // Wrap in a full-height row that centres the editor line, so the whole
-        // box remains a hit target (matching the kit's outer structure).
-        use rune::row;
-        let mut e = row().key(self.key).h(self.height).center_y().child(input);
-        if self.disabled {
-            e = e.disabled(true).layer_opacity(0.5);
-        }
-        match self.width {
-            Some(width) => e = e.w(width),
-            None => e = e.w_full(),
-        }
-        if self.grow {
-            e = e.grow(1.0).min_w(0.0);
-        }
-        if let Some(min) = self.min_width {
-            e = e.min_w(min);
-        }
-        if self.shrink {
-            e = e.shrink();
-        }
-        if self.pad_x > 0.0 {
-            e = e.px(self.pad_x);
-        }
-        if let Some(radius) = self.radius {
-            e = e.radius(radius);
-        }
-        if let Some(fill) = self.fill {
-            e = e.fill(fill);
-        }
-        if let Some((width, color)) = self.border {
-            e = e.border(width, color);
-        }
-        if self.disabled {
-            e = e.disabled(true);
-        }
-        e
+    fn framed(self, kit: &rune_kit::Kit, radius: f32, fill: Color) -> Self {
+        self.outlined(kit, radius).fill(fill)
     }
 }

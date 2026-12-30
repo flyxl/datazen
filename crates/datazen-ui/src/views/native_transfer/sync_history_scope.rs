@@ -1,5 +1,6 @@
 //! A recovered history run starts at scope review. The comparison still requires a press.
 
+use crate::ui::button::{self, KeyedButton};
 use crate::{
     i18n::t,
     native_transfer_state::SyncRecoveryScope,
@@ -8,7 +9,7 @@ use crate::{
 };
 use datazen_ui_api::native_transfer::NativeSyncHistoryReview;
 use rune::{col, tok, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 const COMPARE: &str = "native-sync-compare";
 const CONFIRM: &str = "data-sync-reconfirm-scope";
@@ -72,14 +73,11 @@ fn keyboard_button(
     enabled: bool,
     on_press: fn(&mut AppState),
 ) -> El {
-    let mut button = Button::new(label)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Small)
-        .disabled(!enabled);
+    let mut button = button::small(label, ButtonVariant::Neutral).disabled(!enabled);
     if enabled {
         button = button.on_press(on_press);
     }
-    let element = button.build(kit(dark)).key(key);
+    let element = button.build_keyed(kit(dark), key);
     if enabled {
         focused_enter(element, key.into(), move |state, _| on_press(state))
     } else {

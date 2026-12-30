@@ -127,3 +127,27 @@ fn mounted_home_counts_only_distinct_saved_group_memberships_before_filtering() 
     rt.frame(0.0);
     assert_groups(&rt, 0);
 }
+
+#[test]
+fn desktop_lookups_keep_live_ownership_distinct_from_demo_and_duplicate_names() {
+    let mut state = AppState::default();
+    let demo = state
+        .visible_profiles()
+        .first()
+        .expect("demo inventory")
+        .clone();
+    state.desktop_connection = Some(demo.id.clone());
+    assert!(state.visible_profile(&demo.id).is_some());
+    assert!(state.current_desktop_profile().is_none());
+    state.desktop_connections = Some(Vec::new());
+    assert!(state.visible_profiles().is_empty());
+    assert!(state.unique_desktop_profile(&demo.id).is_none());
+
+    let mut other = demo.clone();
+    other.name.push_str(" duplicate");
+    state.desktop_connections = Some(vec![demo.clone(), other]);
+    assert_eq!(state.current_desktop_profile(), Some(&demo));
+    assert!(state.unique_desktop_profile(&demo.id).is_none());
+    state.desktop_connections = Some(vec![demo.clone()]);
+    assert_eq!(state.unique_desktop_profile(&demo.id), Some(&demo));
+}

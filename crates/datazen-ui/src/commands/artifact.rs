@@ -1,22 +1,4 @@
-//! Port of `packages/frontend/src/commands/artifact.ts` (T130).
-//!
-//! One command: the published-result artifact export. The Host owns
-//! identity, partial-result confirmation and the save destination; the UI
-//! only passes the artifact id and reads the two-arm receipt.
-//!
-//! ## What maps where
-//!
-//! - `invoke('export_artifact', { request: { artifactId } })` becomes
-//!   [`export_artifact_request`]: the exact wire bag (`request` wrapper
-//!   included), the `schema_diff` runner's shaper pattern.
-//! - `ArtifactExportResponse` (the tagged union) is
-//!   [`ArtifactExportResponse`] with its serde shape — the host decodes
-//!   the IPC answer straight into it. T057 carried the same arms as
-//!   `query_artifact_export::ArtifactExportReceipt`; that type is now a
-//!   re-export of this one, the single source.
-//!
-//! Known deltas: none behavioural.
-
+//! Receipt shared by the query artifact export controls.
 use serde::{Deserialize, Serialize};
 
 /// React `ArtifactExportResponse`: the Host's answer to the export.
@@ -35,29 +17,9 @@ pub enum ArtifactExportResponse {
     },
 }
 
-/// `artifactCommands.exportArtifact(artifactId)`: the
-/// `export_artifact` legacy call's exact wire bag.
-pub fn export_artifact_request(artifact_id: &str) -> (&'static str, serde_json::Value) {
-    (
-        "export_artifact",
-        serde_json::json!({ "request": { "artifactId": artifact_id } }),
-    )
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
-
-    #[test]
-    fn the_wire_bag_wraps_the_id_in_request() {
-        assert_eq!(
-            export_artifact_request("artifact-1"),
-            (
-                "export_artifact",
-                serde_json::json!({ "request": { "artifactId": "artifact-1" } })
-            )
-        );
-    }
 
     #[test]
     fn the_receipt_decodes_both_arms() {

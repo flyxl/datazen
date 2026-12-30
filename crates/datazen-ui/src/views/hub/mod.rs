@@ -1,4 +1,5 @@
 //! Global work resumption and SQL resources share the live workspace owners.
+use crate::ui::button::KeyedButton;
 mod activity;
 mod files;
 mod library;
@@ -11,11 +12,11 @@ use crate::{
     icons::*,
     state_def::AppState,
     types::Section,
-    ui::{dialog::focused_enter, field::TextField, kit::kit, theme::colors},
+    ui::{dialog::on_activate, field::TextField, kit::kit, theme::colors},
 };
 use datazen_ui_api::{TabKind, WorkspaceApi};
 use rune::{col, icon, row, text, El, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 use std::{collections::HashMap, path::PathBuf, rc::Rc};
 
 #[derive(Default)]
@@ -52,16 +53,16 @@ fn button(
     dark: bool,
     action: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
-    let control = Button::new(label.to_owned())
-        .variant(if primary {
+    let control = crate::ui::button::regular(
+        label.to_owned(),
+        if primary {
             ButtonVariant::Submit
         } else {
             ButtonVariant::Outline
-        })
-        .build(kit(dark))
-        .key(key.to_owned())
-        .on_press_tx(action.clone());
-    focused_enter(control, key.to_owned(), action)
+        },
+    )
+    .build_keyed(kit(dark), key.to_owned());
+    on_activate(control, key.to_owned(), action)
 }
 
 fn chip(
@@ -93,9 +94,8 @@ fn chip(
             text(label.to_owned())
                 .font(TextStyle::new(12., 600.))
                 .color(if active { c.accent } else { c.fg_secondary }),
-        )
-        .on_press_tx(action.clone());
-    focused_enter(control, key.to_owned(), action)
+        );
+    on_activate(control, key.to_owned(), action)
 }
 
 fn hint(label: &str, dark: bool) -> El {
@@ -126,9 +126,7 @@ fn item(
     action: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let c = colors(dark);
-    let control = row()
-        .key(key.clone())
-        .w_full()
+    let control = crate::ui::layout::full_row(key.clone())
         .min_w(0.)
         .h(44.)
         .px(14.)
@@ -159,9 +157,8 @@ fn item(
                 .shrink()
                 .truncate(),
         )
-        .child(icon(&ICON_CHEVRON_RIGHT, 14.).color(c.fg_muted))
-        .on_press_tx(action.clone());
-    focused_enter(control, key, action)
+        .child(icon(&ICON_CHEVRON_RIGHT, 14.).color(c.fg_muted));
+    on_activate(control, key, action)
 }
 
 fn tab_item(state: &AppState, tab: &datazen_ui_api::Tab, dark: bool) -> El {
@@ -190,7 +187,7 @@ fn tab_item(state: &AppState, tab: &datazen_ui_api::Tab, dark: bool) -> El {
             {
                 return;
             }
-            if s.tabs.tabs().iter().any(|t| t.id == id) {
+            if s.tabs.get(id).is_some() {
                 s.select(Section::Workspace);
                 if s.active == Section::Workspace && s.tabs.selected().map(|t| t.id) != Some(id) {
                     s.select_tab(id);
@@ -202,9 +199,7 @@ fn tab_item(state: &AppState, tab: &datazen_ui_api::Tab, dark: bool) -> El {
 }
 
 fn shell(key: &str, body: El) -> El {
-    col()
-        .key(key.to_owned())
-        .w_full()
+    crate::ui::layout::full_column(key.to_owned())
         .h_full()
         .min_w(0.)
         .min_h(0.)

@@ -265,7 +265,7 @@ impl AppState {
         self.query_alias_columns.shown = None;
         let Some(scope) = self
             .native_from_completion_scope()
-            .filter(|scope| self.native_completion_has_verified_sqlite_dialect(scope))
+            .filter(|scope| self.native_completion_has_verified_catalog_dialect(scope))
         else {
             return false;
         };

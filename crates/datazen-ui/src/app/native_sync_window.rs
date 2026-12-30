@@ -8,7 +8,6 @@ use crate::{
     native_transfer_state::NativeTool,
     state_def::AppState,
     types::Section,
-    views::appearance_section::ThemeMode,
 };
 use datazen_ui_api::native_transfer::TransferSide;
 use rune::{App, AppHandle, AppSpec, Cx, El, Titlebar, Tx, WindowHandle, WindowSpec};
@@ -345,11 +344,7 @@ fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     with_language(state.builtin_language(), || {
-        let dark = match state.theme_mode() {
-            ThemeMode::Light => false,
-            ThemeMode::Dark => true,
-            ThemeMode::System => cx.system_dark(),
-        };
+        let dark = state.theme_mode().resolve_dark(|| cx.system_dark());
         let tool = state.native_transfer.tool;
         let root = match tool {
             NativeTool::SchemaDiff => "native-schema-diff-window",
@@ -368,16 +363,15 @@ mod tests {
     use rune::{Env, Runtime};
 
     struct EmbeddedOnly;
-    impl DesktopAdapter for EmbeddedOnly {
+    datazen_ui_api::default_desktop_ports!(EmbeddedOnly, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for EmbeddedOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
-        fn supports_native_transfer(&self) -> bool {
-            true
-        }
-        fn supports_native_migration_history(&self) -> bool {
-            true
-        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for EmbeddedOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -388,10 +382,27 @@ mod tests {
         ) -> Result<TablePage, String> {
             Err("unused".into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("Data Sync surface must not write")
         }
     }
+
+    impl datazen_ui_api::ports::TransferPort for EmbeddedOnly {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+
+        fn supports_native_migration_history(&self) -> bool {
+            true
+        }
+    }
+
+    impl DesktopAdapter for EmbeddedOnly {}
 
     #[test]
     fn detached_migration_windows_keep_default_and_minimum_sizes() {

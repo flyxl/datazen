@@ -156,49 +156,52 @@ pub(super) fn relations_with_policy(
     let Some(node) = catalog.databases.iter().find(|db| db.name == database) else {
         return Vec::new();
     };
-    let quote = BaseTableSqlGenerator::new("\"");
-    let mut items: Vec<String> = node
-        .schemas
-        .iter()
-        .flat_map(|schema| {
-            schema
-                .tables
-                .iter()
-                .chain(&schema.views)
-                .filter(move |table| starts_with_ignore_ascii_case(table, prefix))
-                .map(|table| (schema.name.as_str(), table.as_str()))
-        })
-        .flat_map(|(schema, table)| {
-            use NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
+    let matching = node.schemas.iter().flat_map(|schema| {
+        schema
+            .tables
+            .iter()
+            .chain(&schema.views)
+            .filter(move |table| starts_with_ignore_ascii_case(table, prefix))
+            .map(|table| (schema.name.as_str(), table.as_str()))
+    });
+    catalog_items(matching, policy, |(schema, table), quote| {
+        if schema.is_empty() {
+            quote(table)
+        } else {
+            format!("{}.{}", quote(schema), quote(table))
+        }
+    })
+}
 
-            let qualify = |name: &dyn Fn(&str) -> String| {
-                if schema.is_empty() {
-                    name(table)
+/// Quote each identifier independently, then rank the fully qualified labels.
+/// Callers choose which parts are identifiers and which are literal prefixes.
+pub(super) fn catalog_items<T>(
+    entries: impl Iterator<Item = T>,
+    policy: Option<(NativeEditorCompletionQuotePolicy, &SqlCompletionDialect)>,
+    label: impl Fn(&T, &dyn Fn(&str) -> String) -> String,
+) -> Vec<String> {
+    use NativeEditorCompletionQuotePolicy::{Always, Unquoted};
+
+    let fallback = BaseTableSqlGenerator::new("\"");
+    let mut items = Vec::new();
+    for entry in entries {
+        let Some((policy, dialect)) = policy else {
+            items.push(label(&entry, &|name| fallback.quote(name)));
+            continue;
+        };
+        if policy != Always {
+            items.push(label(&entry, &|name| {
+                if dialect.should_quote_identifier(name) {
+                    dialect.quote_identifier(name)
                 } else {
-                    format!("{}.{}", name(schema), name(table))
+                    name.to_owned()
                 }
-            };
-            let Some((policy, dialect)) = policy else {
-                return [Some(qualify(&|name| quote.quote(name))), None];
-            };
-            let quoted = || qualify(&|name| dialect.quote_identifier(name));
-            let minimally_quoted = || {
-                qualify(&|name| {
-                    if dialect.should_quote_identifier(name) {
-                        dialect.quote_identifier(name)
-                    } else {
-                        name.to_owned()
-                    }
-                })
-            };
-            match policy {
-                Always => [Some(quoted()), None],
-                Unquoted => [Some(minimally_quoted()), None],
-                Both => [Some(minimally_quoted()), Some(quoted())],
-            }
-        })
-        .flatten()
-        .collect();
+            }));
+        }
+        if policy != Unquoted {
+            items.push(label(&entry, &|name| dialect.quote_identifier(name)));
+        }
+    }
     items.sort_unstable();
     items.dedup();
     items.truncate(COMPLETION_LIMIT);

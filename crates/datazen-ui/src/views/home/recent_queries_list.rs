@@ -27,15 +27,19 @@
 //! The connection landing mounts this section from
 //! `views/connections_home/recent.rs` and supplies its host actions.
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, icon as rune_icon, row, text, El, Key, KeyEvent, Tx};
+use rune::{icon as rune_icon, row, text, El, Key, KeyEvent, Tx};
 
 use crate::i18n::t;
 use crate::icons::{
     ICON_CHECK, ICON_CHEVRON_RIGHT, ICON_CLOCK, ICON_COPY, ICON_LOADER2, ICON_PLAY,
 };
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 pub const MAX_VISIBLE: usize = 5;
 pub const COPIED_FEEDBACK_MS: u64 = 2000;
@@ -155,72 +159,47 @@ fn chrono_date(timestamp_ms: i64) -> String {
     }
 }
 
-/// Host requests behind the three actions.
-pub struct RecentQueriesHostPort<S> {
-    pub on_select: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
-    pub on_open_history: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_copy: Option<Rc<dyn Fn(&mut S, &str, &str) + 'static>>,
-    pub on_copied_change: Option<Rc<dyn Fn(&mut S, Option<String>, bool) + 'static>>,
-}
-
-impl<S> Default for RecentQueriesHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_select: None,
-            on_open_history: None,
-            on_copy: None,
-            on_copied_change: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// Host requests behind the three actions.
+    pub struct RecentQueriesHostPort<S> {
+        pub on_select: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
+        pub on_open_history: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_copy: Option<Rc<dyn Fn(&mut S, &str, &str) + 'static>>,
+        pub on_copied_change: Option<Rc<dyn Fn(&mut S, Option<String>, bool) + 'static>>,
     }
 }
 
 /// Build the section.
 pub fn build<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: RecentQueriesHostPort<S>) -> El {
     let k = kit(dark);
-    let mut section = col().key(ROOT_KEY).w_full().gap(10.0).child(
-        row()
-            .key("home-recent-queries-section")
-            .w_full()
+    let mut section = layout::stack(ROOT_KEY, 10.0).child(
+        layout::full_row("home-recent-queries-section")
             .h(20.0)
             .center_y()
             .child(
-                text(t("connWin.home.recentQueries"))
+                k.muted_text(t("connWin.home.recentQueries"), k.ty.small_medium)
                     .key(TITLE_KEY)
-                    .font(k.ty.small_medium)
-                    .color(k.c.text_muted)
                     .grow(1.0),
             )
             .child(view_all(dark, &host)),
     );
     if !vm.entries.is_empty() || vm.show_empty_state {
         section = section.child(
-            col()
-                .key(CARD_KEY)
-                .w_full()
-                .radius(12.0)
-                .border(1.0, k.c.border_base)
-                .fill(k.c.layer_02)
+            layout::full_column(CARD_KEY)
+                .framed(k, 12.0, k.c.layer_02)
                 .padding(16.0)
                 .child(card_body(vm, dark, &host)),
         );
     }
     if vm.loading {
         section = section.child(
-            row()
-                .key("connections-recent-loading")
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row("connections-recent-loading", 8.0)
                 .child(
                     rune_icon(&ICON_LOADER2, 14.0)
                         .key("connections-recent-loading-spinner")
                         .color(k.c.text_muted),
                 )
-                .child(
-                    text(t("common.loading"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
+                .child(typography::secondary(k, t("common.loading"))),
         );
     }
     section
@@ -231,11 +210,7 @@ fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
     let mut button = super::link_button(VIEW_ALL_KEY, 4.0, k.c.text_accent)
         .gap(4.0)
         .center_y()
-        .child(
-            text(t("connWin.home.viewAll"))
-                .font(k.ty.text_small)
-                .color(k.c.text_accent),
-        )
+        .child(k.accent_text(t("connWin.home.viewAll"), k.ty.text_small))
         .child(rune_icon(&ICON_CHEVRON_RIGHT, 12.0).color(k.c.text_accent))
         .child(
             row()
@@ -258,10 +233,7 @@ fn view_all<S: 'static>(dark: bool, host: &RecentQueriesHostPort<S>) -> El {
 fn card_body<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: &RecentQueriesHostPort<S>) -> El {
     let k = kit(dark);
     if vm.entries.is_empty() {
-        return col()
-            .key(EMPTY_KEY)
-            .w_full()
-            .gap(8.0)
+        return layout::stack(EMPTY_KEY, 8.0)
             .center()
             .child(
                 rune_icon(&ICON_CLOCK, 24.0)
@@ -269,13 +241,11 @@ fn card_body<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: &RecentQueriesH
                     .opacity(0.4),
             )
             .child(
-                text(t("connWin.home.noRecentQueries"))
-                    .key("home-recent-empty-i18n")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
+                typography::secondary(k, t("connWin.home.noRecentQueries"))
+                    .key("home-recent-empty-i18n"),
             );
     }
-    let mut body = col().key("connections-recent-rows").w_full().gap(8.0);
+    let mut body = layout::stack("connections-recent-rows", 8.0);
     for entry in vm.visible_entries() {
         body = body.child(recent_row(vm, entry, dark, host));
     }
@@ -293,12 +263,7 @@ fn recent_row<S: 'static>(
     let relative = relative_label(entry.executed_at_ms, vm.now_ms);
     let copied = vm.copied_row_id() == Some(entry.id.as_str());
 
-    let mut meta = row()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(6.0)
-        .center_y()
-        .clip_soft(0.0);
+    let mut meta = row().flex_width().gap(6.0).center_y().clip_soft(0.0);
     meta = meta.child(
         row()
             .key(format!("home-query-status-{}", entry.id))
@@ -311,25 +276,21 @@ fn recent_row<S: 'static>(
             }),
     );
     meta = meta.child(
-        text(source.clone())
+        k.muted_text(source.clone(), k.ty.small)
             .key(format!("home-query-source-{}", entry.id))
-            .font(k.ty.small)
-            .color(k.c.text_muted)
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .truncate(),
     );
     if let Some(relative) = relative {
-        meta = meta.child(text("·").font(k.ty.text_small).color(k.c.text_muted));
-        meta = meta.child(text(relative).font(k.ty.text_small).color(k.c.text_muted));
+        meta = meta.child(typography::secondary(k, "·"));
+        meta = meta.child(typography::secondary(k, relative));
     }
     meta = meta
-        .child(text("·").font(k.ty.text_small).color(k.c.text_muted))
-        .child(
-            text(format!("{}ms", entry.execution_time_ms))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        );
+        .child(typography::secondary(k, "·"))
+        .child(typography::secondary(
+            k,
+            format!("{}ms", entry.execution_time_ms),
+        ));
 
     let mut actions = row().gap(6.0).center_y().shrink();
     if host.on_select.is_some() {
@@ -344,9 +305,7 @@ fn recent_row<S: 'static>(
                     .group_color(k.c.text_accent),
             )
             .child(
-                text(t("connWin.home.queries.rerun"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
+                typography::secondary(k, t("connWin.home.queries.rerun"))
                     .group_color(k.c.text_accent),
             );
         if let Some(on_select) = &host.on_select {
@@ -396,32 +355,24 @@ fn recent_row<S: 'static>(
     }
     actions = actions.child(copy);
 
-    let mut row_el = col()
-        .key(format!("connections-recent-row-{}", entry.id))
-        .w_full()
-        .gap(4.0)
+    let mut row_el = layout::stack(format!("connections-recent-row-{}", entry.id), 4.0)
         .padding(10.0)
-        .radius(8.0)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.surface_base)
+        .framed(k, 8.0, k.c.surface_base)
         .hover(k.c.surface_raised)
         .hover_border(k.alpha(k.c.text_accent, 0.4))
         .hover_group()
         .cursor(rune::Cursor::Pointer)
         .child(
             row()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .gap(8.0)
                 .center_y()
                 .child(meta)
                 .child(actions),
         )
         .child(
-            text(entry.sql.clone())
+            typography::muted_code(k, entry.sql.clone())
                 .key(format!("home-query-sql-{}", entry.id))
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
                 .group_color(k.c.text_base)
                 .truncate(),
         );
@@ -455,7 +406,6 @@ pub fn row_activates(key: &KeyEvent) -> bool {
 }
 
 /// Host-side copy feedback deadline helper (`tx.wake_after`).
-#[allow(dead_code)] // helper; remove when the host wires copy.
 pub fn schedule_copied_reset(tx: &mut Tx) {
     tx.wake_after(std::time::Duration::from_millis(COPIED_FEEDBACK_MS));
 }

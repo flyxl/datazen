@@ -1,4 +1,5 @@
 //! The shared Data Export dialog, mounted from a real table grid or its row detail.
+use crate::ui::button::KeyedButton;
 use std::{
     sync::{atomic::Ordering, mpsc::TryRecvError},
     time::Duration,
@@ -10,7 +11,7 @@ use datazen_ui_api::{
     NativeTableRowCount,
 };
 use rune::{El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     components::{
@@ -24,7 +25,7 @@ use crate::{
         },
     },
     i18n::t,
-    ui::{dialog::focused_enter, kit::kit},
+    ui::{dialog::on_activate, kit::kit},
     AppState, Section,
 };
 
@@ -104,12 +105,9 @@ pub(super) fn trigger(
     } else {
         (t("export.export"), t("common.exportData"))
     };
-    let button = Button::new(label)
+    let button = crate::ui::button::small(label, ButtonVariant::Ghost)
         .icon(&crate::icons::ICON_DOWNLOAD)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .build(kit(dark))
-        .key(key)
+        .build_keyed(kit(dark), key)
         .help(hint);
     let run = move |state: &mut AppState, tx: &mut Tx| {
         if page(state).as_ref() != Some(&(owner.clone(), tab))
@@ -119,11 +117,7 @@ pub(super) fn trigger(
         }
         open(state, tx, key, scope, row);
     };
-    Some(focused_enter(
-        button.on_press_tx(run.clone()),
-        key.into(),
-        run,
-    ))
+    Some(on_activate(button, key.into(), run))
 }
 
 pub(super) fn can_context_export(state: &AppState) -> bool {
@@ -164,11 +158,7 @@ pub(super) fn open(
         return;
     }
     let engine = state
-        .desktop_connections
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .find(|profile| profile.id == page.connection)
+        .desktop_profile(&page.connection)
         .map(|profile| profile.engine.clone());
     let primary_key_columns = state.grid.primary_key_columns().to_vec();
     let detail = row.filter(|&row| row < state.grid.rows);

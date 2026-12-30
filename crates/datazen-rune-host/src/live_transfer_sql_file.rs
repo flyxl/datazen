@@ -1,6 +1,7 @@
 //! Native SQL artifact export. The independent window owns the destination
 //! capability and the worker only reads the reviewed source connection.
 
+use datazen_driver_bundle::file as local_db;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,13 +223,13 @@ async fn open_source(
         });
     }
     let mut config = super::live_transfer::profile(service, &picked.connection_id).await?;
-    if datazen_driver_sqlite::sqlite_existing_file_identity(destination)
+    if datazen_driver_bundle::file::identity(destination)
         .is_ok_and(|identity| identity == picked.identity)
     {
         return Err("Select an output file different from the source database.".into());
     }
     config.read_only = true;
-    let driver = super::live_transfer::driver(registry).await?;
+    let driver = super::transfer_support::file_driver(registry).await?;
     let handle = driver
         .connect(&config)
         .await
@@ -243,7 +244,7 @@ async fn open_source(
     }
     let endpoint = Endpoint {
         db_session_id: handle.id.clone(),
-        database: "main".to_owned(),
+        database: local_db::CATALOG.to_owned(),
         schema: None,
     };
     Ok(Source {

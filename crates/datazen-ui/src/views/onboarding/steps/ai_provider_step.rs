@@ -67,11 +67,11 @@
 
 // The onboarding wizard host (T114's `ai` seat, the first-run window's
 // journey) is the production consumer; this crate's audit is the second.
-use rune::{col, icon, row, text, El, TextStyle};
+use rune::{col, icon, text, El, TextStyle};
 
 use crate::i18n::t;
 use crate::icons::ICON_INFO;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::views::settings::ai::model_profile_form::{
     FormVariant, ModelProfileForm, ModelProfileFormSlots,
 };
@@ -161,12 +161,8 @@ impl<S: 'static> AiProviderStep<S> {
             // carrying the shared form in its inline variant (the journey
             // footer's Finish owns the primary action).
             .child(
-                col()
-                    .key("onboarding-step-s2-ai-card")
-                    .w_full()
-                    .radius(k.radius.lg)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.surface_base)
+                crate::ui::layout::full_column("onboarding-step-s2-ai-card")
+                    .framed(k, k.radius.lg, k.c.surface_base)
                     // Rune paints its border inside; CSS adds the 1px edge to p-5.
                     .px(21.0)
                     .py(21.0)
@@ -176,9 +172,7 @@ impl<S: 'static> AiProviderStep<S> {
             // rounded-[10px] border border-accent/16 bg-accent/5 p-3.5
             // text-[12.5px] leading-[1.6] text-fg-secondary.
             .child(
-                row()
-                    .key("onboarding-step-s2-ai-security-note")
-                    .w_full()
+                crate::ui::layout::full_row("onboarding-step-s2-ai-security-note")
                     .mt(20.0)
                     .gap(10.0)
                     .radius(7.5)

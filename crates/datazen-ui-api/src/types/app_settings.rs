@@ -48,17 +48,19 @@ use crate::types::client_settings::{ExecutionSettings, UserPreferences};
 use crate::types::table_settings::{DefaultTableSort, GridDensity, RowCountMode};
 use crate::types::value_presentation::StoredValuePresentationSettings;
 
-/// React `AppSettings.logLevel`'s inline union `'trace' | 'debug' | 'info' |
-/// 'warn' | 'error'` — the log verbosity the app persists. React declares
-/// it inline with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LogLevel {
-    Trace,
-    Debug,
-    Info,
-    Warn,
-    Error,
+wire_enum! {
+    /// React `AppSettings.logLevel`'s inline union `'trace' | 'debug' | 'info' |
+    /// 'warn' | 'error'` — the log verbosity the app persists. React declares
+    /// it inline with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum LogLevel {
+        Trace => "trace",
+        Debug => "debug",
+        Info => "info",
+        Warn => "warn",
+        Error => "error",
+    }
 }
 
 impl LogLevel {
@@ -70,17 +72,6 @@ impl LogLevel {
             "warn" => Some(Self::Warn),
             "error" => Some(Self::Error),
             _ => None,
-        }
-    }
-
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Trace => "trace",
-            Self::Debug => "debug",
-            Self::Info => "info",
-            Self::Warn => "warn",
-            Self::Error => "error",
         }
     }
 }

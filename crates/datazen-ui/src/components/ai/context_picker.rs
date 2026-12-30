@@ -67,16 +67,17 @@
 // The production consumer is the AiInput wiring (the picker mounts from
 // the host's layer, anchored around the input); until then the component
 // tests are the only callers.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use rune::{col, icon, row, text, El, Key, KeyEvent, ScrollSpec};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_LEFT, ICON_FILE, ICON_FOLDER, ICON_LAYERS, ICON_TABLE};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// React's `MAX_RECENT`: the recents list cap.
@@ -459,31 +460,18 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
         }
     }
 
-    /// React's `query` prop (the `@`-word; empty means unfiltered).
-    pub fn query(mut self, query: impl Into<String>) -> Self {
-        self.query = query.into();
-        self
-    }
-
-    /// React's `position` prop (a host placement hint; see the deviations).
-    pub fn position(mut self, position: PickerPosition) -> Self {
-        self.position = position;
-        self
-    }
-
-    /// React's `dbSessionId` prop: presence alone gates the Tables
-    /// category (`Boolean(dbSessionId)`); the fetch inputs themselves
-    /// (`dbSessionId`, `database`) live with the host wiring.
-    pub fn db_session(mut self, db_session: Option<&'a str>) -> Self {
-        self.db_session = db_session;
-        self
-    }
-
-    /// Host-neutral equivalent of React's `Boolean(dbSessionId)` gate for
-    /// showing the Tables category when a host owns a non-IPC session key.
-    pub fn show_tables(mut self, show: bool) -> Self {
-        self.show_tables = Some(show);
-        self
+    crate::ui::setters! {
+        /// React's `query` prop (the `@`-word; empty means unfiltered).
+        pub query: impl Into<String> => Into::into;
+        /// React's `position` prop (a host placement hint; see the deviations).
+        pub position: PickerPosition;
+        /// React's `dbSessionId` prop: presence alone gates the Tables
+        /// category (`Boolean(dbSessionId)`); the fetch inputs themselves
+        /// (`dbSessionId`, `database`) live with the host wiring.
+        pub db_session: Option<&'a str>;
+        /// Host-neutral equivalent of React's `Boolean(dbSessionId)` gate for
+        /// showing the Tables category when a host owns a non-IPC session key.
+        pub show_tables: bool => Some;
     }
 
     /// The wire that binds the picker's rows to the host's state: the
@@ -497,27 +485,15 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
         self
     }
 
-    /// React's `onSelect` (a pick — the recents already advanced).
-    pub fn on_select(mut self, f: impl Fn(&mut S, ContextItem) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
-    }
-
-    /// Selection callback with the event transaction, for restoring focus
-    /// after the picker row is removed from the tree.
-    pub fn on_select_tx(
-        mut self,
-        f: impl Fn(&mut S, ContextItem, &mut rune::Tx) + 'static,
-    ) -> Self {
-        self.on_select_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onClose` (the root view's Escape; the click-away is the
-    /// host layer's job).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onSelect` (a pick — the recents already advanced).
+        on_select(&mut S, ContextItem);
+        /// Selection callback with the event transaction, for restoring focus
+        /// after the picker row is removed from the tree.
+        on_select_tx(&mut S, ContextItem, &mut rune::Tx);
+        /// React's `onClose` (the root view's Escape; the click-away is the
+        /// host layer's job).
+        on_close(&mut S);
     }
 
     /// React's `needsTables` / `needsFiles` / `loading` computation.
@@ -560,9 +536,7 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .radius(k.radius.lg)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01);
+            .framed(k, k.radius.lg, k.c.layer_01);
 
         // The back row, above every non-root view.
         if self.state.view() != PickerView::Root {
@@ -600,10 +574,8 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
                     .a11y_hidden(),
             )
             .child(
-                text(t("context.back"))
+                typography::caption(k, t("context.back"))
                     .key("context-picker-back-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .truncate(),
             );
         if let Some(access) = self.state_access.clone() {
@@ -616,10 +588,7 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
 
     /// React's loading row: the md spinner + the label.
     fn loading_row(&self, dark: bool, k: &rune_kit::Kit) -> El {
-        row()
-            .key("context-picker-loading")
-            .items_center()
-            .gap(8.0)
+        crate::ui::layout::control_group("context-picker-loading", 8.0)
             .px(12.0)
             .py(12.0)
             .child(
@@ -630,25 +599,18 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
                     .build(dark),
             )
             .child(
-                text(t("common.loading"))
-                    .key("context-picker-loading-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
+                typography::faint_caption(k, t("common.loading"))
+                    .key("context-picker-loading-label"),
             )
     }
 
     /// React's empty row.
     fn empty_row(&self, k: &rune_kit::Kit) -> El {
-        col()
-            .key("context-picker-empty")
-            .w_full()
+        crate::ui::layout::full_column("context-picker-empty")
             .px(12.0)
             .py(12.0)
             .child(
-                text(self.empty_label())
-                    .key("context-picker-empty-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
+                typography::faint_caption(k, self.empty_label()).key("context-picker-empty-label"),
             )
     }
 
@@ -734,17 +696,13 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
 
     /// React's section header.
     fn section_row(&self, label: &str, k: &rune_kit::Kit) -> El {
-        row()
-            .key(format!("context-section-{label}"))
-            .w_full()
+        crate::ui::layout::full_row(format!("context-section-{label}"))
             .px(12.0)
             .pb(2.0)
             .pt(8.0)
             .child(
-                text(label.to_owned())
+                k.faint_text(label.to_owned(), k.ty.text_xsmall_medium)
                     .key(format!("context-section-{label}-label"))
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_faint)
                     .truncate(),
             )
     }

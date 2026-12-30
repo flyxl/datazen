@@ -22,10 +22,15 @@
 //! - `schema-diff-option-row-{change}`: `~ change: target -> source` row
 //! - `schema-diff-identical`: the fallback line when nothing differs
 
-use rune::{col, text, Color, El};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{Color, El};
 
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 // ---------------------------------------------------------------------------
 // View models (mirror the React `TableSchemaDiff` / nested types)
@@ -33,7 +38,6 @@ use crate::ui::kit::kit;
 
 /// `ColumnDiffEntry` from `packages/frontend/src/types/index.ts`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct ColumnDiffVm {
     pub name: String,
     pub data_type: String,
@@ -41,7 +45,6 @@ pub struct ColumnDiffVm {
     pub is_primary_key: bool,
 }
 
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 impl ColumnDiffVm {
     pub fn new(
         name: impl Into<String>,
@@ -60,7 +63,6 @@ impl ColumnDiffVm {
 
 /// `ChangedColumnDiff` — one changed-column card.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct ChangedColumnDiffVm {
     pub name: String,
     pub source: ColumnDiffVm,
@@ -70,7 +72,6 @@ pub struct ChangedColumnDiffVm {
 
 /// `CheckConstraintDiffEntry`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct CheckConstraintDiffVm {
     pub name: String,
     pub expression: String,
@@ -79,7 +80,6 @@ pub struct CheckConstraintDiffVm {
 /// `TableOptionsSnapshot` (driver-sdk): the three option keys React indexes by
 /// `tableOptions.source[change]` / `tableOptions.target[change]`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct TableOptionsSnapshotVm {
     pub comment: Option<String>,
     pub engine: Option<String>,
@@ -102,7 +102,6 @@ impl TableOptionsSnapshotVm {
 
 /// `TableOptionsDiff`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct TableOptionsDiffVm {
     pub source: TableOptionsSnapshotVm,
     pub target: TableOptionsSnapshotVm,
@@ -112,7 +111,6 @@ pub struct TableOptionsDiffVm {
 /// `TableSchemaDiff` with the legacy aliases the React component falls back to:
 /// `missingOnTarget ?? added` and `extraOnTarget ?? removed`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct TableSchemaDiffVm {
     pub table: String,
     /// React `targetOnly`: the table exists only on the target.
@@ -131,7 +129,6 @@ pub struct TableSchemaDiffVm {
     pub table_options: Option<TableOptionsDiffVm>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 impl TableSchemaDiffVm {
     /// `diff.missingOnTarget ?? diff.added`.
     pub fn missing(&self) -> &[ColumnDiffVm] {
@@ -188,31 +185,33 @@ fn column_suffix(col: &ColumnDiffVm) -> String {
 /// Secondary text (React `text-fg-secondary`): mono, muted, wraps instead of
 /// overflowing at the minimum window width.
 fn mono_row(k: &rune_kit::Kit, key: &str, content: String) -> El {
-    text(content)
+    typography::muted_code(k, content)
         .key(key)
-        .font(k.ty.mono)
-        .color(k.c.text_muted)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .wrap_anywhere()
 }
 
-fn header(k: &rune_kit::Kit, key: &str, label: &str, color: Color) -> El {
-    text(label)
-        .key(key)
-        .font(k.ty.text_xsmall_medium)
-        .color(color)
-        .w_full()
-        .min_w(0.0)
-        .wrap_anywhere()
+fn section(
+    k: &rune_kit::Kit,
+    id: &str,
+    label: &str,
+    color: Color,
+    rows: impl IntoIterator<Item = El>,
+) -> El {
+    let header = styled_text(t(label), k.ty.text_xsmall_medium, color)
+        .key(format!("schema-diff-header-{id}"))
+        .fit_width()
+        .wrap_anywhere();
+    layout::flexible_stack(format!("schema-diff-section-{id}"), 2.0)
+        .child(header)
+        .children(rows)
 }
 
-fn section(key: &str, head: El, rows: Vec<El>) -> El {
-    let mut el = col().key(key).w_full().min_w(0.0).gap(2.0).child(head);
-    for row in rows {
-        el = el.child(row);
-    }
-    el
+fn check_text(sign: &str, constraint: &CheckConstraintDiffVm) -> String {
+    format!(
+        "{sign} {}: CHECK ({})",
+        constraint.name, constraint.expression
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -220,7 +219,6 @@ fn section(key: &str, head: El, rows: Vec<El>) -> El {
 // ---------------------------------------------------------------------------
 
 /// Plain-text summary for clipboard / ALTER hints.
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub fn format_schema_diff_text(diff: &TableSchemaDiffVm) -> String {
     let mut lines: Vec<String> = vec![format!("-- Schema diff: {}", diff.table)];
 
@@ -240,17 +238,8 @@ pub fn format_schema_diff_text(diff: &TableSchemaDiffVm) -> String {
             col.changes.join(", ")
         ));
     }
-    for constraint in diff.missing_checks() {
-        lines.push(format!(
-            "+ {}: CHECK ({})",
-            constraint.name, constraint.expression
-        ));
-    }
-    for constraint in diff.extra_checks() {
-        lines.push(format!(
-            "- {}: CHECK ({})",
-            constraint.name, constraint.expression
-        ));
+    for (sign, checks) in [("+", diff.missing_checks()), ("-", diff.extra_checks())] {
+        lines.extend(checks.iter().map(|check| check_text(sign, check)));
     }
     if let Some(options) = &diff.table_options {
         for change in &options.changes {
@@ -281,12 +270,10 @@ pub fn formatSchemaDiffText(diff: &TableSchemaDiffVm) -> String {
 
 /// `SchemaDiffPanel({ diff })` — a stateless builder; `build(dark)` returns the
 /// root element. `space-y-4` (16pt) separates sections.
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 pub struct SchemaDiffPanel {
     diff: TableSchemaDiffVm,
 }
 
-#[allow(dead_code)] // reusable port; wired by the schema-diff view track
 impl SchemaDiffPanel {
     pub fn new(diff: TableSchemaDiffVm) -> Self {
         Self { diff }
@@ -295,17 +282,14 @@ impl SchemaDiffPanel {
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let diff = self.diff;
-        let mut root = col().key("schema-diff-panel").w_full().min_w(0.0).gap(16.0);
+        let mut root = layout::flexible_stack("schema-diff-panel", 16.0);
 
         // `targetOnly` → danger-tinted box with the React data-testid key.
         if diff.target_only {
             root = root.child(
-                text(t("schemaDiff.targetOnlyDetail"))
+                typography::error_caption(k, t("schemaDiff.targetOnlyDetail"))
                     .key("schema-diff-target-only-detail")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap_anywhere()
                     .radius(4.0)
                     .border(1.0, k.alpha(k.c.danger.fg, 0.3))
@@ -314,165 +298,111 @@ impl SchemaDiffPanel {
             );
         }
 
-        // Missing on target (ADD) → success header, `+ name (type[-suffixes])`.
-        let missing = diff.missing();
-        if !missing.is_empty() {
-            let rows = missing
-                .iter()
-                .map(|col| {
-                    mono_row(
-                        k,
-                        &format!("schema-diff-missing-row-{}", col.name),
-                        format!("+ {} ({}{})", col.name, col.data_type, column_suffix(col)),
-                    )
-                })
-                .collect();
-            root = root.child(section(
-                "schema-diff-section-missing",
-                header(
-                    k,
-                    "schema-diff-header-missing",
-                    t("schemaDiff.missingOnTarget"),
-                    k.c.success.fg,
-                ),
-                rows,
-            ));
-        }
-
-        // Extra on target (DROP) → danger header, `- name (type[-suffixes])`.
-        let extra = diff.extra();
-        if !extra.is_empty() {
-            let rows = extra
-                .iter()
-                .map(|col| {
-                    mono_row(
-                        k,
-                        &format!("schema-diff-extra-row-{}", col.name),
-                        format!("- {} ({}{})", col.name, col.data_type, column_suffix(col)),
-                    )
-                })
-                .collect();
-            root = root.child(section(
-                "schema-diff-section-extra",
-                header(
-                    k,
-                    "schema-diff-header-extra",
-                    t("schemaDiff.extraOnTarget"),
-                    k.c.danger.fg,
-                ),
-                rows,
-            ));
-        }
-
-        // Changed columns → warning header, one bordered card per column.
-        if !diff.changed.is_empty() {
-            let mut rows = Vec::new();
-            for col in &diff.changed {
-                let base = format!("schema-diff-changed-{}", col.name);
-                let card = col_block(k, &base, col);
-                rows.push(card);
+        for (columns, id, label, sign, color) in [
+            (
+                diff.missing(),
+                "missing",
+                "schemaDiff.missingOnTarget",
+                "+",
+                k.c.success.fg,
+            ),
+            (
+                diff.extra(),
+                "extra",
+                "schemaDiff.extraOnTarget",
+                "-",
+                k.c.danger.fg,
+            ),
+        ] {
+            if columns.is_empty() {
+                continue;
             }
-            root = root.child(section(
-                "schema-diff-section-changed",
-                header(
+            let rows = columns.iter().map(|col| {
+                mono_row(
                     k,
-                    "schema-diff-header-changed",
-                    t("schemaDiff.colChanged"),
-                    k.c.warning.fg,
-                ),
-                rows,
-            ));
+                    &format!("schema-diff-{id}-row-{}", col.name),
+                    format!(
+                        "{sign} {} ({}{})",
+                        col.name,
+                        col.data_type,
+                        column_suffix(col)
+                    ),
+                )
+            });
+            root = root.child(section(k, id, label, color, rows));
         }
 
-        // Missing CHECK constraints → success header, `+ name: CHECK (expr)`.
-        let missing_checks = diff.missing_checks();
-        if !missing_checks.is_empty() {
-            let rows = missing_checks
+        if !diff.changed.is_empty() {
+            let cards = diff
+                .changed
                 .iter()
-                .map(|c| {
-                    mono_row(
-                        k,
-                        &format!("schema-diff-check-missing-row-{}", c.name),
-                        format!("+ {}: CHECK ({})", c.name, c.expression),
-                    )
-                })
-                .collect();
+                .map(|col| col_block(k, &format!("schema-diff-changed-{}", col.name), col));
             root = root.child(section(
-                "schema-diff-section-check-missing",
-                header(
-                    k,
-                    "schema-diff-header-check-missing",
-                    t("schemaDiff.checkMissing"),
-                    k.c.success.fg,
-                ),
-                rows,
+                k,
+                "changed",
+                "schemaDiff.colChanged",
+                k.c.warning.fg,
+                cards,
             ));
         }
 
-        // Extra CHECK constraints → danger header, `- name: CHECK (expr)`.
-        let extra_checks = diff.extra_checks();
-        if !extra_checks.is_empty() {
-            let rows = extra_checks
-                .iter()
-                .map(|c| {
-                    mono_row(
-                        k,
-                        &format!("schema-diff-check-extra-row-{}", c.name),
-                        format!("- {}: CHECK ({})", c.name, c.expression),
-                    )
-                })
-                .collect();
-            root = root.child(section(
-                "schema-diff-section-check-extra",
-                header(
+        for (checks, id, label, sign, color) in [
+            (
+                diff.missing_checks(),
+                "check-missing",
+                "schemaDiff.checkMissing",
+                "+",
+                k.c.success.fg,
+            ),
+            (
+                diff.extra_checks(),
+                "check-extra",
+                "schemaDiff.checkExtra",
+                "-",
+                k.c.danger.fg,
+            ),
+        ] {
+            if checks.is_empty() {
+                continue;
+            }
+            let rows = checks.iter().map(|c| {
+                mono_row(
                     k,
-                    "schema-diff-header-check-extra",
-                    t("schemaDiff.checkExtra"),
-                    k.c.danger.fg,
-                ),
-                rows,
-            ));
+                    &format!("schema-diff-{id}-row-{}", c.name),
+                    check_text(sign, c),
+                )
+            });
+            root = root.child(section(k, id, label, color, rows));
         }
 
-        // Table options → warning header. React renders `target -> source`
-        // (the direction is deliberate: target value first).
+        // A present options object always has a heading, even with no changes.
         if let Some(options) = &diff.table_options {
-            let rows = options
-                .changes
-                .iter()
-                .map(|change| {
-                    mono_row(
-                        k,
-                        &format!("schema-diff-option-row-{change}"),
-                        format!(
-                            "~ {}: {} -> {}",
-                            change,
-                            options.target.value(change),
-                            options.source.value(change)
-                        ),
-                    )
-                })
-                .collect();
-            root = root.child(section(
-                "schema-diff-section-table-options",
-                header(
+            let rows = options.changes.iter().map(|change| {
+                mono_row(
                     k,
-                    "schema-diff-header-table-options",
-                    t("schemaDiff.tableOptions"),
-                    k.c.warning.fg,
-                ),
+                    &format!("schema-diff-option-row-{change}"),
+                    format!(
+                        "~ {}: {} -> {}",
+                        change,
+                        options.target.value(change),
+                        options.source.value(change)
+                    ),
+                )
+            });
+            root = root.child(section(
+                k,
+                "table-options",
+                "schemaDiff.tableOptions",
+                k.c.warning.fg,
                 rows,
             ));
         }
 
         if diff.is_identical() {
             root = root.child(
-                text(t("schemaDiff.schemaIdentical"))
+                typography::faint_caption(k, t("schemaDiff.schemaIdentical"))
                     .key("schema-diff-identical")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap_anywhere(),
             );
         }
@@ -483,56 +413,46 @@ impl SchemaDiffPanel {
 
 /// One changed-column card: name, source line, target line, changes line.
 fn col_block(k: &rune_kit::Kit, base: &str, change: &ChangedColumnDiffVm) -> El {
-    let name = text(&change.name)
+    let name = k
+        .base_text(&change.name, k.ty.text_small_medium)
         .key(format!("{base}-name"))
-        .font(k.ty.text_small_medium)
-        .color(k.c.text_base)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .wrap_anywhere();
 
-    let source = text(format!(
-        "{}: {}{}",
-        t("schemaDiff.source"),
-        change.source.data_type,
-        column_suffix(&change.source)
-    ))
+    let source = typography::muted_code(
+        k,
+        format!(
+            "{}: {}{}",
+            t("schemaDiff.source"),
+            change.source.data_type,
+            column_suffix(&change.source)
+        ),
+    )
     .key(format!("{base}-source"))
-    .font(k.ty.mono)
-    .color(k.c.text_muted)
-    .w_full()
-    .min_w(0.0)
+    .fit_width()
     .wrap_anywhere();
 
-    let target = text(format!(
-        "{}: {}{}",
-        t("schemaDiff.target"),
-        change.target.data_type,
-        column_suffix(&change.target)
-    ))
+    let target = typography::muted_code(
+        k,
+        format!(
+            "{}: {}{}",
+            t("schemaDiff.target"),
+            change.target.data_type,
+            column_suffix(&change.target)
+        ),
+    )
     .key(format!("{base}-target"))
-    .font(k.ty.mono)
-    .color(k.c.text_muted)
-    .w_full()
-    .min_w(0.0)
+    .fit_width()
     .wrap_anywhere();
 
-    let changes = text(change.changes.join(", "))
+    let changes = k
+        .faint_text(change.changes.join(", "), k.ty.mono)
         .key(format!("{base}-changes"))
-        .font(k.ty.mono)
-        .color(k.c.text_faint)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .wrap_anywhere();
 
-    col()
-        .key(base)
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .radius(4.0)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.layer_01)
+    layout::flexible_stack(base, 4.0)
+        .framed(k, 4.0, k.c.layer_01)
         .padding(8.0)
         .child(name)
         .child(source)

@@ -15,13 +15,13 @@
 //! | input   | `{key}-input`   |
 //! | browse  | `{key}-browse`  |
 
-#![allow(dead_code)]
-
+use crate::ui::button::KeyedButton;
+use crate::ui::typography::styled_text;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use rune::{row, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize, State};
+use rune::{El, TextEdit};
+use rune_kit::{ButtonVariant, State};
 
 use crate::icons::ICON_FOLDER_OPEN;
 use crate::ui::field::TextField;
@@ -69,31 +69,14 @@ impl<'a> PathInput<'a, (), NeedsBrowse> {
 }
 
 impl<'a, S: 'static, B> PathInput<'a, S, B> {
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn error(mut self, error: bool) -> Self {
-        self.error = error;
-        self
-    }
-
-    /// Accessible name for the browse control (and input label) when no visible
-    /// label names them.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    crate::ui::setters! {
+        pub height: f32;
+        pub disabled: bool;
+        pub error: bool;
+        pub placeholder: impl Into<String> => Into::into => Some;
+        /// Accessible name for the browse control (and input label) when no visible
+        /// label names them.
+        pub label: impl Into<String> => Into::into => Some;
     }
 
     /// Set the required browse picker. Without this, `build` is unavailable.
@@ -126,17 +109,12 @@ impl<'a, S: 'static, B> PathInput<'a, S, B> {
 }
 
 impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
-    /// Bind the edited text into app state for the browse state's type.
-    pub fn on_edit(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static) -> Self {
-        self.on_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Run after a committed text edit, using the same change event as the
-    /// shared text field so host settings can persist the selected path.
-    pub fn on_change(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Bind the edited text into app state for the browse state's type.
+        on_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// Run after a committed text edit, using the same change event as the
+        /// shared text field so host settings can persist the selected path.
+        on_change(&mut S, &mut rune::Tx);
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -193,11 +171,7 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
                 .center_y()
                 .fill(fill)
                 .border(1.0, border_color)
-                .child(
-                    rune::text(display)
-                        .font(rune::tok::type_::LABEL)
-                        .color(text_color),
-                );
+                .child(styled_text(display, rune::tok::type_::LABEL, text_color));
             if let Some(label) = &self.label {
                 e = e.label(label.clone());
             }
@@ -217,10 +191,8 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
         let browse_label = self.label.clone().unwrap_or_else(|| "Browse".to_owned());
         let on_browse = self.on_browse.expect("browse handler set");
 
-        let mut browse = Button::new("")
+        let mut browse = crate::ui::button::regular("", ButtonVariant::Ghost)
             .icon(&ICON_FOLDER_OPEN)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
             .help(browse_label);
 
         if self.disabled {
@@ -232,17 +204,13 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
             });
         }
 
-        let mut browse_el = browse.build(&k).key(format!("{}-browse", self.key));
+        let mut browse_el = browse.build_keyed(&k, format!("{}-browse", self.key));
         browse_el = browse_el.w(36.0).h(36.0);
         if self.disabled {
             browse_el = browse_el.focusable(false).disabled(true);
         }
 
-        row()
-            .key(self.key)
-            .w_full()
-            .gap(4.0)
-            .center_y()
+        crate::ui::layout::aligned_row(self.key, 4.0)
             .child(field_el)
             .child(browse_el)
     }

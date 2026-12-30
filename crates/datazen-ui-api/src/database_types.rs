@@ -3,7 +3,16 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use crate::{ConnectionMode, SslMode};
+use crate::SslMode;
+
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ConnectionMode {
+        Server => "server",
+        File => "file",
+        Url => "url",
+    }
+}
 
 pub const DB_TYPE_POPULARITY_ORDER: [&str; 26] = [
     "mysql",
@@ -239,8 +248,17 @@ pub fn get_driver_icon_parents(registry: &DatabaseRegistry) -> HashMap<String, S
     registry.driver_icon_parents()
 }
 
+pub fn normalize_index_database_field(s: &str, max_index: u32) -> String {
+    let trimmed = s.trim();
+    if trimmed.is_empty() || !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return "0".to_owned();
+    }
+    let parsed = trimmed.parse::<u128>().unwrap_or(u128::MAX);
+    parsed.min(max_index as u128).to_string()
+}
+
 pub fn normalize_index_database_field_default(s: &str) -> String {
-    crate::normalize_index_database_field(s, DEFAULT_MAX_DATABASE_INDEX)
+    normalize_index_database_field(s, DEFAULT_MAX_DATABASE_INDEX)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -291,6 +309,28 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn connection_mode_as_str_pins_the_react_literals() {
+        assert_eq!(ConnectionMode::Server.as_str(), "server");
+        assert_eq!(ConnectionMode::File.as_str(), "file");
+        assert_eq!(ConnectionMode::Url.as_str(), "url");
+    }
+
+    #[test]
+    fn normalize_index_field_blanks_non_digits_and_clamps() {
+        assert_eq!(normalize_index_database_field("  ", 15), "0");
+        assert_eq!(normalize_index_database_field("abc", 15), "0");
+        assert_eq!(normalize_index_database_field("1 2", 15), "0");
+        assert_eq!(normalize_index_database_field(" 3 ", 15), "3");
+        assert_eq!(normalize_index_database_field("99", 15), "15");
+        assert_eq!(normalize_index_database_field("0", 15), "0");
+        assert_eq!(normalize_index_database_field("7", 3), "3");
+        assert_eq!(
+            normalize_index_database_field("999999999999999999999", 15),
+            "15"
+        );
+    }
 
     fn meta(label: &str, short: &str, bg: &str) -> DatabaseTypeMeta {
         DatabaseTypeMeta {

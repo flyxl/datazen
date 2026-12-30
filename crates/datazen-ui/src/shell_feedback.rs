@@ -8,36 +8,23 @@ use crate::state_def::AppState;
 use crate::ui::kit::kit;
 use crate::ui::toast::{Toast, ToastHost};
 
-pub(crate) struct ShellFeedback {
-    window_focused: bool,
-    hovered: Option<String>,
-    hint: Option<String>,
-    pending_stop_error: bool,
-    notices: ToastHost<Notice>,
-    pending_monitor: Vec<(String, String)>,
-    pending_failure: Vec<(String, String)>,
-    now: f64,
+crate::defaults::state_with_defaults! {
+    pub(crate) struct ShellFeedback {
+        window_focused: bool = true,
+        hovered: Option<String>,
+        hint: Option<String>,
+        pending_stop_error: bool,
+        notices: ToastHost<Notice> = ToastHost::new(),
+        pending_monitor: Vec<(String, String)>,
+        pending_failure: Vec<(String, String)>,
+        now: f64 = 0.0,
+    }
 }
 
 enum Notice {
     WindowQueryStop,
     Dashboard { title: String, body: String },
     OperationFailure { title: String, body: String },
-}
-
-impl Default for ShellFeedback {
-    fn default() -> Self {
-        Self {
-            window_focused: true,
-            hovered: None,
-            hint: None,
-            pending_stop_error: false,
-            notices: ToastHost::new(),
-            pending_monitor: Vec::new(),
-            pending_failure: Vec::new(),
-            now: 0.0,
-        }
-    }
 }
 
 impl ShellFeedback {

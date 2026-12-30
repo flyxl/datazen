@@ -2,6 +2,7 @@
 mod saved;
 mod smart;
 
+use crate::support::catalog::TableMatch;
 use crate::AppState;
 use datazen_ui_api::{NamedViewScope, NativeStructureTarget};
 use rune::{El, Tx};
@@ -18,27 +19,7 @@ impl Owner {
         let target = if let Some(bound) = state.selected_bound_table() {
             bound.clone()
         } else {
-            let catalog = state.desktop_catalog.as_ref()?;
-            let mut routes = catalog.databases.iter().flat_map(|db| {
-                db.schemas.iter().filter_map(move |schema| {
-                    schema
-                        .tables
-                        .iter()
-                        .any(|name| name == row.table)
-                        .then_some((&db.name, &schema.name))
-                })
-            });
-            let (database, schema) = routes.next()?;
-            if routes.next().is_some() {
-                return None;
-            }
-            NativeStructureTarget {
-                connection: row.connection.into(),
-                session: row.session,
-                database: database.clone(),
-                schema: schema.clone(),
-                table: row.table.into(),
-            }
+            state.catalog_table_target(row.table, TableMatch::OneSchema)?
         };
         Some(Self {
             tab: row.tab,

@@ -153,12 +153,18 @@
 // (app/native_backup_window.rs); the component tests remain the direct
 // callers for the port's own suite, so the dead-code lint stays silenced
 // here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{popover, Button, ButtonVariant, ControlSize, Dismiss, Kit, Placement};
+use rune_kit::{popover, ButtonVariant, Dismiss, Kit, Placement};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_HARD_DRIVE};
@@ -262,11 +268,11 @@ pub fn db_type_badge(key: impl Into<String>, db_type: &str, size: f32, dark: boo
         .center()
         .radius(8.0)
         .fill(badge_tone_fill(tone, dark))
-        .child(
-            text(label.to_owned())
-                .font(TextStyle::new(9.0, 700.0).lh(11.0))
-                .color(Color::WHITE),
-        )
+        .child(styled_text(
+            label.to_owned(),
+            TextStyle::new(9.0, 700.0).lh(11.0),
+            Color::WHITE,
+        ))
 }
 
 /// The Backup window. `S` is the host state that owns the Vm, the
@@ -276,14 +282,6 @@ pub struct BackupWindow<'a, S: 'static> {
     edits: &'a BackupWindowEdits,
     dark: bool,
     restore_confirm: Option<RestoreConfirm>,
-    on_select_connection: Option<Rc<dyn Fn(&mut S, BackupConnection)>>,
-    on_select_database: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_group: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_option: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_dropdown: Option<Rc<dyn Fn(&mut S)>>,
-    on_close_dropdown: Option<Rc<dyn Fn(&mut S)>>,
-    on_toggle_compress: Option<Rc<dyn Fn(&mut S)>>,
-    on_start_backup: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_start_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_copy_log: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     /// React `copied` on the log's copy button. Default `false`.
@@ -293,10 +291,7 @@ pub struct BackupWindow<'a, S: 'static> {
     log_auto_scroll: bool,
     on_confirm_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     on_cancel_restore: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_toggle_restore_overwrite: Option<Rc<dyn Fn(&mut S, u64)>>,
-    on_file_name_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
-    on_search_conn_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
-    on_search_db_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
+    callbacks: Callbacks<S>,
 }
 
 fn no_op_unit<S: 'static>() -> Rc<dyn Fn(&mut S)> {
@@ -315,6 +310,46 @@ fn no_op_connection<S: 'static>() -> Rc<dyn Fn(&mut S, BackupConnection)> {
     Rc::new(|_: &mut S, _: BackupConnection| {})
 }
 
+crate::ui::callback_group! {
+    Callbacks<S> for BackupWindow<'_, S> {
+        /// React `handleSelectConnection`: the host runs
+        /// `begin_select_connection`, connects, and feeds the session
+        /// back (see the module docs for the `default_database` rule).
+        on_select_connection(&mut S, BackupConnection);
+        /// React `setSelectedDb`: the database row's press.
+        on_select_database(&mut S, String);
+        /// React `toggleGroup`: the group header's press.
+        on_toggle_group(&mut S, String);
+        /// React `toggleOption`: an option checkbox's or chip's press.
+        on_toggle_option(&mut S, String);
+        /// React `setOptionDropdownOpen(!open)`: the dropdown trigger's
+        /// press.
+        on_toggle_dropdown(&mut S);
+        /// The dropdown's dismissal (scrim / Escape): closes it.
+        on_close_dropdown(&mut S);
+        /// React `setCompressGzip`: the gzip checkbox's press.
+        on_toggle_compress(&mut S);
+        /// React `handleBackup`: the start button's press in backup
+        /// mode (see [`super::backup_run`]). The callback carries the `Tx`
+        /// because the host's async middle starts with the save dialog.
+        on_start_backup(&mut S, &mut Tx);
+        on_toggle_restore_overwrite(&mut S, u64);
+        /// The file-name field's edit binding. Unlike the action
+        /// callbacks (which default to no-ops), this one must be wired:
+        /// a `TextField` without `on_edit` has no edit binding, so it
+        /// cannot take focus (the kit debug-asserts in `build`).
+        on_file_name_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// The connection-search field's edit binding. Must be wired,
+        /// like [`Self::on_file_name_edit`]: an unwired field cannot
+        /// take focus.
+        on_search_conn_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// The database-search field's edit binding. Must be wired,
+        /// like [`Self::on_file_name_edit`]: an unwired field cannot
+        /// take focus.
+        on_search_db_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+    }
+}
+
 impl<'a, S: 'static> BackupWindow<'a, S> {
     pub fn new(vm: BackupWindowVm, edits: &'a BackupWindowEdits) -> Self {
         Self {
@@ -322,85 +357,20 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             edits,
             dark: true,
             restore_confirm: None,
-            on_select_connection: None,
-            on_select_database: None,
-            on_toggle_group: None,
-            on_toggle_option: None,
-            on_toggle_dropdown: None,
-            on_close_dropdown: None,
-            on_toggle_compress: None,
-            on_start_backup: None,
+            callbacks: Default::default(),
             on_start_restore: None,
             on_copy_log: None,
             log_copied: false,
             log_auto_scroll: true,
             on_confirm_restore: None,
             on_cancel_restore: None,
-            on_toggle_restore_overwrite: None,
-            on_file_name_edit: None,
-            on_search_conn_edit: None,
-            on_search_db_edit: None,
         }
     }
 
-    /// The restore confirm dialog to render in the layer, if the
-    /// host's restore flow is waiting on it.
-    pub fn restore_confirm(mut self, confirm: RestoreConfirm) -> Self {
-        self.restore_confirm = Some(confirm);
-        self
-    }
-
-    /// React `handleSelectConnection`: the host runs
-    /// `begin_select_connection`, connects, and feeds the session
-    /// back (see the module docs for the `default_database` rule).
-    pub fn on_select_connection(mut self, f: impl Fn(&mut S, BackupConnection) + 'static) -> Self {
-        self.on_select_connection = Some(Rc::new(f));
-        self
-    }
-
-    /// React `setSelectedDb`: the database row's press.
-    pub fn on_select_database(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select_database = Some(Rc::new(f));
-        self
-    }
-
-    /// React `toggleGroup`: the group header's press.
-    pub fn on_toggle_group(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_group = Some(Rc::new(f));
-        self
-    }
-
-    /// React `toggleOption`: an option checkbox's or chip's press.
-    pub fn on_toggle_option(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_option = Some(Rc::new(f));
-        self
-    }
-
-    /// React `setOptionDropdownOpen(!open)`: the dropdown trigger's
-    /// press.
-    pub fn on_toggle_dropdown(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_dropdown = Some(Rc::new(f));
-        self
-    }
-
-    /// The dropdown's dismissal (scrim / Escape): closes it.
-    pub fn on_close_dropdown(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_dropdown = Some(Rc::new(f));
-        self
-    }
-
-    /// React `setCompressGzip`: the gzip checkbox's press.
-    pub fn on_toggle_compress(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_compress = Some(Rc::new(f));
-        self
-    }
-
-    /// React `handleBackup`: the start button's press in backup
-    /// mode (see [`super::backup_run`]). The callback carries the `Tx`
-    /// because the host's async middle starts with the save dialog.
-    pub fn on_start_backup(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_start_backup = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The restore confirm dialog to render in the layer, if the
+        /// host's restore flow is waiting on it.
+        pub restore_confirm: RestoreConfirm => Some;
     }
 
     /// React `handleRestore`: the start button's press in restore
@@ -422,18 +392,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         self
     }
 
-    /// Whether the log copy button shows `backup.logCopied`. The host
-    /// sets this from [`super::progress_log_state::ProgressLogState::copied`].
-    pub fn log_copied(mut self, copied: bool) -> Self {
-        self.log_copied = copied;
-        self
-    }
-
-    /// Whether the log stays pinned to the bottom. The host sets this
-    /// from [`super::progress_log_state::ProgressLogState::auto_scroll`].
-    pub fn log_auto_scroll(mut self, auto_scroll: bool) -> Self {
-        self.log_auto_scroll = auto_scroll;
-        self
+    crate::ui::setters! {
+        /// Whether the log copy button shows `backup.logCopied`. The host
+        /// sets this from [`super::progress_log_state::ProgressLogState::copied`].
+        pub log_copied: bool;
+        /// Whether the log stays pinned to the bottom. The host sets this
+        /// from [`super::progress_log_state::ProgressLogState::auto_scroll`].
+        pub log_auto_scroll: bool;
     }
 
     /// The restore confirm dialog's confirm button: the host
@@ -448,54 +413,11 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         self
     }
 
-    /// The restore confirm dialog's cancel / close / Escape: the
-    /// host aborts the restore before executing.
-    pub fn on_cancel_restore(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_cancel_restore_tx(move |state, _| f(state))
-    }
-
-    pub fn on_cancel_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_cancel_restore = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_toggle_restore_overwrite(mut self, f: impl Fn(&mut S, u64) + 'static) -> Self {
-        self.on_toggle_restore_overwrite = Some(Rc::new(f));
-        self
-    }
-
-    /// The file-name field's edit binding. Unlike the action
-    /// callbacks (which default to no-ops), this one must be wired:
-    /// a `TextField` without `on_edit` has no edit binding, so it
-    /// cannot take focus (the kit debug-asserts in `build`).
-    pub fn on_file_name_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_file_name_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The connection-search field's edit binding. Must be wired,
-    /// like [`Self::on_file_name_edit`]: an unwired field cannot
-    /// take focus.
-    pub fn on_search_conn_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_search_conn_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The database-search field's edit binding. Must be wired,
-    /// like [`Self::on_file_name_edit`]: an unwired field cannot
-    /// take focus.
-    pub fn on_search_db_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_search_db_edit = Some(Rc::new(f));
-        self
+    crate::ui::tx_callbacks! {
+        /// The restore confirm dialog's cancel / close / Escape: the
+        /// host aborts the restore before executing.
+        on_cancel_restore()
+        pub on_cancel_restore_tx;
     }
 
     /// The window on its own, exactly as the probes mount it.
@@ -513,9 +435,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let k = kit(dark);
         let vm = self.view_vm();
         let mut layer: Vec<El> = Vec::new();
-        let mut root = col()
-            .key("backup-window")
-            .w_full()
+        let mut root = layout::full_column("backup-window")
             .h_full()
             .min_h(0.0)
             .fill(k.c.page);
@@ -523,11 +443,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         if !vm.is_restore {
             root = root.child(self.file_name_row(k));
         }
-        let mut body = row()
-            .key("backup-window-body")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0);
+        let mut body = layout::full_row("backup-window-body").flex_height();
         body = body.child(self.connections_column(&vm, k));
         body = body.child(self.databases_column(&vm, k));
         body = body.child(self.options_column(&vm, k, &mut layer));
@@ -565,13 +481,15 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .px(80.0)
             .fill(c.titlebar)
             .child(
-                text(title.to_owned())
-                    .key("backup-window-title")
-                    .font(TextStyle::new(12.0, 500.0).lh(18.0))
-                    .color(c.titlebar_fg)
-                    .min_w(0.0)
-                    .shrink()
-                    .truncate(),
+                styled_text(
+                    title.to_owned(),
+                    TextStyle::new(12.0, 500.0).lh(18.0),
+                    c.titlebar_fg,
+                )
+                .key("backup-window-title")
+                .min_w(0.0)
+                .shrink()
+                .truncate(),
             )
     }
 
@@ -579,57 +497,44 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// label, the 192pt field, and the hint.
     fn file_name_row(&self, k: &Kit) -> El {
         let mut field = TextField::new("backup-file-name", &self.edits.file_name)
-            .height(28.0)
             .width(192.0)
             .label(t("backup.fileName"))
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_base);
-        if let Some(edit) = &self.on_file_name_edit {
+        if let Some(edit) = &self.callbacks.on_file_name_edit {
             let edit = edit.clone();
             field = field.on_edit(move |s: &mut S| edit(s));
         }
-        row()
-            .key("backup-file-name-row")
-            .w_full()
+        layout::full_row("backup-file-name-row")
             .px(16.0)
             .py(8.0)
             .gap(12.0)
             .center_y()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .child(
-                text(format!("{}:", t("backup.fileName")))
-                    .key("backup-file-name-label")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base),
+                typography::strong_caption(k, format!("{}:", t("backup.fileName")))
+                    .key("backup-file-name-label"),
             )
             .child(field.build(self.dark))
             .child(
-                text(t("backup.fileNameHint").to_owned())
-                    .key("backup-file-name-hint")
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
+                k.faint_text(t("backup.fileNameHint").to_owned(), k.ty.small)
+                    .key("backup-file-name-hint"),
             )
     }
 
     /// Column 1 (200pt): the connection search and the grouped list.
     fn connections_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::new("backup-search-connection", &self.edits.search_conn)
-            .height(28.0)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_base)
             .placeholder(t("backup.searchConnection").to_owned());
-        if let Some(edit) = &self.on_search_conn_edit {
+        if let Some(edit) = &self.callbacks.on_search_conn_edit {
             let edit = edit.clone();
             search = search.on_edit(move |s: &mut S| edit(s));
         }
-        let mut list = col()
-            .key("backup-connection-list")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+        let mut list = layout::pane("backup-connection-list").scroll(ScrollSpec {
+            stick_bottom: false,
+        });
         for group in vm.grouped() {
             list = list.child(self.group_block(&group, vm, k));
         }
@@ -639,11 +544,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .min_h(0.0)
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(
-                row()
-                    .key("backup-search-connection-row")
-                    .w_full()
+                layout::full_row("backup-search-connection-row")
                     .padding(8.0)
-                    .child(search.build(self.dark).grow(1.0).min_w(0.0)),
+                    .child(search.build(self.dark).flex_width()),
             )
             .child(list)
     }
@@ -663,14 +566,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             &ICON_CHEVRON_RIGHT
         };
         let toggle = self
+            .callbacks
             .on_toggle_group
             .clone()
             .unwrap_or_else(no_op_string::<S>);
         let group_key = group.group.clone();
-        let mut block = col().key(format!("backup-group-{key}")).w_full();
-        let header = row()
-            .key(format!("backup-group-header-{key}"))
-            .w_full()
+        let mut block = layout::full_column(format!("backup-group-{key}"));
+        let header = layout::full_row(format!("backup-group-header-{key}"))
             .px(8.0)
             .py(6.0)
             .gap(4.0)
@@ -680,11 +582,8 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .child(icon(chevron, 12.0).color(k.c.text_faint))
             .child(icon(&ICON_HARD_DRIVE, 14.0).color(k.c.warning.fg))
             .child(
-                text(group_display_label(&group.group))
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base)
-                    .grow(1.0)
-                    .min_w(0.0)
+                typography::strong_caption(k, group_display_label(&group.group))
+                    .flex_width()
                     .truncate(),
             );
         block = block.child(header);
@@ -705,6 +604,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let selected = vm.selected_conn_id.as_deref() == Some(conn.id.as_str());
         let can_backup = db_supports_backup(&conn.database_type);
         let select = self
+            .callbacks
             .on_select_connection
             .clone()
             .unwrap_or_else(no_op_connection::<S>);
@@ -718,9 +618,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             conn.host.as_deref().unwrap_or("localhost"),
             conn.database.as_deref().unwrap_or("")
         );
-        let mut row_el = row()
-            .key(format!("backup-connection-row-{}", conn.id))
-            .w_full()
+        let mut row_el = layout::full_row(format!("backup-connection-row-{}", conn.id))
             .py(6.0)
             .pl(28.0)
             .pr(8.0)
@@ -743,8 +641,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             ))
             .child(
                 col()
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .child(
                         text(name)
                             .font(k.ty.text_xsmall_medium)
@@ -756,9 +653,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
                             .truncate(),
                     )
                     .child(
-                        text(addr)
-                            .font(TextStyle::new(10.0, 400.0).lh(14.0))
-                            .color(k.c.text_faint)
+                        k.faint_text(addr, TextStyle::new(10.0, 400.0).lh(14.0))
                             .truncate(),
                     ),
             )
@@ -769,22 +664,16 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// nothing is selected.
     fn databases_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let mut search = TextField::new("backup-search-database", &self.edits.search_db)
-            .height(28.0)
             .fill(k.c.bg_base)
             .border(1.0, k.c.border_base)
             .placeholder(t("backup.searchDatabase").to_owned());
-        if let Some(edit) = &self.on_search_db_edit {
+        if let Some(edit) = &self.callbacks.on_search_db_edit {
             let edit = edit.clone();
             search = search.on_edit(move |s: &mut S| edit(s));
         }
-        let mut list = col()
-            .key("backup-database-list")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+        let mut list = layout::pane("backup-database-list").scroll(ScrollSpec {
+            stick_bottom: false,
+        });
         for db in vm.filtered_dbs() {
             list = list.child(self.database_row(db, vm, k));
         }
@@ -795,26 +684,21 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
                 vm.status_message.clone()
             };
             list = list.child(
-                row()
-                    .key("backup-db-empty")
-                    .w_full()
+                layout::full_row("backup-db-empty")
                     .padding(12.0)
                     .justify_center()
-                    .child(text(hint).font(k.ty.text_xsmall).color(k.c.text_faint)),
+                    .child(typography::faint_caption(k, hint)),
             );
         }
         if vm.selected_conn_id.is_none() {
             list = list.child(
-                row()
-                    .key("backup-db-empty")
-                    .w_full()
+                layout::full_row("backup-db-empty")
                     .padding(12.0)
                     .justify_center()
-                    .child(
-                        text(t("backup.selectConnectionFirst").to_owned())
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_faint),
-                    ),
+                    .child(typography::faint_caption(
+                        k,
+                        t("backup.selectConnectionFirst").to_owned(),
+                    )),
             );
         }
         col()
@@ -823,11 +707,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .min_h(0.0)
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(
-                row()
-                    .key("backup-search-database-row")
-                    .w_full()
+                layout::full_row("backup-search-database-row")
                     .padding(8.0)
-                    .child(search.build(self.dark).grow(1.0).min_w(0.0)),
+                    .child(search.build(self.dark).flex_width()),
             )
             .child(list)
     }
@@ -837,13 +719,12 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     fn database_row(&self, db: &DatabaseInfo, vm: &BackupWindowVm, k: &Kit) -> El {
         let selected = vm.selected_db.as_deref() == Some(db.name.as_str());
         let select = self
+            .callbacks
             .on_select_database
             .clone()
             .unwrap_or_else(no_op_string::<S>);
         let name = db.name.clone();
-        let mut row_el = row()
-            .key(format!("backup-db-row-{}", db.name))
-            .w_full()
+        let mut row_el = layout::full_row(format!("backup-db-row-{}", db.name))
             .px(12.0)
             .py(6.0)
             .gap(8.0)
@@ -863,8 +744,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
                     } else {
                         k.c.text_base
                     })
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .truncate(),
             )
     }
@@ -873,28 +753,17 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// (backup mode only), the status block, the progress log, and
     /// the start button.
     fn options_column(&self, vm: &BackupWindowVm, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut column = col()
-            .key("backup-options")
-            .grow(1.0)
-            .min_w(0.0)
+        let mut column = layout::split_column("backup-options")
             .min_h(0.0)
             .padding(12.0);
         if vm.selected_conn().is_some() {
             column = column.child(
-                row()
-                    .key("backup-db-type")
-                    .w_full()
+                layout::full_row("backup-db-type")
                     .mb(12.0)
                     .px(12.0)
                     .py(8.0)
-                    .radius(6.0)
-                    .fill(k.c.layer_01)
-                    .border(1.0, k.c.border_base)
-                    .child(
-                        text(vm.db_type_display_label())
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    ),
+                    .framed(k, 6.0, k.c.layer_01)
+                    .child(typography::caption(k, vm.db_type_display_label())),
             );
             if !vm.is_restore {
                 column = column.child(self.option_dropdown_trigger(k));
@@ -917,28 +786,19 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// chevron, full width, 32pt.
     fn option_dropdown_trigger(&self, k: &Kit) -> El {
         let toggle = self
+            .callbacks
             .on_toggle_dropdown
             .clone()
             .unwrap_or_else(no_op_unit::<S>);
-        row()
-            .key("backup-add-option")
-            .w_full()
+        layout::full_row("backup-add-option")
             .h(32.0)
             .mb(12.0)
             .px(12.0)
             .gap(8.0)
             .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
+            .framed(k, crate::ui::BUTTON_RADIUS, k.c.layer_01)
             .on_press(move |s: &mut S| toggle(s))
-            .child(
-                text(t("backup.addOption").to_owned())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
-                    .grow(1.0)
-                    .min_w(0.0),
-            )
+            .child(typography::compact(k, t("backup.addOption").to_owned()).flex_width())
             .child(icon(&ICON_CHEVRON_DOWN, 12.0).color(k.c.text_faint))
     }
 
@@ -951,6 +811,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             return;
         }
         let close = self
+            .callbacks
             .on_close_dropdown
             .clone()
             .unwrap_or_else(no_op_unit::<S>);
@@ -959,6 +820,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         for opt in vm.backup_options() {
             let checked = vm.enabled_options.contains(opt.id);
             let toggle = self
+                .callbacks
                 .on_toggle_option
                 .clone()
                 .unwrap_or_else(no_op_string::<S>);
@@ -986,12 +848,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// iterate sorted). Each chip carries its label and a remove
     /// press.
     fn option_chips(&self, vm: &BackupWindowVm, k: &Kit) -> El {
-        let mut chips = row().key("backup-option-chips").w_full().mb(12.0).gap(4.0);
+        let mut chips = layout::full_row("backup-option-chips").mb(12.0).gap(4.0);
         for opt in vm.backup_options() {
             if !vm.enabled_options.contains(opt.id) {
                 continue;
             }
             let toggle = self
+                .callbacks
                 .on_toggle_option
                 .clone()
                 .unwrap_or_else(no_op_string::<S>);
@@ -1006,21 +869,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
                     .center_y()
                     .radius(4.0)
                     .fill(k.alpha(k.c.bg_accent, 0.2))
-                    .child(
-                        text(opt.label.to_owned())
-                            .font(k.ty.small_medium)
-                            .color(k.c.text_accent),
-                    )
+                    .child(k.accent_text(opt.label.to_owned(), k.ty.small_medium))
                     .child(
                         row()
                             .key(format!("backup-option-chip-remove-{id}"))
                             .label(format!("Remove {}", opt.label))
                             .on_press(move |s: &mut S| toggle(s, remove_id.clone()))
-                            .child(
-                                text("×".to_owned())
-                                    .font(k.ty.small_medium)
-                                    .color(k.c.text_accent),
-                            ),
+                            .child(k.accent_text("×".to_owned(), k.ty.small_medium)),
                     ),
             );
         }
@@ -1030,6 +885,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// The gzip checkbox (`backup.compressGzip`).
     fn compress_checkbox(&self, vm: &BackupWindowVm, k: &Kit) -> El {
         let toggle = self
+            .callbacks
             .on_toggle_compress
             .clone()
             .unwrap_or_else(no_op_unit::<S>);
@@ -1042,24 +898,19 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
 
     /// Keep the running indicator compact and show the full restore result.
     fn status_block(&self, vm: &BackupWindowVm, k: &Kit) -> El {
-        let message = text(vm.status_message.clone())
-            .key("backup-status-text")
-            .font(k.ty.text_xsmall.lh(20.0))
-            .color(k.c.text_muted);
+        let message = k
+            .muted_text(vm.status_message.clone(), k.ty.text_xsmall.lh(20.0))
+            .key("backup-status-text");
         let message = if vm.is_restore && !vm.backing {
-            message.w_full().min_w(0.0).wrap_anywhere()
+            message.fit_width().wrap_anywhere()
         } else {
             message.truncate()
         };
-        let mut block = col()
-            .key("backup-status")
-            .w_full()
+        let mut block = layout::full_column("backup-status")
             .mb(12.0)
             .px(12.0)
             .py(8.0)
-            .radius(6.0)
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
+            .framed(k, 6.0, k.c.layer_01)
             .child(message);
         if vm.backing || vm.progress.is_some() {
             block = block.child(self.progress_bar(vm, k));
@@ -1077,9 +928,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             None => 1.0 / 3.0,
         };
         let ratio = ratio as f32;
-        row()
-            .key("backup-progress-track")
-            .w_full()
+        layout::full_row("backup-progress-track")
             .h(6.0)
             .mt(8.0)
             .radius(3.0)
@@ -1126,26 +975,21 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let (key, start) = if vm.is_restore {
             ("backup-start-restore", &self.on_start_restore)
         } else {
-            ("backup-start-backup", &self.on_start_backup)
+            ("backup-start-backup", &self.callbacks.on_start_backup)
         };
         let start = start.clone().unwrap_or_else(no_op_unit_tx::<S>);
         let start_for_pointer = start.clone();
         let enabled = vm.can_start();
-        let mut button = Button::new(label)
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::ExtraLarge)
+        let mut button = button::extra_large(label, ButtonVariant::Neutral)
             .disabled(!enabled)
             .on_press_tx(move |s: &mut S, tx| start_for_pointer(s, tx))
-            .build(&primary_kit(self.dark))
-            .key(key)
+            .build_keyed(&primary_kit(self.dark), key)
             .min_w(120.0);
         if enabled {
             button =
                 crate::ui::dialog::focused_enter(button, key.into(), move |s, tx| start(s, tx));
         }
-        row()
-            .key("backup-start-row")
-            .w_full()
+        layout::full_row("backup-start-row")
             .justify_end()
             .child(button)
     }
@@ -1162,14 +1006,18 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .on_confirm_restore
             .clone()
             .unwrap_or_else(no_op_unit_tx::<S>);
-        let overwrite = self.on_toggle_restore_overwrite.as_ref().map(|toggle| {
-            let toggle = toggle.clone();
-            let epoch = confirm.epoch;
-            Checkbox::new("backup-restore-overwrite", confirm.overwrite)
-                .label(t("backup.restoreOverwriteOption"))
-                .on_toggle(move |state: &mut S| toggle(state, epoch))
-                .build(k)
-        });
+        let overwrite = self
+            .callbacks
+            .on_toggle_restore_overwrite
+            .as_ref()
+            .map(|toggle| {
+                let toggle = toggle.clone();
+                let epoch = confirm.epoch;
+                Checkbox::new("backup-restore-overwrite", confirm.overwrite)
+                    .label(t("backup.restoreOverwriteOption"))
+                    .on_toggle(move |state: &mut S| toggle(state, epoch))
+                    .build(k)
+            });
         ConfirmDialog::new("backup-restore-confirm", &confirm.title, &confirm.message)
             .desktop_layout()
             .open_epoch(confirm.epoch)

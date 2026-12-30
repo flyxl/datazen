@@ -15,9 +15,70 @@ use crate::{sql_editor::SqlEditor, state_def::AppState, types::Section};
 
 pub(crate) mod execution_ask;
 pub(crate) mod execution_review;
-#[allow(dead_code)] // Prerequisite only; there are intentionally no production callers.
-mod largest_target;
 pub(crate) mod unsaved;
+
+/// A dialog callback can consume only the draft that created it. A stale
+/// button must leave a newer draft intact, even if the values are equal.
+pub(crate) struct OneShot<T>(Option<(Rc<()>, T)>);
+
+impl<T> Default for OneShot<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T> OneShot<T> {
+    pub(crate) fn clear(&mut self) {
+        self.0 = None;
+    }
+    pub(crate) fn current(&self) -> Option<(&Rc<()>, &T)> {
+        self.0.as_ref().map(|(token, p)| (token, p))
+    }
+    pub(crate) fn arm(&mut self, value: T) {
+        self.0 = Some((Rc::new(()), value));
+    }
+    pub(crate) fn current_mut(&mut self) -> Option<&mut T> {
+        self.0.as_mut().map(|(_, draft)| draft)
+    }
+
+    pub(crate) fn get(&self, token: &Rc<()>) -> Option<&T> {
+        self.current()
+            .filter(|(current, _)| Rc::ptr_eq(current, token))
+            .map(|(_, draft)| draft)
+    }
+
+    pub(crate) fn take(&mut self, token: &Rc<()>) -> Option<T> {
+        self.0
+            .take_if(|(current, _)| Rc::ptr_eq(current, token))
+            .map(|(_, draft)| draft)
+    }
+}
+
+/// Capture the exact document revision and selection independently of the
+/// route and session checks required by each operation.
+pub(crate) struct EditorSnapshot {
+    identity: Rc<()>,
+    revision: u64,
+    selection: crate::sql_editor::Selection,
+}
+
+impl EditorSnapshot {
+    pub(crate) fn capture(sql: &SqlEditor) -> Self {
+        let (identity, revision) = sql.query_document_stamp();
+        Self {
+            identity: Rc::clone(identity),
+            revision,
+            selection: sql.selection().clone(),
+        }
+    }
+
+    pub(crate) fn matches(&self, sql: &SqlEditor) -> bool {
+        let (identity, revision) = sql.query_document_stamp();
+        Rc::ptr_eq(identity, &self.identity)
+            && revision == self.revision
+            && sql.selection() == &self.selection
+    }
+}
 
 type EditorScroll = Rc<Cell<[f32; 2]>>;
 
@@ -59,7 +120,7 @@ struct RetainedResults {
     focused: bool,
     find: rune::TextEdit,
     find_owner: Option<(u32, u32)>,
-    find_query: crate::views::result_workspace::result_find_bar::ResultFindQueryVm,
+    find_query: crate::data_grid::FindQuery,
     find_replace: rune::TextEdit,
     find_column_open: bool,
     find_operator_open: bool,
@@ -196,9 +257,8 @@ impl AppState {
             deliver(self);
         } else if self
             .tabs
-            .tabs()
-            .iter()
-            .any(|tab| tab.id == owner && tab.kind == TabKind::Query)
+            .get(owner)
+            .is_some_and(|tab| tab.kind == TabKind::Query)
         {
             let destination = self
                 .query_editor_tabs
@@ -216,13 +276,35 @@ impl AppState {
         &mut self,
         id: u32,
     ) -> Option<&mut crate::state_def::QueryResultTab> {
-        if let Some(index) = self.query_result_tabs.iter().position(|tab| tab.id == id) {
-            return self.query_result_tabs.get_mut(index);
-        }
-        self.query_editor_tabs
+        self.retained_result_with_editor_grid(id)
+            .map(|(tab, _)| tab)
+    }
+
+    /// Each editor stores its selected result's grid separately from the tab.
+    /// Other results keep their grids on the tabs themselves.
+    pub(crate) fn retained_result_with_editor_grid(
+        &mut self,
+        id: u32,
+    ) -> Option<(
+        &mut crate::state_def::QueryResultTab,
+        Option<&mut crate::data_grid::DataGrid>,
+    )> {
+        let active = (
+            &mut self.query_result_tabs,
+            self.selected_query_result,
+            &mut self.result_grid,
+        );
+        let parked = self
+            .query_editor_tabs
             .results
             .values_mut()
-            .find_map(|results| results.tabs.iter_mut().find(|tab| tab.id == id))
+            .map(|editor| (&mut editor.tabs, editor.selected, &mut editor.grid));
+        std::iter::once(active)
+            .chain(parked)
+            .find_map(|(tabs, selected, grid)| {
+                let tab = tabs.iter_mut().find(|tab| tab.id == id)?;
+                Some((tab, grid.as_mut().filter(|_| selected == Some(id))))
+            })
     }
 
     /// These point-anchored overlays share a single Query keyboard surface.
@@ -265,9 +347,8 @@ impl AppState {
     pub(crate) fn query_tab_draft_is_pristine(&self, id: u32) -> bool {
         if !self
             .tabs
-            .tabs()
-            .iter()
-            .any(|tab| tab.id == id && tab.kind == TabKind::Query)
+            .get(id)
+            .is_some_and(|tab| tab.kind == TabKind::Query)
         {
             return false;
         }
@@ -282,11 +363,7 @@ impl AppState {
     }
 
     pub(crate) fn sync_query_editor_to_selected_tab(&mut self) {
-        let next = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == TabKind::Query)
-            .map(|tab| tab.id);
+        let next = self.tabs.selected_query().map(|tab| tab.id);
         let previous = self.query_editor_tabs.active;
         if next == previous {
             return;
@@ -305,9 +382,8 @@ impl AppState {
         if let Some(id) = previous {
             if self
                 .tabs
-                .tabs()
-                .iter()
-                .any(|tab| tab.id == id && tab.kind == TabKind::Query)
+                .get(id)
+                .is_some_and(|tab| tab.kind == TabKind::Query)
             {
                 self.query_editor_tabs.parked.insert(id, old);
             }
@@ -394,11 +470,7 @@ impl AppState {
 
     pub(crate) fn cancel_query_editor_input(&mut self) {
         self.query_export_dialog = None;
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| Some(tab.id) == self.selected_query_result)
-        {
+        if let Some(tab) = self.selected_result_mut() {
             tab.chart.dismiss_overlays();
             tab.result_edits.dismiss();
         }
@@ -435,10 +507,7 @@ impl AppState {
         {
             return None;
         }
-        let tab = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == TabKind::Query)?;
+        let tab = self.tabs.selected_query()?;
         (self.query_editor_tabs.active == Some(tab.id)).then_some(tab.id)
     }
 

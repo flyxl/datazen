@@ -19,11 +19,10 @@
 // run an animation clock.
 
 use crate::icons::{ICON_LOADER2, ICON_RING_ARC};
-use rune::{el, icon, row, text, El};
+use rune::{el, icon, row, El};
 
 /// Visual size. Three tiers as required by acceptance, plus the `2xl`
 /// tier real call sites use (h-6 = 24px, T149's objects step).
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerSize {
     Sm,
@@ -45,7 +44,6 @@ impl SpinnerSize {
 }
 
 /// Color tone.
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerTone {
     #[default]
@@ -55,7 +53,6 @@ pub enum SpinnerTone {
 }
 
 /// Glyph stroke icon or ring-like arc.
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SpinnerVariant {
     #[default]
@@ -63,7 +60,6 @@ pub enum SpinnerVariant {
     Ring,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct Spinner {
     key: String,
     size: SpinnerSize,
@@ -72,7 +68,6 @@ pub struct Spinner {
     label: Option<String>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl Spinner {
     pub fn new(key: impl Into<String>) -> Self {
         Self {
@@ -84,25 +79,12 @@ impl Spinner {
         }
     }
 
-    pub fn size(mut self, size: SpinnerSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn tone(mut self, tone: SpinnerTone) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    pub fn variant(mut self, variant: SpinnerVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    /// Standalone/loading announcement label. When set, root is `role="progressbar"` with text.
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
+    crate::ui::setters! {
+        pub size: SpinnerSize;
+        pub tone: SpinnerTone;
+        pub variant: SpinnerVariant;
+        /// Standalone/loading announcement label. When set, root is `role="progressbar"` with text.
+        pub label: impl Into<String> => Into::into => Some;
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -132,12 +114,7 @@ impl Spinner {
                 .center()
                 .gap(6.0)
                 .child(indicator.a11y_hidden())
-                .child(
-                    text(label)
-                        .key(format!("{key}-label"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
+                .child(crate::ui::typography::caption(k, label).key(format!("{key}-label")))
         } else {
             // Decorative: hidden from accessibility tree.
             el().key(key.clone())

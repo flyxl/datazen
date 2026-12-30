@@ -18,9 +18,6 @@
 /// The React source the ruling maps, embedded verbatim.
 const STUB_TS: &str = include_str!("../../../packages/frontend/src/platform/web/stub.ts");
 
-/// The Rune shared API where `DesktopAdapter` and its fail-closed defaults live.
-const UI_API_RS: &str = include_str!("../../datazen-ui-api/src/lib.rs");
-
 /// The coder's ruling-test source (for the mapping-table completeness guard).
 const RULING_RS: &str = include_str!("platform_web_stub.rs");
 
@@ -79,7 +76,11 @@ fn react_stub_defines_every_mapped_service_method() {
 #[test]
 fn react_stub_defines_every_exported_factory_and_behavior() {
     for factory in EXPORTED_FACTORIES {
-        assert!(STUB_TS.contains(factory), "missing exported factory `{}`", factory);
+        assert!(
+            STUB_TS.contains(factory),
+            "missing exported factory `{}`",
+            factory
+        );
     }
     for behavior in [
         "CapabilityUnsupported",
@@ -93,25 +94,33 @@ fn react_stub_defines_every_exported_factory_and_behavior() {
         "createBlobTablesExporter",
         "WEB_CAPABILITIES",
     ] {
-        assert!(STUB_TS.contains(behavior), "missing web behavior `{}`", behavior);
+        assert!(
+            STUB_TS.contains(behavior),
+            "missing web behavior `{}`",
+            behavior
+        );
     }
 }
 
 #[test]
 fn rune_shared_api_has_no_browser_platform_ports() {
-    // Only the DesktopAdapter trait surface is relevant: production clipboard
-    // helpers (connection_clipboard/grid_clipboard) legitimately contain the
-    // word "clipboard" but are not browser platform ports.
-    let trait_start = UI_API_RS.find("pub trait DesktopAdapter").expect("trait exists");
-    let adapter = &UI_API_RS[trait_start..];
-    let adapter = &adapter[..adapter.find("\n}").unwrap_or(adapter.len())];
-    for ident in BROWSER_ONLY_API_IDENTIFIERS {
-        assert!(
-            !adapter.contains(ident),
-            "DesktopAdapter API unexpectedly exposes browser-only `{}`; the ruling's documented absence would be false",
-            ident
-        );
+    let ports =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../datazen-ui-api/src/ports");
+    let mut found_adapter = false;
+    for entry in std::fs::read_dir(ports).expect("desktop API directory") {
+        let path = entry.expect("desktop port module").path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let adapter = std::fs::read_to_string(&path).expect("desktop port source");
+            found_adapter |= adapter.contains("pub trait DesktopAdapter");
+            for ident in BROWSER_ONLY_API_IDENTIFIERS {
+                assert!(
+                    !adapter.contains(ident),
+                    "DesktopAdapter API in {path:?} unexpectedly exposes browser-only `{ident}`",
+                );
+            }
+        }
     }
+    assert!(found_adapter, "DesktopAdapter trait must exist");
 }
 
 /// The coder's mapping table must still list every stub method and factory.

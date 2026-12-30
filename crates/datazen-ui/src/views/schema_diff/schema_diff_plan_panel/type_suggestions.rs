@@ -40,10 +40,12 @@
 //! the rows are hand-laid-out `row`s in a `col` (same borders/dividers);
 //! pixel classes → points (×0.75).
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit, TextStyle};
+use rune::{icon, row, text, El, TextEdit, TextStyle};
 
 use crate::commands::schema_diff::wire::{ColumnTypeOverrideVm, TypeSuggestionVm};
 use crate::i18n::t;
@@ -92,11 +94,10 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
         }
     }
 
-    /// The host-mirrored edit slots (keyed `{table}.{column}`), carrying
-    /// the derived `override ?? current ?? suggested` value.
-    pub(super) fn override_edits(mut self, edits: Option<&'a HashMap<String, TextEdit>>) -> Self {
-        self.override_edits = edits;
-        self
+    crate::ui::setters! {
+        /// The host-mirrored edit slots (keyed `{table}.{column}`), carrying
+        /// the derived `override ?? current ?? suggested` value.
+        pub(super) override_edits: Option<&'a HashMap<String, TextEdit>>;
     }
 
     /// React's `onOverrideChange` landing: the host's per-suggestion edit
@@ -115,10 +116,9 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
         self
     }
 
-    /// React's `regenerating` (the Apply button's disabled state).
-    pub(super) fn regenerating(mut self, regenerating: bool) -> Self {
-        self.regenerating = regenerating;
-        self
+    crate::ui::setters! {
+        /// React's `regenerating` (the Apply button's disabled state).
+        pub(super) regenerating: bool;
     }
 
     /// The derived input value:
@@ -138,9 +138,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
             return None;
         }
         let k = kit(dark);
-        let mut card = col()
-            .key("schema-diff-type-suggestions")
-            .w_full()
+        let mut card = layout::full_column("schema-diff-type-suggestions")
             .radius(4.5) // React rounded-lg
             // border-yellow-500/30 + bg-yellow-500/10
             .border(0.75, k.alpha(k.c.warning.fg, 0.30))
@@ -160,21 +158,14 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                     ),
             )
             .child(
-                text(t("schemaDiff.typeSuggestions.desc").to_owned())
+                k.muted_text(t("schemaDiff.typeSuggestions.desc").to_owned(), type_xs())
                     .key("schema-diff-type-suggestions-desc")
-                    .font(type_xs())
-                    .color(k.c.text_muted)
                     .mt(3.0), // React mt-1
             );
 
         // --- The table: header row + one row per suggestion. ---
-        let mut table = col()
-            .key("schema-diff-type-suggestions-table")
-            .w_full()
-            .mt(7.5); // React mt-2.5
-        let mut header = row()
-            .key("schema-diff-type-suggestions-header")
-            .w_full()
+        let mut table = layout::full_column("schema-diff-type-suggestions-table").mt(7.5); // React mt-2.5
+        let mut header = layout::full_row("schema-diff-type-suggestions-header")
             .border_sides([0.0, 0.0, 1.0, 0.0], k.alpha(k.c.border_base, 0.60))
             .pb(4.5); // React pb-1.5
         for (key, label) in [
@@ -191,10 +182,11 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
             );
         }
         header = header.child(
-            text(t("schemaDiff.typeSuggestions.reason").to_owned())
-                .key("schema-diff-type-suggestions-header-reason")
-                .font(header_type())
-                .color(k.c.text_muted),
+            k.muted_text(
+                t("schemaDiff.typeSuggestions.reason").to_owned(),
+                header_type(),
+            )
+            .key("schema-diff-type-suggestions-header-reason"),
         );
         table = table.child(header);
 
@@ -228,9 +220,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
         }
         Some(
             card.child(
-                col()
-                    .key("schema-diff-type-suggestions-actions")
-                    .w_full()
+                layout::full_column("schema-diff-type-suggestions-actions")
                     .mt(7.5) // React mt-2.5
                     .center_y() // justify-end on a column's cross axis → right
                     .child(apply),
@@ -243,9 +233,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
     fn suggestion_row(&self, sug: &TypeSuggestionVm, dark: bool) -> El {
         let k = kit(dark);
         let row_key = format!("{}.{}", sug.table, sug.column);
-        let mut row_el = row()
-            .key(format!("schema-diff-type-suggestion-{row_key}"))
-            .w_full()
+        let mut row_el = layout::full_row(format!("schema-diff-type-suggestion-{row_key}"))
             .center_y()
             .pt(4.5)
             .pb(4.5) // React py-1.5
@@ -262,10 +250,8 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                     .truncate(),
             )
             .child(
-                text(sug.source_type.clone())
+                k.muted_text(sug.source_type.clone(), type_xs().mono())
                     .key(format!("schema-diff-type-suggestion-{row_key}-source"))
-                    .font(type_xs().mono())
-                    .color(k.c.text_muted)
                     .pr(9.0),
             );
         // The target cell: the editable override input when the host wires

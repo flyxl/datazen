@@ -21,7 +21,6 @@ pub fn workspace_tab_key(wapp_id: &str, page_id: &str) -> String {
 
 /// React `WorkspaceTab`: one open workspace-app page.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // consumers: the workspace shell track (not landed yet)
 pub struct WorkspaceTab {
     /// `` `${wappId}:${pageId}` `` — the store's identity.
     pub key: String,
@@ -37,7 +36,6 @@ pub struct WorkspaceTab {
 impl WorkspaceTab {
     /// Build a tab with its derived key (the caller that constructed a
     /// `{wappId, pageId, …}` literal without a key).
-    #[allow(dead_code)] // consumers: the workspace shell track (not landed yet)
     pub fn with_key(
         wapp_id: impl Into<String>,
         page_id: impl Into<String>,
@@ -61,14 +59,12 @@ impl WorkspaceTab {
 /// The store (`useWorkspaceTabsStore`'s state): the open tabs and which is
 /// active.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // consumers: the workspace shell track (not landed yet)
 pub struct WorkspaceTabsStore {
     pub tabs: Vec<WorkspaceTab>,
     /// The active tab's key, or none when no tab is open.
     pub active_key: Option<String>,
 }
 
-#[allow(dead_code)] // consumers: the workspace shell track (not landed yet)
 impl WorkspaceTabsStore {
     /// `open(tab)`: opens (or refocuses/updates) a tab; idempotent per
     /// `key` — a key conflict refreshes the metadata **in place** (order

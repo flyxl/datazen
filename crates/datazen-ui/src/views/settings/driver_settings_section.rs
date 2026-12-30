@@ -36,14 +36,16 @@
 //! `driver-settings-block-{id}`, the empty line
 //! `driver-settings-empty`, the saved line `driver-settings-saved`.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use crate::ui::{select::Select, toggle::Checkbox};
-use rune::{col, row, text, tok, El, TextStyle};
+use rune::{col, tok, El};
 
-use super::settings_ui::section_title;
+use super::settings_ui::plain_title;
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// React's `setTimeout(() => setSaved(false), 2000)` — the saved line's
 /// window, in seconds.
@@ -156,7 +158,7 @@ pub(crate) fn native_capabilities<S: 'static>(
                         checkbox = checkbox.on_toggle(move |state: &mut S| {
                             on_toggle(state, driver_id.clone(), setting_key.clone(), !checked);
                         });
-                        col().key(key).w_full().min_w(0.0).child(checkbox.build(&k))
+                        layout::flexible_column(key).child(checkbox.build(&k))
                     } else if let Some(choice) = capability.choice {
                         let labels: Vec<String> = choice
                             .options
@@ -217,41 +219,30 @@ pub(crate) fn native_capabilities<S: 'static>(
                                 }
                             },
                         );
-                        col()
-                            .key(key.clone())
-                            .w_full()
-                            .min_w(0.0)
-                            .gap(4.0)
+                        layout::flexible_stack(key.clone(), 4.0)
                             .child(
-                                text(t(capability.label_key).to_owned())
+                                k.base_text(t(capability.label_key).to_owned(), tok::type_::LABEL)
                                     .key(format!("{key}-label"))
-                                    .font(tok::type_::LABEL)
-                                    .color(k.c.text_base)
                                     .w_full()
                                     .wrap(),
                             )
                             .child(select.build(&k, layer))
                     } else {
-                        col()
-                            .key(key.clone())
-                            .w_full()
-                            .min_w(0.0)
-                            .gap(4.0)
+                        layout::flexible_stack(key.clone(), 4.0)
                             .child(
-                                text(t(capability.label_key).to_owned())
+                                k.base_text(t(capability.label_key).to_owned(), tok::type_::LABEL)
                                     .key(format!("{key}-label"))
-                                    .font(tok::type_::LABEL)
-                                    .color(k.c.text_base)
                                     .w_full()
                                     .wrap(),
                             )
                             .child(
-                                text(t(capability.status_key).to_owned())
-                                    .key(format!("{key}-status"))
-                                    .font(tok::type_::LABEL)
-                                    .color(k.c.text_muted)
-                                    .w_full()
-                                    .wrap(),
+                                k.muted_text(
+                                    t(capability.status_key).to_owned(),
+                                    tok::type_::LABEL,
+                                )
+                                .key(format!("{key}-status"))
+                                .w_full()
+                                .wrap(),
                             )
                     }
                 }),
@@ -260,16 +251,11 @@ pub(crate) fn native_capabilities<S: 'static>(
     }
     let section = section.build(dark);
     if let Some(error) = error {
-        col()
-            .key("driver-settings-native-content")
-            .w_full()
-            .gap(8.0)
+        layout::stack("driver-settings-native-content", 8.0)
             .child(section)
             .child(
-                text(error.to_owned())
+                k.error_text(error.to_owned(), tok::type_::LABEL)
                     .key("driver-settings-error")
-                    .font(tok::type_::LABEL)
-                    .color(k.c.danger.fg)
                     .w_full()
                     .wrap(),
             )
@@ -375,16 +361,11 @@ impl<'a, S: 'static> DriverSettingsSection<'a, S> {
         }
     }
 
-    /// The draft-override mode (`onSettingsChange` present).
-    pub fn on_settings_change(mut self, present: bool) -> Self {
-        self.on_settings_change = present;
-        self
-    }
-
-    /// Whether the 2s saved window is still open.
-    pub fn saved(mut self, saved: bool) -> Self {
-        self.saved = saved;
-        self
+    crate::ui::setters! {
+        /// The draft-override mode (`onSettingsChange` present).
+        pub on_settings_change: bool;
+        /// Whether the 2s saved window is still open.
+        pub saved: bool;
     }
 
     /// One custom entry's prebuilt block (the entry component's seam).
@@ -393,56 +374,39 @@ impl<'a, S: 'static> DriverSettingsSection<'a, S> {
         self
     }
 
-    /// The generic JSON-schema form's seam (T304's component): the
-    /// builder receives the entry, the stored value and the change
-    /// callback.
-    pub fn schema_form(
-        mut self,
-        build: impl Fn(&DriverSettingsEntry, &serde_json::Value, &dyn Fn(serde_json::Value)) -> El
-            + 'static,
-    ) -> Self {
-        self.schema_form = Some(Rc::new(build));
-        self
-    }
-
-    /// A driver's settings change (`handleDriverChange`: merge under
-    /// the driver's id, persist, arm the saved line).
-    pub fn on_driver_change(
-        mut self,
-        f: impl Fn(&mut S, String, serde_json::Value) + 'static,
-    ) -> Self {
-        self.on_driver_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The generic JSON-schema form's seam (T304's component): the
+        /// builder receives the entry, the stored value and the change
+        /// callback.
+        schema_form(&DriverSettingsEntry, &serde_json::Value, &dyn Fn(serde_json::Value)) -> El;
+        /// A driver's settings change (`handleDriverChange`: merge under
+        /// the driver's id, persist, arm the saved line).
+        on_driver_change(&mut S, String, serde_json::Value);
     }
 
     /// Build the section.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
 
-        let mut section = col()
-            .key(self.key.to_owned())
-            .w_full()
-            .gap(20.0)
-            .child(section_title(
-                k,
-                &mut Vec::new(),
-                format!("{}-title", self.key),
-                t("settings.extensions.title"),
-                None,
-            ));
+        let section = layout::stack(self.key.to_owned(), 20.0).child(plain_title(
+            k,
+            format!("{}-title", self.key),
+            t("settings.extensions.title"),
+        ));
 
         if self.entries.is_empty() {
             return section.child(
-                text(t("settings.extensions.empty").to_owned())
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_faint)
-                    .w_full()
-                    .wrap()
-                    .key(format!("{}-empty", self.key)),
+                k.faint_text(
+                    t("settings.extensions.empty").to_owned(),
+                    crate::ui::typography::SMALL,
+                )
+                .w_full()
+                .wrap()
+                .key(format!("{}-empty", self.key)),
             );
         }
 
-        let mut list = col().key(format!("{}-list", self.key)).w_full().gap(24.0);
+        let mut list = layout::stack(format!("{}-list", self.key), 24.0);
         for entry in self.entries {
             // readDriverValue: `driverSettings[driverId] ?? {}`.
             let value = self
@@ -451,20 +415,12 @@ impl<'a, S: 'static> DriverSettingsSection<'a, S> {
                 .cloned()
                 .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
 
-            let mut block = col()
-                .key(format!("{}-block-{}", self.key, entry.driver_id))
-                .w_full()
-                .gap(12.0)
+            let mut block = layout::stack(format!("{}-block-{}", self.key, entry.driver_id), 12.0)
                 .px(16.0)
                 .py(16.0)
-                .radius(6.0)
-                .border(1.0, k.c.border_base)
+                .outlined(k, 6.0)
                 // DriverBlockTitle: 14/500 fg.
-                .child(
-                    text(entry.label.clone())
-                        .font(tok::type_::LABEL)
-                        .color(k.c.text_muted),
-                );
+                .child(k.muted_text(entry.label.clone(), tok::type_::LABEL));
 
             // The custom component wins; the schema form is the
             // fallback; with neither, the title alone (React's `: null`).
@@ -487,15 +443,9 @@ impl<'a, S: 'static> DriverSettingsSection<'a, S> {
         // The saved line — only when the section owns its writes.
         if !self.on_settings_change && self.saved {
             list = list.child(
-                row()
-                    .key(format!("{}-saved", self.key))
-                    .gap(12.0)
-                    .center_y()
-                    .child(
-                        text(t("settings.saved").to_owned())
-                            .font(tok::type_::LABEL)
-                            .color(k.c.success.fg), // React text-green-500
-                    ),
+                layout::control_group(format!("{}-saved", self.key), 12.0).child(
+                    k.success_text(t("settings.saved").to_owned(), tok::type_::LABEL), // React text-green-500
+                ),
             );
         }
 

@@ -1,5 +1,5 @@
 //! Pure validation for the ordinary Run Ask chooser.
-use std::{ops::Range, rc::Rc};
+use std::ops::Range;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Entry {
@@ -85,38 +85,11 @@ pub(super) fn plan(
     ))
 }
 
-pub(super) struct OneShot<T>(Option<(Rc<()>, T)>);
-
-impl<T> Default for OneShot<T> {
-    fn default() -> Self {
-        Self(None)
-    }
-}
-
-impl<T> OneShot<T> {
-    pub(super) fn clear(&mut self) {
-        self.0 = None;
-    }
-    pub(super) fn current(&self) -> Option<(&Rc<()>, &T)> {
-        self.0.as_ref().map(|(token, p)| (token, p))
-    }
-    pub(super) fn arm(&mut self, value: T) {
-        self.0 = Some((Rc::new(()), value));
-    }
-    pub(super) fn take(&mut self, want: &Rc<()>) -> Option<T> {
-        if !self
-            .current()
-            .is_some_and(|(token, _)| Rc::ptr_eq(token, want))
-        {
-            return None;
-        }
-        self.0.take().map(|(_, value)| value)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::query_editor_tabs::OneShot;
+    use std::rc::Rc;
 
     #[test]
     fn only_explicit_current_can_use_legacy_fallback() {

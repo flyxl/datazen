@@ -1,16 +1,17 @@
+use crate::ui::button::{self, KeyedButton};
 use datazen_ui_api::native_database_transfer::{Statement, StatementKind};
 use rune::{col, row, text, text_input, tok::Family, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     native_database_transfer_ddl::editor_key,
     sql_editor::{highlight_with_palette, SyntaxPalette},
     state_def::AppState,
-    ui::{copyable::CopyableError, dialog::focused_enter, kit::kit, palette, theme::colors},
+    ui::{copyable::CopyableError, dialog::on_activate, kit::kit, palette, theme::colors},
 };
 
-use super::wizard;
+use super::wizard_chrome;
 
 pub(super) fn statement_card(
     state: &AppState,
@@ -50,18 +51,14 @@ pub(super) fn statement_card(
         tx.copy(code.clone());
     };
     let key = format!("data-transfer-copy-ddl-{}{suffix}", statement.source);
-    let button = focused_enter(
-        Button::new(t("common.copyDdl"))
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .build(kit(dark))
-            .key(&key)
-            .h(28.0)
-            .on_press_tx(copy.clone()),
+    let button = on_activate(
+        button::small(t("common.copyDdl"), ButtonVariant::GhostMuted)
+            .build_keyed(kit(dark), &key)
+            .h(28.0),
         key,
         copy,
     );
-    let card = wizard::card(dark)
+    let card = wizard_chrome::card(dark)
         .key(format!(
             "data-transfer-ddl-preview-{}{suffix}-{index}",
             statement.source
@@ -197,9 +194,7 @@ fn editor(state: &AppState, source: &str, edit: &TextEdit, dark: bool) -> El {
         .map(|line| line.chars().count())
         .max()
         .unwrap_or(0);
-    col()
-        .key(format!("data-transfer-ddl-editor-scroll-{source}"))
-        .w_full()
+    crate::ui::layout::full_column(format!("data-transfer-ddl-editor-scroll-{source}"))
         .h(192.0)
         .fill(c.surface)
         .scroll_xy()

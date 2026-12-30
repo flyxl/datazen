@@ -1,110 +1,13 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
 use crate::constants::*;
-use crate::data_grid::DataGrid;
-use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::types::{Section, TableView, Tool};
-use crate::views::appearance_section::ThemeMode;
-use crate::views::{next_connection, workflow_yaml};
-use crate::{icons, splitter};
-use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+use crate::state_def::AppState;
+use crate::ui::theme::ThemeMode;
+use datazen_ui_api::{DesktopAdapter, Setting, SettingsApi, DESKTOP_NOT_IMPLEMENTED};
+
+pub use crate::settings_catalog::{
+    parse_settings_section, SettingsSectionDef, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS,
 };
-use rune::tok::{self, type_};
-use rune::{
-    col, oklch, row, text, text_input, App, AppSpec, Color, Cx, El, FileDialogOptions,
-    FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
-};
-
-/// A6: the 12 settings sections split across 2 nav groups, mirroring the
-/// React settings page structure. The id is the deep-link key within the page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SettingsSectionDef {
-    pub id: &'static str,
-    pub label_key: &'static str,
-    pub group: &'static str,
-}
-
-pub const SETTINGS_NAV_GROUPS: [(&str, &str); 2] = [
-    ("app", "settings.nav.group.app"),
-    ("integration", "settings.nav.group.integration"),
-];
-
-pub const SETTINGS_SECTIONS: [SettingsSectionDef; 12] = [
-    SettingsSectionDef {
-        id: "general",
-        label_key: "settings.general",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "appearance",
-        label_key: "settings.appearance",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "dataBrowsing",
-        label_key: "settings.dataBrowsing",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "editor",
-        label_key: "settings.editor",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "behavior",
-        label_key: "settings.behavior",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "logging",
-        label_key: "settings.logging",
-        group: "app",
-    },
-    SettingsSectionDef {
-        id: "ai",
-        label_key: "common.aiAssistant",
-        group: "integration",
-    },
-    SettingsSectionDef {
-        id: "prompts",
-        label_key: "settings.prompts",
-        group: "integration",
-    },
-    SettingsSectionDef {
-        id: "mcpServer",
-        label_key: "settings.mcp.title",
-        group: "integration",
-    },
-    SettingsSectionDef {
-        id: "mcpClient",
-        label_key: "settings.mcpClient.title",
-        group: "integration",
-    },
-    SettingsSectionDef {
-        id: "tunnels",
-        label_key: "settings.tunnels.title",
-        group: "integration",
-    },
-    SettingsSectionDef {
-        id: "extensions",
-        label_key: "settings.extensions.title",
-        group: "integration",
-    },
-];
-
-pub fn parse_settings_section(value: &str) -> &'static str {
-    SETTINGS_SECTIONS
-        .iter()
-        .find(|section| section.id == value)
-        .map(|section| section.id)
-        .unwrap_or("general")
-}
 
 #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
 #[derive(Default)]
@@ -190,8 +93,7 @@ impl AppState {
             self.retire_snippet_delete_confirmation();
         }
         if section != "behavior" || self.active != crate::types::Section::Settings {
-            self.retire_query_retention();
-            self.retire_combined_retention();
+            self.retire_settings_cleanup();
             self.settings_content.workflow_retention.retire();
         }
         self.retire_native_tunnel_editor();
@@ -211,14 +113,10 @@ impl AppState {
             self.native_mcp_settings = Default::default();
         }
         self.mcp_stdio_editor = Default::default();
-        self.native_mcp_inventory = if section == "mcpClient" {
-            Some(self.desktop.read_native_mcp_client_inventory())
-        } else {
-            None
-        };
         if section == "mcpClient" && self.active == crate::types::Section::Settings {
             crate::views::settings::mcp_client_live::enter(self);
         } else {
+            self.native_mcp_inventory = None;
             self.native_mcp_client = Default::default();
         }
         self.settings_content.select_section(section);
@@ -535,11 +433,7 @@ impl AppState {
     /// the system preference when the mode is System. Memory-workspace
     /// fallback settings are not treated as a persisted theme choice.
     pub fn dark_theme(&self) -> bool {
-        match self.theme_mode() {
-            ThemeMode::Dark => true,
-            ThemeMode::Light => false,
-            ThemeMode::System => self.system_dark.get(),
-        }
+        self.theme_mode().resolve_dark(|| self.system_dark.get())
     }
 
     /// The snippets in force (T3): the host's once its file store persists

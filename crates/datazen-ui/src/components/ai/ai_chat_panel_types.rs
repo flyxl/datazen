@@ -10,34 +10,11 @@
 // stays silenced here rather than in a crate-wide allow: the
 // T088/T169-owned surface (store seeders, on_run_code / on_new_query
 // pass-throughs) still has no production caller.
-#![allow(dead_code)]
 
 use super::ai_chat_header::AiAgentMode;
 use super::ai_chat_panel::AiChatContextSnapshot;
 
-/// React's `memoryMode` prop (`'off' | 'ask' | 'auto'`), plus the
-/// `memoryModeFor` fallback: the settings memory switch off yields
-/// `'off'`, on yields `'auto'` (`lib/aiMemorySettings.ts:34`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AiMemoryMode {
-    Off,
-    Ask,
-    Auto,
-}
-
-/// React's `memoryScope` prop; the panel defaults it to `'user'`
-/// (`AiChatPanel.tsx:114`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AiMemoryScope {
-    Organization,
-    #[default]
-    User,
-    Connection,
-    Database,
-    Schema,
-    Table,
-    Column,
-}
+pub use datazen_ui_api::{AiMemoryMode, AiMemoryScope};
 
 /// One `sendMessage` call the panel would make (`AiChatPanel.tsx:310–
 /// 353` for `handleSend`, `:710–718` for `onAnswerQuestions`).

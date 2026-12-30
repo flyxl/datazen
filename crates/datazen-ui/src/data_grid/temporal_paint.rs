@@ -382,10 +382,28 @@ mod tests {
 
     struct OrdinaryAdapter(Attachment);
 
-    impl DesktopAdapter for OrdinaryAdapter {
+    datazen_ui_api::default_desktop_ports!(OrdinaryAdapter, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for OrdinaryAdapter {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+
+        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+            Some(self.0.clone())
+        }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for OrdinaryAdapter {
+        fn native_editor_profile(
+            &self,
+            engine: &str,
+        ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'_>> {
+            crate::data_grid::tests::editor_profile(engine)
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for OrdinaryAdapter {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -396,18 +414,19 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("fixture uses an ordinary queued read only")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("paint must not write")
         }
+    }
+
+    impl DesktopAdapter for OrdinaryAdapter {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(
                 matches!(job, AdapterJob::ReadTable { .. }),
                 "fixture only expects reads"
             );
             true
-        }
-        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
-            Some(self.0.clone())
         }
     }
 
@@ -474,7 +493,7 @@ mod tests {
             database_counts: false,
             relation_reads: true,
             batch_export: false,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             server_status: false,
             process_list: false,
             terminate_process: false,
@@ -827,13 +846,32 @@ mod tests {
         accept: Rc<Cell<bool>>,
     }
 
-    impl DesktopAdapter for BridgePort {
-        fn supports_native_table_transactions(&self) -> bool {
-            true
-        }
+    datazen_ui_api::default_desktop_ports!(BridgePort, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for BridgePort {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+
+        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+            Some(self.context.borrow().attachment.clone())
+        }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for BridgePort {
+        fn native_editor_profile(
+            &self,
+            engine: &str,
+        ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'_>> {
+            crate::data_grid::tests::editor_profile(engine)
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for BridgePort {
+        fn supports_native_table_transactions(&self) -> bool {
+            true
+        }
+
         fn read_table_page(
             &mut self,
             _: &str,
@@ -844,9 +882,39 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("only queued reads are expected")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("Time Display cannot write")
         }
+
+        fn native_table_time_display_context(&self) -> Option<Context> {
+            self.context_ready
+                .get()
+                .then(|| self.context.borrow().clone())
+        }
+
+        fn begin_native_table_time_display(&mut self, candidate: Candidate) -> bool {
+            self.calls.borrow_mut().push(BridgeCall::Scoped(candidate));
+            true
+        }
+
+        fn retire_native_table_time_display(&mut self, candidate: &Candidate) {
+            self.calls
+                .borrow_mut()
+                .push(BridgeCall::Retire(candidate.clone()));
+        }
+
+        fn accept_native_table_time_display(&mut self, ack: Ack) -> bool {
+            if self.accept.get() {
+                self.calls.borrow_mut().push(BridgeCall::Ack(ack));
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    impl DesktopAdapter for BridgePort {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             let call = match job {
                 AdapterJob::ReadTable { .. } => BridgeCall::Stock,
@@ -858,31 +926,6 @@ mod tests {
             };
             self.calls.borrow_mut().push(call);
             true
-        }
-        fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
-            Some(self.context.borrow().attachment.clone())
-        }
-        fn native_table_time_display_context(&self) -> Option<Context> {
-            self.context_ready
-                .get()
-                .then(|| self.context.borrow().clone())
-        }
-        fn begin_native_table_time_display(&mut self, candidate: Candidate) -> bool {
-            self.calls.borrow_mut().push(BridgeCall::Scoped(candidate));
-            true
-        }
-        fn retire_native_table_time_display(&mut self, candidate: &Candidate) {
-            self.calls
-                .borrow_mut()
-                .push(BridgeCall::Retire(candidate.clone()));
-        }
-        fn accept_native_table_time_display(&mut self, ack: Ack) -> bool {
-            if self.accept.get() {
-                self.calls.borrow_mut().push(BridgeCall::Ack(ack));
-                true
-            } else {
-                false
-            }
         }
     }
 

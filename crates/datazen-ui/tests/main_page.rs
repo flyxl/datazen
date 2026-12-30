@@ -7,8 +7,8 @@
 //! text) of the real `datazen_ui::view` over a live list host — nothing is asked
 //! of the module under test directly.
 
-use datazen_ui::test_support::*;
 use datazen_ui::i18n::t;
+use datazen_ui::test_support::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -22,11 +22,18 @@ struct ListHostAdapter {
 impl ListHostAdapter {
     fn failing(sentence: &str) -> (Self, Rc<RefCell<Option<String>>>) {
         let sentence = Rc::new(RefCell::new(Some(sentence.to_owned())));
-        (Self { sentence: Rc::clone(&sentence) }, sentence)
+        (
+            Self {
+                sentence: Rc::clone(&sentence),
+            },
+            sentence,
+        )
     }
 }
 
-impl DesktopAdapter for ListHostAdapter {
+datazen_ui_api::default_desktop_ports!(ListHostAdapter);
+
+impl datazen_ui_api::ports::ConnectionPort for ListHostAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         match self.sentence.borrow().clone() {
             Some(sentence) => Err(sentence),
@@ -38,6 +45,9 @@ impl DesktopAdapter for ListHostAdapter {
             }]),
         }
     }
+}
+
+impl datazen_ui_api::ports::TablePort for ListHostAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -48,17 +58,23 @@ impl DesktopAdapter for ListHostAdapter {
     ) -> Result<TablePage, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 }
+
+impl DesktopAdapter for ListHostAdapter {}
 
 fn main_runtime(state: AppState, size: (f32, f32), dark: bool) -> Runtime<AppState> {
     let mut rt = Runtime::new(
         state,
         view,
         size,
-        Env { system_dark: dark, scale: 1.0 },
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
@@ -200,7 +216,10 @@ fn retry_refetches_the_list_and_brings_the_workspace_back() {
         "a successful fetch clears the banner sentence"
     );
     assert_eq!(
-        rt.state.desktop_connections.as_deref().map(<[ConnectionProfile]>::len),
+        rt.state
+            .desktop_connections
+            .as_deref()
+            .map(<[ConnectionProfile]>::len),
         Some(1),
         "the refetched list is the store's list"
     );
@@ -289,7 +308,10 @@ fn a_later_list_failure_keeps_the_previous_list_and_the_page() {
         "the page shows the new sentence as its banner"
     );
     assert_eq!(
-        rt.state.desktop_connections.as_deref().map(<[ConnectionProfile]>::len),
+        rt.state
+            .desktop_connections
+            .as_deref()
+            .map(<[ConnectionProfile]>::len),
         Some(1),
         "the store's previous list survived the failed fetch"
     );

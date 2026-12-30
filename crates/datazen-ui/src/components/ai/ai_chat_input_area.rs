@@ -114,19 +114,22 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use super::chat_actions::{send_or_stop, wire_button};
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use rune::{row, text, El, TextEdit, Tx};
+use rune_kit::ButtonVariant;
 
 use super::ai_chat_input_area_state::{AiChatInputAreaState, AiLoadedSkill, ConflictResolution};
 use super::ai_chat_panel::AutoContextChip;
 use crate::i18n::t;
-use crate::icons::{ICON_ARROW_UP, ICON_BOOK_OPEN, ICON_SQUARE};
+use crate::icons::ICON_BOOK_OPEN;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::{ai_amber_border, ai_amber_fill, ai_amber_text};
 
 /// `AiChatPanel`'s input area (`AiChatPanel.tsx:777–949`). The caller owns
@@ -134,85 +137,50 @@ use crate::ui::palette::{ai_amber_border, ai_amber_fill, ai_amber_text};
 /// keeps no state.
 pub struct AiChatInputArea<'a, S: 'static> {
     state: &'a AiChatInputAreaState,
-    on_input_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
-    on_submit: Option<Rc<dyn Fn(&mut S)>>,
-    on_stop: Option<Rc<dyn Fn(&mut S)>>,
-    on_remove_snapshot_field: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_resolve_conflict: Option<Rc<dyn Fn(&mut S, ConflictResolution)>>,
-    on_dismiss_conflict: Option<Rc<dyn Fn(&mut S)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiChatInputArea<'_, S> {
+        /// The draft field's edit accessor, e.g. `|state| state.area.input_edit()`.
+        on_input_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// Called when the draft is submitted (Enter in the field, or the
+        /// send button); the caller drives
+        /// [`AiChatInputAreaState::submit`] and forwards the returned text to
+        /// `sendMessage`. `submit()` returns `None` for a blank draft or
+        /// while streaming, so the caller need not re-check the gate.
+        on_submit(&mut S);
+        /// Called when the stop button is pressed; the caller owns
+        /// `handleStop` (`cancelChat`). Only rendered while streaming.
+        on_stop(&mut S);
+        /// Called with the snapshot field name (`editorSql`, `selection`,
+        /// `lastError`, `resultPreview`) when an auto-context chip's remove
+        /// button is pressed; the caller drives
+        /// [`AiChatInputAreaState::remove_snapshot_field`].
+        on_remove_snapshot_field(&mut S, &str);
+        /// Called with the strategy when a conflict-bar button is pressed;
+        /// the caller drives
+        /// [`AiChatInputAreaState::resolve_conflict`] and acks the returned
+        /// request id via `onDraftConsumed`.
+        on_resolve_conflict(&mut S, ConflictResolution);
+        /// Called when the conflict bar's cancel button is pressed; the
+        /// caller drives [`AiChatInputAreaState::dismiss_conflict`].
+        on_dismiss_conflict(&mut S);
+    }
 }
 
 impl<'a, S: 'static> AiChatInputArea<'a, S> {
     pub fn new(state: &'a AiChatInputAreaState) -> Self {
         Self {
             state,
-            on_input_edit: None,
-            on_submit: None,
-            on_stop: None,
-            on_remove_snapshot_field: None,
-            on_resolve_conflict: None,
-            on_dismiss_conflict: None,
+            callbacks: Default::default(),
         }
-    }
-
-    /// The draft field's edit accessor, e.g. `|state| state.area.input_edit()`.
-    pub fn on_input_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_input_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the draft is submitted (Enter in the field, or the
-    /// send button); the caller drives
-    /// [`AiChatInputAreaState::submit`] and forwards the returned text to
-    /// `sendMessage`. `submit()` returns `None` for a blank draft or
-    /// while streaming, so the caller need not re-check the gate.
-    pub fn on_submit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_submit = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the stop button is pressed; the caller owns
-    /// `handleStop` (`cancelChat`). Only rendered while streaming.
-    pub fn on_stop(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_stop = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the snapshot field name (`editorSql`, `selection`,
-    /// `lastError`, `resultPreview`) when an auto-context chip's remove
-    /// button is pressed; the caller drives
-    /// [`AiChatInputAreaState::remove_snapshot_field`].
-    pub fn on_remove_snapshot_field(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_remove_snapshot_field = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the strategy when a conflict-bar button is pressed;
-    /// the caller drives
-    /// [`AiChatInputAreaState::resolve_conflict`] and acks the returned
-    /// request id via `onDraftConsumed`.
-    pub fn on_resolve_conflict(mut self, f: impl Fn(&mut S, ConflictResolution) + 'static) -> Self {
-        self.on_resolve_conflict = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the conflict bar's cancel button is pressed; the
-    /// caller drives [`AiChatInputAreaState::dismiss_conflict`].
-    pub fn on_dismiss_conflict(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_dismiss_conflict = Some(Rc::new(f));
-        self
     }
 
     pub fn build(self, dark: bool) -> El {
         let state = self.state;
         let k = kit(dark);
-        let mut root = col()
-            .key("ai-chat-input-area")
-            .w_full()
-            .min_w(0.0)
+        let mut root = layout::flexible_column("ai-chat-input-area")
             // React's input wrapper: `shrink-0 border-t border-edge p-2`.
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
             .padding(8.0)
@@ -238,11 +206,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// The `mb-2` wrapper (`AiChatPanel.tsx:777–781`): the egress notice
     /// above the loaded-skills row, 4pt apart (`mt-1`).
     fn egress_wrap(&self, dark: bool) -> El {
-        let mut wrap = col()
-            .key("ai-chat-input-egress-wrap")
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0);
+        let mut wrap = layout::flexible_stack("ai-chat-input-egress-wrap", 4.0);
         if self.state.show_egress_notice() {
             wrap = wrap.child(self.egress_notice(dark));
         }
@@ -260,11 +224,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     fn egress_notice(&self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
-        let mut notice = col()
-            .key("ai-egress-notice")
-            .w_full()
-            .min_w(0.0)
-            .gap(2.0)
+        let mut notice = layout::flexible_stack("ai-egress-notice", 2.0)
             .px(8.0)
             .py(6.0)
             .radius(k.radius.sm)
@@ -309,10 +269,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
         let state = self.state;
         let count = state.loaded_skills().len().to_string();
         let label = t("chat.skillsLoaded").replacen("{count}", &count, 1);
-        let mut row_el = row()
-            .key("ai-loaded-skills")
-            .w_full()
-            .min_w(0.0)
+        let mut row_el = layout::flexible_row("ai-loaded-skills")
             .center_y()
             .flex_wrap()
             .gap(6.0)
@@ -321,12 +278,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
                     .color(k.c.text_muted)
                     .key("ai-loaded-skills-icon"),
             )
-            .child(
-                text(label)
-                    .key("ai-loaded-skills-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            .child(typography::caption(k, label).key("ai-loaded-skills-label"));
         for skill in state.loaded_skills() {
             row_el = row_el.child(self.skill_chip(dark, skill));
         }
@@ -344,14 +296,10 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
             .center_y()
             .px(6.0)
             .py(2.0)
-            .radius(k.radius.sm)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
+            .framed(k, k.radius.sm, k.c.layer_01)
             .child(
-                text(skill.name.clone())
-                    .key(format!("ai-loaded-skill-{}-label", skill.key()))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
+                typography::muted_code(k, skill.name.clone())
+                    .key(format!("ai-loaded-skill-{}-label", skill.key())),
             )
     }
 
@@ -361,10 +309,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// reports its testid; the builder maps it back to the snapshot
     /// field name the state machine removes.
     fn auto_context_row(&self, dark: bool) -> El {
-        let mut chips = row()
-            .key("ai-auto-context-chips")
-            .w_full()
-            .min_w(0.0)
+        let mut chips = layout::flexible_row("ai-auto-context-chips")
             .center_y()
             .flex_wrap()
             .gap(6.0);
@@ -408,7 +353,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
                 continue;
             }
             let mut chip = AutoContextChip::<S>::new(label, test_id);
-            if let Some(on_remove) = &self.on_remove_snapshot_field {
+            if let Some(on_remove) = &self.callbacks.on_remove_snapshot_field {
                 let remove = Rc::clone(on_remove);
                 let field = field.to_string();
                 chip = chip.on_remove(move |state: &mut S, _test_id: &str| {
@@ -427,10 +372,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// tooltips ride `El::help` (see the module docs).
     fn injection_row(&self, dark: bool) -> El {
         let injection = self.state.injection();
-        let mut chips = row()
-            .key("ai-injection-chips")
-            .w_full()
-            .min_w(0.0)
+        let mut chips = layout::flexible_row("ai-injection-chips")
             .center_y()
             .flex_wrap()
             .gap(6.0);
@@ -471,15 +413,11 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// `text_xsmall` (no 10pt step in the kit type scale).
     fn injection_chip(&self, dark: bool, key: &str, label: String, hint: &str) -> El {
         let k = kit(dark);
-        text(label)
+        typography::caption(k, label)
             .key(key.to_string())
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
             .px(8.0)
             .py(2.0)
-            .radius(999.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
+            .framed(k, 999.0, k.c.layer_01)
             .help(hint.to_string())
     }
 
@@ -490,28 +428,19 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     fn kv_chip(&self, dark: bool) -> El {
         let k = kit(dark);
         let key_name = self.state.kv_key_name().unwrap_or_default();
-        row()
-            .key("ai-kv-context-chip")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("ai-kv-context-chip")
             .center_y()
             .gap(6.0)
             .px(8.0)
             .py(4.0)
-            .radius(k.radius.sm)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
+            .framed(k, k.radius.sm, k.c.layer_01)
             .child(
-                text(t("redis.ai.context.attached").to_string())
-                    .key("ai-kv-context-chip-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("redis.ai.context.attached").to_string())
+                    .key("ai-kv-context-chip-label"),
             )
             .child(
-                text(key_name.to_string())
+                typography::muted_code(k, key_name.to_string())
                     .key("ai-kv-context-chip-key")
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted)
                     .truncate()
                     .min_w(0.0)
                     .shrink(),
@@ -524,10 +453,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// for React's amber-500/20 buttons.
     fn conflict_bar(&self, dark: bool) -> El {
         let k = kit(dark);
-        let mut bar = row()
-            .key("draft-conflict-bar")
-            .w_full()
-            .min_w(0.0)
+        let mut bar = layout::flexible_row("draft-conflict-bar")
             .center_y()
             .gap(8.0)
             .px(8.0)
@@ -560,7 +486,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
             dark,
             "draft-cancel",
             t("common.cancel"),
-            self.on_dismiss_conflict.clone(),
+            self.callbacks.on_dismiss_conflict.clone(),
         ));
         bar
     }
@@ -569,7 +495,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// `Fn(&mut S)` the button wiring can call. `None` when the caller
     /// wired no resolve callback.
     fn resolve_action(&self, strategy: ConflictResolution) -> Option<Rc<dyn Fn(&mut S)>> {
-        let action = self.on_resolve_conflict.as_ref()?;
+        let action = self.callbacks.on_resolve_conflict.as_ref()?;
         let action = Rc::clone(action);
         Some(Rc::new(move |state: &mut S| action(state, strategy)))
     }
@@ -584,12 +510,9 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
         action: Option<Rc<dyn Fn(&mut S)>>,
     ) -> El {
         let k = kit(dark);
-        let button = Button::new(label)
-            .variant(ButtonVariant::Warning)
-            .control_size(ControlSize::Small)
+        let button = button::small(label, ButtonVariant::Warning)
             .help(label.to_string())
-            .build(k)
-            .key(key.to_string());
+            .build_keyed(k, key.to_string());
         wire_button(button, &action)
     }
 
@@ -600,17 +523,12 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     fn input_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
-        let mut field = row()
-            .key("ai-input-field")
-            .w_full()
-            .min_w(0.0)
+        let mut field = layout::flexible_row("ai-input-field")
             .center_y()
             .gap(6.0)
             .px(12.0)
             .py(8.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
-            .radius(k.radius.md);
+            .framed(k, k.radius.md, k.c.layer_01);
         let mut text_field = TextField::new("ai-input-text", state.input())
             .height(36.0)
             .pad_x(8.0)
@@ -618,93 +536,24 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
         if let Some(placeholder) = state.input_placeholder() {
             text_field = text_field.placeholder(placeholder);
         }
-        if let Some(accessor) = &self.on_input_edit {
+        if let Some(accessor) = &self.callbacks.on_input_edit {
             let accessor = Rc::clone(accessor);
             text_field = text_field.on_edit(move |state: &mut S| accessor(state));
         }
-        if let Some(on_submit) = &self.on_submit {
+        if let Some(on_submit) = &self.callbacks.on_submit {
             let submit = Rc::clone(on_submit);
             text_field = text_field.on_submit(move |state: &mut S, _tx: &mut Tx| {
                 submit(state);
             });
         }
         field = field.child(text_field.build(dark));
-        field = field.child(self.submit_button(dark));
-        col().key("ai-input").w_full().min_w(0.0).child(field)
+        field = field.child(send_or_stop(
+            k,
+            state.is_streaming(),
+            &self.callbacks.on_stop,
+            &self.callbacks.on_submit,
+            || state.can_send(),
+        ));
+        layout::flexible_column("ai-input").child(field)
     }
-
-    /// The send / stop button (`AiInput.tsx:257–289`): while streaming
-    /// (and `on_stop` wired) the Square stop button, otherwise the
-    /// ArrowUp send button, disabled unless the draft can send. React's
-    /// send button has no accessible name, so neither does this one;
-    /// the stop button keeps `chat.stop` as its help text.
-    fn submit_button(&self, dark: bool) -> El {
-        let k = kit(dark);
-        let state = self.state;
-        if state.is_streaming() && self.on_stop.is_some() {
-            let mut stop = IconButton::new(&ICON_SQUARE)
-                .variant(IconButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .help(t("chat.stop"))
-                .build(k)
-                .key("ai-input-stop");
-            if let Some(on_stop) = &self.on_stop {
-                let press = Rc::clone(on_stop);
-                let keyed = Rc::clone(on_stop);
-                stop = stop.on_press(move |state: &mut S| press(state)).on_key(
-                    move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                        if event.key == Key::Enter {
-                            keyed(state);
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                );
-            }
-            return stop;
-        }
-        let mut send = IconButton::new(&ICON_ARROW_UP)
-            .variant(IconButtonVariant::Submit)
-            .control_size(ControlSize::Small)
-            .disabled(!state.can_send())
-            .build(k)
-            .key("ai-input-submit");
-        if let Some(on_submit) = &self.on_submit {
-            let press = Rc::clone(on_submit);
-            let keyed = Rc::clone(on_submit);
-            send = send.on_press(move |state: &mut S| press(state)).on_key(
-                move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        keyed(state);
-                        true
-                    } else {
-                        false
-                    }
-                },
-            );
-        }
-        send
-    }
-}
-
-/// Wire Space (kit `on_press`) and Enter on a built button element, the way
-/// S1's chip and option buttons do — kit buttons fire on Space, React's
-/// `<button>` fires on Enter too.
-fn wire_button<S: 'static>(el: El, action: &Option<Rc<dyn Fn(&mut S)>>) -> El {
-    let Some(action) = action else {
-        return el;
-    };
-    let press = Rc::clone(action);
-    let keyed = Rc::clone(action);
-    el.on_press(move |state: &mut S| press(state)).on_key(
-        move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-            if event.key == Key::Enter {
-                keyed(state);
-                true
-            } else {
-                false
-            }
-        },
-    )
 }

@@ -1,0 +1,192 @@
+use super::*;
+
+pub trait ConnectionPort {
+    desktop_fallback! {
+        None;
+        /// Advisory persisted Native references only. None means unsupported, not empty.
+        /// No ticket or capability for writing a connection is returned.
+        fn native_connection_reference_preview(
+            &self,
+            _connection_id: &str,
+        ) -> Option<native_reference_preview::Preview>;
+        fn poll_native_connection_export(&mut self) -> Option<native_connection_export::Delivery>;
+        fn detect_native_connection_import_path(&self, _client: &str) -> Option<(String, bool)>;
+        fn poll_native_connection_import(&mut self) -> Option<native_connection_import::Delivery>;
+        fn native_navigator_objects_attachment(&self) -> Option<native_navigator_objects::Attachment>;
+        fn native_connected_saved_delete_owner(&self) -> Option<native_sql_close::Owner>;
+        fn poll_native_saved_delete(&mut self) -> Option<native_saved_delete::Delivery>;
+        fn native_saved_object_filter_attachment(
+            &self,
+        ) -> Option<native_saved_object_filter::Attachment>;
+        fn poll_native_saved_object_filter(&mut self) -> Option<native_saved_object_filter::Delivery>;
+        /// Only stock hosts with a targeted, conflict-checked profile store expose folder editing.
+        fn native_connection_folders(
+            &self,
+        ) -> Option<&dyn native_connection_folders::NativeConnectionFolders>;
+        /// Engine default from the host's actual linked driver.
+        fn default_connection_port(&self, _engine: &str) -> Option<u16>;
+    }
+
+    desktop_fallback! {
+        false;
+        fn supports_native_connection_export(&self) -> bool;
+        fn supports_native_connection_import(&self) -> bool;
+        fn supports_native_saved_delete(&self) -> bool;
+        fn supports_native_saved_object_filter(&self) -> bool;
+        /// Hosts requiring async I/O deliver the inventory through `poll_jobs`.
+        fn begin_connection_list(&mut self) -> bool;
+        fn supports_connection_edit(&self) -> bool;
+        fn supports_connection_rename(&self) -> bool;
+        /// Whether the linked driver expects a physical file path instead of a network address.
+        fn connection_uses_file_path(&self, _engine: &str) -> bool;
+    }
+
+    fn begin_native_connection_export(
+        &mut self,
+        _request: native_connection_export::Request,
+    ) -> Result<(), native_connection_export::Failure> {
+        Err(native_connection_export::Failure::Unavailable)
+    }
+
+    fn begin_native_connection_import(
+        &mut self,
+        _request: native_connection_import::Request,
+    ) -> Result<(), native_connection_import::Failure> {
+        Err(native_connection_import::Failure::Unavailable)
+    }
+
+    desktop_fallback! {
+        Err(DESKTOP_NOT_IMPLEMENTED.into());
+        fn begin_native_navigator_objects(
+            &mut self,
+            _request: native_navigator_objects::Request,
+        ) -> Result<native_navigator_objects::Pending, String>;
+        fn save_kv_connection(
+            &mut self,
+            _draft: &ConnectionDraft,
+            _options: &native_kv::KvConnectionOptions,
+        ) -> Result<(), String>;
+        /// Load editable fields without returning the saved password.
+        fn begin_saved_connection_edit(
+            &mut self,
+            _id: &str,
+        ) -> Result<(ConnectionDraft, SavedConnectionOptions, String), String>;
+        fn save_saved_connection_edit(
+            &mut self,
+            _id: &str,
+            _token: &str,
+            _draft: &ConnectionDraft,
+            _options: &SavedConnectionOptions,
+        ) -> Result<(), String>;
+        fn begin_saved_connection_rename(&mut self, _id: &str) -> Result<(String, String), String>;
+        fn rename_saved_connection(
+            &mut self,
+            _id: &str,
+            _token: &str,
+            _name: &str,
+        ) -> Result<(), String>;
+        fn save_connection(&mut self, _draft: &ConnectionDraft) -> Result<(), String>;
+        fn save_connection_with_tunnel_preset(
+            &mut self,
+            _draft: &ConnectionDraft,
+            _preset: &str,
+        ) -> Result<(), String>;
+        fn save_connection_with_inline_tunnel(
+            &mut self,
+            _draft: &ConnectionDraft,
+            _edited: Option<(&str, &str, &SavedConnectionOptions)>,
+            _tunnel: NativeInlineTunnel,
+        ) -> Result<(), String>;
+        /// Read and parse a connection import file (T7): the preview before
+        /// anything is saved. The path names the file; the host is the side with
+        /// filesystem rights. The password serves the encrypted formats
+        /// (TablePlus/DataZen exports); the plain ones ignore it.
+        fn parse_connections_import(
+            &mut self,
+            _path: &str,
+            _password: &str,
+        ) -> Result<ImportPreview, String>;
+        /// Save the parsed import's connections into the host's store (T7):
+        /// names already in the store are skipped, and the answer counts what
+        /// actually landed. The handle is the preview's.
+        fn confirm_import(&mut self, _handle: u64) -> Result<u32, String>;
+    }
+
+    fn begin_native_saved_delete(
+        &mut self,
+        _request: native_saved_delete::Request,
+    ) -> Result<(), native_saved_delete::Outcome> {
+        Err(native_saved_delete::Outcome::Unavailable)
+    }
+
+    fn cancel_native_saved_delete(&mut self, _owner: native_saved_delete::Owner) {}
+
+    fn begin_native_saved_object_filter(
+        &mut self,
+        _request: native_saved_object_filter::Request,
+    ) -> Result<(), native_saved_object_filter::Outcome> {
+        Err(native_saved_object_filter::Outcome::Unavailable)
+    }
+
+    /// The connection list from the desktop use case.
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
+
+    /// Release the current workspace attachment when the shared UI disconnects.
+    fn release_workspace_session(&mut self) {}
+
+    desktop_fallback! {
+        Err(ConnectionProbeError::Unavailable);
+        /// Save the connection form's draft (E5): the live host maps it onto
+        /// its `ConnectionConfig` and persists it through the connection use
+        /// case — the password lands sealed (T10). The default answers the
+        /// fixed error; the UI falls back to the memory port.
+        /// Test an unsaved TCP draft without replacing the active connection.
+        fn begin_connection_probe(
+            &mut self,
+            _request_id: u64,
+            _draft: &ConnectionDraft,
+        ) -> Result<(), ConnectionProbeError>;
+        fn begin_saved_connection_probe(
+            &mut self,
+            _request_id: u64,
+            _id: &str,
+            _token: &str,
+            _draft: &ConnectionDraft,
+            _options: &SavedConnectionOptions,
+        ) -> Result<(), ConnectionProbeError>;
+        fn begin_inline_connection_probe(
+            &mut self,
+            _request_id: u64,
+            _draft: &ConnectionDraft,
+            _edited: Option<(&str, &str, &SavedConnectionOptions)>,
+            _tunnel: NativeInlineTunnel,
+        ) -> Result<(), ConnectionProbeError>;
+        fn begin_tunneled_connection_probe(
+            &mut self,
+            _request_id: u64,
+            _draft: &ConnectionDraft,
+            _preset: &str,
+        ) -> Result<(), ConnectionProbeError>;
+    }
+
+    /// Probe a key-value draft without saving or changing the live connection.
+    fn begin_kv_probe(
+        &mut self,
+        _epoch: u64,
+        _draft: &ConnectionDraft,
+        _options: &native_kv::KvConnectionOptions,
+    ) -> Result<(), native_kv::KvProbeError> {
+        Err(native_kv::KvProbeError::Unavailable)
+    }
+
+    fn cancel_saved_connection_edit(&mut self, _id: &str, _token: &str) {}
+
+    fn cancel_saved_connection_rename(&mut self, _id: &str, _token: &str) {}
+
+    /// The engines the host's registry admitted (E4/E5) — the connection
+    /// form's whitelist; "linked means offered". Empty means no live host
+    /// and the memory port's own rules apply.
+    fn available_engines(&self) -> Vec<String> {
+        Vec::new()
+    }
+}

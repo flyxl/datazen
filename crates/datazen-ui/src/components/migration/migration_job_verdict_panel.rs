@@ -74,6 +74,8 @@
 
 use std::rc::Rc;
 
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use rune::{col, row, text, El, TextStyle, Tx};
 use rune_kit::Kit;
 
@@ -83,7 +85,6 @@ use crate::ui::copyable::CopyableError;
 
 /// React `VerdictSeverity = 'ok' | 'partial' | 'uncertain' | 'failed'`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub enum VerdictSeverity {
     Ok,
     #[default]
@@ -92,25 +93,17 @@ pub enum VerdictSeverity {
     Failed,
 }
 
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 impl VerdictSeverity {
-    /// Exact `data-severity` value from React.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::Partial => "partial",
-            Self::Uncertain => "uncertain",
-            Self::Failed => "failed",
-        }
-    }
-
-    /// Exact i18n key from React's `severityKey()`.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Ok => "migration.verdict.ok",
-            Self::Partial => "migration.verdict.partial",
-            Self::Uncertain => "migration.verdict.uncertain",
-            Self::Failed => "migration.verdict.failed",
+    crate::ui::choice_labels! {
+        /// Exact `data-severity` value from React.
+        pub fn as_str;
+        /// Exact i18n key from React's `severityKey()`.
+        pub fn key;
+        {
+            Ok => ("ok", "migration.verdict.ok"),
+            Partial => ("partial", "migration.verdict.partial"),
+            Uncertain => ("uncertain", "migration.verdict.uncertain"),
+            Failed => ("failed", "migration.verdict.failed"),
         }
     }
 }
@@ -118,7 +111,6 @@ impl VerdictSeverity {
 /// React `CancelDisposition` — a cancel *intent* contrasted with where the run
 /// actually stopped. "Cancel requested" is never "cancelled".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub enum CancelDisposition {
     #[default]
     None,
@@ -130,38 +122,26 @@ pub enum CancelDisposition {
     SettledUnknown,
 }
 
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 impl CancelDisposition {
-    /// Exact `data-cancel-disposition` value / key segment from React.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::NotStarted => "notStarted",
-            Self::RequestedInFlight => "requestedInFlight",
-            Self::SettledPartially => "settledPartially",
-            Self::SettledRolledBack => "settledRolledBack",
-            Self::SettledCompleted => "settledCompleted",
-            Self::SettledUnknown => "settledUnknown",
-        }
-    }
-
-    /// Exact i18n key from React's `cancelDispositionKey()`.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::None => "migration.cancel.none",
-            Self::NotStarted => "migration.cancel.notStarted",
-            Self::RequestedInFlight => "migration.cancel.requestedInFlight",
-            Self::SettledPartially => "migration.cancel.settledPartially",
-            Self::SettledRolledBack => "migration.cancel.settledRolledBack",
-            Self::SettledCompleted => "migration.cancel.settledCompleted",
-            Self::SettledUnknown => "migration.cancel.settledUnknown",
+    crate::ui::choice_labels! {
+        /// Exact `data-cancel-disposition` value / key segment from React.
+        pub fn as_str;
+        /// Exact i18n key from React's `cancelDispositionKey()`.
+        pub fn key;
+        {
+            None => ("none", "migration.cancel.none"),
+            NotStarted => ("notStarted", "migration.cancel.notStarted"),
+            RequestedInFlight => ("requestedInFlight", "migration.cancel.requestedInFlight"),
+            SettledPartially => ("settledPartially", "migration.cancel.settledPartially"),
+            SettledRolledBack => ("settledRolledBack", "migration.cancel.settledRolledBack"),
+            SettledCompleted => ("settledCompleted", "migration.cancel.settledCompleted"),
+            SettledUnknown => ("settledUnknown", "migration.cancel.settledUnknown"),
         }
     }
 }
 
 /// React `UncertaintyReason`. `None` returns no badge at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub enum UncertaintyReason {
     #[default]
     None,
@@ -172,7 +152,6 @@ pub enum UncertaintyReason {
     ManualReviewRequired,
 }
 
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 impl UncertaintyReason {
     /// Exact `data-uncertainty` value from React.
     pub fn as_str(self) -> &'static str {
@@ -201,7 +180,6 @@ impl UncertaintyReason {
 
 /// The presentation model React receives as `MigrationJobVerdict`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub struct MigrationJobVerdict {
     pub severity: VerdictSeverity,
     pub cancel_disposition: CancelDisposition,
@@ -212,37 +190,13 @@ pub struct MigrationJobVerdict {
     pub requires_reconcile: bool,
 }
 
-/// Raw five-bucket progress. Rust's `Counter` serializes as a decimal string,
-/// so each bucket is `Option<String>`; a malformed/absent bucket is *not* read
-/// as zero (see [`read_job_counter`]).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
-pub struct JobProgress {
-    pub read: Option<String>,
-    pub converted: Option<String>,
-    pub attempted: Option<String>,
-    pub committed: Option<String>,
-    pub unknown: Option<String>,
-}
+pub type JobProgress = super::progress::Progress<String>;
 
-/// Largest integer JavaScript's `Number.isSafeInteger` accepts.
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-
-/// Mirror of React `readJobCounter`: accepts only a non-negative decimal string
-/// that is a safe integer, otherwise `None` (React returns `null`).
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub fn read_job_counter(value: &Option<String>) -> Option<u64> {
-    let raw = value.as_ref()?;
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || !trimmed.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let parsed = trimmed.parse::<u64>().ok()?;
-    (parsed <= MAX_SAFE_INTEGER).then_some(parsed)
+    super::progress::decimal(value.as_deref()?.trim())
 }
 
 /// Mirror of React `sumJobCounters`: `None` when *any* bucket is unreadable.
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub fn sum_job_counters(values: &[Option<String>]) -> Option<u64> {
     let mut total = 0u64;
     for value in values {
@@ -254,7 +208,6 @@ pub fn sum_job_counters(values: &[Option<String>]) -> Option<u64> {
 /// One React `CommitBoundary`. `evidence` is the proof that makes the boundary
 /// "verified"; an empty list is shown as unverified, never as committed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub struct CommitBoundary {
     pub stage_id: String,
     pub committed_at: String,
@@ -265,53 +218,33 @@ pub struct CommitBoundary {
 /// React `plan` identity. Surfaced as `data-*` (not as copy) so a spec and a
 /// support ticket can name the exact plan this verdict belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub struct PlanInfo {
     pub plan_id: Option<String>,
     pub plan_digest: Option<String>,
     pub selection_revision: Option<u64>,
 }
 
-/// The whole controlled panel. Fields mirror `MigrationJobVerdictPanelProps`;
-/// every optional string is passed through unchanged (all UI copy goes through
-/// `t()` with the exact React keys).
-#[derive(Clone, Debug)]
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
-pub struct VerdictPanelVm {
-    pub verdict: MigrationJobVerdict,
-    pub progress: Option<JobProgress>,
-    pub commit_boundaries: Vec<CommitBoundary>,
-    pub artifact_ids: Vec<String>,
-    pub cancel_requested: bool,
-    /// `false` means the backend had no such Job — a cancel that did nothing.
-    pub cancel_acknowledged: bool,
-    pub replayed: bool,
-    pub recovery_verdict: Option<String>,
-    pub recovery_reason: Option<String>,
-    /// `None` means "nothing safe to resume", which is not the same as `0`.
-    pub recovery_resume_through: Option<u64>,
-    pub error: Option<String>,
-    pub plan: Option<PlanInfo>,
-    pub test_id_prefix: String,
-}
-
-impl Default for VerdictPanelVm {
-    fn default() -> Self {
-        Self {
-            verdict: MigrationJobVerdict::default(),
-            progress: None,
-            commit_boundaries: Vec::new(),
-            artifact_ids: Vec::new(),
-            cancel_requested: false,
-            cancel_acknowledged: false,
-            replayed: false,
-            recovery_verdict: None,
-            recovery_reason: None,
-            recovery_resume_through: None,
-            error: None,
-            plan: None,
-            test_id_prefix: "migration-job".to_owned(),
-        }
+crate::defaults::state_with_defaults! {
+    /// The whole controlled panel. Fields mirror `MigrationJobVerdictPanelProps`;
+    /// every optional string is passed through unchanged (all UI copy goes through
+    /// `t()` with the exact React keys).
+    #[derive(Clone, Debug)]
+    pub struct VerdictPanelVm {
+        pub verdict: MigrationJobVerdict = MigrationJobVerdict::default(),
+        pub progress: Option<JobProgress>,
+        pub commit_boundaries: Vec<CommitBoundary>,
+        pub artifact_ids: Vec<String>,
+        pub cancel_requested: bool,
+        /// `false` means the backend had no such Job — a cancel that did nothing.
+        pub cancel_acknowledged: bool,
+        pub replayed: bool,
+        pub recovery_verdict: Option<String>,
+        pub recovery_reason: Option<String>,
+        /// `None` means "nothing safe to resume", which is not the same as `0`.
+        pub recovery_resume_through: Option<u64>,
+        pub error: Option<String>,
+        pub plan: Option<PlanInfo>,
+        pub test_id_prefix: String = "migration-job".to_owned(),
     }
 }
 
@@ -319,14 +252,12 @@ type CopyCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 /// Builder for the verdict panel. `S` is the host state that owns the copied
 /// feedback deadline (mirroring React's `useCopyFeedback` hook).
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 pub struct MigrationJobVerdictPanel<S: 'static> {
     vm: VerdictPanelVm,
     copied: bool,
     on_copy: Option<CopyCallback<S>>,
 }
 
-#[allow(dead_code)] // T106: consumed by the migration job view; remove when wired.
 impl<S: 'static> MigrationJobVerdictPanel<S> {
     pub fn new(vm: VerdictPanelVm) -> Self {
         Self {
@@ -336,11 +267,10 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         }
     }
 
-    /// Whether the transient "已复制" feedback is visible this frame. The host
-    /// computes this as `now < copied_until`.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        /// Whether the transient "已复制" feedback is visible this frame. The host
+        /// computes this as `now < copied_until`.
+        pub copied: bool;
     }
 
     /// React `useCopyFeedback`'s deadline write: record
@@ -361,10 +291,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
         let prefix = vm.test_id_prefix.clone();
         let verdict = vm.verdict;
 
-        let mut root = col()
-            .key(format!("{prefix}-verdict"))
-            .w_full()
-            .gap(12.0)
+        let mut root = crate::ui::layout::stack(format!("{prefix}-verdict"), 12.0)
             .radius(8.0)
             .border(1.0, k.c.border_base)
             .border_layout()
@@ -391,37 +318,33 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
 
         // Intent sentence (cancel) is deliberately separate from the outcome.
         root = root.child(
-            text(t(verdict.cancel_disposition.key()))
-                .key(format!("{prefix}-cancel"))
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_muted)
-                .wrap(),
+            k.muted_text(
+                t(verdict.cancel_disposition.key()),
+                crate::ui::typography::BODY,
+            )
+            .key(format!("{prefix}-cancel"))
+            .wrap(),
         );
         if vm.cancel_requested && !vm.cancel_acknowledged {
             root = root.child(
-                text(t("migration.cancel.unknownJob"))
-                    .key(format!("{prefix}-cancel-unknown-job"))
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(k.c.warning.fg)
-                    .wrap(),
+                k.warning_text(
+                    t("migration.cancel.unknownJob"),
+                    crate::ui::typography::BODY,
+                )
+                .key(format!("{prefix}-cancel-unknown-job"))
+                .wrap(),
             );
         }
 
         if let Some(progress) = vm.progress.as_ref() {
             let counts = format!(
-                "{}: {} / {} / {} / {} / {}",
+                "{}: {}",
                 t("migration.progress.counts"),
-                read_job_counter(&progress.read).unwrap_or(0),
-                read_job_counter(&progress.converted).unwrap_or(0),
-                read_job_counter(&progress.attempted).unwrap_or(0),
-                read_job_counter(&progress.committed).unwrap_or(0),
-                read_job_counter(&progress.unknown).unwrap_or(0),
+                progress.counts(|value| read_job_counter(value).unwrap_or(0)),
             );
             root = root.child(
-                text(counts)
+                k.base_text(counts, crate::ui::typography::BODY)
                     .key(format!("{prefix}-progress"))
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(k.c.text_base)
                     .wrap(),
             );
         }
@@ -436,19 +359,18 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             None => format!("{}: ", t("migration.verdict.committedRows")),
         };
         root = root.child(
-            text(rows_line)
-                .key(format!("{prefix}-rows"))
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_base),
+            k.base_text(rows_line, crate::ui::typography::BODY)
+                .key(format!("{prefix}-rows")),
         );
 
         if vm.replayed {
             root = root.child(
-                text(t("migration.verdict.replayedReceipt"))
-                    .key(format!("{prefix}-replayed"))
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(k.c.text_muted)
-                    .wrap(),
+                k.muted_text(
+                    t("migration.verdict.replayedReceipt"),
+                    crate::ui::typography::BODY,
+                )
+                .key(format!("{prefix}-replayed"))
+                .wrap(),
             );
         }
 
@@ -460,10 +382,8 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
                 // React uses the same testid on every row; the runtime's #dupN
                 // suffix is the faithful equivalent of React's $$() query.
                 list = list.child(
-                    text(artifact_id.clone())
+                    crate::ui::typography::compact(k, artifact_id.clone())
                         .key(format!("{prefix}-artifact"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base)
                         .wrap_anywhere(),
                 );
             }
@@ -482,11 +402,12 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
 
         if verdict.requires_reconcile {
             root = root.child(
-                text(t("migration.verdict.requiresReconcile"))
-                    .key(format!("{prefix}-reconcile"))
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(k.c.warning.fg)
-                    .wrap(),
+                k.warning_text(
+                    t("migration.verdict.requiresReconcile"),
+                    crate::ui::typography::BODY,
+                )
+                .key(format!("{prefix}-reconcile"))
+                .wrap(),
             );
         }
 
@@ -525,33 +446,23 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
                 k.c.warning.fg
             };
 
-            let mut row_el = row()
-                .key(format!("{prefix}-boundary-{}", boundary.stage_id))
-                .items_center()
-                .gap(2.0)
-                .radius(4.0)
-                .border(1.0, k.c.border_base)
-                .border_layout()
-                .fill(k.c.layer_02)
-                .px(8.0)
-                .py(8.0)
-                .min_w(0.0)
-                .child(
-                    text(boundary.stage_id.clone())
-                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text("·")
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                        .color(k.c.text_muted),
-                )
-                .child(
-                    text(t(verdict_key))
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                        .color(verdict_tone)
-                        .wrap(),
-                );
+            let mut row_el = crate::ui::layout::control_group(
+                format!("{prefix}-boundary-{}", boundary.stage_id),
+                2.0,
+            )
+            .radius(4.0)
+            .border(1.0, k.c.border_base)
+            .border_layout()
+            .fill(k.c.layer_02)
+            .px(8.0)
+            .py(8.0)
+            .min_w(0.0)
+            .child(k.base_text(
+                boundary.stage_id.clone(),
+                crate::ui::typography::SMALL_MEDIUM,
+            ))
+            .child(k.muted_text("·", crate::ui::typography::SMALL))
+            .child(styled_text(t(verdict_key), crate::ui::typography::SMALL, verdict_tone).wrap());
             // data-boundary-verified mirror (a rune keyed marker).
             row_el = row_el.child(
                 row()
@@ -578,15 +489,9 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
             );
             if let Some(operation_id) = boundary.operation_id.as_ref() {
                 row_el = row_el
+                    .child(k.muted_text("·", crate::ui::typography::SMALL))
                     .child(
-                        text("·")
-                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                            .color(k.c.text_muted),
-                    )
-                    .child(
-                        text(operation_id.clone())
-                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                            .color(k.c.text_muted)
+                        k.muted_text(operation_id.clone(), crate::ui::typography::SMALL)
                             .wrap_anywhere(),
                     );
             }
@@ -598,7 +503,7 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
         root = root.child(
             text(t("migration.verdict.noBoundaries"))
                 .key(format!("{prefix}-boundaries-empty"))
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                .font(crate::ui::typography::BODY)
                 .color(if evidence_gap {
                     k.c.warning.fg
                 } else {
@@ -629,14 +534,11 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
             recovery_verdict.as_str()
         };
         root = root.child(
-            text(format!(
-                "{}: {}",
-                t("migration.verdict.recoveryLabel"),
-                shown
-            ))
+            k.base_text(
+                format!("{}: {}", t("migration.verdict.recoveryLabel"), shown),
+                crate::ui::typography::BODY,
+            )
             .key(format!("{prefix}-recovery-verdict"))
-            .font(TextStyle::new(14.0, 400.0).lh(20.0))
-            .color(k.c.text_base)
             .wrap(),
         );
     }
@@ -650,10 +552,8 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
             recovery_reason.as_str()
         };
         root = root.child(
-            text(shown)
+            k.muted_text(shown, crate::ui::typography::BODY)
                 .key(format!("{prefix}-recovery-reason"))
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_muted)
                 .wrap(),
         );
     }
@@ -661,14 +561,11 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
     if vm.recovery_verdict.is_some() {
         if let Some(through) = vm.recovery_resume_through {
             root = root.child(
-                text(format!(
-                    "{}: {}",
-                    t("migration.verdict.resumeThrough"),
-                    through
-                ))
-                .key(format!("{prefix}-recovery-resume-through"))
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_muted),
+                k.muted_text(
+                    format!("{}: {}", t("migration.verdict.resumeThrough"), through),
+                    crate::ui::typography::BODY,
+                )
+                .key(format!("{prefix}-recovery-resume-through")),
             );
         }
     }

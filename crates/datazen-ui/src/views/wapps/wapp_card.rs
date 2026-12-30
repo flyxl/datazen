@@ -47,12 +47,17 @@ use crate::i18n::t;
 use crate::icons::ICON_TRASH;
 use crate::state_def::AppState;
 use crate::ui::badge::{Badge, BadgeTone};
-use crate::ui::kit::kit;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::{kit, KitBorder};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::toggle::Switch;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use crate::views::wapps::permission_labels::wapp_permission_label;
 use crate::views::wapps::wapp_summary::{has_pages, has_themes, WappSummaryVm, WAPP_API_VERSION};
 use rune::{col, row, text, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 /// One installed wapp's card. `dark` carries the theme the hosting page built
 /// with; the card is a pure function of the wapp row (React's `renderCard`
@@ -77,9 +82,7 @@ pub fn wapp_card(
         .px(16.0)
         .py(16.0)
         .gap(10.0)
-        .radius(k.radius.lg)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.layer_01)
+        .framed(k, k.radius.lg, k.c.layer_01)
         // React: `transition-colors hover:border-accent/50` — the hover
         // feedback rides the standard hover overlay (the connection cards'
         // precedent) instead of a border tint.
@@ -88,24 +91,13 @@ pub fn wapp_card(
     // The identity row: the icon slot beside the name block
     // (React: `flex items-center gap-2.5`).
     card = card.child(
-        row()
-            .key(format!("{card_key}-identity"))
-            .w_full()
-            .gap(10.0)
-            .items_center()
+        layout::aligned_row(format!("{card_key}-identity"), 10.0)
             .child(card_icon_slot(wapp, &k, &card_key))
             .child(
-                col()
-                    .key(format!("{card_key}-head"))
-                    .grow(1.0)
-                    .min_w(0.0)
+                layout::split_column(format!("{card_key}-head"))
                     .gap(2.0)
                     .child(
-                        row()
-                            .key(format!("{card_key}-name-row"))
-                            .w_full()
-                            .gap(6.0)
-                            .items_center()
+                        layout::aligned_row(format!("{card_key}-name-row"), 6.0)
                             .child(
                                 text(wapp.name.clone())
                                     .key(format!("{card_key}-name"))
@@ -113,8 +105,7 @@ pub fn wapp_card(
                                     // (14/600 → the kit's 14/500 medium).
                                     .font(k.ty.body_medium)
                                     .color(k.c.text_base)
-                                    .grow(1.0)
-                                    .min_w(0.0)
+                                    .flex_width()
                                     .truncate(),
                             )
                             .child(version_chip(wapp, &k, &card_key)),
@@ -142,9 +133,7 @@ pub fn wapp_card(
     }
 
     // The badge row (React: `flex flex-wrap gap-1`).
-    let mut badges = row()
-        .key(format!("{card_key}-badges"))
-        .w_full()
+    let mut badges = layout::full_row(format!("{card_key}-badges"))
         .gap(4.0)
         .flex_wrap();
     if api_mismatch {
@@ -196,7 +185,7 @@ pub fn wapp_card(
     // React: the footer's `mt-auto` — a filler column pins it to the card's
     // bottom edge, so a stretched line's shorter cards keep their actions
     // aligned (the wrap row stretches its children).
-    card = card.child(col().key(format!("{card_key}-spacer")).grow(1.0).min_h(0.0));
+    card = card.child(col().key(format!("{card_key}-spacer")).flex_height());
 
     card = card.child(card_footer(
         wapp,
@@ -244,10 +233,8 @@ fn card_icon_slot(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
         .radius(k.radius.md)
         .fill(k.c.layer_02)
         .child(
-            text(initial)
-                .key(format!("{card_key}-icon-initial"))
-                .font(TextStyle::new(16.0, 600.0))
-                .color(k.c.bg_accent),
+            styled_text(initial, TextStyle::new(16.0, 600.0), k.c.bg_accent)
+                .key(format!("{card_key}-icon-initial")),
         )
 }
 
@@ -263,10 +250,8 @@ fn version_chip(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
         .radius(4.0)
         .fill(k.c.layer_02)
         .child(
-            text(format!("v{}", wapp.version))
-                .key(format!("{card_key}-version-text"))
-                .font(TextStyle::new(10.0, 400.0))
-                .color(k.c.text_faint),
+            k.faint_text(format!("v{}", wapp.version), TextStyle::new(10.0, 400.0))
+                .key(format!("{card_key}-version-text")),
         )
 }
 
@@ -282,8 +267,7 @@ fn card_byline(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
         // React: `truncate text-[11px] text-fg-muted`.
         .font(k.ty.small)
         .color(k.c.text_faint)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .truncate()
 }
 
@@ -299,11 +283,7 @@ fn card_footer(
     busy: bool,
     can_open_pages: bool,
 ) -> El {
-    let mut footer = row()
-        .key(format!("{card_key}-footer"))
-        .w_full()
-        .items_center()
-        .gap(8.0)
+    let mut footer = layout::aligned_row(format!("{card_key}-footer"), 8.0)
         .pt(10.0)
         // React: `border-t border-edge` — the top edge only.
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
@@ -333,9 +313,7 @@ fn card_footer(
     // The Open action — only a wapp with pages and no mismatch carries one
     // (React: `hasPages(wapp) && !apiMismatch`).
     if has_pages(wapp) && !api_mismatch {
-        let mut open = Button::new(t("extensions.page.open"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Large)
+        let mut open = button::large(t("extensions.page.open"), ButtonVariant::Outline)
             .disabled(!wapp.enabled || read_only || !can_open_pages);
         if !read_only && can_open_pages {
             let wapp_id = wapp.id.clone();
@@ -343,7 +321,7 @@ fn card_footer(
                 state.open_wapp_page(&wapp_id);
             });
         }
-        let mut button = open.build(k).key(format!("{card_key}-open"));
+        let mut button = open.build_keyed(k, format!("{card_key}-open"));
         if read_only {
             button = button.help(disabled_help);
         }
@@ -368,6 +346,6 @@ fn card_footer(
         let wapp_id = wapp.id.clone();
         uninstall = uninstall.on_press(move |state: &mut AppState| state.ask_remove_wapp(&wapp_id));
     }
-    footer = footer.child(uninstall.build(k).key(format!("{card_key}-uninstall")));
+    footer = footer.child(uninstall.build_keyed(k, format!("{card_key}-uninstall")));
     footer
 }

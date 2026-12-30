@@ -4,10 +4,17 @@ use datazen_driver_api::*;
 
 use super::MongodbDriver;
 
+fn required_name<'a>(input: &'a serde_json::Value, key: &str) -> Result<&'a str, DriverError> {
+    input[key]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| DriverError::InvalidConfig(format!("{key} is required")))
+}
+
 pub(super) fn definitions() -> [DriverCommandDefinition; 2] {
     [
         DriverCommandDefinition {
-            id: "find_documents".into(),
+            id: documents::FIND.into(),
             name: "Find documents".into(),
             description: Some("Find or aggregate up to 50 results from an exact collection".into()),
             input_schema: serde_json::json!({
@@ -28,7 +35,7 @@ pub(super) fn definitions() -> [DriverCommandDefinition; 2] {
                 .hide_from_workflow(),
         },
         DriverCommandDefinition {
-            id: "mutate_document".into(),
+            id: documents::MUTATE.into(),
             name: "Change one document".into(),
             description: Some(
                 "Insert, update or delete one document in an exact collection".into(),
@@ -62,12 +69,6 @@ impl MongodbDriver {
         handle: &ConnectionHandle,
         input: &serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
-        let required_name = |key: &str| {
-            input[key]
-                .as_str()
-                .filter(|name| !name.is_empty())
-                .ok_or_else(|| DriverError::InvalidConfig(format!("{key} is required")))
-        };
         let filter = input["filter"]
             .as_object()
             .ok_or_else(|| DriverError::InvalidConfig("filter must be a JSON object".into()))?;
@@ -81,8 +82,8 @@ impl MongodbDriver {
                 })?,
         };
         let mut query = serde_json::json!({
-            "database": required_name("database")?,
-            "collection": required_name("collection")?,
+            "database": required_name(input, "database")?,
+            "collection": required_name(input, "collection")?,
             "filter": filter,
             "limit": limit,
         });
@@ -96,7 +97,7 @@ impl MongodbDriver {
             let pipeline = scoped_pipeline(pipeline, limit, &mut references)?;
             if !references.is_empty() {
                 let collections = self
-                    .get_tables(handle, required_name("database")?, None)
+                    .get_tables(handle, required_name(input, "database")?, None)
                     .await?;
                 if references
                     .iter()
@@ -202,13 +203,7 @@ impl MongodbDriver {
         handle: &ConnectionHandle,
         input: &serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
-        let required_name = |key: &str| {
-            input[key]
-                .as_str()
-                .filter(|name| !name.is_empty())
-                .ok_or_else(|| DriverError::InvalidConfig(format!("{key} is required")))
-        };
-        let action = required_name("action")?;
+        let action = required_name(input, "action")?;
         let map = self.clients.read().await;
         let pool = Self::get(&map, handle)?;
         if pool.read_only {
@@ -218,8 +213,8 @@ impl MongodbDriver {
         }
         let collection = Self::collection(
             &pool.client,
-            required_name("database")?,
-            required_name("collection")?,
+            required_name(input, "database")?,
+            required_name(input, "collection")?,
         );
         drop(map);
         let parse_document = || {

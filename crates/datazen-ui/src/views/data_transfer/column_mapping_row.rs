@@ -67,10 +67,10 @@
 // The production consumer is the editor shell (T023-S2); until then the
 // component tests are the only callers, so the dead-code lint is silenced
 // here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
+use crate::ui::layout::Flexible;
 use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::Kit;
 
@@ -168,35 +168,21 @@ pub fn is_unmapped(row: &TransferColumnMapping) -> bool {
     !row.skip && row.target_column.trim().is_empty()
 }
 
-/// The controlled state of one row. Fields mirror `ColumnMappingRowProps`;
-/// `target_select_open` is the kit-`Select` open flag the host owns, as in
-/// `MigrationEndpointsBar`.
-#[derive(Clone, Debug)]
-pub struct ColumnMappingRowVm {
-    pub row: TransferColumnMapping,
-    pub create_new: bool,
-    pub show_target_type: bool,
-    pub source_type: Option<String>,
-    pub suggested_target_type: Option<String>,
-    pub type_text_updates_live: bool,
-    pub target_options: Vec<TargetOption>,
-    pub target_select_open: bool,
-    pub disabled: bool,
-}
-
-impl Default for ColumnMappingRowVm {
-    fn default() -> Self {
-        Self {
-            row: TransferColumnMapping::default(),
-            create_new: false,
-            show_target_type: false,
-            source_type: None,
-            suggested_target_type: None,
-            type_text_updates_live: false,
-            target_options: Vec::new(),
-            target_select_open: false,
-            disabled: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// The controlled state of one row. Fields mirror `ColumnMappingRowProps`;
+    /// `target_select_open` is the kit-`Select` open flag the host owns, as in
+    /// `MigrationEndpointsBar`.
+    #[derive(Clone, Debug)]
+    pub struct ColumnMappingRowVm {
+        pub row: TransferColumnMapping = TransferColumnMapping::default(),
+        pub create_new: bool,
+        pub show_target_type: bool,
+        pub source_type: Option<String>,
+        pub suggested_target_type: Option<String>,
+        pub type_text_updates_live: bool,
+        pub target_options: Vec<TargetOption>,
+        pub target_select_open: bool,
+        pub disabled: bool,
     }
 }
 
@@ -235,24 +221,22 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         }
     }
 
-    /// React `onChange`: receives the patch for this row.
-    pub fn on_change(mut self, f: impl Fn(&mut S, ColumnMappingPatch) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React `onChange`: receives the patch for this row.
+        on_change(&mut S, ColumnMappingPatch);
+        /// Route the target select's open/close to host state. Without it the
+        /// select builds but never opens (see `ui/select.rs`).
+        on_toggle_select(&mut S);
+        on_close_select(&mut S);
     }
 
-    /// The `TextEdit` the create-new target-column input displays. The
-    /// editor shell (T023-S2) seeds it from `row.target_column`.
-    pub fn target_column_edit(mut self, edit: &'a TextEdit) -> Self {
-        self.target_column_edit = Some(edit);
-        self
-    }
-
-    /// The `TextEdit` the target-native-type input displays, seeded from
-    /// `row.target_native_type`.
-    pub fn target_native_type_edit(mut self, edit: &'a TextEdit) -> Self {
-        self.target_native_type_edit = Some(edit);
-        self
+    crate::ui::setters! {
+        /// The `TextEdit` the create-new target-column input displays. The
+        /// editor shell (T023-S2) seeds it from `row.target_column`.
+        pub target_column_edit: &'a TextEdit => Some;
+        /// The `TextEdit` the target-native-type input displays, seeded from
+        /// `row.target_native_type`.
+        pub target_native_type_edit: &'a TextEdit => Some;
     }
 
     /// Where the create-new target-column input writes its keystrokes.
@@ -272,18 +256,6 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
     ) -> Self {
         let f: EditFn<S> = Rc::new(f);
         self.on_target_native_type_edit = Some(f);
-        self
-    }
-
-    /// Route the target select's open/close to host state. Without it the
-    /// select builds but never opens (see `ui/select.rs`).
-    pub fn on_toggle_select(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_select = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_close_select(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_select = Some(Rc::new(f));
         self
     }
 
@@ -309,28 +281,21 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         let key = self.key.clone();
         let mut layer = Vec::new();
 
-        let mut root = row()
-            .key(key.clone())
-            .items_center()
-            .gap(12.0)
+        let mut root = crate::ui::layout::control_group(key.clone(), 12.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
             .px(12.0)
             .py(6.0)
-            .w_full()
-            .min_w(0.0);
+            .fit_width();
         if is_unmapped(&vm.row) {
             root = root.fill(k.alpha(k.c.warning.fg, 0.05));
         }
 
         // `min-w-0 flex-1 truncate font-mono text-xs`.
         root = root.child(
-            text(source.clone())
+            crate::ui::typography::code(k, source.clone())
                 .key(format!("{key}-source"))
-                .font(k.ty.mono)
-                .color(k.c.text_base)
                 .truncate()
-                .grow(1.0)
-                .min_w(0.0),
+                .flex_width(),
         );
 
         if vm.show_target_type {
@@ -390,7 +355,7 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         source: &str,
         layer: &mut Vec<El>,
     ) -> El {
-        let mut cell = col().key(format!("{key}-target")).grow(1.0).min_w(0.0);
+        let mut cell = col().key(format!("{key}-target")).flex_width();
         if self.vm.create_new {
             cell = cell.child(self.build_target_input(k, source));
         } else {
@@ -438,19 +403,11 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
     /// `transfer.mapping.pickTargetColumn` text while nothing is chosen.
     fn build_target_select(&self, k: &'static Kit, source: &str, layer: &mut Vec<El>) -> El {
         let vm = &self.vm;
-        let labels: Vec<&str> = vm.target_options.iter().map(|o| o.label.as_str()).collect();
-        let values: Vec<&str> = vm.target_options.iter().map(|o| o.value.as_str()).collect();
-        let current_label = vm
-            .target_options
-            .iter()
-            .find(|o| o.value == vm.row.target_column)
-            .map(|o| o.label.as_str());
-        let mut select = Select::new(
+        let mut select = Select::from_pairs(
             format!("data-transfer-target-select-{source}-field"),
-            &labels,
+            vm.target_options.iter().map(|o| (&o.value, &o.label)),
         )
-        .values(&values)
-        .current(current_label)
+        .selected_or(&vm.row.target_column, None)
         .placeholder(t("transfer.mapping.pickTargetColumn"))
         .label(t("transfer.mapping.targetColumn"))
         .disabled(vm.disabled)
@@ -480,10 +437,7 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
                 },
             );
         });
-        col()
-            .key(format!("data-transfer-target-select-{source}"))
-            .grow(1.0)
-            .min_w(0.0)
+        crate::ui::layout::split_column(format!("data-transfer-target-select-{source}"))
             .child(select.build(k, layer).h(37.0))
     }
 

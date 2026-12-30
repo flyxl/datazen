@@ -72,39 +72,16 @@ impl<S: 'static> Item<S> {
         }
     }
 
-    pub fn icon(mut self, icon: &'static Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn lead(mut self, lead: El) -> Self {
-        self.lead = Some(lead);
-        self
-    }
-
-    pub fn shortcut(mut self, shortcut: impl Into<String>) -> Self {
-        self.shortcut = Some(shortcut.into());
-        self
-    }
-
-    pub fn badge(mut self, badge: impl Into<String>) -> Self {
-        self.badge = Some(badge.into());
-        self
-    }
-
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn danger(mut self, danger: bool) -> Self {
-        self.danger = danger;
-        self
-    }
-
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = Some(checked);
-        self
+    crate::ui::setters! {
+        pub icon: &'static Icon => Some;
+        pub lead: El => Some;
+        pub checked: bool => Some;
+        pub state: State => Some;
+        pub shortcut: impl Into<String> => Into::into => Some;
+        pub badge: impl Into<String> => Into::into => Some;
+        pub description: impl Into<String> => Into::into => Some;
+        pub danger: bool;
+        pub disabled: bool;
     }
 
     /// Make this item a submenu trigger with nested entries.
@@ -113,20 +90,9 @@ impl<S: 'static> Item<S> {
         self
     }
 
-    /// Update this submenu's open state on hover, press or keyboard activation.
-    pub fn on_submenu_change(mut self, change: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_submenu_change = Some(Rc::new(change));
-        self
-    }
-
-    pub fn state(mut self, state: State) -> Self {
-        self.state = Some(state);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    crate::ui::callbacks! {
+        /// Update this submenu's open state on hover, press or keyboard activation.
+        on_submenu_change(&mut S, bool);
     }
 
     pub fn on_select(self, f: impl Fn(&mut S) + 'static) -> Self {
@@ -283,9 +249,13 @@ impl<S: 'static> Menu<S> {
         }
     }
 
-    pub fn trigger(mut self, trigger: El) -> Self {
-        self.trigger = Some(trigger);
-        self
+    crate::ui::setters! {
+        pub trigger: El => Some;
+        pub min_width: f32 => Some;
+        pub placement: Placement => Some;
+        /// The gap between the anchor and the panel (the kit's default is 6pt;
+        /// a dropdown with React's `mt-1` passes 4pt).
+        pub gutter: f32 => Some;
     }
 
     pub fn item(mut self, item: Item<S>) -> Self {
@@ -311,14 +281,16 @@ impl<S: 'static> Menu<S> {
         self
     }
 
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    pub fn min_width(mut self, w: f32) -> Self {
-        self.min_width = Some(w);
-        self
+    crate::ui::setters! {
+        pub open: bool;
+        /// The older bordered, raised look (the kit's `appearance="standard"`),
+        /// for dropdowns React styles as bordered floating panels. Its default
+        /// `min_width` is 128pt; an explicit `min_width` still wins.
+        pub standard: bool;
+        /// When `true` (default), selecting a leaf item runs its `on_select` then the
+        /// close callback once. Set to `false` to keep the menu open after selection.
+        /// Escape and outside presses still close through `on_close`.
+        pub close_on_select: bool;
     }
 
     /// Anchor the menu at a window point (e.g. a secondary press position).
@@ -327,30 +299,9 @@ impl<S: 'static> Menu<S> {
         self
     }
 
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = Some(placement);
-        self
-    }
-
-    /// The gap between the anchor and the panel (the kit's default is 6pt;
-    /// a dropdown with React's `mt-1` passes 4pt).
-    pub fn gutter(mut self, gutter: f32) -> Self {
-        self.gutter = Some(gutter);
-        self
-    }
-
-    /// Keep the menu's modal input scope inside a specific content host.
-    pub fn modal_scope(mut self, host: impl Into<String>) -> Self {
-        self.modal_scope = Some(host.into());
-        self
-    }
-
-    /// The older bordered, raised look (the kit's `appearance="standard"`),
-    /// for dropdowns React styles as bordered floating panels. Its default
-    /// `min_width` is 128pt; an explicit `min_width` still wins.
-    pub fn standard(mut self, standard: bool) -> Self {
-        self.standard = standard;
-        self
+    crate::ui::setters! {
+        /// Keep the menu's modal input scope inside a specific content host.
+        pub modal_scope: impl Into<String> => Into::into => Some;
     }
 
     /// Called when the menu closes via Escape or an outside press, and (by default)
@@ -360,23 +311,11 @@ impl<S: 'static> Menu<S> {
         self
     }
 
-    /// Observe pointer movement over an open menu's outside-press scrim.
-    /// The menu remains modal; this is useful for allowing sibling triggers
-    /// behind the scrim to react to hover without losing outside dismissal.
-    pub fn on_scrim_pointer_move(
-        mut self,
-        f: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static,
-    ) -> Self {
-        self.on_scrim_pointer_move = Some(Rc::new(f));
-        self
-    }
-
-    /// When `true` (default), selecting a leaf item runs its `on_select` then the
-    /// close callback once. Set to `false` to keep the menu open after selection.
-    /// Escape and outside presses still close through `on_close`.
-    pub fn close_on_select(mut self, close: bool) -> Self {
-        self.close_on_select = close;
-        self
+    crate::ui::callbacks! {
+        /// Observe pointer movement over an open menu's outside-press scrim.
+        /// The menu remains modal; this is useful for allowing sibling triggers
+        /// behind the scrim to react to hover without losing outside dismissal.
+        on_scrim_pointer_move(&mut S, PointerEvent, &mut Tx);
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {

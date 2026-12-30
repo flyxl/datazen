@@ -78,8 +78,12 @@ impl Snapshot {
         {
             return false;
         }
-        let (live, _, _, ready, _, routes) =
-            super::super::structure::er_graph(s, &self.owner.database, &self.owner.schema);
+        let super::diagram::Diagram {
+            graph: live,
+            ready,
+            routes,
+            ..
+        } = super::diagram::er_graph(s, &self.owner.database, &self.owner.schema);
         ready
             && live == self.graph
             && self.decor.edge_routes.as_deref() == Some(&routes)
@@ -194,18 +198,15 @@ pub(crate) fn controls(
                     .color(theme.text)
                     .a11y_hidden(),
             )
-            .child(text(short).font(tok::type_::LABEL).color(theme.text));
+            .child(crate::ui::typography::label(theme, short));
         if !s.er_native_export.choosing {
             let activate = move |s: &mut AppState, tx: &mut Tx| {
                 if !s.er_native_export.choosing && snap.current(s) {
                     choose(s, tx, snap.clone(), format, key, title);
                 }
             };
-            element = crate::ui::dialog::focused_enter(
-                element
-                    .focusable(true)
-                    .focus_highlight(theme.control_off)
-                    .on_press_tx(activate.clone()),
+            element = crate::ui::dialog::on_activate(
+                element.focusable(true).focus_highlight(theme.control_off),
                 key.to_owned(),
                 activate,
             );
@@ -213,10 +214,7 @@ pub(crate) fn controls(
         element
     };
     Some(
-        row()
-            .key("er-export-controls")
-            .gap(2.0)
-            .center_y()
+        crate::ui::layout::control_group("er-export-controls", 2.0)
             .child(button(Format::Png, "er-export-png", "erDiagram.exportPng"))
             .child(button(Format::Svg, "er-export-svg", "erDiagram.exportSvg")),
     )

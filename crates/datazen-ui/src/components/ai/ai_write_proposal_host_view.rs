@@ -40,10 +40,14 @@
 //!   registered in `icons.rs` from the installed `lucide-react@0.487.0`
 //!   (`ICON_SHIELD_ALERT`, `ICON_SHIELD_CHECK`).
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, Key, KeyEvent, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, row, Color, El, ScrollSpec};
+use rune_kit::ButtonVariant;
 
 use super::ai_write_proposal_host::{
     AiWriteApplyReceipt, AiWriteProposal, AiWriteProposalHostState,
@@ -51,7 +55,7 @@ use super::ai_write_proposal_host::{
 use crate::i18n::t;
 use crate::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
 use crate::ui::dialog::{focused_enter, keyboard_scroll};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// Panel corner radius (React's `rounded-lg`).
 const PANEL_RADIUS: f32 = 8.0;
@@ -123,9 +127,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .label(t("ai.write.title").to_string())
             .w_full()
             .max_w(PANEL_WIDTH)
-            .radius(PANEL_RADIUS)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, PANEL_RADIUS, k.c.bg_base)
             .padding(1.0)
             .child(self.header(dark, current))
             .child(self.body(dark, current, epoch))
@@ -171,9 +173,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         } else {
             t("ai.write.remaining").replace("{seconds}", &state.remaining_seconds().to_string())
         };
-        row()
-            .key("ai-write-proposal-header")
-            .w_full()
+        crate::ui::layout::full_row("ai-write-proposal-header")
             .px(16.0)
             .py(11.5)
             .items_center()
@@ -186,29 +186,19 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             )
             .child(
                 col()
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .gap(2.0)
                     .child(
-                        text(t("ai.write.title"))
+                        k.base_text(t("ai.write.title"), k.ty.ui_medium.lh(20.0))
                             .key("ai-write-proposal-title")
-                            .font(k.ty.ui_medium.lh(20.0))
-                            .color(k.c.text_base)
                             .truncate(),
                     )
                     .child(
-                        text(t("ai.write.description"))
-                            .font(k.ty.text_xsmall.lh(16.0))
-                            .color(k.c.text_muted)
+                        k.muted_text(t("ai.write.description"), k.ty.text_xsmall.lh(16.0))
                             .wrap(),
                     ),
             )
-            .child(
-                text(remaining)
-                    .key("ai-write-proposal-remaining")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::caption(k, remaining).key("ai-write-proposal-remaining"))
     }
 
     /// The scrolling body (`AiWriteProposalHost.tsx:166–221`): the
@@ -218,9 +208,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     fn body(&self, dark: bool, current: &AiWriteProposal, epoch: u64) -> El {
         let k = kit(dark);
         let body_key = format!("ai-write-proposal-body-{epoch}");
-        let mut body = col()
-            .key(body_key.clone())
-            .w_full()
+        let mut body = crate::ui::layout::full_column(body_key.clone())
             .px(16.0)
             .py(12.0)
             .scroll(ScrollSpec {
@@ -230,9 +218,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .child(self.meta_grid(dark, current).mb(12.0));
         if current.production_protected {
             body = body.child(
-                col()
-                    .key("ai-write-proposal-production-warning")
-                    .w_full()
+                crate::ui::layout::full_column("ai-write-proposal-production-warning")
                     .px(12.0)
                     .py(8.0)
                     .radius(6.0)
@@ -240,17 +226,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .border(1.0, k.c.danger.border)
                     .mb(12.0)
                     .child(
-                        text(t("ai.write.productionWarning"))
-                            .font(k.ty.text_xsmall.lh(16.0))
-                            .color(k.c.danger.fg)
+                        k.error_text(t("ai.write.productionWarning"), k.ty.text_xsmall.lh(16.0))
                             .wrap(),
                     ),
             );
         } else if !current.apply_allowed {
             body = body.child(
-                col()
-                    .key("ai-write-proposal-readonly-warning")
-                    .w_full()
+                crate::ui::layout::full_column("ai-write-proposal-readonly-warning")
                     .px(12.0)
                     .py(8.0)
                     .radius(6.0)
@@ -258,19 +240,15 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .border(1.0, k.c.warning.border)
                     .mb(12.0)
                     .child(
-                        text(t("ai.write.readOnlyWarning"))
-                            .font(k.ty.text_xsmall.lh(16.0))
-                            .color(k.c.warning.fg)
+                        k.warning_text(t("ai.write.readOnlyWarning"), k.ty.text_xsmall.lh(16.0))
                             .wrap(),
                     ),
             );
         }
         body = body
             .child(
-                text(t("ai.write.exactSql"))
-                    .font(k.ty.text_xsmall_medium.lh(16.0))
-                    .mb(4.0)
-                    .color(k.c.text_base),
+                k.base_text(t("ai.write.exactSql"), k.ty.text_xsmall_medium.lh(16.0))
+                    .mb(4.0),
             )
             .child(
                 Self::preview(
@@ -285,10 +263,8 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         if let Some(diff) = &current.diff {
             body = body
                 .child(
-                    text(t("ai.write.diff"))
-                        .font(k.ty.text_xsmall_medium.lh(16.0))
-                        .mb(4.0)
-                        .color(k.c.text_base),
+                    k.base_text(t("ai.write.diff"), k.ty.text_xsmall_medium.lh(16.0))
+                        .mb(4.0),
                 )
                 .child(
                     Self::preview(
@@ -303,18 +279,14 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         }
         body = body
             .child(
-                text(t("ai.write.impact"))
-                    .font(k.ty.text_xsmall_medium.lh(16.0))
-                    .mb(4.0)
-                    .color(k.c.text_base),
+                k.base_text(t("ai.write.impact"), k.ty.text_xsmall_medium.lh(16.0))
+                    .mb(4.0),
             )
             .child(self.impact_box(dark, current));
         if let Some(error) = self.state.error() {
             body = body.child(
-                text(error.to_string())
+                typography::error_caption(k, error.to_string())
                     .key("ai-write-proposal-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap(),
             );
         }
@@ -328,26 +300,18 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         content: &str,
         max_height: f32,
     ) -> El {
-        let viewport = col()
-            .key(key)
-            .w_full()
-            .min_w(0.0)
+        let viewport = crate::ui::layout::flexible_column(key)
             .px(12.0)
             .py(8.0)
-            .radius(6.0)
-            .fill(k.c.layer_02)
-            .border(1.0, k.c.border_base)
+            .framed(k, 6.0, k.c.layer_02)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
             .max_h(max_height)
             .child(
-                text(content.to_owned())
+                k.base_text(content.to_owned(), k.ty.mono.lh(16.0))
                     .key(format!("{key}-text"))
-                    .font(k.ty.mono.lh(16.0))
-                    .color(k.c.text_base)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap(),
             );
         keyboard_scroll::<S>(viewport, key.to_owned(), label)
@@ -380,16 +344,12 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .w_full()
                     .gap(12.0)
                     .child(
-                        text(label)
-                            .w(META_LABEL_WIDTH)
-                            .font(k.ty.text_xsmall.lh(16.0))
-                            .color(k.c.text_muted),
+                        k.muted_text(label, k.ty.text_xsmall.lh(16.0))
+                            .w(META_LABEL_WIDTH),
                     )
                     .child(
-                        text(value)
+                        k.base_text(value, k.ty.text_xsmall.lh(16.0))
                             .key(key)
-                            .font(k.ty.text_xsmall.lh(16.0))
-                            .color(k.c.text_base)
                             .wrap(),
                     ),
             );
@@ -399,15 +359,11 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                 .w_full()
                 .gap(12.0)
                 .child(
-                    text(t("ai.write.hash"))
-                        .w(META_LABEL_WIDTH)
-                        .font(k.ty.text_xsmall.lh(16.0))
-                        .color(k.c.text_muted),
+                    k.muted_text(t("ai.write.hash"), k.ty.text_xsmall.lh(16.0))
+                        .w(META_LABEL_WIDTH),
                 )
                 .child(
-                    text(current.sql_hash.clone())
-                        .font(k.ty.mono.lh(16.0))
-                        .color(k.c.text_base)
+                    k.base_text(current.sql_hash.clone(), k.ty.mono.lh(16.0))
                         .truncate()
                         .help_when_truncated(current.sql_hash.clone()),
                 ),
@@ -424,40 +380,24 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             counts.push_str(" · ");
             counts.push_str(&t("ai.write.tables").replace("{tables}", &impact.tables.join(", ")));
         }
-        let mut box_el = col()
-            .key("ai-write-proposal-impact")
-            .w_full()
+        let mut box_el = crate::ui::layout::full_column("ai-write-proposal-impact")
             .px(12.0)
             .py(8.0)
-            .radius(6.0)
-            .fill(k.c.layer_02)
-            .border(1.0, k.c.border_base)
+            .framed(k, 6.0, k.c.layer_02)
             .gap(4.0)
             .child(
-                text(impact.summary.clone())
+                k.base_text(impact.summary.clone(), k.ty.text_xsmall.lh(16.0))
                     .key("ai-write-proposal-summary")
-                    .font(k.ty.text_xsmall.lh(16.0))
-                    .color(k.c.text_base)
                     .wrap(),
             )
-            .child(
-                text(counts)
-                    .font(k.ty.text_xsmall.lh(16.0))
-                    .color(k.c.text_muted)
-                    .wrap(),
-            );
+            .child(k.muted_text(counts, k.ty.text_xsmall.lh(16.0)).wrap());
         if impact.destructive || !impact.has_where {
             let warning = if impact.destructive {
                 t("ai.write.destructiveWarning")
             } else {
                 t("ai.write.noWhereWarning")
             };
-            box_el = box_el.child(
-                text(warning)
-                    .font(k.ty.text_xsmall.lh(16.0))
-                    .color(k.c.danger.fg)
-                    .wrap(),
-            );
+            box_el = box_el.child(k.error_text(warning, k.ty.text_xsmall.lh(16.0)).wrap());
         }
         box_el
     }
@@ -468,26 +408,18 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     /// responding.
     fn footer(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
-        let mut primary_kit = k.clone();
-        primary_kit.c.bg_icon_button_contrast = k.c.bg_accent;
-        primary_kit.c.submit_highlight = k.c.bg_accent.alpha(0.0);
+        let primary_kit = crate::ui::kit::accent_submit(k);
         let state = self.state;
         let deny_label = t("ai.write.deny").to_string();
-        let mut deny = Button::new(deny_label.clone())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
+        let mut deny = button::extra_large(deny_label.clone(), ButtonVariant::Ghost)
             .help(deny_label)
             .disabled(state.responding())
-            .build(k)
-            .key("ai-write-proposal-deny");
+            .build_keyed(k, "ai-write-proposal-deny");
         let allow_label = t("ai.write.allowOnce").to_string();
-        let mut allow = Button::new(allow_label.clone())
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::ExtraLarge)
+        let mut allow = button::extra_large(allow_label.clone(), ButtonVariant::Submit)
             .help(allow_label)
             .disabled(state.responding() || state.expired() || !current.apply_allowed)
-            .build(&primary_kit)
-            .key("ai-write-proposal-allow");
+            .build_keyed(&primary_kit, "ai-write-proposal-allow");
         if let Some(access) = &self.host {
             let deny_press = Rc::clone(access);
             let deny_keyed = Rc::clone(access);
@@ -509,9 +441,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                 move |state: &mut S, _| allow_keyed(state).allow_current(&allow_key_id),
             );
         }
-        row()
-            .key("ai-write-proposal-footer")
-            .w_full()
+        crate::ui::layout::full_row("ai-write-proposal-footer")
             .h(FOOTER_HEIGHT)
             .px(16.0)
             .py(12.0)
@@ -532,25 +462,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             None => t("ai.write.appliedUnknown").to_string(),
         };
         let dismiss_label = t("ai.write.dismiss").to_string();
-        let mut dismiss = Button::new(dismiss_label.clone())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut dismiss = button::small(dismiss_label.clone(), ButtonVariant::Ghost)
             .help(dismiss_label)
-            .build(k)
-            .key("ai-write-applied-receipt-dismiss");
+            .build_keyed(k, "ai-write-applied-receipt-dismiss");
         if let Some(access) = &self.host {
-            let dismiss_press = Rc::clone(access);
-            let dismiss_keyed = Rc::clone(access);
-            dismiss = dismiss
-                .on_press(move |state: &mut S| dismiss_press(state).dismiss_receipt())
-                .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        dismiss_keyed(state).dismiss_receipt();
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let access = Rc::clone(access);
+            dismiss =
+                super::chat_actions::activate(dismiss, move |s, _| access(s).dismiss_receipt());
         }
         let toast = row()
             .key("ai-write-applied-receipt")
@@ -558,15 +476,8 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .py(8.0)
             .items_center()
             .gap(12.0)
-            .radius(6.0)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
-            .child(
-                text(message)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .wrap(),
-            )
+            .framed(k, 6.0, k.c.bg_base)
+            .child(typography::caption(k, message).wrap())
             .child(dismiss);
         let toast = k.elevate(toast, &k.elevation.floating);
         row()
@@ -581,25 +492,13 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     fn audit_toast(&self, dark: bool, message: &str) -> El {
         let k = kit(dark);
         let dismiss_label = t("ai.write.dismiss").to_string();
-        let mut dismiss = Button::new(dismiss_label.clone())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut dismiss = button::small(dismiss_label.clone(), ButtonVariant::Ghost)
             .help(dismiss_label)
-            .build(k)
-            .key("ai-write-audit-error-dismiss");
+            .build_keyed(k, "ai-write-audit-error-dismiss");
         if let Some(access) = &self.host {
-            let dismiss_press = Rc::clone(access);
-            let dismiss_keyed = Rc::clone(access);
-            dismiss = dismiss
-                .on_press(move |state: &mut S| dismiss_press(state).dismiss_audit_error())
-                .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        dismiss_keyed(state).dismiss_audit_error();
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let access = Rc::clone(access);
+            dismiss =
+                super::chat_actions::activate(dismiss, move |s, _| access(s).dismiss_audit_error());
         }
         let toast = row()
             .key("ai-write-audit-error")
@@ -610,12 +509,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .radius(6.0)
             .fill(k.c.danger.bg)
             .border(1.0, k.c.danger.border)
-            .child(
-                text(message.to_string())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
-                    .wrap(),
-            )
+            .child(typography::error_caption(k, message.to_string()).wrap())
             .child(dismiss);
         let toast = k.elevate(toast, &k.elevation.floating);
         row()

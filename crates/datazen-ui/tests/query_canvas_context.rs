@@ -117,46 +117,13 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
 
     const SQL: &str = "SELECT 1;\nSELECT 2;";
     struct Host(Rc<RefCell<Vec<String>>>);
-    impl DesktopAdapter for Host {
+    datazen_ui_api::default_desktop_ports!(Host, except PreferencesPort, QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Host {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            panic!("unexpected table read")
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("unexpected write")
-        }
-        fn supports_native_query_script(&self) -> bool {
-            true
-        }
-        fn supports_native_query_stop(&self) -> bool {
-            true
-        }
-        fn read_native_safe_mode(&self) -> Result<bool, String> {
-            Ok(true)
-        }
-        fn editor_statement_ranges(&self, text: &str) -> Option<Result<Vec<Range<usize>>, String>> {
-            Some(match text {
-                "" => Ok(vec![]),
-                SQL => Ok(vec![0..8, 10..18]),
-                "SELECT 2" => Ok(vec![0..8]),
-                _ => Err("unexpected synthetic statement".into()),
-            })
-        }
-        fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
-            Some(NativeQueryDatabase {
-                connection_id: "local".into(),
-                database: "main".into(),
-            })
-        }
+
         fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
             Some(Attachment {
                 connection: "local".into(),
@@ -170,7 +137,7 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
                 database_counts: false,
                 relation_reads: false,
                 batch_export: false,
-                sqlite_csv_import: false,
+                file_csv_import: false,
                 server_status: false,
                 process_list: false,
                 terminate_process: false,
@@ -182,6 +149,39 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
                 document_writes: false,
             })
         }
+    }
+
+    impl datazen_ui_api::ports::PreferencesPort for Host {
+        fn read_native_safe_mode(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for Host {
+        fn supports_native_query_script(&self) -> bool {
+            true
+        }
+
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
+
+        fn editor_statement_ranges(&self, text: &str) -> Option<Result<Vec<Range<usize>>, String>> {
+            Some(match text {
+                "" => Ok(vec![]),
+                SQL => Ok(vec![0..8, 10..18]),
+                "SELECT 2" => Ok(vec![0..8]),
+                _ => Err("unexpected synthetic statement".into()),
+            })
+        }
+
+        fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
+            Some(NativeQueryDatabase {
+                connection_id: "local".into(),
+                database: "main".into(),
+            })
+        }
+
         fn begin_owned_native_query(
             &mut self,
             _: u32,
@@ -198,6 +198,25 @@ fn context_run_respects_ask_before_dispatch_and_preserves_selection_precedence()
             true
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for Host {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("unexpected table read")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("unexpected write")
+        }
+    }
+
+    impl DesktopAdapter for Host {}
 
     let calls = Rc::new(RefCell::new(Vec::new()));
     let mut state = AppState::default();

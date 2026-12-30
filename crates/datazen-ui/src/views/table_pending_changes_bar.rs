@@ -22,10 +22,14 @@
 //! state bridge builds these VMs and maps their intents to the live host jobs;
 //! this component remains the shared React-compatible rendering layer.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{row, El, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -160,17 +164,14 @@ fn action_button<S: 'static>(
     on_press_tx: Option<TxActionFn<S>>,
     k: &Kit,
 ) -> El {
-    let mut button = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Small)
-        .disabled(disabled);
+    let mut button = button::small(label, variant).disabled(disabled);
     // A disabled button is inert: React's `disabled` blocks the click entirely.
     if !disabled {
         if on_press_tx.is_none() {
             button = button.on_press(emit(on_action, action));
         }
     }
-    let element = button.build(k).key(key);
+    let element = button.build_keyed(k, key);
     if disabled {
         element
     } else if let Some(on_press_tx) = on_press_tx {
@@ -199,9 +200,7 @@ pub(crate) fn build_pending_with_commit<S: 'static>(
     dark: bool,
 ) -> El {
     if vm.pending_count == 0 {
-        return col()
-            .key("pending-changes-none")
-            .w_full()
+        return layout::full_column("pending-changes-none")
             .h_full()
             .a11y_hidden();
     }
@@ -217,58 +216,26 @@ pub(crate) fn build_pending_with_commit<S: 'static>(
         .py(6.0);
 
     bar = bar.child(
-        text(vm.summary_text())
-            .key(PENDING_TITLE_KEY)
-            .font(k.ty.text_small)
-            .color(k.c.text_accent),
+        k.accent_text(vm.summary_text(), k.ty.text_small)
+            .key(PENDING_TITLE_KEY),
     );
     if vm.insert_count > 0 {
-        bar = bar.child(
-            text(vm.inserts_text())
-                .key(PENDING_INSERTS_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        bar = bar.child(typography::caption(k, vm.inserts_text()).key(PENDING_INSERTS_KEY));
     }
     if vm.update_count > 0 {
-        bar = bar.child(
-            text(vm.updates_text())
-                .key(PENDING_UPDATES_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        bar = bar.child(typography::caption(k, vm.updates_text()).key(PENDING_UPDATES_KEY));
     }
     if vm.delete_count > 0 {
-        bar = bar.child(
-            text(vm.deletes_text())
-                .key(PENDING_DELETES_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        bar = bar.child(typography::caption(k, vm.deletes_text()).key(PENDING_DELETES_KEY));
     }
     if let Some(cells) = vm.cells_text() {
-        bar = bar.child(
-            text(cells)
-                .key(PENDING_CELLS_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        bar = bar.child(typography::caption(k, cells).key(PENDING_CELLS_KEY));
     }
     if let Some(offpage) = vm.offpage_text() {
-        bar = bar.child(
-            text(offpage)
-                .key(PENDING_OFFPAGE_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        bar = bar.child(typography::caption(k, offpage).key(PENDING_OFFPAGE_KEY));
     }
 
-    let mut actions = row()
-        .key("pending-actions")
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .justify_end();
+    let mut actions = layout::aligned_row("pending-actions", 6.0).justify_end();
     actions = actions.child(action_button(
         PENDING_PREVIEW_KEY,
         t("tableData.preview").to_owned(),
@@ -300,10 +267,7 @@ pub(crate) fn build_pending_with_commit<S: 'static>(
         k,
     ));
     bar.child(
-        row()
-            .key("pending-actions-wrap")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("pending-actions-wrap")
             .grow(1.0)
             .child(actions),
     )
@@ -318,34 +282,19 @@ pub fn build_tx<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut root = col()
-        .key("table-transaction-controls")
-        .w_full()
-        .min_w(0.0)
-        .gap(0.0);
+    let mut root = layout::flexible_stack("table-transaction-controls", 0.0);
 
     if !vm.tx_error.is_empty() {
-        let mut banner = row()
-            .key(TX_ERROR_KEY)
-            .w_full()
-            .min_w(0.0)
+        let mut banner = layout::flexible_row(TX_ERROR_KEY)
             .px(12.0)
             .py(4.0)
-            .child(
-                text(vm.tx_error.clone())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
-            );
+            .child(typography::accent_caption(k, vm.tx_error.clone()));
         if vm.tx_lost {
             let mut open_new = row()
                 .key(TX_OPEN_NEW_KEY)
                 .focusable(true)
                 .label(t("query.session.openNew"))
-                .child(
-                    text(t("query.session.openNew"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_accent),
-                );
+                .child(typography::accent_caption(k, t("query.session.openNew")));
             open_new = open_new.on_press(emit(&on_action, PendingAction::OpenNewSession));
             banner = banner.child(row().key("tx-open-new-wrap").px(8.0).child(open_new));
         }
@@ -358,19 +307,10 @@ pub fn build_tx<S: 'static>(
         } else {
             t("tableData.shortTxDefault")
         };
-        let mut controls = row()
-            .key(TX_CONTROLS_KEY)
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0)
-            .center_y()
+        let mut controls = layout::flexible_aligned_row(TX_CONTROLS_KEY, 8.0)
             .px(12.0)
             .py(2.5)
-            .child(
-                text(status.to_owned())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            .child(typography::caption(k, status.to_owned()));
 
         if vm.in_tx {
             controls = controls.child(action_button(
@@ -394,10 +334,7 @@ pub fn build_tx<S: 'static>(
                 k,
             ));
             controls = controls.child(
-                text(t("tableData.txManualHint"))
-                    .key("table-tx-hint")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
+                typography::accent_caption(k, t("tableData.txManualHint")).key("table-tx-hint"),
             );
         } else {
             controls = controls.child(action_button(

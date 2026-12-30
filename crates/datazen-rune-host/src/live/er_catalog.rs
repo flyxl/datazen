@@ -10,7 +10,7 @@ use std::{
 
 fn scope(live: &LiveSession, request: &Request) -> Option<Option<String>> {
     if !live.is_open()
-        || live.kv.is_some()
+        || live.kv_epoch.is_some()
         || request.database.is_empty()
         || navigator_objects::attachment(live).as_ref() != Some(&request.attachment)
         || (live.database.as_deref() != Some(request.database.as_str())

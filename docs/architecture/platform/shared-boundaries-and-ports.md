@@ -185,6 +185,7 @@ flowchart TD
 | F-15 | `crates/datazen-ui`、`crates/datazen-ui-api`、`crates/datazen-er-layout` 和 Rune 运行时（`vendor/rune/crates/*`、`vendor/rune/themes/*`）的 normal + build 工作区依赖闭包仅允许这些 UI 层和共享 SQL 契约。禁止引入宿主、服务端、内核、基础设施、驱动及驱动契约，也禁止 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | Native 与 Web 必须能独立组装同一套 UI |
 | F-16 | `crates/datazen-sql`（SQL 文本工具与结构变更契约）和 `crates/datazen-sql-formatter`（纯 Rust SQL 格式化器）同属 SQL 层，且各自为叶节点。两者的 normal + build 依赖闭包均不含其他工作区成员（包括同层的另一个 crate），也不含 `tauri*`、`axum`、`actix-web`、`warp`、`tonic`、`react` | SQL 工具一旦依赖上层或相互依赖，调用者会一并引入其传递依赖 |
 | F-17 | `crates/datazen-regex-worker` 是 Native 宿主可选的隔离匹配进程；normal + build 依赖闭包不得含其他工作区成员或 `tauri*`、`axum`、`react`、`rquickjs*`、`libquickjs-sys`、`quick-js`、`boa_engine`、`v8`、`deno_core` | 不允许在 UI 线程运行无界匹配，也不允许为搜索嵌入 JS 引擎 |
+| F-18 | `crates/datazen-rune-host` 对驱动实现层只允许直接依赖 `crates/drivers/bundle`，包括测试、构建和可选依赖。宿主可使用独立的 Driver API 契约 | 驱动层负责工厂组合、文件服务、设置声明与操作准入。键值命令名称和请求编码由驱动提供，宿主管理会话归属、取消、超时与结果交付 |
 
 **F-01 的作用域同时覆盖两侧：manifest 声明边与解析闭包。** 上面"crate 依赖闭包"若按字面只理解为 `cargo metadata` 的 `resolve` 图，是**不够的**：那个图是 **feature-resolved 的**，只含当前 feature 解析下真正被链接的边。无人启用的 feature 背后的 optional 依赖根本不在 `resolve.nodes[].deps[]` 里，任何闭包遍历都看不见它。因此 F-01 也约束 `Cargo.toml` 的**声明边**——声明了、但当前 feature 解析不链接的边，同样算违反。两侧任一出现即违规。
 
@@ -249,7 +250,7 @@ members = [
 datazen = { path = "crates/datazen", default-features = false }
 ```
 
-Cargo 会将路径依赖下的 Rune 运行时和主题自动纳入 workspace。其分类与约束见 §2.4 的 F-15。
+Rune 在 `vendor/rune` 下有独立的 Cargo 工作区。F-15 从根工作区的 Cargo 解析图中识别实际参与构建的 Rune 运行时和主题。共享 UI 可以依赖端口与运行时，端口和运行时各自独立，二者都不能反向依赖共享 UI。
 
 与本文早期草案的差异：`crates/datazen-server/` 已随 W8 落地并加入 `members`（axum HTTP 宿主，F-06 因此不再真空，见 §8.2 注 1）；`packages/backend-client` 是 TypeScript 包，**不得**加入 Cargo `members`。`crates/drivers/*` 的通配与两个
 `exclude`（kiwi / superset）保持原样，驱动注入仍由 `scripts/resolve-drivers.mjs` 写入占位段。

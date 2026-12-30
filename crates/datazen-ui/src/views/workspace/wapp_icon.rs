@@ -73,14 +73,12 @@ pub type WappIconImages = Rc<dyn Fn(&str) -> Option<Image>>;
 /// React's `useState(false)` plus the `useEffect` that resets it, kept in
 /// the owning state `S` (one per icon site the host shows).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
 pub struct WappIconState {
     broken: bool,
     /// The effect dep: the last `icon` prop value this state synced to.
     last_icon: Option<String>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
 impl WappIconState {
     /// The `useEffect(() => setBroken(false), [icon])`: a changed `icon`
     /// value — including a change to or from `None` — recovers the picture.
@@ -108,7 +106,6 @@ impl WappIconState {
 /// protocol's icon URL, the path's one leading `./` stripped. The web form
 /// and the resolver registry are `lib/wappAssetOrigin.ts`'s own port (not
 /// this segment); this seam re-points there when it lands.
-#[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
 pub fn build_icon_src(target_id: &str, icon: &str) -> String {
     format!("datazen://{}/{}", target_id, strip_leading_dot_slash(icon))
 }
@@ -124,7 +121,6 @@ pub fn strip_leading_dot_slash(path: &str) -> &str {
 /// The pure render decision before any picture is looked up — the part the
 /// React tests pin without a browser.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
 pub enum WappIconKind {
     /// The puzzle glyph: no icon contributed, or the load failed.
     Fallback,
@@ -147,7 +143,6 @@ pub struct WappIcon {
 
 impl WappIcon {
     /// React `WappIconProps` (`wappId?`, `icon?`).
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
     pub fn new(wapp_id: Option<&str>, icon: Option<&str>) -> Self {
         Self {
             key: "wapp-icon".to_owned(),
@@ -162,40 +157,22 @@ impl WappIcon {
         }
     }
 
-    /// The element key prefix (default `"wapp-icon"`); sites that show
-    /// several icons pass their own so the tree stays addressable.
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
-
-    /// The `className` size as points: `h-3.5 w-3.5` 14, `h-4 w-4` 16
-    /// (default), `h-5 w-5` 20.
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
-    pub fn size_pt(mut self, size_pt: f32) -> Self {
-        self.size_pt = size_pt;
-        self
-    }
-
-    /// The `WappIconState::is_broken` projection of the owning state `S`.
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
-    pub fn broken(mut self, broken: bool) -> Self {
-        self.broken = broken;
-        self
-    }
-
-    /// The host's picture wire ([`WappIconImages`]).
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
+    crate::ui::setters! {
+        /// The element key prefix (default `"wapp-icon"`); sites that show
+        /// several icons pass their own so the tree stays addressable.
+        pub key: impl Into<String> => Into::into;
+        /// The `className` size as points: `h-3.5 w-3.5` 14, `h-4 w-4` 16
+        /// (default), `h-5 w-5` 20.
+        pub size_pt: f32;
+        /// The `WappIconState::is_broken` projection of the owning state `S`.
+        pub broken: bool;
+        /// The host's picture wire ([`WappIconImages`]).
+        pub images: WappIconImages => Some;
     }
 
     /// The branch React picks between the puzzle and the `<img>`, pure of
     /// any cache: `!icon || broken` is the fallback, else the picture with
     /// its src. (An empty-string icon is falsy in React, so it falls back.)
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
     pub fn kind(&self) -> WappIconKind {
         match self.icon.as_deref() {
             None => WappIconKind::Fallback,
@@ -207,7 +184,6 @@ impl WappIcon {
     }
 
     /// Build the icon at the given theme.
-    #[allow(dead_code)] // reusable port; wired by the workspace wapp tracks
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         match self.kind() {

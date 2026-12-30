@@ -492,6 +492,10 @@ impl DatabaseDriver for SqliteDriver {
         true
     }
 
+    fn raw_where_preview_dialect(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        Some(&sqlparser::dialect::SQLiteDialect {})
+    }
+
     /// The staged write expressions this driver renders natively (DBR-05).
     /// SQLite's `CURRENT_TIMESTAMP` is the UTC wall clock — the one time
     /// source the dialect itself provides.
@@ -585,6 +589,34 @@ impl DatabaseDriver for SqliteDriver {
 
     fn sync_family(&self) -> String {
         "sqlite".into()
+    }
+
+    fn query_editor(&self) -> Option<&'static datazen_driver_api::query_editor::QueryEditor> {
+        use datazen_driver_api::query_editor::{QueryEditor, ScriptValidation};
+        Some(&QueryEditor {
+            implicit_database: Some("main"),
+            split: |sql| {
+                let ranges = sqlite_statement_ranges(sql)
+                    .map_err(|_| "The SQLite script is not complete.")?;
+                Ok(ranges
+                    .into_iter()
+                    .map(|r| sql[r].trim().to_owned())
+                    .collect())
+            },
+            validation: ScriptValidation::Select,
+            count_error: "Enter 2 to 20 SQLite SELECT statements.",
+            statement_error: "The SQLite script may contain only SELECT statements.",
+            accepts_column_target: |_, _| true,
+            bound_columns: true,
+        })
+    }
+
+    fn truncate_table_sql(&self, schema: &str, table: &str) -> String {
+        format!(
+            "DELETE FROM {}.{}",
+            self.quote_ident(schema),
+            self.quote_ident(table)
+        )
     }
 
     fn dialect_notes(&self) -> Option<String> {
@@ -1225,6 +1257,29 @@ fn apply_sqlite_select_limit(stmt: &str, limit: Option<u32>) -> (String, Option<
 mod tests {
     use super::*;
     use datazen_driver_api::DatabaseDriver;
+
+    #[test]
+    fn editor_uses_complete_statement_ranges_and_opaque_table_names() {
+        let editor = SqliteDriver::new().query_editor().unwrap();
+        assert_eq!(editor.implicit_database, Some("main"));
+        assert_eq!((editor.split)("SELECT ';'; SELECT 2;").unwrap().len(), 2);
+        assert!((editor.split)("SELECT 'incomplete;").is_err());
+        assert!((editor.accepts_column_target)(Some("main"), "one.table"));
+        assert!(editor.bound_columns);
+    }
+
+    #[test]
+    fn truncate_uses_delete_with_quoted_identifiers() {
+        let driver = SqliteDriver::new();
+        assert_eq!(
+            driver.truncate_table_sql("public", "orders"),
+            "DELETE FROM \"public\".\"orders\""
+        );
+        assert_eq!(
+            driver.truncate_table_sql("tenant.name", "a\"b"),
+            "DELETE FROM \"tenant.name\".\"a\"\"b\""
+        );
+    }
 
     #[test]
     fn test_tester_ddl_atomicity_is_transactional() {

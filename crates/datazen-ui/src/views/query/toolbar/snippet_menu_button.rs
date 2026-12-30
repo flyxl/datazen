@@ -13,9 +13,10 @@
 //! Native Query mounts the same trigger and menu content in its root layer.
 //! The host owns focus, lifetime, and document edits.
 
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
+use rune::{col, row, El, Tx};
 
 use crate::i18n::t;
 use crate::icons::ICON_CODE_2;
@@ -26,27 +27,12 @@ const LABEL_KEY: &str = "query.snippets";
 const TITLE_KEY: &str = "query.snippetsTitle";
 const TRIGGER_KEY: &str = "editor-snippets-button";
 
-/// React `SqlSnippetItem`, reduced to what the menu button reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SnippetItemVm {
-    pub id: String,
-    pub prefix: String,
-    pub description_key: String,
-    pub template: String,
-}
+use crate::components::sql_editor::snippets::builtin_sql_snippets;
+/// Settings, completion and the toolbar share the same snippet shape.
+pub use crate::components::sql_editor::snippets::SqlSnippetItem as SnippetItemVm;
 
-/// The seven `BUILTIN_SQL_SNIPPETS` in React order, verbatim ids/prefixes/keys
-/// and templates (the trailing `${n}` tabstop is part of the template).
 pub fn builtin_snippets() -> Vec<SnippetItemVm> {
-    crate::components::sql_editor::snippets::builtin_sql_snippets()
-        .iter()
-        .map(|item| SnippetItemVm {
-            id: item.id.clone(),
-            prefix: item.prefix.clone(),
-            description_key: item.description_key.clone(),
-            template: item.template.clone(),
-        })
-        .collect()
+    builtin_sql_snippets().to_vec()
 }
 
 /// Host-owned projection of the props plus `settings.sqlSnippets` and the popup
@@ -61,11 +47,13 @@ pub struct SnippetMenuButtonVm {
 }
 
 impl SnippetMenuButtonVm {
-    /// React's menu source: `[...BUILTIN_SQL_SNIPPETS, ...(userSnippets ?? [])]`.
+    fn items(&self) -> impl Iterator<Item = &SnippetItemVm> {
+        builtin_sql_snippets().iter().chain(&self.user_snippets)
+    }
+
+    /// Owned menu snapshot in expansion order, built-ins first.
     pub fn menu_items(&self) -> Vec<SnippetItemVm> {
-        let mut items = builtin_snippets();
-        items.extend(self.user_snippets.iter().cloned());
-        items
+        self.items().cloned().collect()
     }
 }
 
@@ -140,13 +128,10 @@ pub(crate) fn menu<S: 'static>(
                 stick_bottom: false,
             });
     }
-    for item in vm.menu_items() {
-        let id = item.id;
-        let description = literal_label(&id).unwrap_or_else(|| t(&item.description_key).to_owned());
-        let mut label = text(description.clone())
-            .key(format!("snippet-{id}-label"))
-            .font(k.ty.text_small)
-            .color(k.c.text_base);
+    for item in vm.items() {
+        let id = &item.id;
+        let description = literal_label(id).unwrap_or_else(|| t(&item.description_key).to_owned());
+        let mut label = typography::body(k, description.clone()).key(format!("snippet-{id}-label"));
         if anchored {
             label = label.min_w(0.0).truncate();
             if !item.prefix.is_empty() {
@@ -163,10 +148,7 @@ pub(crate) fn menu<S: 'static>(
             .child(label);
         if !anchored || !item.prefix.is_empty() {
             row_el = row_el.child(
-                text(item.prefix)
-                    .key(format!("snippet-{id}-shortcut"))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
+                typography::muted_code(k, &item.prefix).key(format!("snippet-{id}-shortcut")),
             );
         }
         if anchored {
@@ -180,7 +162,8 @@ pub(crate) fn menu<S: 'static>(
                 .focus_highlight(k.c.layer_02);
         }
         if let Some(on_action) = on_action.clone() {
-            let template = item.template;
+            let id = id.clone();
+            let template = item.template.clone();
             row_el = row_el.on_press_tx(move |s: &mut S, tx| {
                 on_action(
                     s,

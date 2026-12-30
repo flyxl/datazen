@@ -17,14 +17,16 @@
 //! No new colors: every surface/ink/swatch comes from `kit(dark)` tokens. The
 //! `Sparkles` glyph comes from the icon registry.
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El};
+use rune::{col, row, text, El};
 
 use crate::i18n::t;
 use crate::icons::ICON_SPARKLES;
-use crate::ui::kit::kit;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::kit::{kit, KitBorder};
+use rune_kit::ButtonVariant;
 
 pub const ROOT_KEY: &str = "er-diagram-legend";
 pub const DECLARED_KEY: &str = "er-legend-declared";
@@ -137,27 +139,17 @@ pub fn er_relation_legend<S: 'static>(
 ) -> El {
     let k = kit(dark);
 
-    let declared = row()
-        .key(DECLARED_KEY)
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    let declared = crate::ui::layout::aligned_row(DECLARED_KEY, 8.0)
         .child(declared_swatch(dark))
         .child(
-            text(t("erDiagram.legendDeclared"))
+            typography::compact(k, t("erDiagram.legendDeclared"))
                 .key("er-legend-declared-label")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate()
                 .help(t("erDiagram.legendDeclared")),
         )
         .child(
-            text(vm.declared_count.to_string())
-                .key("er-legend-declared-count")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            typography::caption(k, vm.declared_count.to_string()).key("er-legend-declared-count"),
         );
 
     let mut predicted = row()
@@ -179,34 +171,30 @@ pub fn er_relation_legend<S: 'static>(
                 } else {
                     k.c.text_muted
                 })
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate()
                 .help(t("erDiagram.legendPredicted")),
         );
     // The count inherits the row's opacity; no count-only dim here (that would
     // double-apply it and leave the swatch/label bright).
-    predicted = predicted.child(
-        text(vm.predicted_count.to_string())
-            .key(PREDICTED_COUNT_KEY)
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
-    );
+    predicted = predicted
+        .child(typography::caption(k, vm.predicted_count.to_string()).key(PREDICTED_COUNT_KEY));
 
     let label = if vm.prediction_enabled {
         t("erDiagram.predictionOn")
     } else {
         t("erDiagram.predictionOff")
     };
-    let mut button = Button::new(label)
-        .variant(if vm.prediction_enabled {
+    let mut button = crate::ui::button::small(
+        label,
+        if vm.prediction_enabled {
             ButtonVariant::Neutral
         } else {
             ButtonVariant::Ghost
-        })
-        .control_size(ControlSize::Small)
-        .icon(&ICON_SPARKLES)
-        .help(t("erDiagram.predictionToggleHint").to_owned());
+        },
+    )
+    .icon(&ICON_SPARKLES)
+    .help(t("erDiagram.predictionToggleHint").to_owned());
     if let Some(on_toggle) = on_toggle {
         let requested = !vm.prediction_enabled;
         button = button.on_press(move |s: &mut S| on_toggle(s, requested));
@@ -224,8 +212,7 @@ pub fn er_relation_legend<S: 'static>(
         .w(PANEL_WIDTH)
         .px(12.0)
         .py(8.0)
-        .radius(8.0)
-        .border(1.0, k.c.border_base)
+        .outlined(k, 8.0)
         .fill(k.c.surface_base.alpha(0.85))
         .backdrop_blur(8.0)
         .child(

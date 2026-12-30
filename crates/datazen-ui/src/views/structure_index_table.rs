@@ -21,6 +21,11 @@
 //! drafts. Every reusable item carries a per-item `#[allow(dead_code)]` with
 //! removal stage "drop when the structure editor host wires this table".
 
+use crate::ui::bind_action as emit;
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, TextEdit};
@@ -40,7 +45,6 @@ pub const ROOT_KEY: &str = "structure-index-table";
 pub const EMPTY_KEY: &str = "structure-index-empty";
 
 /// React `suggestedIndexName` (exported from the same file).
-#[allow(dead_code)] // pure helper; remove when the structure host calls the shared port.
 pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
     let base = table_name.trim();
     let base = if base.is_empty() { "table" } else { base };
@@ -52,7 +56,6 @@ pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
 }
 
 /// A patch to one index draft (`Partial<StructureIndexDraft>`).
-#[allow(dead_code)] // VM mirror; remove when the host owns the drafts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexPatch {
     Name(String),
@@ -62,7 +65,6 @@ pub enum IndexPatch {
 }
 
 /// Host-owned projection of the component props plus `sort` / `selected`.
-#[allow(dead_code)] // VM surface; remove when the host wires the table.
 #[derive(Clone, Debug, Default)]
 pub struct StructureIndexTableVm {
     pub caps: Option<StructureCapabilities>,
@@ -76,7 +78,6 @@ pub struct StructureIndexTableVm {
     pub open_method_for: Option<String>,
 }
 
-#[allow(dead_code)] // pure helpers; remove with the host.
 impl StructureIndexTableVm {
     /// React's `indexType` capability gate.
     pub fn show_index_type(&self) -> bool {
@@ -122,7 +123,6 @@ impl StructureIndexTableVm {
 }
 
 /// Every intent the table emits.
-#[allow(dead_code)] // host port; remove when the host wires the table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureIndexAction {
     Update { id: String, patch: IndexPatch },
@@ -133,20 +133,7 @@ pub enum StructureIndexAction {
     ToggleMethod(String),
 }
 
-#[allow(dead_code)] // host port; remove when the host wires the table.
 pub type StructureIndexActionFn<S> = Rc<dyn Fn(&mut S, StructureIndexAction) + 'static>;
-
-fn emit<S: 'static>(
-    on_action: &Option<StructureIndexActionFn<S>>,
-    action: StructureIndexAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
 
 fn disabled_title(
     caps: Option<&StructureCapabilities>,
@@ -160,7 +147,6 @@ fn disabled_title(
 }
 
 /// Build the table into a single element.
-#[allow(dead_code)] // view entry; remove when the host wires the table.
 pub fn build<S: 'static>(
     vm: &StructureIndexTableVm,
     on_action: &Option<StructureIndexActionFn<S>>,
@@ -179,10 +165,8 @@ pub(super) fn build_with_name_edits<S: 'static>(
 ) -> El {
     let k = kit(dark);
     if vm.indexes.is_empty() {
-        return col().key(EMPTY_KEY).w_full().child(
-            text(t("structEditor.noIndexes"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
+        return layout::full_column(EMPTY_KEY).child(
+            typography::secondary(k, t("structEditor.noIndexes"))
                 .px(16.0)
                 .py(8.0),
         );
@@ -196,25 +180,19 @@ pub(super) fn build_with_name_edits<S: 'static>(
     if vm.show_index_type() {
         headers.push(t("indexes.indexType"));
     }
-    let mut head = row()
-        .key("structure-index-head")
-        .w_full()
-        .min_w(0.0)
+    let mut head = layout::flexible_row("structure-index-head")
         .h(32.0)
         .center_y();
     for (index, label) in headers.iter().enumerate() {
         head = head.child(
-            text((*label).to_owned())
+            typography::secondary(k, (*label).to_owned())
                 .key(format!("structure-index-head-{index}"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         );
     }
     // A keyed sort strip stands in for React's native header menu (host-owned).
-    let mut sort_strip = row().key("structure-index-sort-strip").w_full().gap(8.0);
+    let mut sort_strip = layout::full_row("structure-index-sort-strip").gap(8.0);
     for (index, label) in headers.iter().enumerate() {
         sort_strip = sort_strip.child(
             text((*label).to_owned())
@@ -228,14 +206,11 @@ pub(super) fn build_with_name_edits<S: 'static>(
         );
     }
 
-    let mut body = col().key("structure-index-body").w_full().min_w(0.0);
+    let mut body = layout::flexible_column("structure-index-body");
     for original in vm.row_order() {
         body = body.child(index_row(vm, original, on_action, &edits, dark));
     }
-    col()
-        .key(ROOT_KEY)
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_column(ROOT_KEY)
         .child(head)
         .child(sort_strip)
         .child(body)
@@ -263,7 +238,6 @@ fn index_row<S: 'static>(
         .unwrap_or_else(|| TextEdit::new(draft.name.clone()));
 
     let mut name_field = TextField::new(format!("structure-index-name-{}", draft.id), &name_edit)
-        .height(28.0)
         .grow()
         .min_width(120.0)
         .text_style(k.ty.text_small)
@@ -307,8 +281,7 @@ fn index_row<S: 'static>(
     // Column chips in selection order, each with a remove control.
     let mut chips = row()
         .key(format!("structure-index-columns-{}", draft.id))
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(4.0);
     for (order, column) in draft.columns.iter().enumerate() {
         let mut chip = row()
@@ -319,16 +292,10 @@ fn index_row<S: 'static>(
             .radius(4.0)
             .fill(k.alpha(k.c.text_accent, 0.10))
             .child(
-                text(format!("#{}", order + 1))
-                    .key(format!("structure-index-chip-order-{}-{order}", draft.id))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, format!("#{}", order + 1))
+                    .key(format!("structure-index-chip-order-{}-{order}", draft.id)),
             )
-            .child(
-                text(column.clone())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
-            );
+            .child(typography::accent_caption(k, column.clone()));
         if can_edit {
             chip = chip.child(
                 icon(&ICON_X, 10.0)
@@ -380,11 +347,7 @@ fn index_row<S: 'static>(
             );
         }
         if draft.columns.is_empty() && vm.column_names.is_empty() {
-            chips = chips.child(
-                text(t("indexes.selectColumns"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            chips = chips.child(typography::caption(k, t("indexes.selectColumns")));
         }
     }
 
@@ -412,12 +375,7 @@ fn index_row<S: 'static>(
         unique
     };
 
-    let mut cells = row()
-        .key(format!("structure-index-row-{}", draft.id))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    let mut cells = layout::flexible_aligned_row(format!("structure-index-row-{}", draft.id), 8.0)
         .px(8.0)
         .py(6.0)
         .fill(k.c.surface_base)
@@ -440,11 +398,7 @@ fn index_row<S: 'static>(
             .center_y()
             .radius(crate::ui::BUTTON_RADIUS)
             .fill(k.c.surface_raised)
-            .child(
-                text(selected.clone())
-                    .font(k.ty.text_small)
-                    .color(k.c.text_base),
-            );
+            .child(typography::body(k, selected.clone()));
         // React renders <Select disabled={!canEdit}>: without the createIndex
         // capability the control stays visible but emits no change.
         if can_edit {
@@ -494,8 +448,7 @@ fn index_row<S: 'static>(
                             patch: IndexPatch::IndexType(method.clone()),
                         },
                     ))
-                    .build(k)
-                    .key(format!("structure-index-method-{}-{method}", draft.id))
+                    .build_keyed(k, format!("structure-index-method-{}-{method}", draft.id))
             }));
         col().w_full().child(cells).child(choices)
     } else {

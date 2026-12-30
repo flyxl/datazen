@@ -15,29 +15,17 @@ pub const CONTAINER_CLASS: &str = "flex shrink-0 items-center gap-3 border-t bor
 pub const READ_ONLY_CLASS: &str = "text-xs text-amber-600 dark:text-amber-400";
 pub const DELETE_CLASS: &str = "text-xs text-red-600 dark:text-red-400";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CancelVariant {
-    Ghost,
-}
-
-impl CancelVariant {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CancelVariant::Ghost => "ghost",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CancelVariant {
+        Ghost => "ghost",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunVariant {
-    Run,
-}
-
-impl RunVariant {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RunVariant::Run => "run",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RunVariant {
+        Run => "run",
     }
 }
 

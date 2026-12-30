@@ -36,17 +36,20 @@
 //! `filter.previewSqlKind.{exact,estimated,unsupported}`, `common.{close,copy,copied}`.
 //! All exist in the locale packs; none is invented here.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, row, text, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, El, ScrollSpec, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY};
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 
 /// The "copied" feedback lifetime, matching React's `setTimeout(..., 1500)`
 /// and `ui::copyable::COPIED_FEEDBACK_MS`.
@@ -62,7 +65,6 @@ const LOADING_PAD_Y: f32 = 32.0;
 
 /// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
 /// Rust kernel form, which `datazen-ui` does not depend on).
-#[allow(dead_code)]
 // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CountStrategy {
@@ -83,7 +85,6 @@ impl CountStrategy {
 }
 
 /// `TableReadPreviewSql` from `packages/backend-client`, mirrored minimally.
-#[allow(dead_code)]
 // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableReadPreviewSql {
@@ -105,7 +106,6 @@ struct Statement {
 }
 
 /// Builder for the dialog. `S` is the host state that owns the copied deadline.
-#[allow(dead_code)] // consumer: the filter panel dialog (not wired). Remove when that view composes this port.
 pub struct FilterSqlPreviewDialog<'a, S: 'static> {
     open: bool,
     open_epoch: u64,
@@ -117,7 +117,6 @@ pub struct FilterSqlPreviewDialog<'a, S: 'static> {
     copy_guard: Option<CopyGuard<S>>,
 }
 
-#[allow(dead_code)] // consumer: the filter panel dialog (not wired). Remove with the builder.
 impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
     pub fn new() -> Self {
         Self {
@@ -132,32 +131,15 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         }
     }
 
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    pub fn open_epoch(mut self, epoch: u64) -> Self {
-        self.open_epoch = epoch;
-        self
-    }
-
-    /// The preview answer; `None` while the round trip is in flight.
-    pub fn preview(mut self, preview: Option<&'a TableReadPreviewSql>) -> Self {
-        self.preview = preview;
-        self
-    }
-
-    /// Why the preview failed, when it did — the statements stay hidden.
-    pub fn error(mut self, error: Option<&'a str>) -> Self {
-        self.error = error;
-        self
-    }
-
-    /// Caller computes `now < copied_until` from the deadline its hook records.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        pub open: bool;
+        pub open_epoch: u64;
+        /// The preview answer; `None` while the round trip is in flight.
+        pub preview: Option<&'a TableReadPreviewSql>;
+        /// Why the preview failed, when it did — the statements stay hidden.
+        pub error: Option<&'a str>;
+        /// Caller computes `now < copied_until` from the deadline its hook records.
+        pub copied: bool;
     }
 
     /// The dialog's Escape / header-close / footer-Close handler.
@@ -226,10 +208,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
     /// Build into the app's layer. A closed dialog mounts nothing (the base's
     /// rule, matching `rune_kit::Dialog`).
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
-        let mut appearance = kit(dark).clone();
-        appearance.c.bg_base = appearance.c.surface_weak;
-        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-        appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+        let appearance = crate::ui::kit::dialog_kit(dark);
         let k = &appearance;
         let statements = self.statements();
         let has_error = self.error.is_some_and(|message| !message.is_empty());
@@ -257,22 +236,15 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             dialog = dialog.child(banner);
         }
 
-        let mut body = col()
-            .key("filter-sql-preview-statements")
-            .w_full()
-            .gap(12.0);
+        let mut body = layout::stack("filter-sql-preview-statements", 12.0);
         for statement in &statements {
-            let label = text(statement.label.clone())
-                .key(format!("{}-label", statement.key))
-                .font(rune::TextStyle::new(12.0, 500.0).lh(16.0))
-                .color(k.c.text_muted);
+            let label = k
+                .muted_text(statement.label.clone(), crate::ui::typography::SMALL_MEDIUM)
+                .key(format!("{}-label", statement.key));
             // `<pre className="max-h-48 overflow-auto ... whitespace-pre-wrap
             // break-words">`: monospace, selectable, wrapping, capped and
             // scrollable so one long statement never pushes the footer away.
-            let pre = col()
-                .key(statement.key)
-                .w_full()
-                .min_w(0.0)
+            let pre = layout::flexible_column(statement.key)
                 .max_h(PRE_MAX_HEIGHT)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
@@ -283,36 +255,25 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 .px(13.0)
                 .py(9.0)
                 .child(
-                    text(statement.sql.clone())
+                    k.base_text(statement.sql.clone(), k.ty.mono.lh(16.0))
                         .key(format!("{}-text", statement.key))
-                        .font(k.ty.mono.lh(16.0))
-                        .color(k.c.text_base)
                         .selectable(true)
                         .wrap_anywhere(),
                 );
             body = body.child(
-                col()
-                    .key(format!("{}-block", statement.key))
-                    .w_full()
-                    .min_w(0.0)
-                    .gap(4.0)
+                layout::flexible_stack(format!("{}-block", statement.key), 4.0)
                     .child(label)
                     .child(pre),
             );
         }
         if !has_preview && !has_error {
             body = body.child(
-                row()
-                    .key("filter-sql-preview-loading-region")
-                    .w_full()
-                    .min_w(0.0)
+                layout::flexible_row("filter-sql-preview-loading-region")
                     .py(LOADING_PAD_Y)
                     .center()
                     .child(
-                        text(t("filter.previewSqlLoading"))
-                            .key("filter-sql-preview-loading")
-                            .font(k.ty.small)
-                            .color(k.c.text_muted),
+                        k.muted_text(t("filter.previewSqlLoading"), k.ty.small)
+                            .key("filter-sql-preview-loading"),
                     ),
             );
         }
@@ -321,19 +282,12 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         // Footer, React order: secondary Close then primary Copy.
         let footer_button = |label: &str, variant| {
             let label = label.to_owned();
-            Button::new(label.clone())
-                .variant(variant)
-                .control_size(ControlSize::Large)
-                .label_with(move |_, ink| {
-                    text(label)
-                        .key("label")
-                        .font(rune::TextStyle::new(13.0, 600.0).lh(20.0))
-                        .color(ink)
-                })
+            button::large(label.clone(), variant).label_with(move |_, ink| {
+                styled_text(label, rune::TextStyle::new(13.0, 600.0).lh(20.0), ink).key("label")
+            })
         };
         let mut close = footer_button(t("common.close"), ButtonVariant::Outline)
-            .build(k)
-            .key("filter-sql-preview-close")
+            .build_keyed(k, "filter-sql-preview-close")
             .h(36.0)
             .px(18.0);
         if let Some(handler) = self.on_close.clone() {
@@ -355,8 +309,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         let copy = footer_button(label, ButtonVariant::Submit)
             .icon(glyph)
             .disabled(!has_preview)
-            .build(k)
-            .key("filter-sql-preview-copy")
+            .build_keyed(k, "filter-sql-preview-copy")
             .h(36.0)
             .px(18.0)
             .gap(8.0);
@@ -375,11 +328,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                     handler(s, tx);
                 }
             };
-            copy = crate::ui::dialog::focused_enter(
-                copy.on_press_tx(activate.clone()),
-                "filter-sql-preview-copy".into(),
-                activate,
-            );
+            copy = crate::ui::dialog::on_activate(copy, "filter-sql-preview-copy".into(), activate);
         } else {
             copy = copy.focusable(false);
         }

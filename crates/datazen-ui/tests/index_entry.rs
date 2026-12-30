@@ -23,6 +23,7 @@
 //!    entry's validation, the fixed not-implemented error) works with no
 //!    `AppState`, no launch entry and no window in scope.
 
+use datazen_ui_api::ports::PreferencesPort;
 use datazen_ui_api::{
     ConnectionProfile, DemoAdapter, DesktopAdapter, McpHttpResponse, Setting, UnimplementedAdapter,
     DESKTOP_NOT_IMPLEMENTED,

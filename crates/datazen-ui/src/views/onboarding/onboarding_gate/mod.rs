@@ -66,7 +66,6 @@
 // wire there) is the production consumer; until then this crate's tests
 // are the only caller, so the dead-code lint is silenced here rather than
 // crate-wide (the onboarding_wizard.rs precedent).
-#![allow(dead_code)]
 
 // The gate decision (React `shouldShowOnboarding`).
 pub mod gate;

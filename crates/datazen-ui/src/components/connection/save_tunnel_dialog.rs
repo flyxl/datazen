@@ -15,10 +15,11 @@
 //! `save-tunnel-cancel`, `save-tunnel-confirm`. The error banner keeps the
 //! `alert` role and boxed danger surface from `ui::banner`.
 
+use crate::ui::layout;
 use std::rc::Rc;
 
-use rune::{col, tok::type_, El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{tok::type_, El, TextEdit, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerVariant};
@@ -110,17 +111,16 @@ fn footer_button<S: 'static>(
     action: SaveTunnelAction,
 ) -> El {
     let submit = matches!(action, SaveTunnelAction::Submit(_));
-    let mut palette = k.clone();
-    palette.c.bg_icon_button_contrast = k.c.bg_accent;
-    palette.c.submit_highlight = k.c.bg_accent.alpha(0.0);
-    let mut button = Button::new(label)
-        .variant(if submit {
+    let palette = crate::ui::kit::accent_submit(k);
+    let mut button = crate::ui::button::extra_large(
+        label,
+        if submit {
             ButtonVariant::Submit
         } else {
             ButtonVariant::Outline
-        })
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(disabled);
+        },
+    )
+    .disabled(disabled);
     if !disabled {
         button = button.on_press_tx(press(on_action, action.clone()));
     }
@@ -148,23 +148,15 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
         }
     }
 
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut SaveTunnelVm + 'static,
-    ) -> Self {
-        self.on_vm = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_action(mut self, f: impl Fn(&mut S, SaveTunnelAction, &mut Tx) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_vm<'b>(&'b mut S) -> &'b mut SaveTunnelVm;
+        on_action(&mut S, SaveTunnelAction, &mut Tx);
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let vm = self.vm;
         let k = kit(dark);
-        let root = col().key("save-tunnel-dialog-root").w_full().h_full();
+        let root = layout::full_column("save-tunnel-dialog-root").h_full();
         if !vm.open {
             return root;
         }
@@ -195,11 +187,7 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
                 SaveTunnelAction::Submit(trimmed.clone()),
             ));
         }
-        let mut body = col()
-            .key("save-tunnel-body")
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0)
+        let mut body = layout::flexible_stack("save-tunnel-body", 8.0)
             .child(
                 Label::new("save-tunnel-name-label", t("newConn.tunnelName"))
                     .required(true)

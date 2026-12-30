@@ -404,7 +404,7 @@ async fn explicit_legacy_report_requires_exact_raw_recipe_and_current_lease() {
         Some(db.to_string_lossy().into_owned()),
     );
     cfg.max_pool_size = 1;
-    let driver = datazen_driver_sqlite::factory().create();
+    let driver = datazen_driver_bundle::file::driver();
     let seed = driver.connect(&cfg).await.unwrap();
     driver
         .execute(&seed, "CREATE TABLE labels(name TEXT, total REAL)")

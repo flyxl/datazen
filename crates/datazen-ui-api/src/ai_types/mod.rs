@@ -4,7 +4,7 @@
 //! This is the AI type family the whole frontend consumes through the
 //! `types/index.ts` barrel (`export * from './ai'`): the provider/settings
 //! vocabulary (`stores/aiStore.ts` port T128), the chat-session vocabulary
-//! (`stores/ai/sessions.ts`, already ported as [`crate::ai_sessions`]), the
+//! (`stores/ai/sessions.ts`), the
 //! T24 write-proposal vocabulary, the memory vocabulary, and the analysis
 //! result shapes. Pure contracts — no IO, no state — so the module compiles
 //! for wasm32 exactly like its siblings.
@@ -68,9 +68,7 @@
 //!
 //! The default constants (`defaultAiMemorySettings`,
 //! `defaultAiSkillsSettings`) port as [`DEFAULT_AI_MEMORY_SETTINGS`] /
-//! [`DEFAULT_AI_SKILLS_SETTINGS`]. The `ai_sessions` module (T040) carried
-//! minimal mirrors of the session family; those ten types are now defined
-//! here and re-exported by it — the single source is this module.
+//! [`DEFAULT_AI_SKILLS_SETTINGS`]. This module owns the session types.
 
 mod analysis;
 mod chat;

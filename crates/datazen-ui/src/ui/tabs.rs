@@ -29,10 +29,10 @@
 //!
 // No `views/` caller uses this yet; it is a reusable base for later migration tasks.
 
+use crate::ui::layout::Flexible;
 use rune::{col, row, text, Color, El, Key, KeyEvent};
 use std::sync::Arc;
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone)]
 pub struct TabItem {
     pub id: String,
@@ -40,7 +40,6 @@ pub struct TabItem {
     pub aria_label: Option<String>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl TabItem {
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -50,15 +49,13 @@ impl TabItem {
         }
     }
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = Some(label.into());
-        self
+    crate::ui::setters! {
+        pub aria_label: impl Into<String> => Into::into => Some;
     }
 }
 
 type OnChange<S> = Box<dyn Fn(&mut S, String) + 'static>;
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct Tabs<S: 'static> {
     key: String,
     items: Vec<TabItem>,
@@ -68,7 +65,6 @@ pub struct Tabs<S: 'static> {
     aria_label: Option<String>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl<S: 'static> Tabs<S> {
     pub fn new(key: impl Into<String>, items: Vec<TabItem>, active_id: impl Into<String>) -> Self {
         Self {
@@ -81,10 +77,9 @@ impl<S: 'static> Tabs<S> {
         }
     }
 
-    /// Panel content for the active tab. If omitted, renders bar-only strip.
-    pub fn panel(mut self, panel: El) -> Self {
-        self.panel = Some(panel);
-        self
+    crate::ui::setters! {
+        /// Panel content for the active tab. If omitted, renders bar-only strip.
+        pub panel: El => Some;
     }
 
     pub fn on_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
@@ -92,9 +87,8 @@ impl<S: 'static> Tabs<S> {
         self
     }
 
-    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
-        self.aria_label = Some(label.into());
-        self
+    crate::ui::setters! {
+        pub aria_label: impl Into<String> => Into::into => Some;
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -215,12 +209,8 @@ impl<S: 'static> Tabs<S> {
         }
 
         if let Some(panel) = self.panel {
-            col()
-                .key(self.key)
-                .w_full()
-                .min_w(0.0)
-                .grow(1.0)
-                .min_h(0.0)
+            crate::ui::layout::flexible_column(self.key)
+                .flex_height()
                 .child(
                     row()
                         .w_full()
@@ -230,7 +220,7 @@ impl<S: 'static> Tabs<S> {
                         .fill(k.c.layer_01)
                         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                         .border_layout()
-                        .child(list.grow(1.0).min_w(0.0)),
+                        .child(list.flex_width()),
                 )
                 .child(
                     col()
@@ -238,18 +228,13 @@ impl<S: 'static> Tabs<S> {
                         .role("tabpanel")
                         .label(active_label)
                         .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
+                        .flex_height()
                         .min_w(0.0)
                         .child(panel),
                 )
         } else {
             // Bar-only: root is the tablist container with required root key.
-            row()
-                .key(self.key)
-                .w_full()
-                .min_w(0.0)
-                .child(list.grow(1.0).min_w(0.0))
+            crate::ui::layout::flexible_row(self.key).child(list.flex_width())
         }
     }
 }

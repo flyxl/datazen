@@ -1,7 +1,7 @@
 //! The mounted query failure surface, using the migrated QueryErrorPanel.
 
 use crate::{components::query::QueryErrorPanel, i18n::t, AppState};
-use rune::{col, El};
+use rune::El;
 
 pub(super) fn view(
     state: &AppState,
@@ -45,9 +45,7 @@ pub(super) fn view(
             .retry_key("query-error-retry-open")
             .on_retry(move |state: &mut AppState| state.open_query_error_retry(result_tab));
     }
-    let mut content = col()
-        .key("result-workspace-error")
-        .w_full()
+    let mut content = crate::ui::layout::full_column("result-workspace-error")
         .px(16.0)
         .py(14.0)
         .child(panel.build(dark));

@@ -29,10 +29,14 @@
 //! `ui/dialog.rs` shell keys from the passed key prefix. The truncation
 //! note and the copy label read the same i18n keys React does.
 
+use crate::ui::button;
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{Button, ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::ICON_ALERT_TRIANGLE;
@@ -41,7 +45,6 @@ use crate::ui::dialog::{focused_enter, Dialog};
 
 /// React `kind?: 'warning' | 'info'` (default `warning`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 pub enum ConfirmKind {
     #[default]
     Warning,
@@ -49,15 +52,12 @@ pub enum ConfirmKind {
 }
 
 /// React `CODE_PREVIEW_MAX_LINES`.
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 pub const CODE_PREVIEW_MAX_LINES: usize = 12;
 /// React `CODE_PREVIEW_MAX_CHARS`.
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 pub const CODE_PREVIEW_MAX_CHARS: usize = 2000;
 
 /// React `truncateCodePreview`: within both limits verbatim; otherwise the
 /// first 12 lines and the truncated flag (the caller appends the ellipsis).
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 pub fn truncate_code_preview(raw: &str) -> (String, bool) {
     let lines = raw.split('\n').count();
     if lines <= CODE_PREVIEW_MAX_LINES && raw.len() <= CODE_PREVIEW_MAX_CHARS {
@@ -75,7 +75,6 @@ type ConfirmFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// The confirm dialog builder, generic over the owning state `S` (the
 /// `ui/dialog.rs` composition pattern).
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 pub struct ConfirmDialog<'a, S: 'static> {
     key: &'a str,
     title: &'a str,
@@ -102,7 +101,6 @@ pub struct ConfirmDialog<'a, S: 'static> {
     on_preview_copy: Option<ConfirmFn<S>>,
 }
 
-#[allow(dead_code)] // ui base; the hooks/ and view tracks reach it
 impl<'a, S: 'static> ConfirmDialog<'a, S> {
     /// React's required props (`open` is the caller's: nothing paints while
     /// the host has no pending request).
@@ -134,46 +132,21 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         }
     }
 
-    /// React `kind` (default warning).
-    pub fn kind(mut self, kind: ConfirmKind) -> Self {
-        self.kind = kind;
-        self
-    }
-
-    /// React `badge`.
-    pub fn badge(mut self, badge: &'a str) -> Self {
-        self.badge = Some(badge);
-        self
-    }
-
-    /// React `codePreview`.
-    pub fn code_preview(mut self, preview: &'a str) -> Self {
-        self.code_preview = Some(preview);
-        self
-    }
-
-    /// React `description`.
-    pub fn description(mut self, description: &'a str) -> Self {
-        self.description = Some(description);
-        self
-    }
-
-    /// React `confirmLabel` (defaults to `t('common.confirm')`).
-    pub fn confirm_label(mut self, label: &'a str) -> Self {
-        self.confirm_label = Some(label);
-        self
-    }
-
-    /// React `cancelLabel` (defaults to `t('common.cancel')`).
-    pub fn cancel_label(mut self, label: &'a str) -> Self {
-        self.cancel_label = Some(label);
-        self
-    }
-
-    /// The copied-flag projection (React `useCopyFeedback`).
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        /// React `kind` (default warning).
+        pub kind: ConfirmKind;
+        /// The copied-flag projection (React `useCopyFeedback`).
+        pub copied: bool;
+        /// React `badge`.
+        pub badge: &'a str => Some;
+        /// React `codePreview`.
+        pub code_preview: &'a str => Some;
+        /// React `description`.
+        pub description: &'a str => Some;
+        /// React `confirmLabel` (defaults to `t('common.confirm')`).
+        pub confirm_label: &'a str => Some;
+        /// React `cancelLabel` (defaults to `t('common.cancel')`).
+        pub cancel_label: &'a str => Some;
     }
 
     /// Match the desktop ConfirmDialog warning panel and footer.
@@ -187,24 +160,11 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         self
     }
 
-    pub(crate) fn open_epoch(mut self, epoch: u64) -> Self {
-        self.open_epoch = Some(epoch);
-        self
-    }
-
-    pub(crate) fn body_max_height(mut self, height: f32) -> Self {
-        self.body_max_height = Some(height);
-        self
-    }
-
-    pub(crate) fn extra_content(mut self, content: Option<El>) -> Self {
-        self.extra_content = content;
-        self
-    }
-
-    pub(crate) fn confirm_disabled(mut self, disabled: bool) -> Self {
-        self.confirm_disabled = disabled;
-        self
+    crate::ui::setters! {
+        pub(crate) open_epoch: u64 => Some;
+        pub(crate) body_max_height: f32 => Some;
+        pub(crate) extra_content: Option<El>;
+        pub(crate) confirm_disabled: bool;
     }
 
     /// Preserve a caller's existing stable keys while reusing the shared
@@ -215,36 +175,21 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         self
     }
 
-    /// Preserve a caller's existing stable key for the preview copy control.
-    pub(crate) fn preview_copy_key(mut self, key: &'a str) -> Self {
-        self.preview_copy_key = Some(key);
-        self
+    crate::ui::setters! {
+        /// Preserve a caller's existing stable key for the preview copy control.
+        pub(crate) preview_copy_key: &'a str => Some;
+        /// Preserve a caller's existing stable key for the preview text.
+        pub(crate) preview_text_key: &'a str => Some;
     }
 
-    /// Preserve a caller's existing stable key for the preview text.
-    pub(crate) fn preview_text_key(mut self, key: &'a str) -> Self {
-        self.preview_text_key = Some(key);
-        self
-    }
+    crate::ui::tx_callbacks! {
+        /// The confirm action (footer OK).
+        on_confirm()
+        pub(crate) on_confirm_tx;
 
-    /// The confirm action (footer OK).
-    pub fn on_confirm(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_confirm_tx(move |state, _| f(state))
-    }
-
-    pub(crate) fn on_confirm_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_confirm = Some(Rc::new(f));
-        self
-    }
-
-    /// The cancel action (footer, header close, Esc, scrim).
-    pub fn on_cancel(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_cancel_tx(move |state, _| f(state))
-    }
-
-    pub(crate) fn on_cancel_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_cancel = Some(Rc::new(f));
-        self
+        /// The cancel action (footer, header close, Esc, scrim).
+        on_cancel()
+        pub(crate) on_cancel_tx;
     }
 
     /// A guarded preview copy action. The callback checks the owning request
@@ -284,9 +229,10 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         }
 
         // Footer: ghost cancel + danger/submit confirm (React h-8 px-3 text-xs).
-        let mut cancel = Button::new(self.cancel_label.unwrap_or_else(|| t("common.cancel")))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large);
+        let mut cancel = button::large(
+            self.cancel_label.unwrap_or_else(|| t("common.cancel")),
+            ButtonVariant::Ghost,
+        );
         if let Some(on_cancel) = &self.on_cancel {
             let on_cancel = Rc::clone(on_cancel);
             cancel = cancel.on_press_tx(move |s: &mut S, tx| on_cancel(s, tx));
@@ -309,14 +255,15 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         }
         dialog = dialog.footer(cancel);
 
-        let mut confirm = Button::new(self.confirm_label.unwrap_or_else(|| t("common.confirm")))
-            .variant(match self.kind {
+        let mut confirm = button::large(
+            self.confirm_label.unwrap_or_else(|| t("common.confirm")),
+            match self.kind {
                 ConfirmKind::Warning => ButtonVariant::Danger,
                 ConfirmKind::Info if desktop_style => ButtonVariant::Neutral,
                 ConfirmKind::Info => ButtonVariant::Submit,
-            })
-            .control_size(ControlSize::Large)
-            .disabled(self.confirm_disabled);
+            },
+        )
+        .disabled(self.confirm_disabled);
         if let Some(on_confirm) = &self.on_confirm {
             let on_confirm = Rc::clone(on_confirm);
             confirm = confirm.on_press_tx(move |s: &mut S, tx| on_confirm(s, tx));
@@ -363,14 +310,11 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
 
     /// The message block and the optional code preview (React space-y-3).
     fn body(&self, k: &Kit, dark: bool, desktop_style: bool) -> El {
-        let mut body = col().key(format!("{}-body", self.key)).w_full().gap(12.0);
+        let mut body = layout::stack(format!("{}-body", self.key), 12.0);
 
         // Message row: warning glyph + message (+ badge); description below.
         let mut text_col = col().key(format!("{}-message", self.key)).gap(4.0).w_full();
-        let mut message_row = row()
-            .key(format!("{}-message-row", self.key))
-            .gap(8.0)
-            .center_y();
+        let mut message_row = layout::control_group(format!("{}-message-row", self.key), 8.0);
         if desktop_style {
             message_row = message_row.gap(12.0).items_start();
         }
@@ -386,7 +330,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             // Keep the message itself addressable in the accessibility tree.
             .key(format!("{}-message-text", self.key))
             .font(if desktop_style {
-                TextStyle::new(14.0, 400.0).lh(20.0)
+                crate::ui::typography::BODY
             } else {
                 type_sm()
             })
@@ -398,10 +342,8 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         });
         if let Some(badge) = self.badge {
             message_row = message_row.child(
-                text(badge.to_owned())
+                k.warning_text(badge.to_owned(), type_10_medium())
                     .key(format!("{}-badge", self.key))
-                    .font(type_10_medium())
-                    .color(k.c.warning.fg)
                     .px(6.0)
                     .py(1.5)
                     .radius(9.0) // React rounded-full
@@ -414,7 +356,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                 // React's `{description && <p>{description}</p>}`.
                 .key(format!("{}-description", self.key))
                 .font(if desktop_style {
-                    TextStyle::new(12.0, 400.0).lh(16.0)
+                    crate::ui::typography::SMALL
                 } else {
                     type_xs()
                 })
@@ -449,9 +391,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         text_out: String,
         truncated: bool,
     ) -> El {
-        let mut header = row()
-            .key(format!("{}-preview-head", self.key))
-            .w_full()
+        let mut header = layout::full_row(format!("{}-preview-head", self.key))
             .justify_between()
             .center_y()
             .py(4.5) // React py-1.5
@@ -480,17 +420,13 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         }
         header = header.child(copy.build::<S>(dark));
 
-        col()
-            .key(format!("{}-preview", self.key))
-            .w_full()
+        layout::full_column(format!("{}-preview", self.key))
             .radius(4.5) // React rounded-md
             .border(0.75, k.c.border_base)
             .fill(k.c.layer_01)
             .child(header)
             .child(
-                col()
-                    .key(format!("{}-preview-pre", self.key))
-                    .w_full()
+                layout::full_column(format!("{}-preview-pre", self.key))
                     .padding(9.0) // React p-3
                     .child(
                         text(if truncated {
@@ -524,10 +460,7 @@ pub(crate) fn desktop_footer_button(button: Button, label: &str, k: &Kit) -> El 
     let label = label.to_owned();
     button
         .label_with(move |_, ink| {
-            text(label)
-                .key("label")
-                .font(TextStyle::new(12.0, 500.0).lh(16.0))
-                .color(ink)
+            styled_text(label, crate::ui::typography::SMALL_MEDIUM, ink).key("label")
         })
         .build(k)
         .h(32.0)

@@ -25,7 +25,6 @@ fn trigger(key: &str) -> El {
 }
 
 /// React's routine-list menu, anchored at the secondary press point.
-#[allow(dead_code)] // menu builder; remove when the panel host wires the view.
 pub fn build_list_menu<S: 'static>(
     object: &BrowserObject,
     press: PointerPress,
@@ -68,7 +67,6 @@ pub fn build_list_menu<S: 'static>(
 }
 
 /// React's DDL-editor menu: a separator, then execute / format / comment.
-#[allow(dead_code)] // menu builder; remove when the panel host wires the view.
 pub fn build_editor_menu<S: 'static>(
     vm: &ObjectBrowserVm,
     press: PointerPress,

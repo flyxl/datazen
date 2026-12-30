@@ -4,7 +4,7 @@ use crate::components::connection::{
     connection_advanced_settings::{
         AdvancedAction, AdvancedSettingsVm, ConnectionAdvancedSettings,
     },
-    use_connection_form::db_meta,
+    connection_defaults::db_meta,
 };
 use crate::{i18n::t, state_def::AppState, ui::kit::kit};
 use datazen_ui_api::SslMode;

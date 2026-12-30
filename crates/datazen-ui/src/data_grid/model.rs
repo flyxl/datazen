@@ -1,12 +1,12 @@
 mod binary_edits;
 mod cell_text;
 mod display;
-mod find;
+pub(super) mod find;
 mod result_columns;
 mod row_deletion;
 mod row_selection;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use datazen_ui_api::{NativeCellCopyKind, NativeTablePage, NativeTableRowCount};
 use rune::TextEdit;
@@ -61,16 +61,16 @@ pub struct DataGrid {
         Option<datazen_ui_api::ColumnFilter>,
         datazen_ui_api::NativeAppliedTablePlan,
     )>,
-    pub(super) filter_panel_column: u32,
+    pub(super) filter_first: super::filter_sql::Draft,
     pub(super) filter_editor_host: crate::components::filter_editor::FilterEditorState,
     pub(super) filter_mode: crate::components::filter_editor::FilterPanelMode,
     pub(super) filter_first_present: bool,
     pub(super) filter_editing: Option<usize>,
     pub(super) filter_picker: Option<super::filter_sql::Picker>,
-    pub(super) filter_panel_operator: usize,
+
     pub(super) filter_draft_logic: datazen_ui_api::FilterConnector,
     pub(super) filter_extra: Vec<super::filter_sql::Draft>,
-    pub(super) filter_panel_value: TextEdit,
+
     pub(super) filter_draft_owner: Option<(u32, u32)>,
     pub(super) filter_panel_owner: Option<(u32, u32)>,
     pub(super) quick_filter_error: Option<super::quick_filter::Error>,
@@ -92,8 +92,7 @@ pub struct DataGrid {
     pub anchor: (u32, u32),
     pub focus: (u32, u32),
     selection: Selection,
-    selected_rows: BTreeSet<u32>,
-    last_selected_row: Option<u32>,
+    row_selection: datazen_ui_api::RowSelection,
     detail_row_revision: u64,
     drag_selection: Option<DragSelection>,
     pub editing: bool,
@@ -164,16 +163,16 @@ impl DataGrid {
             temporal_paint_fixture: None,
             close_focus: None,
             applied_plan: None,
-            filter_panel_column: 0,
+            filter_first: Default::default(),
             filter_editor_host: Default::default(),
             filter_mode: crate::components::filter_editor::FilterPanelMode::Structured,
             filter_first_present: true,
             filter_editing: Some(0),
             filter_picker: None,
-            filter_panel_operator: 0,
+
             filter_extra: Vec::new(),
             filter_draft_logic: datazen_ui_api::FilterConnector::And,
-            filter_panel_value: TextEdit::new(String::new()),
+
             filter_draft_owner: None,
             filter_panel_owner: None,
             quick_filter_error: None,
@@ -195,8 +194,7 @@ impl DataGrid {
             anchor: (0, 0),
             focus: (0, 0),
             selection: Selection::Cells,
-            selected_rows: BTreeSet::new(),
-            last_selected_row: None,
+            row_selection: Default::default(),
             detail_row_revision: 0,
             drag_selection: None,
             editing: false,
@@ -392,31 +390,6 @@ impl DataGrid {
             .and_then(|rows| rows.get(row as usize))
             .copied()
             .unwrap_or(row as usize)
-    }
-
-    pub(crate) fn result_row_filter(&self) -> Option<&[usize]> {
-        self.result_rows.as_deref()
-    }
-
-    pub(crate) fn set_result_row_filter(
-        &mut self,
-        query: &crate::views::result_workspace::result_table_view::cells::FindQuery,
-    ) {
-        use crate::views::result_workspace::result_table_view::cells::text_row_matches;
-        let Some(source) = &self.source else { return };
-        self.result_rows = (!query.needle.is_empty()).then(|| {
-            source
-                .iter()
-                .enumerate()
-                .filter_map(|(index, row)| {
-                    text_row_matches(row, &self.columns, query).then_some(index)
-                })
-                .collect()
-        });
-        self.rows = self.result_rows.as_ref().map_or(source.len(), Vec::len) as u32;
-        self.focus = (0, 0);
-        self.clear_selection();
-        self.clear_find();
     }
 
     /// No generated demo fallback: metadata actions must be attached to an actual loaded cell.
@@ -839,7 +812,7 @@ impl DataGrid {
     pub(super) fn all_selected(&self) -> bool {
         self.selection == Selection::Rows
             && self.rows > 0
-            && self.selected_rows.len() == self.rows as usize
+            && self.row_selection.rows.len() == self.rows as usize
     }
 
     pub(super) fn toggle_select_all(&mut self) {
@@ -1263,8 +1236,8 @@ impl DataGrid {
             return (row, row, 0, self.cols.saturating_sub(1));
         }
         if self.is_row_selection() {
-            let first = self.selected_rows.first().copied().unwrap_or(0);
-            let last = self.selected_rows.last().copied().unwrap_or(first);
+            let first = self.row_selection.rows.first().copied().unwrap_or(0);
+            let last = self.row_selection.rows.last().copied().unwrap_or(first);
             return (first, last, 0, self.cols.saturating_sub(1));
         }
         let r0 = self.anchor.0.min(self.focus.0);
@@ -1279,7 +1252,7 @@ impl DataGrid {
             return false;
         }
         if self.is_row_selection() {
-            return self.selected_rows.contains(&row);
+            return self.row_selection.rows.contains(&row);
         }
         let (r0, r1, c0, c1) = self.rect();
         row >= r0 && row <= r1 && col >= c0 && col <= c1

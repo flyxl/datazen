@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 /// `SqlSnippetItem`: one SQL snippet template.
 // consumers: the builtin library and the completion source (T347/T359,
 // this crate); delete this allow when they land.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SqlSnippetItem {

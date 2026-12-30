@@ -27,9 +27,8 @@ use rune::TextEdit;
 
 use crate::commands::ai::wire::AiRequest;
 use crate::commands::ai::wire::{
-    memory_confirm_request, memory_delete_request, memory_export_request, memory_list_request,
-    memory_reject_request, memory_search_request, memory_stats_request, memory_update_request,
-    org_memory_list_request,
+    memory_delete_request, memory_export_request, memory_list_request, memory_search_request,
+    memory_stats_request, memory_update_request, org_memory_list_request,
 };
 
 /// `KINDS` — the kind filter's closed list (the enum's table order).
@@ -60,16 +59,6 @@ pub const MEMORY_CLOUD_POLICIES: [AiMemoryCloudPolicy; 3] = [
     AiMemoryCloudPolicy::DisableCloud,
 ];
 
-/// `EMPTY_STATS`.
-pub fn empty_memory_stats() -> AiMemoryStats {
-    AiMemoryStats {
-        total: 0,
-        by_status: Default::default(),
-        by_kind: Default::default(),
-        by_scope: Default::default(),
-    }
-}
-
 /// `MEMORY_EXTRACTION_TOKEN_ESTIMATE`: conservative pre-flight
 /// estimate for one automatic extraction pass.
 pub const MEMORY_EXTRACTION_TOKEN_ESTIMATE: u64 = 320;
@@ -98,29 +87,14 @@ pub enum MemorySelect {
     Status,
 }
 
-/// The export format.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemoryExportFormat {
-    Json,
-    Markdown,
-}
+pub use datazen_ui_api::ExportFormat as MemoryExportFormat;
 
-impl MemoryExportFormat {
-    /// The wire spelling (`'json' | 'markdown'`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Json => "json",
-            Self::Markdown => "markdown",
-        }
-    }
-
-    /// The download's file extension.
-    pub fn extension(self) -> &'static str {
-        match self {
-            Self::Json => "json",
-            Self::Markdown => "md",
-        }
-    }
+pub(super) struct MergedSelection<'a> {
+    pub subject: &'a str,
+    pub content: String,
+    pub confidence: f64,
+    /// The first row receives the update. Delete the rest only after it succeeds.
+    pub ids: Vec<String>,
 }
 
 /// What the load walk asks the host for (the debounce's answer): the
@@ -296,7 +270,7 @@ impl MemorySectionState {
     /// The stats answer (a failed stats read is the empty stats —
     /// `(await aiCommands.memoryStats()) ?? EMPTY_STATS`).
     pub fn deliver_stats(&mut self, stats: Option<AiMemoryStats>) {
-        self.stats = stats.unwrap_or_else(empty_memory_stats);
+        self.stats = stats.unwrap_or_default();
     }
 
     /// The load's `finally`.
@@ -429,38 +403,15 @@ impl MemorySectionState {
 
     // ---- the row actions (plans the host runs) ----
 
-    /// `updateRow`'s request: `memoryUpdate(id, patch)` — the editing
-    /// row's subject/content.
-    pub fn update_row_request(&self, id: &str, subject: &str, content: &str) -> AiRequest {
-        memory_update_request(
-            id,
-            &serde_json::json!({ "subject": subject, "content": content }),
-        )
-    }
-
     /// The edit saved: the form closes and the list refreshes.
     pub fn note_row_updated(&mut self, now: f64) {
         self.editing = None;
         self.refresh(now);
     }
 
-    /// `confirmAll`: every candidate's confirm request (the host runs
-    /// them; `selected` clears and the list refreshes).
-    pub fn confirm_all_requests(&self) -> Vec<AiRequest> {
-        self.candidate_entries()
-            .iter()
-            .map(|entry| memory_confirm_request(&entry.id))
-            .collect()
-    }
-
     pub fn note_confirmed_all(&mut self, now: f64) {
         self.selected.clear();
         self.refresh(now);
-    }
-
-    /// `deleteOne`.
-    pub fn delete_one_request(&self, id: &str) -> AiRequest {
-        memory_delete_request(id)
     }
 
     /// The delete landed: the tombstone guards the refresh race, the
@@ -474,52 +425,49 @@ impl MemorySectionState {
         self.refresh(now);
     }
 
-    /// `deleteSelected`.
-    pub fn delete_selected_requests(&self) -> Vec<AiRequest> {
-        self.selected
+    /// Keep the order of the visible candidates. Native updates use a zero
+    /// confidence floor, while the legacy wire plan takes the largest input.
+    pub(super) fn merged_selection(&self, floor: f64) -> Option<MergedSelection<'_>> {
+        let chosen = self.selected_candidates();
+        let [first, _, ..] = chosen.as_slice() else {
+            return None;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let contents = chosen
             .iter()
-            .map(|id| memory_delete_request(id))
-            .collect()
+            .map(|entry| entry.content.trim())
+            .filter(|text| !text.is_empty() && seen.insert(*text))
+            .collect::<Vec<_>>();
+        Some(MergedSelection {
+            subject: &first.subject,
+            content: contents.join("\n\n"),
+            confidence: chosen
+                .iter()
+                .map(|entry| entry.confidence)
+                .fold(floor, f64::max),
+            ids: chosen.iter().map(|entry| entry.id.clone()).collect(),
+        })
     }
 
-    /// `mergeSelected`: the merge plan — nothing below two chosen
-    /// candidates; the merged content dedups the trimmed contents
-    /// (first-seen order) joined by a blank line, the first row keeps
-    /// its subject and takes `max(confidence)` + `status: active`, the
-    /// rest delete.
     pub fn merge_selected_plan(&self) -> MemoryMergePlan {
-        let chosen = self.selected_candidates();
-        if chosen.len() < 2 {
+        let Some(merged) = self.merged_selection(f64::MIN) else {
             return MemoryMergePlan::NeedTwo;
-        }
-        let mut seen: Vec<String> = Vec::new();
-        for entry in &chosen {
-            let trimmed = entry.content.trim().to_owned();
-            if !trimmed.is_empty() && !seen.iter().any(|s| *s == trimmed) {
-                seen.push(trimmed);
-            }
-        }
-        let merged_content = seen.join("\n\n");
-        let confidence = chosen
-            .iter()
-            .map(|entry| entry.confidence)
-            .fold(f64::MIN, f64::max);
-        let first = chosen[0];
+        };
         MemoryMergePlan::Merge {
             update: memory_update_request(
-                &first.id,
+                &merged.ids[0],
                 &serde_json::json!({
-                    "subject": first.subject,
-                    "content": merged_content,
-                    "confidence": confidence,
+                    "subject": merged.subject,
+                    "content": merged.content,
+                    "confidence": merged.confidence,
                     "status": "active",
                 }),
             ),
-            delete_rest: chosen[1..]
+            delete_rest: merged.ids[1..]
                 .iter()
-                .map(|entry| memory_delete_request(&entry.id))
+                .map(|id| memory_delete_request(id))
                 .collect(),
-            merged_ids: chosen.iter().map(|entry| entry.id.clone()).collect(),
+            merged_ids: merged.ids,
         }
     }
 
@@ -531,20 +479,6 @@ impl MemorySectionState {
         }
         self.selected.clear();
         self.refresh(now);
-    }
-
-    /// One candidate's confirm / reject buttons.
-    pub fn confirm_request(&self, id: &str) -> AiRequest {
-        memory_confirm_request(id)
-    }
-
-    pub fn reject_request(&self, id: &str) -> AiRequest {
-        memory_reject_request(id)
-    }
-
-    /// The stale row's "mark reviewed" write.
-    pub fn mark_reviewed_request(&self, id: &str) -> AiRequest {
-        memory_update_request(id, &serde_json::json!({ "status": "active" }))
     }
 
     /// `exportMemories`: the notice arms and the export request rides
@@ -584,11 +518,7 @@ impl MemorySectionState {
 
     /// One select's trigger press: open it (closing any other).
     pub fn toggle_select(&mut self, which: MemorySelect) {
-        self.open_select = if self.open_select == Some(which) {
-            None
-        } else {
-            Some(which)
-        };
+        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
     }
 
     /// Close the open listbox (an outside press / Escape).

@@ -22,37 +22,21 @@ pub struct SqlToken {
     pub paren_depth: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlRiskClassification {
-    Read,
-    Mutation,
-    Unknown,
-}
-
-impl SqlRiskClassification {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Mutation => "mutation",
-            Self::Unknown => "unknown",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlRiskClassification {
+        Read => "read",
+        Mutation => "mutation",
+        Unknown => "unknown",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlRiskFindingType {
-    Drop,
-    Truncate,
-    NoWhere,
-}
-
-impl SqlRiskFindingType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Drop => "drop",
-            Self::Truncate => "truncate",
-            Self::NoWhere => "no-where",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlRiskFindingType {
+        Drop => "drop",
+        Truncate => "truncate",
+        NoWhere => "no-where",
     }
 }
 

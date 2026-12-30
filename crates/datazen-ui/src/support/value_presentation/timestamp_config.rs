@@ -83,6 +83,12 @@ pub struct TimestampOptions {
     pub source_time_zone: Option<TimeZoneSpec>,
 }
 
+impl TimestampOptions {
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!(self)
+    }
+}
+
 /// `TimestampOutputFormat` with React's persisted spellings (`iso-tz`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FormatSerde {
@@ -92,6 +98,22 @@ pub enum FormatSerde {
     IsoTz,
     #[serde(rename = "locale")]
     Locale,
+}
+
+impl FormatSerde {
+    pub const fn as_wire(self) -> &'static str {
+        match self {
+            Self::Iso => "iso",
+            Self::IsoTz => "iso-tz",
+            Self::Locale => "locale",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        [Self::Iso, Self::IsoTz, Self::Locale]
+            .into_iter()
+            .find(|format| format.as_wire() == value)
+    }
 }
 
 impl From<FormatSerde> for TimestampOutputFormat {
@@ -104,22 +126,7 @@ impl From<FormatSerde> for TimestampOutputFormat {
     }
 }
 
-/// A pathed validation problem: `path` points into the JSON input ('' is
-/// the root), `message` says why.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TimestampOptionsProblem {
-    pub path: String,
-    pub message: String,
-}
-
-impl TimestampOptionsProblem {
-    fn new(path: &str, message: &str) -> Self {
-        Self {
-            path: path.to_string(),
-            message: message.to_string(),
-        }
-    }
-}
+pub use super::contracts::ConfigValidationProblem as TimestampOptionsProblem;
 
 /// The validation result: every problem at once, or the canonical options.
 #[derive(Debug, PartialEq)]
@@ -128,8 +135,22 @@ pub enum TimestampOptionsValidation {
     Err(Vec<TimestampOptionsProblem>),
 }
 
-fn is_plain_object(value: Option<&serde_json::Value>) -> bool {
-    matches!(value, Some(serde_json::Value::Object(_)))
+/// Both rules and column overrides embed timestamp options at the same path.
+/// The trailing dot for a root error is part of the persisted validation contract.
+pub(super) fn read_nested_options(
+    input: Option<&serde_json::Value>,
+    problems: &mut Vec<TimestampOptionsProblem>,
+) -> Option<TimestampOptions> {
+    match validate_timestamp_options(input.unwrap_or(&serde_json::Value::Null)) {
+        TimestampOptionsValidation::Ok(value) => Some(value),
+        TimestampOptionsValidation::Err(errors) => {
+            problems.extend(errors.into_iter().map(|mut error| {
+                error.path.insert_str(0, "options.");
+                error
+            }));
+            None
+        }
+    }
 }
 
 /// Read and validate one TimeZoneSpec; problems append to `problems` with
@@ -286,15 +307,15 @@ pub fn validate_timestamp_options(input: &serde_json::Value) -> TimestampOptions
         &mut problems,
     );
 
-    let mut format: Option<FormatSerde> = None;
-    match object.get("format").and_then(serde_json::Value::as_str) {
-        Some("iso") => format = Some(FormatSerde::Iso),
-        Some("iso-tz") => format = Some(FormatSerde::IsoTz),
-        Some("locale") => format = Some(FormatSerde::Locale),
-        _ => problems.push(TimestampOptionsProblem::new(
+    let format = object
+        .get("format")
+        .and_then(serde_json::Value::as_str)
+        .and_then(FormatSerde::from_str);
+    if format.is_none() {
+        problems.push(TimestampOptionsProblem::new(
             "format",
             "expected \"iso\", \"iso-tz\" or \"locale\"",
-        )),
+        ));
     }
 
     let display_time_zone = read_time_zone_spec(
@@ -326,18 +347,15 @@ pub fn validate_timestamp_options(input: &serde_json::Value) -> TimestampOptions
         }
     }
 
-    if !problems.is_empty()
-        || interpretation.is_none()
-        || format.is_none()
-        || display_time_zone.is_none()
-    {
-        return TimestampOptionsValidation::Err(problems);
+    match (interpretation, format, display_time_zone) {
+        (Some(interpretation), Some(format), Some(display_time_zone)) if problems.is_empty() => {
+            TimestampOptionsValidation::Ok(TimestampOptions {
+                interpretation,
+                format,
+                display_time_zone,
+                source_time_zone,
+            })
+        }
+        _ => TimestampOptionsValidation::Err(problems),
     }
-
-    TimestampOptionsValidation::Ok(TimestampOptions {
-        interpretation: interpretation.expect("checked above"),
-        format: format.expect("checked above"),
-        display_time_zone: display_time_zone.expect("checked above"),
-        source_time_zone,
-    })
 }

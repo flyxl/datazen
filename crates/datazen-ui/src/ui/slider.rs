@@ -11,8 +11,6 @@
 //! | track | `{key}`       |
 //! | thumb | `{key}-thumb` |
 
-#![allow(dead_code)]
-
 use std::rc::Rc;
 
 use rune::{el, row, Color, Drag, El, Key, KeyEvent, Phase, Shadow, Tx};
@@ -73,19 +71,11 @@ impl<S: 'static> Slider<S> {
         Self::new(key, 0.0)
     }
 
-    pub fn value(mut self, value: f64) -> Self {
-        self.value = value;
-        self
-    }
-
-    pub fn min(mut self, min: f64) -> Self {
-        self.min = min;
-        self
-    }
-
-    pub fn max(mut self, max: f64) -> Self {
-        self.max = max;
-        self
+    crate::ui::setters! {
+        pub value: f64;
+        pub min: f64;
+        pub max: f64;
+        pub disabled: bool;
     }
 
     pub fn step(mut self, step: f64) -> Self {
@@ -93,21 +83,11 @@ impl<S: 'static> Slider<S> {
         self
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Fixed track width in points. When set, thumb/fill are positioned so the
-    /// thumb center sits at `ratio * width` from the track's left edge.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    crate::ui::setters! {
+        pub label: impl Into<String> => Into::into => Some;
+        /// Fixed track width in points. When set, thumb/fill are positioned so the
+        /// thumb center sits at `ratio * width` from the track's left edge.
+        pub width: f32 => Some;
     }
 
     /// Use the stock desktop Settings surface and elevation for the thumb,

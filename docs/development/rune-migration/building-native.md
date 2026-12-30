@@ -30,12 +30,12 @@ release 剖面（根 `Cargo.toml` `[profile.release]`）：`strip = true` + `lto
 
 ## 3. 编进去的是什么（驱动链接语义）
 
-宿主静态链接 **basic SKU 全集四驱动**——sqlite、postgres、mysql、redis，`crates/datazen-rune-host/Cargo.toml` 直接依赖四个驱动 crate，`live.rs` 的 `host_registry()` 用 `DriverRegistry::with_factories([...])` 静态准入十一家工厂 id（与 `scripts/resolve-drivers.mjs` 的 basic 预设同口径）。没有 feature 开关：编出来的每个 `datazen-native` 都带全部四家。
+默认驱动由 `crates/drivers/bundle` 组装，包括 SQLite、PostgreSQL、MySQL 和 Redis。Rune 宿主经 `datazen_driver_bundle::factories()` 获取工厂并交给 `DriverRegistry::with_factories`，由注册表解析连接。可选的 `driver-mongodb` 功能会启用驱动集合的 `documents` 功能。
 
 两条纪律（与 [native-host.md](native-host.md) 驱动矩阵一致）：
 
 1. **链接 ≠ 支持**。sqlite 离线全功能验证过；postgres/mysql/redis 是"已链接"（工厂准入、表单可建连接、不可达有诚实错误），真服务器端到端冒烟未验，矩阵如实分级。
-2. 增删驱动 = 一个 crate 依赖 + `host_registry()` 里一行工厂函数，接缝固定；其余 11 个 path 驱动未链接（桌面版那边的 optional-feature 形态不适用于此宿主）。
+2. 增删内置驱动时在驱动集合中维护依赖与工厂顺序，并逐项验证适用的操作能力。协议兼容不自动授予同步、迁移或写入权限。
 
 ## 4. 运行与冒烟
 
@@ -49,6 +49,15 @@ release 剖面（根 `Cargo.toml` `[profile.release]`）：`strip = true` + `lto
 - 两个环境变量：
   - `DATAZEN_NATIVE_KEYRING=file`——无 OS 钥匙串的环境（CI runner、容器）用文件存主密钥；
   - `DATAZEN_NATIVE_CONNECTIONS=<路径>`——整体指定连接存储位置，其余数据文件落其同级目录。
+
+### UI 改动的截图验证
+
+每轮先运行相关测试，再用本轮构建的 Rune 连接真实测试库，和 **Tauri 0.3.0** 的同场景截图并排检查。旧版 Rune 截图不能替代 Tauri 参照图。
+
+1. 核对 Tauri 的安装版本。用 `DATAZEN_DATA_DIR` 和 `DATAZEN_NATIVE_CONNECTIONS` 分别隔离两端的配置，让它们连接同一份测试数据。对写入流程使用从同一初始状态复制的独立数据库。
+2. 统一语言、主题、逻辑窗口大小和每页行数。按相同的顺序打开页面、切换标签和触发操作，等数据加载完成后保留双方原图。比较 Retina 和普通屏幕时，先将副本换算到相同逻辑尺寸。
+3. 逐项核对可见数据、选中状态、操作结果和布局。例如，依次打开订单表、新建查询、客户表，再切回订单表查看结构。核对高亮标签、字段列表和状态栏是否都指向订单表，并检查数据页的末列能否填满剩余宽度。
+4. 像素差异图只用于定位。迁移目标是由 Rune 取代 Tauri。发现参照版本的缺陷或不合理交互时，记录复现步骤和预期行为，在 Rune 侧修正并补上检查。无需回改 Tauri 或为匹配截图复现缺陷。保留已有可用功能、权限限制和未保存修改保护。
 
 ## 5. 体积与资源（实测）
 

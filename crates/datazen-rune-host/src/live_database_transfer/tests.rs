@@ -1,3 +1,4 @@
+use datazen_ui_api::ports::TransferPort;
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -569,10 +570,16 @@ fn postgres_transfer_writes_only_to_selected_target_database() {
     let wait_deadline = Instant::now() + Duration::from_secs(10);
     let mut write_active = false;
     while Instant::now() < wait_deadline {
+        // Plan validation also queries cancel_records. Only the BEFORE INSERT
+        // trigger sleeps, so wait for that write before requesting cancellation.
         let active = postgres_rows(
             pg_port,
             "transfer_selected",
-            "SELECT 1::integer FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND datname = 'transfer_selected' AND state = 'active' AND query ILIKE '%cancel_records%' LIMIT 1",
+            "SELECT 1::integer FROM pg_stat_activity
+             WHERE pid <> pg_backend_pid() AND datname = 'transfer_selected'
+               AND state = 'active' AND wait_event = 'PgSleep'
+               AND query ILIKE '%INSERT%cancel_records%'
+             LIMIT 1",
         );
         if !active.is_empty() {
             write_active = true;
@@ -886,6 +893,19 @@ fn database_transfer_blocks_read_only_and_requires_destructive_consent() {
     work.target_execute("CREATE TABLE target_alpha (old_value TEXT)");
     work.target_execute("CREATE TABLE target_beta (old_value TEXT)");
     work.target_execute("INSERT INTO target_alpha VALUES ('original')");
+    work.start(Request::Review(work.request(
+        Mode::Data,
+        WriteMode::TruncateInsert,
+        false,
+    )));
+    assert!(work
+        .reply()
+        .unwrap_err()
+        .contains("does not support Truncate"));
+    assert_eq!(
+        work.target_rows("SELECT old_value FROM target_alpha").len(),
+        1
+    );
     let review =
         work.review(work.request(Mode::StructureAndData, WriteMode::DropCreateInsert, false));
     assert!(review.destructive);

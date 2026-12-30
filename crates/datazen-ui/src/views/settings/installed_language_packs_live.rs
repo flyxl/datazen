@@ -1,3 +1,8 @@
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::{NativeInstalledLanguagePacksError as Error, NativeLanguagePackPreview};
 use rune::tok::{self, type_};
 use rune::{col, row, text, El, FileDialogOptions, Tx};
@@ -23,11 +28,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
         return body;
     }
     let note = |key: &str, msg: &str| {
-        text(t(msg).to_owned())
+        styled_text(t(msg).to_owned(), type_::LABEL, theme.text_secondary)
             .key(key.to_owned())
             .role("status")
-            .font(type_::LABEL)
-            .color(theme.text_secondary)
             .w_full()
             .wrap()
     };
@@ -90,11 +93,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
             let supported = state.desktop.supports_native_installed_language_samples();
             let i18n = UseI18n::new();
             let active = state.desktop.native_active_custom_language();
-            let mut list = col()
-                .key("language-pack-list")
-                .w_full()
-                .radius(k.radius.md)
-                .border(1.0, k.c.border_base);
+            let mut list = layout::full_column("language-pack-list").outlined(k, k.radius.md);
             for (index, pack) in rows.iter().enumerate() {
                 let code = pack.code.clone();
                 let label = pack.label.clone();
@@ -114,10 +113,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                     .flex_wrap()
                     .center_y()
                     .child(
-                        text(pack.label.clone())
+                        typography::label(theme, pack.label.clone())
                             .key(format!("settings-installed-language-{}", pack.code))
-                            .font(type_::LABEL)
-                            .color(theme.text)
                             .wrap(),
                     )
                     .child(
@@ -145,15 +142,15 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                     );
                 }
                 let meta = col().gap(2.0).grow(1.0).min_w(0.0).child(head).child(
-                    text(detail)
-                        .key(format!("settings-installed-language-details-{}", pack.code))
-                        .font(rune::TextStyle::new(12.0, 400.0))
-                        .color(theme.text_secondary)
-                        .wrap(),
+                    styled_text(
+                        detail,
+                        rune::TextStyle::new(12.0, 400.0),
+                        theme.text_secondary,
+                    )
+                    .key(format!("settings-installed-language-details-{}", pack.code))
+                    .wrap(),
                 );
-                let mut item = row()
-                    .key(format!("language-pack-row-{}", pack.code))
-                    .w_full()
+                let mut item = layout::full_row(format!("language-pack-row-{}", pack.code))
                     .gap(12.0)
                     .px(12.0)
                     .py(8.0)
@@ -165,16 +162,18 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                 }
                 if supported {
                     item = item.child(
-                        rune_kit::Button::new(t("settings.nativeLanguageSample"))
-                            .variant(rune_kit::ButtonVariant::Neutral)
-                            .on_press(move |s: &mut AppState| sample(s, &code, &label))
-                            .build(crate::ui::kit::kit(dark))
-                            .label(format!(
-                                "{}: {}",
-                                t("settings.nativeLanguageSample"),
-                                pack.label
-                            ))
-                            .key(format!("native-language-sample-{}", pack.code)),
+                        crate::ui::button::regular(
+                            t("settings.nativeLanguageSample"),
+                            rune_kit::ButtonVariant::Neutral,
+                        )
+                        .on_press(move |s: &mut AppState| sample(s, &code, &label))
+                        .build(crate::ui::kit::kit(dark))
+                        .label(format!(
+                            "{}: {}",
+                            t("settings.nativeLanguageSample"),
+                            pack.label
+                        ))
+                        .key(format!("native-language-sample-{}", pack.code)),
                     );
                 }
                 if pack.removal_revision.is_some() {
@@ -189,23 +188,16 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                 body = body.child(match result {
                     Ok(pack) => {
                         let fallback = state.builtin_language();
-                        let mut panel = col()
-                            .key("native-language-sample-result")
-                            .w_full()
-                            .gap(6.0)
+                        let mut panel = layout::stack("native-language-sample-result", 6.0)
                             .child(note(
                                 "native-language-sample-only",
                                 "settings.nativeLanguageSampleOnly",
                             ))
-                            .child(
-                                text(pack.label.clone())
-                                    .font(type_::LABEL)
-                                    .color(theme.text)
-                                    .wrap(),
-                            );
+                            .child(typography::label(theme, pack.label.clone()).wrap());
                         for (key, id) in [("common.cancel", "cancel"), ("common.save", "save")] {
                             panel = panel.child(
-                                text(
+                                typography::label(
+                                    theme,
                                     crate::i18n::translate_for_view(
                                         Some(pack.as_ref()),
                                         fallback,
@@ -214,8 +206,6 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                                     .to_owned(),
                                 )
                                 .key(format!("native-language-sample-text-{id}"))
-                                .font(type_::LABEL)
-                                .color(theme.text)
                                 .wrap(),
                             );
                         }
@@ -363,7 +353,7 @@ fn open_preview(state: &mut AppState, tx: &mut Tx) {
 
 fn preview_panel(state: &AppState, dark: bool) -> El {
     let preview = &state.language_pack_preview;
-    let mut body = col().key("native-language-pack-preview").w_full().gap(6.0);
+    let mut body = layout::stack("native-language-pack-preview", 6.0);
     if preview.pending.is_some() {
         return body.child(
             text(t("settings.nativeLanguagePackPreviewWaiting").to_owned())
@@ -372,11 +362,15 @@ fn preview_panel(state: &AppState, dark: bool) -> El {
         );
     }
     body = body.child(
-        rune_kit::Button::new(t("settings.nativeLanguagePackPreview").to_owned())
-            .variant(rune_kit::ButtonVariant::Neutral)
-            .on_press_tx(open_preview)
-            .build(&crate::ui::kit::kit(dark))
-            .key("native-language-pack-preview-pick"),
+        crate::ui::button::regular(
+            t("settings.nativeLanguagePackPreview").to_owned(),
+            rune_kit::ButtonVariant::Neutral,
+        )
+        .on_press_tx(open_preview)
+        .build_keyed(
+            &crate::ui::kit::kit(dark),
+            "native-language-pack-preview-pick",
+        ),
     );
     match preview.result.as_ref() {
         Some(Ok(review)) => body

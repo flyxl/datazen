@@ -1,13 +1,5 @@
-//! React `components/chart/renderers/` port — the five chart engines, one
-//! module per React file at the same path. The engines are the migration
-//! tasks the canvas dispatcher (`chart_canvas.rs`) has been waiting on; each
-//! lands here and replaces its placeholder through the renderer factory.
-//!
-//! `AreaChartRenderer.tsx` (T166) is the first: `renderers/area_chart_renderer.rs`.
-//! `BarChartRenderer.tsx` (T192) is the second: `renderers/bar_chart_renderer.rs`.
-//! `LineChartRenderer.tsx` (T216) is the third: `renderers/line_chart_renderer.rs`.
-//! `PieChartRenderer.tsx` (T238) is the fourth: `renderers/pie_chart_renderer.rs`.
-//! `ScatterChartRenderer.tsx` (T261) is the fifth: `renderers/scatter_chart_renderer.rs`.
+//! Native chart renderers. The Cartesian engines share frame layout,
+//! interaction and state while retaining their own geometry and overlays.
 
 pub mod area_chart_renderer;
 pub mod bar_chart_renderer;
@@ -15,7 +7,9 @@ mod cartesian;
 mod export;
 pub mod line_chart_renderer;
 pub mod pie_chart_renderer;
+mod plot;
 pub mod scatter_chart_renderer;
+mod series;
 
 use std::rc::Rc;
 
@@ -53,7 +47,24 @@ pub(crate) struct NativeChartRenderers {
     scatter: scatter_chart_renderer::ScatterChartRenderer,
 }
 
+pub(crate) type RendererCache<K> = std::cell::RefCell<Option<(K, NativeChartRenderers)>>;
+
 impl NativeChartRenderers {
+    /// Renderer interactions belong to one result or workflow step at a time.
+    pub(crate) fn retained<K: Eq>(
+        cache: &RendererCache<K>,
+        key: K,
+        create: impl FnOnce() -> Self,
+    ) -> Self {
+        let mut current = cache.borrow_mut();
+        if let Some((_, renderers)) = current.as_ref().filter(|(owner, _)| owner == &key) {
+            return renderers.clone();
+        }
+        let renderers = create();
+        *current = Some((key, renderers.clone()));
+        renderers
+    }
+
     pub(crate) fn with_local_clock(mut self) -> Self {
         let clock = Rc::new(crate::support::chart_format::format_epoch_ms);
         self.area = self.area.format_epoch_ms(clock.clone());

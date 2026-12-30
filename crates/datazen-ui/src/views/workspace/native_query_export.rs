@@ -12,16 +12,16 @@ use crate::components::{
 use crate::i18n::t;
 use crate::state_def::{AppState, NativeQueryExportStatus, QueryResultTab};
 use crate::types::ResultView;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::kit::kit;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::{AdapterJob, NativeQueryExportRequest};
 use rune::tok::{self, type_};
-use rune::{text, El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, FileDialogOptions, Tx};
+use rune_kit::ButtonVariant;
 
 fn active(state: &AppState) -> Option<&QueryResultTab> {
-    let id = state.selected_query_result?;
-    let tab = state.query_result_tabs.iter().find(|tab| tab.id == id)?;
-    tab.artifact.is_some().then_some(tab)
+    state.selected_result().filter(|tab| tab.artifact.is_some())
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
@@ -47,22 +47,15 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
             open_dialog(state, id);
         }
     };
-    let control = Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let control = button::small(label, ButtonVariant::Ghost)
         .icon(&crate::icons::ICON_DOWNLOAD)
         .disabled(busy)
-        .build(kit(dark))
-        .key("data-table-export")
+        .build_keyed(kit(dark), "data-table-export")
         .help(label);
     Some(if busy {
         control
     } else {
-        crate::ui::dialog::focused_enter(
-            control.on_press_tx(open),
-            "data-table-export".into(),
-            open,
-        )
+        crate::ui::dialog::on_activate(control, "data-table-export".into(), open)
     })
 }
 
@@ -77,11 +70,9 @@ pub(super) fn status(state: &AppState, theme: tok::Theme) -> Option<El> {
         NativeQueryExportStatus::Failed(error) => ("query-csv-error", error.clone()),
     };
     Some(
-        text(message)
+        styled_text(message, type_::LABEL, theme.text_secondary)
             .key(key)
-            .role("status")
-            .font(type_::LABEL)
-            .color(theme.text_secondary),
+            .role("status"),
     )
 }
 
@@ -159,29 +150,6 @@ pub(crate) fn refocus_failed_export(
     }
 }
 
-pub(crate) fn finish(state: &mut AppState, id: u32, result: Result<(), String>) {
-    let Some(tab) = state.retained_query_result_mut(id) else {
-        return;
-    };
-    if !matches!(tab.export_status, Some(NativeQueryExportStatus::Saving)) {
-        return;
-    }
-    tab.export_status = Some(match &result {
-        Ok(()) => NativeQueryExportStatus::Saved,
-        Err(error) => NativeQueryExportStatus::Failed(error.clone()),
-    });
-    if state.query_export_dialog == Some(id) {
-        let form = &mut state.query_export_form;
-        match result {
-            Ok(()) => form.status = DataExportStatus::Success,
-            Err(error) => {
-                form.status = DataExportStatus::Form;
-                form.error = Some(error);
-            }
-        }
-    }
-}
-
 pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(tab) = active(state).filter(|tab| state.query_export_dialog == Some(tab.id)) else {
         return;
@@ -252,6 +220,9 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
     {
         return;
     }
+    let database_type = state
+        .current_desktop_profile()
+        .map(|profile| profile.engine.clone());
     let Some(tab) = state.query_result_tabs.iter_mut().find(|tab| tab.id == id) else {
         return;
     };
@@ -292,12 +263,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
         columns,
         rows,
         format: options.format,
-        database_type: state
-            .desktop_connection
-            .as_ref()
-            .zip(state.desktop_connections.as_ref())
-            .and_then(|(id, profiles)| profiles.iter().find(|profile| &profile.id == id))
-            .map(|profile| profile.engine.clone()),
+        database_type,
     };
     state.query_export_form.status = DataExportStatus::Exporting;
     state.query_export_form.error = None;
@@ -310,39 +276,24 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
     }
     .filter(options.format.label(), &[extension]);
     tx.save_file(picker, move |state: &mut AppState, response, tx| {
-        let Some(index) = state.query_result_tabs.iter().position(|tab| tab.id == id) else {
-            return;
-        };
-        if state.query_export_dialog != Some(id) || state.selected_query_result != Some(id) {
-            state.query_result_tabs[index].export_status = None;
+        if !state.accept_query_export_picker(id) {
             return;
         }
-        let error = match response {
-            Ok(Some(destination))
+        let outcome = match response {
+            Ok(Some(destination)) => {
                 if state.desktop.begin_job(AdapterJob::SaveNativeQueryExport {
                     result_id: id,
                     request,
-                    destination: destination.clone(),
-                }) =>
-            {
-                state.query_result_tabs[index].export_status =
-                    Some(NativeQueryExportStatus::Saving);
-                return;
+                    destination,
+                }) {
+                    return;
+                }
+                NativeQueryExportStatus::Failed("The native result export did not start.".into())
             }
-            Ok(Some(_)) => "The native result export did not start.",
-            Ok(None) => {
-                state.query_result_tabs[index].export_status =
-                    Some(NativeQueryExportStatus::Cancelled);
-                state.query_export_form.status = DataExportStatus::Form;
-                tx.return_focus("data-export-dialog-footer-export", true);
-                return;
-            }
-            Err(_) => "The file picker was unavailable.",
+            Ok(None) => NativeQueryExportStatus::Cancelled,
+            Err(_) => NativeQueryExportStatus::Failed("The file picker was unavailable.".into()),
         };
-        state.query_result_tabs[index].export_status =
-            Some(NativeQueryExportStatus::Failed(error.into()));
-        state.query_export_form.status = DataExportStatus::Form;
-        state.query_export_form.error = Some(error.into());
+        state.finish_query_export(id, outcome);
         tx.return_focus("data-export-dialog-footer-export", true);
     });
 }

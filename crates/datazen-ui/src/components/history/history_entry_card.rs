@@ -31,10 +31,13 @@
 //! - `history-entry-card-{id}-error`: error wrapper (if present)
 //! - `history-entry-card-{id}-error-msg*`: CopyableError subtree
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{row, text, El, Tx};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_EXTERNAL_LINK, ICON_STAR, ICON_TRASH};
@@ -43,7 +46,6 @@ use crate::ui::toggle::Checkbox;
 
 /// Action emitted by a history entry card control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub enum HistoryEntryAction {
     Copy,
     Open,
@@ -51,7 +53,6 @@ pub enum HistoryEntryAction {
     Favorite,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 impl HistoryEntryAction {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -65,7 +66,6 @@ impl HistoryEntryAction {
 
 /// Minimal view model for one history entry row.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct HistoryEntryVm {
     pub id: String,
     pub success: bool,
@@ -84,7 +84,6 @@ type ActionFn<S> = Box<dyn Fn(&mut S, HistoryEntryAction, String) + 'static>;
 type CopyFn<S> = Box<dyn Fn(&mut S, String, &mut Tx) + 'static>;
 
 /// Builder for a history entry card.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct HistoryEntryCard<S: 'static> {
     entry: HistoryEntryVm,
     connection_name: String,
@@ -98,7 +97,6 @@ pub struct HistoryEntryCard<S: 'static> {
     on_copy: Option<CopyFn<S>>,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 impl<S: 'static> HistoryEntryCard<S> {
     pub fn new(entry: HistoryEntryVm, connection_name: impl Into<String>) -> Self {
         Self {
@@ -114,24 +112,15 @@ impl<S: 'static> HistoryEntryCard<S> {
         }
     }
 
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
-    /// Whether copy feedback (`common.copied`) is active for this entry.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        pub selected: bool;
+        /// Whether copy feedback (`common.copied`) is active for this entry.
+        pub copied: bool;
+        pub can_open: bool;
     }
 
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
-        self
-    }
-
-    pub fn can_open(mut self, can_open: bool) -> Self {
-        self.can_open = can_open;
         self
     }
 
@@ -176,10 +165,7 @@ impl<S: 'static> HistoryEntryCard<S> {
         };
 
         // --- meta (left side of header) ---
-        let mut meta = row()
-            .key(format!("{root_key}-meta"))
-            .items_center()
-            .gap(8.0)
+        let mut meta = crate::ui::layout::control_group(format!("{root_key}-meta"), 8.0)
             .grow(1.0)
             .min_w(0.0);
 
@@ -212,10 +198,8 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         // connection name
         meta = meta.child(
-            text(connection_name)
+            k.muted_text(connection_name, k.ty.text_small_medium)
                 .key(format!("{root_key}-connection"))
-                .font(k.ty.text_small_medium)
-                .color(k.c.text_muted)
                 .truncate()
                 .max_w(180.0),
         );
@@ -228,10 +212,8 @@ impl<S: 'static> HistoryEntryCard<S> {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| t("query.historyDefaultDb").to_string());
         meta = meta.child(
-            text(db_label)
+            typography::faint_caption(k, db_label)
                 .key(format!("{root_key}-database"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint)
                 .truncate()
                 .max_w(140.0),
         );
@@ -239,10 +221,8 @@ impl<S: 'static> HistoryEntryCard<S> {
         if let Some(schema) = entry.schema.clone().filter(|s| !s.is_empty()) {
             meta = meta.child(sep(&k, &root_key, "sep-schema"));
             meta = meta.child(
-                text(schema)
+                typography::faint_caption(k, schema)
                     .key(format!("{root_key}-schema"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint)
                     .truncate()
                     .max_w(120.0),
             );
@@ -250,37 +230,26 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         meta = meta.child(sep(&k, &root_key, "sep-time"));
         meta = meta.child(
-            text(format!("{}ms", entry.execution_time_ms))
-                .key(format!("{root_key}-time"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint),
+            typography::faint_caption(k, format!("{}ms", entry.execution_time_ms))
+                .key(format!("{root_key}-time")),
         );
 
         if let Some(rows) = entry.rows_affected {
             meta = meta.child(sep(&k, &root_key, "sep-rows"));
             let rows_label = t("query.historyRows").replace("{count}", &rows.to_string());
-            meta = meta.child(
-                text(rows_label)
-                    .key(format!("{root_key}-rows"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
-            );
+            meta = meta
+                .child(typography::faint_caption(k, rows_label).key(format!("{root_key}-rows")));
         }
 
         meta = meta.child(sep(&k, &root_key, "sep-date"));
         meta = meta.child(
-            text(entry.executed_at.clone())
-                .key(format!("{root_key}-executed-at"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint),
+            typography::faint_caption(k, entry.executed_at.clone())
+                .key(format!("{root_key}-executed-at")),
         );
 
         // --- actions (right side of header) ---
-        let mut actions = row()
-            .key(format!("{root_key}-actions"))
-            .items_center()
-            .gap(6.0)
-            .shrink();
+        let mut actions =
+            crate::ui::layout::control_group(format!("{root_key}-actions"), 6.0).shrink();
 
         // copy action (shared copyable base). Copy/feedback semantics live in
         // `CopyButton`: tx.copy + 1500ms feedback wake + caller hooks, with label/icon
@@ -297,13 +266,10 @@ impl<S: 'static> HistoryEntryCard<S> {
                 let cb = Rc::new(cb);
                 let press = cb.clone();
                 let press_id = row_id.clone();
-                let button = Button::new(t(label))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
+                let button = button::small(t(label), ButtonVariant::Ghost)
                     .help(t("query.historyCopyTitle"))
                     .on_press_tx(move |s: &mut S, tx| press(s, press_id.clone(), tx))
-                    .build(&k)
-                    .key(control_key.clone());
+                    .build_keyed(&k, control_key.clone());
                 actions = actions.child(crate::ui::dialog::focused_enter(
                     button,
                     control_key,
@@ -333,9 +299,7 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         // favorite action
         if !read_only || on_action.is_some() {
-            let mut btn = Button::new(t("query.historyFavorite"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            let mut btn = button::small(t("query.historyFavorite"), ButtonVariant::Ghost)
                 .icon(&ICON_STAR)
                 .help(t("query.historyFavoriteTitle"));
             if let Some(act) = &on_action {
@@ -345,7 +309,7 @@ impl<S: 'static> HistoryEntryCard<S> {
                     .on_press(move |s: &mut S| act(s, HistoryEntryAction::Favorite, eid.clone()));
             }
             let control_key = format!("{root_key}-action-favorite");
-            let mut button = btn.build(&k).key(control_key.clone());
+            let mut button = btn.build_keyed(&k, control_key.clone());
             if read_only {
                 if let Some(act) = on_action.clone() {
                     let row_id = id.clone();
@@ -361,9 +325,7 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         // open action (conditional)
         if can_open && (!read_only || on_action.is_some()) {
-            let mut btn = Button::new(t("query.historyOpen"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            let mut btn = button::small(t("query.historyOpen"), ButtonVariant::Ghost)
                 .icon(&ICON_EXTERNAL_LINK)
                 .help(t("query.historyOpenTitle"));
             if let Some(act) = &on_action {
@@ -372,7 +334,7 @@ impl<S: 'static> HistoryEntryCard<S> {
                 btn = btn.on_press(move |s: &mut S| act(s, HistoryEntryAction::Open, eid.clone()));
             }
             let control_key = format!("{root_key}-action-open");
-            let mut button = btn.build(&k).key(control_key.clone());
+            let mut button = btn.build_keyed(&k, control_key.clone());
             if read_only {
                 if let Some(act) = on_action.clone() {
                     let row_id = id.clone();
@@ -400,7 +362,7 @@ impl<S: 'static> HistoryEntryCard<S> {
                     btn.on_press(move |s: &mut S| act(s, HistoryEntryAction::Delete, eid.clone()));
             }
             let control_key = format!("{root_key}-action-delete");
-            let mut button = btn.build(&k).key(control_key.clone());
+            let mut button = btn.build_keyed(&k, control_key.clone());
             if read_only {
                 if let Some(act) = on_action.clone() {
                     let row_id = id.clone();
@@ -414,9 +376,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             actions = actions.child(button);
         }
 
-        let header = row()
-            .key(format!("{root_key}-header"))
-            .w_full()
+        let header = crate::ui::layout::full_row(format!("{root_key}-header"))
             .items_center()
             .justify_between()
             .gap(8.0)
@@ -438,10 +398,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             .wrap_anywhere()
             .selectable(true);
 
-        let mut card = col()
-            .key(root_key.clone())
-            .w_full()
-            .gap(6.0)
+        let mut card = crate::ui::layout::stack(root_key.clone(), 6.0)
             .radius(8.0)
             .border(1.0, border)
             .fill(fill)
@@ -455,9 +412,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             } else {
                 err
             };
-            let err_wrap = row()
-                .key(format!("{root_key}-error"))
-                .w_full()
+            let err_wrap = crate::ui::layout::full_row(format!("{root_key}-error"))
                 .radius(4.0)
                 .fill(k.alpha(k.c.danger.fg, 0.10))
                 .px(8.0)
@@ -475,8 +430,5 @@ impl<S: 'static> HistoryEntryCard<S> {
 }
 
 fn sep(k: &Kit, root_key: &str, suffix: &str) -> El {
-    text("·")
-        .key(format!("{root_key}-{suffix}"))
-        .font(k.ty.text_xsmall)
-        .color(k.c.text_faint)
+    typography::faint_caption(k, "·").key(format!("{root_key}-{suffix}"))
 }

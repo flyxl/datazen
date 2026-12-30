@@ -12,7 +12,6 @@ use super::{
 
 /// Mirror of `BuildStructureChangeRequestParams`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub struct BuildStructureChangeRequestParams {
     pub mode: StructureChangeMode,
     pub table: String,
@@ -25,7 +24,6 @@ pub struct BuildStructureChangeRequestParams {
 
 /// Port of `buildStructureChangeRequest(params)`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub fn build_structure_change_request(
     params: BuildStructureChangeRequestParams,
 ) -> StructureChangeRequest {

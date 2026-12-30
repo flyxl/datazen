@@ -1,11 +1,12 @@
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{icon, row, El, Tx};
+use rune_kit::ButtonVariant;
 
 use super::{
-    Pending, SafeNotice, CANCEL, CONFIRM, COPY, DIALOG, SAFE_NOTICE, SAFE_NOTICE_COPY,
-    SAFE_NOTICE_OK,
+    SafeNotice, CANCEL, CONFIRM, COPY, DIALOG, SAFE_NOTICE, SAFE_NOTICE_COPY, SAFE_NOTICE_OK,
 };
 use crate::{
     i18n::t,
@@ -21,16 +22,16 @@ pub(crate) fn mount(s: &AppState, dark: bool, layer: &mut Vec<El>) {
     let review = &s.query_editor_tabs.execution_review;
     if let Some((token, notice)) = review
         .safe_notice
-        .as_ref()
-        .filter(|(_, notice)| notice.owns(s))
+        .current()
+        .filter(|(_, notice)| notice.lease.owns(s))
     {
         mount_safe_notice(token, notice, review.epoch, dark, layer);
         return;
     }
-    let Some((token, pending)) = review.pending.as_ref() else {
+    let Some((token, pending)) = review.pending.current() else {
         return;
     };
-    if !pending.owns(s) {
+    if !pending.lease.owns(s) {
         return;
     }
     let confirm_action = Rc::clone(token);
@@ -88,21 +89,18 @@ fn mount_safe_notice(
         move |state: &mut AppState, tx: &mut Tx| state.dismiss_safe_notice(tx, &close_token);
     let copy_token = Rc::clone(token);
     let copy = move |state: &mut AppState, tx: &mut Tx| state.copy_safe_notice(tx, &copy_token);
-    let copy_button = Button::new(t(if notice.copied_until.is_some() {
-        "common.copied"
-    } else {
-        "common.copy"
-    }))
-    .variant(ButtonVariant::Ghost)
-    .control_size(ControlSize::Regular)
-    .build(colors)
-    .key(SAFE_NOTICE_COPY)
+    let copy_button = button::regular(
+        t(if notice.copied_until.is_some() {
+            "common.copied"
+        } else {
+            "common.copy"
+        }),
+        ButtonVariant::Ghost,
+    )
+    .build_keyed(colors, SAFE_NOTICE_COPY)
     .on_press_tx(copy.clone());
-    let ok = Button::new(t("common.ok"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Regular)
-        .build(colors)
-        .key(SAFE_NOTICE_OK)
+    let ok = button::regular(t("common.ok"), ButtonVariant::Contrast)
+        .build_keyed(colors, SAFE_NOTICE_OK)
         .on_press_tx(close.clone());
     Dialog::new(SAFE_NOTICE, t("common.error"))
         .open(true)
@@ -121,13 +119,15 @@ fn mount_safe_notice(
                         .a11y_hidden(),
                 )
                 .child(
-                    text(t(notice.text_key()))
-                        .key("query-safe-mode-result-message-text")
-                        .font(colors.ty.text_small)
-                        .color(colors.c.text_base)
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .wrap_anywhere(),
+                    styled_text(
+                        t(notice.text_key()),
+                        colors.ty.text_small,
+                        colors.c.text_base,
+                    )
+                    .key("query-safe-mode-result-message-text")
+                    .min_w(0.0)
+                    .grow(1.0)
+                    .wrap_anywhere(),
                 ),
         )
         .footer(

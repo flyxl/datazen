@@ -1,8 +1,11 @@
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{
-        copyable::CopyableError, dialog::focused_enter, field::TextField, kit::kit, select::Select,
+        copyable::CopyableError, dialog::on_activate, field::TextField, kit::kit, select::Select,
         theme::colors, toggle::Checkbox,
     },
     views::data_transfer::column_mapping_editor::ColumnMappingEditor,
@@ -12,9 +15,12 @@ use datazen_ui_api::{
     native_transfer::NativeSqlFileMode as Mode,
 };
 use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
-use super::{wizard, wizard_chrome::nav_button, wizard_transfer_ddl, wizard_transfer_source};
+use super::{
+    wizard_chrome::{self, nav_button},
+    wizard_transfer_ddl, wizard_transfer_source,
+};
 
 pub(super) fn object_selected(state: &AppState) -> bool {
     let draft = &state.native_transfer;
@@ -43,9 +49,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
     let c = colors(dark);
     let form = &draft.database_transfer;
     let mode = draft.profiles.transfer_options.mode;
-    let targets = col()
-        .key("data-transfer-table-list")
-        .w_full()
+    let targets = layout::full_column("data-transfer-table-list")
         .radius(12.0)
         .fill(c.surface_alt)
         .border(1.0, c.edge)
@@ -60,9 +64,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
             } else {
                 t("sync.mappingMatched")
             };
-            let mut item = row()
-                .key(format!("data-transfer-table-row-{index}"))
-                .w_full()
+            let mut item = layout::full_row(format!("data-transfer-table-row-{index}"))
                 .min_h(36.0)
                 .px(12.0)
                 .py(7.0)
@@ -86,7 +88,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                     .build(kit(dark))
                     .label(name.clone()),
                 )
-                .child(label(name, dark).w(0.0).grow(1.0).min_w(0.0).truncate())
+                .child(label(name, dark).w(0.0).flex_width().truncate())
                 .child(
                     muted(
                         format!(
@@ -108,11 +110,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
             item
         }));
     let selected = form.selected(source, target, mode).count();
-    col()
-        .key("data-transfer-objects")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    layout::flexible_stack("data-transfer-objects", 8.0)
         .child(targets)
         .child(
             row()
@@ -149,14 +147,11 @@ fn selection_button(key: &'static str, label: &str, select: bool, enabled: bool,
             );
         }
     };
-    let button = Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let button = button::small(label, ButtonVariant::Ghost)
         .disabled(!enabled)
-        .build(kit(dark))
-        .key(key);
+        .build_keyed(kit(dark), key);
     if enabled {
-        focused_enter(button.on_press_tx(apply), key.to_owned(), apply)
+        on_activate(button, key.to_owned(), apply)
     } else {
         button
     }
@@ -187,11 +182,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
     let draft = &state.native_transfer;
     let form = &draft.database_transfer;
     let c = colors(dark);
-    let content = row()
-        .key("data-transfer-mapping-step")
-        .w_full()
-        .min_w(0.0)
-        .gap(16.0);
+    let content = layout::flexible_row("data-transfer-mapping-step").gap(16.0);
     let (Some(source), Some(target), Some(active)) = (
         &draft.source.catalog,
         &draft.target.catalog,
@@ -238,9 +229,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
             let (target_name, _) = form.target_for(name, target, mode);
             let selected = name == active;
             let key = format!("data-transfer-mapping-table-item-{name}");
-            let entry = col()
-                .key(&key)
-                .w_full()
+            let entry = layout::full_column(&key)
                 .px(12.0)
                 .py(9.0)
                 .fill(if selected { c.surface_alt } else { c.surface })
@@ -266,13 +255,12 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
             let title = name.clone();
             let pick =
                 move |s: &mut AppState, tx: &mut Tx| s.pick_database_mapping(&title, tx.by_keys());
-            focused_enter(
+            on_activate(
                 entry
                     .focusable(true)
                     .focus_selected(selected)
                     .role("button")
-                    .label(name)
-                    .on_press_tx(pick.clone()),
+                    .label(name),
                 key,
                 pick,
             )
@@ -362,8 +350,7 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let toggle = mode == Mode::StructureAndData
         && draft.profiles.transfer_options.write_mode != TransferWriteMode::TruncateInsert;
     row()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(12.0)
         .items_end()
         .flex_wrap()
@@ -388,7 +375,7 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let form = &state.native_transfer.database_transfer;
     let c = colors(dark);
-    let mut pane = col().key("data-transfer-preview").w_full().gap(12.0);
+    let mut pane = layout::stack("data-transfer-preview", 12.0);
     if form.reviewing {
         pane = pane.child(muted(t("common.loading"), dark).role("status"));
     }
@@ -431,7 +418,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             let estimated = table
                 .estimated_rows
                 .map_or_else(|| "—".to_owned(), |count| count.to_string());
-            wizard::card(dark)
+            wizard_chrome::card(dark)
                 .padding(12.0)
                 .gap(0.0)
                 .child(
@@ -439,7 +426,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         format!("{} → {} ({mode})", table.source, table.target),
                         dark,
                     )
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .font(crate::ui::typography::BODY)
                     .color(c.fg),
                 )
                 .child(
@@ -447,7 +434,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         format!("{}: {estimated}", t("transfer.estimatedRows")),
                         dark,
                     )
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .font(crate::ui::typography::BODY)
                     .color(c.fg_muted),
                 )
                 .children(table.source_filter.as_ref().map(|value| {
@@ -455,14 +442,14 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         format!("{}: {value}", t("transfer.sourceFilterPreview")),
                         dark,
                     )
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(c.fg_muted)
                     .mt(4.0)
                     .wrap()
                 }))
                 .children(table.recordset.as_ref().map(|value| {
                     muted(format!("{}: {value}", t("transfer.recordsetPreview")), dark)
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                        .font(crate::ui::typography::SMALL)
                         .color(c.fg_muted)
                         .mt(4.0)
                         .wrap()
@@ -470,7 +457,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         }));
         pane = pane.children(review.warnings.iter().map(|warning| {
             muted(warning, dark)
-                .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                .font(crate::ui::typography::SMALL)
                 .color(c.fg_muted)
                 .wrap()
         }));
@@ -480,7 +467,7 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .as_ref()
         .filter(|_| form.ddl.rejected_source.is_none())
     {
-        let mut status = wizard::card(dark).child(error(message, dark));
+        let mut status = wizard_chrome::card(dark).child(error(message, dark));
         if form.review.is_none() {
             status = status.child(nav_button(
                 "data-transfer-preview-retry",

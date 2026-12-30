@@ -102,6 +102,11 @@ fn sqlite_filters_and_range_are_bound_to_read_only_review() {
         let mut altered = approved.clone();
         altered.source_selection.recordset.as_mut().unwrap().limit = Some(2);
         assert!(run_observed(&service, &registry, altered, &mut observation).await.is_err());
+        let mut stale = approved.clone();
+        stale.target.identity.push_str("-different");
+        let error = run_observed(&service, &registry, stale, &mut observation).await.unwrap_err();
+        assert!(error.contains("file changed"));
+        assert!(!observation.write_observer().load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!([std::fs::read(&source_path).unwrap(), std::fs::read(&target_path).unwrap()], before);
         assert_eq!(run_observed(&service, &registry, approved, &mut observation).await, Ok(1));
         let handle = driver.connect(&target).await.unwrap();

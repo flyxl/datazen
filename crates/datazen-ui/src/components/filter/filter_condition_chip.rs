@@ -19,52 +19,17 @@
 // The filter panel view (T024) is the production consumer; until it lands the
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
-#![allow(dead_code)]
 
-use rune::{icon, row, text, Color, El, Key, KeyEvent};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use rune::{icon, row, Color, El, Key, KeyEvent};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::ICON_X;
 use crate::ui::kit::kit;
 
-use super::filter_connector_toggle::FilterConnector;
-
-/// The value of a filter condition, shaped like the React operator's value
-/// control: none, one literal, a pair (`between`), or a token list (`in`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FilterValue {
-    None,
-    Single(String),
-    Pair(String, String),
-    Tokens(Vec<String>),
-}
-
-/// A filter condition in the shape the chip renders. `operator` is the React
-/// operator id (`eq`, `between`, …); its label is `filter.<operator>`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FilterCondition {
-    pub column: String,
-    pub operator: &'static str,
-    pub value: FilterValue,
-    pub connector: Option<FilterConnector>,
-}
-
-impl FilterCondition {
-    pub fn new(column: impl Into<String>, operator: &'static str, value: FilterValue) -> Self {
-        FilterCondition {
-            column: column.into(),
-            operator,
-            value,
-            connector: None,
-        }
-    }
-
-    pub fn connector(mut self, connector: Option<FilterConnector>) -> Self {
-        self.connector = connector;
-        self
-    }
-}
+use super::filter_types::FilterCondition;
 
 /// The text of one condition, e.g. `name = alice` (React `conditionSummary`).
 ///
@@ -93,9 +58,8 @@ impl FilterConditionChip {
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        pub disabled: bool;
     }
 
     /// Called when the summary is pressed (React `onEdit`).
@@ -110,9 +74,7 @@ impl FilterConditionChip {
         f: impl Fn(&mut S, &mut rune::Tx) + Clone + 'static,
     ) -> Self {
         let key = format!("{}-edit", self.key);
-        self.edit = Some(Box::new(move |e| {
-            crate::ui::dialog::focused_enter(e.on_press_tx(f.clone()), key, f)
-        }));
+        self.edit = Some(Box::new(move |e| crate::ui::dialog::on_activate(e, key, f)));
         self
     }
 
@@ -144,16 +106,11 @@ impl FilterConditionChip {
         let edit_label = label.clone();
         let remove_label = t("filter.remove");
 
-        let mut edit = Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut edit = button::small(label, ButtonVariant::Ghost)
             .disabled(self.disabled)
             .help(t("filter.editCondition"))
-            .label_with(move |font, _ink| {
-                text(edit_label.clone()).font(font).color(accent).truncate()
-            })
-            .build(k)
-            .key(format!("{}-edit", self.key))
+            .label_with(move |font, _ink| styled_text(edit_label.clone(), font, accent).truncate())
+            .build_keyed(k, format!("{}-edit", self.key))
             .shrink()
             // Rune's El has no fit-content or percent max-width, so the chip cannot
             // clamp itself to the filter column; cap the summary so the pill still

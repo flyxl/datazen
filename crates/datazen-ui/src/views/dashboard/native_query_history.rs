@@ -1,17 +1,21 @@
 //! Exact, read-only retained Query tile history; never consults the live tile
 //! result or the global query/workflow history.
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use datazen_ui_api::{
     NativeDashboardCaptureError, NativeDashboardQueryRunDetail, NativeDashboardQueryRunScope,
     NativeDashboardQueryRunStatus, NativeDashboardQueryRunSummary, NativeDashboardWidgetIdentity,
     NativeDashboardWidgetSource,
 };
-use rune::{col, el, row, text, Color, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{col, text, El, Tx};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
 
-use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
+use super::native_overlay;
 
 const CLOSE: &str = "dashboard-query-history-close";
 type Index = Result<Vec<NativeDashboardQueryRunSummary>, NativeDashboardCaptureError>;
@@ -57,13 +61,7 @@ impl AppState {
         {
             return None;
         }
-        let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        let selected = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|entry| entry.id.as_str()));
-        if selected != Some(board) || boards.iter().filter(|entry| entry.id == board).count() != 1 {
+        if !self.owns_dashboard(board) {
             return None;
         }
         self.desktop
@@ -225,9 +223,8 @@ pub(crate) fn button(board: &str, widget: &NativeDashboardWidgetIdentity, k: &Ki
         &key,
         t("dashboard.history"),
         &crate::icons::ICON_HISTORY,
-    )
-    .on_press_tx(press.clone());
-    focused_enter(button, key, press)
+    );
+    crate::ui::dialog::on_activate(button, key, press)
 }
 
 pub(crate) fn overlay(
@@ -263,79 +260,23 @@ pub(crate) fn overlay(
         .control_size(ControlSize::Large)
         .label(t("common.close"))
         .on_press_tx(close)
-        .build(k)
-        .key(CLOSE);
-    let bar = row()
-        .w_full()
-        .shrink()
-        .gap(8.0)
-        .px(16.0)
-        .py(8.0)
-        .center_y()
-        .border(1.0, k.c.border_base)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(t("dashboard.runHistory"))
-                        .font(k.ty.body)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(open.widget.title.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .truncate(),
-                ),
-        )
-        .child(focused_enter(close_button, CLOSE.to_owned(), close));
-    let aside = col()
-        .key("dashboard-query-history-panel")
-        .role("dialog")
-        .label(t("dashboard.runHistory"))
-        .w_full()
-        .h_full()
-        .max_w(DRAWER_MAX_W)
-        .min_h(0.0)
-        .fill(k.c.bg_base)
-        .modal_tx(false, close)
-        .child(bar)
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(index_view(open, serial, k))
-                .child(detail_view(open, serial, dark, k)),
-        );
-    Some(
-        row()
-            .key("dashboard-query-history")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .justify_end()
-            .child(
-                el().absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .a11y_hidden()
-                    .fill(Color::BLACK.alpha(SCRIM_ALPHA)),
-            )
-            .child(k.elevate(aside, &k.elevation.overlay)),
-    )
+        .build_keyed(k, CLOSE);
+    Some(native_overlay::history(
+        k,
+        (
+            "dashboard-query-history".into(),
+            "dashboard-query-history-panel".into(),
+        ),
+        &open.widget.title,
+        focused_enter(close_button, CLOSE.to_owned(), close),
+        close,
+        index_view(open, serial, k),
+        detail_view(open, serial, dark, k),
+    ))
 }
 
 fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
-    let viewport = col()
-        .key("dashboard-query-history-index")
-        .w(LIST_W)
-        .min_h(0.0)
-        .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+    let viewport = native_overlay::run_list("dashboard-query-history-index", k);
     let index = match &open.index {
         Ok(rows) if rows.is_empty() => {
             return viewport.child(message(k, "empty", "dashboard.noHistory", false))
@@ -369,8 +310,7 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
             .label(format!("{stamp} {status}"))
             .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .shrink()
             .gap(4.0)
             .px(12.0)
@@ -381,19 +321,14 @@ fn index_view(open: &Open, serial: u64, k: &Kit) -> El {
                 k.c.bg_base
             })
             .hover(k.c.surface_raised)
-            .child(text(stamp).font(k.ty.body).color(k.c.text_base).truncate())
-            .child(text(status).font(k.ty.text_xsmall).color(color).wrap())
-            .on_press_tx(press.clone());
-        focused_enter(button, key, press)
+            .child(k.base_text(stamp, k.ty.body).truncate())
+            .child(styled_text(status, k.ty.text_xsmall, color).wrap());
+        crate::ui::dialog::on_activate(button, key, press)
     }))
 }
 
 fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
-    let content = col()
-        .key("dashboard-query-history-detail")
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0);
+    let content = crate::ui::layout::split_column("dashboard-query-history-detail").min_h(0.0);
     let content = if open.detail.as_ref().is_some_and(|(_, r)| {
         matches!(
             r,
@@ -432,23 +367,18 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                     let press = move |s: &mut AppState, _: &mut Tx| {
                         s.show_query_history_chart(serial, &id, chart)
                     };
-                    let control = Button::new(t(label))
-                        .variant(if chart == show_chart {
+                    let control = crate::ui::button::regular(
+                        t(label),
+                        if chart == show_chart {
                             ButtonVariant::Contrast
                         } else {
                             ButtonVariant::Ghost
-                        })
-                        .on_press_tx(press.clone())
-                        .build(k)
-                        .key(key);
-                    focused_enter(control, key.into(), press)
+                        },
+                    );
+                    crate::ui::button::activated(control, k, key, press)
                 };
                 let display = if show_chart {
-                    col()
-                        .key("dashboard-query-history-chart")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
+                    crate::ui::layout::pane("dashboard-query-history-chart")
                         .description(t("dashboard.historyUsesCurrentChartSettings"))
                         .child(super::query_result_chart::mount_retained(
                             &model, dark, None,
@@ -458,12 +388,9 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                 };
                 col()
                     .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
+                    .flex_height()
                     .child(
-                        row()
-                            .key("dashboard-history-view-toggle")
-                            .w_full()
+                        crate::ui::layout::full_row("dashboard-history-view-toggle")
                             .shrink()
                             .justify_end()
                             .px(12.0)

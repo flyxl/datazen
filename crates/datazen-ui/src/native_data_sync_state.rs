@@ -121,20 +121,13 @@ impl AppState {
         let Some(source) = self.native_transfer.source.active.as_ref() else {
             return true;
         };
-        let profiles = self.visible_connections();
-        let Some(source) = profiles
-            .iter()
-            .find(|profile| profile.id == source.connection_id)
-        else {
+        let Some(source) = self.visible_profile(&source.connection_id) else {
             return true;
         };
-        profiles
-            .iter()
-            .find(|profile| profile.id == target_id)
-            .is_some_and(|target| {
-                self.desktop
-                    .supports_native_data_sync_pair(&source.engine, &target.engine)
-            })
+        self.visible_profile(target_id).is_some_and(|target| {
+            self.desktop
+                .supports_native_data_sync_pair(&source.engine, &target.engine)
+        })
     }
 
     fn native_sync_catalogs(
@@ -143,12 +136,7 @@ impl AppState {
         &datazen_ui_api::native_transfer::TransferCatalog,
         &datazen_ui_api::native_transfer::TransferCatalog,
     )> {
-        fn engine(catalog: &datazen_ui_api::native_transfer::TransferCatalog) -> &str {
-            catalog
-                .sql_scope
-                .as_ref()
-                .map_or("sqlite", |scope| scope.engine.as_str())
-        }
+        let engines = self.desktop.native_migration_engines();
         let native = &self.native_transfer;
         native
             .source
@@ -156,8 +144,10 @@ impl AppState {
             .as_ref()
             .zip(native.target.catalog.as_ref())
             .filter(|(source, target)| {
-                self.desktop
-                    .supports_native_data_sync_pair(engine(source), engine(target))
+                self.desktop.supports_native_data_sync_pair(
+                    engines.engine(source.sql_scope.as_ref()),
+                    engines.engine(target.sql_scope.as_ref()),
+                )
             })
     }
 

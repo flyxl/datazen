@@ -1,8 +1,9 @@
+use crate::ui::button::{self, KeyedButton};
 use datazen_ui_api::native_data_sync::{Operation, Page, ReviewRow, PAGE_SIZE};
 use rune::{col, row, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
-use super::{card, count, label, nav_button, FILTERS};
+use super::{card, label, nav_button, FILTERS};
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -115,16 +116,13 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
                         caption.push_str(" · ");
                         caption.push_str(t("sync.mappingIncompatible"));
                     }
-                    Button::new(&caption)
-                        .variant(variant)
-                        .control_size(ControlSize::Regular)
+                    button::regular(&caption, variant)
                         .disabled(form.busy())
                         .on_press({
                             let id = id.clone();
                             move |s: &mut AppState| s.page_formal_sync(id.clone(), 0, None)
                         })
-                        .build(kit(dark))
-                        .key(format!("data-sync-compare-table-{id}"))
+                        .build_keyed(kit(dark), format!("data-sync-compare-table-{id}"))
                         .w_full()
                 }),
         );
@@ -137,10 +135,7 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
         .radius(8.0)
         .child(list.w(0.0).grow(1.0))
         .child(detail.w(0.0).grow(1.4).padding(8.0));
-    col()
-        .key("data-sync-compare")
-        .w_full()
-        .gap(0.0)
+    crate::ui::layout::stack("data-sync-compare", 0.0)
         .child(summary)
         .child(layout)
         .children(
@@ -186,18 +181,16 @@ fn table_filters(state: &AppState, dark: bool) -> El {
         ]
         .into_iter()
         .map(|(filter, key, caption)| {
-            Button::new(t(caption))
-                .variant(if selected == filter {
+            button::regular(
+                t(caption),
+                if selected == filter {
                     ButtonVariant::Neutral
                 } else {
                     ButtonVariant::GhostMuted
-                })
-                .control_size(ControlSize::Regular)
-                .on_press(move |s: &mut AppState| {
-                    s.native_transfer.formal_sync.table_filter = filter
-                })
-                .build(kit(dark))
-                .key(format!("data-sync-table-filter-{key}"))
+                },
+            )
+            .on_press(move |s: &mut AppState| s.native_transfer.formal_sync.table_filter = filter)
+            .build_keyed(kit(dark), format!("data-sync-table-filter-{key}"))
         }),
     )
 }
@@ -219,15 +212,12 @@ fn row_filters(state: &AppState, dark: bool) -> El {
                     } else {
                         ButtonVariant::GhostMuted
                     };
-                    Button::new(t(caption))
-                        .variant(variant)
-                        .control_size(ControlSize::Regular)
+                    button::regular(t(caption), variant)
                         .disabled(form.busy())
                         .on_press(move |s: &mut AppState| {
                             s.page_formal_sync(table.clone(), 0, filter)
                         })
-                        .build(kit(dark))
-                        .key(format!("data-sync-filter-{index}"))
+                        .build_keyed(kit(dark), format!("data-sync-filter-{index}"))
                 })
         }))
 }
@@ -247,11 +237,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
                 .child(label(t("sync.incompatibleHint"), dark).color(colors(dark).warning));
         }
     }
-    let detail = col()
-        .key("data-sync-row-diff")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let detail = crate::ui::layout::flexible_stack("data-sync-row-diff", 8.0)
         .child(row_filters(state, dark))
         .child(
             label(
@@ -283,10 +269,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
                 .find(|summary| summary.table.source_table == page.table)
         })
         .map_or(&[][..], |summary| summary.columns.as_slice());
-    let rows = col()
-        .key("data-sync-rows-content")
-        .w_full()
-        .min_w(0.0)
+    let rows = crate::ui::layout::flexible_column("data-sync-rows-content")
         .child(column_headers(columns, dark))
         .children(
             page.rows
@@ -298,10 +281,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
                 .iter()
                 .map(|change| change_row(state, dark, page, columns, change)),
         );
-    let scroll = col()
-        .key("data-sync-rows-scroll")
-        .w_full()
-        .min_w(0.0)
+    let scroll = crate::ui::layout::flexible_column("data-sync-rows-scroll")
         .min_h(56.0)
         .max_h(280.0)
         .grow(1.0)
@@ -350,20 +330,20 @@ fn row_detail(state: &AppState, dark: bool) -> El {
                                 select
                             },
                         );
-                        Button::new(caption)
-                            .variant(ButtonVariant::GhostMuted)
-                            .control_size(ControlSize::Regular)
+                        button::regular(caption, ButtonVariant::GhostMuted)
                             .disabled(disabled)
                             .help(t("sync.pageScope"))
                             .on_press(move |s: &mut AppState| {
                                 s.toggle_formal_sync_page_selection(operation)
                             })
-                            .build(kit(dark))
-                            .key(format!("data-sync-select-page-{}", operation.as_str()))
+                            .build_keyed(
+                                kit(dark),
+                                format!("data-sync-select-page-{}", operation.as_str()),
+                            )
                     }),
             ),
         )
-        .child(crate::data_grid::scrollbars::vertical_panel::<AppState>(
+        .child(crate::ui::scrollbars::vertical_panel::<AppState>(
             scroll,
             "data-sync-rows-scroll",
             "data-sync-rows-content",

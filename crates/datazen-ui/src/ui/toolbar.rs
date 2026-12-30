@@ -13,8 +13,35 @@
 //! | Shell leading   | `<key>-leading`   |
 //! | Shell trailing  | `<key>-trailing`  |
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
 use rune::{row, El, Icon};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+
+/// Smaller controls embedded inside a form row.
+pub(crate) fn small_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
+    row()
+        .key(key)
+        .h(20.0)
+        .px(6.0)
+        .center_y()
+        .radius(crate::ui::BUTTON_RADIUS)
+        .fill(theme.control_off)
+        .hover(theme.press)
+}
+
+pub(crate) fn form_error(key: &str, error: &str, theme: rune::tok::Theme) -> El {
+    layout::full_row(key)
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(6.0)
+        .fill(theme.control_off)
+        .child(crate::ui::typography::secondary_label(
+            theme,
+            error.to_owned(),
+        ))
+}
 
 /// Compact actions on the legacy raised surface need contrast with their resting fill.
 pub(crate) fn compact_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
@@ -29,7 +56,6 @@ pub(crate) fn compact_action(key: impl Into<String>, theme: rune::tok::Theme) ->
 }
 
 /// Toolbar button variants aligned to React's ToolbarButton where meaningful.
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ToolbarButtonVariant {
     #[default]
@@ -41,7 +67,6 @@ pub enum ToolbarButtonVariant {
 }
 
 /// A toolbar action button. Icon+label or icon-only, backed by rune-kit button primitives.
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct ToolbarButton<S: 'static> {
     key: String,
     label: String,
@@ -53,7 +78,6 @@ pub struct ToolbarButton<S: 'static> {
     on_press: Option<Box<dyn Fn(&mut S) + 'static>>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl<S: 'static> ToolbarButton<S> {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -68,29 +92,12 @@ impl<S: 'static> ToolbarButton<S> {
         }
     }
 
-    pub fn icon(mut self, icon: &'static Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    pub fn variant(mut self, variant: ToolbarButtonVariant) -> Self {
-        self.variant = variant;
-        self
-    }
-
-    pub fn compact(mut self, compact: bool) -> Self {
-        self.compact = compact;
-        self
-    }
-
-    pub fn icon_only(mut self, icon_only: bool) -> Self {
-        self.icon_only = icon_only;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        pub icon: &'static Icon => Some;
+        pub variant: ToolbarButtonVariant;
+        pub compact: bool;
+        pub icon_only: bool;
+        pub disabled: bool;
     }
 
     pub fn on_press(mut self, f: impl Fn(&mut S) + 'static) -> Self {
@@ -123,11 +130,12 @@ impl<S: 'static> ToolbarButton<S> {
                 if let Some(f) = self.on_press {
                     b = b.on_press(f);
                 }
-                return b.build(k).key(self.key);
+                return b.build_keyed(k, self.key);
             }
         }
-        let mut b = Button::new(self.label.clone())
-            .variant(match self.variant {
+        let mut b = crate::ui::button::regular(
+            self.label.clone(),
+            match self.variant {
                 ToolbarButtonVariant::Ghost | ToolbarButtonVariant::Secondary => {
                     ButtonVariant::Ghost
                 }
@@ -135,9 +143,9 @@ impl<S: 'static> ToolbarButton<S> {
                     ButtonVariant::Contrast
                 }
                 ToolbarButtonVariant::Danger => ButtonVariant::Danger,
-            })
-            .control_size(ControlSize::Regular)
-            .help(tip);
+            },
+        )
+        .help(tip);
         if let Some(i) = self.icon {
             b = b.icon(i);
         }
@@ -147,12 +155,11 @@ impl<S: 'static> ToolbarButton<S> {
         if let Some(f) = self.on_press {
             b = b.on_press(f);
         }
-        b.build(k).key(self.key)
+        b.build_keyed(k, self.key)
     }
 }
 
 /// Horizontal toolbar container with optional leading/trailing groups.
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct ToolbarShell {
     key: String,
     leading: Vec<El>,
@@ -160,7 +167,6 @@ pub struct ToolbarShell {
     children: Vec<El>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl ToolbarShell {
     pub fn new(key: impl Into<String>) -> Self {
         Self {
@@ -171,27 +177,15 @@ impl ToolbarShell {
         }
     }
 
-    pub fn leading(mut self, items: Vec<El>) -> Self {
-        self.leading = items;
-        self
-    }
-
-    pub fn trailing(mut self, items: Vec<El>) -> Self {
-        self.trailing = items;
-        self
-    }
-
-    pub fn children(mut self, items: Vec<El>) -> Self {
-        self.children = items;
-        self
+    crate::ui::setters! {
+        pub leading: Vec<El>;
+        pub trailing: Vec<El>;
+        pub children: Vec<El>;
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = crate::ui::kit::kit(dark);
-        let mut bar = row()
-            .key(self.key.clone())
-            .w_full()
-            .min_w(0.0)
+        let mut bar = layout::flexible_row(self.key.clone())
             .items_center()
             .gap(8.0)
             .px(12.0)
@@ -204,11 +198,7 @@ impl ToolbarShell {
             });
 
         if !self.leading.is_empty() {
-            let mut lead = row()
-                .key(format!("{}-leading", self.key))
-                .items_center()
-                .gap(8.0)
-                .shrink();
+            let mut lead = layout::control_group(format!("{}-leading", self.key), 8.0).shrink();
             for c in self.leading {
                 lead = lead.child(c);
             }
@@ -218,10 +208,7 @@ impl ToolbarShell {
             bar = bar.child(c);
         }
         if !self.trailing.is_empty() {
-            let mut trail = row()
-                .key(format!("{}-trailing", self.key))
-                .items_center()
-                .gap(8.0)
+            let mut trail = layout::control_group(format!("{}-trailing", self.key), 8.0)
                 .grow(1.0)
                 .min_w(0.0)
                 .justify_end();

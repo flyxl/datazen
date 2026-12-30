@@ -6,7 +6,7 @@
 
 use rune::{Cx, El, Env, Runtime};
 
-use datazen_ui::ai_store::FilterCondition;
+use datazen_ui::components::ai::nl_filter_input::FilterCondition;
 use datazen_ui::components::ai::nl_filter_input::{
     parsed_filter_outcome, unknown_columns_message, NlFilterInput, NlFilterInputVm,
     ParsedFilterOutcome,
@@ -81,12 +81,26 @@ fn the_case_insensitive_membership_is_ascii_honest() {
 #[test]
 fn the_empty_parse_with_a_matching_context_applies() {
     assert_eq!(
-        parsed_filter_outcome(&[], &[column("name")], Some("users"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[],
+            &[column("name")],
+            Some("users"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Apply(Vec::new())
     );
     // But a stale context still drops even with no filters.
     assert_eq!(
-        parsed_filter_outcome(&[], &[column("name")], Some("moved"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[],
+            &[column("name")],
+            Some("moved"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Stale
     );
 }
@@ -97,10 +111,20 @@ fn the_empty_parse_with_a_matching_context_applies() {
 fn the_unknown_columns_sentence_is_the_packs_own_wording() {
     let message = unknown_columns_message(&["a".to_owned()]);
     assert!(
-        message.starts_with(datazen_ui::i18n::t("smartFilter.invalidColumns").to_owned().as_str().split("{columns}").next().unwrap_or("")),
+        message.starts_with(
+            datazen_ui::i18n::t("smartFilter.invalidColumns")
+                .to_owned()
+                .as_str()
+                .split("{columns}")
+                .next()
+                .unwrap_or("")
+        ),
         "the pack word's prefix leads: {message}"
     );
-    assert!(message.contains("{columns}") == false, "the placeholder is replaced");
+    assert!(
+        message.contains("{columns}") == false,
+        "the placeholder is replaced"
+    );
     assert!(message.contains("a"), "the stranger rides the sentence");
 }
 
@@ -109,7 +133,11 @@ fn the_unknown_columns_sentence_is_the_packs_own_wording() {
 #[test]
 fn the_mounts_are_theme_stable_inside_the_minimum_window() {
     fn keys(dark: bool, vm: &NlFilterInputVm) -> Vec<String> {
-        let state = Audit { vm: vm.clone(), dark, log: Vec::new() };
+        let state = Audit {
+            vm: vm.clone(),
+            dark,
+            log: Vec::new(),
+        };
         let mut rt = Runtime::new(state, audit_view, (960.0, 640.0), env(dark));
         rt.frame(0.0);
         rt.elements()
@@ -127,7 +155,11 @@ fn the_mounts_are_theme_stable_inside_the_minimum_window() {
     assert_eq!(keys(true, &expanded), keys(false, &expanded));
 
     for dark in [true, false] {
-        let state = Audit { vm: expanded.clone(), dark, log: Vec::new() };
+        let state = Audit {
+            vm: expanded.clone(),
+            dark,
+            log: Vec::new(),
+        };
         let mut rt = Runtime::new(state, audit_view, (960.0, 640.0), env(dark));
         rt.frame(0.0);
         for e in rt.elements() {
@@ -165,15 +197,12 @@ fn the_parsing_word_and_the_clear_help_are_exact() {
         .find(|e| e.key.as_deref() == Some("nl-filter-input-parsing"))
         .cloned()
         .expect("the parsing row mounts");
-    let word_mounted = rt
-        .elements()
-        .iter()
-        .any(|e| {
-            e.text
-                .as_deref()
-                .is_some_and(|t| t.contains(datazen_ui::i18n::t("smartFilter.parsing")))
-                && e.path.starts_with(&parsing_row.path)
-        });
+    let word_mounted = rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.contains(datazen_ui::i18n::t("smartFilter.parsing")))
+            && e.path.starts_with(&parsing_row.path)
+    });
     assert!(word_mounted, "the parsing word rides the row");
 
     // The clear ×'s help.
@@ -183,7 +212,10 @@ fn the_parsing_word_and_the_clear_help_are_exact() {
         .find(|e| e.key.as_deref() == Some("nl-filter-input-clear"))
         .and_then(|e| e.help.clone())
         .unwrap_or_default();
-    assert!(clear.contains(datazen_ui::i18n::t("smartFilter.clear")), "the help: {clear}");
+    assert!(
+        clear.contains(datazen_ui::i18n::t("smartFilter.clear")),
+        "the help: {clear}"
+    );
 }
 
 // -- the audit's own probe ------------------------------------------------------

@@ -305,7 +305,9 @@ mod tests {
 
     struct Fixture(Rc<RefCell<NativeMcpServerSnapshot>>, bool);
 
-    impl DesktopAdapter for Fixture {
+    datazen_ui_api::default_desktop_ports!(Fixture, except McpPort, PreferencesPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![ConnectionProfile {
                 id: "conn-a".to_owned(),
@@ -314,39 +316,11 @@ mod tests {
                 host: None,
             }])
         }
+    }
 
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err("not used".to_owned())
-        }
-
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err("not used".to_owned())
-        }
-
-        fn begin_job(&mut self, _: AdapterJob) -> bool {
-            false
-        }
-
+    impl datazen_ui_api::ports::McpPort for Fixture {
         fn supports_native_mcp_server_settings(&self) -> bool {
             true
-        }
-
-        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
-            Ok(vec![
-                Setting::ThemeMode {
-                    mode: if self.1 { "dark" } else { "light" }.to_owned(),
-                },
-                Setting::BuiltinLanguage {
-                    locale: BuiltinLanguage::English,
-                },
-            ])
         }
 
         fn read_native_mcp_server_settings(&self) -> Result<NativeMcpServerSnapshot, String> {
@@ -410,6 +384,42 @@ mod tests {
             snapshot.status.token_last4 = Some("e456".to_owned());
             snapshot.status.token = Some("isolated-test-token-e456".to_owned());
             Ok(snapshot.clone())
+        }
+    }
+
+    impl datazen_ui_api::ports::PreferencesPort for Fixture {
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            Ok(vec![
+                Setting::ThemeMode {
+                    mode: if self.1 { "dark" } else { "light" }.to_owned(),
+                },
+                Setting::BuiltinLanguage {
+                    locale: BuiltinLanguage::English,
+                },
+            ])
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Fixture {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".to_owned())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".to_owned())
+        }
+    }
+
+    impl DesktopAdapter for Fixture {
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            false
         }
     }
 

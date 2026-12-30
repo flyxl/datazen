@@ -73,65 +73,38 @@ impl AiProviderType {
     }
 }
 
-/// React `AiAgentMode = 'ask' | 'agent'` — Ask answers from supplied
-/// context only; Agent may use database and MCP tools.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AiAgentMode {
-    Ask,
-    Agent,
-}
-
-impl AiAgentMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ask => "ask",
-            Self::Agent => "agent",
-        }
+wire_enum! {
+    /// React `AiAgentMode = 'ask' | 'agent'` — Ask answers from supplied
+    /// context only; Agent may use database and MCP tools.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AiAgentMode {
+        Ask => "ask",
+        Agent => "agent",
     }
 }
 
-/// React `AiDataEgressLevel` — how much row data may leave the machine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiDataEgressLevel {
-    Strict,
-    SampleMasked,
-    Unrestricted,
-}
-
-impl AiDataEgressLevel {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Strict => "strict",
-            Self::SampleMasked => "sample_masked",
-            Self::Unrestricted => "unrestricted",
-        }
+wire_enum! {
+    /// React `AiDataEgressLevel` — how much row data may leave the machine.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiDataEgressLevel {
+        Strict => "strict",
+        SampleMasked => "sample_masked",
+        Unrestricted => "unrestricted",
     }
 }
 
-/// React `AiToolPermissionPolicy` — what the model may do with one tool
-/// class (DB tools, MCP tools).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiToolPermissionPolicy {
-    Disabled,
-    ReadOnly,
-    RequireConfirm,
-    Unrestricted,
-}
-
-impl AiToolPermissionPolicy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Disabled => "disabled",
-            Self::ReadOnly => "read_only",
-            Self::RequireConfirm => "require_confirm",
-            Self::Unrestricted => "unrestricted",
-        }
+wire_enum! {
+    /// React `AiToolPermissionPolicy` — what the model may do with one tool
+    /// class (DB tools, MCP tools).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiToolPermissionPolicy {
+        Disabled => "disabled",
+        ReadOnly => "read_only",
+        RequireConfirm => "require_confirm",
+        Unrestricted => "unrestricted",
     }
 }
 

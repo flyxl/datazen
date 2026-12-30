@@ -1,4 +1,5 @@
 //! Native settings wire the existing model profile editor to the host store.
+use crate::ui::button::KeyedButton;
 use datazen_ui_api::native_ai_profiles::ContextOpenStatus;
 use datazen_ui_api::{
     native_ai_profiles::{NativeAiProfileEdit, NativeAiProfileError, NativeAiProfiles},
@@ -494,7 +495,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let mut row = rune::row()
         .w_full()
         .gap(8.)
-        .child(action.build(&kit).key("settings-native-ai-open-context"));
+        .child(action.build_keyed(&kit, "settings-native-ai-open-context"));
     if let Some(status) = ui.context_status {
         let key = match status {
             ContextOpenStatus::Pending => "settings.ai.contextPending",
@@ -548,7 +549,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 );
             });
         }
-        row = row.child(browse.build(&kit).key("settings-native-ai-browse-context"));
+        row = row.child(browse.build_keyed(&kit, "settings-native-ai-browse-context"));
         if let Some(path) = &ui.context_directory_draft {
             row = row.child(rune::text(path.as_str()).key("settings-native-ai-context-draft"));
             if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
@@ -577,12 +578,14 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                             ui.context_directory_active = ui.context_directory_draft.take();
                         }
                     })
-                    .build(&kit)
-                    .key(if durable {
-                        "settings-native-ai-save-context-durable"
-                    } else {
-                        "settings-native-ai-use-context-session"
-                    }),
+                    .build_keyed(
+                        &kit,
+                        if durable {
+                            "settings-native-ai-save-context-durable"
+                        } else {
+                            "settings-native-ai-use-context-session"
+                        },
+                    ),
                 );
             }
         }
@@ -608,8 +611,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                                 ui.context_directory_active = None;
                             }
                         })
-                        .build(&kit)
-                        .key("settings-native-ai-forget-context-durable"),
+                        .build_keyed(&kit, "settings-native-ai-forget-context-durable"),
                 );
             }
         }

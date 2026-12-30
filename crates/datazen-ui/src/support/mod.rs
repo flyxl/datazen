@@ -5,16 +5,13 @@
 //! here is a pure function or a value judgement — no Rune tree, no state, no
 //! IPC — so the DataTable bodies (`CellRenderer`, `GridCell`, `DetailPanel`,
 //! T004/T015/T009) can consume them without pulling in a view.
-#![allow(dead_code)] // consumers: T004 CellRenderer, T015 GridCell, T009 DetailPanel
 
-pub mod cell_editor_kind;
+pub(crate) mod catalog;
 pub mod cell_types;
-pub mod chart_export;
 pub mod chart_field_inference;
 pub mod chart_format;
-pub mod sql_dialects; // lib/sqlDialects/ (T035: dialectProfile + extra)
-                      // T117: the post-query table-vs-chart decision (lib/chart/postQueryView.ts).
-pub mod chart_post_query_view;
+pub(crate) mod color;
+pub mod sql_dialects;
 // T151: chart type recommendation (lib/chart/recommend.ts).
 pub mod chart_recommend;
 // T151: series overlap dashes (lib/chart/seriesOverlap.ts).

@@ -26,6 +26,7 @@ use datazen::{
     },
     workspace_apps::{manager::WappManager, Permission},
 };
+use datazen_driver_bundle::operations as ops;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -241,12 +242,7 @@ impl NativeWappSessions {
         let config = runtime
             .block_on(self.dependencies.backend.profile_config(&connection_id))
             .map_err(|_| "Connection profile unavailable".to_owned())?;
-        if !matches!(config.database_type.as_str(), "postgresql" | "mysql") {
-            return Err("Wapp sessions support PostgreSQL and MySQL only".into());
-        }
-        if config.database_type == "postgresql" && schema.as_deref().is_none_or(str::is_empty) {
-            return Err("PostgreSQL Wapp sessions require an explicit schema".into());
-        }
+        ops::validate_workspace_session(&config.database_type, schema.as_deref())?;
         let page = page.ok_or_else(|| "Workspace App page is no longer active".to_owned())?;
         if page.wapp_id != instance.wapp_id {
             return Err("Workspace App page identity changed".into());

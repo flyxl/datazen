@@ -9,7 +9,6 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
 use super::ai_chat_panel::{format_mcp_tool_display_name, QuestionBlockState};
 use super::chat_bubble::{AiChatMessage, AiChatRole, AiMemoryReference, ChatBubbleState};
@@ -19,62 +18,39 @@ use crate::i18n::t;
 /// as at the bottom (`hooks/useAutoScroll.ts`).
 pub const AUTO_SCROLL_THRESHOLD: f32 = 120.0;
 
-/// The mutable state behind an [`AiChatMessageList`]: the view-model
-/// placeholder for the `aiStore` slice (T088, not done). The caller owns
-/// one of these (in `AppState` once the panel lands; in the probe state in
-/// tests) and hands `&state` to the builder each frame; presses call back
-/// into the caller, which drives the state machine. Defaults mirror
-/// React's initials: a session exists, nothing streaming, at the bottom,
-/// no unread, no notices.
-#[derive(Clone, Debug)]
-pub struct AiChatMessageListState {
-    has_session: bool,
-    messages: Vec<AiChatMessage>,
-    bubble_states: Vec<ChatBubbleState>,
-    question_states: Vec<QuestionBlockState>,
-    fallback_bubble_state: ChatBubbleState,
-    fallback_question_state: QuestionBlockState,
-    streaming_bubble_state: ChatBubbleState,
-    is_streaming: bool,
-    stream_content: String,
-    stream_reasoning: String,
-    stream_mcp_tool_name: Option<String>,
-    stream_memory_used: Vec<AiMemoryReference>,
-    session_memory_used: Vec<AiMemoryReference>,
-    memory_candidate_count: Option<u32>,
-    remember_notice: Option<String>,
-    at_bottom: bool,
-    unread_count: u32,
-    /// The dialect the code-block slots seed from (T167): React's
-    /// `sqlDialect` prop, kept here because a slot seeds when its message
-    /// arrives (React's `useState(sqlDialect)`), not when the block
-    /// renders.
-    sql_dialect: String,
-}
-
-impl Default for AiChatMessageListState {
-    fn default() -> Self {
-        Self {
-            has_session: true,
-            messages: Vec::new(),
-            bubble_states: Vec::new(),
-            question_states: Vec::new(),
-            fallback_bubble_state: ChatBubbleState::default(),
-            fallback_question_state: QuestionBlockState::default(),
-            streaming_bubble_state: ChatBubbleState::default(),
-            is_streaming: false,
-            stream_content: String::new(),
-            stream_reasoning: String::new(),
-            stream_mcp_tool_name: None,
-            stream_memory_used: Vec::new(),
-            session_memory_used: Vec::new(),
-            memory_candidate_count: None,
-            remember_notice: None,
-            // `useAutoScroll`: `useState(true)`.
-            at_bottom: true,
-            unread_count: 0,
-            sql_dialect: "postgresql".to_string(),
-        }
+crate::defaults::state_with_defaults! {
+    /// The mutable state behind an [`AiChatMessageList`]: the view-model
+    /// placeholder for the `aiStore` slice (T088, not done). The caller owns
+    /// one of these (in `AppState` once the panel lands; in the probe state in
+    /// tests) and hands `&state` to the builder each frame; presses call back
+    /// into the caller, which drives the state machine. Defaults mirror
+    /// React's initials: a session exists, nothing streaming, at the bottom,
+    /// no unread, no notices.
+    #[derive(Clone, Debug)]
+    pub struct AiChatMessageListState {
+        has_session: bool = true,
+        messages: Vec<AiChatMessage>,
+        bubble_states: Vec<ChatBubbleState>,
+        question_states: Vec<QuestionBlockState>,
+        fallback_bubble_state: ChatBubbleState = ChatBubbleState::default(),
+        fallback_question_state: QuestionBlockState = QuestionBlockState::default(),
+        streaming_bubble_state: ChatBubbleState = ChatBubbleState::default(),
+        is_streaming: bool,
+        stream_content: String,
+        stream_reasoning: String,
+        stream_mcp_tool_name: Option<String>,
+        stream_memory_used: Vec<AiMemoryReference>,
+        session_memory_used: Vec<AiMemoryReference>,
+        memory_candidate_count: Option<u32>,
+        remember_notice: Option<String>,
+        // `useAutoScroll`: `useState(true)`.
+        at_bottom: bool = true,
+        unread_count: u32,
+        /// The dialect the code-block slots seed from (T167): React's
+        /// `sqlDialect` prop, kept here because a slot seeds when its message
+        /// arrives (React's `useState(sqlDialect)`), not when the block
+        /// renders.
+        sql_dialect: String = "postgresql".to_string(),
     }
 }
 

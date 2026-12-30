@@ -389,11 +389,11 @@ impl AppState {
             return;
         }
         let connections = self
-            .visible_connections()
-            .into_iter()
+            .visible_profiles()
+            .iter()
             .map(|profile| HistoryConnectionOption {
-                id: profile.id,
-                name: profile.name,
+                id: profile.id.clone(),
+                name: profile.name.clone(),
             })
             .collect();
         let search = if self.sql_search_open() {
@@ -508,21 +508,15 @@ impl AppState {
         else {
             return;
         };
-        let blocked = match self
-            .visible_connections()
-            .into_iter()
-            .find(|c| c.id == row.connection_id)
-        {
+        let blocked = match self.visible_profile(&row.connection_id) {
             None => Some(HISTORY_PROFILE_UNAVAILABLE),
             Some(c)
-                if datazen_ui_api::native_kv::native_kv_driver(&c.engine).is_some()
+                if c.uses_kv_workbench()
                     || !history_schema_supported(&row)
-                    || (c.engine.eq_ignore_ascii_case("sqlite")
-                        && row
-                            .entry
-                            .database
-                            .as_deref()
-                            .is_some_and(|database| database != "main")) =>
+                    || row.entry.database.as_deref().is_some_and(|database| {
+                        self.file_catalog(&c.engine)
+                            .is_some_and(|file| database != file.name)
+                    }) =>
             {
                 Some(HISTORY_TARGET_UNSUPPORTED)
             }
@@ -1121,7 +1115,7 @@ mod tests {
             database_counts: false,
             relation_reads: true,
             batch_export: false,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             server_status: false,
             process_list: false,
             terminate_process: false,

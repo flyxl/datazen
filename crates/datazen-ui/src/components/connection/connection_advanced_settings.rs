@@ -56,19 +56,22 @@
 //! The seven colour-tag swatches parse the React hex **data** values with
 //! `rune::color::hex`; they are option data, not style tokens.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, el, icon, row, El};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
+use crate::ui::bind_action as press;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
 /// React `shared.tsx::COLOR_KEYS`: the tag value (a hex colour) and its i18n key.
-#[allow(dead_code)] // reusable ported data; consumed by this module's build
 pub const COLOR_TAGS: [(&str, &str); 7] = [
     ("#ef4444", "newConn.colorRed"),
     ("#f59e0b", "newConn.colorOrange"),
@@ -81,14 +84,12 @@ pub const COLOR_TAGS: [(&str, &str); 7] = [
 
 /// React `TunnelSource` union.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum TunnelSource {
     None,
     Saved,
     Inline,
 }
 
-#[allow(dead_code)] // reusable VM surface
 impl TunnelSource {
     pub fn from_value(value: &str) -> Self {
         match value {
@@ -109,14 +110,12 @@ impl TunnelSource {
 
 /// React `TunnelKind` union.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum TunnelKind {
     Ssh,
     HttpProxy,
     WebSocket,
 }
 
-#[allow(dead_code)] // reusable VM surface
 impl TunnelKind {
     pub fn from_value(value: &str) -> Option<Self> {
         match value {
@@ -127,27 +126,20 @@ impl TunnelKind {
         }
     }
 
-    fn value(self) -> &'static str {
-        match self {
-            TunnelKind::Ssh => "ssh",
-            TunnelKind::HttpProxy => "httpProxy",
-            TunnelKind::WebSocket => "websocket",
-        }
-    }
-
-    /// React `tunnelBadge`: the short label on the tunnel toggle.
-    pub fn badge(self) -> &'static str {
-        match self {
-            TunnelKind::Ssh => "SSH",
-            TunnelKind::HttpProxy => "HTTP",
-            TunnelKind::WebSocket => "WS",
+    crate::ui::choice_labels! {
+        fn value;
+        /// React `tunnelBadge`: the short label on the tunnel toggle.
+        pub fn badge;
+        {
+            Ssh => ("ssh", "SSH"),
+            HttpProxy => ("httpProxy", "HTTP"),
+            WebSocket => ("websocket", "WS"),
         }
     }
 }
 
 /// React `form.savedTunnels[i]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub struct SavedTunnel {
     pub id: String,
     pub name: String,
@@ -157,7 +149,6 @@ pub struct SavedTunnel {
 /// Which select currently owns the app's open state. React lets each `Select`
 /// manage this internally; here it lives in `S` so tree/key probes can observe it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum SelectKind {
     SslMode,
     Group,
@@ -168,7 +159,6 @@ pub enum SelectKind {
 
 /// Every interaction the widget can ask the host to apply to `S`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum AdvancedAction {
     ToggleAdvanced,
     ToggleTunnel,
@@ -196,7 +186,6 @@ pub enum AdvancedAction {
 /// The view model. A caller stores this in its `S` and rebuilds it every frame;
 /// the widget never owns state.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable VM surface; wired by later callers/tests
 pub struct AdvancedSettingsVm {
     pub show_advanced: bool,
     pub show_tunnel: bool,
@@ -227,7 +216,7 @@ pub struct AdvancedSettingsVm {
     pub supports_ssh: bool,
 }
 
-#[allow(dead_code)] // test/initial-state convenience
+// test/initial-state convenience
 impl Default for AdvancedSettingsVm {
     fn default() -> Self {
         AdvancedSettingsVm {
@@ -274,25 +263,13 @@ impl Default for AdvancedSettingsVm {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, AdvancedAction) + 'static>;
 
-/// Wrap an action as a zero-argument press handler.
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: AdvancedAction) -> impl Fn(&mut S) {
-    let f = f.clone();
-    move |s: &mut S| {
-        if let Some(cb) = &f {
-            cb(s, a.clone());
-        }
-    }
-}
-
 /// Builder for the ported component.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct ConnectionAdvancedSettings<S: 'static> {
     key: String,
     vm: AdvancedSettingsVm,
     on_action: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 impl<S: 'static> ConnectionAdvancedSettings<S> {
     pub fn new(vm: AdvancedSettingsVm) -> Self {
         ConnectionAdvancedSettings {
@@ -302,10 +279,9 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
         }
     }
 
-    /// Override the key prefix (defaults to the React test id prefix).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (defaults to the React test id prefix).
+        pub key: impl Into<String> => Into::into;
     }
 
     pub fn on_action(mut self, f: impl Fn(&mut S, AdvancedAction) + 'static) -> Self {
@@ -323,569 +299,402 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
     }
 
     fn build_sections(self, k: &Kit, layer: &mut Vec<El>, include_tunnel: bool) -> El {
-        let ConnectionAdvancedSettings {
-            key: p,
-            vm,
-            on_action,
-        } = self;
-        let label_font = k.ty.text_small;
-        let hint_font = k.ty.text_xsmall;
-        let base = k.c.text_base;
-        let muted = k.c.text_muted;
-        let faint = k.c.text_faint;
-        let accent = k.c.text_accent;
-        // React: `isWindow ? bg-surface : bg-surface-alt` for both panels.
-        let panel_fill = if vm.is_window {
+        let mut root = layout::stack(self.key.clone(), 8.0).child(self.toggle(
+            k,
+            "advanced",
+            t("newConn.advanced"),
+            self.vm.show_advanced,
+            AdvancedAction::ToggleAdvanced,
+        ));
+        if self.vm.show_advanced {
+            root = root.child(self.advanced(k, layer));
+        }
+        if !include_tunnel {
+            return root;
+        }
+        let mut toggle = self.toggle(
+            k,
+            "tunnel",
+            t("newConn.tunnel"),
+            self.vm.show_tunnel,
+            AdvancedAction::ToggleTunnel,
+        );
+        if let Some(kind) = self.vm.effective_tunnel_kind {
+            toggle = toggle.child(self.badge(k, "tunnel-badge", kind.badge()));
+        }
+        root = root.child(toggle);
+        if self.vm.show_tunnel {
+            root = root.child(self.tunnel(k, layer));
+        }
+        root
+    }
+
+    fn toggle(
+        &self,
+        k: &Kit,
+        section: &str,
+        label: &str,
+        open: bool,
+        action: AdvancedAction,
+    ) -> El {
+        let key = format!("{}-{section}-toggle", self.key);
+        let glyph = if open {
+            &ICON_CHEVRON_DOWN
+        } else {
+            &ICON_CHEVRON_RIGHT
+        };
+        layout::aligned_row(&key, 8.0)
+            .role("button")
+            .focusable(true)
+            .expanded(open)
+            .fill(k.c.surface_base)
+            .border(1.0, k.alpha(k.c.text_faint, 0.5))
+            .radius(k.radius.md)
+            .px(12.0)
+            .py(10.0)
+            .on_press(press(&self.on_action, action))
+            .child(
+                icon(glyph, 14.0)
+                    .key(format!("{key}-chevron"))
+                    .color(k.c.text_muted),
+            )
+            .child(
+                k.muted_text(label, k.ty.text_small)
+                    .key(format!("{key}-label")),
+            )
+    }
+
+    fn panel(&self, k: &Kit, section: &str) -> El {
+        let fill = if self.vm.is_window {
             k.c.surface_base
         } else {
             k.c.surface_weak
         };
-
-        let mut root = col().key(p.clone()).w_full().gap(8.0);
-
-        // ---- Advanced section ---------------------------------------------------------------
-        let adv_open = vm.show_advanced;
-        let adv_chevron = if adv_open {
-            icon(&ICON_CHEVRON_DOWN, 14.0)
-        } else {
-            icon(&ICON_CHEVRON_RIGHT, 14.0)
-        }
-        .key(format!("{p}-advanced-toggle-chevron"))
-        .color(muted);
-        let adv_toggle = row()
-            .key(format!("{p}-advanced-toggle"))
-            .w_full()
-            .items_center()
-            .gap(8.0)
-            .role("button")
-            .focusable(true)
-            .expanded(adv_open)
-            .fill(k.c.surface_base)
-            .border(1.0, k.alpha(faint, 0.5))
+        layout::stack(format!("{}-{section}-panel", self.key), 16.0)
+            .fill(fill)
+            .border(1.0, k.alpha(k.c.text_faint, 0.4))
             .radius(k.radius.md)
-            .px(12.0)
-            .py(10.0)
-            .on_press(press(&on_action, AdvancedAction::ToggleAdvanced))
-            .child(adv_chevron)
-            .child(
-                text(t("newConn.advanced"))
-                    .key(format!("{p}-advanced-toggle-label"))
-                    .font(label_font)
-                    .color(muted),
-            );
-        root = root.child(adv_toggle);
+            .padding(16.0)
+    }
 
-        if adv_open {
-            let mut panel = col()
-                .key(format!("{p}-advanced-panel"))
-                .w_full()
-                .gap(16.0)
-                .fill(panel_fill)
-                .border(1.0, k.alpha(faint, 0.4))
-                .radius(k.radius.md)
-                .padding(16.0);
+    fn badge(&self, k: &Kit, key: &str, label: &str) -> El {
+        k.accent_text(label, k.ty.text_xsmall_medium)
+            .key(format!("{}-{key}", self.key))
+            .fill(k.alpha(k.c.text_accent, 0.2))
+            .radius(4.0)
+            .px(6.0)
+            .py(2.0)
+    }
 
-            // DriverAdvanced is a separate task, so React's `else` branch (the plain
-            // SSL-mode select) is the only one rendered here.
-            if vm.supports_ssl {
-                let labels: Vec<&str> = vm.ssl_options.iter().map(|o| o.1.as_str()).collect();
-                let values: Vec<&str> = vm.ssl_options.iter().map(|o| o.0.as_str()).collect();
-                let mut sel = Select::new(format!("{p}-ssl-mode-field"), &labels)
-                    .values(&values)
-                    .current(
-                        vm.ssl_options
-                            .iter()
-                            .find(|(value, _)| value == &vm.ssl_mode)
-                            .map(|(_, label)| label.as_str()),
-                    )
-                    .label(t("newConn.sslMode"))
-                    .open(vm.open == Some(SelectKind::SslMode))
-                    .on_toggle(press(
-                        &on_action,
-                        AdvancedAction::OpenSelect(Some(SelectKind::SslMode)),
-                    ))
-                    .on_close(press(&on_action, AdvancedAction::OpenSelect(None)));
-                let f = on_action.clone();
-                sel = sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                    if let Some(cb) = &f {
-                        cb(s, AdvancedAction::SslMode(value.to_owned()));
-                        cb(s, AdvancedAction::OpenSelect(None));
-                    }
-                });
-                panel = panel.child(
-                    col()
-                        .key(format!("{p}-ssl-mode"))
-                        .gap(6.0)
-                        .child(
-                            text(t("newConn.sslMode"))
-                                .key(format!("{p}-ssl-label"))
-                                .font(label_font)
-                                .color(base),
-                        )
-                        .child(sel.build(k, layer)),
-                );
+    fn picker(&self, k: &Kit, layer: &mut Vec<El>, kind: SelectKind) -> El {
+        let vm = &self.vm;
+        let p = &self.key;
+        let (suffix, label) = match kind {
+            SelectKind::SslMode => ("ssl-mode", t("newConn.sslMode")),
+            SelectKind::Group => ("group", t("newConn.group")),
+            SelectKind::TunnelSource => ("tunnel-source", t("newConn.tunnelSource")),
+            SelectKind::SavedTunnel => ("saved-tunnel", t("newConn.savedTunnel")),
+            SelectKind::TunnelKind => ("tunnel-kind", t("newConn.tunnelKind")),
+        };
+        let key = format!("{p}-{suffix}");
+        let field = format!("{key}-field");
+        let named = |rows: &[(String, String)], current: &str| {
+            let selected = rows
+                .iter()
+                .find(|(value, _)| value == current)
+                .map(|(_, label)| label.as_str());
+            Select::from_pairs(&field, rows.iter().cloned()).current(selected)
+        };
+        let select = match kind {
+            SelectKind::SslMode => named(&vm.ssl_options, &vm.ssl_mode),
+            SelectKind::Group => named(vm.group_options.as_deref().unwrap_or_default(), &vm.group),
+            SelectKind::SavedTunnel => {
+                let choices = vm
+                    .saved_tunnels
+                    .iter()
+                    .map(|tunnel| (&tunnel.id, format!("{} ({})", tunnel.name, tunnel.kind)));
+                Select::from_pairs(&field, choices).current(vm.tunnel_id.as_deref())
             }
-
-            // React's read-only checkbox: checked by the driver lock OR the user's
-            // choice; a locked driver disables it and swaps the hint text.
-            let hint = if vm.driver_read_only {
-                t("newConn.driverReadOnlyLocked")
-            } else {
-                t("newConn.readOnlyHint")
-            };
-            panel = panel.child(
-                Checkbox::new(
-                    format!("{p}-read-only"),
-                    vm.driver_read_only || vm.read_only,
-                )
-                .label(t("newConn.readOnly"))
-                .description(hint)
-                .disabled(vm.driver_read_only)
-                .on_toggle(press(&on_action, AdvancedAction::ReadOnly(!vm.read_only)))
-                .build(k),
-            );
-
-            // Colour tag swatches (React maps over COLOR_KEYS).
-            let mut swatches = row().gap(8.0).flex_wrap();
-            for (i, (value, i18n_key)) in COLOR_TAGS.iter().enumerate() {
-                let swatch_color = rune::color::hex(value).unwrap_or(k.c.text_muted);
-                let selected = vm.color_tag == *value;
-                let border = if selected {
-                    k.c.text_base
-                } else {
-                    k.alpha(k.c.text_base, 0.0)
-                };
-                swatches = swatches.child(
-                    el().key(format!("{p}-color-{i}"))
-                        .size(24.0, 24.0)
-                        .shrink()
-                        .radius(12.0)
-                        .fill(swatch_color)
-                        .border(2.0, border)
-                        .label(t(i18n_key))
-                        .on_press(press(
-                            &on_action,
-                            AdvancedAction::ColorTag((*value).to_owned()),
-                        )),
-                );
-            }
-            let colors = col()
-                .key(format!("{p}-color-tag"))
-                .gap(6.0)
-                .child(
-                    text(t("newConn.colorTag"))
-                        .key(format!("{p}-color-tag-label"))
-                        .font(label_font)
-                        .color(base),
-                )
-                .child(swatches);
-
-            if let Some(groups) = &vm.group_options {
-                let labels: Vec<&str> = groups.iter().map(|o| o.1.as_str()).collect();
-                let values: Vec<&str> = groups.iter().map(|o| o.0.as_str()).collect();
-                let mut sel = Select::new(format!("{p}-group-field"), &labels)
-                    .values(&values)
-                    .current(
-                        groups
-                            .iter()
-                            .find(|(value, _)| value == &vm.group)
-                            .map(|(_, label)| label.as_str()),
-                    )
-                    .label(t("newConn.group"))
-                    .open(vm.open == Some(SelectKind::Group))
-                    .on_toggle(press(
-                        &on_action,
-                        AdvancedAction::OpenSelect(Some(SelectKind::Group)),
-                    ))
-                    .on_close(press(&on_action, AdvancedAction::OpenSelect(None)));
-                let f = on_action.clone();
-                sel = sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                    if let Some(cb) = &f {
-                        cb(s, AdvancedAction::Group(value.to_owned()));
-                        cb(s, AdvancedAction::OpenSelect(None));
-                    }
-                });
-                let group = col()
-                    .key(format!("{p}-group"))
-                    .gap(6.0)
-                    .child(
-                        text(t("newConn.group"))
-                            .key(format!("{p}-group-label"))
-                            .font(label_font)
-                            .color(base),
-                    )
-                    .child(sel.build(k, layer))
-                    .grow(1.0)
-                    .min_w(160.0);
-                // React uses a two-column grid at md and up; a wrapping row keeps both
-                // blocks inside the minimum 960pt window.
-                panel = panel.child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .flex_wrap()
-                        .child(colors.grow(1.0).min_w(160.0))
-                        .child(group),
-                );
-            } else {
-                panel = panel.child(colors);
-            }
-            root = root.child(panel);
-        }
-
-        if !include_tunnel {
-            return root;
-        }
-
-        // ---- Tunnel section -----------------------------------------------------------------
-        let tunnel_open = vm.show_tunnel;
-        let tunnel_chevron = if tunnel_open {
-            icon(&ICON_CHEVRON_DOWN, 14.0)
-        } else {
-            icon(&ICON_CHEVRON_RIGHT, 14.0)
-        }
-        .key(format!("{p}-tunnel-toggle-chevron"))
-        .color(muted);
-        let mut tunnel_toggle = row()
-            .key(format!("{p}-tunnel-toggle"))
-            .w_full()
-            .items_center()
-            .gap(8.0)
-            .role("button")
-            .focusable(true)
-            .expanded(tunnel_open)
-            .fill(k.c.surface_base)
-            .border(1.0, k.alpha(faint, 0.5))
-            .radius(k.radius.md)
-            .px(12.0)
-            .py(10.0)
-            .on_press(press(&on_action, AdvancedAction::ToggleTunnel))
-            .child(tunnel_chevron)
-            .child(
-                text(t("newConn.tunnel"))
-                    .key(format!("{p}-tunnel-toggle-label"))
-                    .font(label_font)
-                    .color(muted),
-            );
-        if let Some(badge_kind) = vm.effective_tunnel_kind {
-            tunnel_toggle = tunnel_toggle.child(
-                text(badge_kind.badge())
-                    .key(format!("{p}-tunnel-badge"))
-                    .font(k.ty.text_xsmall_medium)
-                    .color(accent)
-                    .fill(k.alpha(accent, 0.2))
-                    .radius(4.0)
-                    .px(6.0)
-                    .py(2.0),
-            );
-        }
-        root = root.child(tunnel_toggle);
-
-        if tunnel_open {
-            let mut tpanel = col()
-                .key(format!("{p}-tunnel-panel"))
-                .w_full()
-                .gap(16.0)
-                .fill(panel_fill)
-                .border(1.0, k.alpha(faint, 0.4))
-                .radius(k.radius.md)
-                .padding(16.0);
-
-            // Deliberately NOT an ErrorBanner: React uses an amber *warning* here
-            // ("you picked a tunnel that no longer exists"). Routing it through the
-            // error component would mislabel it. The second sentence only appears
-            // when a saved tunnel is actually listed (React BUG-002).
-            if vm.tunnel_ref_missing {
-                let mut message = t("newConn.tunnelMissing").to_owned();
+            SelectKind::TunnelSource => {
+                // The kit has no disabled menu items. Hide the saved option until one exists.
+                let mut options = vec![("none", t("newConn.tunnelNone"))];
                 if !vm.saved_tunnels.is_empty() {
-                    message.push(' ');
-                    message.push_str(t("newConn.tunnelMissingAlt"));
+                    options.push(("saved", t("newConn.savedTunnel")));
                 }
-                tpanel = tpanel.child(
-                    col()
-                        .key(format!("{p}-tunnel-missing"))
-                        .role("alert")
-                        .gap(4.0)
-                        .fill(k.alpha(k.c.warning.fg, 0.10))
-                        .border(1.0, k.alpha(k.c.warning.fg, 0.30))
-                        .radius(k.radius.sm)
-                        .padding(10.0)
-                        .child(
-                            text(message)
-                                .key(format!("{p}-tunnel-missing-text"))
-                                .font(hint_font)
-                                .color(k.c.warning.fg)
-                                .wrap(),
-                        ),
-                );
+                options.push(("inline", t("newConn.savedTunnelNone")));
+                choice(&field, options, vm.tunnel_source.value())
             }
-
-            // Tunnel source is the master control. React offers "saved" but disables
-            // it with no saved tunnels; the kit has no per-option disabled state, so
-            // the row is left out (same decision as DefaultOrderSelect).
-            let has_saved = !vm.saved_tunnels.is_empty();
-            let (src_labels, src_values): (Vec<&str>, Vec<&str>) = if has_saved {
-                (
-                    vec![
-                        t("newConn.tunnelNone"),
-                        t("newConn.savedTunnel"),
-                        t("newConn.savedTunnelNone"),
-                    ],
-                    vec!["none", "saved", "inline"],
-                )
-            } else {
-                (
-                    vec![t("newConn.tunnelNone"), t("newConn.savedTunnelNone")],
-                    vec!["none", "inline"],
-                )
-            };
-            let mut src_sel = Select::new(format!("{p}-tunnel-source-field"), &src_labels)
-                .values(&src_values)
-                .current(Some(vm.tunnel_source.value()))
-                .label(t("newConn.tunnelSource"))
-                .open(vm.open == Some(SelectKind::TunnelSource))
-                .on_toggle(press(
-                    &on_action,
-                    AdvancedAction::OpenSelect(Some(SelectKind::TunnelSource)),
-                ))
-                .on_close(press(&on_action, AdvancedAction::OpenSelect(None)));
-            let f = on_action.clone();
-            src_sel = src_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                if let Some(cb) = &f {
-                    cb(
-                        s,
-                        AdvancedAction::TunnelSource(TunnelSource::from_value(value)),
-                    );
-                    cb(s, AdvancedAction::OpenSelect(None));
+            SelectKind::TunnelKind => {
+                let mut options = Vec::new();
+                if vm.supports_ssh {
+                    options.push(("ssh", t("newConn.tunnelSsh")));
                 }
-            });
+                options.push(("httpProxy", t("newConn.tunnelHttpProxy")));
+                options.push(("websocket", t("newConn.tunnelWebSocket")));
+                choice(&field, options, vm.tunnel_kind.value())
+            }
+        };
+        let select = super::shared::action_select(
+            select.label(label),
+            vm.open,
+            kind,
+            &self.on_action,
+            AdvancedAction::OpenSelect,
+            move |value| kind.action(value),
+        );
+        // The saved tunnel wrapper carries the key on its outer summary.
+        let container = if kind == SelectKind::SavedTunnel {
+            col()
+        } else {
+            col().key(key)
+        };
+        let label_suffix = if kind == SelectKind::SslMode {
+            "ssl"
+        } else {
+            suffix
+        };
+        container
+            .gap(6.0)
+            .child(
+                k.base_text(label, k.ty.text_small)
+                    .key(format!("{p}-{label_suffix}-label")),
+            )
+            .child(select.build(k, layer))
+    }
+
+    fn advanced(&self, k: &Kit, layer: &mut Vec<El>) -> El {
+        let vm = &self.vm;
+        let p = &self.key;
+        let mut panel = self.panel(k, "advanced");
+        if vm.supports_ssl {
+            panel = panel.child(self.picker(k, layer, SelectKind::SslMode));
+        }
+        // React's read-only checkbox: checked by the driver lock OR the user's
+        // choice; a locked driver disables it and swaps the hint text.
+        let hint = if vm.driver_read_only {
+            t("newConn.driverReadOnlyLocked")
+        } else {
+            t("newConn.readOnlyHint")
+        };
+        panel = panel.child(
+            Checkbox::new(
+                format!("{p}-read-only"),
+                vm.driver_read_only || vm.read_only,
+            )
+            .label(t("newConn.readOnly"))
+            .description(hint)
+            .disabled(vm.driver_read_only)
+            .on_toggle(press(
+                &self.on_action,
+                AdvancedAction::ReadOnly(!vm.read_only),
+            ))
+            .build(k),
+        );
+
+        // Colour tag swatches (React maps over COLOR_KEYS).
+        let mut swatches = row().gap(8.0).flex_wrap();
+        for (i, (value, i18n_key)) in COLOR_TAGS.iter().enumerate() {
+            let swatch_color = rune::color::hex(value).unwrap_or(k.c.text_muted);
+            let selected = vm.color_tag == *value;
+            let border = if selected {
+                k.c.text_base
+            } else {
+                k.alpha(k.c.text_base, 0.0)
+            };
+            swatches = swatches.child(
+                el().key(format!("{p}-color-{i}"))
+                    .size(24.0, 24.0)
+                    .shrink()
+                    .radius(12.0)
+                    .fill(swatch_color)
+                    .border(2.0, border)
+                    .label(t(i18n_key))
+                    .on_press(press(
+                        &self.on_action,
+                        AdvancedAction::ColorTag((*value).to_owned()),
+                    )),
+            );
+        }
+        let colors = col()
+            .key(format!("{p}-color-tag"))
+            .gap(6.0)
+            .child(
+                k.base_text(t("newConn.colorTag"), k.ty.text_small)
+                    .key(format!("{p}-color-tag-label")),
+            )
+            .child(swatches);
+
+        if vm.group_options.is_some() {
+            let group = self
+                .picker(k, layer, SelectKind::Group)
+                .grow(1.0)
+                .min_w(160.0);
+            // React uses a two-column grid at md and up; a wrapping row keeps both
+            // blocks inside the minimum 960pt window.
+            panel = panel.child(
+                row()
+                    .w_full()
+                    .gap(16.0)
+                    .flex_wrap()
+                    .child(colors.grow(1.0).min_w(160.0))
+                    .child(group),
+            );
+        } else {
+            panel = panel.child(colors);
+        }
+
+        panel
+    }
+    fn tunnel(&self, k: &Kit, layer: &mut Vec<El>) -> El {
+        let vm = &self.vm;
+        let p = &self.key;
+        let mut tpanel = self.panel(k, "tunnel");
+        // Deliberately NOT an ErrorBanner: React uses an amber *warning* here
+        // ("you picked a tunnel that no longer exists"). Routing it through the
+        // error component would mislabel it. The second sentence only appears
+        // when a saved tunnel is actually listed (React BUG-002).
+        if vm.tunnel_ref_missing {
+            let mut message = t("newConn.tunnelMissing").to_owned();
+            if !vm.saved_tunnels.is_empty() {
+                message.push(' ');
+                message.push_str(t("newConn.tunnelMissingAlt"));
+            }
             tpanel = tpanel.child(
                 col()
-                    .key(format!("{p}-tunnel-source"))
-                    .gap(6.0)
+                    .key(format!("{p}-tunnel-missing"))
+                    .role("alert")
+                    .gap(4.0)
+                    .fill(k.alpha(k.c.warning.fg, 0.10))
+                    .border(1.0, k.alpha(k.c.warning.fg, 0.30))
+                    .radius(k.radius.sm)
+                    .padding(10.0)
                     .child(
-                        text(t("newConn.tunnelSource"))
-                            .key(format!("{p}-tunnel-source-label"))
-                            .font(label_font)
-                            .color(base),
-                    )
-                    .child(src_sel.build(k, layer)),
-            );
-
-            // Empty state: no saved tunnel and not yet configuring inline.
-            if vm.tunnel_source != TunnelSource::Inline && vm.saved_tunnels.is_empty() {
-                let create = Button::new(t("newConn.tunnelCreateEntry"))
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .on_press(press(&on_action, AdvancedAction::CreateEntry))
-                    .build(k)
-                    .key(format!("{p}-tunnel-create-entry"));
-                let manage = Button::new(t("newConn.tunnelManage"))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .on_press(press(&on_action, AdvancedAction::OpenSettings))
-                    .build(k)
-                    .key(format!("{p}-tunnel-manage-entry"));
-                tpanel = tpanel.child(
-                    col()
-                        .key(format!("{p}-tunnel-empty"))
-                        .gap(8.0)
-                        .border(1.0, k.alpha(faint, 0.5))
-                        .radius(k.radius.sm)
-                        .padding(12.0)
-                        .child(
-                            text(t("newConn.tunnelEmptyHint"))
-                                .key(format!("{p}-tunnel-empty-hint"))
-                                .font(hint_font)
-                                .color(muted)
-                                .wrap(),
-                        )
-                        .child(row().gap(8.0).flex_wrap().child(create).child(manage)),
-                );
-            }
-
-            // Saved-tunnel branch.
-            if vm.tunnel_source == TunnelSource::Saved {
-                let labels: Vec<String> = vm
-                    .saved_tunnels
-                    .iter()
-                    .map(|tunnel| format!("{} ({})", tunnel.name, tunnel.kind))
-                    .collect();
-                let values: Vec<&str> = vm
-                    .saved_tunnels
-                    .iter()
-                    .map(|tunnel| tunnel.id.as_str())
-                    .collect();
-                let label_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
-                let mut saved_sel = Select::new(format!("{p}-saved-tunnel-field"), &label_refs)
-                    .values(&values)
-                    .current(vm.tunnel_id.as_deref())
-                    .label(t("newConn.savedTunnel"))
-                    .open(vm.open == Some(SelectKind::SavedTunnel))
-                    .on_toggle(press(
-                        &on_action,
-                        AdvancedAction::OpenSelect(Some(SelectKind::SavedTunnel)),
-                    ))
-                    .on_close(press(&on_action, AdvancedAction::OpenSelect(None)));
-                let f = on_action.clone();
-                saved_sel = saved_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                    if let Some(cb) = &f {
-                        cb(
-                            s,
-                            AdvancedAction::TunnelId(if value.is_empty() {
-                                None
-                            } else {
-                                Some(value.to_owned())
-                            }),
-                        );
-                        cb(s, AdvancedAction::OpenSelect(None));
-                    }
-                });
-                let mut saved = col()
-                    .key(format!("{p}-saved-tunnel"))
-                    .gap(12.0)
-                    .child(
-                        text(t("newConn.tunnelSavedHint"))
-                            .key(format!("{p}-saved-tunnel-hint"))
-                            .font(hint_font)
-                            .color(muted)
+                        k.warning_text(message, k.ty.text_xsmall)
+                            .key(format!("{p}-tunnel-missing-text"))
                             .wrap(),
-                    )
-                    .child(
-                        col()
-                            .gap(6.0)
-                            .child(
-                                text(t("newConn.savedTunnel"))
-                                    .key(format!("{p}-saved-tunnel-label"))
-                                    .font(label_font)
-                                    .color(base),
-                            )
-                            .child(saved_sel.build(k, layer)),
-                    );
-                if let Some(st) = &vm.saved_tunnel {
-                    saved = saved.child(
-                        row()
-                            .key(format!("{p}-saved-tunnel-summary"))
-                            .items_center()
-                            .gap(8.0)
-                            .flex_wrap()
-                            .child(
-                                text(st.name.clone())
-                                    .key(format!("{p}-saved-tunnel-name"))
-                                    .font(hint_font)
-                                    .color(base),
-                            )
-                            .child(
-                                text(st.kind.clone())
-                                    .key(format!("{p}-saved-tunnel-kind"))
-                                    .font(k.ty.text_xsmall_medium)
-                                    .color(accent)
-                                    .fill(k.alpha(accent, 0.2))
-                                    .radius(4.0)
-                                    .px(6.0)
-                                    .py(2.0),
-                            ),
-                    );
-                }
-                // Unbinding would refill inline fields from the stored entity; when it is
-                // gone there is nothing to refill, so the action is not offered (React
-                // tunnel-form-BUG-002). "None (direct)" remains the reachable exit.
-                if !vm.tunnel_ref_missing {
-                    saved = saved.child(
-                        Button::new(t("newConn.tunnelUnbind"))
-                            .variant(ButtonVariant::Neutral)
-                            .control_size(ControlSize::Small)
-                            .disabled(vm.tunnel_busy)
-                            .on_press(press(&on_action, AdvancedAction::Unbind))
-                            .build(k)
-                            .key(format!("{p}-tunnel-unbind")),
-                    );
-                }
-                if let Some(banner) =
-                    Banner::new(format!("{p}-tunnel-error-saved"), vm.tunnel_error.clone())
-                        .variant(BannerVariant::Boxed)
-                        .build(k)
-                {
-                    saved = saved.child(banner);
-                }
-                tpanel = tpanel.child(saved);
-            }
-
-            // Inline-tunnel branch. The three field components are separate tasks; only
-            // the kind selector, save-as action and error banner are representable here.
-            if vm.tunnel_source == TunnelSource::Inline {
-                let mut kind_labels: Vec<&str> = Vec::new();
-                let mut kind_values: Vec<&str> = Vec::new();
-                if vm.supports_ssh {
-                    kind_labels.push(t("newConn.tunnelSsh"));
-                    kind_values.push("ssh");
-                }
-                kind_labels.push(t("newConn.tunnelHttpProxy"));
-                kind_values.push("httpProxy");
-                kind_labels.push(t("newConn.tunnelWebSocket"));
-                kind_values.push("websocket");
-                let mut kind_sel = Select::new(format!("{p}-tunnel-kind-field"), &kind_labels)
-                    .values(&kind_values)
-                    .current(Some(vm.tunnel_kind.value()))
-                    .label(t("newConn.tunnelKind"))
-                    .open(vm.open == Some(SelectKind::TunnelKind))
-                    .on_toggle(press(
-                        &on_action,
-                        AdvancedAction::OpenSelect(Some(SelectKind::TunnelKind)),
-                    ))
-                    .on_close(press(&on_action, AdvancedAction::OpenSelect(None)));
-                let f = on_action.clone();
-                kind_sel = kind_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                    if let Some(cb) = &f {
-                        if let Some(kind) = TunnelKind::from_value(value) {
-                            cb(s, AdvancedAction::TunnelKind(kind));
-                        }
-                        cb(s, AdvancedAction::OpenSelect(None));
-                    }
-                });
-                let mut inline = col()
-                    .key(format!("{p}-inline-tunnel"))
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .key(format!("{p}-tunnel-kind"))
-                            .gap(6.0)
-                            .child(
-                                text(t("newConn.tunnelKind"))
-                                    .key(format!("{p}-tunnel-kind-label"))
-                                    .font(label_font)
-                                    .color(base),
-                            )
-                            .child(kind_sel.build(k, layer)),
-                    )
-                    // Boundary marker for the not-yet-ported tunnel field components.
-                    .child(
-                        el().key(format!("{p}-inline-fields-boundary"))
-                            .a11y_hidden(),
-                    );
-                let save_as = Button::new(t("newConn.tunnelSaveAs"))
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .disabled(!vm.tunnel_inline_valid || vm.tunnel_busy)
-                    .on_press(press(&on_action, AdvancedAction::SaveAs))
-                    .build(k)
-                    .key(format!("{p}-tunnel-save-as"));
-                let mut actions = row().gap(8.0).flex_wrap().items_center().child(save_as);
-                if let Some(banner) =
-                    Banner::new(format!("{p}-tunnel-error-inline"), vm.tunnel_error.clone())
-                        .variant(BannerVariant::Plain)
-                        .as_element(BannerElement::Span)
-                        .build(k)
-                {
-                    actions = actions.child(banner);
-                }
-                inline = inline.child(actions);
-                tpanel = tpanel.child(inline);
-            }
-
-            root = root.child(tpanel);
+                    ),
+            );
         }
 
-        root
+        tpanel = tpanel.child(self.picker(k, layer, SelectKind::TunnelSource));
+        // Empty state: no saved tunnel and not yet configuring inline.
+        if vm.tunnel_source != TunnelSource::Inline && vm.saved_tunnels.is_empty() {
+            let create = button::small(t("newConn.tunnelCreateEntry"), ButtonVariant::Neutral)
+                .on_press(press(&self.on_action, AdvancedAction::CreateEntry))
+                .build_keyed(k, format!("{p}-tunnel-create-entry"));
+            let manage = button::small(t("newConn.tunnelManage"), ButtonVariant::Ghost)
+                .on_press(press(&self.on_action, AdvancedAction::OpenSettings))
+                .build_keyed(k, format!("{p}-tunnel-manage-entry"));
+            tpanel = tpanel.child(
+                col()
+                    .key(format!("{p}-tunnel-empty"))
+                    .gap(8.0)
+                    .border(1.0, k.alpha(k.c.text_faint, 0.5))
+                    .radius(k.radius.sm)
+                    .padding(12.0)
+                    .child(
+                        k.muted_text(t("newConn.tunnelEmptyHint"), k.ty.text_xsmall)
+                            .key(format!("{p}-tunnel-empty-hint"))
+                            .wrap(),
+                    )
+                    .child(row().gap(8.0).flex_wrap().child(create).child(manage)),
+            );
+        }
+
+        match vm.tunnel_source {
+            TunnelSource::None => tpanel,
+            TunnelSource::Saved => tpanel.child(self.saved(k, layer)),
+            TunnelSource::Inline => tpanel.child(self.inline(k, layer)),
+        }
+    }
+    fn saved(&self, k: &Kit, layer: &mut Vec<El>) -> El {
+        let p = &self.key;
+        let vm = &self.vm;
+        let mut saved = col()
+            .key(format!("{p}-saved-tunnel"))
+            .gap(12.0)
+            .child(
+                k.muted_text(t("newConn.tunnelSavedHint"), k.ty.text_xsmall)
+                    .key(format!("{p}-saved-tunnel-hint"))
+                    .wrap(),
+            )
+            .child(self.picker(k, layer, SelectKind::SavedTunnel));
+        if let Some(st) = &vm.saved_tunnel {
+            saved = saved.child(
+                layout::control_group(format!("{p}-saved-tunnel-summary"), 8.0)
+                    .flex_wrap()
+                    .child(
+                        k.base_text(st.name.clone(), k.ty.text_xsmall)
+                            .key(format!("{p}-saved-tunnel-name")),
+                    )
+                    .child(self.badge(k, "saved-tunnel-kind", &st.kind)),
+            );
+        }
+        // Unbinding would refill inline fields from the stored entity; when it is
+        // gone there is nothing to refill, so the action is not offered (React
+        // tunnel-form-BUG-002). "None (direct)" remains the reachable exit.
+        if !vm.tunnel_ref_missing {
+            saved = saved.child(
+                button::small(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
+                    .disabled(vm.tunnel_busy)
+                    .on_press(press(&self.on_action, AdvancedAction::Unbind))
+                    .build_keyed(k, format!("{p}-tunnel-unbind")),
+            );
+        }
+        if let Some(banner) =
+            Banner::new(format!("{p}-tunnel-error-saved"), vm.tunnel_error.clone())
+                .variant(BannerVariant::Boxed)
+                .build(k)
+        {
+            saved = saved.child(banner);
+        }
+
+        saved
+    }
+    fn inline(&self, k: &Kit, layer: &mut Vec<El>) -> El {
+        let p = &self.key;
+        let vm = &self.vm;
+        let inline = col()
+            .key(format!("{p}-inline-tunnel"))
+            .gap(12.0)
+            .child(self.picker(k, layer, SelectKind::TunnelKind))
+            // Boundary marker for the not-yet-ported tunnel field components.
+            .child(
+                el().key(format!("{p}-inline-fields-boundary"))
+                    .a11y_hidden(),
+            );
+        let save_as = button::small(t("newConn.tunnelSaveAs"), ButtonVariant::Neutral)
+            .disabled(!vm.tunnel_inline_valid || vm.tunnel_busy)
+            .on_press(press(&self.on_action, AdvancedAction::SaveAs))
+            .build_keyed(k, format!("{p}-tunnel-save-as"));
+        let mut actions = row().gap(8.0).flex_wrap().items_center().child(save_as);
+        if let Some(banner) =
+            Banner::new(format!("{p}-tunnel-error-inline"), vm.tunnel_error.clone())
+                .variant(BannerVariant::Plain)
+                .as_element(BannerElement::Span)
+                .build(k)
+        {
+            actions = actions.child(banner);
+        }
+
+        inline.child(actions)
+    }
+}
+
+fn choice(field: &str, options: Vec<(&str, &str)>, current: &str) -> Select {
+    Select::from_pairs(field, options).current(Some(current))
+}
+
+impl SelectKind {
+    fn action(self, value: &str) -> Option<AdvancedAction> {
+        Some(match self {
+            Self::SslMode => AdvancedAction::SslMode(value.to_owned()),
+            Self::Group => AdvancedAction::Group(value.to_owned()),
+            Self::TunnelSource => AdvancedAction::TunnelSource(TunnelSource::from_value(value)),
+            Self::SavedTunnel => {
+                AdvancedAction::TunnelId((!value.is_empty()).then(|| value.to_owned()))
+            }
+            Self::TunnelKind => AdvancedAction::TunnelKind(TunnelKind::from_value(value)?),
+        })
     }
 }

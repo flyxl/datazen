@@ -8,7 +8,9 @@
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
-use datazen_ui::components::filter::{FilterCondition, FilterConnector, FilterValue};
+use datazen_ui::components::filter::{
+    FilterCondition, FilterConnector, FilterConnectorLabel, FilterValue,
+};
 use datazen_ui::components::filter_editor::{
     FilterColumn, FilterEditor, FilterEditorState, FilterPanelMode,
 };
@@ -22,15 +24,15 @@ fn audit_columns() -> Vec<FilterColumn> {
     vec![
         FilterColumn {
             name: "email".to_owned(),
-            column_type: Some("uuid".to_owned()),
+            data_type: Some("uuid".to_owned()),
         },
         FilterColumn {
             name: "raw_blob".to_owned(),
-            column_type: Some("driver-specific-weird-type".to_owned()),
+            data_type: Some("driver-specific-weird-type".to_owned()),
         },
         FilterColumn {
             name: "deleted_at".to_owned(),
-            column_type: None,
+            data_type: None,
         },
     ]
 }
@@ -238,8 +240,7 @@ fn audit_apply_clears_the_recorded_expanded_row_and_respects_dirty() {
     audit_click(&mut rt, "filter-apply");
     assert_eq!(rt.state.applied_count, 1, "the dirty draft applies");
     assert_eq!(
-        rt.state.editor_state.editing_index,
-        None,
+        rt.state.editor_state.editing_index, None,
         "Apply clears the row the editor would expand"
     );
 }
@@ -256,14 +257,20 @@ fn audit_the_incomplete_marker_blocks_apply_and_names_the_column() {
         ],
         ..Audit::default()
     });
-    assert!(rt.find("filter-incomplete").is_some(), "the marker is drawn");
+    assert!(
+        rt.find("filter-incomplete").is_some(),
+        "the marker is drawn"
+    );
     let banner = text_of(&rt, "filter-incomplete-error-text").unwrap_or_default();
     assert!(
         banner.contains("email"),
         "the banner names the blocking column: {banner}"
     );
     audit_click(&mut rt, "filter-apply");
-    assert_eq!(rt.state.applied_count, 0, "an incomplete draft cannot apply");
+    assert_eq!(
+        rt.state.applied_count, 0,
+        "an incomplete draft cannot apply"
+    );
 }
 
 #[test]
@@ -400,9 +407,7 @@ fn audit_the_chip_row_records_edit_and_removes_with_the_index() {
 #[test]
 fn audit_the_closed_quiet_panel_and_the_closed_rows_geometry() {
     // Nothing anywhere: the panel does not mount at all.
-    let rt = audit_runtime(Audit {
-        ..Audit::default()
-    });
+    let rt = audit_runtime(Audit { ..Audit::default() });
     assert!(rt.find("filter-editor").is_none());
 
     // A raw predicate keeps the closed panel up and inside the window.
@@ -414,7 +419,10 @@ fn audit_the_closed_quiet_panel_and_the_closed_rows_geometry() {
     let (width, height) = MIN;
     for element in rt.elements() {
         let [x, y, w, h] = element.rect;
-        let key = element.key.clone().unwrap_or_else(|| "<unnamed>".to_owned());
+        let key = element
+            .key
+            .clone()
+            .unwrap_or_else(|| "<unnamed>".to_owned());
         assert!(
             x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5,
             "{key} rect [{x}, {y}, {w}, {h}] leaves {width}x{height}"

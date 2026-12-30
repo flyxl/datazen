@@ -1,5 +1,6 @@
 use super::*;
 use crate::history::migration_run_support::READ_ERROR;
+use datazen_ui_api::ports::{TablePort, TransferPort};
 
 #[test]
 fn detached_sync_ports_only_admit_owned_reads_and_never_share_replies() {
@@ -27,7 +28,7 @@ fn detached_sync_ports_only_admit_owned_reads_and_never_share_replies() {
         data_dir.path().to_path_buf(),
         Tool::Sync,
     );
-    let table = |id: &str| AdapterJob::ReadNamedSqliteTransferTable {
+    let table = |id: &str| AdapterJob::ReadNamedFileTransferTable {
         epoch: 7,
         side: TransferSide::Source,
         choice: TransferChoice {
@@ -333,7 +334,7 @@ fn detached_schema_and_sync_have_disjoint_read_capabilities() {
         data_dir.path().to_path_buf(),
         Tool::Sync,
     );
-    let catalog = || AdapterJob::ReadSqliteSchemaCatalog {
+    let catalog = || AdapterJob::ReadFileSchemaCatalog {
         epoch: 3,
         side: TransferSide::Source,
         choice: TransferChoice {
@@ -351,7 +352,7 @@ fn detached_schema_and_sync_have_disjoint_read_capabilities() {
             identity: "same-fixture-file".into(),
             sql_scope: None,
         };
-        SqliteReadComparison {
+        FileReadComparison {
             source: endpoint(),
             target: endpoint(),
         }
@@ -396,7 +397,7 @@ fn detached_schema_and_sync_have_disjoint_read_capabilities() {
     assert!(matches!(
         schema.poll_jobs().as_slice(),
         [
-            AdapterDelivery::SqliteSchemaCatalogRead {
+            AdapterDelivery::FileSchemaCatalogRead {
                 epoch: 3,
                 result: Err(_),
                 ..

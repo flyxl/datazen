@@ -1,11 +1,13 @@
 //! The Sync Objects step projects the active native catalogs into the shared mapping panel.
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
 use std::collections::BTreeSet;
 
 use datazen_ui_api::{
     native_data_sync::TablePair,
     native_transfer::{TransferChoice, TransferEndpoint, TransferSide},
 };
-use rune::{col, text, El, ScrollSpec, TextStyle, Tx};
+use rune::{col, El, ScrollSpec, Tx};
 
 use crate::{
     i18n::t,
@@ -268,11 +270,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     } else {
         table_choices(state, dark)
     };
-    col()
-        .key("data-sync-objects")
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0)
+    layout::flexible_stack("data-sync-objects", 12.0)
         .children(sync_history_scope::view(state, theme, dark))
         .child(step.build(dark))
         // Formal Sync already exposes the full inspect mapping list here;
@@ -338,9 +336,7 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
         let identity = catalog.identity.clone();
         let scope = catalog.sql_scope.clone();
         let choices = catalog.tables.iter().fold(
-            col()
-                .key(format!("data-sync-{}-server-table-options", side.key()))
-                .w_full()
+            layout::full_column(format!("data-sync-{}-server-table-options", side.key()))
                 .max_h(112.0)
                 .gap(2.0)
                 .scroll(ScrollSpec {
@@ -380,25 +376,17 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
             },
         );
         sections.push(
-            col()
-                .key(format!("data-sync-{}-server-tables", side.key()))
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t(caption))
-                        .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                        .color(colors(dark).fg_muted),
-                )
+            layout::stack(format!("data-sync-{}-server-tables", side.key()), 4.0)
+                .child(styled_text(
+                    t(caption),
+                    crate::ui::typography::SMALL_SEMIBOLD,
+                    colors(dark).fg_muted,
+                ))
                 .child(choices),
         );
     }
-    (!sections.is_empty()).then(|| {
-        col()
-            .key("data-sync-server-table-choices")
-            .w_full()
-            .gap(8.0)
-            .children(sections)
-    })
+    (!sections.is_empty())
+        .then(|| layout::stack("data-sync-server-table-choices", 8.0).children(sections))
 }
 
 /// Keep the existing picker for a recovered scope or catalogs with alternatives.
@@ -416,11 +404,11 @@ fn table_choices(state: &AppState, dark: bool) -> Option<El> {
         (TransferSide::Target, "sync.target"),
     ] {
         if has_options(side) || native.side(side).error.is_some() {
-            let panel = col().w_full().min_w(0.0).gap(8.0).child(
-                text(t(label))
-                    .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                    .color(colors(dark).fg_muted),
-            );
+            let panel = col().w_full().min_w(0.0).gap(8.0).child(styled_text(
+                t(label),
+                crate::ui::typography::SMALL_SEMIBOLD,
+                colors(dark).fg_muted,
+            ));
             options.push(super::endpoint_details(panel, state, side, theme, false));
         }
     }
@@ -443,13 +431,15 @@ mod tests {
 
     struct FormalAdapter;
 
-    impl DesktopAdapter for FormalAdapter {
-        fn supports_native_data_sync(&self) -> bool {
-            true
-        }
+    datazen_ui_api::default_desktop_ports!(FormalAdapter, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for FormalAdapter {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for FormalAdapter {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -460,24 +450,35 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("rendering the mapping should not read rows")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("rendering the mapping should not write anything")
         }
     }
 
-    struct CaptureAdapter(Rc<RefCell<Vec<AdapterJob>>>);
+    impl datazen_ui_api::ports::TransferPort for FormalAdapter {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
 
-    impl DesktopAdapter for CaptureAdapter {
         fn supports_native_data_sync(&self) -> bool {
             true
         }
-        fn begin_job(&mut self, job: AdapterJob) -> bool {
-            self.0.borrow_mut().push(job);
-            true
-        }
+    }
+
+    impl DesktopAdapter for FormalAdapter {}
+
+    struct CaptureAdapter(Rc<RefCell<Vec<AdapterJob>>>);
+
+    datazen_ui_api::default_desktop_ports!(CaptureAdapter, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for CaptureAdapter {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for CaptureAdapter {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -488,8 +489,26 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("rendering a server table choice should not read rows")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("rendering a server table choice should not write rows")
+        }
+    }
+
+    impl datazen_ui_api::ports::TransferPort for CaptureAdapter {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
+        fn supports_native_data_sync(&self) -> bool {
+            true
+        }
+    }
+
+    impl DesktopAdapter for CaptureAdapter {
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            self.0.borrow_mut().push(job);
+            true
         }
     }
 

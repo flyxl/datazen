@@ -51,12 +51,12 @@ use super::executor::{
 };
 use super::paging::{keyset_decision, resolve_order_spec_multi, KeysetDecision, KeysetSeek};
 
-#[cfg(feature = "sqlite-retained-main")]
+#[cfg(feature = "retained-table-page")]
 mod sqlite_retained_main;
-#[cfg(feature = "sqlite-retained-main")]
+#[cfg(feature = "retained-table-page")]
 pub use sqlite_retained_main::{
-    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page,
-    RetainedSqliteMainPage, RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
+    can_read_retained_page, read_retained_page, RetainedTablePage, RetainedTablePlan,
+    RetainedTableReader, RetainedTableRows,
 };
 
 /// Optional default order for the native host's interactive table reads.

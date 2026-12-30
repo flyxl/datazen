@@ -1,4 +1,8 @@
 //! The Editor Settings custom snippet list and the production add/edit dialog.
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use rune::{col, icon, row, text, text_input, El, TextStyle};
 use rune_kit::{Kit, Placement};
 
@@ -6,7 +10,7 @@ use crate::i18n::t;
 use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
 use crate::ui::{
-    dialog::{focused_enter, Dialog},
+    dialog::{on_activate, Dialog},
     field::TextField,
     kit::kit,
     tooltip::Tooltip,
@@ -14,7 +18,7 @@ use crate::ui::{
 
 const TEMPLATE_MIN_HEIGHT: f32 = 118.0;
 const TEMPLATE_MAX_HEIGHT: f32 = 320.0;
-const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const CAPTION: TextStyle = crate::ui::typography::SMALL;
 
 pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add = t("query.snippets.add");
@@ -27,8 +31,8 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let refresh = t("settings.nativeSnippet.refresh");
     let mut actions = row().gap(8.0).center_y();
     if state.native_snippet_list_recovery() {
-        let refresh_button = button(k, "snippet-refresh", refresh, false)
-            .child(text(refresh).font(CAPTION).color(k.c.text_muted));
+        let refresh_button =
+            button(k, "snippet-refresh", refresh, false).child(k.muted_text(refresh, CAPTION));
         actions = actions.child(if busy {
             refresh_button.disabled(true)
         } else {
@@ -46,24 +50,16 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                 s.open_native_snippet_add();
             }
         };
-        focused_enter(add_button.on_press_tx(open), "snippet-add".to_owned(), open)
+        on_activate(add_button, "snippet-add".to_owned(), open)
     });
     let custom = t("query.snippets.custom");
     let caption = TextStyle::new(11.0, 500.0).lh(16.5).tracking(0.55);
-    let mut card = col()
-        .key("settings-snippets")
-        .w_full()
+    let mut card = layout::full_column("settings-snippets")
         .padding(15.0)
         .gap(16.0)
-        .radius(k.radius.lg)
-        .fill(k.c.surface_weak)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.lg, k.c.surface_weak)
         .child(
-            row()
-                .key("settings-snippets-header")
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row("settings-snippets-header", 8.0)
                 .justify_between()
                 .flex_wrap()
                 .child(
@@ -72,53 +68,49 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                         .center_y()
                         .child(icon(&ICON_CODE_2, 16.0).color(k.c.text_accent))
                         .child(
-                            text(t("query.snippets").to_uppercase())
-                                .key("settings-snippets-heading")
-                                .font(TextStyle::new(12.0, 600.0).lh(16.0).tracking(0.6))
-                                .color(k.c.text_base),
+                            k.base_text(
+                                t("query.snippets").to_uppercase(),
+                                crate::ui::typography::SMALL_SEMIBOLD.tracking(0.6),
+                            )
+                            .key("settings-snippets-heading"),
                         ),
                 )
                 .child(actions),
         );
-    let mut group = col()
-        .key("settings-snippets-custom")
-        .w_full()
-        .gap(8.0)
-        .child(
-            text(format!("{} ({})", custom.to_uppercase(), saved.len()))
-                .key("settings-snippets-custom-heading")
-                .font(caption)
-                .color(k.c.text_faint),
-        );
+    let mut group = layout::stack("settings-snippets-custom", 8.0).child(
+        k.faint_text(
+            format!("{} ({})", custom.to_uppercase(), saved.len()),
+            caption,
+        )
+        .key("settings-snippets-custom-heading"),
+    );
     if saved.is_empty() {
         group = group.child(
-            col()
-                .key("settings-snippets-empty")
-                .w_full()
+            layout::full_column("settings-snippets-empty")
                 .padding(16.0)
                 .items_center()
-                .radius(k.radius.sm)
-                .border(1.0, k.c.border_base)
+                .outlined(k, k.radius.sm)
                 .child(
-                    text(t(
-                        if state.library_snippets() && !state.library_search().trim().is_empty() {
-                            "hub.noMatches"
-                        } else {
-                            "query.snippets.emptyCustom"
-                        },
-                    ))
-                    .font(CAPTION)
-                    .color(k.c.text_faint)
+                    k.faint_text(
+                        t(
+                            if state.library_snippets() && !state.library_search().trim().is_empty()
+                            {
+                                "hub.noMatches"
+                            } else {
+                                "query.snippets.emptyCustom"
+                            },
+                        ),
+                        CAPTION,
+                    )
                     .wrap(),
                 ),
         );
     } else {
-        let mut list = col()
-            .key("settings-snippets-custom-list")
-            .w_full()
-            .radius(k.radius.sm)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
+        let mut list = layout::full_column("settings-snippets-custom-list").framed(
+            k,
+            k.radius.sm,
+            k.c.surface_base,
+        );
         for (index, snippet) in saved.into_iter().enumerate() {
             if index != 0 {
                 list = list.child(col().w_full().h(1.0).fill(k.c.border_base));
@@ -141,11 +133,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                         s.open_native_snippet_edit(&edit_target);
                     }
                 };
-                focused_enter(
-                    edit_button.on_press_tx(open.clone()),
-                    format!("snippet-edit-{index}"),
-                    open,
-                )
+                on_activate(edit_button, format!("snippet-edit-{index}"), open)
             };
             let delete_button = button(k, &format!("snippet-delete-{index}"), delete, false)
                 .w(28.0)
@@ -162,23 +150,18 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                 })
             };
             let description = snippet.metadata.as_ref().map(|m| {
-                text(m.description.clone())
-                    .font(caption)
-                    .color(k.c.text_muted)
+                k.muted_text(m.description.clone(), caption)
                     .key(format!("snippet-description-{index}"))
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .truncate()
             });
-            let mut content = col().grow(1.0).min_w(0.0).gap(2.0).child(
+            let mut content = col().flex_width().gap(2.0).child(
                 row()
                     .gap(6.0)
                     .center_y()
                     .min_w(0.0)
                     .child(
-                        text(snippet.name.clone())
-                            .font(CAPTION.mono())
-                            .color(k.c.text_base)
+                        k.base_text(snippet.name.clone(), CAPTION.mono())
                             .min_w(0.0)
                             .shrink()
                             .truncate(),
@@ -188,23 +171,16 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                             .radius(k.radius.sm)
                             .px(6.0)
                             .fill(k.alpha(k.c.bg_accent, 0.12))
-                            .child(
-                                text(custom)
-                                    .font(TextStyle::new(10.0, 500.0).lh(15.0))
-                                    .color(k.c.text_accent),
-                            ),
+                            .child(k.accent_text(custom, TextStyle::new(10.0, 500.0).lh(15.0))),
                     ),
             );
             if let Some(description) = description {
                 content = content.child(description);
             }
             content = content.child(
-                text(summary)
-                    .font(caption.mono())
-                    .color(k.c.text_faint)
+                k.faint_text(summary, caption.mono())
                     .key(format!("snippet-summary-{index}"))
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .truncate(),
             );
             if state.library_snippets()
@@ -219,21 +195,18 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                         tx.focus(crate::sql_editor::QUERY_EDITOR, false);
                     }
                 };
-                content = focused_enter(
+                content = on_activate(
                     content
                         .key(key.clone())
                         .role("button")
                         .focusable(true)
-                        .label(snippet.name.clone())
-                        .on_press_tx(insert.clone()),
+                        .label(snippet.name.clone()),
                     key,
                     insert,
                 );
             }
             list = list.child(
-                row()
-                    .key(format!("snippet-row-{index}"))
-                    .w_full()
+                layout::full_row(format!("snippet-row-{index}"))
                     .px(11.0)
                     .py(10.0)
                     .gap(12.0)
@@ -256,21 +229,17 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     card = card.child(group);
     if busy {
         card = card.child(
-            text(t("common.loading"))
+            k.muted_text(t("common.loading"), CAPTION)
                 .key("snippet-list-pending")
-                .role("status")
-                .font(CAPTION)
-                .color(k.c.text_muted),
+                .role("status"),
         );
     }
     if let Some(error) = &state.snippet_error {
         card = card.child(
-            text(error.clone())
+            k.error_text(error.clone(), CAPTION)
                 .key("snippet-error")
                 .w_full()
-                .wrap()
-                .font(CAPTION)
-                .color(k.c.danger.fg),
+                .wrap(),
         );
     }
     card
@@ -299,8 +268,8 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         let label_row = row()
             .gap(4.0)
             .center_y()
-            .child(text(label.to_owned()).font(CAPTION).color(k.c.text_muted))
-            .child(text("*").font(CAPTION).color(k.c.danger.fg))
+            .child(k.muted_text(label.to_owned(), CAPTION))
+            .child(k.error_text("*", CAPTION))
             .children(help);
         col()
             .w_full()
@@ -341,30 +310,24 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     }
     if let Some(error) = &draft.error {
         body = body.child(
-            col()
-                .key("snippet-add-error-box")
-                .w_full()
+            layout::full_column("snippet-add-error-box")
                 .padding(8.0)
                 .radius(6.0)
                 .fill(k.c.danger.fg.alpha(0.15))
                 .child(
-                    text(error.clone())
+                    k.error_text(error.clone(), CAPTION)
                         .key("snippet-add-error")
                         .role("status")
                         .w_full()
-                        .wrap()
-                        .font(CAPTION)
-                        .color(k.c.danger.fg),
+                        .wrap(),
                 ),
         );
     }
     if busy {
         body = body.child(
-            text(t("common.loading"))
+            k.muted_text(t("common.loading"), CAPTION)
                 .key("snippet-draft-pending")
-                .role("status")
-                .font(CAPTION)
-                .color(k.c.text_muted),
+                .role("status"),
         );
     }
     let name_field = if !owned && draft.edit_target.is_some() {
@@ -372,14 +335,12 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         col()
             .w_full()
             .gap(6.0)
-            .child(text(name).font(CAPTION).color(k.c.text_muted))
+            .child(k.muted_text(name, CAPTION))
             .child(
-                text(draft.name.text.clone())
+                k.base_text(draft.name.text.clone(), crate::ui::typography::BODY.mono())
                     .key("snippet-edit-identity")
                     .w_full()
-                    .wrap()
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0).mono())
-                    .color(k.c.text_base),
+                    .wrap(),
             )
     } else {
         field(
@@ -393,10 +354,8 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                     name
                 })
                 .pad_x(12.0)
-                .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
-                .radius(radius)
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
+                .text_style(crate::ui::typography::BODY)
+                .framed(k, radius, k.c.surface_base)
                 .disabled(writing)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.name)
                 .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
@@ -449,17 +408,15 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text(description).font(CAPTION).color(k.c.text_muted))
+                .child(k.muted_text(description, CAPTION))
                 .child(
                     TextField::new("snippet-description-input", &draft.description)
                         .height(36.0)
                         .label(description)
                         .placeholder(t("query.snippets.descriptionPlaceholder"))
                         .pad_x(12.0)
-                        .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
-                        .radius(radius)
-                        .fill(k.c.surface_base)
-                        .border(1.0, k.c.border_base)
+                        .text_style(crate::ui::typography::BODY)
+                        .framed(k, radius, k.c.surface_base)
                         .disabled(writing)
                         .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
                         .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
@@ -469,10 +426,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         );
     }
     let input = if owned {
-        col()
-            .key("snippet-template-resizable")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_column("snippet-template-resizable")
             .child(input)
             .child(template_resize_grip(epoch, height, writing, k))
     } else {
@@ -487,8 +441,8 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     } else {
         t("query.snippets.add")
     };
-    let cancel_button = button(k, "snippet-cancel", cancel, false)
-        .child(text(cancel).font(CAPTION).color(k.c.text_muted));
+    let cancel_button =
+        button(k, "snippet-cancel", cancel, false).child(k.muted_text(cancel, CAPTION));
     let cancel_button = if owned {
         cancel_button.h(36.0).px(18.0)
     } else {
@@ -498,11 +452,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let cancel_button = if writing {
         cancel_button.disabled(true)
     } else {
-        focused_enter(
-            cancel_button.on_press_tx(close),
-            "snippet-cancel".to_owned(),
-            close,
-        )
+        on_activate(cancel_button, "snippet-cancel".to_owned(), close)
     };
     let save_button =
         button(k, "snippet-save", save, true).child(text(save).font(CAPTION).color(k.c.submit_fg));
@@ -515,11 +465,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         save_button.disabled(true)
     } else {
         let submit = move |s: &mut AppState, _: &mut rune::Tx| s.submit_native_snippet_add(epoch);
-        focused_enter(
-            save_button.on_press_tx(submit),
-            "snippet-save".to_owned(),
-            submit,
-        )
+        on_activate(save_button, "snippet-save".to_owned(), submit)
     };
     let mut dialog = Dialog::new("snippet-edit-dialog", title)
         .open(true)
@@ -539,8 +485,8 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     }
     if state.supports_async_snippets() && draft.may_refresh_after_error {
         let label = t("settings.nativeSnippet.refresh");
-        let refresh_button = button(k, "snippet-draft-refresh", label, false)
-            .child(text(label).font(CAPTION).color(k.c.text_muted));
+        let refresh_button =
+            button(k, "snippet-draft-refresh", label, false).child(k.muted_text(label, CAPTION));
         dialog = dialog.footer(if busy {
             refresh_button.disabled(true)
         } else {
@@ -586,7 +532,7 @@ fn template_resize_grip(epoch: u64, height: f32, writing: bool, k: &Kit) -> El {
         .label(t("settings.nativeSnippet.resizeTemplate"))
         .a11y_value(format!("{height:.0} px"))
         .center()
-        .child(text("◢").font(CAPTION).color(k.c.text_muted));
+        .child(k.muted_text("◢", CAPTION));
     if writing {
         return grip;
     }
@@ -661,17 +607,12 @@ fn snippet_help(
             draft.open_help = (draft.open_help != Some(key)).then_some(key);
         }
     };
-    let trigger = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+    let trigger = crate::ui::button::action(key, label)
         .size(16.0, 16.0)
         .center()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .border(1.0, k.c.border_base)
+        .outlined(k, crate::ui::BUTTON_RADIUS)
         .focus_ring(2.0, 2.0, k.c.border_focus)
-        .child(text("?").font(CAPTION).color(k.c.text_muted))
+        .child(k.muted_text("?", CAPTION))
         .on_press(toggle)
         .on_hover_change(move |s: &mut AppState, inside, tx| {
             if !current(s) {
@@ -711,11 +652,7 @@ fn snippet_help(
 }
 
 fn button(k: &Kit, key: &str, label: &str, primary: bool) -> El {
-    let mut button = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+    let mut button = crate::ui::button::action(key, label)
         .h(28.0)
         .px(8.0)
         .gap(4.0)

@@ -46,7 +46,6 @@ use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
 
 /// React `ConfirmOptions`, the fields the dialog renders.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 pub struct ConfirmOptionsVm {
     pub title: String,
     pub message: String,
@@ -64,7 +63,6 @@ pub struct ConfirmOptionsVm {
 /// React's `useState<{options, resolve} | null>`: the pending request. The
 /// resolve closure's identity is the `id`; nothing else resolves it.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 pub struct ConfirmDialogState {
     /// The request id `open` handed out last; 0 = none pending.
     pub pending_id: u64,
@@ -74,7 +72,6 @@ pub struct ConfirmDialogState {
     pub copied: bool,
 }
 
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 impl ConfirmDialogState {
     /// React `confirm(options)`: store the request; the returned id is the
     /// host's resolver key. A second call while one is open replaces the
@@ -112,19 +109,16 @@ impl ConfirmDialogState {
     }
 }
 
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 type ResolvedFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 
 /// The host-side half of the hook: paints the pending request through the
 /// `ui/confirm_dialog.rs` base and forwards the two answers.
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 pub struct ConfirmDialogHost<'a, S: 'static> {
     state: &'a ConfirmDialogState,
     on_resolved: Option<ResolvedFn<S>>,
     settings_warning_style: bool,
 }
 
-#[allow(dead_code)] // reusable port; wired by the host track that owns confirmations
 impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
     /// Paint the pending request (nothing while none is pending).
     pub fn new(state: &'a ConfirmDialogState) -> Self {

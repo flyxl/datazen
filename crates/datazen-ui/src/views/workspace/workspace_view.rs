@@ -82,8 +82,6 @@
 //! exactly React's DOM order, and the inactive shells' T067
 //! `opacity(0)` + `inert()` treatment keeps the active tab's input.
 
-#![allow(dead_code)] // reusable port; wired by the workspace host tracks
-
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
@@ -186,71 +184,40 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
         self
     }
 
-    /// The built drag handle — the host feeds `splitter::splitter_handle`
-    /// (the `useResizable` `handleRef` div's drag wiring). The view layers
-    /// the React presentation over whatever it receives: the testid key,
-    /// the tooltip, the column-resize cursor and the accent hover. Without
-    /// it the fallback handle renders the same presentation minus the
-    /// drag.
-    pub fn resize_handle(mut self, handle: El) -> Self {
-        self.resize_handle = Some(handle);
-        self
-    }
-
-    /// The `onOpenExtensions` prop — fanned out to the navigator's and the
-    /// cards' empty-state buttons.
-    pub fn on_open_extensions(mut self, slot: OpenExtensionsSlot<S>) -> Self {
-        self.on_open_extensions = Some(slot);
-        self
-    }
-
-    /// The `openWappPage` seam — the navigator's item presses, the cards'
-    /// presses and the deep link all route through the one slot.
-    pub fn on_open_page(mut self, slot: OpenWappPageSlot<S>) -> Self {
-        self.on_open_page = Some(slot);
-        self
-    }
-
-    /// The store's `activate(tab.key)` — fanned into the tab strip.
-    pub fn on_activate_tab(mut self, slot: ActivateTabSlot<S>) -> Self {
-        self.on_activate_tab = Some(slot);
-        self
-    }
-
-    /// The store's `close(tab.key)` — fanned into the tab strip's close
-    /// buttons.
-    pub fn on_close_tab(mut self, slot: CloseTabSlot<S>) -> Self {
-        self.on_close_tab = Some(slot);
-        self
-    }
-
-    /// The per-tab lens the shells' reload/retry presses act through.
-    pub fn shell_lens(mut self, lens: WorkspaceShellLens<S>) -> Self {
-        self.shell_lens = Some(lens);
-        self
-    }
-
-    /// The icons' picture wire (the T017 port's `WappIconImages`), fanned
-    /// out to every sibling that draws a `WappIcon`.
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
-    }
-
-    /// The page-surface wire ([`WappPageSurface`]), forwarded to every
-    /// shell.
-    pub fn surface(mut self, surface: WappPageSurface) -> Self {
-        self.surface = Some(surface);
-        self
+    crate::ui::setters! {
+        /// The built drag handle — the host feeds `splitter::splitter_handle`
+        /// (the `useResizable` `handleRef` div's drag wiring). The view layers
+        /// the React presentation over whatever it receives: the testid key,
+        /// the tooltip, the column-resize cursor and the accent hover. Without
+        /// it the fallback handle renders the same presentation minus the
+        /// drag.
+        pub resize_handle: El => Some;
+        /// The `onOpenExtensions` prop — fanned out to the navigator's and the
+        /// cards' empty-state buttons.
+        pub on_open_extensions: OpenExtensionsSlot<S> => Some;
+        /// The `openWappPage` seam — the navigator's item presses, the cards'
+        /// presses and the deep link all route through the one slot.
+        pub on_open_page: OpenWappPageSlot<S> => Some;
+        /// The store's `activate(tab.key)` — fanned into the tab strip.
+        pub on_activate_tab: ActivateTabSlot<S> => Some;
+        /// The store's `close(tab.key)` — fanned into the tab strip's close
+        /// buttons.
+        pub on_close_tab: CloseTabSlot<S> => Some;
+        /// The per-tab lens the shells' reload/retry presses act through.
+        pub shell_lens: WorkspaceShellLens<S> => Some;
+        /// The icons' picture wire (the T017 port's `WappIconImages`), fanned
+        /// out to every sibling that draws a `WappIcon`.
+        pub images: WappIconImages => Some;
+        /// The page-surface wire ([`WappPageSurface`]), forwarded to every
+        /// shell.
+        pub surface: WappPageSurface => Some;
     }
 
     /// In the main window there is no navigation destination until an app
     /// provides a page. Keep a single install action in the content area.
     pub(super) fn main_window(self, dark: bool) -> El {
         if self.pages.is_empty() && self.tabs.is_empty() {
-            return row()
-                .key("workspace-view")
-                .w_full()
+            return crate::ui::layout::full_row("workspace-view")
                 .h_full()
                 .min_h(0.)
                 .grow(1.)
@@ -373,10 +340,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// with one shell per tab — see [`Self::shell`] for the stacking
     /// device.
     fn shells(&self, dark: bool) -> El {
-        col()
-            .key("workspace-shells")
-            .grow(1.0)
-            .min_h(0.0)
+        crate::ui::layout::vertical_pane("workspace-shells")
             .children(self.tabs.iter().map(|tab| self.shell(tab, dark)))
     }
 

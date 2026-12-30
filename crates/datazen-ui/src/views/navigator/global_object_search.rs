@@ -22,13 +22,16 @@
 //! `object-search-action-<kind>`. All copy uses exact locale keys; the five
 //! action tooltips are the English literals from React's `tableSqlActions.ts`.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{icon, row, text, El, TextEdit, TextStyle};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_SEARCH, ICON_X};
+use crate::ui::bind_action as emit;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
@@ -38,7 +41,6 @@ const ROOT: &str = "global-object-search";
 const MAX_RESULTS: usize = 100;
 
 /// React `ObjectSearchObjectType`.
-#[allow(dead_code)] // VM mirror; consumed by the search, view and tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectType {
     Table,
@@ -101,7 +103,6 @@ impl ObjectType {
 }
 
 /// React `TableSqlActionKind` (the five table/view actions).
-#[allow(dead_code)] // VM mirror; consumed by the result rows and the tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableActionKind {
     OpenData,
@@ -112,32 +113,17 @@ pub enum TableActionKind {
 }
 
 impl TableActionKind {
-    pub const ALL: [Self; 5] = [
-        Self::OpenData,
-        Self::Select,
-        Self::Insert,
-        Self::Update,
-        Self::Ddl,
-    ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OpenData => "openData",
-            Self::Select => "select",
-            Self::Insert => "insert",
-            Self::Update => "update",
-            Self::Ddl => "ddl",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        pub fn key;
+        {
+            OpenData => ("openData", "objectSearch.openData"),
+            Select => ("select", "objectSearch.select"),
+            Insert => ("insert", "objectSearch.insert"),
+            Update => ("update", "objectSearch.update"),
+            Ddl => ("ddl", "objectSearch.ddl"),
         }
-    }
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::OpenData => "objectSearch.openData",
-            Self::Select => "objectSearch.select",
-            Self::Insert => "objectSearch.insert",
-            Self::Update => "objectSearch.update",
-            Self::Ddl => "objectSearch.ddl",
-        }
+        pub const ALL: [Self; 5];
     }
 
     /// React `ACTION_COPY[kind].description` — a literal tooltip, not a locale key.
@@ -154,7 +140,6 @@ impl TableActionKind {
     }
 }
 
-#[allow(dead_code)] // index mirror; supplied by the host schema cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelationInfo {
     pub name: String,
@@ -162,7 +147,6 @@ pub struct RelationInfo {
     pub table_type: String,
 }
 
-#[allow(dead_code)] // index mirror; supplied by the host schema cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectInfo {
     pub name: String,
@@ -172,7 +156,6 @@ pub struct ObjectInfo {
 
 /// One loaded `SchemaObjectIndexEntry` slice. `columns` is the schemaStore
 /// table-name → column-names map (React accepts `columns` / `columnMap`).
-#[allow(dead_code)] // index mirror; supplied by the host schema cache.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SchemaIndexEntry {
     pub connection_id: String,
@@ -188,7 +171,6 @@ pub struct SchemaIndexEntry {
 }
 
 /// React `ObjectSearchResult` (without the SQL payload — the host builds it).
-#[allow(dead_code)] // VM mirror; consumed by result rows, actions and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjectSearchResult {
     pub id: String,
@@ -298,7 +280,6 @@ fn compare_results(a: &ObjectSearchResult, b: &ObjectSearchResult) -> std::cmp::
 
 /// React `searchSchemaObjects`: relations, their columns and standalone
 /// objects from loaded slices only. No command, credential or SQL execution.
-#[allow(dead_code)] // pure helper; consumed by the view and the tests.
 pub fn search_schema_objects(index: &[SchemaIndexEntry], query: &str) -> Vec<ObjectSearchResult> {
     let query = query.trim();
     let mut results = Vec::new();
@@ -429,7 +410,6 @@ pub fn search_schema_objects(index: &[SchemaIndexEntry], query: &str) -> Vec<Obj
 }
 
 /// Host-owned projection of the dialog props.
-#[allow(dead_code)] // VM surface; owned by the navigator host.
 #[derive(Clone, Debug, Default)]
 pub struct GlobalObjectSearchVm {
     pub open: bool,
@@ -439,14 +419,12 @@ pub struct GlobalObjectSearchVm {
 
 impl GlobalObjectSearchVm {
     /// React `searchSchemaObjects(index, query)` memo.
-    #[allow(dead_code)] // pure projection; consumed by the view and tests.
     pub fn results(&self) -> Vec<ObjectSearchResult> {
         search_schema_objects(&self.index, self.query.text.trim())
     }
 }
 
 /// The two intents the view asks the host to perform.
-#[allow(dead_code)] // host port; remove when the navigator host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectSearchAction {
     Close,
@@ -458,20 +436,7 @@ pub enum ObjectSearchAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectSearchAction) + 'static>;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: ObjectSearchAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Render the dialog into `layer`. A closed React `Dialog` mounts nothing.
-#[allow(dead_code)] // consumer: the connection navigator host (not landed).
 pub fn build<S: 'static>(
     vm: &GlobalObjectSearchVm,
     query_edit: Option<EditFn<S>>,
@@ -534,11 +499,7 @@ fn build_dialog<S: 'static>(
     } else {
         field = field.disabled(true);
     }
-    let input_row = row()
-        .key(format!("{ROOT}-input-row"))
-        .w_full()
-        .gap(6.0)
-        .center_y()
+    let input_row = layout::aligned_row(format!("{ROOT}-input-row"), 6.0)
         .child(icon(&ICON_SEARCH, 16.0).color(k.c.text_muted))
         .child(field.build(dark));
     let mut input_row = input_row;
@@ -558,10 +519,7 @@ fn build_dialog<S: 'static>(
         );
     }
 
-    let mut list = col()
-        .key(format!("{ROOT}-results"))
-        .w_full()
-        .min_w(0.0)
+    let mut list = layout::flexible_column(format!("{ROOT}-results"))
         .max_h(320.0)
         .border(1.0, k.c.border_muted)
         .radius(6.0)
@@ -591,11 +549,7 @@ fn build_dialog<S: 'static>(
         }
     }
 
-    let body = col()
-        .key(format!("{ROOT}-body"))
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0)
+    let body = layout::flexible_stack(format!("{ROOT}-body"), 12.0)
         .child(input_row)
         .child(list);
     Dialog::new(
@@ -672,41 +626,40 @@ fn result_row<S: 'static>(
             .key(format!("{ROOT}-result-type"))
             .color(k.c.text_weak),
     );
-    let mut item = col()
-        .key(identity.as_ref().map_or_else(
+    let mut item = layout::flexible_stack(
+        identity.as_ref().map_or_else(
             || "global-object-search-result".to_owned(),
             |id| format!("{ROOT}-result-{id}"),
-        ))
-        .w_full()
-        .min_w(0.0)
-        .gap(2.0)
-        .child(name_row)
-        .child(
-            text(format!("{context} · {matched}"))
-                .key(format!("{ROOT}-result-context"))
-                .color(k.c.text_muted)
-                .wrap()
-                .min_w(0.0),
-        );
+        ),
+        2.0,
+    )
+    .child(name_row)
+    .child(
+        text(format!("{context} · {matched}"))
+            .key(format!("{ROOT}-result-context"))
+            .color(k.c.text_muted)
+            .wrap()
+            .min_w(0.0),
+    );
 
     if !native && result.object_type.is_relation() {
         let mut actions = row().w_full().gap(4.0).flex_wrap().center_y();
         for action in &result.actions {
             actions = actions.child(
-                Button::new(t(action.key()))
-                    .variant(if *action == TableActionKind::OpenData {
+                crate::ui::button::small(
+                    t(action.key()),
+                    if *action == TableActionKind::OpenData {
                         ButtonVariant::Neutral
                     } else {
                         ButtonVariant::Ghost
-                    })
-                    .control_size(ControlSize::Small)
-                    .help(action.description())
-                    .on_press(emit(
-                        on_action,
-                        ObjectSearchAction::OpenTableAction(result.clone(), *action),
-                    ))
-                    .build(k)
-                    .key(format!("object-search-action-{}", action.as_str())),
+                    },
+                )
+                .help(action.description())
+                .on_press(emit(
+                    on_action,
+                    ObjectSearchAction::OpenTableAction(result.clone(), *action),
+                ))
+                .build_keyed(k, format!("object-search-action-{}", action.as_str())),
             );
         }
         item = item.child(actions);

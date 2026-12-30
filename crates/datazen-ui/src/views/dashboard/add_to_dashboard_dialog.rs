@@ -61,20 +61,22 @@
 //! `TextField` (the ported-dialog convention); `Plus` is the registry
 //! `ICON_PLUS` at 12pt (React `h-3 w-3`).
 
+use crate::ui::button;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{icon, row, text, El, TextEdit, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::ICON_PLUS;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// React's `Dashboard` projection — the dialog reads only `id` and `name`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DashboardOptionVm {
     pub id: String,
@@ -82,7 +84,6 @@ pub struct DashboardOptionVm {
 }
 
 /// The confirm payload: React's `onConfirm(dashboardId | 'new', newName?)`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AddToDashboardTarget {
     /// `onConfirm('new', name)` — the name defaults to
@@ -94,7 +95,6 @@ pub enum AddToDashboardTarget {
 
 /// Every `useState` of the React component plus the open flag, kept in the
 /// owning state `S`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, Default)]
 pub struct AddToDashboardState {
     /// React's `open` prop; `false` paints nothing at all.
@@ -119,7 +119,6 @@ pub struct AddToDashboardState {
     pub picker_open: bool,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl AddToDashboardState {
     /// The `open` effect's synchronous half: start loading, leave the
     /// create-new branch, prefill the default name. Stale `dashboards` and
@@ -249,94 +248,46 @@ impl AddToDashboardState {
     }
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-type CloseFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-type ChooseFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-type ModeFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-type BeginNewFn<S> = Rc<dyn Fn(&mut S, u64) -> bool + 'static>;
-
-type ConfirmFn<S> = Rc<dyn Fn(&mut S, AddToDashboardTarget) + 'static>;
-
 /// Builder for the dialog, generic over the app state `S` that owns the
 /// state (the ported-dialog pattern of `components/connection`).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub struct AddToDashboardDialog<'a, S: 'static> {
     key: &'a str,
     state: &'a AddToDashboardState,
-    on_close: Option<CloseFn<S>>,
-    on_select: Option<ChooseFn<S>>,
-    on_begin_new: Option<BeginNewFn<S>>,
-    on_back_existing: Option<ModeFn<S>>,
-    on_toggle_picker: Option<ModeFn<S>>,
-    on_close_picker: Option<ModeFn<S>>,
-    on_confirm: Option<ConfirmFn<S>>,
     name_edit: Option<Box<dyn FnOnce(TextField<'a>) -> TextField<'a>>>,
+    callbacks: Callbacks<S>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
+crate::ui::callback_group! {
+    Callbacks<S> for AddToDashboardDialog<'_, S> {
+        /// Header close / Escape / scrim / footer cancel.
+        on_close(&mut S);
+        /// A dashboard picked from the list.
+        on_select(&mut S, String);
+        /// Enter create mode for the expected opening; reporting success moves focus.
+        on_begin_new(&mut S, u64) -> bool;
+        /// The select-existing link.
+        /// The picker trigger's press: flip the host's `picker_open`. The kit
+        /// `Select` contract requires an enabled select to open; React's `Select`
+        /// owns the flag inside the component, the host owns it here.
+        on_toggle_picker(&mut S);
+        /// Outside press / Escape closing the listbox.
+        on_close_picker(&mut S);
+        on_back_existing(&mut S);
+        /// The OK action: the only place the confirm payload leaves the dialog.
+        /// The payload is computed from the state at build time — the immediate
+        /// mode equivalent of React reading the state inside `handleConfirm`.
+        on_confirm(&mut S, AddToDashboardTarget);
+    }
+}
+
 impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
     pub fn new(key: &'a str, state: &'a AddToDashboardState) -> Self {
         Self {
             key,
             state,
-            on_close: None,
-            on_toggle_picker: None,
-            on_close_picker: None,
-            on_select: None,
-            on_begin_new: None,
-            on_back_existing: None,
-            on_confirm: None,
+            callbacks: Default::default(),
             name_edit: None,
         }
-    }
-
-    /// Header close / Escape / scrim / footer cancel.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// A dashboard picked from the list.
-    pub fn on_select(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
-    }
-
-    /// Enter create mode for the expected opening; reporting success moves focus.
-    pub fn on_begin_new(mut self, f: impl Fn(&mut S, u64) -> bool + 'static) -> Self {
-        self.on_begin_new = Some(Rc::new(f));
-        self
-    }
-
-    /// The select-existing link.
-    /// The picker trigger's press: flip the host's `picker_open`. The kit
-    /// `Select` contract requires an enabled select to open; React's `Select`
-    /// owns the flag inside the component, the host owns it here.
-    pub fn on_toggle_picker(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_picker = Some(Rc::new(f));
-        self
-    }
-
-    /// Outside press / Escape closing the listbox.
-    pub fn on_close_picker(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_picker = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_back_existing(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_back_existing = Some(Rc::new(f));
-        self
-    }
-
-    /// The OK action: the only place the confirm payload leaves the dialog.
-    /// The payload is computed from the state at build time — the immediate
-    /// mode equivalent of React reading the state inside `handleConfirm`.
-    pub fn on_confirm(mut self, f: impl Fn(&mut S, AddToDashboardTarget) + 'static) -> Self {
-        self.on_confirm = Some(Rc::new(f));
-        self
     }
 
     /// The name input's edit projection into `S` (`React onChange`), the
@@ -369,7 +320,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         dialog = dialog.footer(self.cancel_button(&panel));
         dialog = dialog.footer(self.confirm_button(&panel));
         // `on_close` leaves `self` before the consuming `body` call.
-        let close = self.on_close.clone();
+        let close = self.callbacks.on_close.clone();
         for child in self.body(&panel, dark, layer) {
             dialog = dialog.child(child);
         }
@@ -386,10 +337,8 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
 
     fn cancel_button(&self, k: &Kit) -> El {
         let key = format!("{}-cancel", self.key);
-        let button = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large); // React h-8
-        if let Some(close) = &self.on_close {
+        let button = button::large(t("common.cancel"), ButtonVariant::Ghost); // React h-8
+        if let Some(close) = &self.callbacks.on_close {
             let press = Rc::clone(close);
             let enter = Rc::clone(close);
             return crate::ui::dialog::focused_enter(
@@ -407,10 +356,9 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
 
     fn confirm_button(&self, k: &Kit) -> El {
         const KEY: &str = "add-to-dashboard-confirm";
-        let button = Button::new(t("common.ok"))
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Large);
+        let button = button::large(t("common.ok"), ButtonVariant::Submit);
         if let Some(confirm) = self
+            .callbacks
             .on_confirm
             .as_ref()
             .filter(|_| self.state.can_confirm())
@@ -460,40 +408,31 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         // another board's ID. Preserve normal labels and disambiguate only
         // collisions against the entire current label set.
         let labels = picker_labels(&self.state.dashboards);
-        let values: Vec<&str> = self
-            .state
-            .dashboards
-            .iter()
-            .map(|d| d.id.as_str())
-            .collect();
-        let current = values
-            .iter()
-            .position(|id| *id == self.state.selection)
-            .map(|index| labels[index].as_str());
-
-        let mut select = Select::new("dashboard-target-select", &labels)
-            .values(&values)
-            .current(current)
-            .placeholder(t("dashboard.selectPanel"))
-            .open(self.state.picker_open);
+        let mut select = Select::from_pairs(
+            "dashboard-target-select",
+            self.state.dashboards.iter().map(|d| &d.id).zip(labels),
+        )
+        .selected_or(&self.state.selection, None)
+        .placeholder(t("dashboard.selectPanel"))
+        .open(self.state.picker_open);
         // The kit's contract: an enabled select must be able to open. The
         // host owns the flag; a host that wires no callback simply keeps the
         // flag where it is (the listbox opens and closes within one frame).
         {
-            let toggle = self.on_toggle_picker.clone();
+            let toggle = self.callbacks.on_toggle_picker.clone();
             select = select.on_toggle(move |s: &mut S| {
                 if let Some(f) = &toggle {
                     f(s);
                 }
             });
-            let close = self.on_close_picker.clone();
+            let close = self.callbacks.on_close_picker.clone();
             select = select.on_close(move |s: &mut S| {
                 if let Some(f) = &close {
                     f(s);
                 }
             });
         }
-        if let Some(select_cb) = &self.on_select {
+        if let Some(select_cb) = &self.callbacks.on_select {
             let select_cb = Rc::clone(select_cb);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 select_cb(s, value.to_owned());
@@ -501,7 +440,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         }
 
         let mut new_link = row().key("dashboard-target-new").gap(4.0).center_y();
-        if let Some(begin_new) = &self.on_begin_new {
+        if let Some(begin_new) = &self.callbacks.on_begin_new {
             let begin_new = Rc::clone(begin_new);
             let epoch = self.state.open_epoch;
             let editable = self.name_edit.is_some();
@@ -510,35 +449,23 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
                     tx.focus("dashboard-new-panel-name", true);
                 }
             };
-            new_link = crate::ui::dialog::focused_enter(
+            new_link = crate::ui::dialog::on_activate(
                 new_link
                     .role("button")
                     .label(t("dashboard.createNewPanel"))
-                    .focusable(true)
-                    .on_press_tx(activate.clone()),
+                    .focusable(true),
                 "dashboard-target-new".to_owned(),
                 activate,
             );
         }
 
-        col()
-            .key("add-to-dashboard-dialog")
-            .w_full()
-            .gap(8.0) // React space-y-2
-            .child(
-                text(t("dashboard.selectPanel"))
-                    .font(type_xs())
-                    .color(k.c.text_muted),
-            )
+        layout::stack("add-to-dashboard-dialog", 8.0) // React space-y-2
+            .child(k.muted_text(t("dashboard.selectPanel"), type_xs()))
             .child(select.build(k, layer).h(36.0).fill(k.c.surface_float))
             .child(
                 new_link
                     .child(icon(&ICON_PLUS, 12.0).color(k.c.text_accent))
-                    .child(
-                        text(t("dashboard.createNewPanel"))
-                            .font(type_xs())
-                            .color(k.c.text_accent),
-                    ),
+                    .child(k.accent_text(t("dashboard.createNewPanel"), type_xs())),
             )
     }
 
@@ -548,10 +475,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .placeholder(t("dashboard.name"))
             .height(40.0)
             .pad_x(12.0)
-            .radius(k.radius.md)
-            .fill(k.c.surface_float)
-            .border(1.0, k.c.border_base)
-            .w_full();
+            .framed(k, k.radius.md, k.c.surface_float);
         if let Some(edit) = self.name_edit {
             field = edit(field);
         }
@@ -560,11 +484,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .focus_within_ring(1.0, -1.0, k.c.border_focus);
 
         let key = format!("{}-select-existing", self.key);
-        let mut existing_link = text(t("dashboard.selectExisting"))
-            .key(key.clone())
-            .font(type_xs())
-            .color(k.c.text_accent);
-        if let Some(back) = &self.on_back_existing {
+        let mut existing_link = k
+            .accent_text(t("dashboard.selectExisting"), type_xs())
+            .key(key.clone());
+        if let Some(back) = &self.callbacks.on_back_existing {
             let press = Rc::clone(back);
             let enter = Rc::clone(back);
             existing_link = crate::ui::dialog::focused_enter(
@@ -577,10 +500,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             );
         }
 
-        let mut branch = col()
-            .key("add-to-dashboard-dialog")
-            .w_full()
-            .gap(8.0) // React space-y-2
+        let mut branch = layout::stack("add-to-dashboard-dialog", 8.0) // React space-y-2
             .child(
                 text(t("dashboard.createNewPanel"))
                     .key(format!("{}-create-new-title", self.key))

@@ -1,4 +1,7 @@
 //! Confirmation for a saved tunnel and its reviewed connection references.
+use crate::ui::button;
+use crate::ui::kit::KitBorder;
+use crate::ui::typography;
 use datazen_ui_api::{NativeTunnelDeleteError as Error, NativeTunnelDeleteReview};
 use rune::Tx;
 
@@ -105,22 +108,18 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
         return;
     };
     let epoch = state.native_tunnels.epoch;
-    let mut body = col().key("tunnel-delete-body").w_full().gap(8.0).min_w(0.0);
+    let mut body = crate::ui::layout::stack("tunnel-delete-body", 8.0).min_w(0.0);
     if let Some(review) = &request.review {
         if review.connection_names.is_empty() {
             body = body.child(
-                text(t("settings.tunnels.delete.noReferences"))
+                typography::caption(k, t("settings.tunnels.delete.noReferences"))
                     .key("tunnel-delete-no-references")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
         } else {
             body = body.child(
-                text(t("settings.tunnels.delete.affected"))
+                typography::caption(k, t("settings.tunnels.delete.affected"))
                     .key("tunnel-delete-affected-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
             for (index, name) in review.connection_names.iter().enumerate() {
@@ -129,9 +128,7 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
                         .w_full()
                         .px(12.0)
                         .py(8.0)
-                        .radius(6.0)
-                        .border(1.0, k.c.border_base)
-                        .fill(k.c.surface_base)
+                        .framed(k, 6.0, k.c.surface_base)
                         .child(
                             text(name.clone())
                                 .key(format!("tunnel-delete-affected-{index}"))
@@ -142,10 +139,8 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
             }
         }
         body = body.child(
-            text(t("settings.tunnels.delete.unbindHint"))
+            typography::caption(k, t("settings.tunnels.delete.unbindHint"))
                 .key("tunnel-delete-unbind-hint")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
                 .wrap(),
         );
     }
@@ -161,9 +156,7 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
     let cancel_key = "tunnel-delete-cancel";
     let confirm_key = "tunnel-delete-confirm";
     let cancel_button = focused_enter(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Large)
+        button::large(t("common.cancel"), ButtonVariant::Outline)
             .on_press(move |s| cancel(s, epoch))
             .build(k)
             .h(36.0)
@@ -172,9 +165,7 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
         move |s, _| cancel(s, epoch),
     );
     let confirm_button = focused_enter(
-        Button::new(t("settings.tunnels.delete.confirm"))
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Large)
+        button::large(t("settings.tunnels.delete.confirm"), ButtonVariant::Danger)
             .disabled(request.review.is_none())
             .on_press_tx(move |s, tx| confirm(s, epoch, tx))
             .build(&solid_danger(k))

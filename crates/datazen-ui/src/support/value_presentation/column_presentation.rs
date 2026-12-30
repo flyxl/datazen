@@ -36,6 +36,9 @@
 
 use std::collections::BTreeMap;
 
+pub use super::contracts::ConfigValidationProblem as ColumnPresentationOverrideProblem;
+use super::timestamp_config::read_nested_options;
+use super::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 use crate::support::value_presentation::contracts::{
     ColumnPresentationOverride, ColumnSource, ConfigValidationResult, PreparedPresentation,
     PresentationColumnContext, PresentationEnvironment, PresentationPrepareInput,
@@ -47,17 +50,6 @@ use crate::support::value_presentation::presentation_plan::{
     ValuePresentationSnapshot,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
-use crate::support::value_presentation::timestamp_config::{
-    validate_timestamp_options, TimestampOptions, TimestampOptionsValidation,
-};
-use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
-
-/// Pathed validation problem (same shape as T02's).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnPresentationOverrideProblem {
-    pub path: String,
-    pub message: String,
-}
 
 /// `validate_column_presentation_override`'s result.
 #[derive(Debug, PartialEq)]
@@ -98,112 +90,68 @@ impl<'b> ColumnSourceBase<'b> {
 pub fn validate_column_presentation_override(
     input: &serde_json::Value,
 ) -> ColumnPresentationOverrideValidation {
+    match validate_override(input, char::is_whitespace) {
+        Ok(value) => ColumnPresentationOverrideValidation::Ok(value),
+        Err(problems) => ColumnPresentationOverrideValidation::Err(problems),
+    }
+}
+
+/// The dialog additionally treats U+FEFF as whitespace in renderer IDs.
+/// Persisted configurations retain their original whitespace policy.
+pub(crate) fn validate_override(
+    input: &serde_json::Value,
+    whitespace: fn(char) -> bool,
+) -> Result<ColumnPresentationOverride, Vec<ColumnPresentationOverrideProblem>> {
+    use serde_json::Value;
+    use ColumnPresentationOverrideProblem as Problem;
+
     let Some(object) = input.as_object() else {
-        return ColumnPresentationOverrideValidation::Err(vec![
-            ColumnPresentationOverrideProblem {
-                path: String::new(),
-                message: "expected an object".to_string(),
-            },
-        ]);
+        return Err(vec![Problem::new("", "expected an object")]);
     };
-    let problems: &mut Vec<ColumnPresentationOverrideProblem> = &mut Vec::new();
-    let mode = object.get("mode").and_then(serde_json::Value::as_str);
-
-    if mode == Some("inherit") || mode == Some("raw") {
-        for key in object.keys() {
-            if key != "mode" {
-                problems.push(ColumnPresentationOverrideProblem {
-                    path: key.clone(),
-                    message: "unknown field".to_string(),
-                });
-            }
-        }
-        if !problems.is_empty() {
-            return ColumnPresentationOverrideValidation::Err(std::mem::take(problems));
-        }
-        return ColumnPresentationOverrideValidation::Ok(match mode {
-            Some("raw") => ColumnPresentationOverride::Raw,
-            _ => ColumnPresentationOverride::Inherit,
-        });
-    }
-    if mode != Some("custom") {
-        return ColumnPresentationOverrideValidation::Err(vec![
-            ColumnPresentationOverrideProblem {
-                path: "mode".to_string(),
-                message: "expected \"inherit\", \"raw\" or \"custom\"".to_string(),
-            },
-        ]);
-    }
-
-    let mut renderer_id: Option<String> = None;
-    match object.get("rendererId") {
-        Some(serde_json::Value::String(value)) => {
-            let trimmed = value.trim();
-            if trimmed.is_empty() {
-                problems.push(ColumnPresentationOverrideProblem {
-                    path: "rendererId".to_string(),
-                    message: "must not be empty".to_string(),
-                });
-            } else if trimmed.chars().any(char::is_whitespace) {
-                problems.push(ColumnPresentationOverrideProblem {
-                    path: "rendererId".to_string(),
-                    message: "must not contain whitespace".to_string(),
-                });
+    let mut problems = Vec::new();
+    let mode = object.get("mode").and_then(Value::as_str);
+    let candidate = match mode {
+        Some("inherit") => Some(ColumnPresentationOverride::Inherit),
+        Some("raw") => Some(ColumnPresentationOverride::Raw),
+        Some("custom") => {
+            let id = object
+                .get("rendererId")
+                .and_then(Value::as_str)
+                .map(|s| s.trim_matches(whitespace));
+            let message = match id {
+                None => Some("expected a string"),
+                Some("") => Some("must not be empty"),
+                Some(value) if value.contains(whitespace) => Some("must not contain whitespace"),
+                Some(TIMESTAMP_CONTRIBUTION_ID) => None,
+                Some(_) => Some("unknown renderer"),
+            };
+            if let Some(message) = message {
+                problems.push(Problem::new("rendererId", message));
+                None
             } else {
-                renderer_id = Some(trimmed.to_string());
+                read_nested_options(object.get("options"), &mut problems).map(|options| {
+                    ColumnPresentationOverride::Custom {
+                        renderer_id: TIMESTAMP_CONTRIBUTION_ID.into(),
+                        options: serde_json::json!(options),
+                    }
+                })
             }
         }
-        _ => problems.push(ColumnPresentationOverrideProblem {
-            path: "rendererId".to_string(),
-            message: "expected a string".to_string(),
-        }),
-    }
-
-    let mut options: Option<TimestampOptions> = None;
-    match &renderer_id {
-        Some(renderer) if renderer != TIMESTAMP_CONTRIBUTION_ID => {
-            problems.push(ColumnPresentationOverrideProblem {
-                path: "rendererId".to_string(),
-                message: "unknown renderer".to_string(),
-            });
+        _ => {
+            return Err(vec![Problem::new(
+                "mode",
+                "expected \"inherit\", \"raw\" or \"custom\"",
+            )])
         }
-        Some(_) => match validate_timestamp_options(
-            object.get("options").unwrap_or(&serde_json::Value::Null),
-        ) {
-            TimestampOptionsValidation::Ok(validated) => options = Some(validated),
-            TimestampOptionsValidation::Err(option_problems) => {
-                for problem in option_problems {
-                    problems.push(ColumnPresentationOverrideProblem {
-                        path: format!("options.{}", problem.path),
-                        message: problem.message,
-                    });
-                }
-            }
-        },
-        None => {}
-    }
-
+    };
     for key in object.keys() {
-        if !matches!(key.as_str(), "mode" | "rendererId" | "options") {
-            problems.push(ColumnPresentationOverrideProblem {
-                path: key.clone(),
-                message: "unknown field".to_string(),
-            });
+        if key != "mode"
+            && !(mode == Some("custom") && matches!(key.as_str(), "rendererId" | "options"))
+        {
+            problems.push(Problem::new(key, "unknown field"));
         }
     }
-
-    if !problems.is_empty() || renderer_id.is_none() || options.is_none() {
-        return ColumnPresentationOverrideValidation::Err(std::mem::take(problems));
-    }
-
-    // The canonical override stores the validated options in their stored
-    // JSON shape (byte-identical to React's canonical object).
-    let canonical_options =
-        serde_json::to_value(options.expect("checked above")).expect("validated options serialize");
-    ColumnPresentationOverrideValidation::Ok(ColumnPresentationOverride::Custom {
-        renderer_id: renderer_id.expect("checked above"),
-        options: canonical_options,
-    })
+    candidate.filter(|_| problems.is_empty()).ok_or(problems)
 }
 
 /// The column's current override from the snapshot: `inherit` when there
@@ -277,7 +225,7 @@ pub fn format_column_presentation_sample_value(value: &serde_json::Value) -> Str
 }
 
 /// The panel preview result (the T07 preview shape).
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnPresentationPreview {
     Unavailable {
         sample: serde_json::Value,
@@ -297,7 +245,7 @@ pub enum ColumnPresentationPreview {
     },
 }
 
-fn map_presentation_result(
+pub(crate) fn map_presentation_result(
     result: PresentationResult,
     sample: serde_json::Value,
 ) -> ColumnPresentationPreview {
@@ -375,16 +323,7 @@ pub fn compute_column_presentation_preview(
             let config = match validated {
                 ConfigValidationResult::Ok(config) => config,
                 ConfigValidationResult::Err(problems) => {
-                    return ColumnPresentationPreview::Invalid {
-                        problems: problems
-                            .into_iter()
-                            .map(|problem| ColumnPresentationOverrideProblem {
-                                path: problem.path,
-                                message: problem.message,
-                            })
-                            .collect(),
-                        sample,
-                    };
+                    return ColumnPresentationPreview::Invalid { problems, sample };
                 }
             };
             let column_context: PresentationColumnContext<'_> = build_presentation_column_context(

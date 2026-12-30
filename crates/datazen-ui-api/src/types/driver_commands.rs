@@ -20,53 +20,31 @@
 
 use serde::{Deserialize, Serialize};
 
-/// React `CommandCategory` — `'query' | 'mutate' | 'admin' | 'observe' |
-/// 'pubSub' | 'stream' | 'io'` — what kind of work a driver command does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CommandCategory {
-    Query,
-    Mutate,
-    Admin,
-    Observe,
-    PubSub,
-    Stream,
-    Io,
-}
-
-impl CommandCategory {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Query => "query",
-            Self::Mutate => "mutate",
-            Self::Admin => "admin",
-            Self::Observe => "observe",
-            Self::PubSub => "pubSub",
-            Self::Stream => "stream",
-            Self::Io => "io",
-        }
+wire_enum! {
+    /// React `CommandCategory` — `'query' | 'mutate' | 'admin' | 'observe' |
+    /// 'pubSub' | 'stream' | 'io'` — what kind of work a driver command does.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum CommandCategory {
+        Query => "query",
+        Mutate => "mutate",
+        Admin => "admin",
+        Observe => "observe",
+        PubSub => "pubSub",
+        Stream => "stream",
+        Io => "io",
     }
 }
 
-/// React `CommandAccessLevel` — `'read' | 'write' | 'highRisk'` — how
-/// dangerous a driver command is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CommandAccessLevel {
-    Read,
-    Write,
-    HighRisk,
-}
-
-impl CommandAccessLevel {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::Write => "write",
-            Self::HighRisk => "highRisk",
-        }
+wire_enum! {
+    /// React `CommandAccessLevel` — `'read' | 'write' | 'highRisk'` — how
+    /// dangerous a driver command is.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum CommandAccessLevel {
+        Read => "read",
+        Write => "write",
+        HighRisk => "highRisk",
     }
 }
 

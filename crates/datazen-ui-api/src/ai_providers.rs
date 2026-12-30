@@ -39,9 +39,6 @@
 //!   `providerType` are explicitly overridden).
 //! - DeepSeek/Ollama are the documented exception: the backend's stale
 //!   defaults are discarded wholesale and the canonical preset is used.
-//! - No production `unwrap`/`expect`: the lookup is an exhaustive `match`
-//!   over the closed enum, and the final table walk uses an explicit `match`
-//!   on `HashMap::get` (every key was inserted one line earlier).
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -266,38 +263,19 @@ fn merge_provider(provider: &ProviderListItem, preset: &ProviderListItem) -> Pro
 /// provider ids are dropped (React's `isKnownProviderType` guard); duplicate
 /// ids take the last entry (JS `Map.set` overwrites).
 pub fn normalize_ai_providers(providers: &[ProviderListItem]) -> Vec<ProviderListItem> {
-    let mut by_type: HashMap<AiProviderType, ProviderListItem> = HashMap::new();
-
-    for provider in providers {
-        if !is_known_provider_type(provider.provider_type.as_str()) {
-            continue;
-        }
-        let preset = provider_preset(provider.provider_type);
-        // DeepSeek/Ollama historically shipped stale backend defaults; keep
-        // the frontend canonical endpoints so existing profiles migrate
-        // predictably (React's explicit early-continue).
-        if matches!(
-            provider.provider_type,
-            AiProviderType::DeepSeek | AiProviderType::Ollama
-        ) {
-            by_type.insert(provider.provider_type, preset);
-            continue;
-        }
-        by_type.insert(provider.provider_type, merge_provider(provider, &preset));
-    }
-
-    for &kind in &PROVIDER_ORDER {
-        by_type.entry(kind).or_insert_with(|| provider_preset(kind));
-    }
-
-    PROVIDER_ORDER
+    let by_type: HashMap<_, _> = providers
         .iter()
-        .map(|&kind| match by_type.get(&kind) {
-            Some(item) => item.clone(),
-            // Unreachable after the fill loop above, but explicit rather
-            // than an `unwrap`: a future change to PROVIDER_ORDER cannot
-            // turn this into a panic.
-            None => provider_preset(kind),
+        .map(|provider| (provider.provider_type, provider))
+        .collect();
+    PROVIDER_ORDER
+        .into_iter()
+        .map(|kind| {
+            let preset = provider_preset(kind);
+            match (kind, by_type.get(&kind)) {
+                // Both providers historically advertised stale backend defaults.
+                (AiProviderType::DeepSeek | AiProviderType::Ollama, _) | (_, None) => preset,
+                (_, Some(provider)) => merge_provider(provider, &preset),
+            }
         })
         .collect()
 }

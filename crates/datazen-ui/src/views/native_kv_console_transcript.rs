@@ -1,7 +1,7 @@
 //! Ephemeral, pane-owned console results. Never store submitted commands or raw errors.
 use super::{KvReply, KvWorkbench};
 use datazen_ui_api::native_kv::KvConsoleResult;
-use rune::{col, text, tok::Theme, El};
+use rune::{text, tok::Theme, El};
 use std::collections::LinkedList;
 
 // Linked nodes release their allocation on each eviction, including parked panes.
@@ -108,11 +108,7 @@ pub(super) fn record(vm: &mut KvWorkbench, id: u64, count: usize, reply: Result<
 }
 
 pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
-    let mut scroll = col()
-        .key("native-kv-console-output-scroll")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
+    let mut scroll = crate::ui::layout::pane("native-kv-console-output-scroll")
         .gap(4.0)
         .px(12.0)
         .py(8.0)
@@ -156,7 +152,7 @@ pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{DatabasePane, KvReadKind, KvTool, NativeKvDriver};
+    use super::super::{DatabasePane, KvReadKind, KvTool};
     use super::*;
 
     fn good(s: &str) -> KvConsoleResult {
@@ -200,7 +196,7 @@ mod tests {
 
     #[test]
     fn evicts_old_groups_and_releases_parked_payloads_under_global_limit() {
-        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 1);
+        let mut vm = KvWorkbench::new("owner".into(), 1);
         for id in 0..25 {
             record(&mut vm, id, 1, Ok(KvReply::Console(vec![good("ok")])));
         }
@@ -234,7 +230,7 @@ mod tests {
 
     #[test]
     fn rejects_wrong_generation_and_drops_on_suspend() {
-        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 4);
+        let mut vm = KvWorkbench::new("owner".into(), 4);
         let request = vm.request(KvReadKind::Tool(KvTool::Console("GET synthetic".into())));
         vm.tools.request = Some(request.request_id);
         let mut wrong = request.clone();

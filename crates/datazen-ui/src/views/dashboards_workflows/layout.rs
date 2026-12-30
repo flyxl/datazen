@@ -1,4 +1,6 @@
 use super::*;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
 
 fn legacy_widget<'a>(
     widgets: &'a [DashboardWidget],
@@ -96,11 +98,7 @@ fn layout_grid(
     } else {
         super::super::dashboard::DASHBOARD_GRID_COLUMNS as usize
     };
-    let mut grid = col()
-        .key("dashboard-report-grid")
-        .w_full()
-        .min_w(0.0)
-        .gap(GAP);
+    let mut grid = layout::flexible_column("dashboard-report-grid").gap(GAP);
     for indices in super::super::dashboard::dashboard_layout_grid_rows(identities, columns) {
         let mut grid_row = row().w_full().min_w(0.0).gap(GAP);
         for index in indices {
@@ -141,20 +139,19 @@ pub(super) fn report_tile(
         .gap(4.0)
         .px(8.0)
         .py(6.0)
-        .radius(8.0)
+        .framed(k, 8.0, k.c.bg_base)
         .shrink()
-        .fill(k.c.bg_base)
-        .border(1.0, k.c.border_base)
         .child(
             super::super::dashboard::chart_widget_tile::card_header_shell(
                 format!("widget-head-{}", widget.id),
-                text(if native {
-                    widget.title.clone()
-                } else {
-                    format!("#{} · {} · {}", widget.id, widget.title, widget.kind)
-                })
-                .font(type_::LABEL)
-                .color(theme.text),
+                crate::ui::typography::label(
+                    theme,
+                    if native {
+                        widget.title.clone()
+                    } else {
+                        format!("#{} · {} · {}", widget.id, widget.title, widget.kind)
+                    },
+                ),
             )
             .h(24.0)
             .children(action)
@@ -209,11 +206,7 @@ pub(super) fn native_report_grid(
         )
     } else {
         let count = widgets.len() + usize::from(!state.dashboard_report_open);
-        col()
-            .key("dashboard-report-grid")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0)
+        layout::flexible_stack("dashboard-report-grid", 12.0)
             .equal_columns(responsive_columns)
             .children((0..count).map(|index| match widgets.get(index) {
                 Some(widget) => {
@@ -232,18 +225,14 @@ pub(super) fn native_report_grid(
                 None => add_report_tile(k, fallback_track_width),
             }))
     };
-    col()
-        .key(if widgets.is_empty() {
-            "dashboard-empty"
-        } else {
-            "dashboard-widget-list"
-        })
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .padding(16.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(grid)
+    layout::pane(if widgets.is_empty() {
+        "dashboard-empty"
+    } else {
+        "dashboard-widget-list"
+    })
+    .padding(16.0)
+    .scroll(ScrollSpec {
+        stick_bottom: false,
+    })
+    .child(grid)
 }

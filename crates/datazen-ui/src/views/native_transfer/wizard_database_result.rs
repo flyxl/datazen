@@ -4,8 +4,9 @@
 //! contract. Keep the compact receipt path for legacy and unsupported drivers;
 //! never invent a Job id, recovery verdict, or commit evidence.
 
+use crate::ui::layout;
 use datazen_ui_api::native_database_transfer::{Applied, Outcome};
-use rune::{col, text, El};
+use rune::{text, El};
 
 use crate::{
     components::migration::migration_job_verdict_panel::{
@@ -14,17 +15,14 @@ use crate::{
     i18n::t,
     state_def::AppState,
     ui::{copyable::CopyableError, kit::kit, theme::colors},
-    views::data_transfer::{
-        data_transfer_attached_jobs::JobState,
-        data_transfer_terminal_results::{derive_migration_job_verdict, MigrationJobVerdictInput},
-    },
+    views::data_transfer::{derive_migration_job_verdict, JobState, MigrationJobVerdictInput},
 };
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
     let form = &state.native_transfer.database_transfer;
     if form.running {
-        return col().key("data-transfer-result").w_full().child(
-            crate::views::native_transfer::wizard::card(dark)
+        return layout::full_column("data-transfer-result").child(
+            crate::views::native_transfer::wizard_chrome::card(dark)
                 .padding(24.0)
                 .child(
                     text(t(if form.cancellation_requested {
@@ -38,12 +36,12 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         );
     }
     if let Some(applied) = &form.applied {
-        return col().key("data-transfer-result").w_full().child(
+        return layout::full_column("data-transfer-result").child(
             MigrationJobVerdictPanel::<AppState>::new(verdict_panel_vm(applied)).build(dark),
         );
     }
 
-    let mut panel = crate::views::native_transfer::wizard::card(dark)
+    let mut panel = crate::views::native_transfer::wizard_chrome::card(dark)
         .key("data-transfer-result")
         .padding(24.0);
     if let Some(message) = &form.error {
@@ -52,7 +50,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
                 .build::<AppState>(kit(dark)),
         );
     }
-    col().key("data-transfer-result-root").w_full().child(panel)
+    layout::full_column("data-transfer-result-root").child(panel)
 }
 
 fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
@@ -167,15 +165,7 @@ fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
 fn job_verdict_panel_vm(
     job: &datazen_ui_api::native_database_transfer::TransferJobDetails,
 ) -> VerdictPanelVm {
-    use datazen_ui_api::native_database_transfer::TransferJobState;
-
-    let state = match job.state {
-        TransferJobState::Queued => JobState::Queued,
-        TransferJobState::Running => JobState::Running,
-        TransferJobState::Succeeded => JobState::Succeeded,
-        TransferJobState::Failed => JobState::Failed,
-        TransferJobState::Cancelled => JobState::Cancelled,
-    };
+    let state = job.state;
     let commit_boundaries = job
         .commit_boundaries
         .iter()

@@ -49,14 +49,17 @@
 // The production consumer is the `CreateDatabaseDialog` /
 // `CreateSchemaDialog` wiring task; until then the view is exercised by
 // `tests/admin_create_dialog.rs` only.
-#![allow(dead_code)]
 
+use crate::ui::kit::KitBorder;
+use crate::ui::typography::styled_text;
 use std::rc::Rc;
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
 use rune::tok::Family;
 use rune::TextEdit;
-use rune::{col, row, text, El, Key, KeyEvent, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, row, El, Key, KeyEvent, TextStyle, Tx};
+use rune_kit::ButtonVariant;
 
 use super::admin_create_dialog::AdminCreateDialogState;
 use crate::i18n::t;
@@ -161,9 +164,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
             .pad_x(12.0)
-            .radius(9.0)
-            .fill(k.c.surface_raised_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, 9.0, k.c.surface_raised_base)
             .placeholder(state.config().name_placeholder.clone())
             .on_edit(move |state: &mut S| edit_host(state).name_edit())
             .on_submit(move |state: &mut S, _tx: &mut Tx| {
@@ -179,10 +180,8 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .w_full()
             .gap(4.0)
             .child(
-                text(t(&state.config().name_label_key))
-                    .key("admin-create-name-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t(&state.config().name_label_key))
+                    .key("admin-create-name-label"),
             )
             .child(field)
     }
@@ -207,9 +206,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
             .pad_x(12.0)
-            .radius(9.0)
-            .fill(k.c.surface_raised_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, 9.0, k.c.surface_raised_base)
             .on_edit(move |state: &mut S| edit_host(state).optional_edit(&field_name));
         if let Some(placeholder) = field.placeholder() {
             input = input.placeholder(placeholder.to_string());
@@ -218,10 +215,8 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
             .w_full()
             .gap(4.0)
             .child(
-                text(state.field_label(field))
-                    .key(format!("admin-create-field-{}-label", field.name))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, state.field_label(field))
+                    .key(format!("admin-create-field-{}-label", field.name)),
             )
             .child(input.build(dark))
     }
@@ -234,13 +229,10 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
     ) -> El {
         let k = kit(dark);
         let cancel_label = t("common.cancel").to_string();
-        let mut cancel = Button::new(cancel_label.clone())
-            .variant(ButtonVariant::GhostMuted)
-            .control_size(ControlSize::ExtraLarge)
+        let mut cancel = button::extra_large(cancel_label.clone(), ButtonVariant::GhostMuted)
             .help(cancel_label)
             .disabled(self.state.running() && self.state.config().keep_open_while_running)
-            .build(k)
-            .key("admin-create-cancel");
+            .build_keyed(k, "admin-create-cancel");
         let press_host = Rc::clone(host);
         let key_host = Rc::clone(host);
         cancel = cancel
@@ -267,9 +259,7 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
     ) -> El {
         let state = self.state;
         let press_host = Rc::clone(host);
-        let mut submit = Button::new(title.to_string())
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::ExtraLarge)
+        let mut submit = button::extra_large(title.to_string(), ButtonVariant::Neutral)
             .help(title.to_string())
             .disabled(!state.can_create());
         if state.running() {
@@ -282,11 +272,11 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
                             .size(SpinnerSize::Lg)
                             .build(dark),
                     )
-                    .child(text(title).font(font).color(ink))
+                    .child(styled_text(title, font, ink))
             });
         }
         let primary = primary_kit(dark);
-        let mut submit = submit.build(&primary).key("admin-create-submit");
+        let mut submit = submit.build_keyed(&primary, "admin-create-submit");
         let key_host = Rc::clone(host);
         submit = submit
             .on_press(move |state: &mut S| press_host(state).create())

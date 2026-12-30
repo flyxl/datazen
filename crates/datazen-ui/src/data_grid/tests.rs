@@ -649,3 +649,59 @@ fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_loca
         )]
     );
 }
+
+// Deliberately use a non-stock key as well. The grid reads a capability
+// from the mounted adapter and cannot infer it from a profile label.
+pub(super) fn editor_profile(
+    engine: &str,
+) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'static>> {
+    use datazen_ui_api::native_navigator_objects::{EditorProfile, FileCatalog};
+    let engine = match engine {
+        "sqlite" | "SQLITE" => "sqlite",
+        "fixture-file" => "fixture-file",
+        "fixture-server" => return Some(EditorProfile::Sql),
+        _ => return None,
+    };
+    Some(EditorProfile::File(FileCatalog {
+        engine,
+        name: "main",
+    }))
+}
+
+pub(super) struct FileGrid;
+
+datazen_ui_api::default_desktop_ports!(FileGrid, except QueryPort);
+
+impl datazen_ui_api::ports::ConnectionPort for FileGrid {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl datazen_ui_api::ports::QueryPort for FileGrid {
+    fn native_editor_profile(
+        &self,
+        engine: &str,
+    ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'_>> {
+        editor_profile(engine)
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for FileGrid {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&datazen_ui_api::ColumnSort>,
+        _: Option<&datazen_ui_api::ColumnFilter>,
+    ) -> Result<datazen_ui_api::TablePage, String> {
+        Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl datazen_ui_api::DesktopAdapter for FileGrid {}

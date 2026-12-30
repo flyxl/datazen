@@ -155,12 +155,7 @@ impl crate::AppState {
         }
 
         let dialect = self
-            .desktop_connection
-            .as_ref()
-            .zip(self.desktop_connections.as_ref())
-            .and_then(|(connection, profiles)| {
-                profiles.iter().find(|profile| &profile.id == connection)
-            })
+            .current_desktop_profile()
             .and_then(|profile| {
                 crate::components::ai::ai_code_block_state::SqlDialect::from_value(&profile.engine)
             })

@@ -30,62 +30,16 @@
 //!   `replace`), so it returns owned `String`s, not React's template
 //!   callbacks.
 //!
-//! The full `lib/exportDialogShared.ts` port task (if the coordinator files
-//! one) can lift these items verbatim: they are `pub` and stateless.
+//! The API owns the four scope values used by this dialog.
 
 use crate::components::connection::batch_export_dialog::DataFormat;
 use crate::i18n::t;
-
-/// React's `ExportScope` union (`lib/exportData.ts`): what rows an export
-/// writes.
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum ExportScope {
-    /// The rows currently loaded on the page.
-    #[default]
-    CurrentPage,
-    /// The rows the caller marked selected.
-    Selected,
-    /// Every row of the table, streamed by the backend.
-    EntireTable,
-    /// The rows the active filters select, streamed by the backend (DB-15).
-    FilteredTable,
-}
-
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
-impl ExportScope {
-    /// The stored value behind the option (React's `option.value`).
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::CurrentPage => "current_page",
-            Self::Selected => "selected",
-            Self::EntireTable => "entire_table",
-            Self::FilteredTable => "filtered_table",
-        }
-    }
-
-    /// React's `value as ExportScope` (the select answers with the value).
-    pub fn from_value(value: &str) -> Self {
-        match value {
-            "selected" => Self::Selected,
-            "entire_table" => Self::EntireTable,
-            "filtered_table" => Self::FilteredTable,
-            _ => Self::CurrentPage,
-        }
-    }
-
-    /// The streaming scopes run through the backend exporter (React's
-    /// `isStreamingScope`).
-    pub fn is_streaming(self) -> bool {
-        matches!(self, Self::EntireTable | Self::FilteredTable)
-    }
-}
+pub use datazen_ui_api::ExportScope;
 
 /// React's `ARRAY_EXPORT_FORMAT_OPTIONS`: the DataTable export formats, in
 /// order. Item 3d: SQL UPDATE is offered — both export dialogs pass the
 /// primary key when known, and the Rust exporter falls back to the first
 /// column otherwise (the old frontend rule).
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 pub const ARRAY_EXPORT_FORMATS: [DataFormat; 8] = [
     DataFormat::Csv,
     DataFormat::Tsv,
@@ -100,7 +54,6 @@ pub const ARRAY_EXPORT_FORMATS: [DataFormat; 8] = [
 /// One format entry with its availability (React's `ExportFormatOption`).
 /// An unavailable format stays listed, with its reason on screen — never
 /// hidden, never silently reset (DBR-06, restored for the new architecture).
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExportFormatOption {
     /// The format the entry offers.
@@ -130,7 +83,6 @@ pub struct ExportFormatOption {
 ///
 /// XLSX is never disabled (both roads serve it: SheetJS-equivalent in-memory
 /// formatting for provided scopes, the Rust writer for SQL scopes).
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 pub fn build_format_options(
     scope: ExportScope,
     is_desktop: bool,
@@ -171,7 +123,6 @@ pub fn build_format_options(
 }
 
 /// The entry a scope/format lookup lands on, if the list has it.
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 pub fn format_option<'a>(
     options: &'a [ExportFormatOption],
     format: DataFormat,
@@ -182,7 +133,6 @@ pub fn format_option<'a>(
 /// The reasons of the disabled formats, each shown once (React's
 /// `disabledFormatReasons`: a `Set` over the disabled entries, in list
 /// order).
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 pub fn disabled_reason_keys(options: &[ExportFormatOption]) -> Vec<&'static str> {
     let mut keys: Vec<&'static str> = Vec::new();
     for option in options {
@@ -196,7 +146,6 @@ pub fn disabled_reason_keys(options: &[ExportFormatOption]) -> Vec<&'static str>
 }
 
 /// One scope entry of the range select (React's option object).
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportScopeOption {
     pub scope: ExportScope,
@@ -217,7 +166,6 @@ pub struct ExportScopeOption {
 /// the scope. `filtered` offers the DB-15 scope — the caller passes it only
 /// when a filtered statement builder exists, so the scope never appears for a
 /// table whose filtered read cannot be built.
-#[allow(dead_code)] // wired with the DataExportDialog view (same task)
 pub fn build_scope_options(
     row_count: usize,
     selected_count: usize,

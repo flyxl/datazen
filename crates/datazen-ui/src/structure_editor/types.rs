@@ -31,7 +31,6 @@ use super::{
     StructureEditorUiConfig,
 };
 
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 impl AlterStrategy {
     /// Every React `'none' | 'direct' | 'sqliteRebuild'` value, in source order.
     pub const ALL: [Self; 3] = [Self::None, Self::Direct, Self::SqliteRebuild];
@@ -56,7 +55,6 @@ impl AlterStrategy {
     }
 }
 
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 impl StructureChangeMode {
     /// Every React `'create' | 'alter'` value, in source order.
     pub const ALL: [Self; 2] = [Self::Create, Self::Alter];
@@ -79,7 +77,6 @@ impl StructureChangeMode {
     }
 }
 
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 impl StatementRisk {
     /// Parse a React string literal back into the variant (`as_str` lives with
     /// the T036 mirror in `mod.rs`).
@@ -93,7 +90,6 @@ impl StatementRisk {
     }
 }
 
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 impl StructureCapabilityFlag {
     /// The 17 boolean-valued keys of `StructureCapabilities`, in React source
     /// order. `alterStrategy`, `dialectId` and `indexMethods` are non-boolean
@@ -149,7 +145,6 @@ impl StructureCapabilityFlag {
 }
 
 /// One `{ value, label }` entry of the extension-points `columnTypes` array.
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureEditorColumnTypeOption {
     pub value: String,
@@ -157,7 +152,6 @@ pub struct StructureEditorColumnTypeOption {
 }
 
 /// The optional boolean `fields` map of the extension-points config.
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureEditorFields {
     pub comment: Option<bool>,
@@ -169,7 +163,6 @@ pub struct StructureEditorFields {
 
 /// Complete mirror of the `StructureEditorUiConfig` that React re-exports from
 /// `@datazen/extension-points` (`types.ts:1`).
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtensionStructureEditorUiConfig {
     pub enabled: Option<bool>,
@@ -179,7 +172,6 @@ pub struct ExtensionStructureEditorUiConfig {
     pub index_methods: Vec<String>,
 }
 
-#[allow(dead_code)] // structure-editor view not landed; remove its allow when wired
 impl ExtensionStructureEditorUiConfig {
     /// Project onto the two-field subset the T036/T085 helpers consume.
     pub fn to_legacy(&self) -> StructureEditorUiConfig {

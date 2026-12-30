@@ -1,5 +1,8 @@
 //! Quick Look for exact binary bytes, with bounded hex and image previews.
 
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use crate::{
     i18n::t,
     ui::{
@@ -7,7 +10,7 @@ use crate::{
         kit::kit,
     },
 };
-use rune::{col, el, row, text, El, Image, ImageCache, ScrollSpec, SurfaceFit};
+use rune::{col, el, El, Image, ImageCache, ScrollSpec, SurfaceFit};
 use std::{
     fmt::Write,
     sync::{Arc, OnceLock},
@@ -82,26 +85,19 @@ pub(super) fn render(
     let mut rows = col().w_full().min_w(0.0).shrink();
     for (index, chunk) in bytes.chunks(ROW).enumerate() {
         rows = rows.child(
-            text(line(index * ROW, chunk))
+            k.base_text(line(index * ROW, chunk), k.ty.mono.lh(ROW_HEIGHT))
                 .key(format!("{key}-row-{index}"))
-                .h(ROW_HEIGHT)
-                .font(k.ty.mono.lh(ROW_HEIGHT))
-                .color(k.c.text_base),
+                .h(ROW_HEIGHT),
         );
     }
     let byte_count = t("detail.binaryByteCount").replace("{count}", &bytes.len().to_string());
     let picture = picture.filter(|preview| preview.image.error().is_none());
-    let header = row()
-        .key(format!("{key}-header"))
-        .w_full()
-        .min_w(0.0)
+    let header = layout::flexible_row(format!("{key}-header"))
         .center_y()
         .gap(8.0)
         .child(
-            text(byte_count)
-                .key(format!("{key}-size"))
-                .font(rune::TextStyle::new(11.0, 400.0).lh(16.0))
-                .color(k.c.text_muted),
+            k.muted_text(byte_count, rune::TextStyle::new(11.0, 400.0).lh(16.0))
+                .key(format!("{key}-size")),
         )
         .children(picture.map(|preview| {
             Badge::new(format!("{key}-kind"), preview.mime)
@@ -111,22 +107,15 @@ pub(super) fn render(
         .child(el().min_w(0.0).grow(1.0))
         .children(save);
     Some(
-        col()
-            .key(key)
-            .w_full()
-            .gap(8.0)
+        layout::stack(key, 8.0)
             .min_w(0.0)
             .child(header)
             .children(picture.and_then(|preview| {
                 preview.image.size().map(|[width, height]| {
-                    col()
-                        .key(format!("{key}-image-frame"))
-                        .w_full()
+                    layout::full_column(format!("{key}-image-frame"))
                         .padding(8.0)
                         .center()
-                        .radius(9.0)
-                        .fill(k.c.surface_weak)
-                        .border(1.0, k.c.border_base)
+                        .framed(k, 9.0, k.c.surface_weak)
                         .child(
                             el().key(format!("{key}-image"))
                                 .w_full()
@@ -139,15 +128,11 @@ pub(super) fn render(
                 })
             }))
             .child(
-                col()
-                    .key(format!("{key}-hex"))
-                    .w_full()
+                layout::full_column(format!("{key}-hex"))
                     .h(hex_height(bytes.len()))
                     .min_h(0.0)
                     .padding(HEX_PAD)
-                    .radius(9.0)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.surface_weak)
+                    .framed(k, 9.0, k.c.surface_weak)
                     .scroll(ScrollSpec {
                         stick_bottom: false,
                     })

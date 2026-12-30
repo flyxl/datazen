@@ -1,7 +1,6 @@
 //! The real, connection-scoped file history on a disposable SQLite session, through the mounted UI.
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{app_key, app_poll, start_shared_app_state, view, AppState};
-use datazen_ui_api::WorkspaceApi;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 use std::{
@@ -79,8 +78,8 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     rt.poll = Some(app_poll);
     let clipboard = rune::clipboard::memory();
     rt.use_clipboard(&clipboard);
-    press(&mut rt, "conn-open-ctx-sqlite", false);
-    press(&mut rt, "conn-toolbar-new-query", false);
+    press(&mut rt, "home-conn-connect-ctx-sqlite", false);
+    press(&mut rt, "home-quick-new-query", false);
     press(&mut rt, "sql-editor-scroll", false);
     rt.key(KeyEvent {
         key: Key::Text("SELECT 'scratch'".into()),
@@ -124,11 +123,35 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     assert_eq!(rt.state.tabs.tabs().len(), tab_count);
     assert!(rt.state.result_grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
-    // Original primary affordance is intentionally distinct: new query tab, no execution.
+    // Primary click applies to the owned draft and participates in its undo stack.
     press(&mut rt, &decoy, false);
+    assert_eq!(rt.state.sql.doc(), other);
+    assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
+    assert_eq!(rt.state.tabs.tabs().len(), tab_count);
+    rt.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods {
+            cmd: true,
+            ctrl: !cfg!(target_os = "macos"),
+            logo: cfg!(target_os = "macos"),
+            ..Mods::default()
+        },
+    });
+    frame(&mut rt);
+    assert_eq!(rt.state.sql.doc(), chosen);
+    // A separate query is explicit. Applying history there leaves the first draft alone.
+    press(&mut rt, "conn-toolbar-new-query", false);
     assert_ne!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count + 1);
+    if rt.find("query-history-entry-1").is_none() {
+        press(&mut rt, "query-library-history-toggle", false);
+    }
+    wait(&mut rt, "query-history-entry-1");
+    let other_card = card(&rt, other);
+    press(&mut rt, &other_card, false);
     assert_eq!(rt.state.sql.doc(), other);
+    assert!(rt.state.result_grid.is_none());
+    assert!(rt.find("query-result-tabs").is_none());
     assert_eq!(fs::read(&history).unwrap(), before);
     assert_eq!(fs::read(&db).unwrap(), before_db);
 }

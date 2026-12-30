@@ -52,7 +52,12 @@
 //! `rail-workspace` instead of `connection-new`, and a dialog opens focused on
 //! its first control (`connection-name-input`) instead of its close button.
 
-use rune::{col, row, text, Color, El, ScrollSpec, TextStyle, Tx};
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
+use rune::{col, row, Color, El, ScrollSpec, TextStyle, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
 
 /// Panel corner radius (React's `rounded-xl`).
@@ -132,36 +137,34 @@ impl Dialog {
         }
     }
 
-    /// Whether the dialog currently belongs on the layer. A closed dialog
-    /// pushes nothing.
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    /// The open generation: the caller bumps it every time the dialog opens
-    /// (next to the `*_dialog_open` flag). Each value gives the body a new
-    /// element identity, so a dialog that unmounted after the user scrolled it
-    /// reopens at the top instead of at the remembered offset (see the module
-    /// docs). While the dialog stays open the value does not change, so a view
-    /// may rebuild freely without losing the offset.
-    pub fn open_epoch(mut self, epoch: u64) -> Self {
-        self.open_epoch = epoch;
-        self
-    }
-
-    /// The dialog's description line under the title (React's `description`
-    /// prop). Carried by the dialogs after T0-05; the install-wapp dialog
-    /// (T022) is its first caller.
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// The panel's maximum width; its layer pads 16pt on every side.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = width;
-        self
+    crate::ui::setters! {
+        /// Whether the dialog currently belongs on the layer. A closed dialog
+        /// pushes nothing.
+        pub open: bool;
+        /// The open generation: the caller bumps it every time the dialog opens
+        /// (next to the `*_dialog_open` flag). Each value gives the body a new
+        /// element identity, so a dialog that unmounted after the user scrolled it
+        /// reopens at the top instead of at the remembered offset (see the module
+        /// docs). While the dialog stays open the value does not change, so a view
+        /// may rebuild freely without losing the offset.
+        pub open_epoch: u64;
+        /// The panel's maximum width; its layer pads 16pt on every side.
+        pub width: f32;
+        /// Whether a press outside the panel dismisses it. Off by default: the
+        /// scrim only dims, as the React dialogs' backdrop does.
+        /// Part of the base's surface for the dialogs after T0-05; unused today.
+        pub click_outside: bool;
+        /// Header padding, `(x, y)`.
+        pub header_pad: (f32, f32);
+        /// Body padding, `(x, y)`.
+        pub body_pad: (f32, f32);
+        /// Footer padding, `(x, y)`; the footer's buttons are right aligned.
+        pub footer_pad: (f32, f32);
+        pub footer_height: f32;
+        /// The dialog's description line under the title (React's `description`
+        /// prop). Carried by the dialogs after T0-05; the install-wapp dialog
+        /// (T022) is its first caller.
+        pub description: impl Into<String> => Into::into => Some;
     }
 
     /// Sizes the panel to its header, body and footer instead of the standard
@@ -181,74 +184,24 @@ impl Dialog {
         self
     }
 
-    /// Sets the panel height as a fraction of the window, before its fixed cap.
-    pub fn viewport_height(mut self, fraction: f32) -> Self {
-        self.viewport_height = Some(fraction);
-        self
-    }
-
-    /// A fixed panel height, for a dialog that must not jump as its content
-    /// changes.
-    /// Part of the base's surface for the dialogs after T0-05; unused today.
-    #[allow(dead_code)]
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
-    }
-
-    pub fn max_height(mut self, max_height: f32) -> Self {
-        self.max_height = Some(max_height);
-        self
-    }
-
-    /// Caps a [`Dialog::fit`] body, so tall content scrolls instead of growing
-    /// the panel past the window.
-    pub fn body_max_height(mut self, height: f32) -> Self {
-        self.body_max_height = Some(height);
-        self
-    }
-
-    /// Whether a press outside the panel dismisses it. Off by default: the
-    /// scrim only dims, as the React dialogs' backdrop does.
-    /// Part of the base's surface for the dialogs after T0-05; unused today.
-    #[allow(dead_code)]
-    pub fn click_outside(mut self, close: bool) -> Self {
-        self.click_outside = close;
-        self
-    }
-
-    /// Header padding, `(x, y)`.
-    pub fn header_pad(mut self, pad: (f32, f32)) -> Self {
-        self.header_pad = pad;
-        self
-    }
-
-    /// Body padding, `(x, y)`.
-    pub fn body_pad(mut self, pad: (f32, f32)) -> Self {
-        self.body_pad = pad;
-        self
-    }
-
-    /// Footer padding, `(x, y)`; the footer's buttons are right aligned.
-    pub fn footer_pad(mut self, pad: (f32, f32)) -> Self {
-        self.footer_pad = pad;
-        self
-    }
-
-    pub fn footer_height(mut self, height: f32) -> Self {
-        self.footer_height = height;
-        self
+    crate::ui::setters! {
+        /// Sets the panel height as a fraction of the window, before its fixed cap.
+        pub viewport_height: f32 => Some;
+        /// A fixed panel height, for a dialog that must not jump as its content
+        /// changes.
+        /// Part of the base's surface for the dialogs after T0-05; unused today.
+        pub height: f32 => Some;
+        pub max_height: f32 => Some;
+        /// Caps a [`Dialog::fit`] body, so tall content scrolls instead of growing
+        /// the panel past the window.
+        pub body_max_height: f32 => Some;
+        /// A column left of the body and footer, spanning the panel below the
+        /// header (React's `NewConnectionDialog` type picker).
+        pub sidebar: El => Some;
     }
 
     pub(crate) fn without_dividers(mut self) -> Self {
         self.dividers = false;
-        self
-    }
-
-    /// A column left of the body and footer, spanning the panel below the
-    /// header (React's `NewConnectionDialog` type picker).
-    pub fn sidebar(mut self, sidebar: El) -> Self {
-        self.sidebar = Some(sidebar);
         self
     }
 
@@ -262,12 +215,7 @@ impl Dialog {
         let viewport_key = format!("{}-body", self.key);
         let content_key = content_key.to_owned();
         self.body_scrollbar = Some(Box::new(move |viewport, kit| {
-            crate::data_grid::scrollbars::vertical_panel::<S>(
-                viewport,
-                &viewport_key,
-                &content_key,
-                kit,
-            )
+            crate::ui::scrollbars::vertical_panel::<S>(viewport, &viewport_key, &content_key, kit)
         }));
         self
     }
@@ -347,8 +295,7 @@ impl Dialog {
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::Regular)
                 .label("Close")
-                .build(k)
-                .key(format!("{}-close", self.key));
+                .build_keyed(k, format!("{}-close", self.key));
             handle(button).size(24.0, 24.0).mt(-2.0).mr(-2.0)
         });
 
@@ -361,29 +308,22 @@ impl Dialog {
             .lh(20.0),
             None => k.ty.ui_medium.lh(20.0),
         };
-        let mut title = col().grow(1.0).min_w(0.0).gap(2.0).child(
-            text(self.title.clone())
+        let mut title = col().flex_width().gap(2.0).child(
+            k.base_text(self.title.clone(), title_font)
                 .key(format!("{}-title", self.key))
-                .font(title_font)
-                .color(k.c.text_base)
                 // React's `truncate`: one line with an ellipsis instead of
                 // a hard cut at the panel's edge.
                 .truncate(),
         );
         if let Some(description) = self.description.clone() {
             title = title.child(
-                text(description)
-                    .w_full()
-                    .min_w(0.0)
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_muted)
+                k.muted_text(description, crate::ui::typography::SMALL)
+                    .fit_width()
                     .wrap(),
             );
         }
 
-        let header = row()
-            .key(format!("{}-header", self.key))
-            .w_full()
+        let header = layout::full_row(format!("{}-header", self.key))
             .px(self.header_pad.0)
             .py(self.header_pad.1)
             .gap(12.0)
@@ -405,9 +345,7 @@ impl Dialog {
         // so the body scrolls only when the caller caps it; nothing there may
         // grow, or the panel would measure no height for it.
         let definite = !(self.fit && self.height.is_none());
-        let mut body = col()
-            .key(format!("{}-body", self.key))
-            .w_full()
+        let mut body = layout::full_column(format!("{}-body", self.key))
             .px(self.body_pad.0)
             .py(self.body_pad.1)
             .scroll(ScrollSpec {
@@ -415,7 +353,7 @@ impl Dialog {
             })
             .children(self.body);
         if definite {
-            body = body.grow(1.0).min_h(0.0);
+            body = body.flex_height();
         } else if let Some(max) = self.body_max_height {
             body = body.max_h(max);
         }
@@ -429,18 +367,14 @@ impl Dialog {
         // The epoch is part of this wrapper's identity but not of the
         // documented body key: each open is a new body to Rune (and so a new
         // scroll viewport), while lookups still find `<key>-body`.
-        let mut content = col()
-            .key(format!("{}-content-{}", self.key, self.open_epoch))
-            .w_full()
-            .min_w(0.0)
-            .child(body);
+        let mut content =
+            layout::flexible_column(format!("{}-content-{}", self.key, self.open_epoch))
+                .child(body);
         if definite {
-            content = content.grow(1.0).min_h(0.0);
+            content = content.flex_height();
         }
         if !self.footer.is_empty() {
-            let footer = row()
-                .key(format!("{}-footer", self.key))
-                .w_full()
+            let footer = layout::full_row(format!("{}-footer", self.key))
                 .h(self.footer_height)
                 .px(self.footer_pad.0)
                 .py(self.footer_pad.1)
@@ -462,19 +396,12 @@ impl Dialog {
             .label(self.title.clone())
             .w_full()
             .max_w(self.width)
-            .radius(PANEL_RADIUS)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, PANEL_RADIUS, k.c.bg_base)
             .child(header);
         panel = match self.sidebar {
-            Some(sidebar) => panel.child(
-                row()
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .child(sidebar)
-                    .child(content),
-            ),
+            Some(sidebar) => {
+                panel.child(row().w_full().flex_height().child(sidebar).child(content))
+            }
             None => panel.child(content),
         };
         panel = match (self.fit, self.height, self.viewport_height) {
@@ -518,6 +445,16 @@ impl Dialog {
                 .child(panel),
         );
     }
+}
+
+/// Bind one action to pointer presses and keyboard activation. Callers
+/// decide whether the control is enabled before attaching either handler.
+pub(crate) fn on_activate<S: 'static>(
+    el: El,
+    key: String,
+    action: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) -> El {
+    focused_enter(el.on_press_tx(action.clone()), key, action)
 }
 
 /// Give a focused dialog or toolbar button HTML-style Return activation.

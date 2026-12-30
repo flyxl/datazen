@@ -12,26 +12,15 @@ pub(crate) struct SnippetHostAdapter {
     pub fail_next_save: bool,
 }
 
-impl DesktopAdapter for SnippetHostAdapter {
+datazen_ui_api::default_desktop_ports!(SnippetHostAdapter, except SqlWorkspacePort);
+
+impl datazen_ui_api::ports::ConnectionPort for SnippetHostAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
+impl datazen_ui_api::ports::SqlWorkspacePort for SnippetHostAdapter {
     fn snippets(&self) -> Result<Vec<datazen_ui_api::Snippet>, String> {
         Ok(self.snippets.clone())
     }
@@ -64,6 +53,25 @@ impl DesktopAdapter for SnippetHostAdapter {
     }
 }
 
+impl datazen_ui_api::ports::TablePort for SnippetHostAdapter {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for SnippetHostAdapter {}
+
 /// A host adapter that records export requests (T2) and owns their job snapshots.
 pub(crate) struct PathAskingAdapter {
     pub exports: Rc<RefCell<Vec<(String, String, String, Option<String>)>>>,
@@ -84,26 +92,15 @@ impl PathAskingAdapter {
     }
 }
 
-impl DesktopAdapter for PathAskingAdapter {
+datazen_ui_api::default_desktop_ports!(PathAskingAdapter, except ExportPort);
+
+impl datazen_ui_api::ports::ConnectionPort for PathAskingAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
+impl datazen_ui_api::ports::ExportPort for PathAskingAdapter {
     fn start_export(
         &mut self,
         table: &str,
@@ -119,26 +116,9 @@ impl DesktopAdapter for PathAskingAdapter {
         ));
         Ok(7)
     }
-
-    fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {
-        Some(datazen_ui_api::ProgressSnapshot {
-            job,
-            status: "running".into(),
-            percent: 40,
-            log: Vec::new(),
-            backup_progress: None,
-        })
-    }
 }
 
-/// A host adapter that answers the inbound references (T5).
-pub(crate) struct InboundAdapter;
-
-impl DesktopAdapter for InboundAdapter {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(Vec::new())
-    }
-
+impl datazen_ui_api::ports::TablePort for PathAskingAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -153,7 +133,32 @@ impl DesktopAdapter for InboundAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl DesktopAdapter for PathAskingAdapter {
+    fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {
+        Some(datazen_ui_api::ProgressSnapshot {
+            job,
+            status: "running".into(),
+            percent: 40,
+            log: Vec::new(),
+            backup_progress: None,
+        })
+    }
+}
+
+/// A host adapter that answers the inbound references (T5).
+pub(crate) struct InboundAdapter;
+
+datazen_ui_api::default_desktop_ports!(InboundAdapter, except SchemaPort);
+
+impl datazen_ui_api::ports::ConnectionPort for InboundAdapter {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl datazen_ui_api::ports::SchemaPort for InboundAdapter {
     fn table_inbound_references(
         &self,
         table: &str,
@@ -171,16 +176,7 @@ impl DesktopAdapter for InboundAdapter {
     }
 }
 
-/// A host adapter that owns the favorites store (T6).
-pub(crate) struct FavoritesHostAdapter {
-    pub favorites: Vec<datazen_ui_api::FavoriteSpec>,
-}
-
-impl DesktopAdapter for FavoritesHostAdapter {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(Vec::new())
-    }
-
+impl datazen_ui_api::ports::TablePort for InboundAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -195,7 +191,24 @@ impl DesktopAdapter for FavoritesHostAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl DesktopAdapter for InboundAdapter {}
+
+/// A host adapter that owns the favorites store (T6).
+pub(crate) struct FavoritesHostAdapter {
+    pub favorites: Vec<datazen_ui_api::FavoriteSpec>,
+}
+
+datazen_ui_api::default_desktop_ports!(FavoritesHostAdapter, except SqlWorkspacePort);
+
+impl datazen_ui_api::ports::ConnectionPort for FavoritesHostAdapter {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl datazen_ui_api::ports::SqlWorkspacePort for FavoritesHostAdapter {
     fn favorites(&self) -> Result<Vec<datazen_ui_api::FavoriteSpec>, String> {
         Ok(self.favorites.clone())
     }
@@ -232,17 +245,7 @@ impl DesktopAdapter for FavoritesHostAdapter {
     }
 }
 
-/// An adapter recording submissions from the mounted share dialog.
-pub(crate) struct ImportHostAdapter {
-    pub paths: Rc<RefCell<Vec<std::path::PathBuf>>>,
-    pub reply: Option<datazen_ui_api::native_connection_import::Delivery>,
-}
-
-impl DesktopAdapter for ImportHostAdapter {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(Vec::new())
-    }
-
+impl datazen_ui_api::ports::TablePort for FavoritesHostAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -256,6 +259,22 @@ impl DesktopAdapter for ImportHostAdapter {
 
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for FavoritesHostAdapter {}
+
+/// An adapter recording submissions from the mounted share dialog.
+pub(crate) struct ImportHostAdapter {
+    pub paths: Rc<RefCell<Vec<std::path::PathBuf>>>,
+    pub reply: Option<datazen_ui_api::native_connection_import::Delivery>,
+}
+
+datazen_ui_api::default_desktop_ports!(ImportHostAdapter);
+
+impl datazen_ui_api::ports::ConnectionPort for ImportHostAdapter {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
     }
 
     fn supports_native_connection_import(&self) -> bool {
@@ -295,6 +314,25 @@ impl DesktopAdapter for ImportHostAdapter {
     }
 }
 
+impl datazen_ui_api::ports::TablePort for ImportHostAdapter {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for ImportHostAdapter {}
+
 /// N13: an adapter whose registry and dashboard answer.
 #[derive(Default)]
 pub(crate) struct AdapterServingWorkflows {
@@ -303,11 +341,42 @@ pub(crate) struct AdapterServingWorkflows {
     pub ran: Rc<RefCell<Option<String>>>,
 }
 
-impl DesktopAdapter for AdapterServingWorkflows {
+datazen_ui_api::default_desktop_ports!(AdapterServingWorkflows, except DashboardPort, DashboardEditorPort, WorkflowPort);
+
+impl datazen_ui_api::ports::ConnectionPort for AdapterServingWorkflows {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl datazen_ui_api::ports::DashboardPort for AdapterServingWorkflows {
+    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
+        Ok(vec![DashboardWidget {
+            id: 7,
+            title: "Host Widget".into(),
+            kind: "bar".into(),
+        }])
+    }
+
+    fn widget_bars(&self, id: u64) -> Result<Vec<(String, u32)>, String> {
+        if id != 7 {
+            return Err(format!("no widget {id}"));
+        }
+        Ok(vec![(String::from("one"), 2), (String::from("two"), 5)])
+    }
+}
+
+impl datazen_ui_api::ports::DashboardEditorPort for AdapterServingWorkflows {
+    fn save_dashboard_widget(&mut self, title: &str, query: &str) -> Result<u64, String> {
+        if title.trim().is_empty() {
+            return Err("a widget needs a title".into());
+        }
+        *self.saved_widget.borrow_mut() = Some((title.to_owned(), query.to_owned()));
+        Ok(7)
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for AdapterServingWorkflows {
     fn read_table_page(
         &mut self,
         _table: &str,
@@ -326,30 +395,9 @@ impl DesktopAdapter for AdapterServingWorkflows {
     ) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
-    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
-        Ok(vec![DashboardWidget {
-            id: 7,
-            title: "Host Widget".into(),
-            kind: "bar".into(),
-        }])
-    }
-
-    fn save_dashboard_widget(&mut self, title: &str, query: &str) -> Result<u64, String> {
-        if title.trim().is_empty() {
-            return Err("a widget needs a title".into());
-        }
-        *self.saved_widget.borrow_mut() = Some((title.to_owned(), query.to_owned()));
-        Ok(7)
-    }
-
-    fn widget_bars(&self, id: u64) -> Result<Vec<(String, u32)>, String> {
-        if id != 7 {
-            return Err(format!("no widget {id}"));
-        }
-        Ok(vec![(String::from("one"), 2), (String::from("two"), 5)])
-    }
-
+impl datazen_ui_api::ports::WorkflowPort for AdapterServingWorkflows {
     fn workflows(&self) -> Result<Vec<datazen_ui_api::Workflow>, String> {
         Ok(vec![datazen_ui_api::Workflow {
             name: "host-etl".into(),
@@ -375,14 +423,20 @@ impl DesktopAdapter for AdapterServingWorkflows {
     }
 }
 
+impl DesktopAdapter for AdapterServingWorkflows {}
+
 /// An adapter whose read use case serves one distinctive row.
 pub(crate) struct AdapterServingOneRow;
 
-impl DesktopAdapter for AdapterServingOneRow {
+datazen_ui_api::default_desktop_ports!(AdapterServingOneRow);
+
+impl datazen_ui_api::ports::ConnectionPort for AdapterServingOneRow {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for AdapterServingOneRow {
     fn read_table_page(
         &mut self,
         table: &str,
@@ -414,14 +468,20 @@ impl DesktopAdapter for AdapterServingOneRow {
     }
 }
 
+impl DesktopAdapter for AdapterServingOneRow {}
+
 /// An adapter that serves a writable page but rejects every commit.
 pub(crate) struct AdapterFailingCommits;
 
-impl DesktopAdapter for AdapterFailingCommits {
+datazen_ui_api::default_desktop_ports!(AdapterFailingCommits);
+
+impl datazen_ui_api::ports::ConnectionPort for AdapterFailingCommits {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for AdapterFailingCommits {
     fn read_table_page(
         &mut self,
         table: &str,
@@ -455,6 +515,8 @@ impl DesktopAdapter for AdapterFailingCommits {
         Err("the desktop rejected the commit".into())
     }
 }
+
+impl DesktopAdapter for AdapterFailingCommits {}
 
 /// Relational test host that delivers its supported jobs on every second poll.
 pub(crate) struct JobAdapter {
@@ -491,11 +553,15 @@ impl JobAdapter {
     }
 }
 
-impl DesktopAdapter for JobAdapter {
+datazen_ui_api::default_desktop_ports!(JobAdapter);
+
+impl datazen_ui_api::ports::ConnectionPort for JobAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for JobAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -510,7 +576,9 @@ impl DesktopAdapter for JobAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl DesktopAdapter for JobAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let delivery = match job {
             // This fixture serves database panels and their shared host jobs.
@@ -538,8 +606,8 @@ impl DesktopAdapter for JobAdapter {
             | AdapterJob::RunNativeLegacyDashboardReport(_)
             | AdapterJob::RefreshNativeDashboardQuery(_)
             | AdapterJob::NativePrompts { .. }
-            | AdapterJob::ReadSqliteSchemaCatalog { .. }
-            | AdapterJob::ReadNamedSqliteTransferTable { .. }
+            | AdapterJob::ReadFileSchemaCatalog { .. }
+            | AdapterJob::ReadNamedFileTransferTable { .. }
             | AdapterJob::ReadNativeTransfer { .. }
             | AdapterJob::ReadNativeMigrationHistory { .. }
             | AdapterJob::ReviewNativeTransfer { .. }
@@ -741,26 +809,15 @@ impl StructureStrictHost {
     }
 }
 
-impl DesktopAdapter for StructureStrictHost {
+datazen_ui_api::default_desktop_ports!(StructureStrictHost, except SchemaPort);
+
+impl datazen_ui_api::ports::ConnectionPort for StructureStrictHost {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
+impl datazen_ui_api::ports::SchemaPort for StructureStrictHost {
     fn table_ddl(&self, _: &str) -> Result<String, String> {
         panic!("the DDL read reached the adapter's synchronous path")
     }
@@ -776,7 +833,26 @@ impl DesktopAdapter for StructureStrictHost {
     fn table_foreign_keys(&self, _: &str) -> Result<Vec<datazen_ui_api::ForeignKeySpec>, String> {
         panic!("the foreign keys read reached the adapter's synchronous path")
     }
+}
 
+impl datazen_ui_api::ports::TablePort for StructureStrictHost {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl DesktopAdapter for StructureStrictHost {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         self.accepted.push(job);
         true
@@ -847,11 +923,29 @@ impl DashboardsJobHost {
     }
 }
 
-impl DesktopAdapter for DashboardsJobHost {
+datazen_ui_api::default_desktop_ports!(DashboardsJobHost, except DashboardPort);
+
+impl datazen_ui_api::ports::ConnectionPort for DashboardsJobHost {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl datazen_ui_api::ports::DashboardPort for DashboardsJobHost {
+    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
+        Ok(vec![DashboardWidget {
+            id: 7,
+            title: "Counts".into(),
+            kind: "bar".into(),
+        }])
+    }
+
+    fn widget_bars(&self, _: u64) -> Result<Vec<(String, u32)>, String> {
+        panic!("the bars read reached the adapter's synchronous path")
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for DashboardsJobHost {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -866,19 +960,9 @@ impl DesktopAdapter for DashboardsJobHost {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
-    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
-        Ok(vec![DashboardWidget {
-            id: 7,
-            title: "Counts".into(),
-            kind: "bar".into(),
-        }])
-    }
-
-    fn widget_bars(&self, _: u64) -> Result<Vec<(String, u32)>, String> {
-        panic!("the bars read reached the adapter's synchronous path")
-    }
-
+impl DesktopAdapter for DashboardsJobHost {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         self.accepted.push(job);
         true

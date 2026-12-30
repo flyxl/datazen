@@ -84,12 +84,14 @@
 // The production consumer is the Data Sync window (T268); until then the
 // component tests are the only callers, so the dead-code lint is silenced
 // per item rather than crate-wide.
-#![allow(dead_code)] // reusable component; wired by the Data Sync window track (T268)
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{col, El, ScrollSpec, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -302,17 +304,10 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         self
     }
 
-    /// React `onCancelJob(jobId)`.
-    pub fn on_cancel_job(self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_cancel_job_tx(move |state, id, _| f(state, id))
-    }
-
-    pub(crate) fn on_cancel_job_tx(
-        mut self,
-        f: impl Fn(&mut S, String, &mut Tx) + 'static,
-    ) -> Self {
-        self.on_cancel_job = Some(Rc::new(f));
-        self
+    crate::ui::tx_callbacks! {
+        /// React `onCancelJob(jobId)`.
+        on_cancel_job(value: String)
+        pub(crate) on_cancel_job_tx;
     }
 
     /// The strip: a column root (React returns a fragment; the column
@@ -350,9 +345,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// The history list: `max-h-24 overflow-auto border-b border-edge px-6
     /// py-2 text-xs text-fg-muted`, at most the first five jobs.
     fn job_history(&self, k: &Kit) -> El {
-        let mut history = col()
-            .key("data-sync-job-history")
-            .w_full()
+        let mut history = layout::full_column("data-sync-job-history")
             .max_h(96.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -372,34 +365,32 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// the verify-recovery and cancel buttons.
     fn job_row(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> El {
         let base = format!("data-sync-durable-job-{}", details.job.job_id);
-        let mut row_el = row()
-            .key(base.clone())
-            .w_full()
+        let mut row_el = layout::full_row(base.clone())
             .items_center()
             .justify_between()
             .gap(12.0)
             .py(2.0)
             .child(
-                text(details.job.kind.clone())
-                    .key(format!("{base}-kind"))
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_muted),
+                k.muted_text(details.job.kind.clone(), crate::ui::typography::SMALL)
+                    .key(format!("{base}-kind")),
             )
             .child(
-                text(durable_job_state_label(details))
-                    .key(format!("{base}-state"))
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_muted),
+                k.muted_text(
+                    durable_job_state_label(details),
+                    crate::ui::typography::SMALL,
+                )
+                .key(format!("{base}-state")),
             )
             .child(
-                text(format!(
-                    "{}: {}",
-                    t("migration.verdict.committedRows"),
-                    js_number_to_string(committed_result(details))
-                ))
-                .key(format!("{base}-committed"))
-                .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                .color(k.c.text_muted),
+                k.muted_text(
+                    format!(
+                        "{}: {}",
+                        t("migration.verdict.committedRows"),
+                        js_number_to_string(committed_result(details))
+                    ),
+                    crate::ui::typography::SMALL,
+                )
+                .key(format!("{base}-committed")),
             );
         if let Some(button) = self.verify_recovery_button(k, details) {
             row_el = row_el.child(button);
@@ -424,10 +415,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         } else {
             t("migrationJob.verifyRecovery")
         };
-        let mut button = Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .disabled(verifying);
+        let mut button = button::small(label, ButtonVariant::Ghost).disabled(verifying);
         if !verifying {
             if let Some(on_verify) = &self.on_verify_recovery {
                 let payload = details.clone();
@@ -435,11 +423,10 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                 button = button.on_press(move |s: &mut S| on_verify(s, payload.clone()));
             }
         }
-        Some(
-            button
-                .build(k)
-                .key(format!("data-sync-verify-recovery-{}", details.job.job_id)),
-        )
+        Some(button.build_keyed(
+            k,
+            format!("data-sync-verify-recovery-{}", details.job.job_id),
+        ))
     }
 
     /// The cancel button: only a `queued` or `running` job mounts it;
@@ -447,7 +434,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// local cancel), with the label swapping to
     /// `migrationJob.cancellingJob`.
     fn cancel_button(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> Option<El> {
-        if !matches!(details.job.state, JobState::Queued | JobState::Running) {
+        if !details.job.state.is_active() {
             return None;
         }
         let cancelling = details.job.cancel_requested
@@ -457,10 +444,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         } else {
             t("migrationJob.cancelJob")
         };
-        let mut button = Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .disabled(cancelling);
+        let mut button = button::small(label, ButtonVariant::Ghost).disabled(cancelling);
         if !cancelling {
             if let Some(on_cancel) = &self.on_cancel_job {
                 let job_id = details.job.job_id.clone();
@@ -468,28 +452,20 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                 button = button.on_press_tx(move |s: &mut S, tx| on_cancel(s, job_id.clone(), tx));
             }
         }
-        Some(
-            button
-                .build(k)
-                .key(format!("data-sync-cancel-job-{}", details.job.job_id)),
-        )
+        Some(button.build_keyed(k, format!("data-sync-cancel-job-{}", details.job.job_id)))
     }
 }
 
 /// One banner: `border-b border-edge px-6 py-2 text-xs text-amber-400`,
 /// wrapping like a CSS block.
 fn banner(k: &Kit, key: &str, message: &str) -> El {
-    col()
-        .key(key)
-        .w_full()
+    layout::full_column(key)
         .px(24.0)
         .py(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(
-            text(message.to_owned())
+            crate::ui::typography::warning_caption(k, message.to_owned())
                 .key(format!("{key}-text"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.warning.fg)
                 .wrap(),
         )
 }

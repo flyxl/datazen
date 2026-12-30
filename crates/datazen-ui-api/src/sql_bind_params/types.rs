@@ -3,43 +3,27 @@ use std::sync::OnceLock;
 
 pub type SqlParamStableId = String;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlParamKind {
-    Named,
-    Positional,
-}
-
-impl SqlParamKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlParamKind::Named => "named",
-            SqlParamKind::Positional => "positional",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlParamKind {
+        Named => "named",
+        Positional => "positional",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlParamSyntax {
-    Colon,
-    At,
-    DollarPositional,
-    DollarNamed,
-    Question,
-    Template,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlParamSyntax {
+        Colon => "colon",
+        At => "at",
+        DollarPositional => "dollar-positional",
+        DollarNamed => "dollar-named",
+        Question => "question",
+        Template => "template",
+    }
 }
 
 impl SqlParamSyntax {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlParamSyntax::Colon => "colon",
-            SqlParamSyntax::At => "at",
-            SqlParamSyntax::DollarPositional => "dollar-positional",
-            SqlParamSyntax::DollarNamed => "dollar-named",
-            SqlParamSyntax::Question => "question",
-            SqlParamSyntax::Template => "template",
-        }
-    }
-
     pub fn is_positional(self) -> bool {
         matches!(
             self,

@@ -12,6 +12,8 @@ mod binary_file_save;
 pub mod dashboards;
 pub mod favorites;
 pub mod history;
+#[cfg(unix)]
+mod history_disk;
 mod installed_language_packs;
 pub mod jobs;
 pub mod live;

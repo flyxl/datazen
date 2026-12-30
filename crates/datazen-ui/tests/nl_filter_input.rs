@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use rune::{Cx, El, Env, Runtime};
 
-use datazen_ui::ai_store::FilterCondition;
+use datazen_ui::components::ai::nl_filter_input::FilterCondition;
 use datazen_ui::components::ai::nl_filter_input::{
     parsed_filter_outcome, table_changed, unknown_columns_message, NlFilterInput, NlFilterInputVm,
     ParsedFilterOutcome,
@@ -81,7 +81,14 @@ fn the_parsed_outcome_drops_a_stale_parse() {
     );
     // No context (the panel gone): dropped.
     assert_eq!(
-        parsed_filter_outcome(&[filter("name")], &[column("name")], None, None, "users", "s1"),
+        parsed_filter_outcome(
+            &[filter("name")],
+            &[column("name")],
+            None,
+            None,
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Stale
     );
 }
@@ -90,7 +97,12 @@ fn the_parsed_outcome_drops_a_stale_parse() {
 fn the_unknown_column_validation_reports_the_strangers() {
     // Two filters naming one unknown column (deduped) and one known.
     let columns = vec![column("name"), column("age")];
-    let filters = vec![filter("Name"), filter("email"), filter("EMAIL"), filter("age")];
+    let filters = vec![
+        filter("Name"),
+        filter("email"),
+        filter("EMAIL"),
+        filter("age"),
+    ];
     // React's Set is case-SENSITIVE: EMAIL and email both ride the
     // warning, first-seen order.
     assert_eq!(
@@ -105,20 +117,41 @@ fn the_unknown_column_validation_reports_the_strangers() {
         value: "1".to_owned(),
     };
     assert_eq!(
-        parsed_filter_outcome(&[padded], &columns, Some("users"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[padded],
+            &columns,
+            Some("users"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::UnknownColumns(vec!["email".to_owned()])
     );
 
     // The case-insensitive membership: Name matches name.
     assert_eq!(
-        parsed_filter_outcome(&[filter("NAME")], &columns, Some("users"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[filter("NAME")],
+            &columns,
+            Some("users"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Apply(vec![filter("NAME")])
     );
 
     // An empty column list must not turn a valid filter into a false
     // warning (the metadata may still be loading).
     assert_eq!(
-        parsed_filter_outcome(&[filter("anything")], &[], Some("users"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[filter("anything")],
+            &[],
+            Some("users"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Apply(vec![filter("anything")])
     );
 }
@@ -126,7 +159,10 @@ fn the_unknown_column_validation_reports_the_strangers() {
 #[test]
 fn the_unknown_columns_sentence_replaces_the_list() {
     let message = unknown_columns_message(&["email".to_owned(), "phone".to_owned()]);
-    assert!(message.contains("email, phone"), "the joined list: {message}");
+    assert!(
+        message.contains("email, phone"),
+        "the joined list: {message}"
+    );
     assert!(message.contains("确认"), "the pack word: {message}");
 }
 
@@ -134,7 +170,14 @@ fn the_unknown_columns_sentence_replaces_the_list() {
 fn the_empty_parse_applies_nothing() {
     // An empty filter list: the write is empty (React's length gate).
     assert_eq!(
-        parsed_filter_outcome(&[], &[column("name")], Some("users"), Some("s1"), "users", "s1"),
+        parsed_filter_outcome(
+            &[],
+            &[column("name")],
+            Some("users"),
+            Some("s1"),
+            "users",
+            "s1"
+        ),
         ParsedFilterOutcome::Apply(Vec::new())
     );
 }
@@ -191,8 +234,14 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 fn the_unconfigured_notice_is_the_whole_input() {
     let rt = mount(Probe::default(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-not-configured"));
-    assert!(!has_key(&rt, "smart-filter-toggle"), "no toggle unconfigured");
-    assert!(!has_key(&rt, "nl-filter-input-row"), "no composer unconfigured");
+    assert!(
+        !has_key(&rt, "smart-filter-toggle"),
+        "no toggle unconfigured"
+    );
+    assert!(
+        !has_key(&rt, "nl-filter-input-row"),
+        "no composer unconfigured"
+    );
 }
 
 #[test]
@@ -201,7 +250,10 @@ fn the_collapsed_toggle_mounts_the_react_testid() {
     state.vm.is_configured = true;
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "smart-filter-toggle"));
-    assert!(!has_key(&rt, "nl-filter-input-row"), "collapsed: no composer");
+    assert!(
+        !has_key(&rt, "nl-filter-input-row"),
+        "collapsed: no composer"
+    );
 }
 
 #[test]
@@ -221,13 +273,17 @@ fn the_expanded_composer_mounts_its_row_and_children() {
     let rt = mount(state.clone(), (960.0, 640.0));
     assert!(has_key(&rt, "nl-filter-input-parsing"));
     assert!(has_key(&rt, "nl-filter-input-spinner"));
-    assert!(!has_key(&rt, "nl-filter-input-parse"), "parsing: no parse button");
+    assert!(
+        !has_key(&rt, "nl-filter-input-parse"),
+        "parsing: no parse button"
+    );
     let parsing_row = keyed(&rt, "nl-filter-input-parsing").expect("the row mounts");
-    let word_mounted = rt
-        .elements()
-        .iter()
-        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(datazen_ui::i18n::t("smartFilter.parsing")))
-            && e.path.starts_with(&parsing_row.path));
+    let word_mounted = rt.elements().iter().any(|e| {
+        e.text
+            .as_deref()
+            .is_some_and(|t| t.contains(datazen_ui::i18n::t("smartFilter.parsing")))
+            && e.path.starts_with(&parsing_row.path)
+    });
     assert!(word_mounted, "the parsing word rides the row's children");
 }
 
@@ -247,7 +303,10 @@ fn the_four_status_lines_mount_by_state() {
     let rt = mount(state.clone(), (960.0, 640.0));
     let warning = keyed(&rt, "nl-filter-input-validation").expect("the warning mounts");
     assert_eq!(warning.role, "alert");
-    assert_eq!(text_of(&rt, "nl-filter-input-validation"), Some("筛选字段需要确认：email".to_owned()));
+    assert_eq!(
+        text_of(&rt, "nl-filter-input-validation"),
+        Some("筛选字段需要确认：email".to_owned())
+    );
 
     // The no-filters note.
     state.vm.validation_error = None;
@@ -267,7 +326,10 @@ fn the_four_status_lines_mount_by_state() {
     // Suppressed by a validation error.
     state.vm.validation_error = Some("warn".to_owned());
     let rt = mount(state.clone(), (960.0, 640.0));
-    assert!(!has_key(&rt, "nl-filter-input-parsed"), "a validation error suppresses the status");
+    assert!(
+        !has_key(&rt, "nl-filter-input-parsed"),
+        "a validation error suppresses the status"
+    );
 }
 
 #[test]

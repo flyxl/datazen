@@ -1,6 +1,6 @@
 //! Adapts the mounted shell's connection inventory and catalog to the Navigator port.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use datazen_ui_api::{
@@ -18,16 +18,13 @@ use super::build_flat_rows::inputs::{
 use super::build_flat_rows::{build_navigator_flat_rows, BuildFlatRowsParams};
 use super::folder_live;
 use super::native_objects;
-use super::navigator_tree_row::{navigator_tree_row, RowAction, RowKind, TreeRowHostPort};
+use super::navigator_tree_row::{navigator_tree_row, RowAction, TreeRowHostPort};
 use super::types::NavigatorRow;
 use crate::state_def::AppState;
 use crate::views::{
     connection_menu,
     navigation::{object_structure, saved_object_filter},
 };
-
-mod row_vm;
-use row_vm::row_vm;
 
 const PINNED: &str = "nav:pinned";
 const RECENT: &str = "nav:recent";
@@ -481,8 +478,7 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
 
 pub(crate) fn collapse_all(state: &mut AppState) {
     native_objects::collapse_all(state);
-    let profiles = state.visible_connections();
-    for section in grouped(state, &profiles) {
+    for section in grouped(state, state.visible_profiles()) {
         state.collapsed.insert(group_key(&section.group));
         for profile in section.connections {
             state
@@ -565,20 +561,7 @@ fn bind_context(
         NavigatorRow::Table {
             item,
             db_name,
-            cat_id: "tables",
-            ..
-        } => object_structure::bind(
-            state,
-            db_name,
-            item.schema.as_deref().unwrap_or_default(),
-            &item.name,
-            el,
-            key.unwrap_or_default(),
-        ),
-        NavigatorRow::Table {
-            item,
-            db_name,
-            cat_id: "views",
+            cat_id: "tables" | "views",
             ..
         } => object_structure::bind(
             state,
@@ -593,9 +576,9 @@ fn bind_context(
 }
 
 pub(crate) fn render(state: &AppState, dark: bool) -> El {
-    let profiles = state.visible_connections();
-    let params = build_params(state, &profiles);
-    let rows = build_navigator_flat_rows(&params);
+    let profiles = state.visible_profiles();
+    let params = build_params(state, profiles);
+    let mut rows = build_navigator_flat_rows(&params);
     let mut tree = col()
         .key("navigator-connections")
         .role("tree")
@@ -610,68 +593,61 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
+    // A connection can be listed twice. Prefer its expanded branch, then the
+    // first selected row in display order.
     let selected_key = rows
         .iter()
-        .find(|row| {
-            matches!(
-                row,
-                NavigatorRow::Connection {
-                    is_selected: true,
-                    expanded: true,
-                    ..
-                }
-            )
+        .filter_map(|row| match row {
+            NavigatorRow::Connection {
+                is_selected: true,
+                expanded,
+                ..
+            } => Some((!expanded, row)),
+            _ => None,
         })
-        .or_else(|| {
-            rows.iter().find(|row| {
-                matches!(
-                    row,
-                    NavigatorRow::Connection {
-                        is_selected: true,
-                        ..
-                    }
-                )
-            })
-        })
-        .and_then(row_key);
+        .min_by_key(|(collapsed, _)| *collapsed)
+        .and_then(|(_, row)| row_key(row));
     if let Some(key) = &selected_key {
         tree = tree.active_descendant(key.clone());
     }
-    let probe = rune::el()
-        .key("navigator-connections-cursor-heartbeat")
-        .absolute(0.0, 0.0)
-        .size(4.0, 4.0)
-        .a11y_hidden()
-        .looping(rune::LoopSpec::slide(0.5, [-4.0, 0.0], [4.0, 0.0]))
-        .on_drawn_layout_tx(move |state: &mut AppState, _, tx| {
-            if state.navigator_revealed_row != selected_key {
-                state.navigator_revealed_row.clone_from(&selected_key);
-                if let Some(key) = &selected_key {
-                    tx.scroll_into_view_in("navigator-connections", key.clone());
-                }
-            } else {
-                tx.live_only();
-            }
-        });
-    tree = tree.child(probe);
+
+    // Mount once per selection change. After the reveal, scrolling the tree
+    // by hand must not bring the selected row back into view.
+    if state.navigator_revealed_row != selected_key {
+        tree = tree.child(
+            rune::el()
+                .key("navigator-reveal-selection")
+                .absolute(0.0, 0.0)
+                .a11y_hidden()
+                .on_mount(move |state: &mut AppState, tx| {
+                    state.navigator_revealed_row.clone_from(&selected_key);
+                    if let Some(key) = &selected_key {
+                        tx.scroll_into_view_in("navigator-connections", key.clone());
+                    }
+                }),
+        );
+    }
 
     let drag_targets = super::order_live::Targets::new(state, &rows);
     if let Some(targets) = &drag_targets {
         tree = tree.drawn_rect_into(&targets.viewport);
     }
     let mut emitted_keys = HashMap::new();
-    for (index, row) in rows.iter().enumerate() {
-        let section = match row {
-            NavigatorRow::Connection { section_group, .. } => section_group.clone(),
-            _ => String::new(),
+    let generation = state.navigator_value_search_session_generation;
+    let scope = Rc::new((
+        params.active_connection_id,
+        saved_object_filter::rendered_owner(state),
+    ));
+    for (index, row) in rows.iter_mut().enumerate() {
+        let (section, opened) = match row {
+            NavigatorRow::Connection {
+                section_group,
+                expanded,
+                ..
+            } => (section_group.clone(), *expanded),
+            _ => (String::new(), false),
         };
-        let opened = match row {
-            NavigatorRow::Connection { expanded, .. } => *expanded,
-            _ => false,
-        };
-        let owner = saved_object_filter::rendered_owner(state);
-        let connection = params.active_connection_id.clone();
-        let generation = state.navigator_value_search_session_generation;
+        let scope = Rc::clone(&scope);
         let object = native_objects::target(state, row);
         let object_category = match row {
             NavigatorRow::Category {
@@ -679,7 +655,23 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
             } => datazen_ui_api::ObjectKind::from_id(cat_id).map(|kind| (db_name.clone(), kind)),
             _ => None,
         };
+        let kv_count = if let NavigatorRow::KvDb {
+            db_name,
+            is_selected,
+            ..
+        } = row
+        {
+            *is_selected = state
+                .native_kv
+                .as_ref()
+                .is_some_and(|kv| kv.navigator_database_is_selected(db_name));
+            state.navigator_objects.count(state, db_name)
+        } else {
+            None
+        };
         let host = TreeRowHostPort {
+            kv_count,
+            drop_marker: super::order_live::drop_marker(state, row),
             on_action: Some(Rc::new(move |state: &mut AppState, action| match action {
                 RowAction::ToggleGroup(group) => state.toggle_expand(&group_key(&group)),
                 RowAction::SelectConnection(id) => {
@@ -727,6 +719,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                     schema,
                     database,
                 } => {
+                    let (connection, owner) = scope.as_ref();
                     if connection
                         .as_deref()
                         .is_some_and(|id| !state.connection_is_open(id))
@@ -759,22 +752,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                 RowAction::NewConnection => state.open_connection_dialog(),
             })),
         };
-        let mut vm = row_vm(row);
-        super::order_live::mark_row(state, &mut vm.kind);
-        if let RowKind::KvDb {
-            db_name,
-            is_selected,
-            count,
-            ..
-        } = &mut vm.kind
-        {
-            *count = state.navigator_objects.count(state, db_name);
-            *is_selected = state
-                .native_kv
-                .as_ref()
-                .is_some_and(|kv| kv.navigator_database_is_selected(db_name));
-        }
-        let mut el = navigator_tree_row(&vm, dark, &host);
+        let mut el = navigator_tree_row(row, dark, &host);
         let key = row_key(row).map(|key| {
             let count = emitted_keys.entry(key.clone()).or_insert(0);
             *count += 1;
@@ -790,7 +768,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         if let Some(targets) = &drag_targets {
             el = targets.bind(el, index);
         }
-        tree = tree.child(bind_context(el, key.as_deref(), state, row, &profiles));
+        tree = tree.child(bind_context(el, key.as_deref(), state, row, profiles));
     }
     tree
 }

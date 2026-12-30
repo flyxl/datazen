@@ -109,11 +109,15 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use super::chat_actions::{activate, wire_button};
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use rune::{col, Color, El, ScrollSpec, TextEdit, Tx};
 use rune_kit::{IconButton, IconButtonVariant};
 
 use super::ai_chat_message_list_state::AiChatMessageListState;
@@ -121,7 +125,7 @@ use super::ai_message_content::AiMessageCodeWiring;
 use super::chat_bubble::{AiChatMessage, AiChatRole, ChatBubble, ChatBubbleState};
 use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN, ICON_BOOK_OPEN, ICON_X};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// `AiChatPanel`'s message list (`AiChatPanel.tsx:642–790`): the memory
@@ -132,32 +136,74 @@ use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 pub struct AiChatMessageList<'a, S: 'static> {
     state: &'a AiChatMessageListState,
     sql_dialect: Option<String>,
-    on_insert_sql: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_run_code: Option<Rc<dyn Fn(&mut S, &str, &str)>>,
-    on_new_query: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_toggle_reasoning: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_toggle_tool: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_toggle_memory: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_cite_memory: Option<Rc<dyn Fn(&mut S, usize, &str)>>,
-    on_remember: Option<Rc<dyn Fn(&mut S, &AiChatMessage)>>,
-    on_toggle_question: Option<Rc<dyn Fn(&mut S, usize, &str, &str, bool)>>,
-    on_custom_edit: Option<Rc<dyn for<'b, 'c> Fn(&'b mut S, usize, &'c str) -> &'b mut TextEdit>>,
-    on_submit_questions: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_dismiss_memory_candidate: Option<Rc<dyn Fn(&mut S)>>,
-    on_dismiss_remember_notice: Option<Rc<dyn Fn(&mut S)>>,
-    on_jump_to_bottom: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_at_bottom: Option<Rc<dyn Fn(&mut S, bool)>>,
-    /// T167: a per-message `AiMessageCodeWiring` factory — the factory
-    /// takes the message index and returns that message's code-block
-    /// event wiring (the host's closures know where the slots live).
-    /// Without it bubbles render the plain placeholder content.
-    code_wiring: Option<Rc<dyn Fn(usize) -> AiMessageCodeWiring<S>>>,
-    /// The host's clipboard write starter for a code segment's copy
-    /// button: `(message index, code, request)`.
-    on_copy_code: Option<Rc<dyn Fn(&mut S, usize, String, u64)>>,
-    /// A markdown link press in a message's content: `(message index,
-    /// url)`.
-    on_open_link: Option<Rc<dyn Fn(&mut S, usize, String)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiChatMessageList<'_, S> {
+        /// `AiMessageContent`'s `onInsertSql` (T169). Stored only.
+        on_insert_sql(&mut S, &str);
+        /// `AiMessageContent`'s `onRunCode` (T169). Stored only.
+        on_run_code(&mut S, &str, &str);
+        /// `AiMessageContent`'s `onNewQuery` (T169). Stored only.
+        on_new_query(&mut S, &str);
+        /// Called with the message index when a bubble's reasoning toggle is
+        /// pressed; the caller drives
+        /// [`AiChatMessageListState::bubble_state_mut`] +
+        /// `ChatBubbleState::toggle_reasoning`.
+        on_toggle_reasoning(&mut S, usize);
+        /// Called with the message index when a bubble's tool toggle is
+        /// pressed; the caller drives `ChatBubbleState::toggle_tool`.
+        on_toggle_tool(&mut S, usize);
+        /// Called with the message index when a bubble's memory chip is
+        /// pressed; the caller drives `ChatBubbleState::toggle_memory`.
+        on_toggle_memory(&mut S, usize);
+        /// Called with the message index and reference when a
+        /// `#memory-<reference>` citation is activated; the caller drives
+        /// `ChatBubbleState::open_memory_citation`. No element calls this
+        /// yet — the placeholder content has no links (see S2).
+        on_cite_memory(&mut S, usize, &str);
+        /// Called with the message when a bubble's remember button is
+        /// pressed; the caller owns `handleRemember`.
+        on_remember(&mut S, &AiChatMessage);
+        /// The questions block's option toggle, with the message index; the
+        /// caller drives `QuestionBlockState::toggle` on that message's state.
+        on_toggle_question(&mut S, usize, &str, &str, bool);
+        /// The questions block's custom-text edit accessor, with the message
+        /// index; the caller returns that message's `QuestionBlockState`
+        /// draft edit.
+        on_custom_edit<'b, 'c>(&'b mut S, usize, &'c str) -> &'b mut TextEdit;
+        /// The questions block's submit, with the message index; the caller
+        /// drives `QuestionBlockState::submit` and forwards the payload to
+        /// `sendMessage` (React's `onAnswerQuestions` on the bubble).
+        on_submit_questions(&mut S, usize);
+        /// Called when the memory-candidate toast's dismiss is pressed; the
+        /// caller drives the store's `dismissMemoryCandidateNotice` (here:
+        /// `AiChatMessageListState::dismiss_memory_candidate`).
+        on_dismiss_memory_candidate(&mut S);
+        /// Called when the remember toast's dismiss is pressed; the caller
+        /// drives `AiChatMessageListState::dismiss_remember_notice`.
+        on_dismiss_remember_notice(&mut S);
+        /// Called when the jump-to-bottom pill is pressed; the caller drives
+        /// [`AiChatMessageListState::jump_to_bottom`] and issues
+        /// `tx.scroll_to_bottom("ai-chat-message-list-viewport")`.
+        on_jump_to_bottom(&mut S, &mut Tx);
+        /// Called with the viewport's at-bottom report; the caller drives
+        /// [`AiChatMessageListState::set_at_bottom`].
+        on_at_bottom(&mut S, bool);
+        /// T167: the per-message code-block wiring factory — the factory
+        /// receives the message index and returns that message's
+        /// `AiMessageCodeWiring`. With this set (and only then) message
+        /// bubbles render their assistant content through
+        /// `AiMessageContent` instead of the plain placeholder.
+        code_wiring(usize) -> AiMessageCodeWiring<S>;
+        /// The host's clipboard write starter for a code segment's copy
+        /// button: `(message index, code, request)`.
+        on_copy_code(&mut S, usize, String, u64);
+        /// A markdown link press in a message's content: `(message index,
+        /// url)`.
+        on_open_link(&mut S, usize, String);
+    }
 }
 
 impl<'a, S: 'static> AiChatMessageList<'a, S> {
@@ -165,185 +211,19 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
         Self {
             state,
             sql_dialect: None,
-            on_insert_sql: None,
-            on_run_code: None,
-            on_new_query: None,
-            on_toggle_reasoning: None,
-            on_toggle_tool: None,
-            on_toggle_memory: None,
-            on_cite_memory: None,
-            on_remember: None,
-            on_toggle_question: None,
-            on_custom_edit: None,
-            on_submit_questions: None,
-            on_dismiss_memory_candidate: None,
-            on_dismiss_remember_notice: None,
-            on_jump_to_bottom: None,
-            on_at_bottom: None,
-            code_wiring: None,
-            on_copy_code: None,
-            on_open_link: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// The SQL dialect for `AiMessageContent`'s code blocks (T169).
-    /// Stored only until that slice lands.
-    pub fn sql_dialect(mut self, sql_dialect: impl Into<String>) -> Self {
-        self.sql_dialect = Some(sql_dialect.into());
-        self
-    }
-
-    /// `AiMessageContent`'s `onInsertSql` (T169). Stored only.
-    pub fn on_insert_sql(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_insert_sql = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onRunCode` (T169). Stored only.
-    pub fn on_run_code(mut self, f: impl Fn(&mut S, &str, &str) + 'static) -> Self {
-        self.on_run_code = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onNewQuery` (T169). Stored only.
-    pub fn on_new_query(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_new_query = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message index when a bubble's reasoning toggle is
-    /// pressed; the caller drives
-    /// [`AiChatMessageListState::bubble_state_mut`] +
-    /// `ChatBubbleState::toggle_reasoning`.
-    pub fn on_toggle_reasoning(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_toggle_reasoning = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message index when a bubble's tool toggle is
-    /// pressed; the caller drives `ChatBubbleState::toggle_tool`.
-    pub fn on_toggle_tool(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_toggle_tool = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message index when a bubble's memory chip is
-    /// pressed; the caller drives `ChatBubbleState::toggle_memory`.
-    pub fn on_toggle_memory(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_toggle_memory = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message index and reference when a
-    /// `#memory-<reference>` citation is activated; the caller drives
-    /// `ChatBubbleState::open_memory_citation`. No element calls this
-    /// yet — the placeholder content has no links (see S2).
-    pub fn on_cite_memory(mut self, f: impl Fn(&mut S, usize, &str) + 'static) -> Self {
-        self.on_cite_memory = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message when a bubble's remember button is
-    /// pressed; the caller owns `handleRemember`.
-    pub fn on_remember(mut self, f: impl Fn(&mut S, &AiChatMessage) + 'static) -> Self {
-        self.on_remember = Some(Rc::new(f));
-        self
-    }
-
-    /// The questions block's option toggle, with the message index; the
-    /// caller drives `QuestionBlockState::toggle` on that message's state.
-    pub fn on_toggle_question(
-        mut self,
-        f: impl Fn(&mut S, usize, &str, &str, bool) + 'static,
-    ) -> Self {
-        self.on_toggle_question = Some(Rc::new(f));
-        self
-    }
-
-    /// The questions block's custom-text edit accessor, with the message
-    /// index; the caller returns that message's `QuestionBlockState`
-    /// draft edit.
-    pub fn on_custom_edit(
-        mut self,
-        f: impl for<'b, 'c> Fn(&'b mut S, usize, &'c str) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_custom_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The questions block's submit, with the message index; the caller
-    /// drives `QuestionBlockState::submit` and forwards the payload to
-    /// `sendMessage` (React's `onAnswerQuestions` on the bubble).
-    pub fn on_submit_questions(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_submit_questions = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the memory-candidate toast's dismiss is pressed; the
-    /// caller drives the store's `dismissMemoryCandidateNotice` (here:
-    /// `AiChatMessageListState::dismiss_memory_candidate`).
-    pub fn on_dismiss_memory_candidate(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_dismiss_memory_candidate = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the remember toast's dismiss is pressed; the caller
-    /// drives `AiChatMessageListState::dismiss_remember_notice`.
-    pub fn on_dismiss_remember_notice(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_dismiss_remember_notice = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the jump-to-bottom pill is pressed; the caller drives
-    /// [`AiChatMessageListState::jump_to_bottom`] and issues
-    /// `tx.scroll_to_bottom("ai-chat-message-list-viewport")`.
-    pub fn on_jump_to_bottom(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_jump_to_bottom = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the viewport's at-bottom report; the caller drives
-    /// [`AiChatMessageListState::set_at_bottom`].
-    pub fn on_at_bottom(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_at_bottom = Some(Rc::new(f));
-        self
-    }
-
-    /// T167: the per-message code-block wiring factory — the factory
-    /// receives the message index and returns that message's
-    /// `AiMessageCodeWiring`. With this set (and only then) message
-    /// bubbles render their assistant content through
-    /// `AiMessageContent` instead of the plain placeholder.
-    pub fn code_wiring(
-        mut self,
-        factory: impl Fn(usize) -> AiMessageCodeWiring<S> + 'static,
-    ) -> Self {
-        self.code_wiring = Some(Rc::new(factory));
-        self
-    }
-
-    /// The host's clipboard write starter for a code segment's copy
-    /// button: `(message index, code, request)`.
-    pub fn on_copy_code(mut self, f: impl Fn(&mut S, usize, String, u64) + 'static) -> Self {
-        self.on_copy_code = Some(Rc::new(f));
-        self
-    }
-
-    /// A markdown link press in a message's content: `(message index,
-    /// url)`.
-    pub fn on_open_link(mut self, f: impl Fn(&mut S, usize, String) + 'static) -> Self {
-        self.on_open_link = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The SQL dialect for `AiMessageContent`'s code blocks (T169).
+        /// Stored only until that slice lands.
+        pub sql_dialect: impl Into<String> => Into::into => Some;
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let state = self.state;
-        let mut root = col()
-            .key("ai-chat-message-list")
-            .w_full()
-            .min_w(0.0)
-            .grow(1.0)
-            .min_h(0.0);
+        let mut root = layout::flexible_column("ai-chat-message-list").flex_height();
         if state.memory_candidate_count().is_some() || state.remember_notice().is_some() {
             root = root.child(self.toasts(dark));
         }
@@ -360,11 +240,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
     fn toasts(&self, dark: bool) -> El {
         let k = kit(dark);
         let state = self.state;
-        let mut toasts = col()
-            .key("ai-chat-message-list-toasts")
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
+        let mut toasts = layout::flexible_stack("ai-chat-message-list-toasts", 4.0)
             .px(12.0)
             .pt(8.0);
         if let Some(count) = state.memory_candidate_count() {
@@ -376,7 +252,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                 message,
                 k.alpha(k.c.text_accent, 0.05),
                 k.alpha(k.c.text_accent, 0.30),
-                &self.on_dismiss_memory_candidate,
+                &self.callbacks.on_dismiss_memory_candidate,
             ));
         }
         if let Some(notice) = state.remember_notice() {
@@ -387,7 +263,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                 notice.to_string(),
                 k.c.layer_01,
                 k.c.border_base,
-                &self.on_dismiss_remember_notice,
+                &self.callbacks.on_dismiss_remember_notice,
             ));
         }
         toasts
@@ -414,14 +290,10 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                 .control_size(rune_kit::ControlSize::Small)
                 .label(dismiss_label.clone())
                 .help(dismiss_label)
-                .build(k)
-                .key(dismiss_key.to_string()),
+                .build_keyed(k, dismiss_key.to_string()),
             on_dismiss,
         );
-        row()
-            .key(key.to_string())
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row(key.to_string())
             .center_y()
             .gap(8.0)
             .px(8.0)
@@ -435,10 +307,8 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                     .key(format!("{key}-icon")),
             )
             .child(
-                text(message)
+                typography::caption(k, message)
                     .key(format!("{key}-text"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap()
                     .min_w(0.0)
                     .shrink(),
@@ -453,26 +323,20 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
     fn message_viewport(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
-        let mut list = col()
-            .key("ai-chat-message-list-viewport")
-            .w_full()
-            .min_w(0.0)
-            .grow(1.0)
-            .min_h(0.0)
+        let mut list = layout::flexible_column("ai-chat-message-list-viewport")
+            .flex_height()
             .px(12.0)
             .py(8.0)
             .gap(8.0)
             .scroll(ScrollSpec { stick_bottom: true });
-        if let Some(on_at_bottom) = &self.on_at_bottom {
+        if let Some(on_at_bottom) = &self.callbacks.on_at_bottom {
             let report = Rc::clone(on_at_bottom);
             list = list.on_at_bottom(move |state: &mut S, at: bool| report(state, at));
         }
         if state.show_empty() {
             list = list.child(
-                text(t("chat.welcome"))
+                typography::caption(k, t("chat.welcome"))
                     .key("ai-chat-empty")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
         }
@@ -504,60 +368,60 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
         if let Some(dialect) = &self.sql_dialect {
             bubble = bubble.sql_dialect(dialect.clone());
         }
-        if let Some(on_insert_sql) = &self.on_insert_sql {
+        if let Some(on_insert_sql) = &self.callbacks.on_insert_sql {
             let f = Rc::clone(on_insert_sql);
             bubble = bubble.on_insert_sql(move |state: &mut S, sql: &str| f(state, sql));
         }
-        if let Some(on_run_code) = &self.on_run_code {
+        if let Some(on_run_code) = &self.callbacks.on_run_code {
             let f = Rc::clone(on_run_code);
             bubble = bubble
                 .on_run_code(move |state: &mut S, sql: &str, dialect: &str| f(state, sql, dialect));
         }
-        if let Some(on_new_query) = &self.on_new_query {
+        if let Some(on_new_query) = &self.callbacks.on_new_query {
             let f = Rc::clone(on_new_query);
             bubble = bubble.on_new_query(move |state: &mut S, sql: &str| f(state, sql));
         }
-        if let Some(on_toggle) = &self.on_toggle_reasoning {
+        if let Some(on_toggle) = &self.callbacks.on_toggle_reasoning {
             let f = Rc::clone(on_toggle);
             bubble = bubble.on_toggle_reasoning(move |state: &mut S| f(state, index));
         }
-        if let Some(on_toggle) = &self.on_toggle_tool {
+        if let Some(on_toggle) = &self.callbacks.on_toggle_tool {
             let f = Rc::clone(on_toggle);
             bubble = bubble.on_toggle_tool(move |state: &mut S| f(state, index));
         }
-        if let Some(on_toggle) = &self.on_toggle_memory {
+        if let Some(on_toggle) = &self.callbacks.on_toggle_memory {
             let f = Rc::clone(on_toggle);
             bubble = bubble.on_toggle_memory(move |state: &mut S| f(state, index));
         }
-        if let Some(on_cite) = &self.on_cite_memory {
+        if let Some(on_cite) = &self.callbacks.on_cite_memory {
             let f = Rc::clone(on_cite);
             bubble = bubble
                 .on_cite_memory(move |state: &mut S, reference: &str| f(state, index, reference));
         }
-        if let Some(on_remember) = &self.on_remember {
+        if let Some(on_remember) = &self.callbacks.on_remember {
             let f = Rc::clone(on_remember);
             bubble =
                 bubble.on_remember(move |state: &mut S, message: &AiChatMessage| f(state, message));
         }
-        if let Some(factory) = &self.code_wiring {
+        if let Some(factory) = &self.callbacks.code_wiring {
             let wiring = factory(index);
             bubble = bubble.code_wiring(wiring);
         }
-        if let Some(on_copy_code) = &self.on_copy_code {
+        if let Some(on_copy_code) = &self.callbacks.on_copy_code {
             let f = Rc::clone(on_copy_code);
             bubble = bubble.on_copy_code(move |state: &mut S, code: String, request: u64| {
                 f(state, index, code, request);
             });
         }
-        if let Some(on_open_link) = &self.on_open_link {
+        if let Some(on_open_link) = &self.callbacks.on_open_link {
             let f = Rc::clone(on_open_link);
             bubble = bubble.on_open_link(move |state: &mut S, url: String| f(state, index, url));
         }
         if is_last_assistant && ChatBubbleState::has_questions(&message, false) {
             if let (Some(on_toggle), Some(on_custom_edit), Some(on_submit)) = (
-                self.on_toggle_question.as_ref(),
-                self.on_custom_edit.as_ref(),
-                self.on_submit_questions.as_ref(),
+                self.callbacks.on_toggle_question.as_ref(),
+                self.callbacks.on_custom_edit.as_ref(),
+                self.callbacks.on_submit_questions.as_ref(),
             ) {
                 let on_toggle = Rc::clone(on_toggle);
                 let on_custom_edit = Rc::clone(on_custom_edit);
@@ -571,11 +435,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                 );
             }
         }
-        col()
-            .key(format!("ai-chat-message-{index}"))
-            .w_full()
-            .min_w(0.0)
-            .child(bubble.build(dark, layer))
+        layout::flexible_column(format!("ai-chat-message-{index}")).child(bubble.build(dark, layer))
     }
 
     /// The streaming bubble (`AiChatPanel.tsx:727–740`): no callbacks —
@@ -590,11 +450,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
         if let Some(dialect) = &self.sql_dialect {
             bubble = bubble.sql_dialect(dialect.clone());
         }
-        col()
-            .key("ai-chat-streaming-bubble")
-            .w_full()
-            .min_w(0.0)
-            .child(bubble.build(dark, layer))
+        layout::flexible_column("ai-chat-streaming-bubble").child(bubble.build(dark, layer))
     }
 
     /// The thinking row (`AiChatPanel.tsx:741–755`): an `md` spinner plus
@@ -603,10 +459,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
     fn thinking_row(&self, dark: bool) -> El {
         let k = kit(dark);
         let label = self.state.thinking_label();
-        row()
-            .key("ai-chat-streaming-thinking")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("ai-chat-streaming-thinking")
             .center_y()
             .gap(8.0)
             .py(8.0)
@@ -616,12 +469,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                     .tone(SpinnerTone::Muted)
                     .build(dark),
             )
-            .child(
-                text(label)
-                    .key("ai-chat-streaming-thinking-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::caption(k, label).key("ai-chat-streaming-thinking-label"))
     }
 
     /// The jump-to-bottom pill (`AiChatPanel.tsx:759–775`): an ArrowDown
@@ -636,15 +484,10 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
         let state = self.state;
         let count = state.unread_count().to_string();
         let label = t("chat.jumpToBottom").to_string();
-        let pill = row()
-            .key("jump-to-bottom")
-            .center_y()
-            .gap(6.0)
+        let pill = layout::control_group("jump-to-bottom", 6.0)
             .px(12.0)
             .py(6.0)
-            .radius(crate::ui::BUTTON_RADIUS)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
+            .framed(k, crate::ui::BUTTON_RADIUS, k.c.layer_01)
             .role("button")
             // React's pill is a <button>: a Tab stop that fires on Enter.
             // A plain row is not one until `focusable` says so (the
@@ -655,61 +498,15 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
                     .color(k.c.text_muted)
                     .key("jump-to-bottom-icon"),
             )
-            .child(
-                text(label)
-                    .key("jump-to-bottom-label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base),
-            )
-            .child(
-                text(count)
-                    .key("jump-to-bottom-count")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
-            );
-        let wired = match &self.on_jump_to_bottom {
-            Some(action) => {
-                let press = Rc::clone(action);
-                let keyed = Rc::clone(action);
-                pill.on_press_tx(move |state: &mut S, tx: &mut Tx| press(state, tx))
-                    .on_key(move |state: &mut S, event: &KeyEvent, tx: &mut Tx| {
-                        if event.key == Key::Enter {
-                            keyed(state, tx);
-                            true
-                        } else {
-                            false
-                        }
-                    })
-            }
+            .child(typography::compact(k, label).key("jump-to-bottom-label"))
+            .child(typography::accent_caption(k, count).key("jump-to-bottom-count"));
+        let wired = match self.callbacks.on_jump_to_bottom.clone() {
+            Some(action) => activate(pill, move |s, tx| action(s, tx)),
             None => pill,
         };
-        row()
-            .key("ai-chat-jump-to-bottom-wrap")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("ai-chat-jump-to-bottom-wrap")
             .justify_center()
             .py(4.0)
             .child(wired)
     }
-}
-
-/// Wire Space (kit `on_press`) and Enter on a built button element, the way
-/// S1's chip and option buttons do — kit buttons fire on Space, React's
-/// `<button>` fires on Enter too.
-fn wire_button<S: 'static>(el: El, action: &Option<Rc<dyn Fn(&mut S)>>) -> El {
-    let Some(action) = action else {
-        return el;
-    };
-    let press = Rc::clone(action);
-    let keyed = Rc::clone(action);
-    el.on_press(move |state: &mut S| press(state)).on_key(
-        move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-            if event.key == Key::Enter {
-                keyed(state);
-                true
-            } else {
-                false
-            }
-        },
-    )
 }

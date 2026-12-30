@@ -12,6 +12,9 @@
 //! bindings is not landed; delete this module when the host wires the real
 //! `KvConnectionHomeBinding` and the shared copy-feedback component.
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::time::Duration;
 
 use rune::{col, el, icon, row, text, El, Key, KeyEvent, Tx};
@@ -28,7 +31,6 @@ pub const HOME_COPY_FEEDBACK_MS: u64 = 2000;
 /// Minimal Rust projection of `KvConnectionHomeBinding`'s props. The real
 /// driver binding is a later task; removal stage: when it lands, carry that
 /// type in `AppState` and delete this stand-in.
-#[allow(dead_code)] // host binding; wired by the driver-slot task.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionHomeSlotVm {
     pub connection_id: String,
@@ -41,7 +43,7 @@ pub struct ConnectionHomeSlotVm {
 /// A zero-size, inert keyed marker for a React `data-testid` that has no Rune
 /// element of its own. Keeps React's observable keys without disturbing the
 /// existing A1 keys that other tests depend on.
-#[allow(dead_code)] // key parity marker; delete with the A1 key migration.
+// key parity marker; delete with the A1 key migration.
 pub fn react_key(key: &str) -> El {
     el().key(key).a11y_hidden()
 }
@@ -74,67 +76,55 @@ pub(super) fn copy_home_row(state: &mut AppState, tx: &mut Tx, row_id: &str, tex
 /// React state 3b: a driver-contributed connection home takes over the whole
 /// landing surface. The host only sets `home_slot` for a live session, which is
 /// what React's "no context → no takeover" case reduces to here.
-#[allow(dead_code)] // consumer: the connections home view (this wave).
 pub fn kv_connection_home(state: &AppState, theme: rune::tok::Theme, _dark: bool) -> El {
     let Some(slot) = state.home_slot.as_ref() else {
         return el().key("home-kv-connection-home-missing").a11y_hidden();
     };
-    col()
-        .key("connection-workspace-home")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
-        .child(
-            col()
-                .key("home-kv-connection-home")
-                .label("kv-connection-home")
-                .grow(1.0)
-                .min_h(0.0)
-                .w_full()
-                .gap(6.0)
-                .px(16.0)
-                .py(12.0)
-                .child(react_key("fixture-connection-home"))
-                .child(kv_field(
-                    "home-kv-connection-id",
-                    &slot.connection_id,
-                    theme,
-                ))
-                .child(kv_field(
-                    "home-kv-db-session-id",
-                    &slot.db_session_id,
-                    theme,
-                ))
-                .child(kv_field(
-                    "home-kv-connection-name",
-                    &slot.connection_name,
-                    theme,
-                ))
-                .child(kv_field(
-                    "home-kv-database-type",
-                    &engine_label(&slot.database_type),
-                    theme,
-                ))
-                .child(kv_field(
-                    "home-kv-initial-database",
-                    &slot.initial_database,
-                    theme,
-                )),
-        )
+    layout::pane("connection-workspace-home").child(
+        col()
+            .key("home-kv-connection-home")
+            .label("kv-connection-home")
+            .flex_height()
+            .w_full()
+            .gap(6.0)
+            .px(16.0)
+            .py(12.0)
+            .child(react_key("fixture-connection-home"))
+            .child(kv_field(
+                "home-kv-connection-id",
+                &slot.connection_id,
+                theme,
+            ))
+            .child(kv_field(
+                "home-kv-db-session-id",
+                &slot.db_session_id,
+                theme,
+            ))
+            .child(kv_field(
+                "home-kv-connection-name",
+                &slot.connection_name,
+                theme,
+            ))
+            .child(kv_field(
+                "home-kv-database-type",
+                &engine_label(&slot.database_type),
+                theme,
+            ))
+            .child(kv_field(
+                "home-kv-initial-database",
+                &slot.initial_database,
+                theme,
+            )),
+    )
 }
 
 fn kv_field(key: &str, value: &str, theme: rune::tok::Theme) -> El {
-    row()
-        .key(key)
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(key.trim_start_matches("home-kv-"))
-                .font(rune::tok::type_::LABEL)
-                .color(theme.text_secondary),
-        )
-        .child(text(value).font(rune::tok::type_::LABEL).color(theme.text))
+    layout::aligned_row(key, 8.0)
+        .child(typography::secondary_label(
+            theme,
+            key.trim_start_matches("home-kv-"),
+        ))
+        .child(typography::label(theme, value))
 }
 
 pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
@@ -143,11 +133,7 @@ pub(super) fn connected_sql_home_available(state: &AppState) -> bool {
         && state.home_slot.is_none()
         && !state.ai_chat_open
         && state.desktop_catalog.is_some()
-        && state
-            .desktop_connection
-            .as_ref()
-            .zip(state.desktop_connections.as_ref())
-            .is_some_and(|(id, profiles)| profiles.iter().any(|profile| &profile.id == id))
+        && state.current_desktop_profile().is_some()
 }
 
 /// Only the live, unselected SQL workspace may show its connection home.
@@ -186,12 +172,8 @@ pub(crate) fn connected_home_recent_owner(
         return None;
     }
     let owner = state.connected_global_history_owner()?;
-    state
-        .desktop_connections
-        .as_ref()?
-        .iter()
-        .any(|profile| profile.id == owner.connection)
-        .then_some(owner)
+    state.desktop_profile(&owner.connection)?;
+    Some(owner)
 }
 
 /// Keep delayed clicks from crossing a disconnect/reconnect or panel switch.
@@ -224,11 +206,7 @@ pub(super) fn connected_sql_home(
         return None;
     }
     let id = state.desktop_connection.as_ref()?;
-    let profile = state
-        .desktop_connections
-        .as_ref()?
-        .iter()
-        .find(|p| &p.id == id)?;
+    let profile = state.desktop_profile(id)?;
     let width = rune::memo::layout_size("connected-home-recent").map_or(0.0, |[width, _]| width);
     let (inset, columns) = if width >= 540.0 {
         (32.0, 4.0)
@@ -239,9 +217,7 @@ pub(super) fn connected_sql_home(
     };
     let card_width = ((width - 2.0 * inset).clamp(0.0, 1024.0) - (columns - 1.0) * 12.0) / columns;
     let green = tok::accent(4, dark);
-    let banner = row()
-        .key("home-connected-banner")
-        .w_full()
+    let banner = layout::full_row("home-connected-banner")
         .min_h(90.0)
         .gap(16.0)
         .padding(20.0)
@@ -257,8 +233,7 @@ pub(super) fn connected_sql_home(
         ))
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(4.0)
                 .child(
                     row()
@@ -391,13 +366,10 @@ pub(super) fn connected_sql_home(
         .gap(12.0)
         .children(cards);
         content = content.child(
-            col()
-                .key("home-connected-actions")
-                .w_full()
-                .gap(12.0)
+            layout::stack("home-connected-actions", 12.0)
                 .child(
                     text(t("connWin.home.quickActions"))
-                        .font(TextStyle::new(12.0, 600.0).lh(16.0).tracking(0.7))
+                        .font(typography::SMALL_SEMIBOLD.tracking(0.7))
                         .color(theme.text_secondary)
                         .text_case(TextCase::Uppercase),
                 )
@@ -414,18 +386,12 @@ pub(super) fn connected_sql_home(
         }
     }
     Some(
-        col()
-            .key("connected-home-recent")
-            .grow(1.0)
-            .min_h(0.0)
-            .w_full()
+        layout::pane("connected-home-recent")
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
             .child(
-                col()
-                    .key("connection-workspace-home")
-                    .w_full()
+                layout::full_column("connection-workspace-home")
                     .padding(inset)
                     .child(content),
             ),
@@ -458,9 +424,7 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
         return None;
     }
 
-    let mut rows = col()
-        .key("connected-home-recent-panel-rows")
-        .w_full()
+    let mut rows = layout::full_column("connected-home-recent-panel-rows")
         .radius(12.0)
         .border(1.0, theme.card_border)
         .fill(theme.card);
@@ -487,10 +451,7 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
             TabKind::Query => &ICON_TERMINAL,
             TabKind::Object => &ICON_CONNECTIONS,
         };
-        let mut row = row()
-            .key(format!("connected-home-recent-panel-{id}"))
-            .w_full()
-            .min_w(0.0)
+        let mut row = layout::flexible_row(format!("connected-home-recent-panel-{id}"))
             .h(44.0)
             .px(16.0)
             .gap(12.0)
@@ -530,13 +491,10 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
     }
 
     Some(
-        col()
-            .key("connected-home-recent-panels")
-            .w_full()
-            .gap(8.0)
+        layout::stack("connected-home-recent-panels", 8.0)
             .child(
                 text(t("connWin.home.recentPanels"))
-                    .font(TextStyle::new(12.0, 600.0).lh(16.0).tracking(0.7))
+                    .font(typography::SMALL_SEMIBOLD.tracking(0.7))
                     .color(theme.text_secondary)
                     .text_case(rune::TextCase::Uppercase),
             )
@@ -595,13 +553,9 @@ fn connected_recent_rows(state: &AppState, theme: rune::tok::Theme) -> Option<El
         }
         _ => return None,
     };
-    let mut list = col()
-        .key("home-recent-preview-rows")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0);
+    let mut list = layout::flexible_stack("home-recent-preview-rows", 8.0);
     for (index, entry) in rows.iter().enumerate() {
-        let mut meta = row().w_full().min_w(0.0).gap(8.0).center_y();
+        let mut meta = row().fit_width().gap(8.0).center_y();
         if let Some(database) = &entry.database {
             meta = meta.child(
                 text(database)
@@ -611,18 +565,13 @@ fn connected_recent_rows(state: &AppState, theme: rune::tok::Theme) -> Option<El
                     .color(theme.text_secondary),
             );
         }
-        meta = meta.child(
-            text(format!("{} ms", entry.execution_time_ms))
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        );
+        meta = meta.child(typography::secondary_label(
+            theme,
+            format!("{} ms", entry.execution_time_ms),
+        ));
         // No handlers: these summaries never open a query, copy, or execute.
         list = list.child(
-            col()
-                .key(format!("home-recent-preview-row-{index}"))
-                .w_full()
-                .min_w(0.0)
-                .gap(4.0)
+            layout::flexible_stack(format!("home-recent-preview-row-{index}"), 4.0)
                 .padding(12.0)
                 .radius(12.0)
                 .border(1.0, theme.card_border)
@@ -716,9 +665,8 @@ fn connected_quick_action(
         )
         .child(
             text(label)
-                .w_full()
-                .min_w(0.0)
-                .font(rune::TextStyle::new(14.0, 500.0).lh(20.0))
+                .fit_width()
+                .font(typography::BODY_MEDIUM)
                 .color(foreground)
                 .truncate()
                 .help(label),

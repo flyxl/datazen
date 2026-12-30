@@ -1,5 +1,5 @@
 //! Verify the public schema diff identity key against the source UI's wire contract.
-use datazen_ui::views::schema_diff::schema_diff_object_identity::{
+use datazen_ui::commands::schema_diff::identity::{
     schema_diff_object_identity_key, SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm,
 };
 

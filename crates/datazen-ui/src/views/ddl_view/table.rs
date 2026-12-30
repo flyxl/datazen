@@ -1,7 +1,11 @@
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState},
@@ -21,12 +25,7 @@ use crate::{
 
 pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El>) -> El {
     let k = kit(dark);
-    let pane = col()
-        .key("table-ddl-pane")
-        .w_full()
-        .min_w(0.0)
-        .grow(1.0)
-        .min_h(0.0);
+    let pane = layout::flexible_column("table-ddl-pane").flex_height();
     let result = if state.selected_bound_view() {
         super::super::structure::bound_structure_result(state)
             .map(|result| result.as_ref().map_err(String::as_str))
@@ -43,10 +42,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
     let ddl = match result {
         None => {
             return pane.center().child(
-                row()
-                    .key("table-ddl-loading")
-                    .center_y()
-                    .gap(8.0)
+                layout::control_group("table-ddl-loading", 8.0)
                     .child(
                         Spinner::new("table-ddl-spinner")
                             .size(SpinnerSize::Xxl)
@@ -88,55 +84,38 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
             copy_home_row(state, tx, &owner, &definition);
         }
     };
-    let button = Button::new(label)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
+    let button = button::small(label, ButtonVariant::Outline)
         .icon(if copied { &ICON_CHECK } else { &ICON_COPY })
-        .build(k)
-        .key("table-ddl-copy")
+        .build_keyed(k, "table-ddl-copy")
         .h(28.0)
         .px(8.0)
         .shrink()
         .on_press_tx(copy.clone());
-    let header = row()
-        .key("table-ddl-header")
-        .w_full()
+    let header = layout::full_row("table-ddl-header")
         .h(52.0)
         .shrink()
         .px(16.0)
         .center_y()
         .gap(8.0)
         .child(
-            text(title.to_owned())
+            k.base_text(title.to_owned(), TextStyle::new(16.0, 600.0))
                 .key("table-ddl-title")
-                .font(TextStyle::new(16.0, 600.0))
-                .color(k.c.text_base)
                 .min_w(0.0)
                 .truncate(),
         )
         .child(
-            text("· DDL")
+            k.muted_text("· DDL", TextStyle::new(14.0, 400.0))
                 .key("table-ddl-kind")
-                .font(TextStyle::new(14.0, 400.0))
-                .color(k.c.text_muted)
                 .shrink(),
         )
-        .child(row().grow(1.0).min_w(0.0))
+        .child(row().flex_width())
         .child(focused_enter(
             button,
             "table-ddl-copy".to_owned(),
             copy.clone(),
         ));
     let dialect = state
-        .desktop_connection
-        .as_deref()
-        .and_then(|id| {
-            state
-                .desktop_connections
-                .as_ref()?
-                .iter()
-                .find(|profile| profile.id == id)
-        })
+        .current_desktop_profile()
         .map_or("", |profile| profile.engine.as_str());
     let mut code = SqlCodeBlockState::new(ddl, dialect);
     code.set_syntax_preset(Some(state.sql_syntax_theme().id()));
@@ -161,12 +140,8 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
     }
     pane.child(header)
         .child(
-            col()
-                .key("table-ddl")
-                .w_full()
-                .min_w(0.0)
-                .grow(1.0)
-                .min_h(0.0)
+            layout::flexible_column("table-ddl")
+                .flex_height()
                 .fill(k.c.surface_base)
                 .child(viewport),
         )

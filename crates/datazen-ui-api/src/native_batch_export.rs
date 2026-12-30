@@ -25,41 +25,17 @@ impl BatchExportMode {
     }
 }
 
-/// React's `BatchExportDataFormat` union, in the order of `DATA_FORMAT_OPTIONS`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum DataFormat {
-    #[default]
-    Csv,
-    Tsv,
-    Json,
-    Markdown,
-    Xlsx,
-    Parquet,
-    SqlInsert,
-    SqlUpdate,
-}
+// The dialog supplies its own mode default. Format and output container
+// have the same defaults and persisted values as the job contract.
+pub use crate::{BatchExportDataFormat as DataFormat, BatchExportOutputMode as OutputMode};
 
 impl DataFormat {
     pub fn file_extension(self) -> &'static str {
-        match self {
-            Self::Markdown => "md",
-            Self::SqlInsert | Self::SqlUpdate => "sql",
-            other => other.value(),
-        }
+        crate::format_extension(self)
     }
 
-    /// The stored value behind the option (React's `option.value`).
     pub fn value(self) -> &'static str {
-        match self {
-            Self::Csv => "csv",
-            Self::Tsv => "tsv",
-            Self::Json => "json",
-            Self::Markdown => "markdown",
-            Self::Xlsx => "xlsx",
-            Self::Parquet => "parquet",
-            Self::SqlInsert => "sql_insert",
-            Self::SqlUpdate => "sql_update",
-        }
+        self.as_str()
     }
 
     /// The visible label behind the option (React's `option.label`).
@@ -88,14 +64,6 @@ impl DataFormat {
             _ => Self::Csv,
         }
     }
-}
-
-/// React's `BatchExportOutputMode` union.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum OutputMode {
-    #[default]
-    Single,
-    Zip,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

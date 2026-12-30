@@ -1,0 +1,25 @@
+[package]
+name = "datazen-driver-bundle"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Statically linked driver set and optional database services"
+
+[features]
+documents = ["dep:datazen-driver-mongodb"]
+kv-fixture = ["datazen-driver-redis/e2e-fixture"]
+retained-page = ["datazen-driver-sqlite/test-retained-main-plan"]
+projection = ["datazen-driver-sqlite/retained-main-projection"]
+
+[dependencies]
+datazen-driver-api = { workspace = true }
+datazen-driver-sqlite = { workspace = true, features = ["sample"] }
+datazen-driver-postgres = { workspace = true }
+datazen-driver-mysql = { workspace = true }
+datazen-driver-redis = { workspace = true, features = ["archive"] }
+datazen-driver-mongodb = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

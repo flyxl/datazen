@@ -670,8 +670,8 @@ impl DatabaseDriver for MongodbDriver {
         input: serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
         match command {
-            "find_documents" => self.find_documents(handle, &input).await,
-            "mutate_document" => self.mutate_document(handle, &input).await,
+            documents::FIND => self.find_documents(handle, &input).await,
+            documents::MUTATE => self.mutate_document(handle, &input).await,
             "query_stream" => Err(DriverError::NotSupported(
                 "query_stream is dispatched through the streaming IPC path, not execute_command"
                     .into(),
@@ -968,7 +968,7 @@ mod tests {
                         def.id
                     );
                 }
-                "find_documents" | "mutate_document" => {
+                documents::FIND | documents::MUTATE => {
                     assert!(
                         matches!(result, Err(DriverError::InvalidConfig(_))),
                         "document command '{}' must reject missing fields, got: {result:?}",

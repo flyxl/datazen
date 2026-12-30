@@ -10,6 +10,20 @@ use crate::sql::{apply_select_limit, parse_pg_table_ref};
 use datazen_driver_api::*;
 
 #[test]
+fn editor_preserves_dollar_quoting_and_refuses_ambiguous_catalog_names() {
+    let editor = PostgresDriver::new().query_editor().unwrap();
+    assert_eq!(editor.implicit_database, None);
+    assert_eq!((editor.split)("SELECT $$;$$; SELECT 2").unwrap().len(), 2);
+    assert!((editor.accepts_column_target)(Some("public"), "orders"));
+    assert!(!(editor.accepts_column_target)(Some("public"), "one.table"));
+    assert!(!(editor.accepts_column_target)(Some(" public"), "orders"));
+    assert!(!(editor.accepts_column_target)(None, "orders"));
+    assert!(!editor.bound_columns);
+    let alias = ReuseDriver::new(std::sync::Arc::new(PostgresDriver::new()), "alias");
+    assert!(alias.query_editor().is_none());
+}
+
+#[test]
 fn format_sql_literal_keeps_binary_bytes_lossless() {
     let driver = PostgresDriver::new();
     assert_eq!(

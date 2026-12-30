@@ -36,7 +36,7 @@ pub(super) fn insert_plan(
         return Ok(None);
     }
     let source = &prepared.job.source;
-    let source_scope_digest = super::super::live_transfer::fingerprint(&(
+    let source_scope_digest = super::super::transfer_support::fingerprint(&(
         &request.source.identity,
         &source.database,
         &source.schema,

@@ -1,5 +1,8 @@
 //! Presentation for the guarded, explicitly requested native legacy report.
 use crate::i18n::t;
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_legacy_dashboard_report::{ReportNumber, ReportRow};
 use rune::{col, row, text, El, ScrollSpec};
 use rune_kit::Kit;
@@ -79,10 +82,7 @@ pub(super) fn report_rows(key: &str, rows: &[ReportRow], k: &Kit) -> El {
                 .fill(tone)
                 .a11y_hidden()
         };
-        let mut track = row()
-            .key(track_key)
-            .w_full()
-            .min_w(0.0)
+        let mut track = crate::ui::layout::flexible_row(track_key)
             .h(12.0)
             .center_y()
             .a11y_hidden();
@@ -119,33 +119,24 @@ pub(super) fn report_rows(key: &str, rows: &[ReportRow], k: &Kit) -> El {
                         .w_full()
                         .gap(8.0)
                         .child(
-                            text(row_data.label.clone())
+                            k.base_text(row_data.label.clone(), k.ty.text_xsmall)
                                 .key(format!("{row_key}-label"))
-                                .grow(1.0)
-                                .min_w(0.0)
+                                .flex_width()
                                 .wrap()
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_base)
                                 .selectable(true),
                         )
                         .child(
-                            text(display)
+                            k.base_text(display, k.ty.text_xsmall_medium)
                                 .key(format!("{row_key}-value"))
                                 .shrink()
-                                .font(k.ty.text_xsmall_medium)
-                                .color(k.c.text_base)
                                 .selectable(true),
                         ),
                 )
                 .child(track),
         );
     }
-    col()
-        .key(key.to_owned())
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+    crate::ui::layout::full_column(key.to_owned())
+        .flex_pane()
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -157,7 +148,7 @@ use datazen_ui_api::{
     native_legacy_dashboard_report::{RunError, RunRequest},
     AdapterJob, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 use std::collections::BTreeMap;
 
 type Key = (String, String);
@@ -193,41 +184,16 @@ fn current_selected(state: &AppState, request: &RunRequest) -> bool {
     {
         return false;
     }
-    let Ok(boards) = state.desktop.list_native_dashboard_boards() else {
-        return false;
-    };
-    let selection = &state.native_dashboard_selection;
-    if selection
-        .board
-        .as_deref()
-        .or_else(|| boards.first().map(|board| board.id.as_str()))
-        != Some(request.board_id.as_str())
-        || boards
-            .iter()
-            .filter(|board| board.id == request.board_id)
-            .count()
-            != 1
-    {
-        return false;
-    }
-    let Ok(Some(board)) = state.desktop.read_native_dashboard(&request.board_id) else {
-        return false;
-    };
-    if board.board.id != request.board_id {
-        return false;
-    }
-    let mut rows = board
-        .widgets
-        .iter()
-        .filter(|row| row.id == request.widget_id);
-    rows.next().is_some_and(|row| {
-        row.workflow_id == request.workflow_id
-            && row.captured_run_id.is_none()
-            && matches!(
-                row.source,
-                NativeDashboardWidgetSource::LegacyDefaultChart { .. }
-            )
-    }) && rows.next().is_none()
+    state
+        .owned_dashboard_widget(&request.board_id, |row| row.id == request.widget_id)
+        .is_some_and(|row| {
+            row.workflow_id == request.workflow_id
+                && row.captured_run_id.is_none()
+                && matches!(
+                    row.source,
+                    NativeDashboardWidgetSource::LegacyDefaultChart { .. }
+                )
+        })
 }
 
 fn start(state: &mut AppState, mut request: RunRequest) {
@@ -314,12 +280,10 @@ pub(crate) fn view(
             )
         })
         .flatten();
-    let run = Button::new(t("dashboard.legacyReportRun"))
-        .variant(ButtonVariant::Ghost)
+    let run = crate::ui::button::regular(t("dashboard.legacyReportRun"), ButtonVariant::Ghost)
         .disabled(!available || pending)
         .on_press(move |state: &mut AppState| start(state, request.clone()))
-        .build(k)
-        .key(id.clone());
+        .build_keyed(k, id.clone());
     let result = match entry {
         Some((_, Some(Ok(rows)))) if available => report_rows(&format!("{id}-output"), rows, k),
         Some((_, Some(Err(error)))) => {

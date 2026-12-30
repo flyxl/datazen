@@ -81,7 +81,13 @@ fn default_page_size_edge_keeps_the_real_presets_cancel_and_profile_write() {
         page(&mut rt);
         assert_eq!(rt.state.dark_theme(), dark);
         let field = element(&rt, SELECT);
-        assert_eq!(field.rect, [650.0, 103.5, 496.0, 36.0]);
+        // The scrolling body is centered in the space left by the scrollbar.
+        let body = element(&rt, "settings-scrolling-body-dataBrowsing");
+        assert_eq!(body.rect[2], 672.0);
+        assert_eq!(
+            field.rect,
+            [body.rect[0] + 160.0 + 16.0, 103.5, 496.0, 36.0]
+        );
         assert_eq!(
             field.fill.hex(),
             if dark { "#0a0d14ff" } else { "#ffffffff" }

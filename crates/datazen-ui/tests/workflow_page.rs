@@ -763,10 +763,15 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
         row: Rc<RefCell<SavedRow>>,
         delete_attempts: Rc<RefCell<Vec<String>>>,
     }
-    impl DesktopAdapter for ReplacingRegistry {
+    datazen_ui_api::default_desktop_ports!(ReplacingRegistry, except WorkflowPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for ReplacingRegistry {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for ReplacingRegistry {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -777,23 +782,31 @@ fn inline_workflow_delete_refuses_same_title_replacement_after_confirmation_open
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+    }
+
+    impl datazen_ui_api::ports::WorkflowPort for ReplacingRegistry {
         fn native_workflow_list(&self) -> Result<Vec<SavedRow>, String> {
             Ok(vec![self.row.borrow().clone()])
         }
+
         fn delete_visible_workflow(&mut self, title: &str) -> Result<(), String> {
             self.delete_attempts
                 .borrow_mut()
                 .push(format!("title:{title}"));
             Err("unexpected name-based delete".into())
         }
+
         fn delete_visible_workflow_by_id(&mut self, id: &str) -> Result<(), String> {
             self.delete_attempts.borrow_mut().push(format!("id:{id}"));
             Err("unexpected stale delete".into())
         }
     }
+
+    impl DesktopAdapter for ReplacingRegistry {}
 
     let row = Rc::new(RefCell::new(SavedRow {
         id: "original-saved-id".into(),
@@ -2848,10 +2861,15 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         answers: Vec<AdapterDelivery>,
     }
     struct ExportRecorder(Rc<RefCell<Captured>>);
-    impl DesktopAdapter for ExportRecorder {
+    datazen_ui_api::default_desktop_ports!(ExportRecorder, except WorkflowPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for ExportRecorder {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for ExportRecorder {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -2862,12 +2880,19 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+    }
+
+    impl datazen_ui_api::ports::WorkflowPort for ExportRecorder {
         fn supports_workflow_csv(&self) -> bool {
             true
         }
+    }
+
+    impl DesktopAdapter for ExportRecorder {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(
                 matches!(&job, AdapterJob::SaveWorkflowCsv { .. }),
@@ -2876,6 +2901,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
             self.0.borrow_mut().jobs.push(job);
             true
         }
+
         fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
             std::mem::take(&mut self.0.borrow_mut().answers)
         }

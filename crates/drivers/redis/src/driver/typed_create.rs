@@ -1,15 +1,15 @@
 //! Create-only initial collection value. The dedicated socket is intentionally
 //! dropped on every exit, including timeout before/after EXEC.
 use super::{RedisConn, RedisDriver};
-use crate::connect::{client::open_dedicated_create_socket, plan::StandalonePlan, ConnectionPlan, RedisLiveConn};
+use crate::connect::{
+    client::open_dedicated_create_socket, plan::StandalonePlan, ConnectionPlan, RedisLiveConn,
+};
 use datazen_driver_api::{ConnectionHandle, DriverError};
 use redis::{aio::MultiplexedConnection, Cmd, Value};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Status { Created, AlreadyExists, Conflict, Unsupported, Unknown }
+use crate::types::CreateStatus as Status;
 
 #[derive(Serialize)]
 pub(crate) struct Outcome {
@@ -27,7 +27,11 @@ enum Initial {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Input { db_index: u32, key: String, initial: Initial }
+struct Input {
+    db_index: u32,
+    key: String,
+    initial: Initial,
+}
 
 fn invalid() -> DriverError {
     DriverError::InvalidConfig("Invalid Redis typed create request.".into())
@@ -39,18 +43,29 @@ fn bounded(text: &str, cap: usize) -> bool {
 
 impl Input {
     fn command(&self) -> Result<Cmd, DriverError> {
-        if self.key.is_empty() || !bounded(&self.key, 1024) { return Err(invalid()); }
+        if self.key.is_empty() || !bounded(&self.key, 1024) {
+            return Err(invalid());
+        }
         let mut cmd = redis::cmd(match &self.initial {
-            Initial::Hash {..} => "HSET", Initial::List {..} => "RPUSH",
-            Initial::Set {..} => "SADD", Initial::Zset {..} => "ZADD",
+            Initial::Hash { .. } => "HSET",
+            Initial::List { .. } => "RPUSH",
+            Initial::Set { .. } => "SADD",
+            Initial::Zset { .. } => "ZADD",
         });
         cmd.arg(&self.key);
         match &self.initial {
-            Initial::Hash { field, value } if bounded(field, 4096) && bounded(value, 4096) => cmd.arg(field).arg(value),
+            Initial::Hash { field, value } if bounded(field, 4096) && bounded(value, 4096) => {
+                cmd.arg(field).arg(value)
+            }
             Initial::List { element } if bounded(element, 4096) => cmd.arg(element),
             Initial::Set { member } if bounded(member, 4096) => cmd.arg(member),
-            Initial::Zset { member, score } if bounded(member, 4096) && bounded(score, 128)
-                && score.parse::<f64>().is_ok_and(f64::is_finite) => cmd.arg(score).arg(member),
+            Initial::Zset { member, score }
+                if bounded(member, 4096)
+                    && bounded(score, 128)
+                    && score.parse::<f64>().is_ok_and(f64::is_finite) =>
+            {
+                cmd.arg(score).arg(member)
+            }
             _ => return Err(invalid()),
         };
         Ok(cmd)
@@ -60,7 +75,10 @@ impl Input {
 fn standalone(conn: &RedisConn) -> Option<&StandalonePlan> {
     match (&conn.plan, &conn.live) {
         (ConnectionPlan::Standalone(plan), RedisLiveConn::Standalone(_))
-            if !conn.read_only && !plan.tls.prefer_fallback => Some(plan),
+            if !conn.read_only && !plan.tls.prefer_fallback =>
+        {
+            Some(plan)
+        }
         _ => None,
     }
 }
@@ -79,50 +97,97 @@ fn exec_result(reply: Value) -> Status {
 }
 
 async fn stage(conn: &mut MultiplexedConnection, key: &str, cmd: Cmd) -> Result<bool, DriverError> {
-    if redis::cmd("WATCH").arg(key).query_async::<Value>(conn).await.map_err(|_| before_exec())? != Value::Okay {
+    if redis::cmd("WATCH")
+        .arg(key)
+        .query_async::<Value>(conn)
+        .await
+        .map_err(|_| before_exec())?
+        != Value::Okay
+    {
         return Err(before_exec());
     }
-    match redis::cmd("EXISTS").arg(key).query_async::<Value>(conn).await.map_err(|_| before_exec())? {
+    match redis::cmd("EXISTS")
+        .arg(key)
+        .query_async::<Value>(conn)
+        .await
+        .map_err(|_| before_exec())?
+    {
         Value::Int(0) => {}
         Value::Int(1) => return Ok(false),
         _ => return Err(before_exec()),
     }
-    if redis::cmd("MULTI").query_async::<Value>(conn).await.map_err(|_| before_exec())? != Value::Okay {
+    if redis::cmd("MULTI")
+        .query_async::<Value>(conn)
+        .await
+        .map_err(|_| before_exec())?
+        != Value::Okay
+    {
         return Err(before_exec());
     }
-    match cmd.query_async::<Value>(conn).await.map_err(|_| before_exec())? {
+    match cmd
+        .query_async::<Value>(conn)
+        .await
+        .map_err(|_| before_exec())?
+    {
         Value::SimpleString(queued) if queued == "QUEUED" => Ok(true),
         _ => Err(before_exec()),
     }
 }
 
 impl RedisDriver {
-    pub(crate) async fn typed_create_supported(&self, handle: &ConnectionHandle) -> Result<bool, DriverError> {
+    pub(crate) async fn typed_create_supported(
+        &self,
+        handle: &ConnectionHandle,
+    ) -> Result<bool, DriverError> {
         let connections = self.connections.read().await;
-        let conn = connections.get(&handle.pool_id).ok_or_else(|| DriverError::ConnectionFailed("Redis connection not found.".into()))?;
+        let conn = connections
+            .get(&handle.pool_id)
+            .ok_or_else(|| DriverError::ConnectionFailed("Redis connection not found.".into()))?;
         Ok(standalone(conn).is_some())
     }
 
     pub(crate) async fn create_key_typed(
-        &self, handle: &ConnectionHandle, db: u32, wire: &serde_json::Value,
+        &self,
+        handle: &ConnectionHandle,
+        db: u32,
+        wire: &serde_json::Value,
     ) -> Result<Outcome, DriverError> {
         let input: Input = serde_json::from_value(wire.clone()).map_err(|_| invalid())?;
-        if input.db_index != db { return Err(invalid()); }
+        if input.db_index != db {
+            return Err(invalid());
+        }
         let cmd = input.command()?;
         // Keep the handle from being closed/replaced while the private write
         // runs. This never borrows the multiplexed live session socket.
         let connections = self.connections.read().await;
-        let attached = connections.get(&handle.pool_id).ok_or_else(|| DriverError::ConnectionFailed("Redis connection not found.".into()))?;
-        let Some(plan) = standalone(attached) else { return Ok(Outcome { status: Status::Unsupported }); };
-        let mut conn = open_dedicated_create_socket(plan, db).await.map_err(|_| before_exec())?;
+        let attached = connections
+            .get(&handle.pool_id)
+            .ok_or_else(|| DriverError::ConnectionFailed("Redis connection not found.".into()))?;
+        let Some(plan) = standalone(attached) else {
+            return Ok(Outcome {
+                status: Status::Unsupported,
+            });
+        };
+        let mut conn = open_dedicated_create_socket(plan, db)
+            .await
+            .map_err(|_| before_exec())?;
         if !tokio::time::timeout(Duration::from_secs(6), stage(&mut conn, &input.key, cmd))
-            .await.map_err(|_| before_exec())?? {
-            return Ok(Outcome { status: Status::AlreadyExists });
+            .await
+            .map_err(|_| before_exec())??
+        {
+            return Ok(Outcome {
+                status: Status::AlreadyExists,
+            });
         }
         let exec = redis::cmd("EXEC");
         // Once EXEC may be sent, neither error nor timeout proves absence.
         // Do not reuse this socket, retry the write, or infer a conflict.
-        let status = match tokio::time::timeout(Duration::from_secs(6), exec.query_async::<Value>(&mut conn)).await {
+        let status = match tokio::time::timeout(
+            Duration::from_secs(6),
+            exec.query_async::<Value>(&mut conn),
+        )
+        .await
+        {
             Ok(Ok(reply)) => exec_result(reply),
             _ => Status::Unknown,
         };
@@ -138,13 +203,25 @@ mod tests {
     #[test]
     fn fixed_inputs_and_strict_exec_results() {
         let good = json!({"dbIndex": 2, "key": " exact ", "initial": {"kind": "zset", "score": "1e-2", "member": ""}});
-        assert!(serde_json::from_value::<Input>(good).unwrap().command().is_ok());
+        assert!(serde_json::from_value::<Input>(good)
+            .unwrap()
+            .command()
+            .is_ok());
         let bad = json!({"dbIndex": 2, "key": "k", "initial": {"kind": "zset", "score": "NaN", "member": "x"}});
-        assert!(serde_json::from_value::<Input>(bad).unwrap().command().is_err());
+        assert!(serde_json::from_value::<Input>(bad)
+            .unwrap()
+            .command()
+            .is_err());
         let extra = json!({"dbIndex": 2, "key": "k", "initial": {"kind": "set", "member": "x", "command": "DEL"}});
         assert!(serde_json::from_value::<Input>(extra).is_err());
         assert_eq!(exec_result(Value::Nil), Status::Conflict);
-        assert_eq!(exec_result(Value::Array(vec![Value::Int(1)])), Status::Created);
-        assert_eq!(exec_result(Value::Array(vec![Value::Int(0)])), Status::Unknown);
+        assert_eq!(
+            exec_result(Value::Array(vec![Value::Int(1)])),
+            Status::Created
+        );
+        assert_eq!(
+            exec_result(Value::Array(vec![Value::Int(0)])),
+            Status::Unknown
+        );
     }
 }

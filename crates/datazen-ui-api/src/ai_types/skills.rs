@@ -33,22 +33,14 @@ pub const DEFAULT_AI_SKILLS_SETTINGS: AiSkillsSettings = AiSkillsSettings {
     selected: Vec::new(),
 };
 
-/// React `AiSkillSummary.source = 'user' | 'custom'` — where the skill was
-/// found: the user directory or the custom directory.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AiSkillSource {
-    User,
-    Custom,
-}
-
-impl AiSkillSource {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Custom => "custom",
-        }
+wire_enum! {
+    /// React `AiSkillSummary.source = 'user' | 'custom'` — where the skill was
+    /// found: the user directory or the custom directory.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AiSkillSource {
+        User => "user",
+        Custom => "custom",
     }
 }
 

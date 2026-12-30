@@ -42,27 +42,23 @@
 //! come from the registry (`crate::icons`).
 
 use super::*;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 
 use crate::constants::*;
 use crate::i18n::t;
 use crate::splitter;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::views::appearance_section::ThemeMode;
 use datazen_ui_api::WorkspaceApi;
-use rune::tok::{self, type_};
-use rune::{col, row, text, Cx, El, Tx};
+use rune::tok;
+use rune::{row, Cx, El, Tx};
 
 /// The connection page: Rune's root view. See the module docs for the compose
 /// map and the honest host-contract adaptations.
 pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    let system_dark = cx.system_dark();
-    state.system_dark.set(system_dark);
-    let dark = match state.theme_mode() {
-        ThemeMode::Light => false,
-        ThemeMode::Dark => true,
-        ThemeMode::System => system_dark,
-    };
+    state.system_dark.set(cx.system_dark());
+    let dark = state.dark_theme();
     let theme = crate::ui::theme::app_theme(dark);
     let chrome = cx.chrome_insets();
 
@@ -79,12 +75,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
     // Keep general dialogs, Settings and all other modes on their old layers.
     let mut dashboard_body_overlays = Vec::new();
 
-    let body = row()
-        .key("datazen-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0);
+    let body = layout::full_row("datazen-body").flex_height().min_w(0.0);
 
     // One layer serves either body (declared above, before the titlebar).
     let body = if state.active == Section::Settings {
@@ -100,7 +91,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                     &crate::icons::ICON_PANEL_LEFT_OPEN,
                     crate::i18n::t("connWin.expandSidebar"),
                     theme,
-                    |state| state.navigator_hidden = false,
+                    |state: &mut AppState| state.navigator_hidden = false,
                 ));
             } else {
                 body = body.child(navigator_panel(state, theme, dark)).child(
@@ -129,10 +120,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         };
         if let Some(page) = embedded {
             body.child(
-                col()
-                    .key("datazen-page")
-                    .grow(1.0)
-                    .min_w(0.0)
+                layout::split_column("datazen-page")
                     .min_h(0.0)
                     .h_full()
                     .child(page.h_full()),
@@ -142,9 +130,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         }
     };
 
-    col()
-        .key("datazen-root")
-        .w_full()
+    layout::full_column("datazen-root")
         .h_full()
         .fill(theme.bg)
         .on_key_preview(crate::views::content_view::query_detail_key_preview)
@@ -165,19 +151,12 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             }
         })
         .child(
-            col()
-                .key("rune-connection-page")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::pane("rune-connection-page")
                 .min_w(0.0)
                 .child(titlebar)
                 .child(
-                    row()
-                        .key("menu-dismiss-scope")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
+                    layout::full_row("menu-dismiss-scope")
+                        .flex_height()
                         .min_w(0.0)
                         .child(body.children(dashboard_body_overlays)),
                 ),
@@ -217,7 +196,7 @@ pub(super) fn plain_connections_home(
     state.active == Section::Connections
         && state.home_slot.is_none()
         && state.desktop_connections.is_some()
-        && !state.visible_connections().is_empty()
+        && !state.visible_profiles().is_empty()
         && (state.connect_loading.is_none()
             || super::connection_open_view::shows_connecting_open(state))
         && plain_content_view(vm)
@@ -234,11 +213,11 @@ pub(super) fn plain_connected_sql_home(
 }
 
 /// React's plain table pane starts immediately below its toolbar and tabs.
-pub(super) fn plain_live_sqlite_table(
+pub(super) fn plain_live_file_table(
     state: &AppState,
     vm: &crate::views::content_view::ContentViewVm,
 ) -> bool {
-    super::workspace::live_sqlite_table_page(state) && plain_content_view(vm)
+    super::workspace::live_file_table_page(state) && plain_content_view(vm)
 }
 
 /// The original selected Query panel fills its database content lane.
@@ -252,7 +231,6 @@ fn plain_query_workspace(state: &AppState, vm: &crate::views::content_view::Cont
 
 /// The same content column with an explicit view model, so a host that owns an
 /// object selection can compose the real `DatabaseObjectView` into the slot.
-#[allow(dead_code)] // composition entry point; remove when the host owns object selection.
 pub fn connection_content_with_vm(
     state: &AppState,
     theme: tok::Theme,
@@ -260,7 +238,7 @@ pub fn connection_content_with_vm(
     vm: &crate::views::content_view::ContentViewVm,
     layer: &mut Vec<El>,
 ) -> El {
-    let mut slot = row().key("db-object-host").w_full().min_w(0.0);
+    let mut slot = layout::flexible_row("db-object-host");
     if let Some(object) = vm.object_vm.as_ref() {
         let mut layer = Vec::new();
         crate::views::database_object_view::build::<AppState>(
@@ -270,12 +248,12 @@ pub fn connection_content_with_vm(
             dark,
             &mut layer,
         );
-        slot = slot.grow(1.0).min_h(0.0).children(layer);
+        slot = slot.flex_height().children(layer);
     } else {
         slot = slot.size(0.0, 0.0);
     }
     let plain_query = plain_query_workspace(state, vm);
-    let plain_table = plain_live_sqlite_table(state, vm);
+    let plain_table = plain_live_file_table(state, vm);
     let plain_home = plain_connections_home(state, vm);
     let connected_home = plain_connected_sql_home(state, vm);
     // A live database panel owns the complete content lane, including its
@@ -292,10 +270,7 @@ pub fn connection_content_with_vm(
     } else {
         16.0
     };
-    col()
-        .key("datazen-page")
-        .grow(1.0)
-        .min_w(0.0)
+    layout::split_column("datazen-page")
         .h_full()
         .px(page_inset)
         .py(page_inset)
@@ -315,7 +290,7 @@ pub fn connection_content_with_vm(
         .child(slot)
         // T337: the document browser composes here when a host supplies its VM.
         .child({
-            let mut doc_slot = row().key("doc-view-host").w_full().min_w(0.0);
+            let mut doc_slot = layout::flexible_row("doc-view-host");
             if let Some(document) = vm.document_vm.as_ref() {
                 let mut doc_layer = Vec::new();
                 crate::views::document_connection_view::build::<AppState>(
@@ -324,7 +299,7 @@ pub fn connection_content_with_vm(
                     dark,
                     &mut doc_layer,
                 );
-                doc_slot = doc_slot.grow(1.0).min_h(0.0).children(doc_layer);
+                doc_slot = doc_slot.flex_height().children(doc_layer);
             } else {
                 doc_slot = doc_slot.size(0.0, 0.0);
             }
@@ -366,15 +341,9 @@ fn connection_caption(state: &AppState) -> String {
                 None
             };
             connection_id
-                .and_then(|id| {
-                    let profiles = state
-                        .desktop_connections
-                        .as_deref()
-                        .unwrap_or_else(|| state.workspace.connections());
-                    profiles.iter().find(|profile| profile.id == id)
-                })
+                .and_then(|id| state.visible_profile(id))
                 .map(|profile| {
-                    let driver_label = crate::views::backup::db_label(&profile.engine);
+                    let driver_label = crate::database_types::db_label(&profile.engine);
                     format!("{} - {driver_label} - DataZen", profile.name)
                 })
                 .unwrap_or_else(|| t("win.connections").to_owned())
@@ -405,17 +374,13 @@ fn connection_titlebar(
             tx.focus("rail-settings", tx.by_keys() || tx.focus_visible());
         };
         left = left.child(crate::ui::dialog::focused_enter(
-            row()
-                .key("settings-back")
+            crate::ui::button::action("settings-back", t("common.back"))
                 .h(28.0)
                 .w(BACK_WIDTH)
                 .center()
                 .radius(crate::ui::BUTTON_RADIUS)
                 .hover(c.surface_raised)
                 .hover_group()
-                .role("button")
-                .label(t("common.back"))
-                .focusable(true)
                 .on_press_tx(back)
                 .child(
                     rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)

@@ -17,12 +17,11 @@
 //! results pane (`stores/queryExecActions`), which wires this with its own
 //! port.
 
-use crate::components::chart::chart_canvas::{AggregationType, ChartType};
 use crate::support::chart_field_inference::{ChartField, InferredFieldType};
+use datazen_ui_api::{AggregationType, ChartType};
 
 /// React's `ChartRecommendation`.
 #[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // consumed by the query-results pane wiring
 pub struct ChartRecommendation {
     pub chart_type: ChartType,
     pub xAxis: Option<String>,

@@ -279,8 +279,8 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
                 r.set_decode(active, decode);
             }
         };
-        decoders = decoders.child(crate::ui::dialog::focused_enter(
-            button.on_press_tx(activate.clone()),
+        decoders = decoders.child(crate::ui::dialog::on_activate(
+            button,
             key.to_owned(),
             activate,
         ));
@@ -313,8 +313,8 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
                 r.set(active, mode);
             }
         };
-        modes = modes.child(crate::ui::dialog::focused_enter(
-            button.on_press_tx(activate.clone()),
+        modes = modes.child(crate::ui::dialog::on_activate(
+            button,
             key.to_owned(),
             activate,
         ));
@@ -373,10 +373,7 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
     }
     if vm.string_view.mode == Mode::Text {
         return body.child(
-            col()
-                .key("native-kv-string-value-surface")
-                .w_full()
-                .min_w(0.0)
+            crate::ui::layout::flexible_column("native-kv-string-value-surface")
                 .min_h(160.0)
                 .padding(10.0)
                 .radius(8.0)
@@ -472,11 +469,11 @@ fn render_hex(body: El, bytes: &[u8], byte_len: usize, ink: rune::Color, dark: b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use datazen_ui_api::native_kv::{KvReply, NativeKvDriver};
+    use datazen_ui_api::native_kv::KvReply;
 
     #[test]
     fn mode_belongs_to_one_successful_selection_not_a_key_name() {
-        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "a".into(), 1);
+        let mut vm = KvWorkbench::new("a".into(), 1);
         vm.overview_visible = false;
         let req = vm.select("same".into());
         let route = Route {
@@ -522,7 +519,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn messagepack_selects_json_and_rejects_stale_non_json_controls() {
-        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "a".into(), 1);
+        let mut vm = KvWorkbench::new("a".into(), 1);
         vm.overview_visible = false;
         let req = vm.select("same".into());
         let route = Route {

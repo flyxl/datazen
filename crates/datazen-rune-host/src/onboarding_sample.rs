@@ -1,4 +1,5 @@
 //! The explicit sample completion operation for an admitted missing desktop profile.
+use datazen_driver_bundle::file as local_db;
 use std::{fs::File, io, path::Path};
 
 use datazen::connection::domain::ConnectionRepository;
@@ -133,28 +134,33 @@ pub fn publish(parent: &File, root: &Path, version: i32) -> io::Result<SampleCom
 }
 
 /// A successful local probe binds the exact draft path/file identity.
-pub struct ManualSqlite {
+pub struct ManualDatabaseFile {
     name: String,
     path: std::path::PathBuf,
     identity: String,
 }
 
-fn probe_file(path: &Path) -> io::Result<datazen_driver_sqlite::ExistingSqliteReadOnlyProbe> {
+fn probe_file(path: &Path) -> io::Result<datazen_driver_bundle::file::ReadOnlyProbe> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(3),
-                datazen_driver_sqlite::probe_existing_read_only(path),
+                datazen_driver_bundle::file::probe_existing_read_only(path),
             )
             .await
-            .map_err(|_| io::Error::other("SQLite verification timed out"))?
-            .map_err(|_| io::Error::other("Could not verify the read-only SQLite file"))
+            .map_err(|_| io::Error::other(format!("{} verification timed out", local_db::NAME)))?
+            .map_err(|_| {
+                io::Error::other(format!(
+                    "Could not verify the read-only {} file",
+                    local_db::NAME
+                ))
+            })
         })
 }
 
-impl ManualSqlite {
+impl ManualDatabaseFile {
     pub fn probe(name: &str, path: &str) -> io::Result<Self> {
         let name = name.trim();
         if name.is_empty()
@@ -194,7 +200,7 @@ impl ManualSqlite {
     }
 }
 
-/// A real seeded SQLite file and a real connection record. Kept private until Open;
+/// A real seeded database file and a real connection record. Kept private until Open;
 /// Back/cancel drop the unpublished generation without adopting another profile.
 pub struct PreparedSample {
     stage: fs::StagedDirectory,
@@ -211,13 +217,16 @@ impl PreparedSample {
             return Err(fs::changed());
         }
         let stage = fs::StagedDirectory::new(parent, base)?;
-        let sample = fs::create_directory(&stage.directory, std::ffi::OsStr::new("sample"))?;
-        sample_publish::sample::initialize(&sample, &stage.path.join("sample"))?;
-        sample.sync_all()?;
+        let sample = sample_publish::sample::stage(&stage)?;
         stage.verify()?;
         let id = uuid::Uuid::new_v4().to_string();
         let connections = stage.path.join("connections.json");
-        save_connection(&connections, &root.join("sample/playground.db"), None, &id)?;
+        save_connection(
+            &connections,
+            &sample_publish::sample::database_path(root),
+            None,
+            &id,
+        )?;
         stage.verify()?;
         File::open(connections)?.sync_all()?;
         let seal = seed_seal::SeedSeal::capture(&stage.directory, &stage.path, sample)?;
@@ -232,7 +241,7 @@ impl PreparedSample {
     /// The saved connection's stable path. The seeded file is promoted to it
     /// with the rest of the staged profile in a single non-replacing rename.
     pub fn database_path(&self) -> std::path::PathBuf {
-        self.root.join("sample/playground.db")
+        sample_publish::sample::database_path(&self.root)
     }
 
     pub fn commit_with_ai(
@@ -290,7 +299,7 @@ impl PreparedSample {
 fn save_connection(
     staged: &Path,
     sample_database: &Path,
-    manual: Option<&ManualSqlite>,
+    manual: Option<&ManualDatabaseFile>,
     id: &str,
 ) -> io::Result<()> {
     let database = manual.map_or(sample_database, |manual| manual.path.as_path());
@@ -308,7 +317,7 @@ fn save_connection(
         name: manual
             .map_or(SAMPLE_CONNECTION_NAME, |manual| manual.name.as_str())
             .into(),
-        database_type: "sqlite".into(),
+        database_type: local_db::ENGINE.into(),
         database: Some(database.into()),
         host: None,
         port: None,
@@ -339,7 +348,7 @@ fn publish_connection(
     parent: &File,
     root: &Path,
     version: i32,
-    manual: Option<&ManualSqlite>,
+    manual: Option<&ManualDatabaseFile>,
 ) -> io::Result<SampleCompletion> {
     publish_connection_with(parent, root, version, manual, || Ok(()))
 }
@@ -348,7 +357,7 @@ fn publish_connection_with(
     parent: &File,
     root: &Path,
     version: i32,
-    manual: Option<&ManualSqlite>,
+    manual: Option<&ManualDatabaseFile>,
     verify_export: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<SampleCompletion> {
     publish_connection_and_ai(parent, root, version, manual, None, verify_export)
@@ -358,7 +367,7 @@ fn publish_connection_and_ai(
     parent: &File,
     root: &Path,
     version: i32,
-    manual: Option<&ManualSqlite>,
+    manual: Option<&ManualDatabaseFile>,
     ai: Option<datazen_ui_api::AiModelProfile>,
     verify_export: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<SampleCompletion> {
@@ -380,7 +389,10 @@ fn publish_connection_and_ai(
                 let current = probe_file(&manual.path)?;
                 if current.canonical_path != manual.path || current.file_identity != manual.identity
                 {
-                    return Err(io::Error::other("The SQLite source changed after testing"));
+                    return Err(io::Error::other(format!(
+                        "The {} source changed after testing",
+                        local_db::NAME
+                    )));
                 }
             }
             verify_export()
@@ -525,8 +537,8 @@ mod tests {
         let profile = fixture.join("manual-profile");
         let rejected = fixture.join("rejected-profile");
         make(&source);
-        assert!(ManualSqlite::probe("bad", "relative.sqlite").is_err());
-        let draft = ManualSqlite::probe("Read-only data", source.to_str().unwrap()).unwrap();
+        assert!(ManualDatabaseFile::probe("bad", "relative.sqlite").is_err());
+        let draft = ManualDatabaseFile::probe("Read-only data", source.to_str().unwrap()).unwrap();
         assert!(!profile.exists());
         let bytes = fs::read(&source).unwrap();
         let completed = draft.publish(&parent, &profile, 1).unwrap();

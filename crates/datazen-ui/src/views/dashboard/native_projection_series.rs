@@ -1,4 +1,7 @@
 //! Named integer projection presentation. No run/lease/selection controls.
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use datazen_ui_api::{
     dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable},
     native_dashboard_workflow_widget::{
@@ -54,12 +57,10 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
         .sticky_top(0.0)
         .shrink()
         .child(
-            text("#")
+            k.muted_text("#", k.ty.text_xsmall)
                 .role("columnheader")
                 .w(40.0)
-                .px(8.0)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+                .px(8.0),
         );
     for (index, (name, w)) in names.iter().zip(widths.iter()).enumerate() {
         header = header.child(
@@ -69,14 +70,12 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
                 .min_w(*w)
                 .px(8.0)
                 .child(
-                    text((*name).to_owned())
+                    typography::strong_caption(k, (*name).to_owned())
                         .key(format!("projection-series-column-{index}"))
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_base)
                         .selectable(true)
                         .truncate(),
                 )
-                .child(text("integer").font(k.ty.text_xsmall).color(k.c.text_muted)),
+                .child(typography::caption(k, "integer")),
         );
     }
     let mut grid = col()
@@ -101,12 +100,10 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
             .center_y()
             .fill(stripe)
             .child(
-                text((index + 1).to_string())
+                k.muted_text((index + 1).to_string(), k.ty.text_xsmall)
                     .role("rowheader")
                     .w(40.0)
-                    .px(8.0)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .px(8.0),
             );
         let cells =
             std::iter::once(Some(*primary)).chain(table.series.iter().map(|s| s.values[index]));
@@ -139,24 +136,13 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
                 .color(k.c.text_muted),
         );
     }
-    col()
-        .key(key)
-        .w_full()
+    layout::full_column(key)
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .gap(4.0)
-        .children(label.map(|label| text(label).font(k.ty.text_xsmall).color(k.c.text_muted)))
-        .child(
-            col()
-                .key(viewport)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .min_w(0.0)
-                .scroll_xy()
-                .child(grid),
-        )
+        .children(label.map(|label| typography::caption(k, label)))
+        .child(layout::pane(viewport).min_w(0.0).scroll_xy().child(grid))
 }
 
 pub(super) fn fields(table: &ProjectionTable) -> Vec<String> {
@@ -271,7 +257,7 @@ pub(super) fn chart(
     dark: bool,
     k: &Kit,
 ) -> El {
-    let container = col().key(key).w_full().min_h(0.0).min_w(0.0).grow(1.0);
+    let container = layout::full_column(key).min_h(0.0).min_w(0.0).grow(1.0);
     let Some(model) = configured_model(table, choice) else {
         return container.child(
             text(t("dashboard.projectionSeriesChartUnavailable"))
@@ -284,16 +270,17 @@ pub(super) fn chart(
         .role("status")
         .w_full()
         .child(
-            text(format!(
-                "X: {}  ·  Y: {}",
-                choice
-                    .x_axis
-                    .as_deref()
-                    .unwrap_or_else(|| t("chart.autoIndex")),
-                model.config.y_axes.join(", ")
-            ))
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
+            typography::caption(
+                k,
+                format!(
+                    "X: {}  ·  Y: {}",
+                    choice
+                        .x_axis
+                        .as_deref()
+                        .unwrap_or_else(|| t("chart.autoIndex")),
+                    model.config.y_axes.join(", ")
+                ),
+            )
             .selectable(true)
             .truncate(),
         );

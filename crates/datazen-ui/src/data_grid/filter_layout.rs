@@ -3,7 +3,8 @@
 //! The native FK and field-filter controls stay on their own line at every
 //! viewport width, matching the React Data Table's separate action row.
 
-use rune::{col, Color, El};
+use crate::ui::layout;
+use rune::{Color, El};
 
 pub(super) fn append_secondary_controls(
     main: El,
@@ -15,10 +16,7 @@ pub(super) fn append_secondary_controls(
         return main;
     };
 
-    let secondary = col()
-        .key("grid-filter-secondary")
-        .w_full()
-        .min_w(0.0)
+    let secondary = layout::flexible_column("grid-filter-secondary")
         .px(8.0)
         .py(2.0)
         .fill(surface)
@@ -26,11 +24,7 @@ pub(super) fn append_secondary_controls(
         .border_layout()
         .child(secondary);
 
-    col()
-        .key("grid-filter-stack")
-        .w_full()
-        .min_w(0.0)
-        .gap(0.0)
+    layout::flexible_stack("grid-filter-stack", 0.0)
         .child(main)
         .child(secondary)
 }

@@ -3,6 +3,9 @@
 //! finished-run report (completed / stopped / cancelled, per-row failures and
 //! the refresh-failed notice).
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
 use rune::{col, rich, row, text, El, Span};
 
 use super::{ImportDialogVm, ImportRunResult, RunStatus, PREVIEW_ROWS, ROOT};
@@ -52,9 +55,7 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         })
         .collect();
     let mut table = col().w(width.max(widths.iter().sum()));
-    let mut header = row()
-        .key(format!("{ROOT}-preview-header"))
-        .w_full()
+    let mut header = layout::full_row(format!("{ROOT}-preview-header"))
         .h(28.0)
         .fill(k.c.layer_02)
         .sticky_top(0.0);
@@ -77,9 +78,7 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
     }
     table = table.child(header);
     for (r, values) in parsed.rows.iter().take(PREVIEW_ROWS).enumerate() {
-        let mut body = row()
-            .key(format!("{ROOT}-preview-row-{r}"))
-            .w_full()
+        let mut body = layout::full_row(format!("{ROOT}-preview-row-{r}"))
             .h(24.0)
             .fill(if r % 2 == 0 {
                 k.c.surface_base
@@ -114,22 +113,10 @@ pub fn build_preview(vm: &ImportDialogVm, dark: bool) -> El {
         }
         table = table.child(body);
     }
-    col()
-        .key(format!("{ROOT}-preview-section"))
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0)
+    layout::flexible_stack(format!("{ROOT}-preview-section"), 6.0)
+        .child(styled_text(label, k.ty.text_xsmall_medium, k.c.text_weak).wrap())
         .child(
-            text(label)
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_weak)
-                .wrap(),
-        )
-        .child(
-            col()
-                .key("import-preview")
-                .w_full()
-                .min_w(0.0)
+            layout::flexible_column("import-preview")
                 .max_h(176.0)
                 .border(1.0, k.c.border_muted)
                 .radius(6.0)
@@ -150,10 +137,7 @@ pub fn build_progress(vm: &ImportDialogVm, dark: bool) -> Option<El> {
         .replace("{committed}", &progress.committed_rows.to_string())
         .replace("{failed}", &progress.failed_rows.to_string());
     Some(
-        col()
-            .key("import-progress")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_column("import-progress")
             .border(1.0, k.c.border_muted)
             .radius(6.0)
             .child(
@@ -172,20 +156,13 @@ pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
     }
     let result = vm.result.as_ref()?;
     let k = kit(dark);
-    let mut section = col()
-        .key("import-result")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .child(status_banner::<S>(result, dark));
+    let mut section =
+        layout::flexible_stack("import-result", 8.0).child(status_banner::<S>(result, dark));
 
     if !result.failed_rows.is_empty() {
         let label =
             t("import.result.failedRows").replace("{count}", &result.failed_rows.len().to_string());
-        let mut table = col()
-            .key(format!("{ROOT}-failed-rows"))
-            .w_full()
-            .min_w(0.0)
+        let mut table = layout::flexible_column(format!("{ROOT}-failed-rows"))
             .border(1.0, k.c.border_muted)
             .radius(6.0)
             .child(
@@ -194,13 +171,11 @@ pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
                     .gap(8.0)
                     .child(text("#").w(32.0).color(k.c.text_weak))
                     .child(text(t("import.sourceLine")).w(96.0).color(k.c.text_weak))
-                    .child(text("Error").grow(1.0).min_w(0.0).color(k.c.text_weak)),
+                    .child(text("Error").flex_width().color(k.c.text_weak)),
             );
         for failure in &result.failed_rows {
             table = table.child(
-                row()
-                    .key(format!("{ROOT}-failure-{}", failure.row_index))
-                    .w_full()
+                layout::full_row(format!("{ROOT}-failure-{}", failure.row_index))
                     .gap(8.0)
                     .child(text((failure.row_index + 1).to_string()).w(32.0))
                     .child(
@@ -213,8 +188,7 @@ pub fn build_result<S: 'static>(vm: &ImportDialogVm, dark: bool) -> Option<El> {
                     )
                     .child(
                         text(failure.message.clone())
-                            .grow(1.0)
-                            .min_w(0.0)
+                            .flex_width()
                             .color(k.c.danger.fg),
                     ),
             );
@@ -267,10 +241,7 @@ fn status_banner<S: 'static>(result: &ImportRunResult, dark: bool) -> El {
 }
 
 fn tinted(key: String, message: String, ink: rune::Color) -> El {
-    col()
-        .key(key.clone())
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_column(key.clone())
         .child(text(message).key(format!("{key}-text")).color(ink).wrap())
 }
 
@@ -278,11 +249,7 @@ fn tinted(key: String, message: String, ink: rune::Color) -> El {
 /// not in the registry; a registry X stands in until the icon task adds it.
 fn warning(message: String, dark: bool) -> El {
     let k = kit(dark);
-    row()
-        .key(format!("{ROOT}-refresh-failed"))
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    layout::aligned_row(format!("{ROOT}-refresh-failed"), 8.0)
         .border(1.0, k.c.warning.border)
         .radius(6.0)
         .child(rune::icon(&ICON_X, 14.0).color(k.c.warning.icon))

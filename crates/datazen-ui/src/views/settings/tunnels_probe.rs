@@ -4,7 +4,6 @@ use rune_kit::Kit;
 
 use super::{is_current, AppState};
 use crate::{
-    commands::tunnel::SavedTunnelSummary,
     i18n::t,
     views::settings::tunnel_test_dialog::{TunnelTestDialog, TunnelTestDialogState},
 };
@@ -30,11 +29,7 @@ pub(super) fn open(state: &mut AppState, ticket: &str) {
     let Some(epoch) = info.epoch.checked_add(1) else {
         return;
     };
-    let summary = SavedTunnelSummary {
-        id: row.summary.id.clone(),
-        name: row.summary.name.clone(),
-        kind: row.summary.kind,
-    };
+    let summary = row.summary.clone();
     let info = &mut state.native_tunnels;
     info.epoch = epoch;
     info.probe.ticket = ticket.to_owned();

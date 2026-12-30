@@ -15,7 +15,6 @@ use super::{StructureCapabilities, StructureCapabilityFlag};
 /// Port of `isControlEnabled(caps, control)`.
 // consumers: control_hints::cap_enabled and the future structure-editor view;
 // delete this allow when both are gone.
-#[allow(dead_code)]
 pub fn is_control_enabled(caps: &StructureCapabilities, control: StructureCapabilityFlag) -> bool {
     match control {
         StructureCapabilityFlag::CreateTable => caps.create_table,

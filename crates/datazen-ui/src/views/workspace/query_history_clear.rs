@@ -1,4 +1,7 @@
 //! The connection-scoped Clear trigger and explicit reviewed confirmation.
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use crate::{
     i18n::t,
     icons::ICON_TRASH,
@@ -11,8 +14,8 @@ use crate::{
     views::query::query_sidebar_section::icon_button,
 };
 use datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearRequestedScope as Scope;
-use rune::{text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, Tx};
+use rune_kit::ButtonVariant;
 use std::rc::Rc;
 
 pub(super) fn header_controls(state: &AppState, dark: bool) -> Option<El> {
@@ -47,11 +50,8 @@ pub(super) fn header_controls(state: &AppState, dark: bool) -> Option<El> {
         let key = "toolbar-history-clear-cancel-review";
         let cancel =
             move |s: &mut AppState, _: &mut Tx| s.dismiss_toolbar_history_clear(epoch, true);
-        let btn = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .build(k)
-            .key(key)
+        let btn = button::small(t("common.cancel"), ButtonVariant::Ghost)
+            .build_keyed(k, key)
             .on_press_tx(cancel);
         row = row.child(focused_enter(btn, key.into(), cancel));
     }
@@ -69,21 +69,14 @@ pub(super) fn feedback(state: &AppState, dark: bool) -> Option<El> {
             t("query.toolbarHistoryClearDone").replace("{count}", &count.to_string())
         }
     };
-    let controls = rune::col()
-        .key("toolbar-history-clear-feedback")
-        .w_full()
-        .min_w(0.0)
-        .child(
-            rune::col().w_full().min_w(0.0).px(8.0).child(
-                text(message)
-                    .key("toolbar-history-clear-notice")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .w_full()
-                    .min_w(0.0)
-                    .wrap(),
-            ),
-        );
+    let controls = crate::ui::layout::flexible_column("toolbar-history-clear-feedback").child(
+        rune::col().fit_width().px(8.0).child(
+            typography::caption(k, message)
+                .key("toolbar-history-clear-notice")
+                .fit_width()
+                .wrap(),
+        ),
+    );
     Some(controls)
 }
 
@@ -103,16 +96,9 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let cancel = move |s: &mut AppState, _: &mut Tx| s.dismiss_toolbar_history_clear(epoch, true);
     let confirm = move |s: &mut AppState, _: &mut Tx| s.confirm_toolbar_history_clear(epoch);
-    let cancel_btn = Button::new(t("common.cancel"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .build(k)
-        .key(CANCEL);
-    let accept_btn = Button::new(t("query.historyConfirm"))
-        .variant(ButtonVariant::Danger)
-        .control_size(ControlSize::Large)
-        .build(k)
-        .key(ACCEPT);
+    let cancel_btn = button::large(t("common.cancel"), ButtonVariant::Ghost).build_keyed(k, CANCEL);
+    let accept_btn =
+        button::large(t("query.historyConfirm"), ButtonVariant::Danger).build_keyed(k, ACCEPT);
     Dialog::new("toolbar-history-clear-dialog", t("query.historyClearTitle"))
         .open(true)
         .open_epoch(epoch)
@@ -120,22 +106,20 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .fit()
         .body_max_height(180.0)
         .child(
-            text(message)
+            typography::secondary(k, message)
                 .key("toolbar-history-clear-message")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
                 .w_full()
                 .wrap(),
         )
-        .footer(focused_enter(
-            cancel_btn.on_press_tx(cancel),
+        .footer(crate::ui::dialog::on_activate(
+            cancel_btn,
             CANCEL.into(),
             cancel,
         ))
         // Enter may activate the explicitly focused Danger button, never the
         // dialog/editor fallback. The initial focus is explicitly Cancel.
-        .footer(focused_enter(
-            accept_btn.on_press_tx(confirm),
+        .footer(crate::ui::dialog::on_activate(
+            accept_btn,
             ACCEPT.into(),
             confirm,
         ))

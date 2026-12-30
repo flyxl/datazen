@@ -24,13 +24,18 @@
 //! carries a per-item `#[allow(dead_code)]` with the removal stage "drop when
 //! the connection workspace wires the object browser panel".
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, PointerPress, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_PLAY, ICON_REFRESH};
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -46,7 +51,6 @@ pub const LIST_MENU_KEY: &str = "object-browser-list-menu";
 pub const EDITOR_MENU_KEY: &str = "object-browser-editor-menu";
 
 /// React `DatabaseObjectKind` and the tab order from `KINDS`.
-#[allow(dead_code)] // contract mirror; remove when the host owns the panel.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BrowserKind {
     #[default]
@@ -90,7 +94,6 @@ impl BrowserKind {
 
 /// React `DatabaseObject` plus the optional routine/trigger identity fields the
 /// DDL command reads.
-#[allow(dead_code)] // VM mirror; remove when the host owns the panel store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BrowserObject {
     pub kind: BrowserKind,
@@ -123,7 +126,6 @@ fn json_nullable(value: Option<&str>) -> String {
 
 /// React `databaseObjectIdentityKey`: the JSON of six identity fields, so two
 /// overloaded routines with the same name stay independently selectable.
-#[allow(dead_code)] // pure helper; remove when the shared helper is ported.
 pub fn identity_key(object: &BrowserObject) -> String {
     format!(
         "[{},{},{},{},{},{}]",
@@ -137,13 +139,11 @@ pub fn identity_key(object: &BrowserObject) -> String {
 }
 
 /// React `sameObjectIdentity`.
-#[allow(dead_code)] // pure helper; remove when the shared helper is ported.
 pub fn same_object_identity(left: Option<&BrowserObject>, right: &BrowserObject) -> bool {
     left.is_some_and(|left| identity_key(left) == identity_key(right))
 }
 
 /// React's eight `useState` values plus the two context-menu anchors.
-#[allow(dead_code)] // VM; owned by the host until the panel view lands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ObjectBrowserVm {
     pub kind: BrowserKind,
@@ -161,7 +161,6 @@ pub struct ObjectBrowserVm {
     pub editor_menu: Option<PointerPress>,
 }
 
-#[allow(dead_code)] // VM helpers; remove with the host.
 impl ObjectBrowserVm {
     /// React `disabled={running || !ddl.trim()}` on the execute button.
     pub fn execute_disabled(&self) -> bool {
@@ -260,7 +259,6 @@ impl ObjectBrowserVm {
 }
 
 /// Every interaction the view asks the host to perform.
-#[allow(dead_code)] // host port; remove when the panel wires the view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ObjectBrowserAction {
     SetKind(BrowserKind),
@@ -295,23 +293,9 @@ pub enum ObjectBrowserAction {
     CloseMenu,
 }
 
-#[allow(dead_code)] // host port; remove when the panel wires the view.
 pub type ObjectBrowserActionFn<S> = Rc<dyn Fn(&mut S, ObjectBrowserAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ObjectBrowserActionFn<S>>,
-    action: ObjectBrowserAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Render the browser into `layer`, including either context menu when open.
-#[allow(dead_code)] // view entry; remove when the panel wires it.
 pub fn build<S: 'static>(
     vm: &ObjectBrowserVm,
     on_action: &Option<ObjectBrowserActionFn<S>>,
@@ -319,13 +303,10 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = row().key(ROOT_KEY).w_full().h_full().min_h(0.0).min_w(0.0);
+    let mut root = layout::full_row(ROOT_KEY).h_full().min_h(0.0).min_w(0.0);
 
     // ── Left column: kind tabs, count/refresh and the object list ─────
-    let mut tabs = row()
-        .key("object-browser-tabs")
-        .w_full()
-        .min_w(0.0)
+    let mut tabs = layout::flexible_row("object-browser-tabs")
         .scroll_x()
         .gap(4.0)
         .center_y()
@@ -333,60 +314,43 @@ pub fn build<S: 'static>(
         .py(8.0);
     for &kind in vm.visible_kinds.as_deref().unwrap_or(&BrowserKind::ALL) {
         let active = kind == vm.kind;
-        let mut tab = row()
-            .key(format!("{TAB_PREFIX}{}", kind.as_str()))
-            .role("button")
-            .label(kind.label().to_owned())
-            .focusable(true)
-            .h(24.0)
-            .center()
-            .radius(4.0)
-            .fill(if active {
-                k.alpha(k.c.text_accent, 0.15)
-            } else {
-                rune::Color::TRANSPARENT
-            })
-            .child(text(kind.label()).font(k.ty.text_xsmall).color(if active {
-                k.c.text_accent
-            } else {
-                k.c.text_muted
-            }));
+        let mut tab = crate::ui::button::action(
+            format!("{TAB_PREFIX}{}", kind.as_str()),
+            kind.label().to_owned(),
+        )
+        .h(24.0)
+        .center()
+        .radius(4.0)
+        .fill(if active {
+            k.alpha(k.c.text_accent, 0.15)
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .child(text(kind.label()).font(k.ty.text_xsmall).color(if active {
+            k.c.text_accent
+        } else {
+            k.c.text_muted
+        }));
         tab = tab.on_press(emit(on_action, ObjectBrowserAction::SetKind(kind)));
         tabs = tabs.child(tab);
     }
 
-    let refresh = Button::new(String::new())
+    let refresh = crate::ui::button::small(String::new(), ButtonVariant::Ghost)
         .icon(&ICON_REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .build(k)
-        .key("object-browser-refresh")
+        .build_keyed(k, "object-browser-refresh")
         .label(t("connWin.refresh"))
         .on_press(emit(
             on_action,
             ObjectBrowserAction::Refresh { kind: vm.kind },
         ));
-    let count_row = row()
-        .key("object-browser-count-row")
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    let count_row = layout::aligned_row("object-browser-count-row", 8.0)
         .justify_between()
         .px(8.0)
         .py(4.0)
-        .child(
-            text(vm.objects.len().to_string())
-                .key("object-browser-count")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
+        .child(typography::caption(k, vm.objects.len().to_string()).key("object-browser-count"))
         .child(refresh);
 
-    let mut list = col()
-        .key(LIST_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut list = layout::pane(LIST_KEY)
         .min_w(0.0)
         .clip_soft(0.0)
         .scroll(rune::ScrollSpec {
@@ -394,11 +358,7 @@ pub fn build<S: 'static>(
         });
     if vm.loading {
         list = list.child(
-            row()
-                .key("object-browser-loading")
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row("object-browser-loading", 8.0)
                 .px(12.0)
                 .py(8.0)
                 .child(
@@ -407,10 +367,8 @@ pub fn build<S: 'static>(
                         .build(dark),
                 )
                 .child(
-                    text(t("common.loading"))
-                        .key("object-browser-loading-text")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
+                    typography::secondary(k, t("common.loading"))
+                        .key("object-browser-loading-text"),
                 ),
         );
     }
@@ -424,16 +382,11 @@ pub fn build<S: 'static>(
     }
     if !vm.loading && vm.objects.is_empty() && vm.error.is_empty() {
         list = list.child(
-            row()
-                .key("object-browser-empty")
-                .w_full()
+            layout::full_row("object-browser-empty")
                 .px(12.0)
                 .py(12.0)
                 .child(
-                    text(t("objects.empty"))
-                        .key("object-browser-empty-text")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
+                    typography::secondary(k, t("objects.empty")).key("object-browser-empty-text"),
                 ),
         );
     }
@@ -460,13 +413,10 @@ pub fn build<S: 'static>(
     );
 
     // ── Right column: selection, execute, DDL and the run message ─────
-    let mut execute = Button::new(t("query.execute"))
+    let mut execute = crate::ui::button::small(t("query.execute"), ButtonVariant::Contrast)
         .icon(&ICON_PLAY)
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
         .disabled(vm.execute_disabled())
-        .build(k)
-        .key("object-browser-execute");
+        .build_keyed(k, "object-browser-execute");
     if !vm.execute_disabled() {
         let callback = on_action.clone();
         let sql = vm.ddl.text.clone();
@@ -486,12 +436,7 @@ pub fn build<S: 'static>(
             }
         });
     }
-    let mut editor = col()
-        .key(EDITOR_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0);
+    let mut editor = layout::pane(EDITOR_KEY).min_w(0.0);
     let mut ddl_layer = Vec::new();
     crate::views::ddl_view::build_snapshot::<S>(&vm.ddl.text, None, dark, &mut ddl_layer);
     for element in ddl_layer {
@@ -502,44 +447,33 @@ pub fn build<S: 'static>(
             on_action(s, ObjectBrowserAction::EditorContextMenu { press });
         });
     }
-    let mut detail = col()
-        .key("object-browser-detail")
-        .grow(1.0)
-        .min_w(0.0)
+    let mut detail = layout::split_column("object-browser-detail")
         .min_h(0.0)
         .child(
-            row()
-                .key("object-browser-detail-header")
-                .w_full()
+            layout::full_row("object-browser-detail-header")
                 .h(36.0)
                 .min_w(0.0)
                 .center_y()
                 .gap(8.0)
                 .px(12.0)
                 .child(
-                    text(vm.selection_label())
+                    typography::secondary(k, vm.selection_label())
                         .key("object-browser-selection")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted)
                         .truncate()
                         .min_w(0.0),
                 )
-                .child(row().grow(1.0).min_w(0.0))
+                .child(row().flex_width())
                 .children((!vm.read_only).then_some(execute)),
         )
         .child(editor);
     if !vm.run_message.is_empty() {
         detail = detail.child(
-            row()
-                .key("object-browser-message")
-                .w_full()
+            layout::full_row("object-browser-message")
                 .px(12.0)
                 .py(4.0)
                 .child(
-                    text(vm.run_message.clone())
+                    typography::caption(k, vm.run_message.clone())
                         .key("object-browser-message-text")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
                         .wrap_anywhere(),
                 ),
         );
@@ -568,8 +502,7 @@ fn object_row<S: 'static>(
         .key(format!("{ITEM_KEY}-{at}"))
         .role("button")
         .focusable(true)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(2.0)
         .px(12.0)
         .py(6.0)
@@ -585,24 +518,18 @@ fn object_row<S: 'static>(
                 .font(k.ty.text_small)
                 .color(if active { k.c.text_base } else { k.c.text_weak })
                 .truncate()
-                .w_full()
-                .min_w(0.0),
+                .fit_width(),
         );
     if let Some(signature) = &object.signature {
         row_el = row_el.child(
-            text(format!("({signature})"))
+            typography::caption(k, format!("({signature})"))
                 .key(format!("{ITEM_KEY}-signature-{at}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
                 .truncate(),
         );
     }
     if let Some(schema) = object.schema.as_deref() {
         row_el = row_el.child(
-            text(schema.to_owned())
-                .key(format!("{ITEM_KEY}-schema-{at}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            typography::caption(k, schema.to_owned()).key(format!("{ITEM_KEY}-schema-{at}")),
         );
     }
     if at == 0 {

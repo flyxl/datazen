@@ -23,6 +23,10 @@ mod migration;
 mod read_only_probe;
 mod resource;
 mod resource_capabilities;
+#[cfg(feature = "sample")]
+mod sample;
+#[cfg(feature = "sample")]
+pub use sample::seed_sample_file;
 mod schema_object_sql;
 mod sql_target;
 mod sqlite;

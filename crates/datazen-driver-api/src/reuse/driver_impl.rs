@@ -24,6 +24,10 @@ impl DatabaseDriver for ReuseDriver {
         self.db_type.clone()
     }
 
+    fn transfer_inserts_require_commit(&self) -> bool {
+        self.inner.transfer_inserts_require_commit()
+    }
+
     fn driver_category(&self) -> DriverCategory {
         self.inner.driver_category()
     }
@@ -130,6 +134,19 @@ impl DatabaseDriver for ReuseDriver {
 
     fn quote_ident(&self, name: &str) -> String {
         self.inner.quote_ident(name)
+    }
+
+    fn query_editor(&self) -> Option<&'static crate::query_editor::QueryEditor> {
+        // An alias does not automatically opt into a different engine's
+        // statement framing or catalog identity guarantees.
+        if self.db_type != self.inner.driver_type() {
+            return None;
+        }
+        self.inner.query_editor()
+    }
+
+    fn truncate_table_sql(&self, schema: &str, table: &str) -> String {
+        self.inner.truncate_table_sql(schema, table)
     }
 
     fn default_host(&self) -> Option<&'static str> {
@@ -312,6 +329,10 @@ impl DatabaseDriver for ReuseDriver {
     /// default, and the host would refuse fragments the engine can serve.
     fn supports_raw_where_filter(&self) -> bool {
         self.inner.supports_raw_where_filter()
+    }
+
+    fn raw_where_preview_dialect(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        self.inner.raw_where_preview_dialect()
     }
 
     fn native_write_expression_sql(&self, expression: WriteExpression) -> Option<&'static str> {
@@ -713,6 +734,23 @@ impl DatabaseDriver for ReuseDriver {
         handle: &ConnectionHandle,
     ) -> Result<TransactionHandle, DriverError> {
         self.inner.begin_read_snapshot(handle).await
+    }
+
+    async fn capture_transaction_receipt(
+        &self,
+        tx: &TransactionHandle,
+    ) -> Result<Option<String>, DriverError> {
+        self.inner.capture_transaction_receipt(tx).await
+    }
+
+    async fn inspect_transaction_receipt(
+        &self,
+        handle: &ConnectionHandle,
+        receipt: &str,
+    ) -> Result<crate::types::TransactionReceiptStatus, DriverError> {
+        self.inner
+            .inspect_transaction_receipt(handle, receipt)
+            .await
     }
 
     async fn commit(&self, tx: TransactionHandle) -> Result<(), DriverError> {

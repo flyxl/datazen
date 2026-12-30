@@ -363,7 +363,9 @@ fn audit_validate_options_rejects_unix_with_source_zone_verbatim() {
 #[test]
 fn audit_validate_options_returns_normalized_reconstruction() {
     let expected = TimestampOptions {
-        interpretation: TimestampInterpretation::Unix(UnixUnit::Milliseconds),
+        interpretation: TimestampInterpretation::Unix {
+            unit: UnixUnit::Milliseconds,
+        },
         format: TimestampOutputFormat::IsoTz,
         display_time_zone: TimeZoneSpec::Local,
         source_time_zone: None,
@@ -899,7 +901,9 @@ fn audit_global_options_from_snapshot_variants() {
     assert_eq!(
         global_timestamp_options_from_snapshot(&snapshot_with(valid_options_json())),
         Some(TimestampOptions {
-            interpretation: TimestampInterpretation::Unix(UnixUnit::Milliseconds),
+            interpretation: TimestampInterpretation::Unix {
+                unit: UnixUnit::Milliseconds
+            },
             format: TimestampOutputFormat::IsoTz,
             display_time_zone: TimeZoneSpec::Local,
             source_time_zone: None,

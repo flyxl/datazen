@@ -46,7 +46,10 @@ fn plan() -> SchemaDiffPlanVm {
         }],
         warnings: Vec::new(),
         requirements: Vec::new(),
-        rollback_completeness: RollbackCompletenessVm { complete: true, missing: Vec::new() },
+        rollback_completeness: RollbackCompletenessVm {
+            complete: true,
+            missing: Vec::new(),
+        },
         plan_id: None,
         type_suggestions: None,
     }
@@ -64,6 +67,7 @@ struct Scene {
     with_actions_slot: bool,
     selected_events: Vec<String>,
     copies: usize,
+    review_events: Vec<&'static str>,
     confirm: TextEdit,
     dark: bool,
 }
@@ -84,6 +88,7 @@ impl Scene {
             with_actions_slot: false,
             selected_events: Vec::new(),
             copies: 0,
+            review_events: Vec::new(),
             confirm: TextEdit::new(String::new()),
             dark: true,
         }
@@ -120,6 +125,9 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     })
     .on_select_table(|s: &mut Scene, table| s.selected_events.push(table))
     .on_copy_summary(|s: &mut Scene| s.copies += 1)
+    .on_allow_destructive(|s| s.review_events.push("destructive"))
+    .on_regenerate(|s| s.review_events.push("replaced"))
+    .on_require_rollback(|s| s.review_events.push("rollback"))
     .review_inputs(
         false,
         true,
@@ -129,12 +137,14 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
         &s.confirm,
         None,
     )
-    .type_overrides(&no_overrides, None);
+    .type_overrides(&no_overrides, None)
+    .on_regenerate(|s| s.review_events.push("refresh"))
+    .on_include_indexes(|s| s.review_events.push("indexes"));
     if s.with_actions_slot {
         panels = panels.plan_actions(Some(
-            col().key("host-plan-actions").child(
-                rune::text("actions").key("host-plan-actions-text"),
-            ),
+            col()
+                .key("host-plan-actions")
+                .child(rune::text("actions").key("host-plan-actions-text")),
         ));
     }
     panels.build(s.dark)
@@ -145,7 +155,10 @@ fn rt(scene: Scene) -> Runtime<Scene> {
         scene,
         view,
         (960.0, 640.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
@@ -171,6 +184,29 @@ fn press(rt: &mut Runtime<Scene>, key: &str) {
     rt.frame(0.0);
 }
 
+#[test]
+fn review_inputs_preserve_actions_and_rebinding_replaces_the_previous_handler() {
+    let mut scene = Scene::base();
+    scene.step = SchemaDiffExecutionStep::Plan;
+    let mut runtime = rt(scene);
+    press(&mut runtime, "schema-diff-allow-destructive");
+    press(&mut runtime, "schema-diff-include-indexes");
+    press(&mut runtime, "schema-diff-regenerate-plan");
+    assert_eq!(
+        runtime.state.review_events,
+        ["destructive", "indexes", "refresh"]
+    );
+
+    runtime.state.step = SchemaDiffExecutionStep::Deploy;
+    runtime.invalidate();
+    runtime.frame(0.0);
+    press(&mut runtime, "schema-diff-deploy-panel-root-rollback");
+    assert_eq!(
+        runtime.state.review_events,
+        ["destructive", "indexes", "refresh", "rollback"]
+    );
+}
+
 /// The compare step's first-load splash: spinner + label, no rail.
 #[test]
 fn compare_loading_splash() {
@@ -191,7 +227,10 @@ fn compare_loading_splash() {
 fn compare_row_renders_rail_resizer_and_detail() {
     let runtime = rt(Scene::base());
     assert!(maybe(&runtime, "schema-diff-table-list").is_some(), "rail");
-    assert!(maybe(&runtime, "schema-diff-table-list-resizer").is_some(), "resizer");
+    assert!(
+        maybe(&runtime, "schema-diff-table-list-resizer").is_some(),
+        "resizer"
+    );
     let detail = maybe(&runtime, "schema-diff-detail-panel").expect("detail testid");
     assert!(detail.rect[2] > 300.0, "detail takes the remaining width");
     assert_eq!(text_of(&runtime, "schema-diff-detail-table"), "users");
@@ -290,7 +329,10 @@ fn plan_step_slot_and_review() {
     let runtime = rt(scene);
     assert_eq!(text_of(&runtime, "host-plan-actions-text"), "actions");
     // The review panel is tab-less and shows the plan content.
-    assert!(maybe(&runtime, "schema-diff-tabs-tablist").is_none(), "hideTabs");
+    assert!(
+        maybe(&runtime, "schema-diff-tabs-tablist").is_none(),
+        "hideTabs"
+    );
     assert!(maybe(&runtime, "schema-diff-plan-panel").is_some());
     assert!(maybe(&runtime, "schema-diff-allow-destructive").is_some());
 }
@@ -303,8 +345,14 @@ fn deploy_step_pinned_review() {
     scene.step = SchemaDiffExecutionStep::Deploy;
     let runtime = rt(scene);
     assert!(maybe(&runtime, "schema-diff-deploy-panel").is_some());
-    assert!(maybe(&runtime, "schema-diff-tabs-tablist").is_none(), "hideTabs");
-    assert!(maybe(&runtime, "schema-diff-deploy").is_none(), "hideDeployButton");
+    assert!(
+        maybe(&runtime, "schema-diff-tabs-tablist").is_none(),
+        "hideTabs"
+    );
+    assert!(
+        maybe(&runtime, "schema-diff-deploy").is_none(),
+        "hideDeployButton"
+    );
 
     // loading threads to the panel's deploying state: the summary renders
     // and the result box stays absent.
@@ -317,6 +365,4 @@ fn deploy_step_pinned_review() {
 }
 
 #[allow(dead_code)]
-mod t075_debug {
-}
-
+mod t075_debug {}

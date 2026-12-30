@@ -63,7 +63,13 @@ fn schema() -> TableSchema {
 const DEFAULT: NativeTableDefaultOrder = NativeTableDefaultOrder::Driver;
 
 fn spy(schema: TableSchema, count: Option<u64>, rows: TableRows) -> Runner {
-    Runner { schema, calls: AtomicUsize::new(0), count, rows, reverse_headers: false }
+    Runner {
+        schema,
+        calls: AtomicUsize::new(0),
+        count,
+        rows,
+        reverse_headers: false,
+    }
 }
 
 struct Runner {
@@ -75,16 +81,22 @@ struct Runner {
 }
 
 fn assert_binding(binding: &TargetBinding) {
-    assert_eq!(binding.target.connection_id, ConnectionId::new("retained-test"));
+    assert_eq!(
+        binding.target.connection_id,
+        ConnectionId::new("retained-test")
+    );
     assert_eq!(binding.target.namespace.database.as_deref(), Some("main"));
     assert_eq!(binding.target.namespace.schema, None);
-    assert_eq!(binding.target.object, Some(ObjectTarget::new("table", TABLE)));
+    assert_eq!(
+        binding.target.object,
+        Some(ObjectTarget::new("table", TABLE))
+    );
     assert_eq!(binding.revision, Counter::new(1));
     assert!(binding.manual_handle.is_none());
 }
 
 #[async_trait::async_trait]
-impl RetainedSqliteMainRunner for Runner {
+impl RetainedTableReader for Runner {
     async fn schema(
         &self,
         _context: &RequestContext,
@@ -99,15 +111,21 @@ impl RetainedSqliteMainRunner for Runner {
         &self,
         _context: &RequestContext,
         binding: &TargetBinding,
-        plan: SqliteRetainedMainPlan,
-    ) -> Result<RetainedSqliteMainQueryResult, ApiError> {
+        plan: RetainedTablePlan,
+    ) -> Result<RetainedTableRows, ApiError> {
         assert_binding(binding);
         assert_eq!(self.calls.fetch_add(1, Ordering::SeqCst), 1);
         let statements = plan.statements();
         assert_eq!(statements.data_sql, EXPECTED_DATA);
         assert_eq!(statements.exact_count_sql, EXPECTED_COUNT);
-        assert_eq!(statements.count_sql.as_deref(), self.count.map(|_| EXPECTED_COUNT));
-        let mut columns: Vec<_> = self.schema.columns.iter()
+        assert_eq!(
+            statements.count_sql.as_deref(),
+            self.count.map(|_| EXPECTED_COUNT)
+        );
+        let mut columns: Vec<_> = self
+            .schema
+            .columns
+            .iter()
             .map(|column| ColumnInfo {
                 name: column.name.clone(),
                 data_type: column.data_type.clone(),
@@ -117,7 +135,7 @@ impl RetainedSqliteMainRunner for Runner {
         if self.reverse_headers {
             columns.reverse();
         }
-        Ok(RetainedSqliteMainQueryResult {
+        Ok(RetainedTableRows {
             page: QueryResult {
                 columns,
                 rows: self.rows.clone(),
@@ -131,16 +149,22 @@ impl RetainedSqliteMainRunner for Runner {
 
 #[tokio::test]
 async fn retained_preview_and_page_share_ordinary_shape_and_keep_raw_typed_cells() {
-    let driver = driver(MockDriverOptions { supports_keyset_pagination: true, ..Default::default() });
+    let driver = driver(MockDriverOptions {
+        supports_keyset_pagination: true,
+        ..Default::default()
+    });
     let raw_rows = vec![
-        vec![Some(Value::Integer(1)), Some(Value::String("2020-01-02 03:04:05".into()))],
+        vec![
+            Some(Value::Integer(1)),
+            Some(Value::String("2020-01-02 03:04:05".into())),
+        ],
         vec![Some(Value::Integer(2)), Some(Value::Null)],
         vec![Some(Value::Integer(3)), Some(Value::String(String::new()))],
         vec![Some(Value::Integer(4)), None],
     ];
     let runner = spy(schema(), Some(4), raw_rows.clone());
     let request = request();
-    assert!(can_candidate_sqlite_retained_main(driver.as_ref(), &request, DEFAULT));
+    assert!(can_read_retained_page(driver.as_ref(), &request, DEFAULT));
     let ordinary = assemble_statements(
         driver.as_ref(),
         &LegacySqlDialect::new(driver.as_ref()),
@@ -149,18 +173,29 @@ async fn retained_preview_and_page_share_ordinary_shape_and_keep_raw_typed_cells
         None,
         TABLE,
         ReadQueryShape::for_page(&request, DEFAULT, None),
-    ).expect("ordinary plan");
+    )
+    .expect("ordinary plan");
     let add_main_to_source = |sql: &str| {
         let bare = format!("FROM {}", driver.quote_ident(TABLE));
         let qualified = format!("FROM \"main\".{}", driver.quote_ident(TABLE));
         sql.replacen(&bare, &qualified, 1)
     };
-    let page = read_native_sqlite_retained_main_page(
-        driver.as_ref(), request, Counter::new(1), context(), &runner, DEFAULT,
-    ).await.expect("scoped typed page");
+    let page = read_retained_page(
+        driver.as_ref(),
+        request,
+        Counter::new(1),
+        context(),
+        &runner,
+        DEFAULT,
+    )
+    .await
+    .expect("scoped typed page");
     assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
     assert_eq!(page.preview.data_sql, add_main_to_source(&ordinary.select));
-    assert_eq!(page.preview.exact_count_sql, add_main_to_source(&ordinary.exact_count_statement));
+    assert_eq!(
+        page.preview.exact_count_sql,
+        add_main_to_source(&ordinary.exact_count_statement)
+    );
     assert_eq!(page.preview.count_sql.as_deref(), Some(EXPECTED_COUNT));
     assert_eq!(page.preview.count_kind, CountStrategy::Exact);
     assert_eq!(page.schema, runner.schema);
@@ -170,31 +205,61 @@ async fn retained_preview_and_page_share_ordinary_shape_and_keep_raw_typed_cells
     assert_eq!(page.page.total_rows_kind, Some(CountStrategy::Exact));
     assert_eq!(page.page.page, 0);
     assert_eq!(page.page.page_size, 25);
-    let ordinary_paging = paging_info(&ordinary.plan, &runner.schema.columns, &raw_rows, 0, 25, Some(4));
-    assert_eq!(serde_json::to_value(page.page.paging).unwrap(), serde_json::to_value(ordinary_paging).unwrap());
+    let ordinary_paging = paging_info(
+        &ordinary.plan,
+        &runner.schema.columns,
+        &raw_rows,
+        0,
+        25,
+        Some(4),
+    );
+    assert_eq!(
+        serde_json::to_value(page.page.paging).unwrap(),
+        serde_json::to_value(ordinary_paging).unwrap()
+    );
 }
 
 #[tokio::test]
 async fn retained_no_count_does_not_turn_reuse_into_unsupported_or_empty_into_missing() {
     let driver = driver(Default::default());
     for (skip_count, count_strategy, exact_total, expected_kind) in [
-        (None, Some(CountStrategy::Unsupported), None, Some(CountStrategy::Unsupported)),
+        (
+            None,
+            Some(CountStrategy::Unsupported),
+            None,
+            Some(CountStrategy::Unsupported),
+        ),
         (Some(true), Some(CountStrategy::Exact), None, None),
-        (None, Some(CountStrategy::Exact), Some(0), Some(CountStrategy::Exact)),
+        (
+            None,
+            Some(CountStrategy::Exact),
+            Some(0),
+            Some(CountStrategy::Exact),
+        ),
     ] {
         let mut request = request();
         request.skip_count = skip_count;
         request.count_strategy = count_strategy;
         let runner = spy(schema(), exact_total, vec![]);
-        let page = read_native_sqlite_retained_main_page(
-            driver.as_ref(), request, Counter::new(1), context(), &runner, DEFAULT,
-        ).await.expect("scoped empty page");
+        let page = read_retained_page(
+            driver.as_ref(),
+            request,
+            Counter::new(1),
+            context(),
+            &runner,
+            DEFAULT,
+        )
+        .await
+        .expect("scoped empty page");
         assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
         assert_eq!(page.page.rows, Vec::<Vec<Option<Value>>>::new());
         assert_eq!(page.page.columns.len(), 2);
         assert_eq!(page.page.total_rows, exact_total.map(|x| x as i64));
         assert_eq!(page.page.total_rows_kind, expected_kind);
-        assert_eq!(page.preview.count_sql.as_deref(), exact_total.map(|_| EXPECTED_COUNT));
+        assert_eq!(
+            page.preview.count_sql.as_deref(),
+            exact_total.map(|_| EXPECTED_COUNT)
+        );
         assert_eq!(page.preview.exact_count_sql, EXPECTED_COUNT);
     }
 }
@@ -214,7 +279,10 @@ async fn invalid_scope_never_calls_retained_metadata_and_true_estimates_are_not_
     let mut explicit_schema = request();
     explicit_schema.context.schema = Some("main".into());
     let mut sort = request();
-    sort.sorts = Some(vec![SortCondition { column: KEY.into(), descending: false }]);
+    sort.sorts = Some(vec![SortCondition {
+        column: KEY.into(),
+        descending: false,
+    }]);
     let mut filter = request();
     filter.raw_where = Some("1 = 1".into());
     let mut page_size = request();
@@ -226,16 +294,25 @@ async fn invalid_scope_never_calls_retained_metadata_and_true_estimates_are_not_
         (ordinary.as_ref(), sort, DEFAULT),
         (ordinary.as_ref(), filter, DEFAULT),
         (ordinary.as_ref(), page_size, DEFAULT),
-        (ordinary.as_ref(), request(), NativeTableDefaultOrder::Unordered),
-        (ordinary.as_ref(), request(), NativeTableDefaultOrder::SinglePrimaryKeyDescending),
+        (
+            ordinary.as_ref(),
+            request(),
+            NativeTableDefaultOrder::Unordered,
+        ),
+        (
+            ordinary.as_ref(),
+            request(),
+            NativeTableDefaultOrder::SinglePrimaryKeyDescending,
+        ),
         (estimate.as_ref(), request(), DEFAULT),
     ];
     for (driver, request, order) in cases {
-        assert!(!can_candidate_sqlite_retained_main(driver, &request, order));
+        assert!(!can_read_retained_page(driver, &request, order));
         let runner = spy(schema(), None, vec![]);
-        assert!(matches!(read_native_sqlite_retained_main_page(
-            driver, request, Counter::new(1), context(), &runner, order,
-        ).await, Err(TableReadError::Validation(_))));
+        assert!(matches!(
+            read_retained_page(driver, request, Counter::new(1), context(), &runner, order,).await,
+            Err(TableReadError::Validation(_))
+        ));
         assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
     }
 }
@@ -256,9 +333,18 @@ async fn unexpected_snapshot_shape_is_terminal_without_running_count_or_data() {
     inconsistent.columns[1].is_primary_key = true;
     for state in [wrong_table, keyless, composite, inconsistent] {
         let runner = spy(state, None, vec![]);
-        assert!(matches!(read_native_sqlite_retained_main_page(
-            driver.as_ref(), request(), Counter::new(1), context(), &runner, DEFAULT,
-        ).await, Err(TableReadError::Validation(_))));
+        assert!(matches!(
+            read_retained_page(
+                driver.as_ref(),
+                request(),
+                Counter::new(1),
+                context(),
+                &runner,
+                DEFAULT,
+            )
+            .await,
+            Err(TableReadError::Validation(_))
+        ));
         assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     }
 }
@@ -269,9 +355,18 @@ async fn incompatible_typed_result_does_not_escape_as_a_successful_page() {
     let mut wrong_headers = spy(schema(), Some(0), vec![]);
     wrong_headers.reverse_headers = true;
     for runner in [wrong_headers, spy(schema(), Some(3), vec![])] {
-        assert!(matches!(read_native_sqlite_retained_main_page(
-            driver.as_ref(), request(), Counter::new(1), context(), &runner, DEFAULT,
-        ).await, Err(TableReadError::Internal(_))));
+        assert!(matches!(
+            read_retained_page(
+                driver.as_ref(),
+                request(),
+                Counter::new(1),
+                context(),
+                &runner,
+                DEFAULT,
+            )
+            .await,
+            Err(TableReadError::Internal(_))
+        ));
         assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
     }
 }

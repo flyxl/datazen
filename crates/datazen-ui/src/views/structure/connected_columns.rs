@@ -1,13 +1,18 @@
 //! Column metadata and DDL drafts for the connected table structure view.
+use crate::support::catalog::TableMatch;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::{ColumnDraft, NativeStructureTarget, NativeTableRowCount};
-use rune::tok::{self, type_};
-use rune::{col, row, text, El, TextEdit, Tx};
+use rune::tok;
+use rune::{row, text, El, TextEdit, Tx};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::i18n::t;
 use crate::icons;
 use crate::state_def::AppState;
-use crate::ui::{confirm_dialog::ConfirmDialog, dialog::focused_enter, field::TextField};
+use crate::types::TableView;
+use crate::ui::{confirm_dialog::ConfirmDialog, dialog::on_activate, field::TextField};
 
 const APPLY: &str = "draft-apply";
 const REVIEW: &str = "column-change-review";
@@ -42,27 +47,12 @@ impl ColumnReview {
 }
 
 fn target(state: &AppState, table: &str) -> Option<NativeStructureTarget> {
-    if !super::connected_columns_owner(state, table) || state.grid.read_only_reason().is_some() {
+    if !super::panel::owns_table(state, table, TableView::Columns)
+        || state.grid.read_only_reason().is_some()
+    {
         return None;
     }
-    let (db, schema) = state
-        .desktop_catalog
-        .as_ref()?
-        .databases
-        .iter()
-        .find_map(|db| {
-            db.schemas
-                .iter()
-                .find(|schema| schema.tables.iter().any(|name| name == table))
-                .map(|schema| (db, schema))
-        })?;
-    Some(NativeStructureTarget {
-        connection: state.desktop_connection.clone()?,
-        session: state.navigator_value_search_session_generation?,
-        database: db.name.clone(),
-        schema: schema.name.clone(),
-        table: table.to_owned(),
-    })
+    state.catalog_table_target(table, TableMatch::OnlyRelation)
 }
 
 fn submit(state: &mut AppState, table: &str) {
@@ -282,21 +272,21 @@ pub(super) fn connected_column_rows(
         row.border_sides([0.0, 0.0, 1.0, 0.0], theme.card_border)
             .border_layout()
     };
-    let mut header = rule(row().key("columns-header").w_full().h(34.0).fill(theme.bg));
+    let mut header = rule(
+        crate::ui::layout::full_row("columns-header")
+            .h(34.0)
+            .fill(theme.bg),
+    );
     for (id, title, grow, width) in columns {
         header = header.child(
             cell(format!("connected-column-header-{id}"), grow, width).child(
-                text(title)
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary)
+                typography::secondary_label(theme, title)
                     .min_w(0.0)
                     .truncate(),
             ),
         );
     }
-    let mut list = col()
-        .key("columns-list")
-        .w_full()
+    let mut list = crate::ui::layout::full_column("columns-list")
         .fill(theme.card)
         .child(header);
     let owner = state
@@ -306,7 +296,7 @@ pub(super) fn connected_column_rows(
         .zip(state.navigator_value_search_session_generation);
     for (index, column) in schema.columns.iter().enumerate() {
         let key = format!("column-row-{index}");
-        let mut line = rule(row().key(key.clone()).w_full().h(34.0));
+        let mut line = rule(crate::ui::layout::full_row(key.clone()).h(34.0));
         if let Some((tab, generation)) = owner {
             let selected = state.connected_column_selection.as_ref().is_some_and(
                 |(saved_tab, saved_generation, name)| {
@@ -319,7 +309,7 @@ pub(super) fn connected_column_rows(
             let activate = move |state: &mut AppState| {
                 if state.tabs.selected().map(|tab| tab.id) != Some(tab)
                     || state.navigator_value_search_session_generation != Some(generation)
-                    || !super::connected_columns_owner(state, &table)
+                    || !super::panel::owns_table(state, &table, TableView::Columns)
                 {
                     return;
                 }
@@ -367,9 +357,7 @@ pub(super) fn connected_column_rows(
         ] {
             line = line.child(
                 cell(format!("connected-column-{id}-{index}"), grow, width).child(
-                    text(value.to_owned())
-                        .font(type_::LABEL)
-                        .color(theme.text)
+                    typography::label(theme, value.to_owned())
                         .min_w(0.0)
                         .truncate()
                         .help(value.to_owned()),
@@ -393,7 +381,7 @@ pub(super) fn connected_column_rows(
                     .fill(theme.bg)
                     .help(t("structView.primaryKey"))
                     .child(rune::icon(&icons::ICON_KEY_ROUND, 12.0).color(theme.text_secondary))
-                    .child(text("PK").font(type_::LABEL).color(theme.text)),
+                    .child(typography::label(theme, "PK")),
             );
         }
         if unique_columns.contains(&column.name) {
@@ -407,9 +395,7 @@ pub(super) fn connected_column_rows(
         list = list.child(
             line.child(
                 cell(format!("connected-column-default-{index}"), 1.6, 0.0).child(
-                    text(default.to_owned())
-                        .font(type_::LABEL)
-                        .color(theme.text)
+                    typography::label(theme, default.to_owned())
                         .min_w(0.0)
                         .truncate()
                         .help(default.to_owned()),
@@ -418,9 +404,7 @@ pub(super) fn connected_column_rows(
             .child(identity)
             .child(
                 cell(format!("connected-column-comment-{index}"), 0.8, 88.0).child(
-                    text(comment.to_owned())
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
+                    typography::secondary_label(theme, comment.to_owned())
                         .min_w(0.0)
                         .truncate()
                         .help(comment.to_owned()),
@@ -453,10 +437,8 @@ pub(super) fn column_drafts_section(
         .as_ref()
         .filter(|(target, _)| Some(target) == owner.as_ref());
 
-    let mut section = col().key("column-drafts").w_full().gap(6.0).child(
-        row()
-            .key("draft-inputs")
-            .w_full()
+    let mut section = crate::ui::layout::stack("column-drafts", 6.0).child(
+        crate::ui::layout::full_row("draft-inputs")
             .h(28.0)
             .gap(8.0)
             .center_y()
@@ -480,11 +462,7 @@ pub(super) fn column_drafts_section(
             )
             .child(
                 crate::ui::toolbar::compact_action("draft-add", theme)
-                    .child(
-                        text(crate::i18n::t("hub.addColumn"))
-                            .font(type_::LABEL)
-                            .color(theme.text),
-                    )
+                    .child(typography::label(theme, crate::i18n::t("hub.addColumn")))
                     .on_press(|state: &mut AppState| {
                         if state.native_column_submission.pending.is_none() {
                             state.add_column_draft();
@@ -493,11 +471,7 @@ pub(super) fn column_drafts_section(
             )
             .child(
                 crate::ui::toolbar::compact_action("draft-retype", theme)
-                    .child(
-                        text(crate::i18n::t("hub.retype"))
-                            .font(type_::LABEL)
-                            .color(theme.text),
-                    )
+                    .child(typography::label(theme, crate::i18n::t("hub.retype")))
                     .on_press(|state: &mut AppState| {
                         if state.native_column_submission.pending.is_none() {
                             state.add_retype_draft();
@@ -508,15 +482,13 @@ pub(super) fn column_drafts_section(
     for (index, draft) in drafts.iter().enumerate() {
         let label = draft_label(draft);
         section = section.child(
-            row()
-                .key(format!("draft-row-{index}"))
-                .w_full()
+            crate::ui::layout::full_row(format!("draft-row-{index}"))
                 .h(24.0)
                 .px(8.0)
                 .center_y()
                 .radius(6.0)
                 .fill(theme.control_off)
-                .child(text(label).font(type_::LABEL).color(theme.text_secondary)),
+                .child(typography::secondary_label(theme, label)),
         );
     }
     if !drafts.is_empty() {
@@ -527,22 +499,15 @@ pub(super) fn column_drafts_section(
             row()
                 .w_full()
                 .gap(8.0)
-                .child(focused_enter(
-                    rune_kit::Button::new(t("filter.apply"))
-                        .variant(rune_kit::ButtonVariant::Neutral)
-                        .control_size(rune_kit::ControlSize::Small)
-                        .build(crate::ui::kit::kit(dark))
-                        .key(APPLY)
-                        .on_press_tx(apply.clone()),
+                .child(on_activate(
+                    button::small(t("filter.apply"), rune_kit::ButtonVariant::Neutral)
+                        .build_keyed(crate::ui::kit::kit(dark), APPLY),
                     APPLY.into(),
                     apply,
                 ))
                 .child(
-                    rune_kit::Button::new(t("common.cancel"))
-                        .variant(rune_kit::ButtonVariant::Neutral)
-                        .control_size(rune_kit::ControlSize::Small)
-                        .build(crate::ui::kit::kit(dark))
-                        .key("draft-cancel")
+                    button::small(t("common.cancel"), rune_kit::ButtonVariant::Neutral)
+                        .build_keyed(crate::ui::kit::kit(dark), "draft-cancel")
                         .on_press(move |state: &mut AppState| {
                             if state.native_column_submission.pending.is_none()
                                 && state.selected_table().as_deref() == Some(cancel_owner.as_str())
@@ -558,19 +523,17 @@ pub(super) fn column_drafts_section(
             .map(|draft| draft.sql(title))
             .collect::<Vec<_>>()
             .join("\n");
-        let mut sql_block = col()
-            .key("draft-sql")
-            .w_full()
+        let mut sql_block = crate::ui::layout::full_column("draft-sql")
             .px(12.0)
             .py(8.0)
             .radius(8.0)
             .fill(theme.control_off);
         for line in preview.lines() {
-            sql_block = sql_block.child(
-                text(line.to_owned())
-                    .font(crate::sql_editor::editor_font())
-                    .color(theme.text),
-            );
+            sql_block = sql_block.child(styled_text(
+                line.to_owned(),
+                crate::sql_editor::editor_font(),
+                theme.text,
+            ));
         }
         section = section.child(sql_block);
     }

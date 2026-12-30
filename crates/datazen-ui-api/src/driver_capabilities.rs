@@ -1,19 +1,11 @@
 use crate::connection_types::DriverCapabilities;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CapabilityAnswer {
-    Unknown,
-    Supported,
-    Unsupported,
-}
-
-impl CapabilityAnswer {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Supported => "true",
-            Self::Unsupported => "false",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CapabilityAnswer {
+        Unknown => "unknown",
+        Supported => "true",
+        Unsupported => "false",
     }
 }
 

@@ -37,7 +37,6 @@ pub const AI_SIDEBAR_WIDTH_MAX: u32 = 600;
 /// `Setting::Layout` like every other split; the key drops React's
 /// `resize:` prefix (the layout store's own namespace, the AI-sidebar
 /// precedent).
-#[allow(dead_code)] // the host's splitter seam; wired by the workspace host track
 pub const WORKSPACE_SIDEBAR_WIDTH_KEY: &str = "workspace-sidebar-width";
 pub const WORKSPACE_SIDEBAR_WIDTH_DEFAULT: u32 = 200;
 pub const WORKSPACE_SIDEBAR_WIDTH_MIN: u32 = 150;

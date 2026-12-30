@@ -40,8 +40,8 @@ fn with_cells(rows: Vec<Vec<Option<Cell>>>) -> (TableSchema, QueryResult) {
     (schema, page)
 }
 
-fn datetime(row: usize, column: usize) -> SqliteRetainedTemporalCell {
-    SqliteRetainedTemporalCell {
+fn datetime(row: usize, column: usize) -> TemporalCell {
+    TemporalCell {
         row,
         column,
         declaration: Declaration::DateTime,

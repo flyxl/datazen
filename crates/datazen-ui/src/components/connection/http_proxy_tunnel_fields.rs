@@ -18,13 +18,14 @@
 //! scheme,timeout,username,password}` (the React `data-testid`s) and a
 //! `new-conn-http-proxy-hint` text node.
 
+use crate::ui::layout;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, row, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::label::Label;
 use crate::ui::select::Select;
 
@@ -40,7 +41,6 @@ type BoolFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut bool + 'static>;
 
 /// Builder for the field group. `S` owns the five text edits and handles the
 /// scheme change; no IPC or network call happens here.
-#[allow(dead_code)] // consumer: the tunnel settings editor (not wired); remove when wired.
 pub struct HttpProxyTunnelFields<'a, S: 'static> {
     value: &'a HttpProxyValue,
     host: EditFn<S>,
@@ -52,7 +52,6 @@ pub struct HttpProxyTunnelFields<'a, S: 'static> {
     on_scheme: Option<SchemeFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: the tunnel settings editor (not wired); remove when wired.
 impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
     pub fn new(
         value: &'a HttpProxyValue,
@@ -74,20 +73,15 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
         }
     }
 
-    pub fn scheme_open(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static) -> Self {
-        self.scheme_open = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_scheme(mut self, f: impl Fn(&mut S, HttpProxyScheme) + 'static) -> Self {
-        self.on_scheme = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        scheme_open<'b>(&'b mut S) -> &'b mut bool;
+        on_scheme(&mut S, HttpProxyScheme);
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let value = self.value;
-        let mut root = col().key(ROOT).w_full().gap(12.0);
+        let mut root = layout::stack(ROOT, 12.0);
 
         let host = field_block(
             "host",
@@ -136,10 +130,7 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
             // accessor it simply never opens rather than panicking in debug.
             scheme = scheme.on_toggle(|_s: &mut S| {});
         }
-        let scheme = col()
-            .key("new-conn-http-proxy-scheme-block")
-            .w_full()
-            .gap(4.0)
+        let scheme = layout::stack("new-conn-http-proxy-scheme-block", 4.0)
             .child(
                 Label::new(
                     "new-conn-http-proxy-scheme-label",
@@ -183,10 +174,8 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
         );
         root = root.child(field_pair(username, password));
         root.child(
-            text(t("newConn.httpProxyHint"))
+            crate::ui::typography::caption(k, t("newConn.httpProxyHint"))
                 .key("new-conn-http-proxy-hint")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
                 .wrap(),
         )
     }
@@ -215,18 +204,13 @@ fn field_block<S: 'static>(
     let mut field = TextField::new(key.clone(), &value)
         .height(40.0)
         .pad_x(10.0)
-        .radius(k.radius.sm)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.sm, k.c.surface_base)
         .placeholder(placeholder);
     if secure {
         field = field.secure();
     }
     field = field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
-    col()
-        .key(format!("{key}-block"))
-        .w_full()
-        .gap(4.0)
+    layout::stack(format!("{key}-block"), 4.0)
         .child(
             Label::new(format!("{key}-label"), t(label_key))
                 .required(required)

@@ -14,7 +14,6 @@
 
 /// Scalar display-safe duplicate of `ConnectionClipboardFill.options`
 /// (`Record<string, unknown>` does not cross into the Rune VM).
-#[allow(dead_code)] // contract mirror; remove when the driver-sdk DTO lands in Rune.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionClipboardFill {
     pub host: Option<String>,
@@ -30,7 +29,6 @@ pub struct ConnectionClipboardFill {
 }
 
 /// Mirror of driver-sdk `MatchedConnectionClipboard`.
-#[allow(dead_code)] // contract mirror; remove when the driver-sdk DTO lands in Rune.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchedConnectionClipboard {
     pub database_type: String,
@@ -38,7 +36,6 @@ pub struct MatchedConnectionClipboard {
 }
 
 /// `UseConnectionClipboardFillOptions` (`autoRead` defaults to `true`).
-#[allow(dead_code)] // host options; consumed by the connection form host.
 #[derive(Clone, Debug)]
 pub struct ClipboardFillOptions {
     pub enabled: bool,
@@ -46,7 +43,6 @@ pub struct ClipboardFillOptions {
     pub available_types: Option<Vec<String>>,
 }
 
-#[allow(dead_code)] // host options; consumed by the connection form host.
 impl Default for ClipboardFillOptions {
     fn default() -> Self {
         Self {
@@ -57,7 +53,6 @@ impl Default for ClipboardFillOptions {
     }
 }
 
-#[allow(dead_code)] // host options; consumed by the connection form host.
 impl ClipboardFillOptions {
     pub fn new(enabled: bool) -> Self {
         Self {
@@ -69,7 +64,6 @@ impl ClipboardFillOptions {
 
 /// The two ways text reaches the hook: the mount-time clipboard read and an
 /// explicit paste (Rune's host maps its paste input into the latter).
-#[allow(dead_code)] // host event; consumed by the connection form host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardFillEvent {
     AutoRead(String),
@@ -81,7 +75,6 @@ pub enum ClipboardFillEvent {
 
 /// What the host should do with a clip event (React's `preventDefault` is only
 /// meaningful for a paste, so auto-read never asks for it).
-#[allow(dead_code)] // host outcome; consumed by the connection form host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipboardFillOutcome {
     Ignored,
@@ -93,7 +86,6 @@ pub enum ClipboardFillOutcome {
 
 /// Everything the step needs from the host. `match_clipboard` is a pure parser;
 /// `apply_matched` writes the form; `on_applied` reports the chosen type.
-#[allow(dead_code)] // host port; consumed by the connection form host.
 pub trait ClipboardFillHost {
     /// `current.name.trim() || current.password` — never overwrite user input.
     fn form_has_input(&self) -> bool;
@@ -111,7 +103,6 @@ pub trait ClipboardFillHost {
 
 /// Apply the hook's guard rules to one clip event. Pure with respect to I/O:
 /// all reads and writes go through `host`.
-#[allow(dead_code)] // host port; consumed by the connection form host.
 pub fn handle_event<H: ClipboardFillHost>(
     host: &mut H,
     options: &ClipboardFillOptions,

@@ -10,49 +10,65 @@ use std::sync::{Arc, Mutex};
 use datazen_ui_api::{NativeDriverSettingsChoice, NativeDriverSettingsContribution};
 use serde_json::Value;
 
-/// Native's typed mirror of the admitted driver's Settings contribution.
-/// The host registry gates which driver ids are asked for at startup.
+/// Project registered metadata once. The view contract borrows immutable
+/// slices, so the option lists must live as long as the fields referring to them.
 pub(super) fn admitted_contribution(engine: &str) -> Option<NativeDriverSettingsContribution> {
+    use datazen_driver_bundle::settings::{Kind, SECTIONS};
     use datazen_ui_api::{NativeDriverSettingsCapability, NativeDriverSettingsOption};
+    use std::sync::LazyLock;
 
-    const REDIS_CLUSTER_ROUTING: &[NativeDriverSettingsOption] = &[
-        NativeDriverSettingsOption {
-            value: "auto",
-            label_key: "settings.extensions.native.clusterRoutingAuto",
-        },
-        NativeDriverSettingsOption {
-            value: "pinnedNode",
-            label_key: "settings.extensions.native.clusterRoutingPinned",
-        },
-    ];
-
-    const REDIS_ENTRIES: &[NativeDriverSettingsCapability] = &[
-        NativeDriverSettingsCapability {
-            label_key: "settings.extensions.native.flush",
-            status_key: "settings.extensions.native.flushDescription",
-            boolean_setting_key: Some("allowFlush"),
-            choice: None,
-        },
-        NativeDriverSettingsCapability {
-            label_key: "settings.extensions.native.clusterRouting",
-            status_key: "settings.extensions.native.clusterRoutingDescription",
-            boolean_setting_key: None,
-            choice: Some(NativeDriverSettingsChoice {
-                setting_key: "clusterRouting",
-                default_value: "auto",
-                options: REDIS_CLUSTER_ROUTING,
-            }),
-        },
-    ];
-
-    match engine {
-        "redis" => Some(NativeDriverSettingsContribution {
-            driver_id: "redis",
-            label: "Redis",
-            entries: REDIS_ENTRIES,
-        }),
-        _ => None,
+    static OPTIONS: LazyLock<Vec<Vec<NativeDriverSettingsOption>>> = LazyLock::new(|| {
+        SECTIONS
+            .iter()
+            .flat_map(|section| section.fields)
+            .map(|field| match field.kind {
+                Kind::Boolean => Vec::new(),
+                Kind::Choice { options, .. } => options
+                    .iter()
+                    .map(|&(value, label_key)| NativeDriverSettingsOption { value, label_key })
+                    .collect(),
+            })
+            .collect()
+    });
+    static ENTRIES: LazyLock<Vec<NativeDriverSettingsCapability>> = LazyLock::new(|| {
+        SECTIONS
+            .iter()
+            .flat_map(|section| section.fields)
+            .zip(OPTIONS.iter())
+            .map(|(field, options)| {
+                let (boolean_setting_key, choice) = match field.kind {
+                    Kind::Boolean => (Some(field.key), None),
+                    Kind::Choice { default, .. } => (
+                        None,
+                        Some(NativeDriverSettingsChoice {
+                            setting_key: field.key,
+                            default_value: default,
+                            options,
+                        }),
+                    ),
+                };
+                NativeDriverSettingsCapability {
+                    label_key: field.label,
+                    status_key: field.description,
+                    boolean_setting_key,
+                    choice,
+                }
+            })
+            .collect()
+    });
+    let mut remaining = ENTRIES.as_slice();
+    for section in SECTIONS {
+        let (entries, rest) = remaining.split_at(section.fields.len());
+        if section.driver_id == engine {
+            return Some(NativeDriverSettingsContribution {
+                driver_id: section.driver_id,
+                label: section.label,
+                entries,
+            });
+        }
+        remaining = rest;
     }
+    None
 }
 
 #[derive(Clone, Copy)]
@@ -131,7 +147,6 @@ pub(crate) fn write(
             return Err("This driver setting is not available in the current build.".into());
         }
     };
-    let enabled = value.as_bool();
     let mut cache = document
         .lock()
         .map_err(|_| "Driver settings are temporarily unavailable.")?;
@@ -155,27 +170,15 @@ pub(crate) fn write(
         .map_err(|_| "The driver setting could not be saved; the previous value was kept.")?;
     *cache = stored;
 
-    // The driver owns the settings key and enforces FLUSH safety at execution
-    // time. Native settings writes mirror the same process gate as Tauri.
-    if driver_id == datazen_driver_redis::SETTINGS_KEY && setting_key == "allowFlush" {
-        datazen_driver_redis::set_settings_allow_flush(enabled.unwrap_or(false));
-    }
+    datazen_driver_bundle::settings::committed(driver_id, setting_key, &value);
     Ok(())
 }
 
-pub(crate) fn sync_redis_flush_gate(document: &Arc<Mutex<Value>>) {
-    let enabled = document
-        .lock()
-        .ok()
-        .and_then(|document| {
-            document
-                .get("driverSettings")
-                .and_then(|all| all.get(datazen_driver_redis::SETTINGS_KEY))
-                .and_then(|driver| driver.get("allowFlush"))
-                .and_then(Value::as_bool)
-        })
-        .unwrap_or(false);
-    datazen_driver_redis::set_settings_allow_flush(enabled);
+pub(super) fn initialize(document: &Mutex<Value>) {
+    let settings = document.lock().ok();
+    datazen_driver_bundle::settings::initialize(
+        settings.as_deref().and_then(|s| s.get("driverSettings")),
+    );
 }
 
 #[cfg(test)]
@@ -253,7 +256,10 @@ mod tests {
             read(CONTRIBUTIONS, &document, "redis", "allowFlush").unwrap(),
             Some(Value::Bool(true))
         );
-        assert!(datazen_driver_redis::settings_allow_flush());
+        assert_eq!(
+            datazen_driver_bundle::settings::effective_boolean("redis", "allowFlush"),
+            Some(true)
+        );
     }
 
     #[test]

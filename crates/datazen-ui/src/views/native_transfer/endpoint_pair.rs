@@ -3,6 +3,7 @@
 //! The frame arranges the existing live Source/Target controls. Eligibility,
 //! catalog requests and tool-specific actions still belong to their callers.
 use super::endpoint;
+use crate::ui::layout::Flexible;
 use crate::{native_transfer_state::NativeTool, state_def::AppState};
 use datazen_ui_api::native_transfer::TransferSide;
 use rune::{col, row, tok, El};
@@ -26,23 +27,18 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let target = endpoint(state, TransferSide::Target, theme);
     let pair = if wide {
         row()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(INSET)
             .child(source.w(0.0).grow(1.0).shrink().min_w(0.0))
             .child(target.w(0.0).grow(1.0).shrink().min_w(0.0))
     } else {
         col()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(INSET)
             .child(source.min_w(0.0))
             .child(target.min_w(0.0))
     };
-    col()
-        .key(card)
-        .w_full()
-        .min_w(0.0)
+    crate::ui::layout::flexible_column(card)
         .padding(INSET)
         .radius(8.0)
         .fill(colors.surface_alt)
@@ -62,30 +58,15 @@ mod tests {
 
     struct CatalogOnly(Rc<RefCell<Vec<AdapterJob>>>);
 
-    impl DesktopAdapter for CatalogOnly {
-        fn supports_native_migration_profiles(
-            &self,
-            kind: datazen_ui_api::native_migration_profiles::Kind,
-        ) -> bool {
-            kind == datazen_ui_api::native_migration_profiles::Kind::Sync
-        }
+    datazen_ui_api::default_desktop_ports!(CatalogOnly, except TransferPort);
 
-        fn supports_native_transfer(&self) -> bool {
-            true
-        }
-
-        fn supports_native_data_sync(&self) -> bool {
-            true
-        }
-
-        fn supports_native_data_sync_pair(&self, source: &str, target: &str) -> bool {
-            source == target
-        }
-
+    impl datazen_ui_api::ports::ConnectionPort for CatalogOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for CatalogOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -100,17 +81,78 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("no writes in this endpoint frame test")
         }
+    }
 
+    impl datazen_ui_api::ports::TransferPort for CatalogOnly {
+        fn supports_native_migration_profiles(
+            &self,
+            kind: datazen_ui_api::native_migration_profiles::Kind,
+        ) -> bool {
+            kind == datazen_ui_api::native_migration_profiles::Kind::Sync
+        }
+
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+
+        fn supports_native_data_sync(&self) -> bool {
+            true
+        }
+
+        fn supports_native_data_sync_pair(&self, source: &str, target: &str) -> bool {
+            source == target
+        }
+    }
+
+    impl DesktopAdapter for CatalogOnly {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(matches!(
                 job,
                 AdapterJob::ReadNativeTransfer { .. }
-                    | AdapterJob::ReadSqliteSchemaCatalog { .. }
+                    | AdapterJob::ReadFileSchemaCatalog { .. }
                     | AdapterJob::NativeMigrationProfiles { .. }
             ));
             self.0.borrow_mut().push(job);
             true
         }
+    }
+
+    #[test]
+    fn migration_sources_and_picker_follow_the_adapter() {
+        let mut state = AppState::default();
+        state.desktop_connections = Some(
+            ["test-server", "unknown", "sqlite"]
+                .into_iter()
+                .map(|engine| ConnectionProfile {
+                    id: engine.into(),
+                    name: engine.into(),
+                    engine: engine.into(),
+                    host: None,
+                })
+                .collect(),
+        );
+        let choices = |state: &AppState| {
+            super::super::available_profiles(state)
+                .into_iter()
+                .map(|profile| profile.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(!state.supports_migration_source("test-server"));
+        assert!(choices(&state).is_empty());
+
+        state.desktop = Box::new(CatalogOnly(Default::default()));
+        assert!(state.supports_migration_source("test-server"));
+        assert!(!state.supports_migration_source("unknown"));
+        assert!(!state.supports_migration_source("missing"));
+        assert_eq!(choices(&state), ["test-server", "sqlite"]);
+        state.native_transfer.tool = NativeTool::SchemaDiff;
+        assert_eq!(choices(&state), ["sqlite"]);
+        state.native_transfer.tool = NativeTool::SyncPreview;
+        assert_eq!(choices(&state), ["test-server", "sqlite"]);
     }
 
     fn mounted_tools(state: &AppState, _: &mut Cx<AppState>) -> El {
@@ -128,13 +170,7 @@ mod tests {
 
         fn mounted_wizard(state: &AppState, _: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
-            let body = super::super::wizard_endpoints::view(
-                state,
-                "data-sync",
-                false,
-                1000.0,
-                &mut overlays,
-            );
+            let body = super::super::wizard_endpoints::view(state, false, 1000.0, &mut overlays);
             rune_kit::root(body, overlays)
         }
 
@@ -382,13 +418,7 @@ mod tests {
 
         fn mounted(state: &AppState, _: &mut Cx<AppState>) -> El {
             let mut overlays = Vec::new();
-            let body = super::super::wizard_endpoints::view(
-                state,
-                "data-transfer",
-                false,
-                1000.0,
-                &mut overlays,
-            );
+            let body = super::super::wizard_endpoints::view(state, false, 1000.0, &mut overlays);
             rune_kit::root(body, overlays)
         }
 
@@ -671,7 +701,7 @@ mod tests {
                 assert_eq!(dispatched.len(), 1, "each selection starts one scoped read");
                 match (&dispatched[0], tool) {
                     (
-                        AdapterJob::ReadSqliteSchemaCatalog {
+                        AdapterJob::ReadFileSchemaCatalog {
                             side: TransferSide::Target,
                             choice,
                             expected_file: None,

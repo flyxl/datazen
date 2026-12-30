@@ -90,7 +90,7 @@ pub(super) async fn read(
 }
 
 // The worksheet never receives schema/DDL, table rows, or another session's
-// cached result; this request is intentionally SQLite tables only.
+// cached result. Only opt-in drivers may use bound table completion.
 pub(super) async fn read_query_columns(
     live: &Arc<Mutex<LiveSession>>,
     admission: &QueuedSqlAdmission,
@@ -105,7 +105,10 @@ pub(super) async fn read_query_columns(
             return Err(STALE.into());
         }
         let driver = guard.driver.clone().ok_or(STALE)?;
-        if driver.driver_type().as_str() != "sqlite" {
+        if !driver
+            .query_editor()
+            .is_some_and(|editor| editor.bound_columns)
+        {
             return Err(STALE.into());
         }
         (

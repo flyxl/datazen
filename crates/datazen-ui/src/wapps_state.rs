@@ -1,12 +1,10 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
 use crate::i18n::t;
-use crate::state_def::*;
+use crate::state_def::AppState;
 use crate::types::Section;
 use crate::views::{
-    InstallWappStep, WappFilter, WappPackageKind, WappPackagePreview, WappPageSummaryVm,
-    WappRemoveRequest, WappSummaryVm, WappThemeSummaryVm,
+    InstallWappStep, WappPackageKind, WappPackagePreview, WappRemoveRequest, WappSummaryVm,
 };
 use datazen_ui_api::{
     NativeWappAction, NativeWappActionDelivery, NativeWappActionError, NativeWappActionOutcome,
@@ -282,24 +280,8 @@ impl AppState {
                             .into_iter()
                             .map(|permission| permission.as_str().to_owned())
                             .collect(),
-                        pages: wapp
-                            .pages
-                            .into_iter()
-                            .map(|page| WappPageSummaryVm {
-                                id: page.id,
-                                title: page.title,
-                                icon: page.icon,
-                            })
-                            .collect(),
-                        themes: wapp
-                            .themes
-                            .into_iter()
-                            .map(|theme| WappThemeSummaryVm {
-                                id: theme.id,
-                                name: theme.name,
-                                modes: theme.modes,
-                            })
-                            .collect(),
+                        pages: wapp.pages,
+                        themes: wapp.themes,
                     })
                     .collect(),
             ),

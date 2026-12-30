@@ -1,17 +1,19 @@
 use super::*;
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The three permission mode cards.
     pub(super) fn permission_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let selected_mode = state.settings.mcp_permission_mode.unwrap_or_default();
-        let mut list = col().key("mcp-permission-list").w_full().gap(8.0);
+        let mut list = layout::stack("mcp-permission-list", 8.0);
         for mode in McpPermissionMode::ALL {
             let selected = selected_mode == mode;
             let (label_key, hint_key) = mode_labels(mode);
-            let mut card = row()
-                .key(format!("mcp-permission-{}", mode.as_str()))
-                .w_full()
+            let mut card = layout::full_row(format!("mcp-permission-{}", mode.as_str()))
                 .px(12.0)
                 .py(8.0)
                 .gap(12.0)
@@ -33,7 +35,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             let mut radio =
                 Checkbox::new(format!("mcp-permission-radio-{}", mode.as_str()), selected)
                     .label(t(label_key));
-            if let Some(f) = &self.on_permission_change {
+            if let Some(f) = &self.callbacks.on_permission_change {
                 let f = Rc::clone(f);
                 radio = radio.on_toggle(move |s: &mut S| f(s, mode));
             }
@@ -62,42 +64,35 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
     pub(super) fn allowlist_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
         let content = if state.connections.is_empty() {
-            text(t("mcp.allowlist.empty"))
-                .font(TEXT_XS)
-                .color(k.c.text_muted)
+            k.muted_text(t("mcp.allowlist.empty"), TEXT_XS)
         } else {
-            let mut list = col().key("mcp-allowlist").w_full().gap(4.0);
+            let mut list = layout::stack("mcp-allowlist", 4.0);
             for connection in &state.connections {
                 let checked = state.allowed_ids.iter().any(|id| id == &connection.id);
                 let mut checkbox =
                     Checkbox::new(format!("mcp-allowlist-{}", connection.id), checked)
                         .label(connection.name.clone());
-                if let Some(f) = &self.on_toggle_allowed {
+                if let Some(f) = &self.callbacks.on_toggle_allowed {
                     let f = Rc::clone(f);
                     let id = connection.id.clone();
                     checkbox = checkbox.on_toggle(move |s: &mut S| f(s, id.clone()));
                 }
                 let short_id: String = connection.id.chars().take(8).collect();
                 list = list.child(
-                    row()
-                        .key(format!("mcp-allowlist-row-{}", connection.id))
-                        .w_full()
+                    layout::full_row(format!("mcp-allowlist-row-{}", connection.id))
                         .px(12.0)
                         .py(8.0)
                         .gap(8.0)
                         .center_y()
-                        .radius(k.radius.md)
-                        .border(1.0, k.c.border_base)
-                        .fill(k.c.surface_base)
+                        .framed(k, k.radius.md, k.c.surface_base)
                         .child(checkbox.build(k).grow(1.0).min_w(0.0))
-                        .child(
-                            text(short_id)
-                                .font(TextStyle {
-                                    size: 12.0,
-                                    ..k.ty.mono
-                                })
-                                .color(k.c.text_muted),
-                        ),
+                        .child(k.muted_text(
+                            short_id,
+                            TextStyle {
+                                size: 12.0,
+                                ..k.ty.mono
+                            },
+                        )),
                 );
             }
             list
@@ -134,10 +129,8 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let mut footer = row().key("mcp-scope-footer").gap(12.0).center_y();
         if state.scope_saved(self.now) {
             footer = footer.child(
-                text(t("mcp.scope.saved"))
-                    .key("mcp-scope-saved")
-                    .font(TEXT_XS)
-                    .color(k.c.success.fg),
+                k.success_text(t("mcp.scope.saved"), TEXT_XS)
+                    .key("mcp-scope-saved"),
             );
         }
         if !state.draft_override {
@@ -146,37 +139,26 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 .control_size(ControlSize::Regular);
             if !state.scope_dirty() {
                 save = save.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.on_save_scope {
+            } else if let Some(f) = &self.callbacks.on_save_scope {
                 let f = Rc::clone(f);
                 save = save.on_press(move |s: &mut S| f(s));
             }
-            footer = footer.child(save.build(k).key("mcp-scope-save"));
+            footer = footer.child(save.build_keyed(k, "mcp-scope-save"));
         }
 
-        let content = col()
-            .key("mcp-scope")
-            .w_full()
-            .gap(12.0)
+        let content = layout::stack("mcp-scope", 12.0)
             .child(
                 col()
                     .key("mcp-scope-databases-wrap")
                     .gap(4.0)
-                    .child(
-                        text(t("mcp.scope.databases"))
-                            .font(TEXT_XS)
-                            .color(k.c.text_muted),
-                    )
+                    .child(k.muted_text(t("mcp.scope.databases"), TEXT_XS))
                     .child(db_input.build(dark)),
             )
             .child(
                 col()
                     .key("mcp-scope-namespaces-wrap")
                     .gap(4.0)
-                    .child(
-                        text(t("mcp.scope.namespaces"))
-                            .font(TEXT_XS)
-                            .color(k.c.text_muted),
-                    )
+                    .child(k.muted_text(t("mcp.scope.namespaces"), TEXT_XS))
                     .child(ns_input.build(dark)),
             )
             .child(footer);

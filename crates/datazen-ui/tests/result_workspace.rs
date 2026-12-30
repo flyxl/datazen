@@ -7,11 +7,15 @@ use rune::{ElementInfo, Key, KeyEvent, Mods};
 
 struct QueryHost;
 
-impl DesktopAdapter for QueryHost {
+datazen_ui_api::default_desktop_ports!(QueryHost);
+
+impl datazen_ui_api::ports::ConnectionPort for QueryHost {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for QueryHost {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -26,7 +30,9 @@ impl DesktopAdapter for QueryHost {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
+}
 
+impl DesktopAdapter for QueryHost {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         matches!(job, AdapterJob::RunQuery { .. })
     }

@@ -1,9 +1,10 @@
 //! Workflow history in the mounted AI sidebar shares the host's local run
 //! history while keeping its navigation and detail separate from the page.
+use crate::ui::button::KeyedButton;
 use std::collections::BTreeSet;
 
-use rune::{col, icon, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{icon, row, text, El};
+use rune_kit::ButtonVariant;
 
 use crate::components::ai::AiChatTab;
 use crate::i18n::t;
@@ -13,17 +14,11 @@ use crate::{AppState, Section};
 
 use super::execution_result_panel::StepUiSlots;
 use super::history_section::{HistoryListItem, HistoryTabSlots, WorkflowHistoryTab};
-use super::workflow_page::{WorkflowConfirmKind, WorkflowSideTab};
+use super::page_model::{HistorySurface, WorkflowConfirmKind, WorkflowSideTab};
 use super::WorkflowExecutionResult;
 
 const HISTORY_TAB: &str = "ai-workflow-history-tab";
 const WORKFLOWS_TAB: &str = "ai-workflow-list-tab";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HistorySurface {
-    Standalone,
-    AiCompact { connection: String },
-}
 
 impl HistorySurface {
     pub(crate) fn is_current(&self, state: &AppState) -> bool {
@@ -161,7 +156,7 @@ impl AppState {
                 .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
                 .and_then(|()| self.desktop.list_native_workflow_history());
             match rows {
-                Ok(rows) => panel.items = rows.into_iter().map(HistoryListItem::from).collect(),
+                Ok(rows) => panel.items = rows,
                 Err(error) => {
                     panel.items.clear();
                     panel.error = Some(error);
@@ -283,13 +278,14 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
     let panel = &state.ai_workflow_history;
     let k = kit(dark);
     let tab = |history: bool, key: &'static str, label: &str| {
-        let mut button = Button::new(label)
-            .variant(if history == panel.show_history {
+        let mut button = crate::ui::button::small(
+            label,
+            if history == panel.show_history {
                 ButtonVariant::Neutral
             } else {
                 ButtonVariant::Ghost
-            })
-            .control_size(ControlSize::Small);
+            },
+        );
         if history {
             button = button.icon(&ICON_HISTORY);
         }
@@ -298,8 +294,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                 .on_press(move |state: &mut AppState| {
                     state.select_compact_workflow_history(history)
                 })
-                .build(k)
-                .key(key)
+                .build_keyed(k, key)
                 .role("tab")
                 .focus_selected(history == panel.show_history),
             key.to_owned(),
@@ -320,12 +315,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                         .color(k.c.text_base)
                         .a11y_hidden(),
                 )
-                .child(
-                    text(t("workflows.title"))
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_base)
-                        .truncate(),
-                ),
+                .child(crate::ui::typography::strong_caption(k, t("workflows.title")).truncate()),
         )
         .child(
             row()
@@ -334,10 +324,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                 .child(tab(false, WORKFLOWS_TAB, t("workflows.title")))
                 .child(tab(true, HISTORY_TAB, t("workflows.history.title"))),
         );
-    let surface = col()
-        .key("ai-workflow-panel-content")
-        .w_full()
-        .gap(12.0)
+    let surface = crate::ui::layout::stack("ai-workflow-panel-content", 12.0)
         .child(heading)
         .children(panel.error.as_ref().map(|error| {
             text(t("workflows.operationFailed").replace("{error}", error))
@@ -374,13 +361,13 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                             .gap(4.0)
                             .child(label)
                             .child(focused_enter(
-                                Button::new(t("workflows.delete"))
-                                    .icon(&ICON_TRASH)
-                                    .variant(ButtonVariant::Ghost)
-                                    .control_size(ControlSize::Small)
-                                    .on_press(delete.clone())
-                                    .build(k)
-                                    .key(key.clone()),
+                                crate::ui::button::small(
+                                    t("workflows.delete"),
+                                    ButtonVariant::Ghost,
+                                )
+                                .icon(&ICON_TRASH)
+                                .on_press(delete.clone())
+                                .build_keyed(k, key.clone()),
                                 key,
                                 move |state, _| delete(state),
                             ))

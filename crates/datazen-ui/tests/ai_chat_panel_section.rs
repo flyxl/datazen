@@ -273,10 +273,13 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
         AiSettingsConfig, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
     };
     struct Host(bool);
-    impl DesktopAdapter for Host {
+    datazen_ui_api::default_desktop_ports!(Host, except AiPort);
+
+    impl datazen_ui_api::ports::AiPort for Host {
         fn supports_native_ai_profiles(&self) -> bool {
             true
         }
+
         fn read_native_ai_profiles(&self) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
             let mut settings = AiSettingsConfig {
                 active_profile_id: String::new(),
@@ -289,9 +292,15 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
             settings.memory.enabled = self.0;
             Ok(settings)
         }
+    }
+
+    impl datazen_ui_api::ports::ConnectionPort for Host {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Host {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -302,10 +311,13 @@ fn the_host_seeds_memory_enabled_from_its_own_setting() {
         ) -> Result<TablePage, String> {
             Err("unused".into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("unused".into())
         }
     }
+
+    impl DesktopAdapter for Host {}
     let mut rt = polled();
     open_panel(&mut rt, true);
     assert_eq!(

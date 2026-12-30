@@ -1,9 +1,11 @@
 mod output;
 pub(super) use output::{preview, result};
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
 use rune::{col, row, text, tok::Family, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -16,7 +18,10 @@ use crate::{
     views::data_transfer::column_mapping_editor::ColumnMappingEditor,
 };
 
-use super::{wizard, wizard_chrome::nav_button, worker_error};
+use super::{
+    wizard_chrome::{self, nav_button},
+    worker_error,
+};
 
 pub(super) fn object_selected(state: &AppState) -> bool {
     let draft = &state.native_transfer;
@@ -45,7 +50,7 @@ pub(super) fn object_selected(state: &AppState) -> bool {
 pub(super) fn objects(state: &AppState, dark: bool) -> El {
     let draft = &state.native_transfer;
     let c = colors(dark);
-    let contents = col().key("data-transfer-objects").w_full().min_w(0.0);
+    let contents = layout::flexible_column("data-transfer-objects");
     if draft.source.loading || draft.target.loading {
         return contents.child(muted(t("common.loading"), dark).role("status"));
     }
@@ -57,7 +62,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
     else {
         let retry = draft.source.active.is_some();
         return contents.child(
-            wizard::card(dark)
+            wizard_chrome::card(dark)
                 .key("data-transfer-objects-empty")
                 .py(32.0)
                 .items_center()
@@ -99,9 +104,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
     let file = draft.sql_file.active;
     let selected = source.choice.table.as_deref();
     let target = draft.target.catalog.as_ref();
-    let list = col()
-        .key("data-transfer-table-list")
-        .w_full()
+    let list = layout::full_column("data-transfer-table-list")
         .radius(12.0)
         .fill(c.surface_alt)
         .border(1.0, c.edge)
@@ -150,9 +153,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                     })
                 })
             };
-            let mut entry = row()
-                .key(format!("data-transfer-table-row-{index}"))
-                .w_full()
+            let mut entry = layout::full_row(format!("data-transfer-table-row-{index}"))
                 .min_h(36.0)
                 .px(12.0)
                 .py(7.0)
@@ -254,9 +255,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                     let active = name == source_table;
                     let table_name = name.clone();
                     let key = format!("data-transfer-mapping-table-item-{name}");
-                    let entry = col()
-                        .key(&key)
-                        .w_full()
+                    let entry = layout::full_column(&key)
                         .px(12.0)
                         .py(9.0)
                         .fill(if active { c.surface_alt } else { c.surface })
@@ -272,12 +271,8 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                         let pick = move |state: &mut AppState, _: &mut Tx| {
                             state.choose_sql_file_mapping_table(&table_name)
                         };
-                        focused_enter(
-                            entry
-                                .focusable(true)
-                                .role("button")
-                                .label(name)
-                                .on_press_tx(pick.clone()),
+                        crate::ui::dialog::on_activate(
+                            entry.focusable(true).role("button").label(name),
                             key,
                             pick,
                         )
@@ -307,10 +302,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
             dark,
             layer,
         ));
-    row()
-        .key("data-transfer-mapping-step")
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_row("data-transfer-mapping-step")
         .gap(16.0)
         .child(rail)
         .child(editor)
@@ -325,10 +317,7 @@ fn mapping_pending(state: &AppState, dark: bool) -> El {
         .as_deref()
         .or(draft.target.error.as_deref());
     let retry = failure.is_some() && !loading;
-    col()
-        .key("data-transfer-mapping-step")
-        .w_full()
-        .gap(8.0)
+    layout::stack("data-transfer-mapping-step", 8.0)
         .children(loading.then(|| muted(t("common.loading"), dark).role("status")))
         .children(failure.map(|message| {
             CopyableError::new("data-transfer-mapping-error", message).build::<AppState>(kit(dark))
@@ -457,9 +446,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
             },
         ));
     let column_width = |child: El| child.w(0.0).min_w(0.0).grow(1.0);
-    let grid = col()
-        .key("data-transfer-column-table")
-        .w_full()
+    let grid = layout::full_column("data-transfer-column-table")
         .radius(12.0)
         .border(1.0, c.edge)
         .border_layout()
@@ -493,9 +480,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
             let edited = name.clone();
             let skipped = draft.skipped_columns.contains(name) || current.text.trim().is_empty();
             let toggle = name.clone();
-            let mut column = row()
-                .key(format!("data-transfer-column-row-{name}"))
-                .w_full()
+            let mut column = layout::full_row(format!("data-transfer-column-row-{name}"))
                 .h(53.0)
                 .px(12.0)
                 .gap(12.0)
@@ -561,12 +546,9 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
 
 fn mapping_button(key: &'static str, label: &str, dark: bool, action: fn(&mut AppState)) -> El {
     focused_enter(
-        Button::new(t(label))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        button::small(t(label), ButtonVariant::Ghost)
             .on_press(action)
-            .build(kit(dark))
-            .key(key),
+            .build_keyed(kit(dark), key),
         key.to_owned(),
         move |state: &mut AppState, _: &mut Tx| action(state),
     )
@@ -583,7 +565,7 @@ fn file_target<'a>(state: &'a AppState, source_table: &'a str) -> &'a str {
 
 fn caption(message: impl Into<String>, dark: bool) -> El {
     text(message.into())
-        .font(TextStyle::new(14.0, 400.0).lh(20.0))
+        .font(crate::ui::typography::BODY)
         .color(colors(dark).fg)
         .wrap()
 }
@@ -603,7 +585,7 @@ fn header(message: &str, dark: bool) -> El {
 }
 
 fn mono_style() -> TextStyle {
-    TextStyle::new(12.0, 400.0).lh(16.0).family(Family::Mono)
+    crate::ui::typography::SMALL.family(Family::Mono)
 }
 
 fn mono(message: &str, dark: bool) -> El {

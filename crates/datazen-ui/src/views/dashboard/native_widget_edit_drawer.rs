@@ -1,5 +1,9 @@
 //! Report editing uses the same geometry and field order as the Add drawer.
 use super::{Draft, PresentationDraft, CANCEL};
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -48,8 +52,7 @@ pub(super) fn view(
         .control_size(ControlSize::Large)
         .label(t("common.close"))
         .on_press_tx(cancel)
-        .build(k)
-        .key(close_key);
+        .build_keyed(k, close_key);
     let mut header = super::super::widget_editor_drawer::drawer_header(
         k,
         label,
@@ -71,11 +74,7 @@ pub(super) fn view(
         );
     }
     let mut overlays = Vec::new();
-    let mut body = col()
-        .key("widget-editor-drawer-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut body = layout::pane("widget-editor-drawer-body")
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -128,12 +127,9 @@ pub(super) fn view(
     }
     if let Some(details) = &draft.details {
         body = body.child(
-            col()
-                .key("widget-editor-alert")
-                .w_full()
+            layout::full_column("widget-editor-alert")
                 .padding(12.0)
-                .radius(k.radius.md)
-                .border(1.0, k.c.border_base)
+                .outlined(k, k.radius.md)
                 .child(
                     Checkbox::new(details.alert.is_some())
                         .label(t("dashboard.alertEnabled"))
@@ -164,16 +160,8 @@ pub(super) fn view(
 }
 
 fn field(k: &Kit, key: &str, label: &str, control: El) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .gap(4.0)
-        .child(
-            text(label)
-                .key(format!("{key}-label"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
+    layout::stack(key, 4.0)
+        .child(typography::caption(k, label).key(format!("{key}-label")))
         .child(control)
 }
 
@@ -183,16 +171,8 @@ fn readonly(k: &Kit, value: &str) -> El {
         .h(36.0)
         .center_y()
         .px(8.0)
-        .radius(k.radius.md)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.surface_weak)
-        .child(
-            text(value)
-                .font(k.ty.text_small)
-                .color(k.c.text_base)
-                .min_w(0.0)
-                .truncate(),
-        )
+        .framed(k, k.radius.md, k.c.surface_weak)
+        .child(typography::body(k, value).min_w(0.0).truncate())
 }
 
 fn source_fields(state: &AppState, source: &EditorSource, dark: bool, k: &Kit) -> Vec<El> {
@@ -209,11 +189,7 @@ fn source_fields(state: &AppState, source: &EditorSource, dark: bool, k: &Kit) -
             sql,
         }) => {
             let connection = state
-                .desktop_connections
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .find(|profile| &profile.id == connection_id)
+                .desktop_profile(connection_id)
                 .map_or(connection_id.as_str(), |profile| profile.name.as_str());
             let theme = state.sql_syntax_theme();
             let palette = crate::sql_editor::SyntaxPalette::live(theme, dark);
@@ -246,9 +222,7 @@ fn source_fields(state: &AppState, source: &EditorSource, dark: bool, k: &Kit) -
             let sql_box = col()
                 .w_full()
                 .h(160.0)
-                .radius(k.radius.md)
-                .border(1.0, k.c.border_base)
-                .fill(k.c.page)
+                .framed(k, k.radius.md, k.c.page)
                 .clip_soft(0.0)
                 .child(code);
             result.push(field(
@@ -369,18 +343,8 @@ fn presentation_fields(
     let axes = TextField::new("widget-editor-y-axes-input", &p.y_axes)
         .label(t("dashboard.yAxis"))
         .height(36.0)
-        .w_full()
         .text_style(TextStyle::new(12.0, 400.0).mono())
-        .on_edit(|s: &mut AppState| {
-            &mut s
-                .native_dashboard_selection
-                .widget_edit
-                .draft
-                .as_mut()
-                .and_then(|draft| draft.presentation.as_mut())
-                .expect("mounted chart settings")
-                .y_axes
-        })
+        .on_edit(axes_input(serial, generation))
         .on_change(move |s: &mut AppState, _| {
             if let Some(p) = current(s, serial, generation) {
                 p.config.y_axes = p
@@ -406,16 +370,29 @@ fn presentation_fields(
     fields
 }
 
-fn current(s: &mut AppState, serial: u64, generation: u64) -> Option<&mut PresentationDraft> {
-    let edit = &mut s.native_dashboard_selection.widget_edit;
-    if edit.serial != serial {
-        return None;
-    }
+fn presentation(edit: &mut super::WidgetEdit, generation: u64) -> Option<&mut PresentationDraft> {
     edit.draft
         .as_mut()?
         .presentation
         .as_mut()
         .filter(|p| p.generation == generation)
+}
+
+pub(super) fn axes_input(
+    serial: u64,
+    generation: u64,
+) -> impl Fn(&mut AppState) -> &mut rune::TextEdit {
+    super::widget_input(serial, move |edit| {
+        Some(&mut presentation(edit, generation)?.y_axes)
+    })
+}
+
+fn current(s: &mut AppState, serial: u64, generation: u64) -> Option<&mut PresentationDraft> {
+    let edit = &mut s.native_dashboard_selection.widget_edit;
+    if edit.serial != serial {
+        return None;
+    }
+    presentation(edit, generation)
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -143,15 +143,11 @@ fn slots() -> ModelProfileFormSlots<AuditState> {
         on_validate: Some(|s: &mut AuditState| s.validates += 1),
         on_apply_preset: |s: &mut AuditState, kind| s.draft.apply_preset(kind),
         on_egress_change: |s: &mut AuditState, level| s.draft.set_gate_data_egress(level),
-        on_gate_max_sample_rows: |s: &mut AuditState, rows| {
-            s.draft.set_gate_max_sample_rows(rows)
-        },
+        on_gate_max_sample_rows: |s: &mut AuditState, rows| s.draft.set_gate_max_sample_rows(rows),
         on_gate_max_tool_rounds: |s: &mut AuditState, rounds| {
             s.draft.set_gate_max_tool_rounds(rounds)
         },
-        on_gate_api_retries: |s: &mut AuditState, retries| {
-            s.draft.set_gate_api_retries(retries)
-        },
+        on_gate_api_retries: |s: &mut AuditState, retries| s.draft.set_gate_api_retries(retries),
         on_gate_max_tool_tokens: |s: &mut AuditState, tokens| {
             s.draft.set_gate_max_tool_tokens(tokens)
         },
@@ -161,12 +157,8 @@ fn slots() -> ModelProfileFormSlots<AuditState> {
         on_gate_max_tool_duration_secs: |s: &mut AuditState, secs| {
             s.draft.set_gate_max_tool_duration_secs(secs)
         },
-        on_db_policy_change: |s: &mut AuditState, policy| {
-            s.draft.set_gate_db_tool_policy(policy)
-        },
-        on_mcp_policy_change: |s: &mut AuditState, policy| {
-            s.draft.set_gate_mcp_tool_policy(policy)
-        },
+        on_db_policy_change: |s: &mut AuditState, policy| s.draft.set_gate_db_tool_policy(policy),
+        on_mcp_policy_change: |s: &mut AuditState, policy| s.draft.set_gate_mcp_tool_policy(policy),
         on_toggle_default: |s: &mut AuditState| s.draft.is_default = !s.draft.is_default,
         on_toggle_sql_confirm: |s: &mut AuditState| {
             let next = !s.draft.safety_gate.require_sql_confirm;
@@ -303,7 +295,10 @@ fn type_into(rt: &mut Runtime<AuditState>, key: &str, text: &str) {
     // the caret (the endpoint field mounts pre-filled with the preset URL).
     rt.key(rune::KeyEvent {
         key: rune::Key::Command('a'),
-        mods: rune::Mods { cmd: true, ..rune::Mods::default() },
+        mods: rune::Mods {
+            cmd: true,
+            ..rune::Mods::default()
+        },
     });
     rt.frame(0.0);
     rt.paste(text);
@@ -327,8 +322,14 @@ fn mount_renders_the_basic_tab_tree() {
     assert!(has(&rt, "ai-profile-form-tab-safety"));
     assert!(maybe(&rt, "ai-profile-form-tab-basic-active").is_some_and(|e| e.fill.a > 0.0));
     assert!(maybe(&rt, "ai-profile-form-tab-safety-active").is_some_and(|e| e.fill.a == 0.0));
-    assert_eq!(button_label(&rt, "ai-profile-form-tab-basic"), t("settings.ai.tabBasic"));
-    assert_eq!(button_label(&rt, "ai-profile-form-tab-safety"), t("settings.ai.tabSafety"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-form-tab-basic"),
+        t("settings.ai.tabBasic")
+    );
+    assert_eq!(
+        button_label(&rt, "ai-profile-form-tab-safety"),
+        t("settings.ai.tabSafety")
+    );
 
     // The basic tab's fields (a remote provider, no models fetched yet).
     for key in [
@@ -359,7 +360,11 @@ fn mount_renders_the_basic_tab_tree() {
     settle(&mut rt);
     let label_key = format!("{K}-row-{}-label", t("settings.ai.modelName"));
     let label = maybe(&rt, &label_key).expect("the name row's label column");
-    assert!((label.rect[2] - 160.0).abs() < 0.5, "label column width {}", label.rect[2]);
+    assert!(
+        (label.rect[2] - 160.0).abs() < 0.5,
+        "label column width {}",
+        label.rect[2]
+    );
 }
 
 #[test]
@@ -368,11 +373,17 @@ fn the_inline_variant_swaps_the_root_and_hides_the_dialog_actions() {
     scene.inline = true;
     let rt = new_rt(scene);
 
-    assert!(has(&rt, "onboarding-ai-form"), "the inline variant's testid");
+    assert!(
+        has(&rt, "onboarding-ai-form"),
+        "the inline variant's testid"
+    );
     assert!(!has(&rt, K));
     assert!(has(&rt, "onboarding-ai-form-name"));
     assert!(has(&rt, "ai-profile-validate"), "the validate action stays");
-    assert!(!has(&rt, "ai-profile-cancel"), "the host owns the primary action");
+    assert!(
+        !has(&rt, "ai-profile-cancel"),
+        "the host owns the primary action"
+    );
     assert!(!has(&rt, "ai-profile-save"));
 }
 
@@ -440,8 +451,14 @@ fn a_local_cli_provider_swaps_the_credentials_for_the_cli_fields() {
     assert!(rt.state.draft.is_local_cli());
     assert!(has(&rt, "ai-local-cli-path"));
     assert!(has(&rt, "ai-local-cli-workspace"));
-    assert_eq!(text_of(&rt, "ai-profile-form-local-cli-hint"), t("settings.ai.localCliHint"));
-    assert!(!has(&rt, "ai-profile-form-api-key"), "a CLI agent needs no key");
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-local-cli-hint"),
+        t("settings.ai.localCliHint")
+    );
+    assert!(
+        !has(&rt, "ai-profile-form-api-key"),
+        "a CLI agent needs no key"
+    );
     assert!(!has(&rt, "ai-profile-form-endpoint"));
     assert!(!has(&rt, "ai-profile-form-fetch-models"));
     assert!(!has(&rt, "ai-profile-form-max-tokens"));
@@ -454,7 +471,10 @@ fn a_local_cli_provider_swaps_the_credentials_for_the_cli_fields() {
     assert!(has(&rt, "ai-profile-validate-check"));
     type_into(&mut rt, "ai-local-cli-path", "/usr/local/bin/claude");
     assert_eq!(rt.state.draft.local_cli_path.text, "/usr/local/bin/claude");
-    assert_eq!(rt.state.draft.validate_ok_until, None, "the badge died on the keystroke");
+    assert_eq!(
+        rt.state.draft.validate_ok_until, None,
+        "the badge died on the keystroke"
+    );
     assert!(!has(&rt, "ai-profile-validate-check"));
 
     // Back to an API provider: the credentials return.
@@ -468,7 +488,10 @@ fn a_local_cli_provider_swaps_the_credentials_for_the_cli_fields() {
 
 #[test]
 fn a_custom_provider_shows_the_protocol_select() {
-    let mut rt = new_rt(AuditState::with_profile(&profile("custom-1", AiProviderType::Custom)));
+    let mut rt = new_rt(AuditState::with_profile(&profile(
+        "custom-1",
+        AiProviderType::Custom,
+    )));
     assert!(rt.state.draft.is_custom());
 
     assert!(has(&rt, "ai-profile-form-protocol-trigger"));
@@ -496,7 +519,10 @@ fn remote_models_add_the_manual_checkbox_and_the_model_select() {
 
     assert!(has(&rt, "ai-profile-form-model-manual"));
     assert!(has(&rt, "ai-profile-form-model-select-trigger"));
-    assert!(!has(&rt, "ai-profile-form-model"), "the free-text input is replaced");
+    assert!(
+        !has(&rt, "ai-profile-form-model"),
+        "the free-text input is replaced"
+    );
 
     // The select reports the model id behind the chosen label (an empty
     // display name falls back to the id).
@@ -514,13 +540,19 @@ fn remote_models_add_the_manual_checkbox_and_the_model_select() {
 #[test]
 fn the_fetch_button_fires_and_is_disabled_while_fetching() {
     let mut rt = new_rt(AuditState::fresh());
-    assert_eq!(button_label(&rt, "ai-profile-form-fetch-models"), t("settings.ai.fetchModels"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-form-fetch-models"),
+        t("settings.ai.fetchModels")
+    );
     press(&mut rt, "ai-profile-form-fetch-models");
     assert_eq!(rt.state.fetches, 1);
 
     rt.update(|s, _| s.fetching = true);
     settle(&mut rt);
-    assert_eq!(button_label(&rt, "ai-profile-form-fetch-models"), t("settings.ai.fetchingModels"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-form-fetch-models"),
+        t("settings.ai.fetchingModels")
+    );
     press(&mut rt, "ai-profile-form-fetch-models");
     assert_eq!(rt.state.fetches, 1, "a fetching button does not fire again");
 }
@@ -537,11 +569,18 @@ fn the_fields_edit_the_draft_and_the_error_line_shows() {
     assert_eq!(rt.state.draft.api_key.text, "sk-secret");
     // A secure field never shows its text.
     assert_eq!(text_of(&rt, "ai-profile-form-api-key"), "");
-    type_into(&mut rt, "ai-profile-form-endpoint", "https://api.remote.com/v1");
+    type_into(
+        &mut rt,
+        "ai-profile-form-endpoint",
+        "https://api.remote.com/v1",
+    );
     assert_eq!(rt.state.draft.endpoint.text, "https://api.remote.com/v1");
     type_into(&mut rt, "ai-profile-form-max-tokens", "500");
     assert_eq!(rt.state.draft.max_tokens.text, "500");
-    assert_eq!(text_of(&rt, "ai-profile-form-config-error"), "endpoint unreachable");
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-config-error"),
+        "endpoint unreachable"
+    );
 
     // The default toggle flips `isDefault`.
     let before = rt.state.draft.is_default;
@@ -555,22 +594,40 @@ fn the_fields_edit_the_draft_and_the_error_line_shows() {
 fn the_preset_buttons_apply_the_preset_gates() {
     let mut rt = new_rt(AuditState::fresh());
     press(&mut rt, "ai-profile-form-tab-safety");
-    assert_eq!(text_of(&rt, "ai-profile-form-safety-preset-label"), t("settings.ai.safetyPreset"));
-    assert_eq!(text_under(&rt, "ai-profile-form-preset-local_trust"), t("settings.ai.presetLocalTrust"));
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-safety-preset-label"),
+        t("settings.ai.safetyPreset")
+    );
+    assert_eq!(
+        text_under(&rt, "ai-profile-form-preset-local_trust"),
+        t("settings.ai.presetLocalTrust")
+    );
 
     // Enterprise balanced: sample_masked egress, so the sample-rows slider
     // appears with the preset's 3 rows, and the db policy tightens.
     press(&mut rt, "ai-profile-form-preset-enterprise_balanced");
-    assert_eq!(rt.state.draft.safety_gate.data_egress_level, AiDataEgressLevel::SampleMasked);
+    assert_eq!(
+        rt.state.draft.safety_gate.data_egress_level,
+        AiDataEgressLevel::SampleMasked
+    );
     assert!(has(&rt, "ai-profile-form-max-sample-rows"));
     assert_eq!(text_of(&rt, "ai-profile-form-max-sample-rows-value"), "3");
-    assert_eq!(rt.state.draft.safety_gate.db_tool_policy, AiToolPermissionPolicy::RequireConfirm);
+    assert_eq!(
+        rt.state.draft.safety_gate.db_tool_policy,
+        AiToolPermissionPolicy::RequireConfirm
+    );
 
     // Local trust: unrestricted egress and policy, no sample-rows slider.
     press(&mut rt, "ai-profile-form-preset-local_trust");
-    assert_eq!(rt.state.draft.safety_gate.data_egress_level, AiDataEgressLevel::Unrestricted);
+    assert_eq!(
+        rt.state.draft.safety_gate.data_egress_level,
+        AiDataEgressLevel::Unrestricted
+    );
     assert!(!has(&rt, "ai-profile-form-max-sample-rows"));
-    assert_eq!(rt.state.draft.safety_gate.mcp_tool_policy, AiToolPermissionPolicy::Unrestricted);
+    assert_eq!(
+        rt.state.draft.safety_gate.mcp_tool_policy,
+        AiToolPermissionPolicy::Unrestricted
+    );
     assert_eq!(rt.state.draft.safety_gate.require_sql_confirm, false);
 }
 
@@ -582,9 +639,16 @@ fn the_egress_select_drives_the_sample_rows_slider() {
 
     press(&mut rt, "ai-profile-form-egress-trigger");
     press(&mut rt, "option1"); // sample_masked
-    assert_eq!(rt.state.draft.safety_gate.data_egress_level, AiDataEgressLevel::SampleMasked);
+    assert_eq!(
+        rt.state.draft.safety_gate.data_egress_level,
+        AiDataEgressLevel::SampleMasked
+    );
     assert!(has(&rt, "ai-profile-form-max-sample-rows"));
-    assert_eq!(text_of(&rt, "ai-profile-form-max-sample-rows-value"), "0", "cloud_strict's rows");
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-max-sample-rows-value"),
+        "0",
+        "cloud_strict's rows"
+    );
 
     press(&mut rt, "ai-profile-form-egress-trigger");
     press(&mut rt, "option2"); // unrestricted
@@ -598,16 +662,31 @@ fn the_sliders_show_the_gate_values_and_the_policies_choose() {
 
     assert_eq!(text_of(&rt, "ai-profile-form-max-tool-rounds-value"), "30");
     assert_eq!(text_of(&rt, "ai-profile-form-api-retries-value"), "2");
-    assert_eq!(text_of(&rt, "ai-profile-form-max-tool-tokens-value"), "48000");
-    assert_eq!(text_of(&rt, "ai-profile-form-max-tool-result-bytes-value"), "8192");
-    assert_eq!(text_of(&rt, "ai-profile-form-max-tool-duration-secs-value"), "300");
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-max-tool-tokens-value"),
+        "48000"
+    );
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-max-tool-result-bytes-value"),
+        "8192"
+    );
+    assert_eq!(
+        text_of(&rt, "ai-profile-form-max-tool-duration-secs-value"),
+        "300"
+    );
 
     press(&mut rt, "ai-profile-form-db-policy-trigger");
     press(&mut rt, "option3"); // unrestricted
-    assert_eq!(rt.state.draft.safety_gate.db_tool_policy, AiToolPermissionPolicy::Unrestricted);
+    assert_eq!(
+        rt.state.draft.safety_gate.db_tool_policy,
+        AiToolPermissionPolicy::Unrestricted
+    );
     press(&mut rt, "ai-profile-form-mcp-policy-trigger");
     press(&mut rt, "option0"); // disabled
-    assert_eq!(rt.state.draft.safety_gate.mcp_tool_policy, AiToolPermissionPolicy::Disabled);
+    assert_eq!(
+        rt.state.draft.safety_gate.mcp_tool_policy,
+        AiToolPermissionPolicy::Disabled
+    );
 
     // The SQL-confirm switch flips `requireSqlConfirm`.
     press(&mut rt, "ai-profile-form-require-sql-confirm");
@@ -619,30 +698,45 @@ fn the_sliders_show_the_gate_values_and_the_policies_choose() {
 #[test]
 fn the_validate_label_walks_reacts_four_states() {
     let mut rt = new_rt(AuditState::fresh());
-    assert_eq!(button_label(&rt, "ai-profile-validate"), t("settings.ai.validate"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-validate"),
+        t("settings.ai.validate")
+    );
     press(&mut rt, "ai-profile-validate");
     assert_eq!(rt.state.validates, 1);
 
     // The 3s badge: validated + the emerald check glyph, then gone.
     rt.update(|s, _| s.draft.validate_ok_until = Some(103.0));
     settle(&mut rt);
-    assert_eq!(button_label(&rt, "ai-profile-validate"), t("settings.ai.validated"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-validate"),
+        t("settings.ai.validated")
+    );
     assert!(has(&rt, "ai-profile-validate-check"));
     rt.update(|s, _| s.draft.validate_ok_until = Some(99.0)); // past
     settle(&mut rt);
-    assert_eq!(button_label(&rt, "ai-profile-validate"), t("settings.ai.validate"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-validate"),
+        t("settings.ai.validate")
+    );
     assert!(!has(&rt, "ai-profile-validate-check"));
 
     // Validating: the label swaps and the button refuses to fire.
     rt.update(|s, _| s.validating = true);
     settle(&mut rt);
-    assert_eq!(button_label(&rt, "ai-profile-validate"), t("settings.ai.validating"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-validate"),
+        t("settings.ai.validating")
+    );
     press(&mut rt, "ai-profile-validate");
     assert_eq!(rt.state.validates, 1, "disabled while validating");
 
     // A local CLI provider offers the detect wording instead.
     let mut rt_cli = new_rt(AuditState::cli());
-    assert_eq!(button_label(&rt_cli, "ai-profile-validate"), t("settings.ai.localCliDetect"));
+    assert_eq!(
+        button_label(&rt_cli, "ai-profile-validate"),
+        t("settings.ai.localCliDetect")
+    );
 }
 
 #[test]
@@ -657,7 +751,10 @@ fn cancel_and_save_fire_in_the_dialog_variant() {
     // The saving label swaps while the host's save is in flight.
     rt.update(|s, _| s.draft.saving = true);
     settle(&mut rt);
-    assert_eq!(button_label(&rt, "ai-profile-save"), t("settings.ai.saving"));
+    assert_eq!(
+        button_label(&rt, "ai-profile-save"),
+        t("settings.ai.saving")
+    );
 }
 
 #[test]
@@ -694,4 +791,25 @@ fn unrestricted_remote_egress_demands_the_high_risk_confirmation() {
     press(&mut rt, "ai-profile-confirm-risk");
     assert!(!rt.state.draft.show_high_risk_modal);
     assert_eq!(rt.state.saves, vec!["confirm"]);
+}
+
+#[test]
+fn repeated_model_ids_keep_the_last_label_and_preserve_option_order() {
+    let mut scene = AuditState::fresh();
+    scene.remote_models = vec![
+        model("same", "First"),
+        model("other", ""),
+        model("same", "Last"),
+    ];
+    let mut rt = new_rt(scene);
+    let trigger = "ai-profile-form-model-select-trigger";
+    press(&mut rt, trigger);
+    press(&mut rt, "option0");
+    assert_eq!(rt.state.draft.model.text, "same");
+    assert_eq!(text_under(&rt, trigger), "Last");
+    assert!(!has(&rt, "option0"));
+    press(&mut rt, trigger);
+    press(&mut rt, "option1");
+    assert_eq!(rt.state.draft.model.text, "other");
+    assert_eq!(text_under(&rt, trigger), "other");
 }

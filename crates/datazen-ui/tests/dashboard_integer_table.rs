@@ -33,31 +33,25 @@ fn board() -> NativeDashboardBoard {
         name: "Test".into(),
     }
 }
-impl DesktopAdapter for Host {
+datazen_ui_api::default_desktop_ports!(Host, except DashboardPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Host {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(vec![])
     }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        panic!("unexpected table read")
-    }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        panic!("unexpected write")
-    }
+}
+
+impl datazen_ui_api::ports::DashboardPort for Host {
     fn native_dashboard_board(&self) -> Result<Option<NativeDashboardBoard>, String> {
         Ok(Some(board()))
     }
+
     fn list_native_dashboard_boards(
         &self,
     ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
         Ok(vec![board()])
     }
+
     fn read_native_dashboard(
         &self,
         id: &str,
@@ -79,9 +73,11 @@ impl DesktopAdapter for Host {
             }],
         }))
     }
+
     fn supports_native_dashboard_integer_table(&self, t: &Target) -> bool {
         *t == target()
     }
+
     fn begin_native_dashboard_integer_table(&mut self, t: &Target, a: Action) -> bool {
         assert_eq!(*t, target());
         let mut r = self.0.borrow_mut();
@@ -92,6 +88,7 @@ impl DesktopAdapter for Host {
         r.pending = Some(a);
         true
     }
+
     fn poll_native_dashboard_integer_table(&mut self) -> Option<(Target, Action, Outcome)> {
         let mut r = self.0.borrow_mut();
         if r.paused {
@@ -150,12 +147,14 @@ impl DesktopAdapter for Host {
         };
         Some((target(), a, result))
     }
+
     fn native_dashboard_integer_table_display_lease(&mut self, _: &Target) -> Option<DisplayLease> {
         self.0
             .borrow()
             .valid
             .then(|| DisplayLease::from_host_nonce([5; 16]))
     }
+
     fn native_dashboard_integer_chart_config(
         &self,
         t: &Target,
@@ -169,15 +168,36 @@ impl DesktopAdapter for Host {
             },
         )
     }
+
     fn release_native_dashboard_integer_display(&mut self, t: &Target, l: &DisplayLease) {
         assert_eq!(*t, target());
         assert_eq!(l, &DisplayLease::from_host_nonce([5; 16]));
         self.0.borrow_mut().releases += 1;
     }
+
     fn native_dashboard_integer_table_display_current(&self, t: &Target, l: &DisplayLease) -> bool {
         *t == target() && self.0.borrow().valid && l == &DisplayLease::from_host_nonce([5; 16])
     }
 }
+
+impl datazen_ui_api::ports::TablePort for Host {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("unexpected table read")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("unexpected write")
+    }
+}
+
+impl DesktopAdapter for Host {}
 fn mount(r: Rc<RefCell<Recorder>>, size: (f32, f32)) -> Runtime<AppState> {
     let mut rt = Runtime::new(
         AppState::default(),

@@ -11,17 +11,22 @@
 //! The host adapter in `views/connections_home/cards.rs` feeds this component
 //! from `AppState` and binds the existing connection actions.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, TextEdit};
-use rune_kit::{headless::Button as HeadlessButton, Button, ButtonVariant, ControlSize};
+use rune_kit::{headless::Button as HeadlessButton, ButtonVariant};
 
 use crate::components::db_type_badge::driver_badge;
 use crate::i18n::t;
 use crate::icons::{ICON_ARROW_RIGHT, ICON_DOWNLOAD, ICON_LOADER2, ICON_PLUS, ICON_SEARCH, ICON_X};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::views::engine_label;
 
 /// React `COLLAPSED_COUNT`.
@@ -62,28 +67,17 @@ pub struct ConnectionCardListVm {
     pub loading: bool,
 }
 
-/// Host requests behind the three actions and the filter/paging state.
-pub struct ConnectionCardListHostPort<S> {
-    pub on_connect: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
-    pub on_new_connection: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_import: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_filter: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
-    pub on_expand: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
-    /// Accessor for the host-owned filter text so keystrokes route back into
-    /// the caller's state slice.
-    pub filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-}
-
-impl<S> Default for ConnectionCardListHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_connect: None,
-            on_new_connection: None,
-            on_import: None,
-            on_filter: None,
-            on_expand: None,
-            filter_edit: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// Host requests behind the three actions and the filter/paging state.
+    pub struct ConnectionCardListHostPort<S> {
+        pub on_connect: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
+        pub on_new_connection: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_import: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_filter: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
+        pub on_expand: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
+        /// Accessor for the host-owned filter text so keystrokes route back into
+        /// the caller's state slice.
+        pub filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     }
 }
 
@@ -190,14 +184,10 @@ fn card<S: 'static>(
         ))
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(4.0)
                 .child(
-                    row()
-                        .key(format!("conn-name-row-{}", conn.id))
-                        .gap(8.0)
-                        .center_y()
+                    layout::control_group(format!("conn-name-row-{}", conn.id), 8.0)
                         .child(
                             text(conn.name.clone())
                                 .font(k.ty.text_small)
@@ -207,10 +197,7 @@ fn card<S: 'static>(
                                 .shrink()
                                 .truncate(),
                         )
-                        .children(
-                            show_engine
-                                .then(|| text(engine).font(k.ty.text_xsmall).color(k.c.text_muted)),
-                        ),
+                        .children(show_engine.then(|| typography::caption(k, engine))),
                 )
                 .child(
                     text(meta.clone())
@@ -292,23 +279,17 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         filtered.len().min(COLLAPSED_COUNT)
     };
 
-    let mut header = row()
-        .key("connections-section-header")
-        .w_full()
+    let mut header = layout::full_row("connections-section-header")
         .gap(8.0)
         .flex_wrap()
         .center_y()
         .child(
-            text(t("hub.frequent"))
+            typography::caption(k, t("hub.frequent"))
                 .key("connections-section-title")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .grow(1.0)
-                .min_w(0.0),
+                .flex_width(),
         );
 
     let mut filter_field = TextField::new("home-connections-filter", &vm.filter)
-        .height(28.0)
         .grow()
         .placeholder(t("connWin.home.connections.filter"));
     if let Some(accessor) = host.filter_edit.clone() {
@@ -319,26 +300,21 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
     let mut filter = row()
         .w(224.0)
         .h(28.0)
-        .radius(crate::ui::BUTTON_RADIUS)
+        .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_base)
         .px(8.0)
         .gap(6.0)
         .center_y()
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
         .child(icon(&ICON_SEARCH, 13.0).color(k.c.text_muted))
         .child(filter_field.build(dark));
     if !vm.filter.text.is_empty() {
-        let mut clear_button = Button::new("×")
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut clear_button = button::small("×", ButtonVariant::Ghost)
             .icon(&ICON_X)
             .help(t("connWin.home.connections.clearFilter").to_owned());
         if let Some(on_filter) = host.on_filter.clone() {
             clear_button = clear_button.on_press(move |s: &mut S| on_filter(s, String::new()));
         }
         let clear = clear_button
-            .build(k)
-            .key("home-connections-filter-clear")
+            .build_keyed(k, "home-connections-filter-clear")
             .w(16.0)
             .h(16.0);
         filter = filter.child(clear);
@@ -365,7 +341,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
             .px(8.0)
             .focus_ring(2.0, 0.0, k.c.text_accent)
             .child(icon(glyph, 13.0).color(icon_ink).group_color(ink))
-            .child(text(label).font(k.ty.text_xsmall).color(ink));
+            .child(styled_text(label, k.ty.text_xsmall, ink));
         if primary {
             content = content.fill(k.c.text_accent).hover(k.c.submit_hover);
         } else {
@@ -394,11 +370,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         &host.on_new_connection,
     ));
 
-    let mut section = col()
-        .key("home-connections-section")
-        .w_full()
-        .gap(10.0)
-        .child(header);
+    let mut section = layout::stack("home-connections-section", 10.0).child(header);
 
     // Use the available content lane, excluding the navigator. Empty slots
     // keep an incomplete final row aligned when the filter changes.
@@ -410,7 +382,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
     } else {
         1
     };
-    let mut list = col().key("connections-card-list").w_full().gap(10.);
+    let mut list = layout::stack("connections-card-list", 10.);
     for chunk in filtered[..visible_count].chunks(columns) {
         let mut line = row().w_full().gap(10.);
         for conn in chunk {
@@ -429,33 +401,20 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         list = list.child(line);
     }
     if filtered.is_empty() {
-        let mut empty = col()
-            .key("home-connections-no-match")
-            .w_full()
-            .gap(4.0)
+        let mut empty = layout::stack("home-connections-no-match", 4.0)
             .center()
             .child(icon(&ICON_SEARCH, 20.0).color(k.c.text_muted));
-        empty = empty.child(
-            text(t("connWin.home.connections.noMatch").replace("{query}", vm.filter.text.trim()))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        empty = empty.child(typography::caption(
+            k,
+            t("connWin.home.connections.noMatch").replace("{query}", vm.filter.text.trim()),
+        ));
         if vm.can_import {
-            empty = empty.child(
-                text(t("common.importConnections"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            empty = empty.child(typography::caption(k, t("common.importConnections")));
         }
         list = list.child(empty);
     }
     if vm.loading {
-        list = list.child(
-            text(t("conn.connecting"))
-                .key("connections-loading")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        list = list.child(typography::caption(k, t("conn.connecting")).key("connections-loading"));
     }
     section = section.child(list);
 
@@ -471,11 +430,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
             .gap(6.0)
             .label(show_all_label.clone())
             .focusable(true)
-            .child(
-                text(show_all_label)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
-            );
+            .child(typography::accent_caption(k, show_all_label));
         if let Some(on_expand) = host.on_expand.clone() {
             let expanded = vm.expanded;
             show_all = show_all.on_press(move |s: &mut S| on_expand(s, !expanded));
@@ -485,15 +440,12 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(
-                    text(
-                        t("connWin.home.connections.showing")
-                            .replace("{visible}", &visible_count.to_string())
-                            .replace("{total}", &filtered.len().to_string()),
-                    )
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-                )
+                .child(typography::caption(
+                    k,
+                    t("connWin.home.connections.showing")
+                        .replace("{visible}", &visible_count.to_string())
+                        .replace("{total}", &filtered.len().to_string()),
+                ))
                 .child(show_all),
         );
     }

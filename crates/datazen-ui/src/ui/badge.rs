@@ -14,7 +14,6 @@
 
 use rune::{row, text, El, TextStyle};
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BadgeTone {
     #[default]
@@ -25,7 +24,6 @@ pub enum BadgeTone {
     Accent,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct Badge {
     key: String,
     label: String,
@@ -38,7 +36,6 @@ pub struct Badge {
     font: Option<TextStyle>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl Badge {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -50,9 +47,8 @@ impl Badge {
         }
     }
 
-    pub fn tone(mut self, tone: BadgeTone) -> Self {
-        self.tone = tone;
-        self
+    crate::ui::setters! {
+        pub tone: BadgeTone;
     }
 
     /// Padding override: `(px, py)` in points, for React callers that pass
@@ -63,11 +59,10 @@ impl Badge {
         self
     }
 
-    /// Font override, for React callers that pass `className` text utilities
-    /// over the badge (T067's shell chip: `text-[10px] font-normal`).
-    pub fn font(mut self, font: TextStyle) -> Self {
-        self.font = Some(font);
-        self
+    crate::ui::setters! {
+        /// Font override, for React callers that pass `className` text utilities
+        /// over the badge (T067's shell chip: `text-[10px] font-normal`).
+        pub font: TextStyle => Some;
     }
 
     pub fn build(self, dark: bool) -> El {

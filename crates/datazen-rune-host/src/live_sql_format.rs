@@ -132,7 +132,7 @@ impl LiveAdapter {
 
         let (session_generation, default_target, language, handle_id, pool_id) = {
             let session = cache_now(&self.session)?;
-            if session.kv.is_some() || !session.is_open() {
+            if session.kv_epoch.is_some() || !session.is_open() {
                 return Err(Invalid);
             }
             let connection = session

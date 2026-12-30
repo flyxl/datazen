@@ -300,6 +300,7 @@ impl AppState {
                 let table = (kind != Kind::Schema)
                     .then(|| draft.tables.iter().find(|table| table.enabled))
                     .flatten();
+                let engines = self.desktop.native_migration_engines();
                 let selected_scope = |endpoint: &Endpoint| {
                     let database = endpoint.database.as_ref()?;
                     self.desktop_connections
@@ -307,7 +308,7 @@ impl AppState {
                         .iter()
                         .find(|profile| {
                             profile.id == endpoint.connection_id
-                                && matches!(profile.engine.as_str(), "postgresql" | "mysql")
+                                && engines.supports_server(&profile.engine)
                         })
                         .map(|profile| NativeSqlScope {
                             engine: profile.engine.clone(),

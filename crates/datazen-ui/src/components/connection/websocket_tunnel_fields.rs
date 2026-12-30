@@ -22,13 +22,14 @@
 //! `new-conn-ws-hint` follows the sibling `new-conn-http-proxy-hint` key so it
 //! can be observed in the runtime tree.
 
+use crate::ui::layout;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, row, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::label::Label;
 use crate::ui::select::Select;
 
@@ -44,7 +45,6 @@ type ModeFn<S> = Rc<dyn Fn(&mut S, WsMode) + 'static>;
 
 /// Builder for the ported field group. `S` owns the text edits and handles the
 /// mode change; no IPC or network call happens here.
-#[allow(dead_code)] // consumer: the tunnel settings editor (not wired); remove when wired.
 pub struct WebSocketTunnelFields<'a, S: 'static> {
     value: &'a WebSocketValue,
     url: EditFn<S>,
@@ -54,7 +54,6 @@ pub struct WebSocketTunnelFields<'a, S: 'static> {
     on_mode: Option<ModeFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: the tunnel settings editor (not wired); remove when wired.
 impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
     pub fn new(
         value: &'a WebSocketValue,
@@ -72,20 +71,15 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         }
     }
 
-    pub fn mode_open(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut bool + 'static) -> Self {
-        self.mode_open = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_mode(mut self, f: impl Fn(&mut S, WsMode) + 'static) -> Self {
-        self.on_mode = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        mode_open<'b>(&'b mut S) -> &'b mut bool;
+        on_mode(&mut S, WsMode);
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let value = self.value;
-        let mut root = col().key(ROOT).w_full().gap(12.0);
+        let mut root = layout::stack(ROOT, 12.0);
 
         let url = field_block(
             "url",
@@ -123,10 +117,7 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
             // Without a host accessor the select simply never opens, never panics.
             mode = mode.on_toggle(|_s: &mut S| {});
         }
-        let mode = col()
-            .key("new-conn-ws-mode-block")
-            .w_full()
-            .gap(4.0)
+        let mode = layout::stack("new-conn-ws-mode-block", 4.0)
             .child(Label::new("new-conn-ws-mode-label", t("newConn.wsMode")).build(dark))
             .child(mode.build(&k, layer).h(36.0));
 
@@ -160,10 +151,8 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         );
         root = root.child(token);
         root.child(
-            text(t("newConn.wsHint"))
+            crate::ui::typography::caption(k, t("newConn.wsHint"))
                 .key("new-conn-ws-hint")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
                 .wrap(),
         )
     }
@@ -184,19 +173,14 @@ fn field_block<S: 'static>(
     let mut field = TextField::new(key.clone(), value)
         .height(40.0)
         .pad_x(10.0)
-        .radius(k.radius.sm)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.sm, k.c.surface_base)
         .placeholder(placeholder);
     if secure {
         field = field.secure();
     }
     let edit = edit.clone();
     field = field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
-    col()
-        .key(format!("{key}-block"))
-        .w_full()
-        .gap(4.0)
+    layout::stack(format!("{key}-block"), 4.0)
         .child(
             Label::new(format!("{key}-label"), t(label_key))
                 .required(required)

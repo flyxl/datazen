@@ -27,20 +27,35 @@ struct Scene {
 
 fn ready_vm() -> ImportDialogVm {
     ImportDialogVm {
-        file: Some(LoadedFile { name: "data.csv".to_owned(), data_base64: "aWQsbmFtZQ==".to_owned() }),
+        file: Some(LoadedFile {
+            name: "data.csv".to_owned(),
+            data_base64: "aWQsbmFtZQ==".to_owned(),
+        }),
         parsed: Some(ImportParseResult {
             columns: vec!["id".to_owned(), "name".to_owned()],
             rows: vec![
-                vec![CellValue::Text("1".to_owned()), CellValue::Text("a".to_owned())],
-                vec![CellValue::Text("2".to_owned()), CellValue::Text("b".to_owned())],
+                vec![
+                    CellValue::Text("1".to_owned()),
+                    CellValue::Text("a".to_owned()),
+                ],
+                vec![
+                    CellValue::Text("2".to_owned()),
+                    CellValue::Text("b".to_owned()),
+                ],
             ],
             row_origins: vec![2, 3],
             ..Default::default()
         }),
         targets: TargetColumnsState {
             columns: Some(vec![
-                TargetColumn { name: "id".to_owned(), data_type: "integer".to_owned() },
-                TargetColumn { name: "name".to_owned(), data_type: "text".to_owned() },
+                TargetColumn {
+                    name: "id".to_owned(),
+                    data_type: "integer".to_owned(),
+                },
+                TargetColumn {
+                    name: "name".to_owned(),
+                    data_type: "text".to_owned(),
+                },
             ]),
             ..Default::default()
         },
@@ -52,21 +67,34 @@ fn ready_vm() -> ImportDialogVm {
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     let actions = s.actions.clone();
-    let callback: Rc<dyn Fn(&mut Scene, ImportAction)> = Rc::new(move |state: &mut Scene, action| {
-        // The host owns Select open state; let the popup mount, record the rest.
-        match &action {
-            ImportAction::SetOpenSelect(kind) => state.vm.open_select = kind.clone(),
-            _ => actions.borrow_mut().push(action),
-        }
-    });
+    let callback: Rc<dyn Fn(&mut Scene, ImportAction)> =
+        Rc::new(move |state: &mut Scene, action| {
+            // The host owns Select open state; let the popup mount, record the rest.
+            match &action {
+                ImportAction::SetOpenSelect(kind) => state.vm.open_select = kind.clone(),
+                _ => actions.borrow_mut().push(action),
+            }
+        });
     let vm_edit: ImportVmFn<Scene> = Rc::new(|s: &mut Scene| &mut s.vm);
     build::<Scene>(&s.vm, Some(callback), Some(vm_edit), s.dark, &mut layer);
     col().w_full().h_full().children(layer)
 }
 
 fn runtime(vm: ImportDialogVm, size: (f32, f32), dark: bool) -> Runtime<Scene> {
-    let scene = Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark };
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let scene = Scene {
+        vm,
+        actions: Rc::new(RefCell::new(Vec::new())),
+        dark,
+    };
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -87,11 +115,15 @@ fn running_footer_cancels_and_the_header_cannot_dismiss() {
     let mut vm = ready_vm();
     vm.phase = WizardPhase::Running;
     let mut rt = runtime(vm, DESIGN, true);
-    assert!(!has_key(&rt, &format!("{ROOT}-confirm"))
-        || rt.find(&format!("{ROOT}-confirm")).is_some());
+    assert!(
+        !has_key(&rt, &format!("{ROOT}-confirm")) || rt.find(&format!("{ROOT}-confirm")).is_some()
+    );
     click(&mut rt, &format!("{ROOT}-cancel"));
     assert!(
-        rt.state.actions.borrow().contains(&ImportAction::CancelImport),
+        rt.state
+            .actions
+            .borrow()
+            .contains(&ImportAction::CancelImport),
         "running cancel emits CancelImport"
     );
     // The header close emits no action while running.
@@ -99,7 +131,11 @@ fn running_footer_cancels_and_the_header_cannot_dismiss() {
     if rt.find(&format!("{ROOT}-close")).is_some() {
         click(&mut rt, &format!("{ROOT}-close"));
     }
-    assert_eq!(rt.state.actions.borrow().len(), before, "no dismiss while running");
+    assert_eq!(
+        rt.state.actions.borrow().len(),
+        before,
+        "no dismiss while running"
+    );
 }
 
 #[test]
@@ -130,7 +166,11 @@ fn sample_skips_nulls_and_caps_at_five_rows() {
         rows: vec![vec![CellValue::Null]],
         ..Default::default()
     };
-    assert_eq!(all_null.sample(0), "—", "an all-null column shows the em dash");
+    assert_eq!(
+        all_null.sample(0),
+        "—",
+        "an all-null column shows the em dash"
+    );
 }
 
 #[test]
@@ -138,14 +178,25 @@ fn mapped_pairs_and_override_target_follow_the_plan() {
     let mut vm = ready_vm();
     vm.mapping_mode = MappingMode::Name;
     let pairs = vm.mapped_pairs();
-    assert_eq!(pairs, vec![
-        ("id".to_owned(), "id".to_owned()),
-        ("name".to_owned(), "name".to_owned()),
-    ]);
+    assert_eq!(
+        pairs,
+        vec![
+            ("id".to_owned(), "id".to_owned()),
+            ("name".to_owned(), "name".to_owned()),
+        ]
+    );
     vm.overrides.push(("id".to_owned(), None));
-    assert_eq!(vm.override_target("id"), Some(None), "None means don't import");
+    assert_eq!(
+        vm.override_target("id"),
+        Some(None),
+        "None means don't import"
+    );
     assert_eq!(vm.override_target("name"), None, "no override means absent");
-    assert_eq!(vm.mapped_pairs().len(), 1, "the overridden column drops out");
+    assert_eq!(
+        vm.mapped_pairs().len(),
+        1,
+        "the overridden column drops out"
+    );
 }
 
 #[test]
@@ -154,14 +205,23 @@ fn a_select_opens_chooses_and_closes() {
     // Open the encoding select via the host-open flag, then choose option1.
     vm.open_select = OpenSelect::Encoding;
     let mut rt = runtime(vm, DESIGN, true);
-    assert!(has_key(&rt, "option0"), "an open select mounts its option list");
+    assert!(
+        has_key(&rt, "option0"),
+        "an open select mounts its option list"
+    );
     click(&mut rt, "option1");
     let actions = rt.state.actions.borrow().clone();
     assert!(
-        actions.iter().any(|a| matches!(a, ImportAction::SetEncoding(_))),
+        actions
+            .iter()
+            .any(|a| matches!(a, ImportAction::SetEncoding(_))),
         "choosing encodes a SetEncoding action with the option value"
     );
-    assert_eq!(rt.state.vm.open_select, OpenSelect::None, "a choice closes the popup");
+    assert_eq!(
+        rt.state.vm.open_select,
+        OpenSelect::None,
+        "a choice closes the popup"
+    );
 }
 
 #[test]
@@ -172,16 +232,72 @@ fn all_phases_stay_inside_via_visible_rects() {
                 let mut vm = ready_vm();
                 vm.phase = phase;
                 let rt = runtime(vm, size, dark);
-                assert!(has_key(&rt, ROOT), "{phase:?} {size:?} dark={dark}: root mounted");
+                assert!(
+                    has_key(&rt, ROOT),
+                    "{phase:?} {size:?} dark={dark}: root mounted"
+                );
                 for e in rt.elements() {
                     let [x, y, w, h] = e.visible;
                     assert!(
                         x >= -0.5 && y >= -0.5 && x + w <= size.0 + 0.5 && y + h <= size.1 + 0.5,
                         "{phase:?} {size:?} dark={dark}: {} visible={:?} rect={:?} crosses window",
-                        e.key.as_deref().unwrap_or(&e.path), e.visible, e.rect
+                        e.key.as_deref().unwrap_or(&e.path),
+                        e.visible,
+                        e.rect
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn every_csv_and_mapping_choice_emits_its_value_and_closes() {
+    use datazen_ui::views::import_dialog::{Delimiter, EmptyUnquotedAs};
+    use ImportAction::*;
+    for (kind, actions) in [
+        (
+            OpenSelect::Delimiter,
+            vec![
+                SetDelimiter(Delimiter::Auto),
+                SetDelimiter(Delimiter::Comma),
+                SetDelimiter(Delimiter::Semicolon),
+                SetDelimiter(Delimiter::Tab),
+            ],
+        ),
+        (
+            OpenSelect::Quote,
+            vec![SetQuoteChar("\"".into()), SetQuoteChar("'".into())],
+        ),
+        (
+            OpenSelect::Empty,
+            vec![
+                SetEmptyUnquotedAs(EmptyUnquotedAs::Null),
+                SetEmptyUnquotedAs(EmptyUnquotedAs::Empty),
+            ],
+        ),
+        (
+            OpenSelect::MatchMode,
+            vec![
+                SetMappingMode(MappingMode::Auto),
+                SetMappingMode(MappingMode::Name),
+                SetMappingMode(MappingMode::Position),
+            ],
+        ),
+        (
+            OpenSelect::Encoding,
+            ["utf-8", "gbk", "gb18030", "big5", "shift_jis", "latin1"]
+                .map(|v| SetEncoding(v.to_owned()))
+                .to_vec(),
+        ),
+    ] {
+        for (index, expected) in actions.into_iter().enumerate() {
+            let mut vm = ready_vm();
+            vm.open_select = kind.clone();
+            let mut rt = runtime(vm, DESIGN, false);
+            click(&mut rt, &format!("option{index}"));
+            assert_eq!(&*rt.state.actions.borrow(), &[expected], "{kind:?} {index}");
+            assert_eq!(rt.state.vm.open_select, OpenSelect::None);
         }
     }
 }

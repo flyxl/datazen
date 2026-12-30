@@ -508,11 +508,29 @@ mod tests {
         jobs: Rc<std::cell::RefCell<Vec<u64>>>,
     }
 
-    impl datazen_ui_api::DesktopAdapter for Probe {
+    datazen_ui_api::default_desktop_ports!(Probe, except SqlWorkspacePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Probe {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             panic!("favorites probe unexpectedly listed connections")
         }
+    }
 
+    impl datazen_ui_api::ports::SqlWorkspacePort for Probe {
+        fn supports_native_toolbar_favorites(&self) -> bool {
+            true
+        }
+
+        fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {
+            self.owner.borrow().clone()
+        }
+
+        fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
+            panic!("scoped UI must not call the legacy Favorites list")
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Probe {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -527,19 +545,9 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("favorites probe unexpectedly committed cells")
         }
+    }
 
-        fn supports_native_toolbar_favorites(&self) -> bool {
-            true
-        }
-
-        fn native_toolbar_favorites_owner(&self) -> Option<ToolbarFavoritesOwner> {
-            self.owner.borrow().clone()
-        }
-
-        fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
-            panic!("scoped UI must not call the legacy Favorites list")
-        }
-
+    impl datazen_ui_api::DesktopAdapter for Probe {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             if let AdapterJob::ReadToolbarFavorites { generation, owner } = job {
                 assert!(self.owner.borrow().as_ref() == Some(&owner));

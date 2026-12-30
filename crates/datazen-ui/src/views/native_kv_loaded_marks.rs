@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use super::{control, AppState, DatabaseToolRoute, KvWorkbench};
 use datazen_ui_api::native_kv::KvKey;
-use rune::{row, text, tok, El, Tx};
+use rune::{text, tok, El, Tx};
 
 const MAX_MARKED: usize = 128;
 const MARK: &str = "native-kv-mark-loaded";
@@ -85,10 +85,8 @@ fn button(
     action: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
-    crate::ui::dialog::focused_enter(
-        control(key, label, theme)
-            .focus_ring(2.0, 0.0, kit.c.border_focus)
-            .on_press_tx(action.clone()),
+    crate::ui::dialog::on_activate(
+        control(key, label, theme).focus_ring(2.0, 0.0, kit.c.border_focus),
         key.into(),
         action,
     )
@@ -126,13 +124,7 @@ pub(super) fn refresh_hint(vm: &KvWorkbench, dark: bool) -> Option<El> {
 
 pub(super) fn view(vm: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option<El> {
     let owner = scope(vm)?;
-    let root = row()
-        .key("native-kv-loaded-marks")
-        .w_full()
-        .min_w(0.0)
-        .gap(5.0)
-        .center_y()
-        .flex_wrap();
+    let root = crate::ui::layout::flexible_aligned_row("native-kv-loaded-marks", 5.0).flex_wrap();
     let kit = crate::ui::kit::kit(dark);
     if !vm.tools.marked().is_empty() {
         let clear_snapshot = vm.tools.marked().clone();
@@ -242,7 +234,7 @@ mod tests {
 
     #[test]
     fn readonly_hint_explains_bootstrap_without_granting_mark_scope() {
-        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        let mut vm = KvWorkbench::new("fixture".into(), 2);
         vm.lease_confirmed = true;
         vm.overview_visible = false;
         vm.databases = vec![0];
@@ -263,7 +255,7 @@ mod tests {
 
     #[test]
     fn snapshot_scope_rejects_bootstrap_and_changes_on_rescan() {
-        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        let mut vm = KvWorkbench::new("fixture".into(), 2);
         vm.lease_confirmed = true;
         vm.overview_visible = false;
         vm.databases = vec![0];

@@ -61,10 +61,14 @@
 //! * The summary counts render as plain numbers (React interpolates JS
 //!   numbers with no grouping into `export.willExport`).
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, el, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{el, El, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use crate::components::data_table::data_export_dialog_options::{
@@ -77,11 +81,10 @@ use crate::components::export::export_success_panel::ExportSuccessPanel;
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// React's `status` union: form / exporting / success / aborted.
-#[allow(dead_code)] // VM surface; wired by the grid host task that owns exports
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DataExportStatus {
     #[default]
@@ -94,7 +97,6 @@ pub enum DataExportStatus {
 /// The `ColumnDef` slice the dialog needs: a name, its optional data-type
 /// label, in display order (the export writes the picked columns in exactly
 /// this order).
-#[allow(dead_code)] // VM surface
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataExportColumn {
     pub name: String,
@@ -102,7 +104,6 @@ pub struct DataExportColumn {
     picker_identity: Option<(String, usize)>,
 }
 
-#[allow(dead_code)] // VM surface
 impl DataExportColumn {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -131,7 +132,6 @@ impl DataExportColumn {
 
 /// Everything the dialog renders. The host keeps this in the app state `S`
 /// and projects it here; every interaction is a callback that mutates `S`.
-#[allow(dead_code)] // VM surface; wired by the grid host task
 #[derive(Clone, Debug)]
 pub struct DataExportVm {
     pub open: bool,
@@ -185,7 +185,6 @@ pub struct DataExportVm {
     pub scope_open: bool,
 }
 
-#[allow(dead_code)] // VM surface
 impl Default for DataExportVm {
     fn default() -> Self {
         Self {
@@ -216,7 +215,6 @@ impl Default for DataExportVm {
     }
 }
 
-#[allow(dead_code)] // VM surface
 impl DataExportVm {
     /// React's `useEffect` on open: clear all run state, take the caller's
     /// preferred scope, and re-pick every column (DBR-06). The format
@@ -338,7 +336,6 @@ impl DataExportVm {
 /// in what format, and which columns in which order. The host owns the rows,
 /// the connection state and the save target; it answers the run by writing
 /// the VM's `status` / `error` / `cancelling` / `partial_deleted`.
-#[allow(dead_code)] // VM surface; handed to the host by `on_export`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DataExportRequest {
     pub scope: ExportScope,
@@ -359,50 +356,50 @@ pub struct DataExportRequest {
 pub type CloseFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 pub type ScopeFn<S> = Rc<dyn Fn(&mut S, ExportScope) + 'static>;
 pub type FormatFn<S> = Rc<dyn Fn(&mut S, DataFormat) + 'static>;
-type ExportFn<S> = Rc<dyn Fn(&mut S, &mut Tx, DataExportRequest) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// Builder for the dialog, generic over the app state `S` that owns the VM.
 /// The picker's three actions and its selection probe are plain function
 /// pointers into `S` (the picker's own API); the select and button callbacks
 /// are `Rc` closures, the same split the batch export dialog uses.
-#[allow(dead_code)] // reusable component; wired by the grid host task
 pub struct DataExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a DataExportVm,
-    close: Option<CopyFn<S>>,
-    scope: Option<ScopeFn<S>>,
-    scope_open: Option<CloseFn<S>>,
-    scope_close: Option<CloseFn<S>>,
-    format: Option<FormatFn<S>>,
-    format_open: Option<CloseFn<S>>,
-    format_close: Option<CloseFn<S>>,
-    export: Option<ExportFn<S>>,
-    cancel: Option<CloseFn<S>>,
-    copy: Option<CopyFn<S>>,
     picker_is_selected: Option<IsSelectedFn<S>>,
     picker_toggle: Option<ToggleColumnFn<S>>,
     picker_select_all: Option<PickerActionFn<S>>,
     picker_clear_all: Option<PickerActionFn<S>>,
     picker_reset_default: Option<PickerActionFn<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for DataExportDialog<'_, S> {
+        on_close_tx(&mut S, &mut Tx);
+        /// React's `handleScopeChange` (minus the disabled pick, refused here).
+        on_scope_change(&mut S, ExportScope);
+        /// The range listbox's open state (the kit keeps it on the app's `S`).
+        on_scope_open(&mut S);
+        on_scope_close(&mut S);
+        /// React's `handleFormatChange` (minus the disabled pick, refused here).
+        on_format_change(&mut S, DataFormat);
+        on_format_open(&mut S);
+        on_format_close(&mut S);
+        on_export_tx(&mut S, &mut Tx, DataExportRequest);
+        /// React's `handleCancelExport`: the host sets `cancelling` and cancels
+        /// its run handle.
+        on_cancel_export(&mut S);
+        /// The error text's copy button.
+        on_copy_error(&mut S, &mut Tx);
+    }
 }
 
 impl<'a, S: 'static> DataExportDialog<'a, S> {
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn new(key: &'a str, vm: &'a DataExportVm) -> Self {
         Self {
+            callbacks: Callbacks::default(),
             key,
             vm,
-            close: None,
-            scope: None,
-            scope_open: None,
-            scope_close: None,
-            format: None,
-            format_open: None,
-            format_close: None,
-            export: None,
-            cancel: None,
-            copy: None,
             picker_is_selected: None,
             picker_toggle: None,
             picker_select_all: None,
@@ -411,117 +408,42 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         }
     }
 
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.close = Some(Rc::new(move |state, _| f(state)));
-        self
-    }
-
-    pub fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.close = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `handleScopeChange` (minus the disabled pick, refused here).
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_scope_change(mut self, f: impl Fn(&mut S, ExportScope) + 'static) -> Self {
-        self.scope = Some(Rc::new(f));
-        self
-    }
-
-    /// The range listbox's open state (the kit keeps it on the app's `S`).
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_scope_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.scope_open = Some(Rc::new(f));
-        self
-    }
-
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_scope_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.scope_close = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `handleFormatChange` (minus the disabled pick, refused here).
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_format_change(mut self, f: impl Fn(&mut S, DataFormat) + 'static) -> Self {
-        self.format = Some(Rc::new(f));
-        self
-    }
-
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_format_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.format_open = Some(Rc::new(f));
-        self
-    }
-
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_format_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.format_close = Some(Rc::new(f));
+        self.callbacks.on_close_tx = Some(Rc::new(move |state, _| f(state)));
         self
     }
 
     /// React's `handleExport`, projected: the host receives the request and
     /// runs it (streaming or provided), writing the outcome into the VM.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn on_export(mut self, f: impl Fn(&mut S, DataExportRequest) + 'static) -> Self {
-        self.export = Some(Rc::new(move |state, _, request| f(state, request)));
+        self.callbacks.on_export_tx = Some(Rc::new(move |state, _, request| f(state, request)));
         self
     }
 
-    pub fn on_export_tx(
-        mut self,
-        f: impl Fn(&mut S, &mut Tx, DataExportRequest) + 'static,
-    ) -> Self {
-        self.export = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `handleCancelExport`: the host sets `cancelling` and cancels
-    /// its run handle.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_cancel_export(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cancel = Some(Rc::new(f));
-        self
-    }
-
-    /// The error text's copy button.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn on_copy_error(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.copy = Some(Rc::new(f));
-        self
-    }
-
-    /// The picker's `selected.has(name)` probe into `S`.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
-    pub fn picker_is_selected(mut self, f: IsSelectedFn<S>) -> Self {
-        self.picker_is_selected = Some(f);
-        self
+    crate::ui::setters! {
+        /// The picker's `selected.has(name)` probe into `S`.
+        pub picker_is_selected: IsSelectedFn<S> => Some;
     }
 
     /// The picker's `onToggle(name)`.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn picker_on_toggle(mut self, f: ToggleColumnFn<S>) -> Self {
         self.picker_toggle = Some(f);
         self
     }
 
     /// The picker's `onSelectAll`.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn picker_on_select_all(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_select_all = Some(f);
         self
     }
 
     /// The picker's `onClearAll`.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn picker_on_clear_all(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_clear_all = Some(f);
         self
     }
 
     /// The picker's `onResetDefault`.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn picker_on_reset_default(mut self, f: PickerActionFn<S>) -> Self {
         self.picker_reset_default = Some(f);
         self
@@ -529,7 +451,6 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
     /// Builds the dialog into the overlay `layer`, mirroring React's JSX.
     /// Needs `s` only for the picker's per-row selection probe.
-    #[allow(dead_code)] // reusable component; wired by the grid host task
     pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) {
         let vm = self.vm;
         if !vm.open {
@@ -570,7 +491,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         // React wires `onClose` straight through: Escape / scrim / header
         // close all close the dialog even mid-run (only the footer's
         // secondary button is disabled while exporting).
-        let close = self.close.clone();
+        let close = self.callbacks.on_close_tx.clone();
         dialog = dialog.on_close_tx_with_focused_enter(move |state: &mut S, tx| {
             if let Some(close) = &close {
                 close(state, tx);
@@ -581,7 +502,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
     // ---- footer ---------------------------------------------------------------
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn footer(&self, k: &Kit, settled: bool, exporting: bool) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
@@ -593,7 +514,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 t("common.close"),
                 ButtonVariant::Submit,
                 false,
-                self.close.clone(),
+                self.callbacks.on_close_tx.clone(),
             )];
         }
 
@@ -605,10 +526,10 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             } else {
                 t("export.cancelExport")
             };
-            let cancel = self
-                .cancel
-                .clone()
-                .map(|cancel| Rc::new(move |state: &mut S, _: &mut Tx| cancel(state)) as CopyFn<S>);
+            let cancel =
+                self.callbacks.on_cancel_export.clone().map(|cancel| {
+                    Rc::new(move |state: &mut S, _: &mut Tx| cancel(state)) as CopyFn<S>
+                });
             buttons.push(footer_button(
                 k,
                 format!("{key}-footer-cancel-export"),
@@ -625,7 +546,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             t("common.cancel"),
             ButtonVariant::Outline,
             exporting,
-            self.close.clone(),
+            self.callbacks.on_close_tx.clone(),
         ));
 
         let label = if exporting {
@@ -633,7 +554,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         } else {
             t("export.export")
         };
-        let export = self.export.clone().map(|export| {
+        let export = self.callbacks.on_export_tx.clone().map(|export| {
             let request = DataExportRequest {
                 scope: vm.settled_scope(),
                 format: vm.settled_format(),
@@ -660,7 +581,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
     // ---- body ------------------------------------------------------------------
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn body(&self, s: &S, k: &Kit, dark: bool, settled: bool, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
@@ -678,22 +599,20 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 // partial file, as the backend answered.
                 body.push(
                     el().key(format!("{key}-aborted"))
-                        .w_full()
-                        .min_w(0.0)
-                        .radius(k.radius.md)
-                        .border(1.0, k.c.border_base)
-                        .fill(k.c.surface_base)
+                        .fit_width()
+                        .framed(k, k.radius.md, k.c.surface_base)
                         .px(12.0)
                         .py(8.0)
                         .child(
-                            text(if vm.partial_deleted {
-                                t("export.cancelledPartialDeleted")
-                            } else {
-                                t("export.cancelledPartialKept")
-                            })
+                            typography::caption(
+                                k,
+                                if vm.partial_deleted {
+                                    t("export.cancelledPartialDeleted")
+                                } else {
+                                    t("export.cancelledPartialKept")
+                                },
+                            )
                             .key(format!("{key}-aborted-text"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
                             .min_w(0.0)
                             .wrap(),
                         ),
@@ -703,28 +622,21 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         }
 
         // The form (React's `space-y-4`); it stays mounted while exporting.
-        let mut form = col()
-            .key(format!("{key}-form"))
-            .w_full()
-            .min_w(0.0)
-            .gap(16.0);
+        let mut form = layout::flexible_stack(format!("{key}-form"), 16.0);
 
         // The locked warning (React's amber inline notice).
         if vm.export_locked() {
             form = form.child(
                 el().key(format!("{key}-locked-warning"))
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .radius(k.radius.md)
                     .border(1.0, k.c.warning.border)
                     .fill(k.alpha(k.c.warning.bg, 0.1))
                     .px(12.0)
                     .py(8.0)
                     .child(
-                        text(t("export.disabledByDriver"))
+                        typography::warning_caption(k, t("export.disabledByDriver"))
                             .key(format!("{key}-locked-warning-text"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.warning.fg)
                             .min_w(0.0)
                             .wrap(),
                     ),
@@ -749,7 +661,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         // The copyable error.
         if let Some(message) = vm.error.clone() {
             let mut error = CopyableError::new(format!("{key}-error"), message).copy_button(true);
-            if let Some(cb) = self.copy.clone() {
+            if let Some(cb) = self.callbacks.on_copy_error.clone() {
                 error = error.on_copy_tx(move |state: &mut S, tx: &mut Tx| cb(state, tx));
             }
             form = form.child(error.build::<S>(k));
@@ -758,29 +670,25 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         vec![form]
     }
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn format_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key = self.key;
         let vm = self.vm;
         let options = build_format_options(vm.settled_scope(), vm.is_desktop, vm.has_key_column());
-        let labels: Vec<String> = options
-            .iter()
-            .map(|o| o.format.label().to_owned())
-            .collect();
-        let values: Vec<&str> = options.iter().map(|o| o.format.value()).collect();
-
-        let mut select = Select::new(format!("{key}-format-field"), &labels)
-            .values(&values)
-            .current(Some(vm.settled_format().label()))
-            .label(t("export.format"))
-            .open(vm.format_open);
-        if let Some(cb) = self.format_open.clone() {
+        let mut select = Select::from_pairs(
+            format!("{key}-format-field"),
+            options.iter().map(|o| (o.format.value(), o.format.label())),
+        )
+        .current(Some(vm.settled_format().label()))
+        .label(t("export.format"))
+        .open(vm.format_open);
+        if let Some(cb) = self.callbacks.on_format_open.clone() {
             select = select.on_toggle(move |s: &mut S| cb(s));
         }
-        if let Some(cb) = self.format_close.clone() {
+        if let Some(cb) = self.callbacks.on_format_close.clone() {
             select = select.on_close(move |s: &mut S| cb(s));
         }
-        if let Some(cb) = self.format.clone() {
+        if let Some(cb) = self.callbacks.on_format_change.clone() {
             let refused = options.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 let format = DataFormat::from_value(value);
@@ -792,34 +700,23 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 cb(s, format);
             });
         }
-        let mut block = col()
-            .key(format!("{key}-format"))
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
-            .child(
-                text(t("export.format"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+        let mut block = layout::flexible_stack(format!("{key}-format"), 4.0)
+            .child(typography::caption(k, t("export.format")))
             .child(select.build(k, layer));
         // The disabled formats' reasons, each shown once, on screen the
         // whole time the range makes them unavailable (DBR-06).
         for (i, reason) in disabled_reason_keys(&options).into_iter().enumerate() {
             block = block.child(
-                text(t(reason))
+                typography::faint_caption(k, t(reason))
                     .key(format!("{key}-format-reason-{i}"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap(),
             );
         }
         block
     }
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn range_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let key = self.key;
         let vm = self.vm;
@@ -829,25 +726,20 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
             vm.allow_entire().then(|| vm.total_rows),
             vm.allow_filtered(),
         );
-        let labels: Vec<String> = options.iter().map(|o| o.label.clone()).collect();
-        let values: Vec<&str> = options.iter().map(|o| o.scope.value()).collect();
-        let current = options
-            .iter()
-            .find(|o| o.scope == vm.settled_scope())
-            .map(|o| o.label.clone());
-
-        let mut select = Select::new(format!("{key}-range-field"), &labels)
-            .values(&values)
-            .current(current.as_deref())
-            .label(t("export.range"))
-            .open(vm.scope_open);
-        if let Some(cb) = self.scope_open.clone() {
+        let mut select = Select::from_pairs(
+            format!("{key}-range-field"),
+            options.iter().map(|o| (o.scope.value(), &o.label)),
+        )
+        .selected_or(vm.settled_scope().value(), None)
+        .label(t("export.range"))
+        .open(vm.scope_open);
+        if let Some(cb) = self.callbacks.on_scope_open.clone() {
             select = select.on_toggle(move |s: &mut S| cb(s));
         }
-        if let Some(cb) = self.scope_close.clone() {
+        if let Some(cb) = self.callbacks.on_scope_close.clone() {
             select = select.on_close(move |s: &mut S| cb(s));
         }
-        if let Some(cb) = self.scope.clone() {
+        if let Some(cb) = self.callbacks.on_scope_change.clone() {
             let refused = options.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
                 let scope = ExportScope::from_value(value);
@@ -859,20 +751,12 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
                 cb(s, scope);
             });
         }
-        col()
-            .key(format!("{key}-range"))
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
-            .child(
-                text(t("export.range"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+        layout::flexible_stack(format!("{key}-range"), 4.0)
+            .child(typography::caption(k, t("export.range")))
             .child(select.build(k, layer))
     }
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn picker(&self, s: &S, dark: bool) -> Option<El> {
         let vm = self.vm;
         let is_selected = self.picker_is_selected?;
@@ -916,7 +800,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         )
     }
 
-    #[allow(dead_code)] // reachable only through `build`
+    // reachable only through `build`
     fn summary(&self, k: &Kit) -> El {
         let key = self.key;
         let vm = self.vm;
@@ -924,30 +808,21 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let text_line = t("export.willExport")
             .replace("{rows}", &vm.row_count().to_string())
             .replace("{cols}", &cols.to_string());
-        row()
-            .key(format!("{key}-summary"))
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row(format!("{key}-summary"))
             .items_center()
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base)
+            .framed(k, k.radius.md, k.c.surface_base)
             .px(12.0)
             .py(8.0)
             .gap(6.0)
             .child(
-                text(format!("{text_line}, {}", t("export.formatAs")))
+                typography::caption(k, format!("{text_line}, {}", t("export.formatAs")))
                     .key(format!("{key}-summary-line"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .min_w(0.0)
                     .wrap(),
             )
             .child(
-                text(vm.settled_format().label())
+                typography::strong_caption(k, vm.settled_format().label())
                     .key(format!("{key}-summary-format"))
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base)
                     .min_w(0.0),
             )
     }
@@ -961,18 +836,14 @@ fn footer_button<S: 'static>(
     disabled: bool,
     action: Option<CopyFn<S>>,
 ) -> El {
-    let button = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(disabled);
+    let button = button::extra_large(label, variant).disabled(disabled);
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
         let button = button
             .on_press_tx(move |state: &mut S, tx| press(state, tx))
-            .build(kit)
-            .key(key.clone());
+            .build_keyed(kit, key.clone());
         focused_enter(button, key, move |state, tx| action(state, tx))
     } else {
-        button.build(kit).key(key)
+        button.build_keyed(kit, key)
     }
 }

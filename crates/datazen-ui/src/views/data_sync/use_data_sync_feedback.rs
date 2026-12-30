@@ -36,7 +36,6 @@
 /// setters. Default state — no error shown, empty status, no progress — is
 /// `useDataSyncFeedback()`'s four `useState` seeds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // consumers: the Data Sync window track (T268, not landed yet)
 pub struct DataSyncFeedback {
     /// The error dialog's message body.
     pub error_msg: String,
@@ -50,7 +49,6 @@ pub struct DataSyncFeedback {
     pub execute_progress: String,
 }
 
-#[allow(dead_code)] // consumers: the Data Sync window track (T268, not landed yet)
 impl DataSyncFeedback {
     /// `setErrorMsg(value)` — plain value only (no React call site passes an
     /// updater function).

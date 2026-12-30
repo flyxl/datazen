@@ -5,6 +5,7 @@ use crate::store::test_support::sqlite_config;
 use crate::FileConnectionRepository;
 use datazen::connection::application::ConnectionService;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
+use datazen_ui_api::ports::AiPort;
 use datazen_ui_api::{
     native_ai_chat::{NativeAiChatRequest, NativeAiChatUpdate, NativeAiMessage, NativeAiRole},
     native_ai_profiles::NativeAiProfileEdit,

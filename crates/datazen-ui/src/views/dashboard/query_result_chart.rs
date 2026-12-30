@@ -1,11 +1,9 @@
-use datazen_ui_api::{
-    AggregationType as ApiAggregation, ChartConfig as ApiConfig, ChartSortBy as ApiSort,
-    ChartType as ApiChartType, NativeDashboardQueryChart,
-};
-use rune::{col, El};
+use crate::ui::layout;
+use datazen_ui_api::{ChartConfig as ApiConfig, NativeDashboardQueryChart};
+use rune::El;
 
 use crate::components::chart::{
-    chart_canvas::{AggregationType, ChartCanvas, ChartConfig, ChartSort, ChartType},
+    chart_canvas::{ChartCanvas, ChartConfig, ChartField},
     chart_empty_state::{ChartEmptyReason, ChartEmptyState},
     chart_view::{render_config, ColumnInfo, StatementCell, StatementResult, MAX_CHART_ROWS},
     renderers::NativeChartRenderers,
@@ -13,49 +11,14 @@ use crate::components::chart::{
 };
 use crate::AppState;
 
-macro_rules! variants {
-    ($value:expr, $source:ident, $target:ident, $($variant:ident),+) => {
-        match $value { $($source::$variant => $target::$variant,)+ }
-    };
-}
-
 pub(super) fn to_api_config(config: &ChartConfig) -> ApiConfig {
     ApiConfig {
-        chart_type: variants!(
-            config.chart_type,
-            ChartType,
-            ApiChartType,
-            Bar,
-            Line,
-            Pie,
-            Scatter,
-            Area
-        ),
+        chart_type: config.chart_type,
         x_axis: config.x_axis.clone(),
         y_axes: config.y_axes.clone(),
         group_by: config.group_by.clone(),
-        aggregation: variants!(
-            config.aggregation,
-            AggregationType,
-            ApiAggregation,
-            None,
-            Sum,
-            Avg,
-            Count,
-            Min,
-            Max,
-            DistinctCount
-        ),
-        sort_by: variants!(
-            config.sort_by,
-            ChartSort,
-            ApiSort,
-            None,
-            XAsc,
-            XDesc,
-            YAsc,
-            YDesc
-        ),
+        aggregation: config.aggregation,
+        sort_by: config.sort_by,
         show_legend: config.show_legend,
         show_grid: config.show_grid,
         show_values: config.show_values,
@@ -79,41 +42,12 @@ pub(super) fn config_update(current: &ApiConfig, next: &ChartConfig) -> Option<A
 
 pub(super) fn render_vm(config: &ApiConfig) -> ChartConfig {
     ChartConfig {
-        chart_type: variants!(
-            config.chart_type,
-            ApiChartType,
-            ChartType,
-            Bar,
-            Line,
-            Pie,
-            Scatter,
-            Area
-        ),
+        chart_type: config.chart_type,
         x_axis: config.x_axis.clone(),
         y_axes: config.y_axes.clone(),
         group_by: config.group_by.clone(),
-        aggregation: variants!(
-            config.aggregation,
-            ApiAggregation,
-            AggregationType,
-            None,
-            Sum,
-            Avg,
-            Count,
-            Min,
-            Max,
-            DistinctCount
-        ),
-        sort_by: variants!(
-            config.sort_by,
-            ApiSort,
-            ChartSort,
-            None,
-            XAsc,
-            XDesc,
-            YAsc,
-            YDesc
-        ),
+        aggregation: config.aggregation,
+        sort_by: config.sort_by,
         show_legend: config.show_legend,
         show_grid: config.show_grid,
         show_values: config.show_values,
@@ -134,7 +68,7 @@ pub(super) fn mount_retained(
 ) -> El {
     let config = render_vm(&chart.config);
     if chart.table.rows.is_empty() {
-        let empty = col().key("dashboard-exact-query-chart").w_full();
+        let empty = layout::full_column("dashboard-exact-query-chart");
         let empty = match height {
             Some(height) => empty.h(height),
             None => empty.grow(1.0).min_h(0.0),
@@ -175,7 +109,7 @@ fn mount_result(
     if require_numeric && !transform.data.iter().any(|row| transform.series_keys.iter().any(|series|
         matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(n)) if n.is_finite())
     )) {
-        return col().key(key).w_full().h(270.0)
+        return layout::full_column(key).h(270.0)
             .child(ChartEmptyState::new(ChartEmptyReason::NoNumericField).build(dark));
     }
     let config = render_config(&config, &transform.series_keys);
@@ -266,10 +200,7 @@ fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
     }
 }
 
-pub(super) fn fields(
-    chart: &NativeDashboardQueryChart,
-) -> Vec<crate::components::chart::chart_canvas::ChartField> {
-    use crate::components::chart::chart_canvas::{ChartField, ChartValue, InferredFieldType};
+pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<ChartField> {
     use crate::support::chart_field_inference as inf;
     use serde_json::Value;
 
@@ -286,49 +217,65 @@ pub(super) fn fields(
         }
     }
 
-    let sample = inf::ChartResult {
-        columns: chart
-            .table
-            .columns
-            .iter()
-            .map(|column| inf::ChartColumn {
-                name: column.name.clone(),
-                data_type: column.data_type.clone(),
-            })
-            .collect(),
-        rows: chart
-            .table
-            .rows
-            .iter()
-            .take(50)
-            .map(|row| row.iter().map(value).collect())
-            .collect(),
-    };
-    inf::infer_all_fields(&sample)
-        .into_iter()
-        .map(|field| ChartField {
-            name: field.name,
-            data_type: field.data_type,
-            inferred_type: match field.inferred_type {
-                inf::InferredFieldType::Numeric => InferredFieldType::Numeric,
-                inf::InferredFieldType::Datetime => InferredFieldType::Datetime,
-                inf::InferredFieldType::Categorical => InferredFieldType::Categorical,
-                inf::InferredFieldType::Boolean => InferredFieldType::Boolean,
-                inf::InferredFieldType::Unknown => InferredFieldType::Unknown,
-            },
-            distinct_count: Some(field.distinct_count as u64),
-            sample_values: field
-                .sample_values
-                .into_iter()
-                .map(ChartValue::Text)
-                .collect(),
+    let columns: Vec<_> = chart
+        .table
+        .columns
+        .iter()
+        .map(|column| inf::ChartColumn {
+            name: column.name.clone(),
+            data_type: column.data_type.clone(),
         })
+        .collect();
+    inf::infer_rows(&columns, &chart.table.rows, value)
+        .into_iter()
+        .map(ChartField::from)
         .collect()
 }
 
 #[cfg(test)]
 mod config_update_tests {
     use super::*;
+
+    #[test]
+    fn dashboard_inference_preserves_nested_values_and_the_fifty_row_boundary() {
+        use crate::components::chart::chart_canvas::ChartValue;
+        use datazen_ui_api::dashboard_types::{
+            NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable,
+        };
+        use serde_json::json;
+
+        let mut rows = vec![vec![]; 51];
+        rows[0] = vec![json!(["a", null, ["b", 3]])];
+        rows[1] = vec![json!(null)];
+        rows[2] = vec![json!({"key": 5})];
+        rows[49] = rows[0].clone();
+        rows[50] = vec![json!("ignored")];
+        let model = NativeDashboardQueryChart {
+            preferred_display:
+                datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
+            config: ApiConfig::default(),
+            config_revision: None,
+            table: NativeWorkflowDashboardTable {
+                columns: vec![NativeWorkflowDashboardColumn {
+                    name: "sample".into(),
+                    data_type: "TEXT".into(),
+                    nullable: true,
+                }],
+                rows,
+                truncated: false,
+            },
+        };
+        let inferred = fields(&model);
+        assert_eq!(inferred.len(), 1);
+        assert_eq!(inferred[0].distinct_count, Some(2));
+        assert_eq!(
+            inferred[0].sample_values,
+            [
+                ChartValue::Text("a,,b,3".into()),
+                ChartValue::Text("[object Object]".into())
+            ]
+        );
+    }
 
     #[test]
     fn changed_choice_keeps_dormant_time_encoding_and_same_choice_is_a_noop() {

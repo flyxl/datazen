@@ -1,9 +1,12 @@
 //! Private, capability-bound detached migration job lanes. Never reuses the main UI reply queue or SQL session.
 
+use datazen_ui_api::ports::TransferPort;
 #[path = "live_sync_child/worker.rs"]
 mod worker;
 use super::{live_data_sync, live_database_transfer, live_migration_profiles};
 use super::{live_sql_transfer, live_sync, live_sync_recovery, live_transfer, HostJob};
+use datazen_driver_bundle::file as local_db;
+use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::native_data_sync;
 use datazen_ui_api::native_database_transfer;
 use datazen_ui_api::native_migration_profiles as migration_profiles;
@@ -17,9 +20,9 @@ mod schema_deploy;
 #[path = "live_schema_objects.rs"]
 mod schema_objects;
 use datazen_ui_api::native_transfer::{
-    MigrationOperation, NativeMigrationHistoryRow, NativeSqlFileDestination,
-    NativeSqlFileTransferRequest, NativeSyncHistoryError, NativeTransferRequest,
-    SqliteReadComparison, TransferChoice, TransferEndpoint, TransferSide,
+    FileReadComparison, MigrationOperation, NativeMigrationHistoryRow, NativeSqlFileDestination,
+    NativeSqlFileTransferRequest, NativeSyncHistoryError, NativeTransferRequest, TransferChoice,
+    TransferEndpoint, TransferSide,
 };
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
@@ -54,8 +57,7 @@ impl Tool {
     pub(super) fn supports_engine(self, engine: &str) -> bool {
         match self {
             Self::Sync => live_data_sync::supported_engine(engine),
-            Self::Schema => matches!(engine, "sqlite" | "postgresql" | "mysql"),
-            Self::Transfer => matches!(engine, "sqlite" | "postgresql" | "mysql"),
+            Self::Schema | Self::Transfer => ops::TRANSFER_TARGETS.contains(&engine),
         }
     }
 }
@@ -109,7 +111,7 @@ enum Request {
     },
     Preview {
         epoch: u32,
-        request: SqliteReadComparison,
+        request: FileReadComparison,
     },
     SchemaCatalog {
         epoch: u32,
@@ -119,7 +121,7 @@ enum Request {
     },
     Compare {
         epoch: u32,
-        request: SqliteReadComparison,
+        request: FileReadComparison,
     },
     SchemaObjects {
         epoch: u64,
@@ -269,7 +271,7 @@ impl Port {
         self
     }
 
-    fn admits_pair(&self, response: &SqliteReadComparison) -> bool {
+    fn admits_pair(&self, response: &FileReadComparison) -> bool {
         [&response.source, &response.target]
             .iter()
             .all(|endpoint| endpoint.sql_scope.is_none() && self.admits(&endpoint.connection_id))
@@ -278,7 +280,7 @@ impl Port {
     fn admits(&self, id: &str) -> bool {
         self.profiles
             .iter()
-            .any(|profile| profile.engine == "sqlite" && profile.id == id)
+            .any(|profile| local_db::supports(&profile.engine) && profile.id == id)
     }
 
     fn admits_schema(&self, endpoints: &SchemaEndpoints) -> bool {
@@ -290,9 +292,10 @@ impl Port {
                         profile.id == endpoint.connection_id
                             && self.tool.supports_engine(&profile.engine)
                             && match &endpoint.sql_scope {
-                                None => profile.engine == "sqlite",
+                                None => local_db::supports(&profile.engine),
                                 Some(scope) => {
-                                    scope.engine == profile.engine && profile.engine != "sqlite"
+                                    scope.engine == profile.engine
+                                        && !local_db::supports(&profile.engine)
                                 }
                             }
                     })
@@ -313,10 +316,10 @@ impl Port {
             self.profiles.iter().any(|profile| {
                 profile.id == endpoint.connection_id
                     && match &endpoint.sql_scope {
-                        None => profile.engine == "sqlite",
+                        None => local_db::supports(&profile.engine),
                         Some(scope) => {
                             scope.engine == profile.engine
-                                && scope.engine != "sqlite"
+                                && !local_db::supports(&scope.engine)
                                 && live_data_sync::supported_engine(&scope.engine)
                         }
                     }
@@ -342,9 +345,9 @@ impl Port {
                         Some(scope) => {
                             self.tool.supports_engine(&scope.engine)
                                 && profile.engine == scope.engine
-                                && scope.engine != "sqlite"
+                                && !local_db::supports(&scope.engine)
                         }
-                        None => profile.engine == "sqlite",
+                        None => local_db::supports(&profile.engine),
                     }
             })
     }
@@ -358,22 +361,49 @@ impl Drop for Port {
     }
 }
 
-impl DesktopAdapter for Port {
+datazen_ui_api::default_desktop_ports!(Port, except PreferencesPort, TransferPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Port {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(self.profiles.clone())
     }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for Port {
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
         Ok(self.settings.clone())
     }
+}
+
+impl datazen_ui_api::ports::TablePort for Port {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.into())
+    }
+}
+
+impl datazen_ui_api::ports::TransferPort for Port {
     fn migration_limitations_dismissed(&self, tool: MigrationOperation) -> bool {
         self.tool.operation() == tool
             && crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
     }
+
     fn dismiss_migration_limitations(&mut self, tool: MigrationOperation) {
         if self.tool.operation() == tool {
             crate::settings::dismiss_migration_limitations(&self.data_dir, tool);
         }
     }
+
     fn begin_native_data_sync_explain(
         &mut self,
         epoch: u64,
@@ -383,33 +413,46 @@ impl DesktopAdapter for Port {
             worker.begin(epoch, summary, self.reply.clone(), Arc::clone(&self.alive))
         })
     }
+
     fn cancel_native_data_sync_explain(&mut self) {
         if let Some(worker) = &self.explanation {
             worker.cancel();
         }
     }
+
     fn supports_native_schema_deploy(&self) -> bool {
         self.tool == Tool::Schema
     }
+
     fn discard_native_schema_plan(&mut self) {
         self.schema_review = None;
         self.unified_schema_review = None;
     }
+
+    fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+        live_transfer::ENGINES
+    }
+
     fn supports_native_transfer(&self) -> bool {
         true
     }
+
     fn supports_native_database_transfer(&self) -> bool {
         self.tool == Tool::Transfer
     }
+
     fn cancel_native_database_transfer(&mut self) -> bool {
         self.database_transfer.cancel()
     }
+
     fn supports_native_transfer_sql_file(&self) -> bool {
         self.tool == Tool::Transfer
     }
+
     fn native_transfer_sql_dialects(&self) -> Vec<String> {
         self.sql_file_dialects.clone()
     }
+
     fn register_native_transfer_sql_file(
         &mut self,
         path: PathBuf,
@@ -421,23 +464,28 @@ impl DesktopAdapter for Port {
         self.discard_native_transfer_confirmation();
         Ok(target)
     }
+
     fn discard_native_transfer_sql_file_review(&mut self) {
         self.sql_file.discard_review();
     }
+
     fn cancel_native_transfer_sql_file(&mut self) -> bool {
         self.sql_file.cancel()
     }
+
     fn supports_native_data_sync(&self) -> bool {
         self.tool == Tool::Sync
     }
+
     fn supports_native_data_sync_pair(&self, source: &str, target: &str) -> bool {
-        (source == "sqlite" && target == "sqlite")
+        (local_db::supports(source) && local_db::supports(target))
             || datazen::migration::data_sync::require_data_sync_family(source, target).is_ok()
     }
 
     fn cancel_native_data_sync(&mut self) {
         self.data_sync.cancel();
     }
+
     fn supports_native_migration_profiles(&self, kind: migration_profiles::Kind) -> bool {
         matches!(
             (self.tool, kind),
@@ -446,9 +494,11 @@ impl DesktopAdapter for Port {
                 | (Tool::Schema, migration_profiles::Kind::Schema)
         )
     }
+
     fn supports_native_migration_history(&self) -> bool {
         true
     }
+
     fn retain_native_transfer_confirmation(&mut self, request: &NativeTransferRequest) -> bool {
         self.discard_native_transfer_confirmation();
         if !self.admits_transfer(request)
@@ -462,24 +512,14 @@ impl DesktopAdapter for Port {
         self.transfer_confirmation.approved = Some(request.clone());
         true
     }
+
     fn discard_native_transfer_confirmation(&mut self) {
         self.transfer_confirmation = TransferConfirmation::default();
         self.database_transfer.discard();
     }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
+}
 
+impl DesktopAdapter for Port {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         let mut database_pending = None;
         let request = match job {
@@ -510,7 +550,7 @@ impl DesktopAdapter for Port {
                     allowed: self
                         .profiles
                         .iter()
-                        .filter(|profile| profile.engine == "sqlite")
+                        .filter(|profile| local_db::supports(&profile.engine))
                         .map(|profile| profile.id.clone())
                         .collect(),
                 }
@@ -535,7 +575,7 @@ impl DesktopAdapter for Port {
             } if self.tool == Tool::Schema
                 && self.profiles.iter().any(|profile| {
                     profile.id == choice.connection_id
-                        && profile.engine != "sqlite"
+                        && !local_db::supports(&profile.engine)
                         && self.tool.supports_engine(&profile.engine)
                 }) =>
             {
@@ -556,7 +596,7 @@ impl DesktopAdapter for Port {
             } if self.tool == Tool::Sync
                 && self.profiles.iter().any(|profile| {
                     profile.id == choice.connection_id
-                        && profile.engine != "sqlite"
+                        && !local_db::supports(&profile.engine)
                         && live_data_sync::supported_engine(&profile.engine)
                 }) =>
             {
@@ -602,7 +642,7 @@ impl DesktopAdapter for Port {
                     target_scope: super::live_sql_transfer::TargetScope::Database,
                 }
             }
-            AdapterJob::ReadNamedSqliteTransferTable {
+            AdapterJob::ReadNamedFileTransferTable {
                 epoch,
                 side,
                 choice,
@@ -687,7 +727,7 @@ impl DesktopAdapter for Port {
             {
                 Request::Preview { epoch, request }
             }
-            AdapterJob::ReadSqliteSchemaCatalog {
+            AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 side,
                 choice,

@@ -29,6 +29,7 @@ mod ops;
 mod resource;
 mod types;
 mod value;
+pub use connect::profile;
 pub use connect::{build_connection_plan, ConnectionPlan, RedisLiveConn, TlsPlan, Topology};
 pub use ops::{set_settings_allow_flush, settings_allow_flush};
 pub use resource::RedisResourceProvider;

@@ -46,20 +46,22 @@
 //! derive: the scheme row `<key>-scheme-row`, the pack row
 //! `<key>-pack-row`, the reserved header `<key>-more`.
 
+use crate::views::settings::settings_ui::plain_row;
 use std::rc::Rc;
 
+use crate::ui::typography::KitText;
 use rune::tok::Family;
-use rune::{col, row, text, tok, El, TextStyle};
+use rune::{col, row, tok, El, TextStyle};
 
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
-use crate::views::settings::settings_ui::{section_title, setting_row};
+use crate::views::settings::settings_ui::{plain_title, setting_row};
 
 // CSS h-9 and text-sm/leading-5 in the original Settings fields.
 const FIELD_HEIGHT: f32 = 36.0;
 const FIELD_RADIUS: f32 = 9.0;
-const FIELD_TEXT: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
+const FIELD_TEXT: TextStyle = crate::ui::typography::BODY;
 
 // Match the original Settings document's platform font preference for this
 // reserved text group only. Rune cannot resolve browser-only aliases such as
@@ -69,7 +71,7 @@ const FIELD_TEXT: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
 const MORE_FAMILY: Family = Family::Named(
     "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
 );
-const MORE_TITLE_TEXT: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0).family(MORE_FAMILY);
+const MORE_TITLE_TEXT: TextStyle = crate::ui::typography::BODY_MEDIUM.family(MORE_FAMILY);
 const MORE_HELP_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0).family(MORE_FAMILY);
 
 /// Appearance uses the original Select's real border box, not the kit's
@@ -150,74 +152,11 @@ pub fn parse_wapp_theme_pack_id(pack_id: Option<&str>) -> Option<(String, String
     Some((rest[..sep].to_owned(), rest[sep + 1..].to_owned()))
 }
 
-/// React `ThemeMode` (`'light' | 'dark' | 'system'`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThemeMode {
-    Light,
-    Dark,
-    System,
-}
+use crate::ui::theme::mode_key;
+pub use crate::ui::theme::{ThemeMode, ThemePreference};
 
-impl ThemeMode {
-    /// The wire spelling (the settings contract's value).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
-            Self::System => "system",
-        }
-    }
-
-    /// The wire spelling back into a mode. An unknown value is refused by
-    /// `Setting::validate`, so this is only the read side's honest fallback.
-    pub fn from_wire(value: &str) -> Option<Self> {
-        match value {
-            "light" => Some(Self::Light),
-            "dark" => Some(Self::Dark),
-            "system" => Some(Self::System),
-            _ => None,
-        }
-    }
-
-    /// The i18n key of the select's label.
-    fn label_key(self) -> &'static str {
-        match self {
-            Self::Light => "theme.light",
-            Self::Dark => "theme.dark",
-            Self::System => "theme.system",
-        }
-    }
-
-    /// React's `MODE_OPTIONS`, in declaration order.
-    pub const MODES: [ThemeMode; 3] = [Self::Light, Self::Dark, Self::System];
-}
-
-/// React `ThemePreference` (`{ mode, packId }`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ThemePreference {
-    pub mode: ThemeMode,
-    /// `None` is the built-in default.
-    pub pack_id: Option<String>,
-}
-
-impl Default for ThemePreference {
-    /// `DEFAULT_THEME_PREFERENCE`: dark, builtin.
-    fn default() -> Self {
-        Self {
-            mode: ThemeMode::Dark,
-            pack_id: None,
-        }
-    }
-}
-
-/// One theme a wapp contributes (the `WappSummary.themes` entry's
-/// visible half).
-#[derive(Clone, Debug)]
-pub struct AppearanceWappTheme {
-    pub id: String,
-    pub name: String,
-    pub modes: Vec<String>,
-}
+/// Theme choices read the same manifest entries as the workspace app list.
+pub use datazen_ui_api::types::wapp::WappThemeSummary as AppearanceWappTheme;
 
 /// One wapp row (the fields the theme options read).
 #[derive(Clone, Debug)]
@@ -316,29 +255,19 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         self
     }
 
-    pub fn show_theme_packs(mut self, show: bool) -> Self {
-        self.show_theme_packs = show;
-        self
+    crate::ui::setters! {
+        pub show_theme_packs: bool;
+        /// The apply error line (`updateSettings`' rejection message).
+        pub error: Option<&'a str>;
     }
 
-    /// The apply error line (`updateSettings`' rejection message).
-    pub fn error(mut self, error: Option<&'a str>) -> Self {
-        self.error = error;
-        self
-    }
-
-    /// A mode choice (`handleModeChange`: the pack is kept — the host
-    /// writes `{...theme, mode}`).
-    pub fn on_mode_change(mut self, f: impl Fn(&mut S, ThemeMode) + 'static) -> Self {
-        self.on_mode_change = Some(Rc::new(f));
-        self
-    }
-
-    /// A pack choice (`handleThemeChange`'s resolved half — the guard
-    /// already ran; `Unchanged` never reaches the host).
-    pub fn on_pack_change(mut self, f: impl Fn(&mut S, PackChoice) + 'static) -> Self {
-        self.on_pack_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// A mode choice (`handleModeChange`: the pack is kept — the host
+        /// writes `{...theme, mode}`).
+        on_mode_change(&mut S, ThemeMode);
+        /// A pack choice (`handleThemeChange`'s resolved half — the guard
+        /// already ran; `Unchanged` never reaches the host).
+        on_pack_change(&mut S, PackChoice);
     }
 
     /// The listbox plumbing: which of the two selects is open (None
@@ -374,7 +303,7 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         // This heading previously displayed the shared hint's glyph with its
         // open flag permanently false. Use real native help here, retaining
         // the mark and layout, and describe what this host actually offers.
-        let heading = section_title(k, layer, format!("{key}-title"), heading_label, None).child(
+        let heading = plain_title(k, format!("{key}-title"), heading_label).child(
             row()
                 .key(format!("{key}-title-hint-tooltip-trigger"))
                 .child(
@@ -382,34 +311,27 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                         .key(format!("{key}-title-hint-mark"))
                         .size(16.0, 16.0)
                         .center()
-                        .radius(8.0)
-                        .border(1.0, k.c.border_base)
+                        .outlined(k, 8.0)
                         .label(heading_label)
                         .description(heading_help)
                         .help(heading_help)
                         .help_above()
-                        .child(text("?").font(tok::type_::LABEL).color(k.c.text_faint)),
+                        .child(k.faint_text("?", tok::type_::LABEL)),
                 ),
         );
-        let mut section = col().key(key.to_owned()).w_full().gap(16.0).child(heading);
+        let mut section = crate::ui::layout::stack(key.to_owned(), 16.0).child(heading);
 
         // -- The color scheme row --
-        let scheme_labels: Vec<String> = self
-            .modes
-            .iter()
-            .map(|mode| t(mode.label_key()).to_owned())
-            .collect();
-        let scheme_values: Vec<String> = self
-            .modes
-            .iter()
-            .map(|mode| mode.as_str().to_owned())
-            .collect();
-        let mode_label = t(self.theme.mode.label_key()).to_owned();
-        let mut scheme_select = Select::new(SCHEME_SELECT, &scheme_labels)
-            .values(&scheme_values)
-            .current(Some(&mode_label))
-            .label(t("settings.colorScheme"))
-            .open(open_flag::<S>(&self.open_select, s) == Some(0));
+        let mode_label = t(mode_key(self.theme.mode));
+        let mut scheme_select = Select::from_pairs(
+            SCHEME_SELECT,
+            self.modes
+                .iter()
+                .map(|mode| (mode.as_str(), t(mode_key(*mode)))),
+        )
+        .current(Some(mode_label))
+        .label(t("settings.colorScheme"))
+        .open(open_flag::<S>(&self.open_select, s) == Some(0));
         if let (Some(set_open), open_slot) = (&self.set_open, self.open_select.clone()) {
             let toggle_open = Rc::clone(set_open);
             let close_open = Rc::clone(set_open);
@@ -464,39 +386,28 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 });
             }
         }
-        section = section.child(setting_row(
+        section = section.child(plain_row(
             &k,
-            layer,
             format!("{key}-scheme-row"),
             t("settings.colorScheme"),
-            None,
             scheme_control,
         ));
 
         if self.show_theme_packs {
             // -- The theme pack row --
-            let mut pack_labels = vec![t("settings.theme.packDefault").to_owned()];
-            pack_labels.extend(theme_options.iter().map(|option| option.label.clone()));
-            let mut pack_values = vec![BUILTIN_PACK_VALUE.to_owned()];
-            pack_values.extend(theme_options.iter().map(|option| option.pack_id.clone()));
-            // The current the kit matches by LABEL: the builtin default's
-            // label, or the active option's label.
-            let current_pack_label = active_pack_id
-                .and_then(|id| {
-                    theme_options
-                        .iter()
-                        .find(|option| option.pack_id == id)
-                        .map(|option| option.label.clone())
-                })
-                .unwrap_or_else(|| t("settings.theme.packDefault").to_owned());
             let pack_hint = theme_options
                 .is_empty()
                 .then(|| t("settings.appearance.emptyHint"));
-            let mut pack_select = Select::new("appearance-theme-select", &pack_labels)
-                .values(&pack_values)
-                .current(Some(&current_pack_label))
-                .label(t("settings.theme.pack"))
-                .open(open_flag::<S>(&self.open_select, s) == Some(1));
+            let mut pack_select = Select::with_default_choice(
+                "appearance-theme-select",
+                (BUILTIN_PACK_VALUE, t("settings.theme.packDefault")),
+                theme_options
+                    .iter()
+                    .map(|option| (&option.pack_id, &option.label)),
+                active_pack_id,
+            )
+            .label(t("settings.theme.pack"))
+            .open(open_flag::<S>(&self.open_select, s) == Some(1));
             if let (Some(set_open), open_slot) = (&self.set_open, self.open_select.clone()) {
                 let toggle_open = Rc::clone(set_open);
                 let close_open = Rc::clone(set_open);
@@ -539,36 +450,27 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             // -- The orphan hint --
             if active_plugin_theme_missing {
                 section = section.child(
-                    text(t("settings.appearance.missingHint").to_owned())
-                        .font(tok::type_::LABEL)
-                        .color(k.c.warning.fg) // React text-amber-500
-                        .key("appearance-orphan-hint"),
+                    k.warning_text(
+                        t("settings.appearance.missingHint").to_owned(),
+                        tok::type_::LABEL,
+                    ) // React text-amber-500
+                    .key("appearance-orphan-hint"),
                 );
             }
         } else if active_pack_id.is_none() {
             // This host actually uses the built-in palette. State the current
             // pack without manufacturing a focusable select or promising a
             // plugin install/apply action the host does not implement.
-            let value = row()
-                .key("appearance-builtin-theme-status")
-                .w_full()
+            let value = crate::ui::layout::full_row("appearance-builtin-theme-status")
                 .h(FIELD_HEIGHT)
                 .px(11.0)
                 .center_y()
-                .radius(FIELD_RADIUS)
-                .fill(k.c.bg_base)
-                .border(1.0, k.c.border_base)
-                .child(
-                    text(t("settings.theme.packDefault"))
-                        .font(FIELD_TEXT)
-                        .color(k.c.text_base),
-                );
-            section = section.child(setting_row(
+                .framed(k, FIELD_RADIUS, k.c.bg_base)
+                .child(k.base_text(t("settings.theme.packDefault"), FIELD_TEXT));
+            section = section.child(plain_row(
                 &k,
-                layer,
                 format!("{key}-pack-row"),
                 t("settings.theme.pack"),
-                None,
                 value,
             ));
         }
@@ -584,13 +486,14 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                     .w_full()
                     .mt(-4.0)
                     .child(
-                        text(t("settings.appearance.applyError").replace("{error}", error))
-                            .key("appearance-error")
-                            .w_full()
-                            .wrap()
-                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                            .color(k.c.danger.fg)
-                            .selectable(true),
+                        k.error_text(
+                            t("settings.appearance.applyError").replace("{error}", error),
+                            crate::ui::typography::SMALL,
+                        )
+                        .key("appearance-error")
+                        .w_full()
+                        .wrap()
+                        .selectable(true),
                     ),
             );
         }
@@ -607,10 +510,8 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             .gap(4.0)
             .center_y()
             .child(
-                text(more_label)
+                k.muted_text(more_label, MORE_TITLE_TEXT)
                     .key(format!("{key}-more-label"))
-                    .font(MORE_TITLE_TEXT)
-                    .color(k.c.text_muted)
                     .a11y_hidden(),
             )
             .child(
@@ -621,18 +522,15 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                     .key(format!("{key}-more-mark"))
                     .size(16.0, 16.0)
                     .center()
-                    .radius(8.0)
-                    .border(1.0, k.c.border_base)
+                    .outlined(k, 8.0)
                     .help(more_hint)
                     .help_above()
-                    .child(text("?").font(MORE_HELP_TEXT).color(k.c.text_faint))
+                    .child(k.faint_text("?", MORE_HELP_TEXT))
                     .a11y_hidden(),
             );
         section.child(
             col().pt(16.0).child(
-                col()
-                    .key(format!("{key}-more"))
-                    .w_full()
+                crate::ui::layout::full_column(format!("{key}-more"))
                     .pt(17.0)
                     .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
                     .child(more),

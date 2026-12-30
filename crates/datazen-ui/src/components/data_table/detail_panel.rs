@@ -72,10 +72,13 @@
 
 // The drawer's host (the grid shell that mounts the aside beside it) lands
 // with a later task; until then nothing in the crate constructs the view.
-#![allow(dead_code)]
 
 mod owned_column_presentation;
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -511,31 +514,18 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         }
     }
 
-    /// React `open`: `false` mounts nothing.
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    /// The grid's columns — the drawer shows the same columns, so the type
-    /// labels answer the same question the grid's do.
-    pub fn columns(mut self, columns: &'a [Column]) -> Self {
-        self.columns = columns;
-        self
-    }
-
-    /// The selected row (`row[col.name]` reads each field; `None` paints the
-    /// no-selection line).
-    pub fn row(mut self, row: Option<&'a Value>) -> Self {
-        self.row = row;
-        self
-    }
-
-    /// Dedicated read-only Table input. None means no selected row and
-    /// never falls through to the legacy missing-field-as-NULL path.
-    pub(crate) fn header_action(mut self, action: Option<El>) -> Self {
-        self.header_action = action;
-        self
+    crate::ui::setters! {
+        /// React `open`: `false` mounts nothing.
+        pub open: bool;
+        /// The grid's columns — the drawer shows the same columns, so the type
+        /// labels answer the same question the grid's do.
+        pub columns: &'a [Column];
+        /// The selected row (`row[col.name]` reads each field; `None` paints the
+        /// no-selection line).
+        pub row: Option<&'a Value>;
+        /// Dedicated read-only Table input. None means no selected row and
+        /// never falls through to the legacy missing-field-as-NULL path.
+        pub(crate) header_action: Option<El>;
     }
 
     pub(crate) fn owned_read_only(
@@ -570,57 +560,28 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self
     }
 
-    /// React `rowIndex` — the row the edits commit to.
-    pub fn row_index(mut self, row_index: Option<usize>) -> Self {
-        self.row_index = row_index;
-        self
-    }
-
-    /// React `editable`: whether the fields offer the editor at all.
-    pub fn editable(mut self, editable: bool) -> Self {
-        self.editable = editable;
-        self
-    }
-
-    /// The size of React's `selectedRows` set (the badge only needs the
-    /// count).
-    pub fn selected_rows(mut self, count: usize) -> Self {
-        self.selected_rows = count;
-        self
-    }
-
-    /// React `cellTypeHints`.
-    pub fn cell_type_hints(mut self, hints: &'a CellTypeHints) -> Self {
-        self.cell_type_hints = Some(hints);
-        self
-    }
-
-    /// The session-merged presentation snapshot (the host merges through the
-    /// ported session hook, the same merge DataTable consumes).
-    pub fn presentation_snapshot(mut self, snapshot: &'a ValuePresentationSnapshot) -> Self {
-        self.presentation_snapshot = Some(snapshot);
-        self
-    }
-
-    /// React `presentationSource` (the table identity; `None` for
-    /// query-result columns, where overrides are unavailable).
-    pub fn presentation_source(mut self, source: &'a ColumnSource) -> Self {
-        self.presentation_source = Some(source);
-        self
-    }
-
-    /// React `presentationRegistry` (the default is the global one when the
-    /// caller wires none).
-    pub fn presentation_registry(mut self, registry: &'a ValuePresentationRegistry) -> Self {
-        self.presentation_registry = Some(registry);
-        self
-    }
-
-    /// The timestamp engine's presenter, the same one the dialog previews
-    /// with; `None` leaves `ready` plans on the `plan-error` fallback.
-    pub fn presentation_presenter(mut self, presenter: &'a TimestampPresenter) -> Self {
-        self.presentation_presenter = Some(presenter);
-        self
+    crate::ui::setters! {
+        /// React `rowIndex` — the row the edits commit to.
+        pub row_index: Option<usize>;
+        /// React `editable`: whether the fields offer the editor at all.
+        pub editable: bool;
+        /// The size of React's `selectedRows` set (the badge only needs the
+        /// count).
+        pub selected_rows: usize;
+        /// React `cellTypeHints`.
+        pub cell_type_hints: &'a CellTypeHints => Some;
+        /// The session-merged presentation snapshot (the host merges through the
+        /// ported session hook, the same merge DataTable consumes).
+        pub presentation_snapshot: &'a ValuePresentationSnapshot => Some;
+        /// React `presentationSource` (the table identity; `None` for
+        /// query-result columns, where overrides are unavailable).
+        pub presentation_source: &'a ColumnSource => Some;
+        /// React `presentationRegistry` (the default is the global one when the
+        /// caller wires none).
+        pub presentation_registry: &'a ValuePresentationRegistry => Some;
+        /// The timestamp engine's presenter, the same one the dialog previews
+        /// with; `None` leaves `ready` plans on the `plan-error` fallback.
+        pub presentation_presenter: &'a TimestampPresenter => Some;
     }
 
     /// The column-presentation dialog's state and the accessor that drives
@@ -636,28 +597,19 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self
     }
 
-    /// React `onFieldEdit(row, col, value)` — the drawer's edit commits.
-    /// Without it the fields never offer the editor (`editable &&
-    /// onCommit` in React).
-    pub fn on_field_edit(mut self, f: impl Fn(&mut S, usize, &str, Value) + 'static) -> Self {
-        self.on_field_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The drawer's own state accessor — the search box, the per-field edit
-    /// state and the quick-look / presentation records live behind it.
-    pub fn host(mut self, f: impl Fn(&mut S) -> &mut DetailPanelState + 'static) -> Self {
-        self.host = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onOpenColumnPresentation` (T09): the aside field-menu entry.
-    /// The button mounts only when the callback exists, exactly as React's
-    /// `{onOpenColumnPresentation && (<button …>)}`; the host bridges the
-    /// drawer's `presentationColumn` and the dialog state's config/open.
-    pub fn on_open_column_presentation(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_open_column_presentation = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React `onFieldEdit(row, col, value)` — the drawer's edit commits.
+        /// Without it the fields never offer the editor (`editable &&
+        /// onCommit` in React).
+        on_field_edit(&mut S, usize, &str, Value);
+        /// The drawer's own state accessor — the search box, the per-field edit
+        /// state and the quick-look / presentation records live behind it.
+        host(&mut S) -> &mut DetailPanelState;
+        /// React `onOpenColumnPresentation` (T09): the aside field-menu entry.
+        /// The button mounts only when the callback exists, exactly as React's
+        /// `{onOpenColumnPresentation && (<button …>)}`; the host bridges the
+        /// drawer's `presentationColumn` and the dialog state's config/open.
+        on_open_column_presentation(&mut S, &str);
     }
 
     /// Build the aside (and the presentation dialog's layer element while it
@@ -689,10 +641,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
         let body = if let Some(fields) = self.owned_fields {
             if let Some(fields) = fields {
-                col()
-                    .key("detail-panel-body")
-                    .grow(1.0)
-                    .min_h(0.0)
+                crate::ui::layout::vertical_pane("detail-panel-body")
                     .child(self.search_row(&k))
                     .child(self.owned_field_list(&k, fields, dark))
             } else {
@@ -701,10 +650,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     .grow(1.0)
                     .items_center()
                     .child(
-                        text(t("detail.noSelection"))
-                            .key("detail-panel-no-selection")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        typography::caption(k, t("detail.noSelection"))
+                            .key("detail-panel-no-selection"),
                     )
             }
         } else {
@@ -716,10 +663,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                     .grow(1.0)
                     .items_center()
                     .child(
-                        text(t("detail.noSelection").to_owned())
-                            .key("detail-panel-no-selection")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        typography::caption(k, t("detail.noSelection").to_owned())
+                            .key("detail-panel-no-selection"),
                     ),
                 Some(row) => {
                     let mut body = col().key("detail-panel-body").grow(1.0);
@@ -774,18 +719,14 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .px(HEADER_PAD_X)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
         header = header.child(
-            text(t("detail.title").to_owned())
+            k.muted_text(t("detail.title").to_owned(), k.ty.text_xsmall_medium)
                 .key("detail-panel-title")
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_muted)
                 .text_case(rune::TextCase::Uppercase),
         );
         if multi {
             header = header.child(
-                text(editing_rows_text(self.selected_rows))
+                typography::accent_caption(k, editing_rows_text(self.selected_rows))
                     .key("detail-panel-editing-rows")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent)
                     .px(BADGE_PAD_X)
                     .py(BADGE_PAD_Y)
                     .radius(BADGE_RADIUS)
@@ -828,8 +769,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         // keeps its space at the row's end instead of being squeezed out.
         let mut input = text_input(&state.query, k.ty.mono)
             .key(self.search_key("input"))
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .min_h(INPUT_H)
             .px(INPUT_PAD_X)
             .radius(k.radius.sm)
@@ -882,13 +822,9 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     fn owned_field_list(&self, k: &Kit, fields: &[OwnedField<'_>], dark: bool) -> El {
         let needle = self.state.query_text().trim().to_lowercase();
-        let mut list = col()
-            .key("detail-panel-fields")
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+        let mut list = crate::ui::layout::vertical_pane("detail-panel-fields").scroll(ScrollSpec {
+            stick_bottom: false,
+        });
         let mut matched = false;
         for field in fields
             .iter()
@@ -903,27 +839,23 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .gap(HEADER_GAP)
                 .pb(FIELD_LABEL_GAP)
                 .child(
-                    text(field.name.to_owned())
+                    k.muted_text(field.name.to_owned(), k.ty.text_xsmall_medium)
                         .key(format!("{id}-name"))
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_muted)
+                        .flex_width()
                         .truncate(),
                 );
             // Match the reference's trailing type/action cluster; type,
             // Quick Look, and column presentation stay together.
-            let mut meta = row()
-                .key(format!("{id}-meta"))
-                .items_center()
-                .gap(FIELD_GAP);
+            let mut meta = crate::ui::layout::control_group(format!("{id}-meta"), FIELD_GAP);
             if let Some(ty) = field.declared_type {
                 meta = meta.child(
-                    text(ty.to_owned())
-                        .key(format!("{id}-type"))
-                        .font(rune::tok::TextStyle::new(10.0, 400.0).mono().lh(15.0))
-                        .color(data_type_color(Some(ty), None, dark))
-                        .truncate(),
+                    styled_text(
+                        ty.to_owned(),
+                        rune::tok::TextStyle::new(10.0, 400.0).mono().lh(15.0),
+                        data_type_color(Some(ty), None, dark),
+                    )
+                    .key(format!("{id}-type"))
+                    .truncate(),
                 );
             }
             if let (Some(open), Some(epoch), Some((owner_row, row_revision, visibility))) = (
@@ -937,17 +869,12 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 let press = Rc::clone(open);
                 let enter = Rc::clone(open);
                 meta = meta.child(
-                    row()
-                        .key(key)
+                    crate::ui::button::hinted_action(key, t("detail.quickLook"))
                         .shrink()
                         .items_center()
                         .justify_center()
                         .size(FIELD_ICON + 2.0 * BUTTON_PAD, FIELD_ICON + 2.0 * BUTTON_PAD)
                         .radius(crate::ui::BUTTON_RADIUS)
-                        .role("button")
-                        .label(t("detail.quickLook"))
-                        .help(t("detail.quickLook"))
-                        .focusable(true)
                         .focus_ring(2.0, 2.0, k.c.border_focus)
                         .hover(k.c.surface_raised)
                         .child(
@@ -1008,10 +935,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .py(FIELD_PAD_Y)
                 .child(labels.child(meta))
                 .child(
-                    text(body.to_owned())
+                    styled_text(body.to_owned(), font, ink)
                         .key(format!("{id}-{kind}"))
-                        .font(font)
-                        .color(ink)
                         .max_h(PRE_MAX_H)
                         .wrap()
                         .wrap_anywhere(),
@@ -1034,10 +959,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         }
         if !matched {
             list = list.child(
-                text(t("detail.noColumnsFound"))
-                    .key("detail-panel-no-columns-text")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("detail.noColumnsFound"))
+                    .key("detail-panel-no-columns-text"),
             );
         }
         list
@@ -1053,10 +976,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .grow(1.0)
                 .items_center()
                 .child(
-                    text(t("detail.noColumnsFound").to_owned())
-                        .key("detail-panel-no-columns-text")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("detail.noColumnsFound").to_owned())
+                        .key("detail-panel-no-columns-text"),
                 );
         }
 
@@ -1157,10 +1078,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .gap(HEADER_GAP)
             .pb(FIELD_LABEL_GAP)
             .child(
-                text(column.name.clone())
+                k.muted_text(column.name.clone(), k.ty.text_xsmall_medium)
                     .key(format!("detail-field-{index}-name"))
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_muted)
                     .truncate()
                     .help_when_truncated(column.name.clone()),
             );
@@ -1174,12 +1093,14 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         if let Some(ty) = &column.ty {
             if !ty.is_empty() {
                 cluster = cluster.child(
-                    text(ty.clone())
-                        .key(format!("detail-field-{index}-type"))
-                        .font(k.ty.text_xsmall.mono())
-                        .color(data_type_color(Some(ty), self.cell_type_hints, dark))
-                        .truncate()
-                        .help_when_truncated(ty.clone()),
+                    styled_text(
+                        ty.clone(),
+                        k.ty.text_xsmall.mono(),
+                        data_type_color(Some(ty), self.cell_type_hints, dark),
+                    )
+                    .key(format!("detail-field-{index}-type"))
+                    .truncate()
+                    .help_when_truncated(ty.clone()),
                 );
             }
         }
@@ -1224,10 +1145,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .hover(k.c.surface_raised)
                 .help(t("dataTable.columnPresentation").to_owned())
                 .child(
-                    text(t("dataTable.columnPresentation").to_owned())
-                        .key(format!("detail-field-{index}-presentation-label"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("dataTable.columnPresentation").to_owned())
+                        .key(format!("detail-field-{index}-presentation-label")),
                 );
             let on_open = Rc::clone(on_open);
             let name = column.name.clone();
@@ -1303,10 +1222,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     /// The blob line: `BLOB 数据 · <n> 字节`, mono, italic, muted.
     fn blob_text(&self, inputs: &FieldRowInputs<'_>, k: &Kit) -> El {
-        text(blob_line(&inputs.value))
+        k.muted_text(blob_line(&inputs.value), k.ty.mono.italic())
             .key(format!("detail-field-{}-blob", inputs.column.name))
-            .font(k.ty.mono.italic())
-            .color(k.c.text_muted)
     }
 
     /// The inline editor (BUG-005): a single-line field for short values, a
@@ -1333,8 +1250,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         };
         let mut field = text_input(edit, k.ty.mono)
             .key(format!("detail-field-{}-editor", column.name))
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .min_h(if facts.is_long_text {
                 EDITOR_MIN_H
             } else {

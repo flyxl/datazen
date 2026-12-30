@@ -17,7 +17,6 @@
 // carries the full React union although this slice only matches on
 // `CREATE_NEW`, so the dead-code lint is silenced here rather than in a
 // crate-wide allow.
-#![allow(dead_code)]
 
 use super::column_mapping_row::TransferColumnMapping;
 use super::recordset_editor::TransferRecordset;

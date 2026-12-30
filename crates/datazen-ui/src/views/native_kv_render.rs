@@ -58,10 +58,7 @@ pub(super) fn redis_workbench(
             vm.tree_mode = !vm.tree_mode;
         }
     });
-    let filter_controls = row()
-        .key("native-kv-filter-row")
-        .center_y()
-        .gap(4.0)
+    let filter_controls = crate::ui::layout::control_group("native-kv-filter-row", 4.0)
         .child(
             control(
                 "native-kv-type-filter",
@@ -84,10 +81,7 @@ pub(super) fn redis_workbench(
             .focus_selected(state.persistent)
             .on_press(|s: &mut AppState| s.kv_adjust_scan(false)),
         );
-    let mut actions = row()
-        .key("native-kv-existing-actions")
-        .w_full()
-        .min_w(0.0)
+    let mut actions = crate::ui::layout::flexible_row("native-kv-existing-actions")
         .center_y()
         .gap(4.0)
         .flex_wrap()
@@ -112,10 +106,8 @@ pub(super) fn redis_workbench(
         && (state.started || !state.keys.is_empty())
     {
         actions = actions.child(
-            text(format!("{} keys loaded", state.keys.len()))
-                .key("native-kv-loaded")
-                .font(type_::LABEL)
-                .color(theme.text),
+            crate::ui::typography::label(theme, format!("{} keys loaded", state.keys.len()))
+                .key("native-kv-loaded"),
         );
     }
     let mut left = col()
@@ -124,10 +116,7 @@ pub(super) fn redis_workbench(
         .gap(4.0)
         .child(actions.children(super::typed_create::launcher(state, theme)))
         .child(
-            row()
-                .key("native-kv-search-row")
-                .w_full()
-                .min_w(0.0)
+            crate::ui::layout::flexible_row("native-kv-search-row")
                 .center_y()
                 .gap(4.0)
                 .flex_wrap()
@@ -146,7 +135,7 @@ pub(super) fn redis_workbench(
                                     s.native_kv
                                         .as_mut()
                                         .map(|vm| &mut vm.filter)
-                                        .unwrap_or(&mut s.native_kv_unused_input)
+                                        .unwrap_or(&mut s.detached_input)
                                 })
                                 .on_key(move |s: &mut AppState, event, tx| {
                                     if event.mods != rune::Mods::default()
@@ -255,9 +244,7 @@ pub(super) fn redis_workbench(
     let detail = || right_panel::detail(state, theme, dark);
 
     let nav = right_panel::tabs(state, theme, dark);
-    let root = col()
-        .key("native-redis-workbench")
-        .w_full()
+    let root = crate::ui::layout::full_column("native-redis-workbench")
         .h_full()
         .color(theme.text);
     // Keep the shared right column header outside each body scroll. The
@@ -418,11 +405,7 @@ fn database_actions(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
             },
         ));
     }
-    col()
-        .key("native-kv-db-actions")
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0)
+    crate::ui::layout::flexible_stack("native-kv-db-actions", 6.0)
         .padding(8.0)
         .max_h(160.0)
         .scroll(rune::ScrollSpec {

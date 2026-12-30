@@ -76,11 +76,13 @@
 
 // The settings AI section's profile list (T172) is the production consumer;
 // until it lands this crate's tests are the only callers.
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{col, row, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use datazen_ui_api::{AiDataEgressLevel, AiModelProfile};
@@ -128,10 +130,16 @@ pub struct ModelProfileListItem<'a, S: 'static> {
     profile: &'a AiModelProfile,
     is_default: bool,
     is_active: bool,
-    on_set_default: Option<Act<S>>,
-    on_edit: Option<Act<S>>,
-    on_duplicate: Option<Act<S>>,
-    on_delete: Option<Act<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for ModelProfileListItem<'_, S> {
+        on_set_default(&mut S);
+        on_edit(&mut S);
+        on_duplicate(&mut S);
+        on_delete(&mut S);
+    }
 }
 
 impl<'a, S: 'static> ModelProfileListItem<'a, S> {
@@ -140,53 +148,23 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             profile,
             is_default: false,
             is_active: false,
-            on_set_default: None,
-            on_edit: None,
-            on_duplicate: None,
-            on_delete: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// React's `isDefault` prop (the amber star badge; hides the set-default
-    /// action).
-    pub fn is_default(mut self, is_default: bool) -> Self {
-        self.is_default = is_default;
-        self
-    }
-
-    /// React's `isActive` prop (the accent badge, only when not default).
-    pub fn is_active(mut self, is_active: bool) -> Self {
-        self.is_active = is_active;
-        self
-    }
-
-    pub fn on_set_default(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_set_default = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_edit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_edit = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_duplicate(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_duplicate = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_delete(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_delete = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// React's `isDefault` prop (the amber star badge; hides the set-default
+        /// action).
+        pub is_default: bool;
+        /// React's `isActive` prop (the accent badge, only when not default).
+        pub is_active: bool;
     }
 
     /// The row: `group flex sm:flex-row sm:items-center justify-between
     /// gap-3 p-3.5 hover:bg-surface-raised` with the active tint.
     pub fn build(&self, dark: bool) -> El {
         let k = kit(dark);
-        row()
-            .key(format!("model-profile-item-{}", self.profile.id))
-            .w_full()
+        crate::ui::layout::full_row(format!("model-profile-item-{}", self.profile.id))
             .justify_between()
             .center_y()
             .gap(12.0) // React `gap-3`
@@ -217,10 +195,8 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .gap(SEP_GAP)
             .min_w(0.0)
             .child(
-                text(self.display_name())
+                k.base_text(self.display_name(), NAME)
                     .key(format!("model-profile-item-{id}-name"))
-                    .font(NAME)
-                    .color(k.c.text_base)
                     .truncate(),
             );
         // React's `{isDefault && ...}` / `{isActive && !isDefault && ...}`.
@@ -244,12 +220,10 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .gap(SEP_GAP)
             .min_w(0.0)
             .child(self.provider_chip(k))
-            .child(text("·").font(TEXT_12).color(k.c.text_muted));
+            .child(k.muted_text("·", TEXT_12));
         meta = meta.child(
-            text(self.profile.model.clone())
-                .key(format!("model-profile-item-{id}-model"))
-                .font(MONO_12)
-                .color(k.c.text_muted) // React `text-fg-secondary` → text_muted
+            k.muted_text(self.profile.model.clone(), MONO_12)
+                .key(format!("model-profile-item-{id}-model")) // React `text-fg-secondary` → text_muted
                 .truncate()
                 .max_w(200.0) // React `max-w-[200px]`
                 .help(self.profile.model.clone()), // React `title`
@@ -262,12 +236,10 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .as_deref()
             .filter(|endpoint| !endpoint.is_empty())
         {
-            meta = meta.child(text("·").font(TEXT_12).color(k.c.text_muted));
+            meta = meta.child(k.muted_text("·", TEXT_12));
             meta = meta.child(
-                text(endpoint.to_owned())
+                k.muted_text(endpoint.to_owned(), TEXT_12)
                     .key(format!("model-profile-item-{id}-endpoint"))
-                    .font(TEXT_12)
-                    .color(k.c.text_muted)
                     .truncate()
                     .max_w(220.0) // React `max-w-[220px]`
                     .help(endpoint.to_owned()),
@@ -275,18 +247,13 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
         }
         // The separator and the egress span always mount (React renders an
         // empty span for an unknown level; the typed mirror has three).
-        meta = meta.child(text("·").font(TEXT_12).color(k.c.text_muted));
+        meta = meta.child(k.muted_text("·", TEXT_12));
         meta = meta.child(
-            text(self.egress_summary())
-                .key(format!("model-profile-item-{id}-egress"))
-                .font(TEXT_11)
-                .color(k.c.text_faint), // React `text-fg-subtle` → text_faint
+            k.faint_text(self.egress_summary(), TEXT_11)
+                .key(format!("model-profile-item-{id}-egress")), // React `text-fg-subtle` → text_faint
         );
 
-        col()
-            .key(format!("model-profile-item-{id}-main"))
-            .grow(1.0)
-            .min_w(0.0)
+        crate::ui::layout::split_column(format!("model-profile-item-{id}-main"))
             .gap(6.0) // React `gap-1.5`
             .child(title)
             .child(meta)
@@ -308,35 +275,35 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
     /// star at h-2.5).
     fn default_badge(&self, k: &Kit, dark: bool) -> El {
         let ink = ai_shield_enterprise_balanced(dark); // amber-400
-        row()
-            .key(format!("model-profile-item-{}-default", self.profile.id))
-            .center_y()
-            .gap(2.0) // React `gap-0.5`
-            .px(6.0) // React `px-1.5`
-            .py(2.0)
-            .radius(k.radius.sm) // React `rounded` (4pt)
-            .fill(k.alpha(ai_preset_amber_border(dark), 0.20)) // `bg-amber-500/20`
-            .child(rune::icon(&ICON_STAR_FILLED, 10.0).color(ink))
-            .child(
-                text(t("settings.ai.defaultBadge"))
-                    .font(TEXT_11_SEMIBOLD)
-                    .color(ink),
-            )
+        crate::ui::layout::control_group(
+            format!("model-profile-item-{}-default", self.profile.id),
+            2.0,
+        ) // React `gap-0.5`
+        .px(6.0) // React `px-1.5`
+        .py(2.0)
+        .radius(k.radius.sm) // React `rounded` (4pt)
+        .fill(k.alpha(ai_preset_amber_border(dark), 0.20)) // `bg-amber-500/20`
+        .child(rune::icon(&ICON_STAR_FILLED, 10.0).color(ink))
+        .child(styled_text(
+            t("settings.ai.defaultBadge"),
+            TEXT_11_SEMIBOLD,
+            ink,
+        ))
     }
 
     /// The accent badge (`bg-accent/20 text-accent`, CheckCircle2 at h-2.5,
     /// the raw 'Active' literal).
     fn active_badge(&self, k: &Kit) -> El {
-        row()
-            .key(format!("model-profile-item-{}-active", self.profile.id))
-            .center_y()
-            .gap(2.0)
-            .px(6.0)
-            .py(2.0)
-            .radius(k.radius.sm)
-            .fill(k.alpha(k.c.bg_accent, 0.20)) // `bg-accent/20`
-            .child(rune::icon(&ICON_CIRCLE_CHECK, 10.0).color(k.c.text_accent))
-            .child(text("Active").font(TEXT_11_MEDIUM).color(k.c.text_accent))
+        crate::ui::layout::control_group(
+            format!("model-profile-item-{}-active", self.profile.id),
+            2.0,
+        )
+        .px(6.0)
+        .py(2.0)
+        .radius(k.radius.sm)
+        .fill(k.alpha(k.c.bg_accent, 0.20)) // `bg-accent/20`
+        .child(rune::icon(&ICON_CIRCLE_CHECK, 10.0).color(k.c.text_accent))
+        .child(k.accent_text("Active", TEXT_11_MEDIUM))
     }
 
     /// React's `getPresetBadge`: the shield at h-3 with the preset's label,
@@ -364,16 +331,16 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
                 ai_shield_custom(dark),
             ),
         };
-        row()
-            .key(format!("model-profile-item-{}-preset", self.profile.id))
-            .center_y()
-            .gap(4.0) // React `gap-1`
-            .px(8.0) // React `px-2`
-            .py(2.0)
-            .radius(k.radius.sm)
-            .fill(fill)
-            .child(rune::icon(&ICON_SHIELD, 12.0).color(ink)) // h-3 w-3
-            .child(text(label).font(TEXT_12_MEDIUM).color(ink))
+        crate::ui::layout::control_group(
+            format!("model-profile-item-{}-preset", self.profile.id),
+            4.0,
+        ) // React `gap-1`
+        .px(8.0) // React `px-2`
+        .py(2.0)
+        .radius(k.radius.sm)
+        .fill(fill)
+        .child(rune::icon(&ICON_SHIELD, 12.0).color(ink)) // h-3 w-3
+        .child(styled_text(label, TEXT_12_MEDIUM, ink))
     }
 
     /// The provider chip (`rounded bg-surface-alt px-1.5 py-0.5 font-mono
@@ -387,9 +354,10 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .fill(k.c.layer_01) // `bg-surface-alt`
             .border(1.0, k.c.border_base) // `border border-edge`
             .child(
-                text(provider_preset(self.profile.provider_type).display_name)
-                    .font(MONO_11)
-                    .color(k.c.text_faint), // `text-fg-subtle`
+                k.faint_text(
+                    provider_preset(self.profile.provider_type).display_name,
+                    MONO_11,
+                ), // `text-fg-subtle`
             )
     }
 
@@ -414,10 +382,8 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
     /// sm:self-center` — the sm+ row centers it).
     fn actions(&self, k: &Kit) -> El {
         let id = &self.profile.id;
-        let mut actions = row()
-            .key(format!("model-profile-item-{id}-actions"))
-            .center_y()
-            .gap(4.0); // React `gap-1`
+        let mut actions =
+            crate::ui::layout::control_group(format!("model-profile-item-{id}-actions"), 4.0); // React `gap-1`
 
         // React's `{!isDefault && ...}`: the set-default action.
         if !self.is_default {
@@ -426,36 +392,33 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
                 .control_size(ControlSize::Large) // h-7
                 .icon(&ICON_STAR)
                 .help(t("settings.ai.setDefault")); // React `title`
-            if let Some(on_set_default) = &self.on_set_default {
+            if let Some(on_set_default) = &self.callbacks.on_set_default {
                 let on_set_default = Rc::clone(on_set_default);
                 set_default = set_default.on_press(move |s: &mut S| on_set_default(s));
             }
-            actions = actions.child(
-                set_default
-                    .build(k)
-                    .key(format!("model-profile-item-{id}-set-default")),
-            );
+            actions = actions
+                .child(set_default.build_keyed(k, format!("model-profile-item-{id}-set-default")));
         }
 
         actions = actions.child(self.icon_button(
             k,
             &ICON_COPY,
             t("settings.ai.duplicate"),
-            &self.on_duplicate,
+            &self.callbacks.on_duplicate,
             format!("model-profile-item-{id}-duplicate"),
         ));
         actions = actions.child(self.icon_button(
             k,
             &ICON_PENCIL,
             t("settings.ai.editModel"),
-            &self.on_edit,
+            &self.callbacks.on_edit,
             format!("model-profile-item-{id}-edit"),
         ));
         actions.child(self.icon_button(
             k,
             &ICON_TRASH,
             t("common.delete"),
-            &self.on_delete,
+            &self.callbacks.on_delete,
             format!("model-profile-item-{id}-delete"),
         ))
     }
@@ -480,6 +443,6 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             let act = Rc::clone(act);
             button = button.on_press(move |s: &mut S| act(s));
         }
-        button.build(k).key(key)
+        button.build_keyed(k, key)
     }
 }

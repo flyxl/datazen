@@ -30,24 +30,32 @@ use crate::connection_types::Value;
 
 // ── The enum/struct vocabulary the three aliases carry ─────────────────────
 
-/// React `SettingsThemePreference.mode`'s inline union `'light' | 'dark' |
-/// 'system'` — how the UI resolves its theme. React declares it inline
-/// with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ThemePreferenceMode {
-    Light,
-    Dark,
-    System,
+wire_enum! {
+    /// React `SettingsThemePreference.mode`'s inline union `'light' | 'dark' |
+    /// 'system'` — how the UI resolves its theme. React declares it inline
+    /// with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ThemePreferenceMode {
+        Light => "light",
+        Dark => "dark",
+        System => "system",
+    }
 }
 
 impl ThemePreferenceMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
+    pub const MODES: [Self; 3] = [Self::Light, Self::Dark, Self::System];
+
+    pub fn from_wire(value: &str) -> Option<Self> {
+        Self::MODES.into_iter().find(|mode| mode.as_str() == value)
+    }
+
+    /// Forced modes do not query the window environment.
+    pub fn resolve_dark(self, system_dark: impl FnOnce() -> bool) -> bool {
         match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
-            Self::System => "system",
+            Self::Light => false,
+            Self::Dark => true,
+            Self::System => system_dark(),
         }
     }
 }
@@ -62,75 +70,57 @@ pub struct SettingsThemePreference {
     pub pack_id: Option<String>,
 }
 
-/// React `SettingsMcpPermissionMode = 'read_only' | 'safe_write' |
-/// 'high_risk_write'` — how much MCP tool execution is allowed without an
-/// approval gate.
-///
-/// The aggregate re-exports this under the frontend's alias
-/// `McpPermissionMode` (see `types/mod.rs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingsMcpPermissionMode {
-    ReadOnly,
-    SafeWrite,
-    HighRiskWrite,
-}
-
-impl SettingsMcpPermissionMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ReadOnly => "read_only",
-            Self::SafeWrite => "safe_write",
-            Self::HighRiskWrite => "high_risk_write",
+impl Default for SettingsThemePreference {
+    fn default() -> Self {
+        Self {
+            mode: ThemePreferenceMode::Dark,
+            pack_id: None,
         }
     }
 }
 
-/// React `SettingsSqlFormatOptions.keywordCase`'s inline union `'upper' |
-/// 'lower' | 'preserve'`. React declares it inline with no exported name;
-/// the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SqlKeywordCase {
-    Upper,
-    Lower,
-    Preserve,
-}
-
-impl SqlKeywordCase {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Upper => "upper",
-            Self::Lower => "lower",
-            Self::Preserve => "preserve",
-        }
+wire_enum! {
+    /// React `SettingsMcpPermissionMode = 'read_only' | 'safe_write' |
+    /// 'high_risk_write'` — how much MCP tool execution is allowed without an
+    /// approval gate.
+    ///
+    /// The aggregate re-exports this under the frontend's alias
+    /// `McpPermissionMode` (see `types/mod.rs`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SettingsMcpPermissionMode {
+        ReadOnly => "read_only",
+        SafeWrite => "safe_write",
+        HighRiskWrite => "high_risk_write",
     }
 }
 
-/// React `SettingsSqlFormatOptions.indentStyle`'s inline union `'2spaces' |
-/// '4spaces' | 'tab'`. React declares it inline with no exported name; the
-/// mirror gives it one (`2spaces` starts with a digit, so the variant needs
-/// an explicit rename).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SqlIndentStyle {
-    #[serde(rename = "2spaces")]
-    TwoSpaces,
-    #[serde(rename = "4spaces")]
-    FourSpaces,
-    Tab,
+wire_enum! {
+    /// React `SettingsSqlFormatOptions.keywordCase`'s inline union `'upper' |
+    /// 'lower' | 'preserve'`. React declares it inline with no exported name;
+    /// the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum SqlKeywordCase {
+        Upper => "upper",
+        Lower => "lower",
+        Preserve => "preserve",
+    }
 }
 
-impl SqlIndentStyle {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::TwoSpaces => "2spaces",
-            Self::FourSpaces => "4spaces",
-            Self::Tab => "tab",
-        }
+wire_enum! {
+    /// React `SettingsSqlFormatOptions.indentStyle`'s inline union `'2spaces' |
+    /// '4spaces' | 'tab'`. React declares it inline with no exported name; the
+    /// mirror gives it one (`2spaces` starts with a digit, so the variant needs
+    /// an explicit rename).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum SqlIndentStyle {
+        #[serde(rename = "2spaces")]
+        TwoSpaces => "2spaces",
+        #[serde(rename = "4spaces")]
+        FourSpaces => "4spaces",
+        Tab => "tab",
     }
 }
 
@@ -145,89 +135,63 @@ pub struct SettingsSqlFormatOptions {
     pub lines_between_queries: u32,
 }
 
-/// React `SettingsSqlExecutionStrategy = 'current_statement' |
-/// 'entire_script' | 'largest_statement' | 'ask'` — what a run button
-/// executes.
-///
-/// The aggregate re-exports this under the frontend's alias
-/// `SqlExecutionStrategy` (see `types/mod.rs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SettingsSqlExecutionStrategy {
-    CurrentStatement,
-    EntireScript,
-    LargestStatement,
-    Ask,
-}
-
-impl SettingsSqlExecutionStrategy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::CurrentStatement => "current_statement",
-            Self::EntireScript => "entire_script",
-            Self::LargestStatement => "largest_statement",
-            Self::Ask => "ask",
-        }
+wire_enum! {
+    /// React `SettingsSqlExecutionStrategy = 'current_statement' |
+    /// 'entire_script' | 'largest_statement' | 'ask'` — what a run button
+    /// executes.
+    ///
+    /// The aggregate re-exports this under the frontend's alias
+    /// `SqlExecutionStrategy` (see `types/mod.rs`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SettingsSqlExecutionStrategy {
+        CurrentStatement => "current_statement",
+        EntireScript => "entire_script",
+        LargestStatement => "largest_statement",
+        Ask => "ask",
     }
 }
 
 // ── The two interfaces `AppSettings` extends ────────────────────────────────
 
-/// React `UserPreferences.editorCompletionQuotePolicy`'s inline union
-/// `'unquoted' | 'always' | 'both'` — how the SQL editor quotes identifiers
-/// in completions. React declares it inline with no exported name; the
-/// mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EditorCompletionQuotePolicy {
-    Unquoted,
-    Always,
-    Both,
-}
-
-impl EditorCompletionQuotePolicy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unquoted => "unquoted",
-            Self::Always => "always",
-            Self::Both => "both",
-        }
+wire_enum! {
+    /// React `UserPreferences.editorCompletionQuotePolicy`'s inline union
+    /// `'unquoted' | 'always' | 'both'` — how the SQL editor quotes identifiers
+    /// in completions. React declares it inline with no exported name; the
+    /// mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum EditorCompletionQuotePolicy {
+        Unquoted => "unquoted",
+        Always => "always",
+        Both => "both",
     }
 }
 
-/// React `UserPreferences.keymapPreset`'s inline union `'default' |
-/// 'dbeaver' | 'navicat'` — the editor keymap family. React declares it
-/// inline with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum KeymapPreset {
-    Default,
-    Dbeaver,
-    Navicat,
-}
-
-impl KeymapPreset {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::Dbeaver => "dbeaver",
-            Self::Navicat => "navicat",
-        }
+wire_enum! {
+    /// React `UserPreferences.keymapPreset`'s inline union `'default' |
+    /// 'dbeaver' | 'navicat'` — the editor keymap family. React declares it
+    /// inline with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum KeymapPreset {
+        Default => "default",
+        Dbeaver => "dbeaver",
+        Navicat => "navicat",
     }
 }
 
-/// React `UserPreferences.workflowStepResultOrder`'s inline union `'asc' |
-/// 'desc'`. React declares it inline with no exported name; the mirror
-/// gives it one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkflowStepResultOrder {
-    Asc,
-    #[default]
-    Desc,
+wire_enum! {
+    /// React `UserPreferences.workflowStepResultOrder`'s inline union `'asc' |
+    /// 'desc'`. React declares it inline with no exported name; the mirror
+    /// gives it one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum WorkflowStepResultOrder {
+        Asc => "asc",
+        #[default]
+        Desc => "desc",
+    }
 }
 
 impl WorkflowStepResultOrder {
@@ -237,14 +201,6 @@ impl WorkflowStepResultOrder {
             "asc" => Some(Self::Asc),
             "desc" => Some(Self::Desc),
             _ => None,
-        }
-    }
-
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Asc => "asc",
-            Self::Desc => "desc",
         }
     }
 }

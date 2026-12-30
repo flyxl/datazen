@@ -1,5 +1,6 @@
 //! Prepare a new, read-only Data Sync comparison from an uncertain history record.
 
+use datazen_driver_bundle::file as local_db;
 use std::path::Path;
 
 use datazen::connection::application::ConnectionService;
@@ -86,7 +87,7 @@ async fn prepare_scope(
     let source = connection(service, source_id).await?;
     let target = connection(service, target_id).await?;
     let allowed = |id: &str, config: &ConnectionConfig| {
-        config.database_type == "sqlite"
+        local_db::supports(&config.database_type)
             && allowed_connections.is_none_or(|ids| ids.iter().any(|current| current == id))
     };
     let source = source.filter(|(id, config)| allowed(id, config));
@@ -133,7 +134,8 @@ async fn prepare_scope(
 
 fn single_table_scope(profile: &SyncProfile) -> Option<&TableMapping> {
     let main = |database: Option<&str>, schema: Option<&str>| {
-        database == Some("main") && schema.is_none_or(|name| name.is_empty() || name == "main")
+        database == Some(local_db::CATALOG)
+            && schema.is_none_or(|name| name.is_empty() || name == local_db::CATALOG)
     };
     if !main(
         profile.source_database.as_deref(),

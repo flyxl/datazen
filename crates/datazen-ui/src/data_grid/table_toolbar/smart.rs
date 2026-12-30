@@ -1,6 +1,8 @@
 use super::{Owner, Toolbar};
 use crate::{
-    components::ai::nl_filter_input::{NlFilterInput, NlFilterInputVm},
+    components::ai::nl_filter_input::{
+        FilterCondition as PreviewFilter, NlFilterInput, NlFilterInputVm,
+    },
     ui::kit::kit,
     AppState,
 };
@@ -52,7 +54,7 @@ pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool) -> El {
         parsed_filters: smart.parsed.as_ref().map(|filters| {
             filters
                 .iter()
-                .map(|filter| crate::ai_store::FilterCondition {
+                .map(|filter| PreviewFilter {
                     column: filter.column.clone(),
                     operator: filter.operator.as_str().into(),
                     value: filter

@@ -8,8 +8,8 @@ use datazen_ui::views::navigator::build_flat_rows::deps::locator::{
     PINNED_GROUP_KEY, RECENT_GROUP_KEY,
 };
 use datazen_ui::views::navigator::use_connection_drag::{
-    ConnectionDragMachine, ConnectionDropTarget, DragConnectionSnapshot, DragEffect,
-    DragFeedback, GroupDropTarget,
+    ConnectionDragMachine, ConnectionDropTarget, DragConnectionSnapshot, DragEffect, DragFeedback,
+    GroupDropTarget,
 };
 
 fn conn(id: &str, group: Option<&str>) -> DragConnectionSnapshot {
@@ -48,7 +48,9 @@ fn drag_start_publishes_the_payload_and_shows_the_named_ghost() {
     assert_eq!(
         effects,
         vec![
-            DragEffect::SetDragPayload { conn_id: "c2".to_owned() },
+            DragEffect::SetDragPayload {
+                conn_id: "c2".to_owned()
+            },
             DragEffect::ShowDragGhost {
                 label: "Conn c2".to_owned(),
                 offset_x: 16.0,
@@ -93,7 +95,10 @@ fn drag_over_above_the_midline_targets_before_and_below_targets_after() {
     let mut m = ConnectionDragMachine::default();
     let _ = m.drag_start("c1", &conns());
     // Row [0, 28): midline 14.
-    assert_eq!(m.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0), DragFeedback::AllowMove);
+    assert_eq!(
+        m.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0),
+        DragFeedback::AllowMove
+    );
     assert_eq!(
         m.drop_target(),
         Some(&ConnectionDropTarget {
@@ -102,7 +107,10 @@ fn drag_over_above_the_midline_targets_before_and_below_targets_after() {
             target_group: Some("team-a".to_owned()),
         })
     );
-    assert_eq!(m.drag_over("c2", Some("team-a"), 14.0, 0.0, 28.0), DragFeedback::AllowMove);
+    assert_eq!(
+        m.drag_over("c2", Some("team-a"), 14.0, 0.0, 28.0),
+        DragFeedback::AllowMove
+    );
     assert_eq!(m.drop_target().unwrap().before, false);
 }
 
@@ -132,11 +140,17 @@ fn a_row_drag_over_clears_the_group_target() {
 fn drag_over_the_dragged_row_itself_is_ignored_and_clears_the_target() {
     let mut m = drag_a_over_top_of_b();
     assert!(m.drop_target().is_some());
-    assert_eq!(m.drag_over("c1", Some("team-a"), 5.0, 0.0, 28.0), DragFeedback::Ignore);
+    assert_eq!(
+        m.drag_over("c1", Some("team-a"), 5.0, 0.0, 28.0),
+        DragFeedback::Ignore
+    );
     assert!(m.drop_target().is_none());
     // And without a drag at all, nothing is ever offered.
     let mut idle = ConnectionDragMachine::default();
-    assert_eq!(idle.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0), DragFeedback::Ignore);
+    assert_eq!(
+        idle.drag_over("c2", Some("team-a"), 5.0, 0.0, 28.0),
+        DragFeedback::Ignore
+    );
     assert!(idle.drop_target().is_none());
 }
 
@@ -146,12 +160,18 @@ fn the_reserved_sections_refuse_the_drop_without_clearing_the_group_target_first
     let _ = m.drag_start("c1", &conns());
     // Recent: a computed view, not a storage bucket — accept the event but
     // refuse the drop.
-    assert_eq!(m.drag_over("c2", Some(RECENT_GROUP_KEY), 5.0, 0.0, 28.0), DragFeedback::RejectNone);
+    assert_eq!(
+        m.drag_over("c2", Some(RECENT_GROUP_KEY), 5.0, 0.0, 28.0),
+        DragFeedback::RejectNone
+    );
     assert!(m.drop_target().is_none());
     // Pinned: same. The group target is cleared before the check, exactly as
     // the React handler orders it.
     let _ = m.group_drag_over("team-b", false);
-    assert_eq!(m.drag_over("c2", Some(PINNED_GROUP_KEY), 5.0, 0.0, 28.0), DragFeedback::RejectNone);
+    assert_eq!(
+        m.drag_over("c2", Some(PINNED_GROUP_KEY), 5.0, 0.0, 28.0),
+        DragFeedback::RejectNone
+    );
     assert!(m.group_drop_target().is_none());
     assert!(m.drop_target().is_none());
 }
@@ -228,7 +248,10 @@ fn a_group_drop_on_an_empty_group_name_moves_to_ungrouped() {
     let effects = m.group_drop(None, "", &conns()).expect("our drop");
     assert_eq!(
         effects[0],
-        DragEffect::MoveConnectionToGroup { conn_id: "c1".to_owned(), group: None }
+        DragEffect::MoveConnectionToGroup {
+            conn_id: "c1".to_owned(),
+            group: None
+        }
     );
 }
 
@@ -238,7 +261,9 @@ fn a_foreign_drop_on_a_group_passes_through_untouched() {
     // A table drag from the schema tree: no in-memory id, transfer says
     // nothing we know.
     assert!(m.group_drop(None, "team-b", &conns()).is_none());
-    assert!(m.group_drop(Some("public.users"), "team-b", &conns()).is_none());
+    assert!(m
+        .group_drop(Some("public.users"), "team-b", &conns())
+        .is_none());
     // And a drop naming a connection that no longer exists is just as
     // foreign: the store write would resurrect it.
     assert!(m.group_drop(Some("gone"), "team-b", &conns()).is_none());
@@ -251,10 +276,15 @@ fn the_transfer_payload_only_counts_when_it_names_a_live_connection() {
     // window (transfer only) may reorder this one's list only if it names a
     // connection this window still holds.
     let mut m = ConnectionDragMachine::default();
-    let effects = m.group_drop(Some("c4"), "team-a", &conns()).expect("foreign but live");
+    let effects = m
+        .group_drop(Some("c4"), "team-a", &conns())
+        .expect("foreign but live");
     assert_eq!(
         effects[0],
-        DragEffect::MoveConnectionToGroup { conn_id: "c4".to_owned(), group: Some("team-a".to_owned()) }
+        DragEffect::MoveConnectionToGroup {
+            conn_id: "c4".to_owned(),
+            group: Some("team-a".to_owned())
+        }
     );
 }
 
@@ -271,7 +301,10 @@ fn the_in_memory_id_wins_when_the_transfer_disagrees() {
         .expect("our drop");
     assert_eq!(
         effects[0],
-        DragEffect::MoveConnectionToGroup { conn_id: "c1".to_owned(), group: Some("team-b".to_owned()) }
+        DragEffect::MoveConnectionToGroup {
+            conn_id: "c1".to_owned(),
+            group: Some("team-b".to_owned())
+        }
     );
 
     // Same rule on the container drop: the reorder moves the dragged row,
@@ -431,7 +464,10 @@ fn a_cross_group_drop_onto_the_ungrouped_section_clears_the_group() {
     let effects = m.drop(None, &conns2).expect("our drop");
     assert_eq!(
         effects[0],
-        DragEffect::SaveConnectionGroup { conn_id: "c1".to_owned(), group: None }
+        DragEffect::SaveConnectionGroup {
+            conn_id: "c1".to_owned(),
+            group: None
+        }
     );
 }
 
@@ -456,7 +492,9 @@ fn a_drop_with_no_target_or_a_noop_reorder_still_unwinds_the_drag() {
     // preventDefaults first thing and unwinds the (empty) drag — but the
     // reorder never runs and nothing persists.
     let mut m = ConnectionDragMachine::default();
-    let effects = m.drop(Some("public.users"), &conns()).expect("container consumes");
+    let effects = m
+        .drop(Some("public.users"), &conns())
+        .expect("container consumes");
     assert_eq!(effects, vec![DragEffect::HideDragGhost]);
     assert_eq!(m.drag_conn_id(), None);
 }
@@ -487,7 +525,9 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
     }
 
     impl NativeConnectionFolders for Host {
-        fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> { Ok(self.view.clone()) }
+        fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
+            Ok(self.view.clone())
+        }
         fn begin(&self, _: NativeFolderIntent) -> Result<NativeFolderDraft, NativeFolderError> {
             Err(NativeFolderError::Unavailable)
         }
@@ -495,45 +535,95 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
         fn submit(&self, _: &str, _: &str) -> Result<NativeFolderOutcome, NativeFolderError> {
             Err(NativeFolderError::Unavailable)
         }
-        fn edit_navigator(&self, expected: &NativeFolderView, edit: &NativeNavigatorEdit)
-            -> Result<NativeFolderOutcome, NativeFolderError> {
+        fn edit_navigator(
+            &self,
+            expected: &NativeFolderView,
+            edit: &NativeNavigatorEdit,
+        ) -> Result<NativeFolderOutcome, NativeFolderError> {
             assert_eq!(&self.view, expected);
             self.edits.borrow_mut().push(edit.clone());
             Ok(NativeFolderOutcome::Unchanged)
         }
     }
 
-    impl DesktopAdapter for Host {
+    datazen_ui_api::default_desktop_ports!(Host);
+
+    impl datazen_ui_api::ports::ConnectionPort for Host {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Ok(conns().into_iter().map(|row| ConnectionProfile {
-                id: row.id, name: row.name, engine: "sqlite".into(), host: None,
-            }).collect())
+            Ok(conns()
+                .into_iter()
+                .map(|row| ConnectionProfile {
+                    id: row.id,
+                    name: row.name,
+                    engine: "sqlite".into(),
+                    host: None,
+                })
+                .collect())
         }
-        fn read_table_page(&mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>) -> Result<TablePage, String> {
+
+        fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> {
+            Some(self)
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Host {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
             panic!("Navigator pin/reorder must not open a connection")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("Navigator pin/reorder must not write rows")
         }
-        fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> { Some(self) }
     }
+
+    impl DesktopAdapter for Host {}
 
     let edits = Rc::new(RefCell::new(Vec::new()));
     let view_snapshot = NativeFolderView {
         deletable_names: Vec::new(),
         names: vec!["team-a".into(), "team-b".into()],
-        memberships: conns().iter().filter_map(|row| Some((row.id.clone(), row.group.clone()?))).collect(),
-        navigator: Some(conns().into_iter().map(|row| NativeNavigatorEntry {
-            id: row.id, group: row.group, pinned: false, last_connected_at: None,
-        }).collect()),
+        memberships: conns()
+            .iter()
+            .filter_map(|row| Some((row.id.clone(), row.group.clone()?)))
+            .collect(),
+        navigator: Some(
+            conns()
+                .into_iter()
+                .map(|row| NativeNavigatorEntry {
+                    id: row.id,
+                    group: row.group,
+                    pinned: false,
+                    last_connected_at: None,
+                })
+                .collect(),
+        ),
     };
     let mut state = AppState::default();
-    state.desktop = Box::new(Host { view: view_snapshot, edits: edits.clone() });
+    state.desktop = Box::new(Host {
+        view: view_snapshot,
+        edits: edits.clone(),
+    });
     state.sync_desktop_connections();
-    let mut rt = Runtime::new(state, view, (1200.0, 800.0), Env { system_dark: false, scale: 1.0 });
+    let mut rt = Runtime::new(
+        state,
+        view,
+        (1200.0, 800.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
     let settle = |rt: &mut Runtime<AppState>| {
-        for _ in 0..6 { rt.frame(1.0 / 60.0); }
+        for _ in 0..6 {
+            rt.frame(1.0 / 60.0);
+        }
         rt.settle_all();
     };
     settle(&mut rt);
@@ -547,10 +637,19 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
     assert!(rt.find("datazen-drag-ghost").is_some());
     rt.pointer_up(tx, ty - 5.0);
     settle(&mut rt);
-    assert_eq!(edits.borrow().as_slice(), [NativeNavigatorEdit::Move {
-        id: "c2".into(), group: Some("team-a".into()),
-        ordered_ids: Some(["c2", "c1", "c3", "c4"].into_iter().map(str::to_owned).collect()),
-    }]);
+    assert_eq!(
+        edits.borrow().as_slice(),
+        [NativeNavigatorEdit::Move {
+            id: "c2".into(),
+            group: Some("team-a".into()),
+            ordered_ids: Some(
+                ["c2", "c1", "c3", "c4"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            ),
+        }]
+    );
     assert!(rt.find("nav-conn-drop-before").is_none());
     assert!(rt.find("datazen-drag-ghost").is_none());
 
@@ -566,5 +665,11 @@ fn mounted_rows_dispatch_drag_targets_and_manage_pin_to_the_host() {
     };
     click(&mut rt, "navigator-manage-connection");
     click(&mut rt, "navigator-pin-connection");
-    assert_eq!(edits.borrow().last(), Some(&NativeNavigatorEdit::Pin { id: "c2".into(), pinned: true }));
+    assert_eq!(
+        edits.borrow().last(),
+        Some(&NativeNavigatorEdit::Pin {
+            id: "c2".into(),
+            pinned: true
+        })
+    );
 }

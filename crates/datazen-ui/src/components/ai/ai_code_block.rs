@@ -96,7 +96,10 @@
 //!   handler when `on_copy` is set, so a block without a clipboard host
 //!   never claims a copy it did not make.
 
-use rune::{col, icon, row, text, Color, El, LoopSpec, Tx};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use rune::{icon, text, Color, El, LoopSpec, Tx};
 use rune_kit::Kit;
 
 use super::ai_code_block_state::{
@@ -108,26 +111,22 @@ use crate::i18n::t;
 use crate::icons::{
     ICON_CHECK, ICON_CODE, ICON_COPY, ICON_MAXIMIZE_2, ICON_MINIMIZE_2, ICON_PLAY, ICON_PLUS,
 };
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use std::rc::Rc;
 
 /// React `onInsertSql`: insert `code` into the editor.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type InsertSqlFn<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// React `onRunCode`: run `code` as `language`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type RunCodeFn<S> = Rc<dyn Fn(&mut S, String, String)>;
 
 /// React `onNewQuery`: open a new query tab with `code`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type NewQueryFn<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// The host's clipboard write starter: write `code`, report a failure with
 /// [`AiCodeBlockState::fail_copy`] and the timer expiry with
 /// [`AiCodeBlockState::expire_copy_feedback`], both keyed by `request`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type CopyCodeFn<S> = Rc<dyn Fn(&mut S, String, u64)>;
 
 /// The code block. `read_state` and the five state functions locate the
@@ -137,7 +136,6 @@ pub type CopyCodeFn<S> = Rc<dyn Fn(&mut S, String, u64)>;
 /// the wiring track must keep one slot per rendered block (and a fresh
 /// slot when the block's `sqlDialect` prop changes, as a React remount
 /// would).
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub struct AiCodeBlock<S: 'static> {
     key: String,
     props: AiCodeBlockProps,
@@ -147,13 +145,23 @@ pub struct AiCodeBlock<S: 'static> {
     toggle_dialect_open: ToggleDialectOpenFn<S>,
     close_dialect: CloseDialectFn<S>,
     copy_pressed: CopyPressedFn<S>,
-    on_insert_sql: Option<InsertSqlFn<S>>,
-    on_run_code: Option<RunCodeFn<S>>,
-    on_new_query: Option<NewQueryFn<S>>,
-    on_copy: Option<CopyCodeFn<S>>,
+    callbacks: Callbacks<S>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
+crate::ui::callback_group! {
+    Callbacks<S> for AiCodeBlock<S> {
+        /// React `onInsertSql`; without it the insert button is not rendered.
+        on_insert_sql(&mut S, String);
+        /// React `onRunCode`; without it the run button is not rendered.
+        on_run_code(&mut S, String, String);
+        /// React `onNewQuery`; without it the new-query button is not rendered.
+        on_new_query(&mut S, String);
+        /// The host's clipboard write starter; without it the copy button
+        /// renders but does nothing, so it never claims a copy it did not make.
+        on_copy(&mut S, String, u64);
+    }
+}
+
 impl<S: 'static> AiCodeBlock<S> {
     /// `read_state` returns a clone of the block's state slot (the message
     /// wiring addresses one slot per rendered block by index — see
@@ -176,44 +184,15 @@ impl<S: 'static> AiCodeBlock<S> {
             toggle_dialect_open: Rc::new(toggle_dialect_open),
             close_dialect: Rc::new(close_dialect),
             copy_pressed: Rc::new(copy_pressed),
-            on_insert_sql: None,
-            on_run_code: None,
-            on_new_query: None,
-            on_copy: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// Override the key prefix (two blocks can then share one state slot
-    /// only if their callers keep the prefixes distinct — and they
-    /// should not share a slot at all; see the struct docs).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
-
-    /// React `onInsertSql`; without it the insert button is not rendered.
-    pub fn on_insert_sql(mut self, on_insert_sql: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_insert_sql = Some(Rc::new(on_insert_sql));
-        self
-    }
-
-    /// React `onRunCode`; without it the run button is not rendered.
-    pub fn on_run_code(mut self, on_run_code: impl Fn(&mut S, String, String) + 'static) -> Self {
-        self.on_run_code = Some(Rc::new(on_run_code));
-        self
-    }
-
-    /// React `onNewQuery`; without it the new-query button is not rendered.
-    pub fn on_new_query(mut self, on_new_query: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_new_query = Some(Rc::new(on_new_query));
-        self
-    }
-
-    /// The host's clipboard write starter; without it the copy button
-    /// renders but does nothing, so it never claims a copy it did not make.
-    pub fn on_copy(mut self, on_copy: impl Fn(&mut S, String, u64) + 'static) -> Self {
-        self.on_copy = Some(Rc::new(on_copy));
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two blocks can then share one state slot
+        /// only if their callers keep the prefixes distinct — and they
+        /// should not share a slot at all; see the struct docs).
+        pub key: impl Into<String> => Into::into;
     }
 
     /// Builds the inline block, or the fullscreen tree while
@@ -264,8 +243,7 @@ impl<S: 'static> AiCodeBlock<S> {
             SqlCodeBlock::<S>::new(&code)
                 .build(dark)
                 .key(format!("{}-sql", self.key))
-                .grow(1.0)
-                .min_h(0.0)
+                .flex_height()
         } else {
             self.content(k, false, true)
         };
@@ -292,13 +270,8 @@ impl<S: 'static> AiCodeBlock<S> {
     ) -> El {
         // React: `my-2 overflow-hidden rounded-md border border-edge
         // bg-surface` + `animate-pulse` while streaming.
-        let mut root = col()
-            .key(self.key.clone())
-            .w_full()
-            .min_w(0.0)
-            .border(1.0, k.c.border_base)
-            .radius(k.radius.sm)
-            .fill(k.c.bg_base);
+        let mut root =
+            layout::flexible_column(self.key.clone()).framed(k, k.radius.sm, k.c.bg_base);
         if self.props.is_streaming {
             root = root.looping(LoopSpec::opacity(2.0, 0.0, 0.5, 1.0));
         }
@@ -327,9 +300,7 @@ impl<S: 'static> AiCodeBlock<S> {
         layer: &mut Vec<El>,
         content: El,
     ) -> El {
-        col()
-            .key(format!("{}-fullscreen", self.key))
-            .w_full()
+        layout::full_column(format!("{}-fullscreen", self.key))
             .h_full()
             .fill(k.c.bg_base)
             .child(self.header(k, state, is_sql, layer, true))
@@ -350,9 +321,7 @@ impl<S: 'static> AiCodeBlock<S> {
         // React inline: `flex items-center justify-between gap-2 border-b
         // border-edge bg-surface-alt px-2 py-1`; fullscreen: `px-3 py-1.5`
         // with no alt fill.
-        let mut header = row()
-            .key(format!("{}-header", self.key))
-            .w_full()
+        let mut header = layout::full_row(format!("{}-header", self.key))
             .items_center()
             .justify_between()
             .gap(8.0)
@@ -364,10 +333,7 @@ impl<S: 'static> AiCodeBlock<S> {
         }
 
         // React: `flex items-center gap-1.5 min-w-0`, Code2 plus the label.
-        let mut left = row()
-            .key(format!("{}-header-left", self.key))
-            .items_center()
-            .gap(6.0)
+        let mut left = layout::control_group(format!("{}-header-left", self.key), 6.0)
             .child(
                 icon(&ICON_CODE, if fullscreen { 14.0 } else { 12.0 })
                     .color(k.c.text_muted)
@@ -431,15 +397,12 @@ impl<S: 'static> AiCodeBlock<S> {
     /// icon-only buttons carry their `title` as the a11y label;
     /// fullscreen shows the text beside the icon, as React does.
     fn actions(&self, k: &Kit, state: &AiCodeBlockState, is_sql: bool, fullscreen: bool) -> El {
-        let mut actions = row()
-            .key(format!("{}-actions", self.key))
-            .items_center()
-            .gap(2.0);
+        let mut actions = layout::control_group(format!("{}-actions", self.key), 2.0);
 
         // Run (SQL only): React `text-emerald-400`, icon-only inline,
         // icon + `chat.runCode` fullscreen.
         if is_sql {
-            if let Some(on_run_code) = self.on_run_code.clone() {
+            if let Some(on_run_code) = self.callbacks.on_run_code.clone() {
                 let code = self.props.code.clone();
                 let language = run_language(&self.props.language).to_owned();
                 let mut run = self.tiny_button(
@@ -459,7 +422,7 @@ impl<S: 'static> AiCodeBlock<S> {
 
         // Insert to Editor (SQL only): React text-only in both modes.
         if is_sql {
-            if let Some(on_insert_sql) = self.on_insert_sql.clone() {
+            if let Some(on_insert_sql) = self.callbacks.on_insert_sql.clone() {
                 let code = self.props.code.clone();
                 let mut insert = self.tiny_button(
                     k,
@@ -478,7 +441,7 @@ impl<S: 'static> AiCodeBlock<S> {
 
         // New Query (SQL only): icon-only inline, icon + text fullscreen.
         if is_sql {
-            if let Some(on_new_query) = self.on_new_query.clone() {
+            if let Some(on_new_query) = self.callbacks.on_new_query.clone() {
                 let code = self.props.code.clone();
                 let mut new_query = self.tiny_button(
                     k,
@@ -516,7 +479,7 @@ impl<S: 'static> AiCodeBlock<S> {
             k.c.text_muted,
             copy_text,
         );
-        if let Some(on_copy) = self.on_copy.clone() {
+        if let Some(on_copy) = self.callbacks.on_copy.clone() {
             let code = self.props.code.clone();
             let copy_pressed = self.copy_pressed.clone();
             copy = copy.on_press(move |s: &mut S| {
@@ -573,11 +536,7 @@ impl<S: 'static> AiCodeBlock<S> {
         text_label: Option<String>,
     ) -> El {
         let label_key = format!("{key}-label");
-        let mut button = row()
-            .key(key)
-            .role("button")
-            .focusable(true)
-            .label(label.to_owned())
+        let mut button = crate::ui::button::action(key, label.to_owned())
             .items_center()
             .gap(4.0)
             .px(6.0)
@@ -588,12 +547,8 @@ impl<S: 'static> AiCodeBlock<S> {
             button = button.child(icon(glyph, 10.0).color(icon_color).a11y_hidden());
         }
         if let Some(text_label) = text_label {
-            button = button.child(
-                text(text_label)
-                    .key(label_key)
-                    .font(k.ty.text_xsmall)
-                    .color(icon_color),
-            );
+            button =
+                button.child(styled_text(text_label, k.ty.text_xsmall, icon_color).key(label_key));
         }
         button
     }
@@ -605,15 +560,12 @@ impl<S: 'static> AiCodeBlock<S> {
     /// (`whitespace-pre-wrap`); SQL does not (CodeMirror's horizontal
     /// scroll).
     fn content(&self, k: &Kit, is_sql: bool, fullscreen: bool) -> El {
-        let mut content = col()
-            .key(format!("{}-content", self.key))
-            .w_full()
-            .min_w(0.0);
+        let mut content = layout::flexible_column(format!("{}-content", self.key));
         if !fullscreen && is_sql {
             content = content.max_h(240.0).scroll_xy();
         }
         if fullscreen {
-            content = content.grow(1.0).min_h(0.0).scroll_xy();
+            content = content.flex_height().scroll_xy();
         }
         if !is_sql {
             // React's `<pre>`: `p-2` inline, `p-4` fullscreen.
@@ -621,10 +573,8 @@ impl<S: 'static> AiCodeBlock<S> {
                 .px(if fullscreen { 16.0 } else { 8.0 })
                 .py(if fullscreen { 16.0 } else { 8.0 });
         }
-        let mut code = text(self.props.code.clone())
+        let mut code = crate::ui::typography::code(k, self.props.code.clone())
             .key(format!("{}-code", self.key))
-            .font(k.ty.mono)
-            .color(k.c.text_base)
             .selectable(true);
         if !is_sql {
             code = code.wrap();

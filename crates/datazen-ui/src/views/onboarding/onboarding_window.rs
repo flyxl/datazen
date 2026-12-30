@@ -59,7 +59,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, El};
+use rune::{col, El};
 
 use super::brand_sidebar::BrandSidebar;
 use crate::ui::kit::kit;
@@ -102,20 +102,15 @@ impl<S: 'static> OnboardingWindow<S> {
         }
     }
 
-    /// The sidebar's app version (React: the platform port's
-    /// `getAppVersion()`; `None` keeps BrandSidebar's `'…'` default).
-    #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
-    pub fn version(mut self, version: impl Into<String>) -> Self {
-        self.version = Some(version.into());
-        self
-    }
-
-    /// The wizard slot (T114): the children of React's `<main>` — the
-    /// padded step area plus the `WizardFooter` — as one host-built `El`.
-    #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
-    pub fn wizard(mut self, wizard: El) -> Self {
-        self.wizard = Some(wizard);
-        self
+    crate::ui::setters! {
+        /// The sidebar's app version (React: the platform port's
+        /// `getAppVersion()`; `None` keeps BrandSidebar's `'…'` default).
+        #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
+        pub version: impl Into<String> => Into::into => Some;
+        /// The wizard slot (T114): the children of React's `<main>` — the
+        /// padded step area plus the `WizardFooter` — as one host-built `El`.
+        #[allow(dead_code)] // the wizard host wiring (T114) is the production consumer
+        pub wizard: El => Some;
     }
 
     /// React `handleComplete`: the completion IPC action the wizard calls
@@ -134,9 +129,8 @@ impl<S: 'static> OnboardingWindow<S> {
         self.on_complete.clone()
     }
 
-    pub(crate) fn viewport_width(mut self, width: f32) -> Self {
-        self.viewport_width = Some(width);
-        self
+    crate::ui::setters! {
+        pub(crate) viewport_width: f32 => Some;
     }
 
     /// Paint the window with the host's current system appearance.
@@ -167,9 +161,7 @@ impl<S: 'static> OnboardingWindow<S> {
         // React's wizard root: `flex h-screen bg-surface text-fg` with the
         // `onboarding-wizard` testid (verbatim — this shell absorbs the
         // wizard's root row until T114 fills the slot).
-        row()
-            .key("onboarding-wizard")
-            .w_full()
+        crate::ui::layout::full_row("onboarding-wizard")
             .h_full() // h-screen: the window root fills the OS window
             .fill(k.c.surface_base) // bg-surface
             .child(sidebar.build(dark))

@@ -44,11 +44,21 @@ impl Fixture {
     }
 }
 
-impl DesktopAdapter for Fixture {
+datazen_ui_api::default_desktop_ports!(Fixture, except AiPort);
+
+impl datazen_ui_api::ports::AiPort for Fixture {
+    fn native_approval_port(&mut self) -> Option<&mut dyn NativeApprovalPort> {
+        Some(self)
+    }
+}
+
+impl datazen_ui_api::ports::ConnectionPort for Fixture {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for Fixture {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -63,11 +73,9 @@ impl DesktopAdapter for Fixture {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
-
-    fn native_approval_port(&mut self) -> Option<&mut dyn NativeApprovalPort> {
-        Some(self)
-    }
 }
+
+impl DesktopAdapter for Fixture {}
 
 impl NativeApprovalPort for Fixture {
     fn poll_approvals(&mut self) -> Vec<ApprovalEvent> {

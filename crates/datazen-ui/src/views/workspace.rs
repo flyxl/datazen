@@ -1,23 +1,19 @@
 //! View functions for the DataZen Rune UI.
-#![allow(unused_imports)]
 
 use super::*;
 use crate::i18n::t;
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 
 use crate::constants::*;
-use crate::icons::{self, section_icon};
-use crate::state_def::{AppState, StructureState, WidgetBarsState};
-use crate::types::{ResultView, Section, TableView, Tool};
-use crate::{splitter, sql_editor};
-use datazen_ui_api::{
-    ColumnDraft, ConnectionProfile, DashboardWidget, MemoryWorkspace, ProgressSnapshot, QueryApi,
-    Setting, SettingsApi, TabKind, Workflow, WorkflowStepResult, WorkspaceApi,
-};
-use rune::tok::{self, type_};
-use rune::{col, row, text, Color, Cx, El};
+use crate::splitter;
+use crate::state_def::AppState;
+use crate::types::{ResultView, Section, TableView};
+use rune::tok;
+use rune::{col, row, text, El};
 
-use crate::ui::palette;
-use rune::{FileDialogOptions, TextEdit, Tx};
+use rune::Tx;
 
 // The windows/workspace subtree ports. One mod line per ported React file;
 // the workspace/ directory mirrors the React layout (WappIcon.tsx is its
@@ -95,15 +91,12 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     if let Some(workbench) = &state.native_kv {
         return super::native_kv::workbench_view(state, workbench, theme, dark);
     }
-    crate::data_grid::freeze::mount_menu(state, dark, layer);
+    crate::data_grid::freeze::mount_menu(state, dark, layer, super::native_table_import::grid_item);
     crate::data_grid::date_picker::mount(state, dark, layer);
     crate::data_grid::binary_load::mount(state, dark, layer);
     crate::data_grid::native_column_stats::mount(state, dark, layer);
     crate::data_grid::native_column_presentation::mount(state, dark, layer);
-    let table_selected = state
-        .tabs
-        .selected()
-        .is_some_and(|tab| tab.kind == TabKind::Table);
+    let table_selected = state.tabs.selected_table().is_some();
     let content = if let Some((database, schema)) = state.visible_er_schema() {
         super::er::open_table::mount(state, dark, layer);
         er_view(state, database, schema, theme, dark)
@@ -116,22 +109,14 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
         .as_ref()
         .filter(|_| table_selected && !state.selected_bound_view())
     {
-        col()
-            .key("table-read-error")
-            .w_full()
+        crate::ui::layout::full_column("table-read-error")
             .padding(16.0)
             .gap(8.0)
-            .child(
-                text(error.clone())
-                    .font(type_::LABEL)
-                    .color(theme.text)
-                    .w_full(),
-            )
+            .child(typography::label(theme, error.clone()).w_full())
             .children(state.table_page_size_retry_owner().map(|(owner, read)| {
                 rune_kit::Button::new(t("common.retry"))
                     .on_press(move |state: &mut AppState| state.retry_table_page_size(&owner, read))
-                    .build(crate::ui::kit::kit(dark))
-                    .key("table-page-size-retry")
+                    .build_keyed(crate::ui::kit::kit(dark), "table-page-size-retry")
             }))
     } else if let Some(owner) = state.selected_bound_table() {
         if state.bound_structure_is_current(owner) {
@@ -147,25 +132,21 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     {
         home
     } else if state.connected_global_history_owner().is_some() {
-        col()
-            .key("connected-home-recent")
-            .w_full()
+        crate::ui::layout::full_column("connected-home-recent")
             .padding(20.0)
             .child(super::connections_home::recent_queries_card(state, dark))
     } else {
         workspace_empty(theme)
     };
     let content = if let Some(notice) = super::navigator_saved_delete::workspace_notice(state) {
-        col()
-            .key("workspace-saved-delete-feedback")
-            .w_full()
+        crate::ui::layout::full_column("workspace-saved-delete-feedback")
             .h_full()
             .child(super::notice_row(
                 "workspace-saved-delete-notice",
                 notice,
                 theme,
             ))
-            .child(col().grow(1.0).min_h(0.0).w_full().child(content))
+            .child(col().flex_height().w_full().child(content))
     } else {
         content
     };
@@ -176,15 +157,10 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
     // right-hand `<aside>`) rides beside the workspace content; the
     // content takes the leftover width and the panel's header selects
     // push their listboxes into the root-level `layer`.
-    row()
-        .key("workspace-with-ai-chat")
-        .w_full()
+    crate::ui::layout::full_row("workspace-with-ai-chat")
         .h_full()
         .child(
-            col()
-                .key("workspace-content")
-                .grow(1.0)
-                .min_w(0.0)
+            crate::ui::layout::split_column("workspace-content")
                 .min_h(0.0)
                 .child(content),
         )
@@ -195,35 +171,25 @@ pub fn workspace_body(state: &AppState, theme: tok::Theme, dark: bool, layer: &m
 /// columns) draw collapsed, showing the column count. Boxes drag; their
 /// positions live in UI state.
 pub fn workspace_empty(theme: tok::Theme) -> El {
-    col()
-        .key("workspace-empty")
-        .w_full()
+    crate::ui::layout::full_column("workspace-empty")
         .h(220.0)
         .px(20.0)
         .py(20.0)
         .gap(12.0)
         .radius(12.0)
         .fill(theme.control_off)
-        .child(text("No tab open").font(type_::TITLE).color(theme.text))
+        .child(typography::title(theme, "No tab open"))
         .child(
-            text(
+            typography::secondary_label(
+                theme,
                 "Open a table from the session object tree, or start a new query from the sidebar.",
             )
-            .font(type_::LABEL)
-            .color(theme.text_secondary)
             .w_full(),
         )
 }
-/// The stock SQLite table route, not a stale page, query result, or drawer.
-pub(super) fn live_sqlite_table_page(state: &AppState) -> bool {
-    state.live_native_table_page()
-        && state.desktop_connection.as_ref().is_some_and(|id| {
-            state.desktop_connections.as_ref().is_some_and(|profiles| {
-                profiles
-                    .iter()
-                    .any(|profile| &profile.id == id && profile.engine == "sqlite")
-            })
-        })
+/// A loaded file table page with a current profile.
+pub(super) fn live_file_table_page(state: &AppState) -> bool {
+    state.live_native_table_page() && state.has_file_table_profile()
 }
 
 pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
@@ -240,9 +206,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         TableView::Columns if bound => super::bound_columns_view(state, theme),
         TableView::Data if state.selected_bound_view() && state.table_read_error.is_some() => {
             let error = state.table_read_error.as_deref().unwrap_or_default();
-            col()
-                .key("table-read-error")
-                .w_full()
+            crate::ui::layout::full_column("table-read-error")
                 .grow(1.0)
                 .center()
                 .padding(16.0)
@@ -255,7 +219,7 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             // React's DataTable scroll area inherits the parent bg-surface.
             // Give this table canvas that role without changing the status
             // wells, cells, or any query/result-preview surface.
-            let table_chrome = live_sqlite_table_page(state) || state.selected_bound_view();
+            let table_chrome = live_file_table_page(state) || state.selected_bound_view();
             let live_table = state.live_native_table_page();
             crate::data_grid::filter_sql::mount(state, dark, layer);
             let viewport = if table_chrome {
@@ -288,14 +252,14 @@ pub fn table_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         }
         TableView::ForeignKeys => foreign_keys_view(state, &title, theme),
     };
-    let workspace = col().key("table-workspace").w_full();
+    let workspace = crate::ui::layout::full_column("table-workspace");
     let workspace = if matches!(
         state.table_view,
         TableView::Data | TableView::Ddl | TableView::Columns | TableView::Indexes
     ) || state.selected_bound_view()
     {
         // Give each scrolling pane the remaining workspace height.
-        workspace.grow(1.0).min_h(0.0)
+        workspace.flex_height()
     } else {
         workspace
     };
@@ -314,9 +278,7 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
     // surface-alt strip. Each real action takes its own label width + 20pt
     // insets; the focusable pressed control uses a 2pt bottom indicator
     // instead of tinting the whole selected tab.
-    let mut strip = row()
-        .key("table-view-switcher")
-        .w_full()
+    let mut strip = crate::ui::layout::full_row("table-view-switcher")
         .h(37.0)
         .shrink()
         .fill(k.c.layer_02)
@@ -333,16 +295,12 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
         let activate = move |state: &mut AppState, _: &mut Tx| {
             state.set_mounted_table_view(selected, mounted_owner.as_ref(), view);
         };
-        let mut tab = row()
-            .key(key)
+        let mut tab = crate::ui::button::action(key, label)
             .h(36.0)
             .px(20.0)
             .shrink()
             .center_y()
-            .role("button")
-            .label(label)
             .checked(active)
-            .focusable(true)
             .focus_ring(2.0, 2.5, k.c.border_focus)
             .child(
                 text(label)
@@ -378,17 +336,10 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
     }
     if let Some(target) = bound.filter(|_| is_view) {
         let name = state
-            .desktop_connections
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|profile| profile.id == target.connection)
+            .desktop_profile(&target.connection)
             .map_or(target.connection.as_str(), |profile| profile.name.as_str());
-        let context_path = super::panel_content_renderer::format_context_path(
-            name,
-            Some(&target.database),
-            Some(&target.schema),
-        );
+        let context_path =
+            super::format_context_path(name, Some(&target.database), Some(&target.schema));
         strip = strip.child(row().grow(1.0)).child(
             row().h(36.0).shrink().px(16.0).center_y().child(
                 text(context_path)
@@ -416,16 +367,13 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     let running = state.query_loading_for_editor() || state.native_query_selected();
 
     let notice = state.query_notice.as_ref().map(|msg| {
-        row().key("query-notice").w_full().h(20.0).center_y().child(
-            text(msg.clone())
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        )
+        crate::ui::layout::full_row("query-notice")
+            .h(20.0)
+            .center_y()
+            .child(typography::secondary_label(theme, msg.clone()))
     });
 
-    let selected_result = state
-        .selected_query_result
-        .and_then(|id| state.query_result_tabs.iter().find(|tab| tab.id == id));
+    let selected_result = state.selected_result();
     let execution_stats = selected_result.and_then(|tab| tab.execution_stats);
     let selected_error = selected_result.and_then(|tab| {
         tab.error_key.map(|key| {
@@ -501,9 +449,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                     copied: false,
                 };
                 Some(
-                    col()
-                        .key("result-workspace")
-                        .w_full()
+                    crate::ui::layout::full_column("result-workspace")
                         .child(build::<AppState>(&summary, None, None, dark)),
                 )
             }
@@ -547,10 +493,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         || !state.query_result_tabs.is_empty()
         || explain.is_some()
         || result_body.is_some();
-    let editor = col()
-        .key("query-editor-pane")
-        .w_full()
-        .min_w(0.0)
+    let editor = crate::ui::layout::flexible_column("query-editor-pane")
         .min_h(QUERY_EDITOR_HEIGHT_MIN as f32)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
@@ -584,10 +527,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     crate::query_editor_tabs::execution_ask::mount(state, dark, layer);
     crate::query_editor_tabs::execution_review::mount(state, dark, layer);
     super::result_workspace::live_write::preview(state, dark, layer);
-    let mut main = col()
-        .key("query-main")
-        .grow(1.0)
-        .min_w(0.0)
+    let mut main = crate::ui::layout::split_column("query-main")
         .min_h(0.0)
         .h_full()
         .child(query_toolbar::view(state, theme, dark, layer))
@@ -613,14 +553,10 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 240.min(max),
             ))
             .child(
-                col()
-                    .key("query-history-dock")
-                    .w_full()
+                crate::ui::layout::full_column("query-history-dock")
                     .h(height as f32)
                     .child(
-                        col()
-                            .key("query-sidebar-pane")
-                            .w_full()
+                        crate::ui::layout::full_column("query-sidebar-pane")
                             .h_full()
                             .child(query_sidebar(
                                 state,
@@ -679,9 +615,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         }
     } else {
         main = main.child(
-            row()
-                .key("query-results")
-                .w_full()
+            crate::ui::layout::full_row("query-results")
                 .h(30.0)
                 .center_y()
                 .justify_center()
@@ -696,7 +630,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         );
     }
 
-    let workspace = row().key("query-tab").w_full().h_full().gap(0.0);
+    let workspace = crate::ui::layout::full_row("query-tab").h_full().gap(0.0);
     let lanes = row().key("query-dual-layout").h_full().gap(0.0);
     use crate::types::QuerySidebarPanel::{Favorites, History, Snippets};
     let favorites = state.query_sidebar_shows(Favorites);
@@ -708,9 +642,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             Snippets => "query-saved-snippets-dock",
         };
         col().key(key).w(width as f32).shrink().h_full().child(
-            col()
-                .key("query-sidebar-pane")
-                .w_full()
+            crate::ui::layout::full_column("query-sidebar-pane")
                 .h_full()
                 .child(query_sidebar(state, theme, dark, panel, dual)),
         )
@@ -739,7 +671,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             .child(pane(History, right, true));
         return workspace.child(query_library::dock_viewport(
             if sizes.is_some() {
-                pair.w_full().min_w(0.0)
+                pair.fit_width()
             } else {
                 pair.w(query_library::DUAL_CONTENT_MIN as f32)
             },
@@ -788,10 +720,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             ))
             .child(main),
     };
-    workspace.child(query_library::dock_viewport(
-        lanes.w_full().min_w(0.0),
-        false,
-    ))
+    workspace.child(query_library::dock_viewport(lanes.fit_width(), false))
 }
 
 #[cfg(target_os = "linux")]
@@ -824,9 +753,7 @@ fn query_sidebar(
     dock_panel: crate::types::QuerySidebarPanel,
     dual: bool,
 ) -> El {
-    let mut tabs = row()
-        .key("query-sidebar-tabs")
-        .w_full()
+    let mut tabs = crate::ui::layout::full_row("query-sidebar-tabs")
         .h(28.0)
         .gap(4.0)
         .center_y();
@@ -847,11 +774,10 @@ fn query_sidebar(
                 } else {
                     theme.control_off
                 })
-                .child(
-                    text(t(query_library::label_key(panel)).to_owned())
-                        .font(type_::LABEL)
-                        .color(theme.text),
-                )
+                .child(typography::label(
+                    theme,
+                    t(query_library::label_key(panel)).to_owned(),
+                ))
                 .on_press(move |s: &mut AppState| s.select_query_sidebar(panel)),
         );
     }
@@ -866,11 +792,7 @@ fn query_sidebar(
     };
 
     let content = if dock_panel == Favorites {
-        col()
-            .key("query-favorites-dock-scroll")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        crate::ui::layout::pane("query-favorites-dock-scroll")
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
@@ -878,9 +800,7 @@ fn query_sidebar(
     } else {
         content
     };
-    let sidebar = col()
-        .key("query-sidebar")
-        .w_full()
+    let sidebar = crate::ui::layout::full_column("query-sidebar")
         .h_full()
         .gap(6.0)
         .py(9.0)
@@ -961,32 +881,30 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
             .collect(),
         status @ (Rows::Pending | Rows::Unavailable) => {
             let pending = matches!(status, Rows::Pending);
-            return col().key("query-favorites-panel").w_full().gap(4.0).child(
-                text(if pending {
-                    t("common.loading")
-                } else {
-                    t("common.error")
-                })
+            return crate::ui::layout::stack("query-favorites-panel", 4.0).child(
+                typography::secondary_label(
+                    theme,
+                    if pending {
+                        t("common.loading")
+                    } else {
+                        t("common.error")
+                    },
+                )
                 .key(if pending {
                     "query-favorites-loading"
                 } else {
                     "query-favorites-error"
-                })
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+                }),
             );
         }
     };
-    let mut panel = col().key("query-favorites-panel").w_full().gap(4.0);
+    let mut panel = crate::ui::layout::stack("query-favorites-panel", 4.0);
     if let Some(root) = state.desktop.favorites_root() {
         panel = panel.child(root_hint(&root, dark));
     }
     if rows.is_empty() {
         panel = panel.child(
-            text(t("query.noFavorites"))
-                .key("query-favorites-empty")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+            typography::secondary_label(theme, t("query.noFavorites")).key("query-favorites-empty"),
         );
         return panel;
     }
@@ -1063,13 +981,10 @@ fn open_toolbar_favorite(
 
 fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
     let snippets = state.host_snippets();
-    let mut panel = col().key("query-snippets-panel").w_full().gap(4.0);
+    let mut panel = crate::ui::layout::stack("query-snippets-panel", 4.0);
     if snippets.is_empty() {
         panel = panel.child(
-            text("No snippets yet")
-                .key("query-snippets-empty")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+            typography::secondary_label(theme, "No snippets yet").key("query-snippets-empty"),
         );
         return panel;
     }
@@ -1077,15 +992,13 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
         let sql = snippet.sql.clone();
         let name = snippet.name.clone();
         panel = panel.child(
-            row()
-                .key(format!("query-snippet-{index}"))
-                .w_full()
+            crate::ui::layout::full_row(format!("query-snippet-{index}"))
                 .h(24.0)
                 .px(6.0)
                 .center_y()
                 .radius(6.0)
                 .fill(theme.bg)
-                .child(text(name).font(type_::LABEL).color(theme.text))
+                .child(typography::label(theme, name))
                 .on_press(move |s: &mut AppState| s.insert_snippet_sql(&sql)),
         );
     }
@@ -1094,8 +1007,5 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
 
 /// A5: the result workspace — table/chart toggle, find bar, status and body.
 pub fn query_selected(state: &AppState) -> bool {
-    state
-        .tabs
-        .selected()
-        .is_some_and(|tab| tab.kind == TabKind::Query)
+    state.tabs.selected_query().is_some()
 }

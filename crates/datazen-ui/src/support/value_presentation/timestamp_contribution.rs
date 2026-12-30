@@ -49,18 +49,16 @@ use std::rc::Rc;
 use serde_json::json;
 
 use crate::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ConfigValidationProblem, ConfigValidationResult,
-    PreparedPresentation, PresentationEnvironment, PresentationPrepareInput, PresentationResult,
-    SemanticKind, ValuePresentationContribution, VersionedPresentationConfig,
+    ColumnPresentationOverride, ConfigValidationResult, PreparedPresentation,
+    PresentationEnvironment, PresentationPrepareInput, PresentationResult, SemanticKind,
+    ValuePresentationContribution, VersionedPresentationConfig,
 };
-use crate::support::value_presentation::temporal_math::TemporalFormatError;
 use crate::support::value_presentation::temporal_math::{
     parse_unix_value, parse_wall_clock_text, parse_zoned_timestamp, wall_clock_to_instant,
-    InstantParts, TemporalParseError, UnixUnit, WallClockTextParse, WallComponents,
-    WallToInstantError,
+    InstantParts, UnixUnit, WallClockTextParse, WallComponents,
 };
 use crate::support::value_presentation::timestamp_config::{
-    validate_timestamp_options, FormatSerde, TimestampInterpretation, TimestampOptions,
+    validate_timestamp_options, TimestampInterpretation, TimestampOptions,
     TimestampOptionsValidation, UnixUnitSerde,
 };
 use crate::support::value_presentation::timestamp_format::{format_timestamp_output, TimeZoneSpec};
@@ -76,53 +74,12 @@ pub const TIMESTAMP_CONTRIBUTION_CONFIG_VERSION: u32 = 1;
 /// config). Only validated fields appear; `sourceTimeZone` is absent when
 /// unset — validateTimestampOptions' canonical shape.
 pub fn timestamp_options_to_config_value(options: &TimestampOptions) -> serde_json::Value {
-    let interpretation = match &options.interpretation {
-        TimestampInterpretation::Unix { unit } => json!({
-            "kind": "unix",
-            "unit": match unit {
-                UnixUnitSerde::Seconds => "seconds",
-                UnixUnitSerde::Milliseconds => "milliseconds",
-            },
-        }),
-        TimestampInterpretation::Native => json!({ "kind": "native" }),
-        TimestampInterpretation::Text => json!({ "kind": "text" }),
-    };
-    let zone = |spec: &TimeZoneSpec| match spec {
-        TimeZoneSpec::Iana { name } => json!({ "kind": "iana", "name": name }),
-        TimeZoneSpec::Utc => json!({ "kind": "utc" }),
-        TimeZoneSpec::Local => json!({ "kind": "local" }),
-    };
-    let format = match options.format {
-        FormatSerde::Iso => "iso",
-        FormatSerde::IsoTz => "iso-tz",
-        FormatSerde::Locale => "locale",
-    };
-    match &options.source_time_zone {
-        None => json!({
-            "interpretation": interpretation,
-            "format": format,
-            "displayTimeZone": zone(&options.display_time_zone),
-        }),
-        Some(source) => json!({
-            "interpretation": interpretation,
-            "format": format,
-            "displayTimeZone": zone(&options.display_time_zone),
-            "sourceTimeZone": zone(source),
-        }),
-    }
+    json!(options)
 }
 
 fn validate_timestamp_config(input: &serde_json::Value) -> ConfigValidationResult {
     match validate_timestamp_options(input) {
-        TimestampOptionsValidation::Err(problems) => ConfigValidationResult::Err(
-            problems
-                .into_iter()
-                .map(|problem| ConfigValidationProblem {
-                    path: problem.path,
-                    message: problem.message,
-                })
-                .collect(),
-        ),
+        TimestampOptionsValidation::Err(problems) => ConfigValidationResult::Err(problems),
         TimestampOptionsValidation::Ok(options) => {
             ConfigValidationResult::Ok(timestamp_options_to_config_value(&options))
         }

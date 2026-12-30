@@ -47,13 +47,13 @@
 // The production consumer is the chat panel wiring (the input area's
 // placeholder swaps when the wiring carries the items); until then the
 // component tests are the only callers.
-#![allow(dead_code)]
 
-use rune::{col, text, El};
+use rune::El;
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
 use crate::ui::palette::{ai_amber_border, ai_amber_fill, ai_amber_text};
+use crate::ui::typography::styled_text;
 
 /// One attached AI context item (`types/index.ts:226`). The notice reads
 /// only the kind; id and name travel with it so a wiring can hand its
@@ -97,11 +97,10 @@ impl<'a> AiEgressNotice<'a> {
         }
     }
 
-    /// The settings store's `aiStrictEgress` (default `true`): only an
-    /// explicit `false` relaxes the notice.
-    pub fn strict_egress(mut self, strict: bool) -> Self {
-        self.strict_egress = strict;
-        self
+    crate::ui::setters! {
+        /// The settings store's `aiStrictEgress` (default `true`): only an
+        /// explicit `false` relaxes the notice.
+        pub strict_egress: bool;
     }
 
     /// React's `contextFiles` filter (`AiEgressNotice.tsx:16`): the
@@ -151,11 +150,7 @@ impl<'a> AiEgressNotice<'a> {
             return None;
         }
         let k = kit(dark);
-        let mut notice = col()
-            .key("ai-egress-notice")
-            .w_full()
-            .min_w(0.0)
-            .gap(2.0)
+        let mut notice = crate::ui::layout::flexible_stack("ai-egress-notice", 2.0)
             .px(8.0)
             .py(6.0)
             .radius(k.radius.sm)
@@ -163,28 +158,26 @@ impl<'a> AiEgressNotice<'a> {
             .fill(ai_amber_fill(dark));
         if let Some(summary) = summary {
             notice = notice.child(
-                text(summary)
+                styled_text(summary, k.ty.text_xsmall_medium, ai_amber_text(dark))
                     .key("ai-egress-summary")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(ai_amber_text(dark))
                     .wrap(),
             );
         }
         if let Some(database) = database {
             notice = notice.child(
-                text(database)
-                    .key("ai-egress-database")
-                    .font(k.ty.text_xsmall)
-                    .color(k.alpha(ai_amber_text(dark), 0.70))
-                    .wrap(),
+                styled_text(
+                    database,
+                    k.ty.text_xsmall,
+                    k.alpha(ai_amber_text(dark), 0.70),
+                )
+                .key("ai-egress-database")
+                .wrap(),
             );
         }
         for (index, message) in messages.into_iter().enumerate() {
             notice = notice.child(
-                text(message)
+                styled_text(message, k.ty.text_xsmall, ai_amber_text(dark))
                     .key(format!("ai-egress-message-{index}"))
-                    .font(k.ty.text_xsmall)
-                    .color(ai_amber_text(dark))
                     .wrap(),
             );
         }

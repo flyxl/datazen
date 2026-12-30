@@ -6,7 +6,7 @@ use crate::history::{
 use crate::live::{host_registry, HostJob};
 use crate::store::{test_support::sqlite_config, FileConnectionRepository};
 use datazen_driver_api::Value;
-use datazen_ui_api::native_transfer::SqliteReadComparison;
+use datazen_ui_api::native_transfer::FileReadComparison;
 use datazen_ui_api::{AdapterDelivery, AdapterJob, ConnectionProfile, DesktopAdapter};
 
 struct Fixture {
@@ -24,7 +24,9 @@ impl Fixture {
             FileConnectionRepository::open(&dir.join("connections.json")).unwrap(),
         ));
         let registry = Arc::new(host_registry());
-        let driver = live_transfer::driver(&registry).await.unwrap();
+        let driver = crate::live::transfer_support::file_driver(&registry)
+            .await
+            .unwrap();
         let mut configs = Vec::new();
         let mut endpoints = Vec::new();
         for (id, definition) in [
@@ -63,7 +65,7 @@ impl Fixture {
         let [source, target] = configs.try_into().ok().unwrap();
         let [source_endpoint, target_endpoint] = endpoints.try_into().ok().unwrap();
         let request = PlanRequest {
-            comparison: SqliteReadComparison {
+            comparison: FileReadComparison {
                 source: source_endpoint,
                 target: target_endpoint,
             },

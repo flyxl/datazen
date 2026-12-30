@@ -42,24 +42,20 @@
 
 /// React `ROW_HEIGHT` (`ProgressLog.tsx`): every log row is 20pt high,
 /// with a matching 20px `line-height`.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub const ROW_HEIGHT: f64 = 20.0;
 
 /// React `overscan: 20` (`ProgressLog.tsx`): rows rendered above and
 /// below the visible window.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub const OVERSCAN: usize = 20;
 
 /// React `COPIED_FEEDBACK_MS` (`ProgressLog.tsx`): how long the "log
 /// copied" label stays before reverting to the copy label.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub const COPIED_FEEDBACK_MS: u64 = 1500;
 
 /// The near-bottom margin in React's scroll listener
 /// (`ProgressLog.tsx`): `scrollHeight - ROW_HEIGHT * 2`. A scroll
 /// position within two rows of the bottom still counts as "at the
 /// bottom", so appending lines keeps the view pinned.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub const NEAR_BOTTOM_MARGIN: f64 = ROW_HEIGHT * 2.0;
 
 /// React's virtualizer window for a scroll position, as a half-open
@@ -75,7 +71,6 @@ pub const NEAR_BOTTOM_MARGIN: f64 = ROW_HEIGHT * 2.0;
 /// bottom of the viewport, then overscan is applied on both sides.
 /// A negative `scroll_top` cannot happen in a browser and is clamped
 /// to 0 before the search.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn visible_range(scroll_top: f64, viewport_height: f64, count: usize) -> (usize, usize) {
     if count == 0 || viewport_height <= 0.0 {
         return (0, 0);
@@ -124,13 +119,11 @@ fn nearest_row_start(count: usize, value: f64) -> usize {
 
 /// React `virtualizer.getTotalSize()`: the inner spacer's height, one
 /// [`ROW_HEIGHT`] per line.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn total_size(count: usize) -> f64 {
     count as f64 * ROW_HEIGHT
 }
 
 /// React `row.start`: the `translateY` offset of row `index`.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn row_offset(index: usize) -> f64 {
     index as f64 * ROW_HEIGHT
 }
@@ -141,7 +134,6 @@ pub fn row_offset(index: usize) -> f64 {
 /// content `scroll_height` is 0 (or the container's own height) and
 /// the comparison still holds, so a fresh log starts pinned — which is
 /// what the auto-scroll effect needs.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn is_near_bottom(scroll_top: f64, client_height: f64, scroll_height: f64) -> bool {
     scroll_top + client_height >= scroll_height - NEAR_BOTTOM_MARGIN
 }
@@ -150,7 +142,6 @@ pub fn is_near_bottom(scroll_top: f64, client_height: f64, scroll_height: f64) -
 /// === 0 || !shouldAutoScroll.current) return;` — the host scrolls to
 /// the bottom only when there is something to show and the user has
 /// not scrolled away from it.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn should_auto_scroll(lines_empty: bool, near_bottom: bool) -> bool {
     !lines_empty && near_bottom
 }
@@ -163,7 +154,6 @@ pub fn should_auto_scroll(lines_empty: bool, near_bottom: bool) -> bool {
 /// never produces blank lines, so the second case is unreachable from
 /// the Backup window, but the helper keeps React's exact rule rather
 /// than guessing a tidier one.
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub fn copy_text(lines: &[String]) -> Option<String> {
     let text = lines.join("\n");
     if text.is_empty() {
@@ -178,7 +168,6 @@ pub fn copy_text(lines: &[String]) -> Option<String> {
 /// `useCopyFeedback`'s confirmation plus the `shouldAutoScroll` ref
 /// (seeded `true`, like React).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 pub struct ProgressLogState {
     /// React `copied`: the "log copied" confirmation is showing.
     pub copied: bool,
@@ -201,7 +190,6 @@ impl Default for ProgressLogState {
     }
 }
 
-#[allow(dead_code)] // T076-S2 wires this into the ProgressLog component
 impl ProgressLogState {
     /// A fresh state: nothing copied, no request yet, pinned to the
     /// bottom like React's `useRef(true)`.

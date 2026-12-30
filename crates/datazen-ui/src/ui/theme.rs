@@ -1,43 +1,76 @@
 //! Application color and theme tokens.
 
+use crate::support::color::{self, rgb};
 use rune::tok;
 use rune::Color;
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::RwLock;
 
-/// The default app appearance, mirroring packages/frontend/src/styles/themes.css.
-#[derive(Clone, Copy)]
-pub(crate) struct AppColors {
-    pub surface: Color,
-    pub surface_alt: Color,
-    pub surface_raised: Color,
-    pub surface_inset: Color,
-    pub edge: Color,
-    pub edge_hi: Color,
-    pub fg: Color,
-    pub fg_secondary: Color,
-    pub fg_muted: Color,
-    pub accent: Color,
-    pub accent_hover: Color,
-    pub on_accent: Color,
-    pub success: Color,
-    pub query_run: Color,
-    pub warning: Color,
-    pub danger: Color,
-    pub titlebar: Color,
-    pub titlebar_fg: Color,
-    pub titlebar_fg_muted: Color,
-    pub titlebar_hover: Color,
+pub use datazen_ui_api::types::{
+    SettingsThemePreference as ThemePreference, ThemePreferenceMode as ThemeMode,
+};
+
+/// The theme picker labels and semantic icon IDs share the same pack keys.
+pub(crate) const fn mode_key(mode: ThemeMode) -> &'static str {
+    match mode {
+        ThemeMode::Light => "theme.light",
+        ThemeMode::Dark => "theme.dark",
+        ThemeMode::System => "theme.system",
+    }
 }
 
-pub(crate) fn rgb(hex: u32) -> Color {
-    let channel = |shift: u32| rune::color::srgb_decode(((hex >> shift) & 0xff) as f32 / 255.0);
-    Color {
-        r: channel(16),
-        g: channel(8),
-        b: channel(0),
-        a: 1.0,
-    }
+/// Declare each semantic color once, in CSS override order. A missing
+/// declaration keeps that mode's built-in value.
+macro_rules! theme_tokens {
+    ($($field:ident: $name:literal => ($light:expr, $dark:expr);)+) => {
+        #[derive(Clone, Copy)]
+        pub(crate) struct AppColors {
+            $(pub $field: Color,)+
+        }
+
+        fn builtin_colors(dark: bool) -> AppColors {
+            AppColors {
+                $($field: if dark { $dark } else { $light },)+
+            }
+        }
+
+        fn apply_css_palette(mut palette: AppColors, css: &str, dark: bool) -> Result<AppColors, String> {
+            let declarations = root_color_declarations(css, dark);
+            let color = |token: &str, current: Color| {
+                if !declarations.contains_key(token) {
+                    return Ok(current);
+                }
+                resolve_css_value(token, &declarations, 0)
+                    .and_then(|value| parse_css_color(&value))
+                    .ok_or_else(|| format!("unsupported theme color token {token}"))
+            };
+            $(palette.$field = color($name, palette.$field)?;)+
+            Ok(palette)
+        }
+    };
+}
+
+theme_tokens! {
+    surface: "--c-surface" => (rgb(0xf6f8fb), rgb(0x0b0e14));
+    surface_alt: "--c-surface-alt" => (rgb(0xf1f5f9), rgb(0x0e121b));
+    surface_raised: "--c-surface-raised" => (rgb(0xe8eef6), rgb(0x161b28));
+    surface_inset: "--c-surface-inset" => (rgb(0xffffff), rgb(0x0a0d14));
+    edge: "--c-edge" => (rgb(0xe1e8f1), rgb(0x1e2534));
+    edge_hi: "--c-edge-hi" => (rgb(0xc6d2e1), rgb(0x2a3549));
+    fg: "--c-fg" => (rgb(0x26364d), rgb(0xe6eaf2));
+    fg_secondary: "--c-fg-secondary" => (rgb(0x58708d), rgb(0x8b94a7));
+    fg_muted: "--c-fg-muted" => (rgb(0x8498af), rgb(0x5f6879));
+    accent: "--c-accent" => (rgb(0x4fc3f7), rgb(0x4fc3f7));
+    accent_hover: "--c-accent-2" => (rgb(0x6fd0fa), rgb(0x6fd0fa));
+    on_accent: "--c-on-accent" => (Color::WHITE, rgb(0x04121b));
+    success: "--c-success" => (rgb(0x18b77a), rgb(0x5fd08a));
+    query_run: "--c-query-run" => (rgb(0x5fd08a), rgb(0x5fd08a));
+    warning: "--c-warning" => (rgb(0xe39a27), rgb(0xfbbf24));
+    danger: "--c-danger" => (rgb(0xe05252), rgb(0xff7b72));
+    titlebar: "--c-titlebar" => (Color::WHITE, rgb(0x0a0d14));
+    titlebar_fg: "--c-titlebar-fg" => (rgb(0x26364d), rgb(0xe6eaf2));
+    titlebar_fg_muted: "--c-titlebar-fg-muted" => (rgb(0x7187a2), rgb(0x5f6879));
+    titlebar_hover: "--c-titlebar-hover" => (rgb(0x4385f5).alpha(0.1), rgb(0x4fc3f7).alpha(0.16));
 }
 
 #[derive(Clone, Copy)]
@@ -46,24 +79,39 @@ pub(crate) struct NativeThemePalettes {
     pub dark: AppColors,
 }
 
-static NATIVE_THEME_PALETTES: OnceLock<RwLock<Option<NativeThemePalettes>>> = OnceLock::new();
+type PaletteStore = RwLock<Option<NativeThemePalettes>>;
+
+fn with_palettes<T>(f: impl FnOnce(&PaletteStore) -> T) -> T {
+    // App windows share one palette. Unit tests run independent apps in parallel.
+    #[cfg(not(test))]
+    {
+        static STORE: PaletteStore = RwLock::new(None);
+        f(&STORE)
+    }
+    #[cfg(test)]
+    {
+        thread_local! {
+            static STORE: PaletteStore = const { RwLock::new(None) };
+        }
+        STORE.with(f)
+    }
+}
 
 pub(crate) fn colors(dark: bool) -> AppColors {
-    if let Some(store) = NATIVE_THEME_PALETTES.get() {
-        if let Ok(guard) = store.read() {
-            if let Some(palettes) = *guard {
-                return if dark { palettes.dark } else { palettes.light };
-            }
-        }
-    }
-    builtin_colors(dark)
+    with_palettes(|store| {
+        let palettes = store.read().ok()?;
+        let active = palettes.as_ref()?;
+        Some(if dark { active.dark } else { active.light })
+    })
+    .unwrap_or_else(|| builtin_colors(dark))
 }
 
 pub(crate) fn set_native_theme_palettes(palettes: Option<NativeThemePalettes>) {
-    let store = NATIVE_THEME_PALETTES.get_or_init(|| RwLock::new(None));
-    if let Ok(mut current) = store.write() {
-        *current = palettes;
-    }
+    with_palettes(|store| {
+        if let Ok(mut current) = store.write() {
+            *current = palettes;
+        }
+    });
 }
 
 pub(crate) fn native_theme_palettes_from_css(
@@ -88,92 +136,6 @@ pub(crate) fn native_theme_palettes_from_css(
         builtin_colors(true)
     };
     Ok(NativeThemePalettes { light, dark })
-}
-
-fn builtin_colors(dark: bool) -> AppColors {
-    let accent = rgb(0x4fc3f7);
-    let accent_hover = rgb(0x6fd0fa);
-    let query_run = rgb(0x5fd08a);
-    if dark {
-        AppColors {
-            surface: rgb(0x0b0e14),
-            surface_alt: rgb(0x0e121b),
-            surface_raised: rgb(0x161b28),
-            surface_inset: rgb(0x0a0d14),
-            edge: rgb(0x1e2534),
-            edge_hi: rgb(0x2a3549),
-            fg: rgb(0xe6eaf2),
-            fg_secondary: rgb(0x8b94a7),
-            fg_muted: rgb(0x5f6879),
-            accent,
-            accent_hover,
-            on_accent: rgb(0x04121b),
-            success: rgb(0x5fd08a),
-            query_run,
-            warning: rgb(0xfbbf24),
-            danger: rgb(0xff7b72),
-            titlebar: rgb(0x0a0d14),
-            titlebar_fg: rgb(0xe6eaf2),
-            titlebar_fg_muted: rgb(0x5f6879),
-            titlebar_hover: accent.alpha(0.16),
-        }
-    } else {
-        AppColors {
-            surface: rgb(0xf6f8fb),
-            surface_alt: rgb(0xf1f5f9),
-            surface_raised: rgb(0xe8eef6),
-            surface_inset: rgb(0xffffff),
-            edge: rgb(0xe1e8f1),
-            edge_hi: rgb(0xc6d2e1),
-            fg: rgb(0x26364d),
-            fg_secondary: rgb(0x58708d),
-            fg_muted: rgb(0x8498af),
-            accent,
-            accent_hover,
-            on_accent: Color::WHITE,
-            success: rgb(0x18b77a),
-            query_run,
-            warning: rgb(0xe39a27),
-            danger: rgb(0xe05252),
-            titlebar: Color::WHITE,
-            titlebar_fg: rgb(0x26364d),
-            titlebar_fg_muted: rgb(0x7187a2),
-            titlebar_hover: rgb(0x4385f5).alpha(0.1),
-        }
-    }
-}
-
-fn apply_css_palette(mut palette: AppColors, css: &str, dark: bool) -> Result<AppColors, String> {
-    let declarations = root_color_declarations(css, dark);
-    let mut color = |token: &str, current: Color| -> Result<Color, String> {
-        let Some(value) = declarations.get(token) else {
-            return Ok(current);
-        };
-        let resolved = resolve_css_value(token, &declarations, 0)
-            .ok_or_else(|| format!("unsupported theme color token {token}"))?;
-        parse_css_color(&resolved).ok_or_else(|| format!("unsupported theme color token {token}"))
-    };
-    palette.surface = color("--c-surface", palette.surface)?;
-    palette.surface_alt = color("--c-surface-alt", palette.surface_alt)?;
-    palette.surface_raised = color("--c-surface-raised", palette.surface_raised)?;
-    palette.surface_inset = color("--c-surface-inset", palette.surface_inset)?;
-    palette.edge = color("--c-edge", palette.edge)?;
-    palette.edge_hi = color("--c-edge-hi", palette.edge_hi)?;
-    palette.fg = color("--c-fg", palette.fg)?;
-    palette.fg_secondary = color("--c-fg-secondary", palette.fg_secondary)?;
-    palette.fg_muted = color("--c-fg-muted", palette.fg_muted)?;
-    palette.accent = color("--c-accent", palette.accent)?;
-    palette.accent_hover = color("--c-accent-2", palette.accent_hover)?;
-    palette.on_accent = color("--c-on-accent", palette.on_accent)?;
-    palette.success = color("--c-success", palette.success)?;
-    palette.query_run = color("--c-query-run", palette.query_run)?;
-    palette.warning = color("--c-warning", palette.warning)?;
-    palette.danger = color("--c-danger", palette.danger)?;
-    palette.titlebar = color("--c-titlebar", palette.titlebar)?;
-    palette.titlebar_fg = color("--c-titlebar-fg", palette.titlebar_fg)?;
-    palette.titlebar_fg_muted = color("--c-titlebar-fg-muted", palette.titlebar_fg_muted)?;
-    palette.titlebar_hover = color("--c-titlebar-hover", palette.titlebar_hover)?;
-    Ok(palette)
 }
 
 fn root_color_declarations(css: &str, dark: bool) -> HashMap<String, String> {
@@ -267,80 +229,32 @@ fn resolve_css_value(
 
 fn parse_css_color(value: &str) -> Option<Color> {
     let value = value.trim();
-    if let Some(hex) = value.strip_prefix('#') {
-        return parse_hex_color(hex);
+    if value.starts_with('#') {
+        // Theme CSS also accepts #rgba, which syntax presets do not.
+        return if value.len() == 5 && value.is_ascii() {
+            let alpha = u8::from_str_radix(&value[4..], 16).ok()?;
+            Some(color::hex(&value[..4])?.alpha(f32::from(alpha * 17) / 255.0))
+        } else {
+            color::hex(value)
+        };
     }
     let open = value.find('(')?;
     let function = value[..open].trim().to_ascii_lowercase();
     if function != "rgb" && function != "rgba" {
         return None;
     }
-    let body = value[open + 1..].strip_suffix(')')?.replace('/', " ");
-    let components: Vec<_> = body
-        .split(|character: char| character == ',' || character.is_ascii_whitespace())
-        .filter(|component| !component.is_empty())
-        .collect();
-    if !(components.len() == 3 || components.len() == 4) {
-        return None;
-    }
-    let red = parse_rgb_component(components[0])?;
-    let green = parse_rgb_component(components[1])?;
-    let blue = parse_rgb_component(components[2])?;
-    let alpha = components
-        .get(3)
-        .map_or(Some(1.0), |value| parse_alpha(value))?;
-    Some(Color {
-        r: rune::color::srgb_decode(red),
-        g: rune::color::srgb_decode(green),
-        b: rune::color::srgb_decode(blue),
-        a: alpha,
-    })
-}
-
-fn parse_rgb_component(value: &str) -> Option<f32> {
-    if let Some(percent) = value.strip_suffix('%') {
-        return percent
-            .parse::<f32>()
-            .ok()
-            .map(|value| value.clamp(0.0, 100.0) / 100.0);
-    }
-    value
-        .parse::<f32>()
-        .ok()
-        .map(|value| value.clamp(0.0, 255.0) / 255.0)
-}
-
-fn parse_alpha(value: &str) -> Option<f32> {
-    if let Some(percent) = value.strip_suffix('%') {
-        return percent
-            .parse::<f32>()
-            .ok()
-            .map(|value| value.clamp(0.0, 100.0) / 100.0);
-    }
-    value.parse::<f32>().ok().map(|value| value.clamp(0.0, 1.0))
-}
-
-fn parse_hex_color(hex: &str) -> Option<Color> {
-    let nibble = |index: usize| u8::from_str_radix(hex.get(index..index + 1)?, 16).ok();
-    let byte = |index: usize| u8::from_str_radix(hex.get(index..index + 2)?, 16).ok();
-    let (red, green, blue, alpha) = match hex.len() {
-        3 => (nibble(0)? * 17, nibble(1)? * 17, nibble(2)? * 17, 255),
-        4 => (
-            nibble(0)? * 17,
-            nibble(1)? * 17,
-            nibble(2)? * 17,
-            nibble(3)? * 17,
-        ),
-        6 => (byte(0)?, byte(2)?, byte(4)?, 255),
-        8 => (byte(0)?, byte(2)?, byte(4)?, byte(6)?),
-        _ => return None,
+    let mut parts = value[open + 1..]
+        .strip_suffix(')')?
+        .split(|ch: char| matches!(ch, ',' | '/') || ch.is_ascii_whitespace())
+        .filter(|token| !token.is_empty());
+    let component = |v: &str, scale: f32| {
+        let (number, max) = v.strip_suffix('%').map_or((v, scale), |p| (p, 100.0));
+        Some(number.parse::<f32>().ok()?.clamp(0.0, max) / max)
     };
-    Some(Color {
-        r: rune::color::srgb_decode(red as f32 / 255.0),
-        g: rune::color::srgb_decode(green as f32 / 255.0),
-        b: rune::color::srgb_decode(blue as f32 / 255.0),
-        a: alpha as f32 / 255.0,
-    })
+    let mut channel = || component(parts.next()?, 255.0);
+    let channels = [channel()?, channel()?, channel()?];
+    let alpha = parts.next().map_or(Some(1.0), |a| component(a, 1.0))?;
+    parts.next().is_none().then(|| color::srgb(channels, alpha))
 }
 
 pub(crate) fn app_theme(dark: bool) -> tok::Theme {
@@ -375,6 +289,23 @@ pub(crate) fn settings_selected_fill(dark: bool) -> Color {
 #[cfg(test)]
 mod native_theme_pack_tests {
     use super::*;
+
+    #[test]
+    fn concurrent_appearance_runtimes_keep_their_palettes_separate() {
+        let custom =
+            native_theme_palettes_from_css(":root { --c-surface: #123456; }", &["light".into()])
+                .expect("valid light palette");
+        set_native_theme_palettes(Some(custom));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                set_native_theme_palettes(None);
+                assert_eq!(colors(false).surface.r, builtin_colors(false).surface.r);
+            });
+        });
+        let selected = colors(false);
+        set_native_theme_palettes(None);
+        assert_eq!(selected.surface.r, custom.light.surface.r);
+    }
 
     #[test]
     fn parses_light_and_dark_semantic_tokens_and_variable_references() {
@@ -422,5 +353,20 @@ mod native_theme_pack_tests {
             Ok(_) => panic!("non-color values cannot become a native palette"),
         };
         assert_eq!(error, "unsupported theme color token --c-surface");
+    }
+    #[test]
+    fn css_short_alpha_colors_and_percent_channels_remain_linear() {
+        assert_eq!(parse_css_color("#aB34"), parse_css_color("#aaBB3344"));
+        assert_eq!(parse_css_color("#ab3"), Some(rgb(0xaabb33)));
+        assert_eq!(parse_css_color("#é1"), None);
+        assert_eq!(
+            parse_css_color("rgb(256 0 -3 / 20%)"),
+            Some(rgb(0xff0000).alpha(0.2))
+        );
+        assert_eq!(
+            parse_css_color("rgba(0%, 100%, 0%, 1.5)"),
+            Some(rgb(0x00ff00))
+        );
+        assert_eq!(parse_css_color("#１２"), None);
     }
 }

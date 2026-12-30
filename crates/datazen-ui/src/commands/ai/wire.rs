@@ -1,7 +1,5 @@
-//! The `ai_*` and `prompt_*` legacy shapers — `commands/ai.ts`'s
-//! `aiCommands` object, method for method. Payloads are key-for-key with
-//! the React source (camelCase, `?? null` normalizations applied,
-//! `undefined` keys dropped).
+//! Request payloads for memory, MCP and prompt settings.
+//! Omitted optional members and explicit nulls follow each command's wire contract.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,11 +40,6 @@ impl AiRequest {
     }
 }
 
-/// `ai_chat` — one of the two E2E-capturable commands.
-pub const CHAT_COMMAND: &str = "ai_chat";
-/// `ai_generate_sql` — the other E2E-capturable command.
-pub const GENERATE_SQL_COMMAND: &str = "ai_generate_sql";
-
 // ---- the prompt vocabulary (ai.ts's own exported types) ------------------------
 
 pub use datazen_ui_api::native_prompts::{
@@ -76,79 +69,16 @@ pub struct StreamChunkPayload {
 
 /// `StreamChunkPayload.usage`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StreamUsage {
-    #[serde(rename = "promptTokens")]
     pub prompt_tokens: i64,
-    #[serde(rename = "completionTokens")]
     pub completion_tokens: i64,
-    #[serde(rename = "totalTokens")]
     pub total_tokens: i64,
 }
 
-/// React `StreamErrorPayload` (`types/ai.ts:594`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StreamErrorPayload {
-    #[serde(rename = "requestId")]
-    pub request_id: String,
-    pub error: String,
-}
+pub use datazen_ui_api::StreamErrorPayload;
 
-// ---- provider config / skills --------------------------------------------------
-
-/// `getProviders` → `ai_get_providers`.
-pub fn get_providers_request() -> AiRequest {
-    AiRequest::native("ai_get_providers", json!({}))
-}
-
-/// `fetchRemoteModels(protocol, endpoint, apiKey)` → `ai_fetch_remote_models`.
-pub fn fetch_remote_models_request(protocol: &str, endpoint: &str, api_key: &str) -> AiRequest {
-    AiRequest::native(
-        "ai_fetch_remote_models",
-        json!({ "protocol": protocol, "endpoint": endpoint, "apiKey": api_key }),
-    )
-}
-
-/// `validateConfig(config)` → `ai_validate_config`.
-pub fn validate_config_request(config: &Value) -> AiRequest {
-    AiRequest::native("ai_validate_config", json!({ "config": config }))
-}
-
-/// `saveConfig(config)` → `ai_save_config`.
-pub fn save_config_request(config: &Value) -> AiRequest {
-    AiRequest::native("ai_save_config", json!({ "config": config }))
-}
-
-/// `getConfig` → `ai_get_config`.
-pub fn get_config_request() -> AiRequest {
-    AiRequest::native("ai_get_config", json!({}))
-}
-
-/// `listSkills` → `ai_list_skills`.
-pub fn list_skills_request() -> AiRequest {
-    AiRequest::native("ai_list_skills", json!({}))
-}
-
-/// `deleteConfig` → `ai_delete_config`.
-pub fn delete_config_request() -> AiRequest {
-    AiRequest::native("ai_delete_config", json!({}))
-}
-
-/// `getSettingsConfig` → `ai_get_settings_config`.
-pub fn get_settings_config_request() -> AiRequest {
-    AiRequest::native("ai_get_settings_config", json!({}))
-}
-
-/// `saveSettingsConfig(config)` → `ai_save_settings_config`.
-pub fn save_settings_config_request(config: &Value) -> AiRequest {
-    AiRequest::native("ai_save_settings_config", json!({ "config": config }))
-}
-
-/// `setActiveProfile(profileId)` → `ai_set_active_profile`.
-pub fn set_active_profile_request(profile_id: &str) -> AiRequest {
-    AiRequest::native("ai_set_active_profile", json!({ "profileId": profile_id }))
-}
-
-// ---- memory / sessions ----------------------------------------------------------
+// ---- memory
 
 /// `memoryList(params = {})` → `ai_memory_list` (the params spread as-is).
 pub fn memory_list_request(params: &Value) -> AiRequest {
@@ -170,81 +100,9 @@ pub fn memory_stats_request() -> AiRequest {
     AiRequest::native("ai_memory_stats", json!({}))
 }
 
-/// `memoryCreate(input)` → `ai_memory_create`.
-pub fn memory_create_request(input: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_create", json!({ "input": input }))
-}
-
-/// `memoryCorrectionCandidate(input)` → `ai_memory_correction_candidate`.
-pub fn memory_correction_candidate_request(input: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_correction_candidate", json!({ "input": input }))
-}
-
-/// `memoryExtractCandidates(input)` → `ai_memory_extract_candidates`.
-pub fn memory_extract_candidates_request(input: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_extract_candidates", json!({ "input": input }))
-}
-
-/// `memoryMarkStale(input)` → `ai_memory_mark_stale`.
-pub fn memory_mark_stale_request(input: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_mark_stale", json!({ "input": input }))
-}
-
-/// `sessionsList`'s param bag (all three keys are `?? null` normalized).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct SessionsListParams {
-    #[serde(rename = "connectionId", skip_serializing_if = "Option::is_none")]
-    pub connection_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub database: Option<String>,
-    #[serde(rename = "sessionKey", skip_serializing_if = "Option::is_none")]
-    pub session_key: Option<String>,
-}
-
-/// `sessionsList(params = {})` → `ai_sessions_list` with all three keys
-/// `?? null` normalized onto the wire.
-pub fn sessions_list_request(params: &SessionsListParams) -> AiRequest {
-    let mut payload = json!({});
-    let map = payload.as_object_mut().expect("fresh object");
-    map.insert("connectionId".into(), json!(params.connection_id));
-    map.insert("database".into(), json!(params.database));
-    map.insert("sessionKey".into(), json!(params.session_key));
-    AiRequest::native("ai_sessions_list", payload)
-}
-
-/// `sessionsGet(id)` → `ai_sessions_get`.
-pub fn sessions_get_request(id: &str) -> AiRequest {
-    AiRequest::native("ai_sessions_get", json!({ "id": id }))
-}
-
-/// `sessionsUpsert(input)` → `ai_sessions_upsert`.
-pub fn sessions_upsert_request(input: &Value) -> AiRequest {
-    AiRequest::native("ai_sessions_upsert", json!({ "input": input }))
-}
-
-/// `sessionsDelete(id)` → `ai_sessions_delete`.
-pub fn sessions_delete_request(id: &str) -> AiRequest {
-    AiRequest::native("ai_sessions_delete", json!({ "id": id }))
-}
-
-/// `sessionsExport(id, format)` → `ai_sessions_export`.
-pub fn sessions_export_request(id: &str, format: &str) -> AiRequest {
-    AiRequest::native("ai_sessions_export", json!({ "id": id, "format": format }))
-}
-
 /// `memoryUpdate(id, patch)` → `ai_memory_update`.
 pub fn memory_update_request(id: &str, patch: &Value) -> AiRequest {
     AiRequest::native("ai_memory_update", json!({ "id": id, "patch": patch }))
-}
-
-/// `memoryConfirm(id)` → `ai_memory_confirm`.
-pub fn memory_confirm_request(id: &str) -> AiRequest {
-    AiRequest::native("ai_memory_confirm", json!({ "id": id }))
-}
-
-/// `memoryReject(id)` → `ai_memory_reject`.
-pub fn memory_reject_request(id: &str) -> AiRequest {
-    AiRequest::native("ai_memory_reject", json!({ "id": id }))
 }
 
 /// `memoryDelete(id)` → `ai_memory_delete`.
@@ -252,307 +110,9 @@ pub fn memory_delete_request(id: &str) -> AiRequest {
     AiRequest::native("ai_memory_delete", json!({ "id": id }))
 }
 
-/// `memoryClear(params = {})` → `ai_memory_clear` (the params spread).
-pub fn memory_clear_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_memory_clear", params.clone())
-}
-
 /// `memoryExport(params)` → `ai_memory_export`.
 pub fn memory_export_request(params: &Value) -> AiRequest {
     AiRequest::native("ai_memory_export", params.clone())
-}
-
-// ---- generate / chat / notes / filter -------------------------------------------
-
-/// `generateSql`'s param bag (the E2E-capturable command).
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct GenerateSqlParams {
-    #[serde(rename = "dbSessionId")]
-    pub db_session_id: String,
-    pub database: String,
-    #[serde(rename = "naturalLanguage")]
-    pub natural_language: String,
-    #[serde(rename = "requestId")]
-    pub request_id: String,
-    #[serde(rename = "currentTable", skip_serializing_if = "Option::is_none")]
-    pub current_table: Option<String>,
-    #[serde(rename = "recentQueries", skip_serializing_if = "Option::is_none")]
-    pub recent_queries: Option<Vec<String>>,
-    #[serde(rename = "contextFiles", skip_serializing_if = "Option::is_none")]
-    pub context_files: Option<Vec<String>>,
-    #[serde(rename = "contextTables", skip_serializing_if = "Option::is_none")]
-    pub context_tables: Option<Vec<String>>,
-    #[serde(rename = "connectionId", skip_serializing_if = "Option::is_none")]
-    pub connection_id: Option<String>,
-    #[serde(rename = "memoryMode", skip_serializing_if = "Option::is_none")]
-    pub memory_mode: Option<String>,
-    #[serde(rename = "memoryScope", skip_serializing_if = "Option::is_none")]
-    pub memory_scope: Option<String>,
-}
-
-/// `generateSql(params)` → `ai_generate_sql` (E2E-capturable).
-pub fn generate_sql_request(params: &GenerateSqlParams) -> AiRequest {
-    AiRequest {
-        command: GENERATE_SQL_COMMAND,
-        value: serde_json::to_value(params).unwrap_or_default(),
-        stub: E2eStubPolicy::Capturable,
-    }
-}
-
-/// `diagnoseError`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct DiagnoseErrorParams {
-    #[serde(rename = "dbSessionId")]
-    pub db_session_id: String,
-    pub database: String,
-    pub sql: String,
-    #[serde(rename = "errorMessage")]
-    pub error_message: String,
-}
-
-/// `diagnoseError(params)` → `ai_diagnose_error`.
-pub fn diagnose_error_request(params: &DiagnoseErrorParams) -> AiRequest {
-    AiRequest::native(
-        "ai_diagnose_error",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `analyzeExplain`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct AnalyzeExplainParams {
-    #[serde(rename = "dbSessionId")]
-    pub db_session_id: String,
-    #[serde(rename = "explainOutput")]
-    pub explain_output: String,
-    #[serde(rename = "originalSql")]
-    pub original_sql: String,
-}
-
-/// `analyzeExplain(params)` → `ai_analyze_explain`.
-pub fn analyze_explain_request(params: &AnalyzeExplainParams) -> AiRequest {
-    AiRequest::native(
-        "ai_analyze_explain",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `chat`'s param bag — the non-scalar members (`messages`, `targetClaim`,
-/// `resultPreview`) ride as `Value`s: their VMs belong to the chat panel
-/// (`ai_chat_panel_types`), and the shaper's contract is the wire bag.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-pub struct ChatParams {
-    #[serde(rename = "dbSessionId", skip_serializing_if = "Option::is_none")]
-    pub db_session_id: Option<String>,
-    #[serde(rename = "connectionId", skip_serializing_if = "Option::is_none")]
-    pub connection_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub database: Option<String>,
-    /// `messages: AiChatMessage[]`.
-    pub messages: Value,
-    #[serde(rename = "requestId")]
-    pub request_id: String,
-    #[serde(rename = "includeSchema", skip_serializing_if = "Option::is_none")]
-    pub include_schema: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scenario: Option<PromptScenario>,
-    #[serde(rename = "agentMode", skip_serializing_if = "Option::is_none")]
-    pub agent_mode: Option<Value>,
-    #[serde(rename = "loadedSkillIds", skip_serializing_if = "Option::is_none")]
-    pub loaded_skill_ids: Option<Vec<String>>,
-    #[serde(rename = "contextFiles", skip_serializing_if = "Option::is_none")]
-    pub context_files: Option<Vec<String>>,
-    #[serde(rename = "contextTables", skip_serializing_if = "Option::is_none")]
-    pub context_tables: Option<Vec<String>>,
-    #[serde(rename = "targetClaim", skip_serializing_if = "Option::is_none")]
-    pub target_claim: Option<Value>,
-    #[serde(rename = "editorSql", skip_serializing_if = "Option::is_none")]
-    pub editor_sql: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub selection: Option<String>,
-    #[serde(rename = "lastError", skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<String>,
-    #[serde(rename = "resultPreview", skip_serializing_if = "Option::is_none")]
-    pub result_preview: Option<Value>,
-    #[serde(rename = "templateId", skip_serializing_if = "Option::is_none")]
-    pub template_id: Option<String>,
-    #[serde(rename = "databaseType", skip_serializing_if = "Option::is_none")]
-    pub database_type: Option<String>,
-    #[serde(rename = "memoryMode", skip_serializing_if = "Option::is_none")]
-    pub memory_mode: Option<String>,
-    #[serde(rename = "memoryScope", skip_serializing_if = "Option::is_none")]
-    pub memory_scope: Option<String>,
-}
-
-/// `chat(params)` → `ai_chat` (E2E-capturable).
-pub fn chat_request(params: &ChatParams) -> AiRequest {
-    AiRequest {
-        command: CHAT_COMMAND,
-        value: serde_json::to_value(params).unwrap_or_default(),
-        stub: E2eStubPolicy::Capturable,
-    }
-}
-
-/// `connectionNotesGet(connectionId)` → `ai_connection_notes_get`.
-pub fn connection_notes_get_request(connection_id: &str) -> AiRequest {
-    AiRequest::native(
-        "ai_connection_notes_get",
-        json!({ "connectionId": connection_id }),
-    )
-}
-
-/// `connectionNotesSet(connectionId, content)` → `ai_connection_notes_set`.
-pub fn connection_notes_set_request(connection_id: &str, content: &str) -> AiRequest {
-    AiRequest::native(
-        "ai_connection_notes_set",
-        json!({ "connectionId": connection_id, "content": content }),
-    )
-}
-
-/// `connectionContextCounts(connectionId)` → `ai_connection_context_counts`.
-pub fn connection_context_counts_request(connection_id: &str) -> AiRequest {
-    AiRequest::native(
-        "ai_connection_context_counts",
-        json!({ "connectionId": connection_id }),
-    )
-}
-
-/// `parseFilter`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ParseFilterParams {
-    #[serde(rename = "dbSessionId")]
-    pub db_session_id: String,
-    pub database: String,
-    pub table: String,
-    #[serde(rename = "naturalLanguage")]
-    pub natural_language: String,
-}
-
-/// `parseFilter(params)` → `ai_parse_filter`.
-pub fn parse_filter_request(params: &ParseFilterParams) -> AiRequest {
-    AiRequest::native(
-        "ai_parse_filter",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-// ---- the write face --------------------------------------------------------------
-
-/// `aiProposeWrite`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ProposeWriteParams {
-    #[serde(rename = "connectionId")]
-    pub connection_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub database: Option<String>,
-    pub sql: String,
-    #[serde(rename = "previousSql", skip_serializing_if = "Option::is_none")]
-    pub previous_sql: Option<String>,
-}
-
-/// `aiProposeWrite(params)` → `ai_propose_write`.
-pub fn ai_propose_write_request(params: &ProposeWriteParams) -> AiRequest {
-    AiRequest::native(
-        "ai_propose_write",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `aiApplyWrite`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ApplyWriteParams {
-    #[serde(rename = "proposalId")]
-    pub proposal_id: String,
-    #[serde(rename = "connectionId")]
-    pub connection_id: String,
-    pub database: String,
-    pub sql: String,
-}
-
-/// `aiApplyWrite(params)` → `ai_apply_write`.
-pub fn ai_apply_write_request(params: &ApplyWriteParams) -> AiRequest {
-    AiRequest::native(
-        "ai_apply_write",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `aiDenyWrite(proposalId)` → `ai_deny_write`.
-pub fn ai_deny_write_request(proposal_id: &str) -> AiRequest {
-    AiRequest::native("ai_deny_write", json!({ "proposalId": proposal_id }))
-}
-
-/// `aiListWriteAudit(limit?)` → `ai_list_write_audit` (`limit ?? null`).
-pub fn ai_list_write_audit_request(limit: Option<i64>) -> AiRequest {
-    AiRequest::native("ai_list_write_audit", json!({ "limit": limit }))
-}
-
-// ---- the schema/analysis faces ----------------------------------------------------
-
-/// `generateSchemaDoc`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct GenerateSchemaDocParams {
-    #[serde(rename = "dbSessionId")]
-    pub db_session_id: String,
-    pub database: String,
-}
-
-/// `generateSchemaDoc(params)` → `ai_generate_schema_doc`.
-pub fn generate_schema_doc_request(params: &GenerateSchemaDocParams) -> AiRequest {
-    AiRequest::native(
-        "ai_generate_schema_doc",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `diagnoseConnection`'s param bag.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct DiagnoseConnectionParams {
-    #[serde(rename = "connectionId")]
-    pub connection_id: String,
-    #[serde(rename = "errorMessage")]
-    pub error_message: String,
-}
-
-/// `diagnoseConnection(params)` → `ai_diagnose_connection`.
-pub fn diagnose_connection_request(params: &DiagnoseConnectionParams) -> AiRequest {
-    AiRequest::native(
-        "ai_diagnose_connection",
-        serde_json::to_value(params).unwrap_or_default(),
-    )
-}
-
-/// `analyzeQueries({ dbSessionId? })` → `ai_analyze_queries`; the params
-/// object spreads, so an absent `dbSessionId` is dropped by
-/// `JSON.stringify` (the wire is `{}`, not `{ dbSessionId: null }`).
-pub fn analyze_queries_request(db_session_id: Option<&str>) -> AiRequest {
-    match db_session_id {
-        Some(id) => AiRequest::native("ai_analyze_queries", json!({ "dbSessionId": id })),
-        None => AiRequest::native("ai_analyze_queries", json!({})),
-    }
-}
-
-// ---- cancel + the grant lifecycle --------------------------------------------------
-
-/// `cancel(requestId)` → `ai_cancel` (the three-state `CancelReceipt`).
-pub fn cancel_request(request_id: &str) -> AiRequest {
-    AiRequest::native("ai_cancel", json!({ "requestId": request_id }))
-}
-
-/// `grantEditorSession(params)` → `ai_grant_editor_session` — always
-/// native: the E2E stub's `''` would be an invalid receipt.
-pub fn grant_editor_session_request(params: &Value) -> AiRequest {
-    AiRequest::native("ai_grant_editor_session", params.clone())
-}
-
-/// `revokeEditorGrant(grantId)` → `ai_revoke_editor_grant` (native).
-pub fn revoke_editor_grant_request(grant_id: &str) -> AiRequest {
-    AiRequest::native("ai_revoke_editor_grant", json!({ "grantId": grant_id }))
-}
-
-/// `touchEditorGrant(grantId)` → `ai_touch_editor_grant` (native).
-pub fn touch_editor_grant_request(grant_id: &str) -> AiRequest {
-    AiRequest::native("ai_touch_editor_grant", json!({ "grantId": grant_id }))
 }
 
 // ---- prompts -----------------------------------------------------------------------

@@ -3,8 +3,6 @@
 //!
 //! ## What maps where
 //!
-//! - `toggleSqlLineComments` moves here from `lib_helpers` — the landing
-//!   spot `SqlEditor.tsx`'s port promised when it carried the function.
 //! - `NativeMenuItemDef` / `NativeMenuPredefined` / `nativeEditMenuItems`
 //!   are driver-sdk's web context-menu contract (the host's
 //! `lib/nativeContextMenu.ts` re-export shim and the show/hide bridge are

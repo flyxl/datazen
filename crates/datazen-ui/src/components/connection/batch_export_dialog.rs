@@ -38,10 +38,12 @@
 //! All colours, type and radii come from the kit palette; there are no raw
 //! colour literals here.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
 use std::rc::Rc;
 
 use rune::{col, el, icon, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::components::connection::batch_export_parts::{
     FormatSelector, ModeOptions, OutputOptions, TableSelection,
@@ -54,7 +56,6 @@ use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone, SpinnerVariant};
 
 /// React's `status` union: form / exporting / success / aborted.
-#[allow(dead_code)] // VM surface; wired by the host/view track that owns export jobs
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum BatchExportStatus {
     #[default]
@@ -67,7 +68,6 @@ pub enum BatchExportStatus {
 pub use datazen_ui_api::native_batch_export::{BatchExportMode, DataFormat, OutputMode};
 
 /// React's `DataExportCapability`: batch export is only allowed for `full_table`.
-#[allow(dead_code)] // VM surface
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DataExportCapability {
     None,
@@ -76,7 +76,6 @@ pub enum DataExportCapability {
     FullTable,
 }
 
-#[allow(dead_code)] // VM surface
 impl DataExportCapability {
     /// React's `supportsFullTableExport(capability)`.
     pub fn supports_full_table(self) -> bool {
@@ -85,7 +84,6 @@ impl DataExportCapability {
 }
 
 /// React's `progress` state: a writer-progress snapshot from the bound exporter.
-#[allow(dead_code)] // VM surface
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExportProgress {
     pub current: usize,
@@ -95,7 +93,6 @@ pub struct ExportProgress {
 }
 
 /// The complete argument React's `onExport` override receives.
-#[allow(dead_code)] // VM surface; handed to the host by `on_export`
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportRequest {
     pub selected_tables: Vec<String>,
@@ -106,7 +103,6 @@ pub struct ExportRequest {
 
 /// Everything the dialog renders. The host keeps this in the app state `S` and
 /// projects it here; every interaction is a callback that mutates `S`.
-#[allow(dead_code)] // VM surface
 #[derive(Clone, Debug)]
 pub struct BatchExportVm {
     pub open: bool,
@@ -141,7 +137,6 @@ pub struct BatchExportVm {
     pub format_open: bool,
 }
 
-#[allow(dead_code)] // VM surface
 impl Default for BatchExportVm {
     fn default() -> Self {
         Self {
@@ -171,7 +166,6 @@ impl Default for BatchExportVm {
     }
 }
 
-#[allow(dead_code)] // VM surface
 impl BatchExportVm {
     /// React's `useEffect` on open: restore the pre-selection and clear all run state.
     /// The host calls this when it flips `open` back on.
@@ -225,42 +219,40 @@ pub type ExportFn<S> = Rc<dyn Fn(&mut S, ExportRequest, &mut Tx) + 'static>;
 pub type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// Builder for the dialog, generic over the app state `S` that owns the VM.
-#[allow(dead_code)] // reusable component; wired by the export host/view track
 pub struct BatchExportDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a BatchExportVm,
     close: Option<CloseTxFn<S>>,
-    toggle_table: Option<TableFn<S>>,
-    select_all: Option<CloseFn<S>>,
-    clear_all: Option<CloseFn<S>>,
-    mode: Option<ModeFn<S>>,
-    format: Option<FormatFn<S>>,
-    format_open: Option<CloseFn<S>>,
-    format_close: Option<CloseFn<S>>,
-    output: Option<OutputFn<S>>,
     export: Option<ExportFn<S>>,
-    cancel: Option<CloseFn<S>>,
-    copy: Option<CopyFn<S>>,
+    callbacks: Callbacks<S>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the export host/view track
+crate::ui::callback_group! {
+    Callbacks<S> for BatchExportDialog<'_, S> {
+        on_toggle_table(&mut S, String);
+        on_select_all(&mut S);
+        on_clear_all(&mut S);
+        on_mode(&mut S, BatchExportMode);
+        /// A chosen data format, as the stored value (React casts to `BatchExportDataFormat`).
+        on_data_format(&mut S, DataFormat);
+        on_format_open(&mut S);
+        on_format_close(&mut S);
+        on_output_mode(&mut S, OutputMode);
+        /// The cancel-export action (desktop, no override path only).
+        on_cancel_export(&mut S);
+        /// Recorded after [`CopyableError`] has copied the error text.
+        on_copy(&mut S, &mut Tx);
+    }
+}
+
 impl<'a, S: 'static> BatchExportDialog<'a, S> {
     pub fn new(key: &'a str, vm: &'a BatchExportVm) -> Self {
         Self {
+            callbacks: Callbacks::default(),
             key,
             vm,
             close: None,
-            toggle_table: None,
-            select_all: None,
-            clear_all: None,
-            mode: None,
-            format: None,
-            format_open: None,
-            format_close: None,
-            output: None,
             export: None,
-            cancel: None,
-            copy: None,
         }
     }
 
@@ -275,47 +267,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         self
     }
 
-    pub fn on_toggle_table(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.toggle_table = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_select_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.select_all = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_clear_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.clear_all = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_mode(mut self, f: impl Fn(&mut S, BatchExportMode) + 'static) -> Self {
-        self.mode = Some(Rc::new(f));
-        self
-    }
-
-    /// A chosen data format, as the stored value (React casts to `BatchExportDataFormat`).
-    pub fn on_data_format(mut self, f: impl Fn(&mut S, DataFormat) + 'static) -> Self {
-        self.format = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_format_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.format_open = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_format_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.format_close = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_output_mode(mut self, f: impl Fn(&mut S, OutputMode) + 'static) -> Self {
-        self.output = Some(Rc::new(f));
-        self
-    }
-
     /// The export action. This is the only place a batch export is requested;
     /// the host runs the job and writes `status`/`progress`/`error` back to the VM.
     pub fn on_export(self, f: impl Fn(&mut S, ExportRequest) + 'static) -> Self {
@@ -327,18 +278,6 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         f: impl Fn(&mut S, ExportRequest, &mut Tx) + 'static,
     ) -> Self {
         self.export = Some(Rc::new(f));
-        self
-    }
-
-    /// The cancel-export action (desktop, no override path only).
-    pub fn on_cancel_export(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cancel = Some(Rc::new(f));
-        self
-    }
-
-    /// Recorded after [`CopyableError`] has copied the error text.
-    pub fn on_copy(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.copy = Some(Rc::new(f));
         self
     }
 
@@ -408,10 +347,8 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
 
         if settled {
             let button_key = format!("{key}-footer-close");
-            let close = Button::new(t("common.close"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Regular);
-            let close = close.build(k).key(button_key.clone());
+            let close = button::regular(t("common.close"), ButtonVariant::Contrast);
+            let close = close.build_keyed(k, button_key.clone());
             return vec![match self.close.clone() {
                 Some(cb) => {
                     let press = cb.clone();
@@ -433,23 +370,18 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             } else {
                 t("export.cancelExport")
             };
-            let mut cancel = Button::new(label)
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Regular)
+            let mut cancel = button::regular(label, ButtonVariant::Neutral)
                 .disabled(!exporting || vm.cancelling);
-            if let Some(cb) = self.cancel.clone() {
+            if let Some(cb) = self.callbacks.on_cancel_export.clone() {
                 cancel = cancel.on_press(move |s: &mut S| cb(s));
             }
-            buttons.push(cancel.build(k).key(format!("{key}-footer-cancel-export")));
+            buttons.push(cancel.build_keyed(k, format!("{key}-footer-cancel-export")));
         }
 
         let cancel_key = format!("{key}-footer-cancel");
-        let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Regular)
+        let cancel = button::regular(t("common.cancel"), ButtonVariant::Neutral)
             .disabled(exporting)
-            .build(k)
-            .key(cancel_key.clone());
+            .build_keyed(k, cancel_key.clone());
         buttons.push(match self.close.clone().filter(|_| !exporting) {
             Some(cb) => {
                 let press = cb.clone();
@@ -469,12 +401,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
         };
         let export_key = format!("{key}-footer-export");
         let disabled = exporting || vm.locked() || vm.selected.is_empty();
-        let export = Button::new(label)
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
+        let export = button::regular(label, ButtonVariant::Contrast)
             .disabled(disabled)
-            .build(k)
-            .key(export_key.clone());
+            .build_keyed(k, export_key.clone());
         buttons.push(
             if let Some(cb) = self.export.clone().filter(|_| !disabled) {
                 let request = ExportRequest {
@@ -593,9 +522,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                             ),
                     );
                 }
-                let mut col = col()
-                    .key(format!("{key}-exporting"))
-                    .w_full()
+                let mut col = layout::full_column(format!("{key}-exporting"))
                     .py(24.0)
                     .items_center()
                     .gap(12.0)
@@ -626,29 +553,23 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
     fn form(&self, k: &Kit, layer: &mut Vec<El>) -> Vec<El> {
         let key = self.key;
         let vm = self.vm;
-        let mut form = col()
-            .key(format!("{key}-form"))
-            .w_full()
-            .min_w(0.0)
-            .gap(16.0);
+        let mut form = layout::flexible_stack(format!("{key}-form"), 16.0);
 
         if vm.locked() {
             form = form.child(
-                row()
-                    .key(format!("{key}-locked-warning"))
-                    .w_full()
-                    .min_w(0.0)
+                layout::flexible_row(format!("{key}-locked-warning"))
                     .radius(k.radius.md)
                     .border(1.0, k.c.warning.border)
                     .fill(k.alpha(k.c.warning.bg, 0.1))
                     .px(12.0)
                     .py(8.0)
                     .child(
-                        text(t("batchExport.disabledByDriver"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.warning.fg)
-                            .min_w(0.0)
-                            .wrap(),
+                        crate::ui::typography::warning_caption(
+                            k,
+                            t("batchExport.disabledByDriver"),
+                        )
+                        .min_w(0.0)
+                        .wrap(),
                     ),
             );
         }
@@ -657,9 +578,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             TableSelection {
                 key,
                 vm,
-                toggle_table: self.toggle_table.clone(),
-                select_all: self.select_all.clone(),
-                clear_all: self.clear_all.clone(),
+                toggle_table: self.callbacks.on_toggle_table.clone(),
+                select_all: self.callbacks.on_select_all.clone(),
+                clear_all: self.callbacks.on_clear_all.clone(),
             }
             .build(k),
         );
@@ -667,7 +588,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             ModeOptions {
                 key,
                 vm,
-                mode: self.mode.clone(),
+                mode: self.callbacks.on_mode.clone(),
             }
             .build(k),
         );
@@ -677,9 +598,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 FormatSelector {
                     key,
                     vm,
-                    format: self.format.clone(),
-                    format_open: self.format_open.clone(),
-                    format_close: self.format_close.clone(),
+                    format: self.callbacks.on_data_format.clone(),
+                    format_open: self.callbacks.on_format_open.clone(),
+                    format_close: self.callbacks.on_format_close.clone(),
                 }
                 .build(k, layer),
             );
@@ -688,14 +609,14 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             OutputOptions {
                 key,
                 vm,
-                output: self.output.clone(),
+                output: self.callbacks.on_output_mode.clone(),
             }
             .build(k),
         );
 
         if let Some(message) = vm.error.as_deref() {
             let mut error = CopyableError::new(format!("{key}-error"), message).copy_button(true);
-            if let Some(cb) = self.copy.clone() {
+            if let Some(cb) = self.callbacks.on_copy.clone() {
                 error = error.on_copy_tx(move |s: &mut S, tx: &mut Tx| cb(s, tx));
             }
             form = form.child(error.build::<S>(k));

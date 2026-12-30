@@ -11,10 +11,19 @@ struct Calls {
 }
 
 struct Fixture(Rc<Calls>);
-impl DesktopAdapter for Fixture {
+datazen_ui_api::default_desktop_ports!(Fixture);
+
+impl datazen_ui_api::ports::ConnectionPort for Fixture {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+
+    fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> {
+        Some(self)
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Fixture {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -25,13 +34,13 @@ impl DesktopAdapter for Fixture {
     ) -> Result<TablePage, String> {
         Err("not used".into())
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("not used".into())
     }
-    fn native_connection_folders(&self) -> Option<&dyn NativeConnectionFolders> {
-        Some(self)
-    }
 }
+
+impl DesktopAdapter for Fixture {}
 impl NativeConnectionFolders for Fixture {
     fn snapshot(&self) -> Result<NativeFolderView, NativeFolderError> {
         Ok(NativeFolderView {

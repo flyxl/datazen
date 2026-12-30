@@ -214,6 +214,7 @@ fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_ui_api::ports::{QueryPort, WorkflowPort};
     use datazen_ui_api::DesktopAdapter;
     use serde_json::json;
     use std::{fs, time::Instant};

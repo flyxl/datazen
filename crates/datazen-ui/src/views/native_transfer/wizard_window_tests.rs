@@ -21,32 +21,15 @@ const DESIGN: (f32, f32) = (1440.0, 816.0);
 const MINIMUM: (f32, f32) = (960.0, 640.0);
 
 struct WindowAdapter;
-impl DesktopAdapter for WindowAdapter {
+datazen_ui_api::default_desktop_ports!(WindowAdapter, except TransferPort);
+
+impl datazen_ui_api::ports::ConnectionPort for WindowAdapter {
     fn list_connections(&mut self) -> std::result::Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
-    fn supports_native_transfer(&self) -> bool {
-        true
-    }
-    fn supports_native_database_transfer(&self) -> bool {
-        true
-    }
-    fn supports_native_data_sync(&self) -> bool {
-        true
-    }
-    fn supports_native_migration_history(&self) -> bool {
-        true
-    }
-    fn supports_native_transfer_sql_file(&self) -> bool {
-        true
-    }
-
-    fn begin_job(&mut self, job: AdapterJob) -> bool {
-        assert!(matches!(job, AdapterJob::ReadNativeMigrationHistory { .. }));
-        true
-    }
-
+impl datazen_ui_api::ports::TablePort for WindowAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -57,12 +40,46 @@ impl DesktopAdapter for WindowAdapter {
     ) -> std::result::Result<TablePage, String> {
         panic!("the migration wizard must use its own catalog")
     }
+
     fn commit_cells(
         &mut self,
         _: &str,
         _: &[(u32, String, String)],
     ) -> std::result::Result<u32, String> {
         panic!("mounting the wizard must not write data")
+    }
+}
+
+impl datazen_ui_api::ports::TransferPort for WindowAdapter {
+    fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+        crate::native_transfer_state::engines::TEST_ENGINES
+    }
+
+    fn supports_native_transfer(&self) -> bool {
+        true
+    }
+
+    fn supports_native_database_transfer(&self) -> bool {
+        true
+    }
+
+    fn supports_native_data_sync(&self) -> bool {
+        true
+    }
+
+    fn supports_native_migration_history(&self) -> bool {
+        true
+    }
+
+    fn supports_native_transfer_sql_file(&self) -> bool {
+        true
+    }
+}
+
+impl DesktopAdapter for WindowAdapter {
+    fn begin_job(&mut self, job: AdapterJob) -> bool {
+        assert!(matches!(job, AdapterJob::ReadNativeMigrationHistory { .. }));
+        true
     }
 }
 

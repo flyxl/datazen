@@ -35,8 +35,8 @@
 
 // The views that call this land in later migration tasks; `tests/table.rs` is the only
 // caller today, so the lib target would otherwise warn about every item.
-#![allow(dead_code)]
 
+use crate::ui::typography::styled_text;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -114,9 +114,8 @@ impl CellValue {
         }
     }
 
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = Some(key.into());
-        self
+    crate::ui::setters! {
+        pub key: impl Into<String> => Into::into => Some;
     }
 
     pub fn mono(mut self) -> CellValue {
@@ -238,10 +237,11 @@ impl<'a> DataTable<'a> {
         self
     }
 
-    /// Replaces the empty state's text (defaults to `dataTable.empty`).
-    pub fn empty_text(mut self, empty_text: impl Into<String>) -> DataTable<'a> {
-        self.empty_text = Some(empty_text.into());
-        self
+    crate::ui::setters! {
+        /// Replaces the empty state's text (defaults to `dataTable.empty`).
+        pub empty_text: impl Into<String> => Into::into => Some;
+        /// The accessible name.
+        pub label: impl Into<String> => Into::into => Some;
     }
 
     /// A fixed height. Without it the table grows with its rows, or fills the parent when
@@ -254,12 +254,6 @@ impl<'a> DataTable<'a> {
     /// Take the parent's remaining height; the body scrolls inside it.
     pub fn grow(mut self) -> DataTable<'a> {
         self.grow = true;
-        self
-    }
-
-    /// The accessible name.
-    pub fn label(mut self, label: impl Into<String>) -> DataTable<'a> {
-        self.label = Some(label.into());
         self
     }
 
@@ -443,10 +437,7 @@ fn header(
             .shrink()
             .min_w(0.0)
             .help_when_truncated(c.title.clone());
-        let mut inner = row()
-            .key(format!("{key}-col-{i}-inner"))
-            .gap(2.0)
-            .center_y()
+        let mut inner = crate::ui::layout::control_group(format!("{key}-col-{i}-inner"), 2.0)
             .min_w(0.0)
             .shrink()
             .child(title)
@@ -502,14 +493,9 @@ fn body(
     select: &Option<SelectBinds>,
     activate: &Option<ActivateWrap>,
 ) -> El {
-    let mut body = col()
-        .key(format!("{key}-body"))
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+    let mut body = crate::ui::layout::pane(format!("{key}-body")).scroll(ScrollSpec {
+        stick_bottom: false,
+    });
     if rows.is_empty() {
         let empty = empty_text.unwrap_or_else(|| crate::i18n::t("dataTable.empty"));
         return body.child(
@@ -520,7 +506,7 @@ fn body(
                 .h(44.0)
                 .px(style.cell_pad)
                 .center_y()
-                .child(text(empty).font(style.font).color(style.muted)),
+                .child(styled_text(empty, style.font, style.muted)),
         );
     }
     // Rows are only focus targets when something can happen on Enter/Space. A

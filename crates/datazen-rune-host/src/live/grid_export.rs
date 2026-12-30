@@ -5,16 +5,12 @@ use std::{
     sync::{mpsc, Arc, Mutex},
 };
 
-use base64::Engine as _;
 use datazen::export::{
     self, ExportError, ExportEvents, ExportProgressEvent, ExportTablesRequest, TableDataSource,
     TableExportInput,
 };
 use datazen::jobs::CancelToken;
-use datazen_ui::platform::{
-    export_format::{format_rows_as_text, format_rows_as_xlsx},
-    export_plan::{ExportDataFormat, ProvidedColumn},
-};
+use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::{
     native_batch_export::{DataFormat, Job, Outcome, Progress},
     native_grid_export::{Page, Request, Scope},
@@ -151,7 +147,7 @@ impl Work {
                     let runner = SessionRunner {
                         pinned: Some((driver.clone(), handle.clone())),
                         session: live.clone(),
-                        verified_sqlite_nulls: false,
+                        verified_file_nulls: false,
                     };
                     let preview = preview_table_read_with_projection(
                         driver.as_ref(),
@@ -309,23 +305,10 @@ fn format_loaded(
                 .collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let formatting = |_| invalid("Could not format the loaded table data.");
-    let format = match format {
-        DataFormat::Xlsx => {
-            let report = format_rows_as_xlsx(&provided, &values).map_err(formatting)?;
-            return base64::engine::general_purpose::STANDARD
-                .decode(report.data_base64)
-                .map_err(|_| invalid("Could not encode the loaded table data."));
-        }
-        DataFormat::Csv => ExportDataFormat::Csv,
-        DataFormat::Tsv => ExportDataFormat::Tsv,
-        DataFormat::Json => ExportDataFormat::Json,
-        DataFormat::Markdown => ExportDataFormat::Markdown,
-        DataFormat::SqlInsert => ExportDataFormat::SqlInsert,
-        DataFormat::SqlUpdate => ExportDataFormat::SqlUpdate,
-        DataFormat::Parquet => return Err(invalid("Choose a streaming scope to export Parquet.")),
-    };
-    format_rows_as_text(
+    if format == DataFormat::Parquet {
+        return Err(invalid("Choose a streaming scope to export Parquet."));
+    }
+    format_rows_as_bytes(
         &receipt.owner.table,
         &provided,
         &values,
@@ -333,8 +316,7 @@ fn format_loaded(
         Some(receipt.context.driver_type.as_str()),
         receipt.primary_key.as_deref(),
     )
-    .map(|report| report.content.into_bytes())
-    .map_err(formatting)
+    .map_err(|_| invalid("Could not format the loaded table data."))
 }
 
 fn invalid(message: &str) -> ExportError {
@@ -371,6 +353,7 @@ impl ExportEvents for Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_ui_api::ports::ExportPort;
 
     #[test]
     fn export_projects_unique_columns_in_picked_display_order() {

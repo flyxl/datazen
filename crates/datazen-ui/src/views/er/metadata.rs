@@ -366,7 +366,7 @@ mod tests {
             database_counts: false,
             relation_reads: true,
             batch_export: true,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             server_status: false,
             process_list: false,
             terminate_process: false,

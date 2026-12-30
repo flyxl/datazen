@@ -1,7 +1,8 @@
 //! A prepared sample outlives a UI event. Only promote the artifacts that were
-//! actually seeded; do not trust paths, timestamps, SQLite sidecars or replacement
+//! actually seeded; do not trust paths, timestamps, database sidecars or replacement
 //! files added while the user is on another page.
 use super::fs::{changed, same_entry, verify_directory};
+use super::sample_publish::sample::NAME;
 use rustix::fs::{openat, Mode, OFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -70,7 +71,7 @@ impl SeedSeal {
         if !super::fs::missing(root, OsStr::new("connections.json.lock"))? {
             root_files.push(Seal::new(root, "connections.json.lock")?);
         }
-        let db = Seal::new(&sample, "playground.db")?;
+        let db = Seal::new(&sample, NAME)?;
         let seal = Self {
             sample,
             db,
@@ -90,9 +91,7 @@ impl SeedSeal {
         if has_settings {
             expected.insert("settings.json".into());
         }
-        if entries(path)? != expected
-            || entries(&sample_path)? != BTreeSet::from(["playground.db".into()])
-        {
+        if entries(path)? != expected || entries(&sample_path)? != BTreeSet::from([NAME.into()]) {
             return Err(changed());
         }
         for f in &self.root_files {

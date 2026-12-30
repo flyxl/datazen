@@ -60,17 +60,19 @@
 
 // The production consumer is the Data Sync window track (T268); until it
 // wires the panel in, the component tests are the only callers.
-#![allow(dead_code)] // reusable component; wired by the Data Sync wizard (T268)
 
+use crate::ui::button;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, tok::Family, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::ICON_EXTERNAL_LINK;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
 use crate::views::data_sync::mapping_view::{
@@ -104,93 +106,52 @@ pub struct MappingPanelVm {
 /// the navigation actions and the source filters.
 pub struct MappingPanel<S: 'static> {
     vm: MappingPanelVm,
-    on_toggle_disabled: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_open_schema_diff: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_schema_diff_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_open_data_transfer: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_data_transfer_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_update_source_filter: Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
-    on_toggle_filter_editor: Option<Rc<dyn Fn(&mut S, String)>>,
     scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for MappingPanel<S> {
+        /// `onToggleDisabled(sourceTable)`.
+        on_toggle_disabled(&mut S, String);
+        /// `onOpenSchemaDiff()`.
+        on_open_schema_diff(&mut S);
+        /// Tx-aware schema-diff navigation for hosts that open a sibling window.
+        on_open_schema_diff_tx(&mut S, &mut Tx);
+        /// `onOpenDataTransfer()` — optional in React; wiring it enables the
+        /// incompatible rows' transfer button.
+        on_open_data_transfer(&mut S);
+        /// Tx-aware transfer navigation for hosts that open a sibling window.
+        on_open_data_transfer_tx(&mut S, &mut Tx);
+        /// `onUpdateSourceFilter(sourceTable, filter)` — optional in React;
+        /// wiring it enables the matched rows' expand buttons and editors.
+        on_update_source_filter(&mut S, String, Option<StructuredSourceFilter>);
+        /// The expand toggle the two buttons share: the host owns the
+        /// `filterTable` cell (the one-open-slot trade every select-like
+        /// component here makes), so the panel hands the press over and the
+        /// host flips its cell — `current === row.sourceTable ? null :
+        /// row.sourceTable`. React's two buttons write the same state; the
+        /// host's callback is that write.
+        on_toggle_filter_editor(&mut S, String);
+    }
 }
 
 impl<S: 'static> MappingPanel<S> {
     pub fn new(vm: MappingPanelVm) -> Self {
         Self {
             vm,
-            on_toggle_disabled: None,
-            on_open_schema_diff: None,
-            on_open_schema_diff_tx: None,
-            on_open_data_transfer: None,
-            on_open_data_transfer_tx: None,
-            on_update_source_filter: None,
-            on_toggle_filter_editor: None,
+            callbacks: Default::default(),
             scope_editor: None,
         }
     }
 
-    /// `onToggleDisabled(sourceTable)`.
-    pub fn on_toggle_disabled(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_disabled = Some(Rc::new(f));
-        self
-    }
-
-    /// `onOpenSchemaDiff()`.
-    pub fn on_open_schema_diff(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_schema_diff = Some(Rc::new(f));
-        self
-    }
-
-    /// Tx-aware schema-diff navigation for hosts that open a sibling window.
-    pub fn on_open_schema_diff_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_open_schema_diff_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onOpenDataTransfer()` — optional in React; wiring it enables the
-    /// incompatible rows' transfer button.
-    pub fn on_open_data_transfer(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_data_transfer = Some(Rc::new(f));
-        self
-    }
-
-    /// Tx-aware transfer navigation for hosts that open a sibling window.
-    pub fn on_open_data_transfer_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_open_data_transfer_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onUpdateSourceFilter(sourceTable, filter)` — optional in React;
-    /// wiring it enables the matched rows' expand buttons and editors.
-    pub fn on_update_source_filter(
-        mut self,
-        f: impl Fn(&mut S, String, Option<StructuredSourceFilter>) + 'static,
-    ) -> Self {
-        self.on_update_source_filter = Some(Rc::new(f));
-        self
-    }
-
-    /// The expand toggle the two buttons share: the host owns the
-    /// `filterTable` cell (the one-open-slot trade every select-like
-    /// component here makes), so the panel hands the press over and the
-    /// host flips its cell — `current === row.sourceTable ? null :
-    /// row.sourceTable`. React's two buttons write the same state; the
-    /// host's callback is that write.
-    pub fn on_toggle_filter_editor(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_filter_editor = Some(Rc::new(f));
-        self
-    }
-
-    pub(crate) fn scope_editor(mut self, render: Rc<dyn Fn(&str) -> Option<El>>) -> Self {
-        self.scope_editor = Some(render);
-        self
+    crate::ui::setters! {
+        pub(crate) scope_editor: Rc<dyn Fn(&str) -> Option<El>> => Some;
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        let mut root = col()
-            .key("data-sync-mapping-panel")
-            .w_full()
+        let mut root = layout::full_column("data-sync-mapping-panel")
             .px(16.0)
             .py(8.0)
             // React's border-box includes its 1pt bottom rule in the outer size.
@@ -216,11 +177,7 @@ impl<S: 'static> MappingPanel<S> {
         k: &Kit,
         summary: &crate::views::data_sync::mapping_view::MappingSummary,
     ) -> El {
-        row()
-            .key("data-sync-mapping-panel-title-row")
-            .w_full()
-            .items_center()
-            .gap(8.0)
+        layout::aligned_row("data-sync-mapping-panel-title-row", 8.0)
             .pb(8.0)
             .child(
                 text(
@@ -243,15 +200,14 @@ impl<S: 'static> MappingPanel<S> {
             )
             .child(col().key("data-sync-mapping-panel-spacer").grow(1.0))
             .child(
-                text(
+                k.muted_text(
                     t("sync.mappingSummary")
                         .replace("{matched}", &summary.matched.to_string())
                         .replace("{incompatible}", &summary.incompatible.to_string())
                         .replace("{unmapped}", &summary.unmapped.to_string()),
+                    k.ty.text_xsmall.lh(16.0),
                 )
-                .key("data-sync-mapping-summary")
-                .font(k.ty.text_xsmall.lh(16.0))
-                .color(k.c.text_muted),
+                .key("data-sync-mapping-summary"),
             )
     }
 
@@ -261,9 +217,7 @@ impl<S: 'static> MappingPanel<S> {
         const VIEWPORT: &str = "data-sync-mapping-panel-list";
         const CONTENT: &str = "data-sync-mapping-panel-list-content";
         let actions_width = ACTIONS_WIDTH;
-        let content = col()
-            .key(CONTENT)
-            .w_full()
+        let content = layout::full_column(CONTENT)
             .child(self.header_row(k, actions_width))
             .children(
                 self.vm
@@ -271,29 +225,22 @@ impl<S: 'static> MappingPanel<S> {
                     .iter()
                     .map(|table| self.table_row(k, dark, table, actions_width)),
             );
-        let list = col()
-            .key(VIEWPORT)
-            .w_full()
+        let list = layout::full_column(VIEWPORT)
             .max_h(144.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
+            .outlined(k, 8.0)
             .border_layout()
             .child(content);
-        crate::data_grid::scrollbars::vertical_panel::<S>(list, VIEWPORT, CONTENT, k)
+        crate::ui::scrollbars::vertical_panel::<S>(list, VIEWPORT, CONTENT, k)
     }
 
     /// The header strip: `bg-surface-alt px-3 py-1.5` with the checkbox
     /// gutter (w-6), the table-name column, the right-aligned status column
     /// (w-40) and the actions gutter (w-24).
     fn header_row(&self, k: &Kit, actions_width: f32) -> El {
-        row()
-            .key("data-sync-mapping-panel-header")
-            .w_full()
-            .items_center()
-            .gap(12.0)
+        layout::aligned_row("data-sync-mapping-panel-header", 12.0)
             .fill(k.c.surface_weak)
             .px(12.0)
             .py(6.0)
@@ -365,12 +312,7 @@ impl<S: 'static> MappingPanel<S> {
         // React's row div carries `border-t border-edge px-3 py-1.5`, the
         // INCOMPATIBLE amber wash and the disabled dim — the div with the
         // test id and the source/target attributes.
-        let mut line = row()
-            .key(format!("{base}-cells"))
-            .w_full()
-            .items_center()
-            .gap(12.0)
-            .px(12.0);
+        let mut line = layout::aligned_row(format!("{base}-cells"), 12.0).px(12.0);
         line = if reason.is_some() {
             line.pt(6.0)
         } else {
@@ -378,20 +320,19 @@ impl<S: 'static> MappingPanel<S> {
         };
         line = line.child(self.include_checkbox(k, &base, table_row, is_disabled, can_toggle));
         line = line.child(
-            text(display_table_name(table_row))
-                .key(format!("{base}-name"))
-                .font(k.ty.text_xsmall.family(Family::Mono).lh(16.0))
-                .color(k.c.text_base)
-                .min_w(0.0)
-                .grow(1.0)
-                .truncate(),
+            k.base_text(
+                display_table_name(table_row),
+                k.ty.text_xsmall.family(Family::Mono).lh(16.0),
+            )
+            .key(format!("{base}-name"))
+            .min_w(0.0)
+            .grow(1.0)
+            .truncate(),
         );
         line = line.child(self.status_cell(k, &base, table_row));
         line = line.child(self.actions_cell(k, &base, table_row, actions_width));
 
-        let mut cell = col()
-            .key(base.clone())
-            .w_full()
+        let mut cell = layout::full_column(base.clone())
             .min_h(41.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
             .pt(1.0)
@@ -451,7 +392,7 @@ impl<S: 'static> MappingPanel<S> {
             .disabled(!can_toggle);
         if can_toggle {
             let source = table_row.source_table.clone();
-            let on_toggle = self.on_toggle_disabled.clone();
+            let on_toggle = self.callbacks.on_toggle_disabled.clone();
             checkbox = checkbox.on_toggle(move |s: &mut S| {
                 if let Some(callback) = &on_toggle {
                     if !source.is_empty() {
@@ -480,10 +421,8 @@ impl<S: 'static> MappingPanel<S> {
             t(mapping_label_key(table_row.status)).to_owned()
         };
         col().w(160.0).items_end().child(
-            text(label)
-                .key(format!("{base}-status"))
-                .font(k.ty.text_xsmall.lh(16.0))
-                .color(k.c.text_muted),
+            k.muted_text(label, k.ty.text_xsmall.lh(16.0))
+                .key(format!("{base}-status")),
         )
     }
 
@@ -494,7 +433,7 @@ impl<S: 'static> MappingPanel<S> {
         let mut actions = row().key(format!("{base}-actions-content")).gap(4.0);
         if table_row.status
             == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
-            && (self.on_update_source_filter.is_some() || self.scope_editor.is_some())
+            && (self.callbacks.on_update_source_filter.is_some() || self.scope_editor.is_some())
         {
             for (suffix, caption) in [
                 ("data-sync-source-filter", "sync.sourceFilter"),
@@ -502,7 +441,7 @@ impl<S: 'static> MappingPanel<S> {
             ] {
                 let key = format!("{base}-{suffix}");
                 let source = table_row.source_table.clone();
-                let on_toggle = self.on_toggle_filter_editor.clone();
+                let on_toggle = self.callbacks.on_toggle_filter_editor.clone();
                 let toggle = move |s: &mut S, _: &mut rune::Tx| {
                     if let Some(callback) = &on_toggle {
                         callback(s, source.clone());
@@ -520,7 +459,8 @@ impl<S: 'static> MappingPanel<S> {
         if table_row.status
             == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible
         {
-            let schema_diff = if let Some(callback) = self.on_open_schema_diff_tx.clone() {
+            let schema_diff = if let Some(callback) = self.callbacks.on_open_schema_diff_tx.clone()
+            {
                 Self::action_button(
                     t("common.schemaDiff"),
                     SCHEMA_DIFF_WIDTH,
@@ -530,7 +470,7 @@ impl<S: 'static> MappingPanel<S> {
                     },
                 )
             } else {
-                let on_open = self.on_open_schema_diff.clone();
+                let on_open = self.callbacks.on_open_schema_diff.clone();
                 Self::action_button(
                     t("common.schemaDiff"),
                     SCHEMA_DIFF_WIDTH,
@@ -544,8 +484,8 @@ impl<S: 'static> MappingPanel<S> {
             };
             actions = actions.child(schema_diff.key(format!("{base}-schema-diff")));
 
-            let transfer_callback = self.on_open_data_transfer_tx.clone();
-            let transfer_callback_legacy = self.on_open_data_transfer.clone();
+            let transfer_callback = self.callbacks.on_open_data_transfer_tx.clone();
+            let transfer_callback_legacy = self.callbacks.on_open_data_transfer.clone();
             if transfer_callback.is_some() || transfer_callback_legacy.is_some() {
                 let transfer = if let Some(callback) = transfer_callback {
                     Self::action_button(
@@ -584,9 +524,7 @@ impl<S: 'static> MappingPanel<S> {
     ) -> El {
         let label = label.into();
         let visible_label = label.clone();
-        Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        button::small(label, ButtonVariant::Ghost)
             .on_press_tx(on_press)
             .label_with(move |font, ink| {
                 text(visible_label)
@@ -622,7 +560,7 @@ impl<S: 'static> MappingPanel<S> {
             .and_then(|filter| filter.recordset.clone());
         let source = table_row.source_table.clone();
 
-        let on_recordset_change = self.on_update_source_filter.clone();
+        let on_recordset_change = self.callbacks.on_update_source_filter.clone();
         let current_filter = table_row.source_filter.clone();
         let mut recordset_editor = SyncRecordsetEditor::new(SyncRecordsetEditorVm {
             primary_keys: table_row.primary_keys.clone(),
@@ -658,7 +596,7 @@ impl<S: 'static> MappingPanel<S> {
                 }
             });
 
-        let on_filter_change = self.on_update_source_filter.clone();
+        let on_filter_change = self.callbacks.on_update_source_filter.clone();
         let source_for_predicate = table_row.source_table.clone();
         let mut predicate_editor =
             SourceFilterEditor::new(table_row.columns.clone(), table_row.source_filter.clone());
@@ -669,9 +607,7 @@ impl<S: 'static> MappingPanel<S> {
                 }
             });
 
-        col()
-            .key(format!("{base}-editor"))
-            .w_full()
+        layout::full_column(format!("{base}-editor"))
             .pl(36.0)
             .pt(8.0)
             .child(recordset_editor.build_inner(dark, k, &mut Vec::new()))
@@ -680,11 +616,7 @@ impl<S: 'static> MappingPanel<S> {
 
     /// The incompatible hint line with the external-link glyph.
     fn incompatible_hint(&self, k: &Kit) -> El {
-        row()
-            .key("data-sync-incompatible-hint")
-            .w_full()
-            .items_center()
-            .gap(4.0)
+        layout::aligned_row("data-sync-incompatible-hint", 4.0)
             .pt(8.0)
             .child(
                 icon(&ICON_EXTERNAL_LINK, 12.0)
@@ -692,17 +624,15 @@ impl<S: 'static> MappingPanel<S> {
                     .color(k.c.text_muted),
             )
             .child(
-                text(t("sync.incompatibleHint"))
-                    .key("data-sync-incompatible-hint-text")
-                    .font(k.ty.text_xsmall.lh(16.0))
-                    .color(k.c.text_base),
+                k.base_text(t("sync.incompatibleHint"), k.ty.text_xsmall.lh(16.0))
+                    .key("data-sync-incompatible-hint-text"),
             )
     }
 
     /// `filterTable === row.sourceTable && onUpdateSourceFilter &&
     /// row.status === 'MATCHED'`.
     fn editors_expanded_for(&self, table_row: &DataSyncTableResult) -> bool {
-        self.on_update_source_filter.is_some()
+        self.callbacks.on_update_source_filter.is_some()
             && table_row.status
                 == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Matched
             && !table_row.source_table.is_empty()

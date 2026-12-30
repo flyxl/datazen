@@ -45,14 +45,15 @@
 //! workflows header `<key>-workflows-head`, its empty line
 //! `<key>-workflows-empty`, and the error line `<key>-error`.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextStyle};
-use rune_kit::Kit;
+use rune::{icon, El};
 
 use crate::i18n::t;
 use crate::icons::{ICON_BOT, ICON_WORKFLOWS};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::views::settings::ai_settings_section::section_title;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
 
@@ -167,18 +168,13 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         }
     }
 
-    /// A plugin switch's press (the host applies [`toggle_tool_id`] to
-    /// `aiPluginToolIds`).
-    pub fn on_toggle_plugin(mut self, f: impl Fn(&mut S, String, bool) + 'static) -> Self {
-        self.on_toggle_plugin = Some(Rc::new(f));
-        self
-    }
-
-    /// A workflow switch's press (the host applies [`toggle_tool_id`] to
-    /// `aiWorkflowToolIds`).
-    pub fn on_toggle_workflow(mut self, f: impl Fn(&mut S, String, bool) + 'static) -> Self {
-        self.on_toggle_workflow = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// A plugin switch's press (the host applies [`toggle_tool_id`] to
+        /// `aiPluginToolIds`).
+        on_toggle_plugin(&mut S, String, bool);
+        /// A workflow switch's press (the host applies [`toggle_tool_id`] to
+        /// `aiWorkflowToolIds`).
+        on_toggle_workflow(&mut S, String, bool);
     }
 
     /// Build the section (tooltips land in `layer`).
@@ -186,41 +182,27 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         let k = kit(dark);
         let key = self.key;
 
-        let mut section = col()
-            .key(key.to_owned())
-            .w_full()
-            .gap(16.0)
-            .child(section_title(
-                &k,
-                layer,
-                format!("{key}-title"),
-                t("settings.ai.toolsTitle"),
-                t("settings.ai.toolsHint"),
-            ));
+        let section = layout::stack(key.to_owned(), 16.0).child(section_title(
+            &k,
+            layer,
+            format!("{key}-title"),
+            t("settings.ai.toolsTitle"),
+            t("settings.ai.toolsHint"),
+        ));
 
-        let mut card = col()
-            .key(format!("{key}-card"))
-            .w_full()
-            .gap(12.0)
+        let mut card = layout::stack(format!("{key}-card"), 12.0)
             .px(16.0)
             .py(16.0)
-            .radius(k.radius.xl)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
+            .framed(k, k.radius.xl, k.c.surface_base);
 
         // -- Plugins --
         card = card.child(
-            row()
-                .key(format!("{key}-plugins-head"))
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row(format!("{key}-plugins-head"), 8.0)
                 .child(icon(&ICON_BOT, 14.0).color(k.c.text_muted))
-                .child(
-                    text(t("settings.ai.toolsPlugins").to_owned())
-                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
-                        .color(k.c.text_muted),
-                ),
+                .child(k.muted_text(
+                    t("settings.ai.toolsPlugins").to_owned(),
+                    crate::ui::typography::SMALL_MEDIUM,
+                )),
         );
 
         let bridge_plugins: Vec<&BridgeWappVm> = self
@@ -230,10 +212,11 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
             .collect();
         if bridge_plugins.is_empty() {
             card = card.child(
-                text(t("settings.ai.toolsNoPlugins").to_owned())
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_muted)
-                    .key(format!("{key}-plugins-empty")),
+                k.muted_text(
+                    t("settings.ai.toolsNoPlugins").to_owned(),
+                    crate::ui::typography::SMALL,
+                )
+                .key(format!("{key}-plugins-empty")),
             );
         } else {
             for wapp in bridge_plugins {
@@ -277,36 +260,30 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
 
         // -- Workflows --
         card = card.child(
-            row()
-                .key(format!("{key}-workflows-head"))
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row(format!("{key}-workflows-head"), 8.0)
                 .pt(13.0)
                 .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base.alpha(0.6))
                 .child(icon(&ICON_WORKFLOWS, 14.0).color(k.c.text_muted))
-                .child(
-                    text(t("settings.ai.toolsWorkflows").to_owned())
-                        .font(TextStyle::new(12.0, 500.0).lh(16.0))
-                        .color(k.c.text_muted),
-                ),
+                .child(k.muted_text(
+                    t("settings.ai.toolsWorkflows").to_owned(),
+                    crate::ui::typography::SMALL_MEDIUM,
+                )),
         );
 
         if let Some(error) = &self.state.workflow_error {
             card = card.child(
-                text(error.clone())
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.danger.fg)
+                k.error_text(error.clone(), crate::ui::typography::SMALL)
                     .selectable(true)
                     .key(format!("{key}-error")),
             );
         }
         if self.state.workflows.is_empty() && self.state.workflow_error.is_none() {
             card = card.child(
-                text(t("settings.ai.toolsNoWorkflows").to_owned())
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_muted)
-                    .key(format!("{key}-workflows-empty")),
+                k.muted_text(
+                    t("settings.ai.toolsNoWorkflows").to_owned(),
+                    crate::ui::typography::SMALL,
+                )
+                .key(format!("{key}-workflows-empty")),
             );
         } else {
             for workflow in &self.state.workflows {

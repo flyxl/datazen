@@ -29,11 +29,15 @@
 //! - **`actionNote` / `footerNote`** are React nodes; here plain wrapped strings.
 //! - Rune has no `data-*` API, so React `data-testid` values are the keys above.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use datazen_ui_api::{ActionNote, SUPPORTED_CLASS};
+use datazen_ui_api::{native_transfer::TransferSide, ActionNote, SUPPORTED_CLASS};
 use rune::{col, icon, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_REFRESH};
@@ -42,7 +46,6 @@ use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React `MigrationI18nPrefix` ('sync' | 'schemaDiff' | 'transfer').
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub enum MigrationI18nPrefix {
     #[default]
     Sync,
@@ -52,7 +55,6 @@ pub enum MigrationI18nPrefix {
 
 /// React `layout` prop: top bar vs. Transfer wizard card.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub enum EndpointsLayout {
     #[default]
     Bar,
@@ -60,7 +62,6 @@ pub enum EndpointsLayout {
 }
 
 /// React's `resolveDefaultPrefix`: explicit prefix wins, then the test id.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub fn resolve_prefix(
     test_id_prefix: &str,
     explicit: Option<MigrationI18nPrefix>,
@@ -79,14 +80,12 @@ pub fn resolve_prefix(
 
 /// One `{ value, label, disabled }` React `MigrationSelectOption`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct EndpointOption {
     pub value: String,
     pub label: String,
     pub disabled: bool,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 impl EndpointOption {
     pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
@@ -96,16 +95,14 @@ impl EndpointOption {
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        pub disabled: bool;
     }
 }
 
 /// Which of the six controlled selects is currently open. React lets each
 /// select hold its own flag; a bar keeps one open listbox at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub enum SelectSlot {
     SourceConnection,
     SourceDatabase,
@@ -117,7 +114,6 @@ pub enum SelectSlot {
 
 /// The controlled state of one endpoint column.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct EndpointVm {
     pub connection_id: String,
     pub options: Vec<EndpointOption>,
@@ -130,76 +126,43 @@ pub struct EndpointVm {
     pub read_only_hint: bool,
 }
 
-/// The whole controlled bar. Fields mirror `MigrationEndpointsBarProps`; every
-/// optional string is an i18n-key override resolved by [`resolve_keys`].
-#[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
-pub struct EndpointsBarVm {
-    pub test_id_prefix: String,
-    pub i18n_prefix: Option<MigrationI18nPrefix>,
-    pub layout: EndpointsLayout,
-    pub source: EndpointVm,
-    pub target: EndpointVm,
-    pub busy: bool,
-    pub compare_disabled: bool,
-    pub include_empty_connection_option: bool,
-    pub hide_database_until_connected: bool,
-    /// `None` follows the layout (`bar` shows both, `grid` shows neither).
-    pub show_swap: Option<bool>,
-    pub show_compare: Option<bool>,
-    pub compare_label: String,
-    pub action_note: Option<ActionNote>,
-    pub footer_note: Option<String>,
-    pub open: Option<SelectSlot>,
-    pub source_label_key: Option<String>,
-    pub target_label_key: Option<String>,
-    pub source_placeholder_key: Option<String>,
-    pub target_placeholder_key: Option<String>,
-    pub database_label_key: Option<String>,
-    pub select_database_placeholder_key: Option<String>,
-    pub schema_label_key: Option<String>,
-    pub select_schema_placeholder_key: Option<String>,
-    pub swap_tooltip_key: Option<String>,
-    pub read_only_hint_key: Option<String>,
-    pub empty_connection_label_key: Option<String>,
-}
-
-impl Default for EndpointsBarVm {
-    fn default() -> Self {
-        Self {
-            test_id_prefix: "data-sync".to_owned(),
-            i18n_prefix: None,
-            layout: EndpointsLayout::Bar,
-            source: EndpointVm::default(),
-            target: EndpointVm::default(),
-            busy: false,
-            compare_disabled: false,
-            include_empty_connection_option: false,
-            hide_database_until_connected: false,
-            show_swap: None,
-            show_compare: None,
-            compare_label: String::new(),
-            action_note: None,
-            footer_note: None,
-            open: None,
-            source_label_key: None,
-            target_label_key: None,
-            source_placeholder_key: None,
-            target_placeholder_key: None,
-            database_label_key: None,
-            select_database_placeholder_key: None,
-            schema_label_key: None,
-            select_schema_placeholder_key: None,
-            swap_tooltip_key: None,
-            read_only_hint_key: None,
-            empty_connection_label_key: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// The whole controlled bar. Fields mirror `MigrationEndpointsBarProps`; every
+    /// optional string is an i18n-key override resolved by [`resolve_keys`].
+    #[derive(Clone, Debug)]
+    pub struct EndpointsBarVm {
+        pub test_id_prefix: String = "data-sync".to_owned(),
+        pub i18n_prefix: Option<MigrationI18nPrefix>,
+        pub layout: EndpointsLayout = EndpointsLayout::Bar,
+        pub source: EndpointVm = EndpointVm::default(),
+        pub target: EndpointVm = EndpointVm::default(),
+        pub busy: bool,
+        pub compare_disabled: bool,
+        pub include_empty_connection_option: bool,
+        pub hide_database_until_connected: bool,
+        /// `None` follows the layout (`bar` shows both, `grid` shows neither).
+        pub show_swap: Option<bool>,
+        pub show_compare: Option<bool>,
+        pub compare_label: String,
+        pub action_note: Option<ActionNote>,
+        pub footer_note: Option<String>,
+        pub open: Option<SelectSlot>,
+        pub source_label_key: Option<String>,
+        pub target_label_key: Option<String>,
+        pub source_placeholder_key: Option<String>,
+        pub target_placeholder_key: Option<String>,
+        pub database_label_key: Option<String>,
+        pub select_database_placeholder_key: Option<String>,
+        pub schema_label_key: Option<String>,
+        pub select_schema_placeholder_key: Option<String>,
+        pub swap_tooltip_key: Option<String>,
+        pub read_only_hint_key: Option<String>,
+        pub empty_connection_label_key: Option<String>,
     }
 }
 
 /// The exact i18n keys React resolves, exposed for parity tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct ResolvedKeys {
     pub i18n_prefix: MigrationI18nPrefix,
     pub source_label: String,
@@ -216,7 +179,6 @@ pub struct ResolvedKeys {
 }
 
 /// Resolve the React `resolved*Key` chain, in the same order as the source.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub fn resolve_keys(vm: &EndpointsBarVm) -> ResolvedKeys {
     let prefix = resolve_prefix(&vm.test_id_prefix, vm.i18n_prefix);
     let transfer = prefix == MigrationI18nPrefix::Transfer;
@@ -301,138 +263,62 @@ pub fn resolve_keys(vm: &EndpointsBarVm) -> ResolvedKeys {
 }
 
 type Change<S> = Rc<dyn Fn(&mut S, String)>;
-type Action<S> = Rc<dyn Fn(&mut S)>;
-type Toggle<S> = Rc<dyn Fn(&mut S, SelectSlot)>;
-
-/// Callback bundle. `Rc` lets one handler be folded into several kit closures
-/// (a select needs a toggle, a close and a choose closure, all `'static`).
-struct BarCallbacks<S: 'static> {
-    source_change: Option<Change<S>>,
-    target_change: Option<Change<S>>,
-    source_db_change: Option<Change<S>>,
-    target_db_change: Option<Change<S>>,
-    source_schema_change: Option<Change<S>>,
-    target_schema_change: Option<Change<S>>,
-    swap: Option<Action<S>>,
-    refresh: Option<Action<S>>,
-    toggle: Option<Toggle<S>>,
-    close: Option<Action<S>>,
-}
-
-impl<S: 'static> Default for BarCallbacks<S> {
-    fn default() -> Self {
-        Self {
-            source_change: None,
-            target_change: None,
-            source_db_change: None,
-            target_db_change: None,
-            source_schema_change: None,
-            target_schema_change: None,
-            swap: None,
-            refresh: None,
-            toggle: None,
-            close: None,
-        }
-    }
-}
 
 impl<S: 'static> BarCallbacks<S> {
     fn change_for(&self, slot: SelectSlot) -> Option<&Change<S>> {
         match slot {
-            SelectSlot::SourceConnection => self.source_change.as_ref(),
-            SelectSlot::SourceDatabase => self.source_db_change.as_ref(),
-            SelectSlot::SourceSchema => self.source_schema_change.as_ref(),
-            SelectSlot::TargetConnection => self.target_change.as_ref(),
-            SelectSlot::TargetDatabase => self.target_db_change.as_ref(),
-            SelectSlot::TargetSchema => self.target_schema_change.as_ref(),
+            SelectSlot::SourceConnection => self.on_source_change.as_ref(),
+            SelectSlot::SourceDatabase => self.on_source_database_change.as_ref(),
+            SelectSlot::SourceSchema => self.on_source_schema_change.as_ref(),
+            SelectSlot::TargetConnection => self.on_target_change.as_ref(),
+            SelectSlot::TargetDatabase => self.on_target_database_change.as_ref(),
+            SelectSlot::TargetSchema => self.on_target_schema_change.as_ref(),
         }
     }
 }
 
 /// Builder for the endpoint bar. `S` is the host state that owns every value.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct MigrationEndpointsBar<S: 'static> {
     vm: EndpointsBarVm,
-    cb: BarCallbacks<S>,
+    callbacks: BarCallbacks<S>,
     stack_grid: bool,
     source_only: bool,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
+crate::ui::callback_group! {
+    BarCallbacks<S> for MigrationEndpointsBar<S> {
+        /// React `onSourceChange`: receives the chosen connection value.
+        on_source_change(&mut S, String);
+        /// React `onTargetChange`.
+        on_target_change(&mut S, String);
+        on_source_database_change(&mut S, String);
+        on_target_database_change(&mut S, String);
+        on_source_schema_change(&mut S, String);
+        on_target_schema_change(&mut S, String);
+        /// React `onSwap`.
+        on_swap(&mut S);
+        /// React `onCompare` — the refresh/compare primary action.
+        on_refresh(&mut S);
+        /// Route a select's open/close to host state. Without it the selects build
+        /// but never open (a documented base-only limitation).
+        on_toggle(&mut S, SelectSlot);
+        on_close(&mut S);
+    }
+}
+
 impl<S: 'static> MigrationEndpointsBar<S> {
     pub fn new(vm: EndpointsBarVm) -> Self {
         Self {
             vm,
-            cb: BarCallbacks::default(),
+            callbacks: BarCallbacks::default(),
             stack_grid: false,
             source_only: false,
         }
     }
 
-    /// React `onSourceChange`: receives the chosen connection value.
-    pub fn on_source_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.source_change = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onTargetChange`.
-    pub fn on_target_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.target_change = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_source_database_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.source_db_change = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_target_database_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.target_db_change = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_source_schema_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.source_schema_change = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_target_schema_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.cb.target_schema_change = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onSwap`.
-    pub fn on_swap(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cb.swap = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onCompare` — the refresh/compare primary action.
-    pub fn on_refresh(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cb.refresh = Some(Rc::new(f));
-        self
-    }
-
-    /// Route a select's open/close to host state. Without it the selects build
-    /// but never open (a documented base-only limitation).
-    pub fn on_toggle(mut self, f: impl Fn(&mut S, SelectSlot) + 'static) -> Self {
-        self.cb.toggle = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cb.close = Some(Rc::new(f));
-        self
-    }
-
-    pub fn stack_grid(mut self, stack: bool) -> Self {
-        self.stack_grid = stack;
-        self
-    }
-
-    pub fn source_only(mut self, source_only: bool) -> Self {
-        self.source_only = source_only;
-        self
+    crate::ui::setters! {
+        pub stack_grid: bool;
+        pub source_only: bool;
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -449,40 +335,10 @@ impl<S: 'static> MigrationEndpointsBar<S> {
         let show_compare = self.vm.show_compare.unwrap_or(!is_grid);
         let mut layer = Vec::new();
 
-        let source = build_endpoint(
-            k,
-            &self.vm,
-            &keys,
-            &self.vm.source,
-            &format!("{prefix}-source"),
-            &keys.source_label,
-            &keys.source_placeholder,
-            (
-                SelectSlot::SourceConnection,
-                SelectSlot::SourceDatabase,
-                SelectSlot::SourceSchema,
-            ),
-            &self.cb,
-            &mut layer,
-        );
-        let target = (!self.source_only).then(|| {
-            build_endpoint(
-                k,
-                &self.vm,
-                &keys,
-                &self.vm.target,
-                &format!("{prefix}-target"),
-                &keys.target_label,
-                &keys.target_placeholder,
-                (
-                    SelectSlot::TargetConnection,
-                    SelectSlot::TargetDatabase,
-                    SelectSlot::TargetSchema,
-                ),
-                &self.cb,
-                &mut layer,
-            )
-        });
+        let mut endpoint =
+            |side| build_endpoint(k, &self.vm, &keys, side, &self.callbacks, &mut layer);
+        let source = endpoint(TransferSide::Source);
+        let target = (!self.source_only).then(|| endpoint(TransferSide::Target));
 
         let root = if is_grid {
             let (grid, source, target) = if self.stack_grid {
@@ -511,8 +367,7 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                 .key(prefix.clone())
                 .min_w(0.0)
                 .gap(note_gap)
-                .radius(12.0)
-                .border(1.0, k.c.border_base)
+                .outlined(k, 12.0)
                 .border_layout()
                 .fill(crate::ui::theme::colors(dark).surface_alt)
                 .px(24.0)
@@ -520,10 +375,8 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                 .child(grid);
             if let Some(note) = self.vm.footer_note.as_deref() {
                 card = card.child(
-                    text(note.to_owned())
+                    typography::secondary(k, note.to_owned())
                         .key(format!("{prefix}-footer-note"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted)
                         .wrap(),
                 );
             } else if let Some(note) = self.vm.action_note.as_ref() {
@@ -531,17 +384,14 @@ impl<S: 'static> MigrationEndpointsBar<S> {
             }
             card
         } else {
-            let mut bar = row()
-                .key(prefix.clone())
-                .items_center()
-                .gap(12.0)
+            let mut bar = crate::ui::layout::control_group(prefix.clone(), 12.0)
                 .min_w(0.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .px(24.0)
                 .py(16.0);
             bar = bar.child(source);
             if show_swap {
-                bar = bar.child(build_swap_button(k, &self.vm, &keys, &self.cb).mt(20.0));
+                bar = bar.child(build_swap_button(k, &self.vm, &keys, &self.callbacks).mt(20.0));
             }
             bar = bar.children(target);
             if show_compare {
@@ -555,7 +405,8 @@ impl<S: 'static> MigrationEndpointsBar<S> {
                 if let Some(note) = self.vm.action_note.as_ref() {
                     compare_col = compare_col.child(build_action_note(note, dark));
                 }
-                compare_col = compare_col.child(build_compare_button(k, &self.vm, &self.cb, dark));
+                compare_col =
+                    compare_col.child(build_compare_button(k, &self.vm, &self.callbacks, dark));
                 bar = bar.child(compare_col);
             }
             bar
@@ -617,13 +468,13 @@ fn build_select<S: 'static>(
         .iter()
         .find(|o| o.value == current)
         .map(|o| o.label.as_str());
-    if (options.is_empty() && cb.change_for(slot).is_some() && cb.toggle.is_some())
+    if (options.is_empty() && cb.change_for(slot).is_some() && cb.on_toggle.is_some())
         || options.iter().any(|option| option.disabled)
     {
         let menu_key = format!("{key}-choices");
         let focus_key = format!("{key}-trigger");
         let width = rune::memo::layout_with(&focus_key, |rect| rect[2]).unwrap_or(200.0);
-        let toggle = cb.toggle.clone();
+        let toggle = cb.on_toggle.clone();
         let trigger = rune_kit::Select::new(&key, &labels)
             .appearance(rune_kit::SelectAppearance::Field)
             .current(current_label)
@@ -640,7 +491,7 @@ fn build_select<S: 'static>(
             .w_full()
             .h(36.0)
             .radius(9.0);
-        let close = cb.close.clone();
+        let close = cb.on_close.clone();
         let return_focus = focus_key.clone();
         let menu = if options.is_empty() {
             empty_choices(&key, t(label), open)
@@ -687,10 +538,13 @@ fn build_select<S: 'static>(
     // kit needs both hooks: no toggle is a dead control, no close leaves the
     // keyboard dismissal layer unmounted (see ui/select.rs module doc).
     let toggle = cb
-        .toggle
+        .on_toggle
         .clone()
         .unwrap_or_else(|| Rc::new(|_: &mut S, _: SelectSlot| {}));
-    let close = cb.close.clone().unwrap_or_else(|| Rc::new(|_: &mut S| {}));
+    let close = cb
+        .on_close
+        .clone()
+        .unwrap_or_else(|| Rc::new(|_: &mut S| {}));
     select = select.on_toggle(move |s: &mut S| toggle(s, slot));
     let close_on_dismiss = close.clone();
     select = select.on_close(move |s: &mut S| close_on_dismiss(s));
@@ -711,21 +565,34 @@ fn build_endpoint<S: 'static>(
     k: &'static Kit,
     vm: &EndpointsBarVm,
     keys: &ResolvedKeys,
-    ep: &EndpointVm,
-    test_id: &str,
-    label_key: &str,
-    placeholder_key: &str,
-    slots: (SelectSlot, SelectSlot, SelectSlot),
+    side: TransferSide,
     cb: &BarCallbacks<S>,
     layer: &mut Vec<El>,
 ) -> El {
-    let mut column = col().key(test_id.to_owned()).min_w(0.0).grow(1.0);
+    use SelectSlot::*;
+    let (ep, label_key, placeholder_key, slots) = match side {
+        TransferSide::Source => (
+            &vm.source,
+            &keys.source_label,
+            &keys.source_placeholder,
+            (SourceConnection, SourceDatabase, SourceSchema),
+        ),
+        TransferSide::Target => (
+            &vm.target,
+            &keys.target_label,
+            &keys.target_placeholder,
+            (TargetConnection, TargetDatabase, TargetSchema),
+        ),
+    };
+    let test_id = format!("{}-{}", vm.test_id_prefix, side.key());
+    let mut column = col().key(test_id.clone()).min_w(0.0).grow(1.0);
     column = column.child(
-        text(t(label_key).to_uppercase())
-            .key(format!("{test_id}-label"))
-            .font(rune::TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.4))
-            .color(k.c.text_muted)
-            .mb(4.0),
+        k.muted_text(
+            t(label_key).to_uppercase(),
+            rune::TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.4),
+        )
+        .key(format!("{test_id}-label"))
+        .mb(4.0),
     );
 
     let conn_options = effective_options(vm, &ep.options, t(&keys.empty_connection_label));
@@ -742,44 +609,63 @@ fn build_endpoint<S: 'static>(
         layer,
     ));
 
-    let show_database = !vm.hide_database_until_connected || !ep.connection_id.is_empty();
-    if show_database {
-        let mut database = col().key(format!("{test_id}-database")).mt(8.0).min_w(0.0);
-        if vm.layout != EndpointsLayout::Grid {
-            database = database.child(
-                text(t(&keys.database_label))
-                    .key(format!("{test_id}-database-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .mb(4.0),
-            );
-        }
-        let db_options: Vec<EndpointOption> = ep
-            .databases
+    // Database and schema values use the same identity mapping. Keep the
+    // different captions and the read-only notice in their original order.
+    let mut namespace = |slot| {
+        let (part, values, selected, placeholder, label, caption) = if slot == slots.1 {
+            (
+                "database",
+                &ep.databases,
+                &ep.database,
+                &keys.select_database_placeholder,
+                &keys.database_label,
+                (vm.layout != EndpointsLayout::Grid)
+                    .then(|| typography::caption(k, t(&keys.database_label))),
+            )
+        } else {
+            (
+                "schema",
+                &ep.schemas,
+                &ep.schema,
+                &keys.select_schema_placeholder,
+                &keys.schema_label,
+                Some(k.muted_text(
+                    t(&keys.schema_label).to_uppercase(),
+                    TextStyle::new(10.0, 500.0).lh(15.0).tracking(0.5),
+                )),
+            )
+        };
+        let key = format!("{test_id}-{part}");
+        let options: Vec<_> = values
             .iter()
-            .map(|db| EndpointOption::new(db.clone(), db.clone()))
+            .map(|value| EndpointOption::new(value, value))
             .collect();
-        database = database.child(build_select(
-            k,
-            format!("{test_id}-database-field"),
-            &db_options,
-            &ep.database,
-            &keys.select_database_placeholder,
-            &keys.database_label,
-            vm.open == Some(slots.1),
-            slots.1,
-            cb,
-            layer,
-        ));
-        column = column.child(database);
+        col()
+            .key(key.clone())
+            .mt(8.0)
+            .min_w(0.0)
+            .children(caption.map(|c| c.key(format!("{key}-label")).mb(4.0)))
+            .child(build_select(
+                k,
+                format!("{key}-field"),
+                &options,
+                selected,
+                placeholder,
+                label,
+                vm.open == Some(slot),
+                slot,
+                cb,
+                layer,
+            ))
+    };
+    if !vm.hide_database_until_connected || !ep.connection_id.is_empty() {
+        column = column.child(namespace(slots.1));
     }
 
     if ep.read_only_hint {
         column = column.child(
-            text(t(&keys.read_only_hint))
+            k.warning_text(t(&keys.read_only_hint), k.ty.text_small)
                 .key(format!("{test_id}-read-only-hint"))
-                .font(k.ty.text_small)
-                .color(k.c.warning.fg)
                 .mt(8.0)
                 .px(8.0)
                 .py(4.0)
@@ -790,42 +676,14 @@ fn build_endpoint<S: 'static>(
         );
     }
 
-    let show_schema = !ep.schemas.is_empty() && cb.change_for(slots.2).is_some();
-    if show_schema {
-        let mut schema = col().key(format!("{test_id}-schema")).mt(8.0).min_w(0.0);
-        schema = schema.child(
-            text(t(&keys.schema_label).to_uppercase())
-                .key(format!("{test_id}-schema-label"))
-                .font(rune::TextStyle::new(10.0, 500.0).lh(15.0).tracking(0.5))
-                .color(k.c.text_muted)
-                .mb(4.0),
-        );
-        let schema_options: Vec<EndpointOption> = ep
-            .schemas
-            .iter()
-            .map(|s| EndpointOption::new(s.clone(), s.clone()))
-            .collect();
-        schema = schema.child(build_select(
-            k,
-            format!("{test_id}-schema-field"),
-            &schema_options,
-            &ep.schema,
-            &keys.select_schema_placeholder,
-            &keys.schema_label,
-            vm.open == Some(slots.2),
-            slots.2,
-            cb,
-            layer,
-        ));
-        column = column.child(schema);
+    if !ep.schemas.is_empty() && cb.change_for(slots.2).is_some() {
+        column = column.child(namespace(slots.2));
     }
 
     if let Some(error) = ep.session_error.as_deref() {
         column = column.child(
-            text(error.to_owned())
+            k.error_text(error.to_owned(), k.ty.text_small)
                 .key(format!("{test_id}-session-error"))
-                .font(k.ty.text_small)
-                .color(k.c.danger.fg)
                 .mt(4.0)
                 .wrap(),
         );
@@ -843,9 +701,7 @@ fn build_swap_button<S: 'static>(
     cb: &BarCallbacks<S>,
 ) -> El {
     let tooltip = t(&keys.swap_tooltip).to_owned();
-    let mut button = Button::new(tooltip.clone())
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let mut button = button::small(tooltip.clone(), ButtonVariant::Ghost)
         .help(tooltip)
         .label_with(move |_font, ink| {
             row()
@@ -856,12 +712,11 @@ fn build_swap_button<S: 'static>(
     button = button.disabled(
         vm.busy || (vm.source.connection_id.is_empty() && vm.target.connection_id.is_empty()),
     );
-    if let Some(swap) = cb.swap.clone() {
+    if let Some(swap) = cb.on_swap.clone() {
         button = button.on_press(move |s: &mut S| swap(s));
     }
     button
-        .build(k)
-        .key(format!("{}-swap", vm.test_id_prefix))
+        .build_keyed(k, format!("{}-swap", vm.test_id_prefix))
         .shrink()
 }
 
@@ -885,8 +740,7 @@ fn build_compare_button<S: 'static>(
     };
     let label = vm.compare_label.clone();
     let label_key = format!("{prefix}-compare-label");
-    let mut button = Button::new(label.clone())
-        .variant(ButtonVariant::Contrast)
+    let mut button = button::regular(label.clone(), ButtonVariant::Contrast)
         .disabled(vm.busy || vm.compare_disabled)
         .label_with(move |font, ink| {
             row()
@@ -894,12 +748,11 @@ fn build_compare_button<S: 'static>(
                 .child(leading)
                 .child(text(label).key(label_key).font(font).color(ink))
         });
-    if let Some(refresh) = cb.refresh.clone() {
+    if let Some(refresh) = cb.on_refresh.clone() {
         button = button.on_press(move |s: &mut S| refresh(s));
     }
     button
-        .build(k)
-        .key(format!("{prefix}-compare"))
+        .build_keyed(k, format!("{prefix}-compare"))
         .shrink()
         .min_w(0.0)
 }

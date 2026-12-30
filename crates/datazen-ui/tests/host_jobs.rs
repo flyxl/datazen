@@ -17,23 +17,10 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
         saved: std::rc::Rc<std::cell::RefCell<Vec<datazen_ui_api::ConnectionDraft>>>,
     }
 
-    impl DesktopAdapter for FormHost {
+    datazen_ui_api::default_desktop_ports!(FormHost);
+
+    impl datazen_ui_api::ports::ConnectionPort for FormHost {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
 
@@ -49,6 +36,25 @@ fn the_connection_form_saves_through_the_host_and_the_whitelist_refuses() {
             Ok(())
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for FormHost {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+    }
+
+    impl DesktopAdapter for FormHost {}
 
     let saved = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let mut state = AppState::default();
@@ -123,7 +129,9 @@ fn connection_form_refreshes_only_after_desktop_save_and_never_connects() {
         list_error: Option<&'static str>,
     }
 
-    impl DesktopAdapter for Host {
+    datazen_ui_api::default_desktop_ports!(Host);
+
+    impl datazen_ui_api::ports::ConnectionPort for Host {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             self.operations.borrow_mut().push("list");
             if let Some(error) = self.list_error {
@@ -137,6 +145,13 @@ fn connection_form_refreshes_only_after_desktop_save_and_never_connects() {
             }])
         }
 
+        fn save_connection(&mut self, _: &datazen_ui_api::ConnectionDraft) -> Result<(), String> {
+            self.operations.borrow_mut().push("save");
+            self.save_error.map_or(Ok(()), |error| Err(error.into()))
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Host {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -151,14 +166,11 @@ fn connection_form_refreshes_only_after_desktop_save_and_never_connects() {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("saving a profile must not write cells")
         }
+    }
 
+    impl DesktopAdapter for Host {
         fn begin_job(&mut self, _: datazen_ui_api::AdapterJob) -> bool {
             panic!("saving a profile must not enqueue a connection/session job")
-        }
-
-        fn save_connection(&mut self, _: &datazen_ui_api::ConnectionDraft) -> Result<(), String> {
-            self.operations.borrow_mut().push("save");
-            self.save_error.map_or(Ok(()), |error| Err(error.into()))
         }
     }
 
@@ -697,26 +709,19 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
         settings: Vec<Setting>,
         writes: Vec<Setting>,
     }
-    impl DesktopAdapter for SettingsHost {
+    datazen_ui_api::default_desktop_ports!(SettingsHost, except PreferencesPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for SettingsHost {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err(DESKTOP_NOT_IMPLEMENTED.into())
-        }
+    }
+
+    impl datazen_ui_api::ports::PreferencesPort for SettingsHost {
         fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
             Ok(self.settings.clone())
         }
+
         fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
             self.writes.push(setting.clone());
             let slot = |setting: &Setting| match setting {
@@ -744,6 +749,25 @@ fn a_host_that_persists_settings_answers_the_reads_and_writes() {
             Ok(())
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for SettingsHost {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+    }
+
+    impl DesktopAdapter for SettingsHost {}
 
     let mut runtime = runtime();
     runtime.state.desktop = Box::new(SettingsHost {

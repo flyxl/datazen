@@ -198,6 +198,28 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
         ]
     );
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-name")), "id");
+    fn a11y_node<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+        if tree["key"] == key {
+            return Some(tree);
+        }
+        tree["children"]
+            .as_array()?
+            .iter()
+            .find_map(|child| a11y_node(child, key))
+    }
+
+    let tree = rt.accessibility_json();
+    for name in ["id", "name", "note"] {
+        let key = format!("{PREFIX}-column-{name}-checkbox");
+        let accessible = a11y_node(&tree, &key).expect("a named column checkbox");
+        assert_eq!(accessible["name"], name);
+        let count = rt
+            .elements()
+            .into_iter()
+            .filter(|el| !el.exiting && el.text.as_deref() == Some(name))
+            .count();
+        assert_eq!(count, 1, "the column name {name} should appear once");
+    }
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-pk-text")), "PK");
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-type")), "integer");
     assert_eq!(

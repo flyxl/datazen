@@ -8,15 +8,21 @@
 
 use std::collections::BTreeSet;
 
-use rune::{col, Env, El, Runtime};
+use rune::{col, El, Env, Runtime};
 
-use datazen_ui::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectIdentityVm;
-use datazen_ui::views::schema_diff::schema_diff_object_identity::SchemaDiffObjectKindVm;
+use datazen_ui::commands::schema_diff::identity::{
+    SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm, OBJECT_KINDS,
+};
+use datazen_ui::commands::schema_diff::selection::ObjectSide;
 use datazen_ui::views::schema_diff::schema_diff_unified_objects_picker::{
-    display_object_identity, SchemaDiffUnifiedObjectsPicker, PickerSide, OBJECT_KINDS,
+    display_object_identity, SchemaDiffUnifiedObjectsPicker,
 };
 
-fn object(kind: SchemaDiffObjectKindVm, schema: Option<&str>, name: &str) -> SchemaDiffObjectIdentityVm {
+fn object(
+    kind: SchemaDiffObjectKindVm,
+    schema: Option<&str>,
+    name: &str,
+) -> SchemaDiffObjectIdentityVm {
     SchemaDiffObjectIdentityVm {
         kind,
         schema: schema.map(str::to_owned),
@@ -37,8 +43,8 @@ struct AuditState {
     errors: Vec<(SchemaDiffObjectKindVm, String)>,
     cross_dialect: bool,
     dark: bool,
-    toggles: Vec<(PickerSide, String)>,
-    select_alls: Vec<(PickerSide, bool)>,
+    toggles: Vec<(ObjectSide, String)>,
+    select_alls: Vec<(ObjectSide, bool)>,
     clears: usize,
     retries: usize,
 }
@@ -52,7 +58,11 @@ impl AuditState {
                 object(SchemaDiffObjectKindVm::View, None, "v_global"),
                 object(SchemaDiffObjectKindVm::Function, Some("app"), "calc_total"),
             ],
-            target: vec![object(SchemaDiffObjectKindVm::View, Some("app"), "v_orders")],
+            target: vec![object(
+                SchemaDiffObjectKindVm::View,
+                Some("app"),
+                "v_orders",
+            )],
             selected_source: Vec::new(),
             selected_target: Vec::new(),
             errors: Vec::new(),
@@ -81,22 +91,27 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         s.cross_dialect,
     )
     .on_toggle_source(|s: &mut AuditState, object| {
-        s.toggles.push((PickerSide::Source, object.name.clone()))
+        s.toggles.push((ObjectSide::Source, object.name.clone()))
     })
     .on_toggle_target(|s: &mut AuditState, object| {
-        s.toggles.push((PickerSide::Target, object.name.clone()))
+        s.toggles.push((ObjectSide::Target, object.name.clone()))
     })
-    .on_select_all(|s: &mut AuditState, side, selected| {
-        s.select_alls.push((side, selected))
-    })
+    .on_select_all(|s: &mut AuditState, side, selected| s.select_alls.push((side, selected)))
     .on_clear_selections(|s: &mut AuditState| s.clears += 1)
     .on_retry(|s: &mut AuditState| s.retries += 1)
     .build(s.dark)
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    let mut rt =
-        Runtime::new(scene, view, (1280.0, 720.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        (1280.0, 720.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -146,17 +161,33 @@ fn display_identity_collapses_optionals() {
     // A rename target renders after the arrow.
     obj.target_schema = Some("archive".to_owned());
     obj.target_name = Some("v_orders_old".to_owned());
-    assert_eq!(display_object_identity(&obj), "v_orders(integer,integer) → archive.v_orders_old");
+    assert_eq!(
+        display_object_identity(&obj),
+        "v_orders(integer,integer) → archive.v_orders_old"
+    );
     // Target without a schema.
     obj.target_schema = None;
-    assert_eq!(display_object_identity(&obj), "v_orders(integer,integer) → v_orders_old");
+    assert_eq!(
+        display_object_identity(&obj),
+        "v_orders(integer,integer) → v_orders_old"
+    );
 }
 
 /// The kind table is the React declaration order.
 #[test]
 fn the_kind_table_is_the_react_order() {
-    let ids: Vec<&str> = OBJECT_KINDS.iter().map(|kind| kind.as_str()).collect();
-    assert_eq!(ids, vec!["view", "type", "sequence", "function", "procedure", "trigger"]);
+    let ids: Vec<&str> = OBJECT_KINDS.iter().map(|kind| kind.wire_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "view",
+            "type",
+            "sequence",
+            "function",
+            "procedure",
+            "trigger"
+        ]
+    );
 }
 
 /// The mount: the section, both sides' kind blocks (only kinds with
@@ -190,12 +221,12 @@ fn a_row_toggle_reaches_the_host() {
     let state = rt.state.clone();
     assert_eq!(
         state.toggles,
-        vec![(PickerSide::Source, "v_orders".to_owned())]
+        vec![(ObjectSide::Source, "v_orders".to_owned())]
     );
     press(&mut rt, "schema-diff-object-row-target-view-0");
     assert_eq!(
         rt.state.toggles.last(),
-        Some(&(PickerSide::Target, "v_orders".to_owned()))
+        Some(&(ObjectSide::Target, "v_orders".to_owned()))
     );
 }
 
@@ -210,10 +241,10 @@ fn the_select_all_none_row_fires() {
     assert_eq!(
         rt.state.select_alls,
         vec![
-            (PickerSide::Source, true),
-            (PickerSide::Source, false),
-            (PickerSide::Target, true),
-            (PickerSide::Target, false),
+            (ObjectSide::Source, true),
+            (ObjectSide::Source, false),
+            (ObjectSide::Target, true),
+            (ObjectSide::Target, false),
         ]
     );
 }
@@ -222,8 +253,10 @@ fn the_select_all_none_row_fires() {
 #[test]
 fn a_kind_error_renders_and_the_retry_appears() {
     let mut scene = AuditState::scene();
-    scene.errors
-        .push((SchemaDiffObjectKindVm::Sequence, "permission denied".to_owned()));
+    scene.errors.push((
+        SchemaDiffObjectKindVm::Sequence,
+        "permission denied".to_owned(),
+    ));
     let rt = rt(scene);
     assert!(has(&rt, "schema-diff-object-error-source-sequence"));
     assert!(text_of(&rt, "schema-diff-object-error-source-sequence").contains("permission denied"));
@@ -237,7 +270,8 @@ fn a_kind_error_renders_and_the_retry_appears() {
 #[test]
 fn the_retry_fires() {
     let mut scene = AuditState::scene();
-    scene.errors
+    scene
+        .errors
         .push((SchemaDiffObjectKindVm::Trigger, "catalog busy".to_owned()));
     let mut rt = rt(scene);
     press(&mut rt, "schema-diff-object-retry");
@@ -263,7 +297,10 @@ fn the_cross_dialect_note_and_clear_escape() {
         scene.cross_dialect = true;
         let rt = rt(scene);
         assert!(has(&rt, "schema-diff-cross-dialect-objects-note"));
-        assert!(!has(&rt, "schema-diff-clear-object-selections"), "nothing selected, no escape");
+        assert!(
+            !has(&rt, "schema-diff-clear-object-selections"),
+            "nothing selected, no escape"
+        );
     }
 
     {

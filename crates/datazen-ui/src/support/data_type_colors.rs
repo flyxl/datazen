@@ -4,33 +4,10 @@ use rune::Color;
 use serde_json::Value;
 
 use crate::support::cell_types::{cell_type_to_data_type_family, CellType, CellTypeHints};
-use crate::ui::theme::rgb;
+use crate::support::color::rgb;
 
-/// The render family of a value. `Null` belongs to the value, not the type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataTypeFamily {
-    Null,
-    Bool,
-    Number,
-    Datetime,
-    Json,
-    Binary,
-    Text,
-}
-
-impl DataTypeFamily {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Bool => "bool",
-            Self::Number => "number",
-            Self::Datetime => "datetime",
-            Self::Json => "json",
-            Self::Binary => "binary",
-            Self::Text => "text",
-        }
-    }
-}
+// Public color API for grid consumers, including the support-layer audit.
+pub use crate::support::cell_types::DataTypeFamily;
 
 /// Built-in React colours, independent of the global accent.
 pub fn family_color(family: DataTypeFamily, dark: bool) -> Color {

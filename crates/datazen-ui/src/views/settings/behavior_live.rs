@@ -1,10 +1,16 @@
 //! Behavior's confirmed cleanup of local workflow run history.
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use crate::views::settings::settings_ui::plain_row;
 use chrono::{Duration, SecondsFormat, Utc};
-use rune::{col, row, text, El, Key, KeyEvent, Mods, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{row, text, El, Key, KeyEvent, Mods, TextEdit, TextStyle};
+use rune_kit::{ButtonVariant, Kit};
 
 use super::setting_hint::SettingHint;
-use super::settings_ui::{section_title, setting_row};
+use super::settings_ui::{plain_title, setting_row};
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
@@ -15,16 +21,15 @@ const PRESETS: [(u32, &str); 3] = [
     (30, "settings.dataCleanup.preset30"),
     (90, "settings.dataCleanup.preset90"),
 ];
-const LABEL: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
-const CAPTION: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
+const LABEL: TextStyle = crate::ui::typography::BODY;
+const CAPTION: TextStyle = crate::ui::typography::SMALL;
 const CLEANUP_CONFIRM_WIDTH: f32 = 512.0;
 
 mod choices;
-mod combined_live;
-mod query_live;
+mod retention;
 use choices::{selection, step_custom_days, Invalid, Mode, Selection};
-pub(crate) use combined_live::CombinedRetention;
-pub(crate) use query_live::QueryRetention;
+pub(crate) use retention::Cleanup;
+use retention::Scope;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Plan {
@@ -41,26 +46,15 @@ enum Feedback {
     Error,
 }
 
-#[derive(Clone, PartialEq)]
-pub(crate) struct WorkflowRetention {
-    selected: bool,
-    mode: Mode,
-    custom_days: TextEdit,
-    epoch: u64,
-    pending: Option<(u64, Plan)>,
-    feedback: Option<Feedback>,
-}
-
-impl Default for WorkflowRetention {
-    fn default() -> Self {
-        Self {
-            selected: true,
-            mode: Mode::Preset(30),
-            custom_days: TextEdit::new("30".to_owned()),
-            epoch: 0,
-            pending: None,
-            feedback: None,
-        }
+crate::defaults::state_with_defaults! {
+    #[derive(Clone, PartialEq)]
+    pub(crate) struct WorkflowRetention {
+        selected: bool = true,
+        mode: Mode = Mode::Preset(30),
+        custom_days: TextEdit = TextEdit::new("30".to_owned()),
+        epoch: u64,
+        pending: Option<(u64, Plan)>,
+        feedback: Option<Feedback>,
     }
 }
 
@@ -77,15 +71,14 @@ fn is_current(state: &AppState) -> bool {
     state.active == Section::Settings
         && state.settings_section() == "behavior"
         && state.desktop.supports_native_workflow_retention()
-        && !query_live::selected(state)
-        && !combined_live::selected(state)
+        && Scope::active(state).is_none()
 }
 
 fn ask(state: &mut AppState) {
     if !is_current(state) {
         return;
     }
-    let requested = combined_live::workflow_scope_requested(state);
+    let requested = retention::workflow_scope_requested(state);
     let form = &mut state.settings_content.workflow_retention;
     if form.pending.is_some() {
         return;
@@ -210,112 +203,10 @@ fn control(
     variant: ButtonVariant,
     press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Small)
+    button::small(label, variant)
         .on_press(press)
-        .build(k)
-        .key(key)
+        .build_keyed(k, key)
         .h(32.0)
-}
-
-pub(super) fn view(state: &AppState, dark: bool) -> El {
-    let k = kit(dark);
-    let mut hints = Vec::new();
-    let title = section_title(
-        k,
-        &mut hints,
-        "settings-behavior-title".into(),
-        t("settings.behavior"),
-        None,
-    );
-    let body = col()
-        .key("settings-section-behavior")
-        .w_full()
-        .gap(20.0)
-        .child(title);
-    let body = body.children(state.desktop.read_native_safe_mode().ok().map(|enabled| {
-        row()
-            .key("settings-safe-mode-row")
-            .center_y()
-            .gap(12.0)
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(
-                        text(t("settings.safeMode"))
-                            .font(LABEL)
-                            .color(k.c.text_base),
-                    )
-                    .child(
-                        text(t("settings.safeModeHint"))
-                            .font(CAPTION)
-                            .color(k.c.text_muted)
-                            .wrap(),
-                    ),
-            )
-            .child(
-                crate::ui::toggle::Switch::new("settings-safe-mode", enabled)
-                    .label(t("settings.safeMode"))
-                    .hide_label()
-                    .standard()
-                    .on_toggle(|state: &mut AppState| {
-                        if let Ok(enabled) = state.desktop.read_native_safe_mode() {
-                            state.settings_error =
-                                state.desktop.write_native_safe_mode(!enabled).err();
-                        }
-                    })
-                    .build(k)
-                    .press_on_return(),
-            )
-    }));
-    let body = body.children(
-        state
-            .desktop
-            .read_native_confirm_row_delete()
-            .ok()
-            .map(|enabled| {
-                row()
-                    .key("settings-confirm-row-delete-row")
-                    .center_y()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .child(
-                                text(t("settings.confirmDelete"))
-                                    .font(LABEL)
-                                    .color(k.c.text_base),
-                            )
-                            .child(
-                                text(t("settings.confirmDeleteHint"))
-                                    .font(CAPTION)
-                                    .color(k.c.text_muted)
-                                    .wrap(),
-                            ),
-                    )
-                    .child(
-                        crate::ui::toggle::Switch::new("settings-confirm-row-delete", enabled)
-                            .label(t("settings.confirmDelete"))
-                            .hide_label()
-                            .standard()
-                            .on_toggle(|state: &mut AppState| {
-                                if let Ok(enabled) = state.desktop.read_native_confirm_row_delete()
-                                {
-                                    state.settings_error = state
-                                        .desktop
-                                        .write_native_confirm_row_delete(!enabled)
-                                        .err();
-                                }
-                            })
-                            .build(k)
-                            .press_on_return(),
-                    )
-            }),
-    );
-    body.child(retention_view(state, dark)).children(hints)
 }
 
 /// The native cleanup card, mounted in the migrated shared Behavior section.
@@ -327,51 +218,36 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
     let workflow_available = state.desktop.supports_native_workflow_retention();
     let query_available = state.desktop.supports_native_query_retention();
     let combined_available = state.desktop.supports_native_combined_retention();
-    let mut body = col()
-        .key("settings-behavior-retention")
-        .w_full()
-        .gap(20.0)
-        .children(state.settings_error.as_deref().map(|error| {
-            text(error)
+    let body = layout::stack("settings-behavior-retention", 20.0).children(
+        state.settings_error.as_deref().map(|error| {
+            k.error_text(error, CAPTION)
                 .key("settings-behavior-error")
                 .role("status")
-                .font(CAPTION)
-                .color(k.c.danger.fg)
                 .wrap()
-        }));
+        }),
+    );
     if !workflow_available && !query_available && !combined_available {
-        return body.child(
-            text(t("settings.nativeRetention.unavailable"))
-                .font(LABEL)
-                .color(k.c.text_muted),
-        );
+        return body.child(k.muted_text(t("settings.nativeRetention.unavailable"), LABEL));
     }
 
     let form = &state.settings_content.workflow_retention;
-    let has_combined_scope_picker = combined_live::has_combined_scope_picker(state);
+    let has_combined_scope_picker = retention::has_combined_scope_picker(state);
     let scope_row = has_combined_scope_picker.then(|| {
-        setting_row(
+        plain_row(
             k,
-            &mut hints,
-            "data-cleanup-shared-scope".into(),
+            "data-cleanup-shared-scope",
             t("settings.dataCleanup.scope"),
-            None,
-            combined_live::scope_switch(state, k, form.pending.is_some()),
+            retention::combined_switch(state, k, form.pending.is_some()),
         )
     });
     let body = if !has_combined_scope_picker && workflow_available && query_available {
-        body.child(query_live::scope_switch(state, k, form.pending.is_some()))
+        body.child(retention::query_switch(state, k, form.pending.is_some()))
     } else {
         body
     };
-    if combined_live::selected(state) {
+    if let Some(scope) = Scope::active(state) {
         return body
-            .child(combined_live::view(state, dark, scope_row))
-            .children(hints);
-    }
-    if query_live::selected(state) {
-        return body
-            .child(query_live::view(state, dark, scope_row))
+            .child(scope.view(state, dark, scope_row))
             .children(hints);
     }
     let mut choices = row().w_full().gap(8.0).flex_wrap();
@@ -411,11 +287,7 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         }));
     }
     let run = t("settings.dataCleanup.run");
-    let action = row()
-        .key("data-cleanup-workflow-run")
-        .role("button")
-        .label(run)
-        .focusable(true)
+    let action = crate::ui::button::action("data-cleanup-workflow-run", run)
         .h(36.0)
         .px(18.0)
         .center()
@@ -452,21 +324,17 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         Some(t("settings.nativeRetention.scope")),
         scope,
     );
-    let retention = section_title(
+    let retention = plain_title(
         k,
-        &mut hints,
-        "data-cleanup-retention".into(),
+        "data-cleanup-retention",
         t("settings.dataCleanup.retention"),
-        None,
     );
     let custom_label = t("settings.dataCleanup.customDays");
     let mut custom = TextField::new("data-cleanup-custom-days", &form.custom_days)
         .height(36.0)
         .width(96.0)
         .pad_x(12.0)
-        .radius(k.radius.md)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.md, k.c.surface_base)
         .text_style(LABEL)
         .label(custom_label)
         .on_edit(|s: &mut AppState| &mut s.settings_content.workflow_retention.custom_days)
@@ -519,33 +387,22 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
             ),
         };
         result_row = result_row.child(
-            text(message)
+            styled_text(message, CAPTION, ink)
                 .key(key)
                 .role("status")
-                .font(CAPTION)
-                .color(ink)
                 .min_w(0.0)
                 .shrink()
                 .wrap(),
         );
     }
-    let card = col()
-        .key("data-cleanup-section")
-        .w_full()
-        .gap(16.0)
+    let card = layout::stack("data-cleanup-section", 16.0)
         .padding(17.0)
-        .radius(k.radius.md)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.surface_weak)
+        .framed(k, k.radius.md, k.c.surface_weak)
         .child(
             row()
                 .center_y()
                 .gap(4.0)
-                .child(
-                    text(title)
-                        .font(TextStyle::new(14.0, 500.0).lh(20.0))
-                        .color(k.c.text_base),
-                )
+                .child(k.base_text(title, crate::ui::typography::BODY_MEDIUM))
                 .child(
                     SettingHint::new(
                         "data-cleanup-title-hint",
@@ -566,12 +423,8 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
 
 /// Mounted beside the window, not inside the scrolling Settings content.
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    if combined_live::selected(state) {
-        combined_live::mount(state, dark, layer);
-        return;
-    }
-    if query_live::selected(state) {
-        query_live::mount(state, dark, layer);
+    if let Some(scope) = Scope::active(state) {
+        scope.mount(state, dark, layer);
         return;
     }
     if !is_current(state) {
@@ -603,10 +456,8 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     .body_max_height(180.0)
     .on_close(move |s: &mut AppState| answer(s, epoch, false))
     .child(
-        text(message)
+        k.muted_text(message, LABEL)
             .key("data-cleanup-workflow-confirm-message")
-            .font(LABEL)
-            .color(k.c.text_muted)
             .w_full()
             .wrap(),
     )
@@ -637,11 +488,15 @@ mod tests {
     #[derive(Default)]
     struct Capture(Rc<RefCell<Vec<String>>>);
 
-    impl DesktopAdapter for Capture {
+    datazen_ui_api::default_desktop_ports!(Capture, except WorkflowPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Capture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for Capture {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -656,7 +511,9 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("not used by retention".into())
         }
+    }
 
+    impl datazen_ui_api::ports::WorkflowPort for Capture {
         fn supports_native_workflow_retention(&self) -> bool {
             true
         }
@@ -666,6 +523,8 @@ mod tests {
             Ok(2)
         }
     }
+
+    impl DesktopAdapter for Capture {}
 
     #[test]
     fn custom_focus_selects_the_existing_draft_and_survives_blur() {

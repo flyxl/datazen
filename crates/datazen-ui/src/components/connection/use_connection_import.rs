@@ -28,7 +28,6 @@ use super::connection_share_dialog::{
 };
 
 /// Translated strings the hook uses (React calls `t()` directly).
-#[allow(dead_code)] // stand-in; remove when the view resolves these with t().
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportStrings {
     pub path_required: String,
@@ -39,7 +38,6 @@ pub struct ImportStrings {
 }
 
 /// The eight React state variables plus a detection generation.
-#[allow(dead_code)] // slice; remove with the import view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportState {
     source: ImportSource,
@@ -54,7 +52,6 @@ pub struct ImportState {
     generation: u64,
 }
 
-#[allow(dead_code)] // slice; remove with the import view.
 impl ImportState {
     pub fn new(source: ImportSource, enabled: bool) -> Self {
         Self {
@@ -327,7 +324,6 @@ impl ImportState {
 }
 
 /// Work the host performs (the injected `connectionCommands` calls).
-#[allow(dead_code)] // emitted work; remove with the import view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportEffect {
     DetectPath {
@@ -352,14 +348,12 @@ pub enum ImportEffect {
 }
 
 /// Callbacks React wires via `onImportSuccess` / `onError`.
-#[allow(dead_code)] // events; remove with the import view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportEvent {
     Success(ImportResult),
     Error(String),
 }
 
-#[allow(dead_code)] // step result; remove with the import view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportStep {
     pub effects: Vec<ImportEffect>,
@@ -377,7 +371,6 @@ impl ImportStep {
     }
 }
 
-#[allow(dead_code)] // input; remove with the import view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportInput {
     Enabled(bool),

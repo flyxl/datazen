@@ -1,9 +1,10 @@
 use std::sync::{Arc, Mutex};
 
 use datazen_driver_api::{
-    check_command_access, validate_command_input, CommandAccessLevel, ConnectionHandle,
+    check_command_access, documents, validate_command_input, CommandAccessLevel, ConnectionHandle,
     DatabaseDriver, DatabaseObject, ObjectKind as DriverKind,
 };
+use datazen_driver_bundle::key_value::{replies, requests};
 use datazen_ui_api::native_navigator_objects::{
     Attachment, Operation, Reply, Request, SchemaObject,
 };
@@ -36,10 +37,10 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
     let handle = session.handle.as_ref()?;
     let definitions = driver.command_definitions();
     let has = |id: &str| definitions.iter().any(|command| command.id == id);
-    let database_counts = session.kv.is_some() && has("db_sizes");
+    let database_counts = session.kv_epoch.is_some() && has(requests::DATABASE_COUNTS);
     let batch_export = QueuedSqlAdmission::snapshot(session).is_some();
     let server_status = has("server_status_snapshot");
-    let document_reads = has("find_documents");
+    let document_reads = has(documents::FIND);
     let process_list = has("list_processes");
     let terminate_process = process_list && !session.read_only && has("kill_process");
     let mut privileges = false;
@@ -129,7 +130,7 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         database_counts,
         relation_reads: batch_export,
         batch_export,
-        sqlite_csv_import: !session.read_only && session.sqlite_backup_identity.is_some(),
+        file_csv_import: !session.read_only && session.opened_file_identity.is_some(),
         server_status,
         process_list,
         terminate_process,
@@ -138,7 +139,7 @@ pub(super) fn attachment(session: &LiveSession) -> Option<Attachment> {
         revoke_table_privilege,
         drop_privilege_role,
         document_reads,
-        document_writes: document_reads && !session.read_only && has("mutate_document"),
+        document_writes: document_reads && !session.read_only && has(documents::MUTATE),
     })
 }
 
@@ -157,6 +158,16 @@ fn owner_for_request(
                 .object_databases
                 .iter()
                 .any(|name| name == database)
+    };
+    let owns_collection = |database: &str, collection: &str| {
+        let relation = datazen_ui_api::native_batch_export::Relation {
+            schema: database.to_owned(),
+            name: collection.to_owned(),
+        };
+        session
+            .table_targets
+            .export_relation(database, &relation)
+            .is_some()
     };
     let allowed = match &request.operation {
         Operation::List { database, kind } => owns_objects(database, *kind),
@@ -215,32 +226,12 @@ fn owner_for_request(
             database,
             collection,
             ..
-        } => {
-            let relation = datazen_ui_api::native_batch_export::Relation {
-                schema: database.clone(),
-                name: collection.clone(),
-            };
-            attachment.document_reads
-                && session
-                    .table_targets
-                    .export_relation(database, &relation)
-                    .is_some()
-        }
+        } => attachment.document_reads && owns_collection(database, collection),
         Operation::MutateDocument {
             database,
             collection,
             ..
-        } => {
-            let relation = datazen_ui_api::native_batch_export::Relation {
-                schema: database.clone(),
-                name: collection.clone(),
-            };
-            attachment.document_writes
-                && session
-                    .table_targets
-                    .export_relation(database, &relation)
-                    .is_some()
-        }
+        } => attachment.document_writes && owns_collection(database, collection),
         Operation::ServerStatus => attachment.server_status,
         Operation::ProcessList => attachment.process_list,
         Operation::TerminateProcess { pid } => attachment.terminate_process && *pid > 0,
@@ -422,20 +413,9 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
             Ok(result)
         }
         Operation::DatabaseCounts => {
-            let result = read_command("db_sizes", json!({})).await?;
-            let rows = result
-                .as_array()
-                .ok_or("The key counts could not be read.")?;
-            let counts = rows
-                .iter()
-                .filter_map(|row| {
-                    Some((
-                        u32::try_from(row["db"].as_u64()?).ok()?,
-                        usize::try_from(row["keys"].as_u64()?).ok()?,
-                    ))
-                })
-                .collect();
-            Ok(Reply::DatabaseCounts(counts))
+            let (name, input) = requests::database_counts().into_parts();
+            let result = read_command(name, input).await?;
+            Ok(Reply::DatabaseCounts(replies::database_counts(&result)?))
         }
         Operation::Privileges { .. } => {
             let result = read_command("list_privileges", json!({})).await?;
@@ -510,20 +490,18 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
             pipeline,
             limit,
         } => {
-            let mut input = json!({ "database": database, "collection": collection, "filter": filter, "limit": limit });
-            if let Some(pipeline) = pipeline {
-                input["pipeline"] = json!(pipeline);
-            }
+            let target = documents::Collection {
+                database,
+                collection,
+            };
+            let input = target.find(filter, pipeline, limit);
             let result = tokio::time::timeout(
                 std::time::Duration::from_secs(15),
-                read_command("find_documents", input),
+                read_command(documents::FIND, input),
             )
             .await
             .map_err(|_| "The document read timed out.")??;
-            let columns = serde_json::from_value(result["columns"].clone())
-                .map_err(|_| "The driver returned invalid document columns.")?;
-            let rows = serde_json::from_value(result["rows"].clone())
-                .map_err(|_| "The driver returned invalid document rows.")?;
+            let documents::Page { columns, rows } = documents::parse_page(result)?;
             Ok(Reply::Documents { columns, rows })
         }
         Operation::MutateDocument {
@@ -532,21 +510,19 @@ pub(super) async fn read(session: &Mutex<LiveSession>, request: Request) -> Resu
             change,
         } => {
             use datazen_ui_api::native_navigator_objects::DocumentChange;
+            let target = documents::Collection {
+                database,
+                collection,
+            };
             let input = match change {
-                DocumentChange::Insert(document) => {
-                    json!({"action":"insert", "database":database, "collection":collection, "document":document})
-                }
-                DocumentChange::Update { id, fields } => {
-                    json!({"action":"update", "database":database, "collection":collection, "id":id, "document":fields})
-                }
-                DocumentChange::Delete { id } => {
-                    json!({"action":"delete", "database":database, "collection":collection, "id":id})
-                }
+                DocumentChange::Insert(document) => target.insert(document),
+                DocumentChange::Update { id, fields } => target.update(id, fields),
+                DocumentChange::Delete { id } => target.delete(id),
             };
             command(
                 driver.as_ref(),
                 &handle,
-                "mutate_document",
+                documents::MUTATE,
                 input,
                 CommandAccessLevel::HighRisk,
             )

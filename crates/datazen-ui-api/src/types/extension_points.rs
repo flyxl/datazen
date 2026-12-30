@@ -19,29 +19,20 @@
 
 use serde::{Deserialize, Serialize};
 
-/// React `CountStrategy = 'exact' | 'estimated' | 'unsupported'` — how a
-/// row count was obtained.
-///
-/// Declared by `@datazen/extension-points` and re-exported by the aggregate
-/// (`types/index.ts`); the [`crate::types::table_data::TableDataResult`]
-/// `totalRowsKind` field is its consumer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CountStrategy {
-    #[default]
-    Exact,
-    Estimated,
-    Unsupported,
-}
-
-impl CountStrategy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Exact => "exact",
-            Self::Estimated => "estimated",
-            Self::Unsupported => "unsupported",
-        }
+wire_enum! {
+    /// React `CountStrategy = 'exact' | 'estimated' | 'unsupported'` — how a
+    /// row count was obtained.
+    ///
+    /// Declared by `@datazen/extension-points` and re-exported by the aggregate
+    /// (`types/index.ts`); the [`crate::types::table_data::TableDataResult`]
+    /// `totalRowsKind` field is its consumer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum CountStrategy {
+        #[default]
+        Exact => "exact",
+        Estimated => "estimated",
+        Unsupported => "unsupported",
     }
 }
 

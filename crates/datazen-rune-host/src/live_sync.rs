@@ -1,4 +1,5 @@
-//! Bounded, read-only SQLite Data Sync preview. It never creates an apply plan.
+//! Bounded, read-only file Data Sync preview. It never creates an apply plan.
+use datazen_driver_bundle::file as local_db;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -9,17 +10,16 @@ use datazen::migration::data_sync::keyset_source::DriverKeysetSource;
 use datazen::migration::data_sync::{
     check_table_gate, compare_table_pages, DataSyncError, Row, RowPageSource, SyncOptions,
 };
-use datazen_driver_api::{DatabaseDriver, SyncKeyContract, SyncKeyValue, SyncSourceAdapter, Value};
+use datazen_driver_api::{DatabaseDriver, SyncKeyContract, SyncKeyValue, Value};
 use datazen_ui_api::native_transfer::{
-    NativeSyncPreview, SqliteReadComparison, NATIVE_SYNC_ROW_LIMIT,
+    FileReadComparison, NativeSyncPreview, NATIVE_SYNC_ROW_LIMIT,
 };
 
 use super::live_transfer::{with_read_tables, ReadTable};
 
-const FAMILY: &str = "sqlite";
-const CATALOG: &str = "main";
+use local_db::{CATALOG, ENGINE as FAMILY, NAME};
 
-/// SQLite does not expose a repeatable-read handle through the shared keyset
+/// The file provider does not expose a repeatable-read handle through the shared keyset
 /// reader. A single SELECT per endpoint is exhaustive within this limit.
 /// Reject larger inputs rather than compare only their prefixes or mixing pages
 /// from different committed versions of either file.
@@ -41,9 +41,9 @@ impl RowPageSource for SingleRead {
         let rows = self.inner.next_page(None, limit + 1).await?;
         if rows.len() > limit as usize {
             self.oversized = true;
-            return Err(DataSyncError::validation(
-                "SQLite preview input exceeds its row bound",
-            ));
+            return Err(DataSyncError::validation(format!(
+                "{NAME} preview input exceeds its row bound"
+            )));
         }
         Ok(rows)
     }
@@ -56,7 +56,7 @@ impl RowPageSource for SingleRead {
 pub(super) async fn preview(
     service: &ConnectionService,
     registry: &DriverRegistry,
-    request: SqliteReadComparison,
+    request: FileReadComparison,
 ) -> Result<NativeSyncPreview, String> {
     with_read_tables(service, registry, request, compare).await
 }
@@ -69,8 +69,7 @@ async fn compare(
     let keys = check_table_gate(FAMILY, &source.schema, &target.schema)
         .into_result()
         .map_err(|error| error.to_string())?;
-    let key_adapter: Arc<dyn SyncSourceAdapter> =
-        Arc::new(datazen_driver_sqlite::SqliteSyncAdapter);
+    let key_adapter = datazen_driver_bundle::file::sync_source();
     let (source_keys, target_keys) = resolve_key_contracts(
         &keys,
         key_adapter.as_ref(),
@@ -114,7 +113,7 @@ async fn compare(
             inner,
             oversized: false,
         })
-        .map_err(|_| "Could not assemble the read-only SQLite preview.")
+        .map_err(|_| format!("Could not assemble the read-only {NAME} preview."))
     };
     let mut source_rows = open_read(&source, source_keys)?;
     let mut target_rows = open_read(&target, target_keys)?;

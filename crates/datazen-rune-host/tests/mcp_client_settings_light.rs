@@ -64,6 +64,17 @@ fn light_settings_projects_names_only_and_drops_stale_content_on_invalid_reload(
         assert!(elements
             .iter()
             .any(|node| node.key.as_deref() == Some("mcp-client-readonly-status")));
+        for key in [
+            "mcp-add-server",
+            "mcp-stdio-add",
+            "mcp-stdio-edit-fixture",
+            "mcp-save",
+        ] {
+            assert!(
+                rt.find(key).is_none(),
+                "cannot replace mixed inventory through {key}"
+            );
+        }
         assert!(!elements
             .iter()
             .filter_map(|node| node.text.as_deref())
@@ -93,6 +104,26 @@ fn light_settings_projects_names_only_and_drops_stale_content_on_invalid_reload(
                 .any(|node| !node.exiting
                     && node.key.as_deref() == Some("mcp-client-inventory-empty"))
         );
+        assert!(rt.find("mcp-add-server").is_some());
+        assert!(rt.find("mcp-client-inventory-unavailable").is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"{}");
+
+        // A deep link must use the same validation as a click in Settings.
+        rt.state.leave_settings();
+        fs::write(&path, FIXTURE).unwrap();
+        rt.state.open_settings(Some("mcpClient"));
+        rt.frame(0.0);
+        rt.settle_all();
+        assert!(rt.find("mcp-client-inventory-row-other").is_some());
+        assert!(rt.find("mcp-stdio-add").is_none());
+        assert!(rt.find("mcp-add-server").is_none());
+        assert_eq!(fs::read(&path).unwrap(), FIXTURE);
+
+        fs::write(&path, b"{}").unwrap();
+        press(&mut rt, "mcp-client-inventory-refresh");
+        assert!(rt.find("mcp-client-inventory-empty").is_some());
+        assert!(rt.find("mcp-client-inventory-row-other").is_none());
+        assert!(rt.find("mcp-add-server").is_some());
         assert_eq!(fs::read(&path).unwrap(), b"{}");
     }
 }

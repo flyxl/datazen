@@ -156,6 +156,14 @@ impl DatabaseDriver for RqliteDriver {
         "sqlite".into()
     }
 
+    fn truncate_table_sql(&self, schema: &str, table: &str) -> String {
+        format!(
+            "DELETE FROM {}.{}",
+            self.quote_ident(schema),
+            self.quote_ident(table)
+        )
+    }
+
     async fn test_connection(&self, config: &ConnectionConfig) -> Result<ServerInfo, DriverError> {
         let client = build_http_client(
             config.connection_timeout,
@@ -455,6 +463,19 @@ impl DatabaseDriver for RqliteDriver {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn truncate_uses_delete_with_quoted_identifiers() {
+        let driver = RqliteDriver::new();
+        assert_eq!(
+            driver.truncate_table_sql("public", "orders"),
+            "DELETE FROM \"public\".\"orders\""
+        );
+        assert_eq!(
+            driver.truncate_table_sql("tenant.name", "a\"b"),
+            "DELETE FROM \"tenant.name\".\"a\"\"b\""
+        );
+    }
 
     #[test]
     fn result_from_json_then_stream_decoded_rows_honors_limit() {

@@ -37,12 +37,12 @@
 // The production consumer is the export-dialog wiring task; until then the
 // component tests are the only callers, so the dead-code lint is silenced
 // here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
-use rune::{col, el, icon, text, El};
+use rune::{el, icon, El};
 
 use crate::icons::ICON_CHECK;
 use crate::ui::kit::kit;
+use crate::ui::typography::KitText;
 
 /// The panel: a centred green check over the caller's message.
 pub struct ExportSuccessPanel {
@@ -62,9 +62,7 @@ impl ExportSuccessPanel {
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let key = self.key;
-        col()
-            .key(key.clone())
-            .w_full()
+        crate::ui::layout::full_column(key.clone())
             .py(24.0)
             .items_center()
             .gap(8.0)
@@ -82,10 +80,8 @@ impl ExportSuccessPanel {
                     ),
             )
             .child(
-                text(self.message)
-                    .key(format!("{key}-message"))
-                    .font(k.ty.body_medium)
-                    .color(k.c.text_base),
+                k.base_text(self.message, k.ty.body_medium)
+                    .key(format!("{key}-message")),
             )
     }
 }

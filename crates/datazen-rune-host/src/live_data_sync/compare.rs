@@ -1,3 +1,4 @@
+use datazen_driver_bundle::file as local_db;
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{
@@ -48,7 +49,7 @@ const MAX_TABLES: usize = 128;
 const MAX_REVIEW_ROWS: usize = 10_000;
 
 pub(in super::super) fn supported_engine(engine: &str) -> bool {
-    engine == "sqlite" || require_data_sync_family(engine, engine).is_ok()
+    local_db::supports(engine) || require_data_sync_family(engine, engine).is_ok()
 }
 
 pub(in super::super) async fn catalog(
@@ -56,9 +57,10 @@ pub(in super::super) async fn catalog(
     registry: &DriverRegistry,
     choice: TransferChoice,
 ) -> Result<TransferCatalog, String> {
-    let config = super::super::live_transfer::read_profile(service, &choice.connection_id).await?;
+    let config =
+        super::super::transfer_support::read_profile(service, &choice.connection_id).await?;
     let engine = &config.database_type;
-    if engine == "sqlite" || !supported_engine(engine) {
+    if local_db::supports(engine) || !supported_engine(engine) {
         return Err("The selected server driver does not support Data Sync.".into());
     }
     let driver = registry
@@ -294,7 +296,7 @@ async fn compare_pair(
     cancel: Arc<AtomicBool>,
 ) -> Result<Plan, String> {
     let family = comparison_family(source, target)?;
-    let sqlite = family == "sqlite";
+    let single_read = local_db::supports(&family);
     let adapters = SyncAdapterRegistry::new();
     adapters
         .ensure_pair(&source.engine, &target.engine)
@@ -309,16 +311,16 @@ async fn compare_pair(
     let target_writer = adapters
         .get_target(&target.engine)
         .ok_or("Data Sync SQL preview is unavailable.")?;
-    // SQLite uses one exhaustive bounded query per table. A predicate can
+    // File sources use one exhaustive bounded query per table. A predicate can
     // additionally look up an exact counterpart, so pin its detached singleton
     // read connection for that comparison too. Other engines use their
     // dedicated stable snapshot port for keyset pages and exact lookups.
     let mut snapshots = Vec::new();
     let compare = async {
         let needs_lookup = scopes.values().any(has_predicate);
-        if !sqlite || needs_lookup {
+        if !single_read || needs_lookup {
             for side in [source, target] {
-                let snapshot = if sqlite {
+                let snapshot = if single_read {
                     side.driver.begin_transaction(&side.handle).await
                 } else {
                     side.driver.begin_read_snapshot(&side.handle).await
@@ -352,7 +354,7 @@ async fn compare_pair(
                 incompatible.push((table, scope));
                 continue;
             }
-            if !sqlite
+            if !single_read
                 && [
                     source_schema.table_options.supports_consistent_snapshot,
                     target_schema.table_options.supports_consistent_snapshot,
@@ -410,8 +412,8 @@ async fn compare_pair(
         let _ = side.driver.rollback(snapshot).await;
     }
     let (tables, incompatible) = compare?;
-    let reason = if sqlite {
-        Some("SQLite Data Sync is read-only.")
+    let reason = if single_read {
+        Some(local_db::SYNC_READ_ONLY)
     } else if target.read_only {
         Some("The selected target connection is read-only.")
     } else {
@@ -558,7 +560,7 @@ async fn compare_table(
     };
     let reader = |reader| ComparisonReader {
         reader,
-        single_read: family == "sqlite",
+        single_read: local_db::supports(&family),
         key_limit: limit,
     };
     let mut source = reader(open(
@@ -609,7 +611,7 @@ const FILTER_INVALID: &str =
     "A Data Sync filter or row range is invalid for the selected source and target.";
 const REVIEW_BOUND: &str =
     "Data Sync comparison exceeds its review limit. Select fewer tables or rows.";
-const SQLITE_BOUND: &str = "SQLite Data Sync input exceeds its read-only row limit.";
+const SINGLE_READ_BOUND: &str = "Data Sync input exceeds its single-read row limit.";
 
 fn safe_compare_error(error: DataSyncError, cancel: &AtomicBool) -> String {
     let message = error.to_string();
@@ -617,8 +619,8 @@ fn safe_compare_error(error: DataSyncError, cancel: &AtomicBool) -> String {
         "Data Sync comparison cancelled.".into()
     } else if message.contains(REVIEW_BOUND) {
         REVIEW_BOUND.into()
-    } else if message.contains(SQLITE_BOUND) {
-        format!("SQLite Data Sync supports at most {NATIVE_SYNC_ROW_LIMIT} rows in each table.")
+    } else if message.contains(SINGLE_READ_BOUND) {
+        local_db::sync_row_limit_message(NATIVE_SYNC_ROW_LIMIT)
     } else {
         "Could not read the selected Data Sync rows.".into()
     }
@@ -653,7 +655,7 @@ impl RowPageSource for ComparisonReader {
             .map_or(max, |limit| limit.min(u64::from(max)) as u32);
         let rows = self.reader.next_page(None, read_limit).await?;
         if rows.len() > NATIVE_SYNC_ROW_LIMIT as usize {
-            return Err(DataSyncError::validation(SQLITE_BOUND));
+            return Err(DataSyncError::validation(SINGLE_READ_BOUND));
         }
         Ok(rows)
     }

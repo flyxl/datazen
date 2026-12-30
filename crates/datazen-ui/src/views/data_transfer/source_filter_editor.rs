@@ -50,10 +50,7 @@
 //!   controlled `<Input>` fires the whole `onChange` chain on every key;
 //!   Rune's `TextEdit` is the host-held draft itself and an in-place edit
 //!   callback cannot re-enter the state mutably mid-keystroke, so the
-//!   commit point is Enter — the same stand-in shape
-//!   `filter_condition_editor` documents for its single-value field. The
-//!   field always shows the host's draft, exactly as React's controlled
-//!   input shows its value.
+//!   commit point is Enter. The field always shows the host's draft.
 //! * **`FilterCondition.value` is `Option<Value>`** (the shared
 //!   `table_data_connection_state` mirror): React's `string | number |
 //!   boolean | undefined` maps to `Some(Value)` of the matching JSON kind,
@@ -68,17 +65,18 @@
 // transfer window) and the Data Sync MappingPanel (T336); until they wire
 // it, the component tests are the only callers, so the dead-code lint is
 // silenced here rather than crate-wide.
-#![allow(dead_code)] // reusable component; wired by the mapping editors
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, row, El, TextEdit, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::table_data_connection_state::{FilterCondition, FilterLogic};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::views::TransferRecordset;
 
@@ -137,9 +135,7 @@ pub struct ValueDrafts<S: 'static> {
     pub bind: Rc<dyn for<'b> Fn(&'b mut S, usize) -> &'b mut TextEdit>,
 }
 
-/// Which select of the editor is open. React's listboxes are DOM-local;
-/// Rune keeps the one open slot in the host state, the same shape
-/// `filter_condition_editor` takes (`EditorSelect`).
+/// The host tracks one open listbox per source filter editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceFilterSelect {
     Logic,
@@ -174,47 +170,29 @@ impl<S: 'static> SourceFilterEditor<S> {
         }
     }
 
-    /// The open select, from the host's slot (React's listbox is
-    /// DOM-local; the host mirrors it, exactly like the filter panel does).
-    pub fn open(mut self, open: Option<SourceFilterSelect>) -> Self {
-        self.open = open;
-        self
+    crate::ui::setters! {
+        /// The open select, from the host's slot (React's listbox is
+        /// DOM-local; the host mirrors it, exactly like the filter panel does).
+        pub open: Option<SourceFilterSelect>;
+        /// React `disabled`: held inert while the transfer job prepares.
+        pub disabled: bool;
     }
 
-    /// The host records which select opened.
-    pub fn on_toggle(mut self, f: impl Fn(&mut S, SourceFilterSelect) + 'static) -> Self {
-        self.on_toggle = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The host records which select opened.
+        on_toggle(&mut S, SourceFilterSelect);
+        /// The host clears the slot when any select closes.
+        on_close(&mut S);
+        /// React `onChange(filter | undefined)`.
+        on_change(&mut S, Option<StructuredSourceFilter>);
     }
 
-    /// The host clears the slot when any select closes.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// React `disabled`: held inert while the transfer job prepares.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// React `onChange(filter | undefined)`.
-    pub fn on_change(
-        mut self,
-        f: impl Fn(&mut S, Option<StructuredSourceFilter>) + 'static,
-    ) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-
-    /// The value drafts of the current condition list (one per condition,
-    /// in order). Without them the rows still render, minus the value
-    /// inputs — the same shape as a React mount whose draft state has not
-    /// been wired yet.
-    pub fn value_drafts(mut self, drafts: ValueDrafts<S>) -> Self {
-        self.value_drafts = Some(drafts);
-        self
+    crate::ui::setters! {
+        /// The value drafts of the current condition list (one per condition,
+        /// in order). Without them the rows still render, minus the value
+        /// inputs — the same shape as a React mount whose draft state has not
+        /// been wired yet.
+        pub value_drafts: ValueDrafts<S> => Some;
     }
 
     /// The editor on its own kit root.
@@ -233,13 +211,8 @@ impl<S: 'static> SourceFilterEditor<S> {
             .as_ref()
             .map(|f| f.filters.clone())
             .unwrap_or_default();
-        let mut root = col()
-            .key("data-transfer-source-filter")
-            .w_full()
-            .gap(8.0)
-            .radius(k.radius.lg)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_weak)
+        let mut root = crate::ui::layout::stack("data-transfer-source-filter", 8.0)
+            .framed(k, k.radius.lg, k.c.surface_weak)
             .padding(12.0)
             .child(self.header(k));
         if conditions.len() > 1 {
@@ -247,10 +220,8 @@ impl<S: 'static> SourceFilterEditor<S> {
         }
         if conditions.is_empty() {
             root = root.child(
-                text(t("transfer.mapping.noSourceFilter"))
-                    .key("data-transfer-source-filter-empty")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("transfer.mapping.noSourceFilter"))
+                    .key("data-transfer-source-filter-empty"),
             );
         } else {
             let mut rows = col().key("data-transfer-source-filter-rows").gap(4.0);
@@ -266,9 +237,7 @@ impl<S: 'static> SourceFilterEditor<S> {
     /// right (`flex items-center justify-between gap-2`).
     fn header(&self, k: &Kit) -> El {
         let key = "data-transfer-source-filter-add";
-        let add = Button::new(t("transfer.mapping.addFilter"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let add = button::small(t("transfer.mapping.addFilter"), ButtonVariant::Ghost)
             .disabled(self.disabled || self.columns.is_empty());
         let add = if let Some(column) = self.columns.first().cloned().filter(|_| !self.disabled) {
             let filter = self.filter.clone();
@@ -287,16 +256,14 @@ impl<S: 'static> SourceFilterEditor<S> {
                 apply_change(on_change.as_ref(), s, &filter, conditions);
             };
             crate::ui::dialog::focused_enter(
-                add.on_press_tx(action.clone()).build(k).key(key),
+                add.on_press_tx(action.clone()).build_keyed(k, key),
                 key.to_owned(),
                 action,
             )
         } else {
-            add.build(k).key(key)
+            add.build_keyed(k, key)
         };
-        row()
-            .key("data-transfer-source-filter-header")
-            .w_full()
+        crate::ui::layout::full_row("data-transfer-source-filter-header")
             .items_center()
             .justify_between()
             .gap(8.0)
@@ -306,17 +273,8 @@ impl<S: 'static> SourceFilterEditor<S> {
                     .w(0.0)
                     .min_w(0.0)
                     .grow(1.0)
-                    .child(
-                        text(t("transfer.mapping.sourceFilter"))
-                            .font(k.ty.text_small)
-                            .color(k.c.text_base),
-                    )
-                    .child(
-                        text(t("transfer.mapping.sourceFilterHint"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
-                            .wrap(),
-                    ),
+                    .child(typography::body(k, t("transfer.mapping.sourceFilter")))
+                    .child(typography::caption(k, t("transfer.mapping.sourceFilterHint")).wrap()),
             )
             .child(add)
     }
@@ -367,15 +325,8 @@ impl<S: 'static> SourceFilterEditor<S> {
                 }
             });
         }
-        row()
-            .key("data-transfer-source-filter-logic-row")
-            .items_center()
-            .gap(8.0)
-            .child(
-                text(t("transfer.mapping.filterLogic"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+        crate::ui::layout::control_group("data-transfer-source-filter-logic-row", 8.0)
+            .child(typography::caption(k, t("transfer.mapping.filterLogic")))
             .child(select.build(k, layer))
     }
 
@@ -490,7 +441,6 @@ impl<S: 'static> SourceFilterEditor<S> {
                     let on_change = self.on_change.clone();
                     let filter = self.filter.clone();
                     let field = TextField::new(format!("{base}-value"), edit)
-                        .height(28.0)
                         .min_width(128.0)
                         .grow()
                         .text_style(k.ty.text_xsmall)
@@ -522,10 +472,8 @@ impl<S: 'static> SourceFilterEditor<S> {
         }
 
         // Remove button: ghost, labelled `filter.remove`.
-        let mut remove = Button::new(t("filter.remove"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .disabled(self.disabled);
+        let mut remove =
+            button::small(t("filter.remove"), ButtonVariant::Ghost).disabled(self.disabled);
         if let Some(on_change) = &self.on_change {
             let filter = self.filter.clone();
             let on_change = on_change.clone();
@@ -542,7 +490,7 @@ impl<S: 'static> SourceFilterEditor<S> {
                 apply_change(Some(&on_change), s, &filter, next);
             });
         }
-        row_el.child(remove.build(k).key(format!("{base}-remove")))
+        row_el.child(remove.build_keyed(k, format!("{base}-remove")))
     }
 }
 

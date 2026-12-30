@@ -223,13 +223,13 @@ async fn named_views_transaction(
             let json =
                 std::str::from_utf8(&bytes).map_err(|_| "The saved-view file is not UTF-8.")?;
             let file = datazen_ui_api::parse_named_view_export(json, &now)?;
-            let mut taken = existing.iter().map(|view| view.name.clone()).collect();
+            let mut taken =
+                datazen_ui_api::ImportNames::new(existing.iter().map(|view| view.name.as_str()));
             imported = Some(file.views.len());
             for mut view in file.views {
                 view.id.clear();
                 view.is_default = false;
-                view.name = datazen_ui_api::resolve_import_name(&view.name, &taken);
-                taken.insert(view.name.clone());
+                view.name = taken.reserve(&view.name);
                 service
                     .save(as_record(view, &scope, &now)?)
                     .await

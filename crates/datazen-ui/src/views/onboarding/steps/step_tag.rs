@@ -33,7 +33,8 @@
 //! accent at those alphas (the `brand_sidebar.rs` ruling); `inline-block`
 //! inside the flex row is `shrink`.
 
-use rune::{row, text, El, TextStyle};
+use crate::ui::typography::KitText;
+use rune::{row, El, TextStyle};
 use rune_kit::Kit;
 
 /// The pill label's type (React `text-[11px] font-semibold uppercase
@@ -65,9 +66,7 @@ pub fn step_tag(k: &Kit, label: &str) -> El {
                 .border(1.0, k.c.bg_accent.alpha(0.20)) // border border-accent/20
                 .child(
                     // `uppercase` at render time (see the mapping above).
-                    text(label.to_uppercase())
-                        .font(tag_text_style())
-                        .color(k.c.text_accent), // text-accent
+                    k.accent_text(label.to_uppercase(), tag_text_style()), // text-accent
                 ),
         )
 }

@@ -1,9 +1,10 @@
 //! Native projection of the shared React syntax preset palette. Resolve the
 //! preset once per surface, not once per lexical token.
 
+use crate::support::color;
 use crate::ui::palette::{self, CodePalette};
-use datazen_ui_api::{SqlSyntaxTheme, SQL_SYNTAX_PRESETS};
-use rune::{color, Color};
+use datazen_ui_api::{SqlSyntaxPreset, SqlSyntaxTheme};
+use rune::Color;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SyntaxPalette {
@@ -17,20 +18,11 @@ pub(crate) struct SyntaxPalette {
 
 impl SyntaxPalette {
     pub(crate) fn code_block_names(theme: SqlSyntaxTheme, dark: bool) -> (Color, Color) {
-        let preset = SQL_SYNTAX_PRESETS
-            .iter()
-            .find(|preset| preset.id == theme.id());
-        let entries = preset.map(|preset| {
-            if dark {
-                preset.dark.entries
-            } else {
-                preset.light.entries
-            }
-        });
+        let colors = SqlSyntaxPreset::resolve(theme.id()).palette(dark);
         let token = |key, fallback| {
-            entries
-                .and_then(|entries| entries.iter().find(|(name, _)| *name == key))
-                .and_then(|(_, value)| parse_color(value))
+            colors
+                .get(key)
+                .and_then(parse_color)
                 .or_else(|| color::hex(fallback))
                 .unwrap_or(crate::ui::theme::colors(dark).fg)
         };
@@ -101,21 +93,8 @@ impl SyntaxPalette {
     }
 
     fn named(theme: SqlSyntaxTheme, dark: bool) -> Self {
-        let preset = SQL_SYNTAX_PRESETS
-            .iter()
-            .find(|preset| preset.id == theme.id())
-            .expect("SqlSyntaxTheme is validated by the shared preset table");
-        let entries = if dark {
-            preset.dark.entries
-        } else {
-            preset.light.entries
-        };
-        let get = |key| {
-            entries
-                .iter()
-                .find(|(name, _)| *name == key)
-                .and_then(|(_, value)| parse_color(value))
-        };
+        let colors = SqlSyntaxPreset::resolve(theme.id()).palette(dark);
+        let get = |key| colors.get(key).and_then(parse_color);
         let base = palette::code_palette(dark);
         Self {
             tokens: CodePalette {
@@ -152,18 +131,14 @@ fn parse_color(value: &str) -> Option<Color> {
     if parts.next().is_some() || !(0.0..=1.0).contains(&a) {
         return None;
     }
-    Some(Color {
-        r: color::srgb_decode(f32::from(r) / 255.0),
-        g: color::srgb_decode(f32::from(g) / 255.0),
-        b: color::srgb_decode(f32::from(b) / 255.0),
-        a,
-    })
+    Some(color::srgb8([r, g, b], a))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sql_editor::highlight_with_palette;
+    use datazen_ui_api::SQL_SYNTAX_PRESETS;
 
     #[test]
     fn typed_ids_are_exact_and_all_named_palettes_parse() {

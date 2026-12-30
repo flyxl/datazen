@@ -51,14 +51,15 @@
 //! The multi-line editor and its vertical size belong to the current draft;
 //! resizing does not modify the text or its persisted override.
 
-#![allow(dead_code)]
-
 use std::rc::Rc;
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use rune::{
     col, el, icon, row, text, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::commands::ai::wire::{
     prompt_list_request, prompt_remove_override_request, prompt_set_override_request, PromptInfo,
@@ -68,11 +69,11 @@ use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, Confir
 use crate::i18n::t;
 use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::confirm_dialog::ConfirmKind;
-use crate::ui::dialog::focused_enter;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
+use crate::ui::layout;
 use crate::ui::select::Select;
 use crate::views::settings::setting_hint::SettingHint;
-use crate::views::settings::settings_ui::{section_title, setting_row};
+use crate::views::settings::settings_ui::{plain_row, section_title};
 
 /// `SCENARIO_VARIABLES`, verbatim (the `{{var}}` names each scenario's
 /// template may reference; the hint lists them).
@@ -284,18 +285,30 @@ pub struct PromptSettingsSection<'a, S: 'static> {
     driver_options: &'a [(String, String)],
     // the edit field's lens
     edit_system_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
-    // host actions
-    on_set_driver_type: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_driver_select: Option<Rc<dyn Fn(&mut S)>>,
-    on_close_driver_select: Option<Rc<dyn Fn(&mut S)>>,
-    on_begin_edit: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_save: Option<Rc<dyn Fn(&mut S)>>,
     on_cancel: Option<Rc<dyn Fn(&mut S)>>,
     on_resize_draft: Option<Rc<dyn Fn(&mut S, usize, f32)>>,
     busy: bool,
     inline_reset_confirmation: bool,
-    on_begin_reset: Option<Rc<dyn Fn(&mut S, usize)>>,
-    on_reset_resolved: Option<Rc<dyn Fn(&mut S, bool)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for PromptSettingsSection<'_, S> {
+        /// The driver filter's choose (`setDriverType`).
+        on_set_driver_type(&mut S, String);
+        /// The driver select's open toggle.
+        on_toggle_driver_select(&mut S);
+        /// The driver select's close.
+        on_close_driver_select(&mut S);
+        /// One card's edit button.
+        on_begin_edit(&mut S, usize);
+        /// The edit form's save.
+        on_save(&mut S);
+        /// One card's reset button (opens the confirm).
+        on_begin_reset(&mut S, usize);
+        /// The confirm dialog's answer.
+        on_reset_resolved(&mut S, bool);
+    }
 }
 
 impl<'a, S: 'static> PromptSettingsSection<'a, S> {
@@ -314,45 +327,14 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             now,
             driver_options,
             edit_system_edit: Rc::new(edit_system_edit),
-            on_set_driver_type: None,
-            on_toggle_driver_select: None,
-            on_close_driver_select: None,
-            on_begin_edit: None,
-            on_save: None,
+            callbacks: Default::default(),
             on_cancel: None,
             on_resize_draft: None,
             busy: false,
             inline_reset_confirmation: true,
-            on_begin_reset: None,
-            on_reset_resolved: None,
         }
     }
 
-    /// The driver filter's choose (`setDriverType`).
-    pub fn on_set_driver_type(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_set_driver_type = Some(Rc::new(f));
-        self
-    }
-    /// The driver select's open toggle.
-    pub fn on_toggle_driver_select(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_driver_select = Some(Rc::new(f));
-        self
-    }
-    /// The driver select's close.
-    pub fn on_close_driver_select(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_driver_select = Some(Rc::new(f));
-        self
-    }
-    /// One card's edit button.
-    pub fn on_begin_edit(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_begin_edit = Some(Rc::new(f));
-        self
-    }
-    /// The edit form's save.
-    pub fn on_save(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_save = Some(Rc::new(f));
-        self
-    }
     pub(super) fn on_cancel(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_cancel = Some(Rc::new(f));
         self
@@ -364,9 +346,8 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         self
     }
 
-    pub(super) fn busy(mut self, busy: bool) -> Self {
-        self.busy = busy;
-        self
+    crate::ui::setters! {
+        pub(super) busy: bool;
     }
 
     /// The real Settings page uses the window-level modal route. Keep the
@@ -376,24 +357,13 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         self
     }
 
-    /// One card's reset button (opens the confirm).
-    pub fn on_begin_reset(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_begin_reset = Some(Rc::new(f));
-        self
-    }
-    /// The confirm dialog's answer.
-    pub fn on_reset_resolved(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_reset_resolved = Some(Rc::new(f));
-        self
-    }
-
     /// The section body (the confirm dialog lands in `layer`).
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
         let k = kit(dark);
         let state = self.state;
 
-        let mut body = col().key("prompt-settings-section").w_full().gap(20.0);
+        let mut body = layout::stack("prompt-settings-section", 20.0);
 
         body = body.child(section_title(
             &k,
@@ -408,33 +378,26 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         ));
 
         // The driver filter.
-        let mut labels = vec![t("settings.prompts.allDrivers").to_owned()];
-        let mut values = vec![PROMPT_ALL_DRIVERS.to_owned()];
-        for (value, label) in self.driver_options {
-            labels.push(label.clone());
-            values.push(value.clone());
-        }
-        let current = self
-            .driver_options
-            .iter()
-            .find(|(value, _)| *value == state.driver_type)
-            .map(|(_, label)| label.clone())
-            .unwrap_or_else(|| t("settings.prompts.allDrivers").to_owned());
-        let mut select = Select::new("prompt-settings-driver", &labels)
-            .values(&values)
-            .current(Some(&current))
-            .label(t("settings.prompts.driver"))
-            .disabled(self.busy)
-            .open(state.open_driver_select);
-        if let Some(f) = &self.on_toggle_driver_select {
+        let mut select = Select::with_default_choice(
+            "prompt-settings-driver",
+            (PROMPT_ALL_DRIVERS, t("settings.prompts.allDrivers")),
+            self.driver_options
+                .iter()
+                .map(|(value, label)| (value, label)),
+            Some(&state.driver_type),
+        )
+        .label(t("settings.prompts.driver"))
+        .disabled(self.busy)
+        .open(state.open_driver_select);
+        if let Some(f) = &self.callbacks.on_toggle_driver_select {
             let f = Rc::clone(f);
             select = select.on_toggle(move |s: &mut S| f(s));
         }
-        if let Some(f) = &self.on_close_driver_select {
+        if let Some(f) = &self.callbacks.on_close_driver_select {
             let f = Rc::clone(f);
             select = select.on_close(move |s: &mut S| f(s));
         }
-        if let Some(f) = &self.on_set_driver_type {
+        if let Some(f) = &self.callbacks.on_set_driver_type {
             let f = Rc::clone(f);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
                 f(s, value.to_owned());
@@ -444,7 +407,7 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         // The stock combobox handles Space and Up/Down; the reference
         // closed Select also opens with Return. Leave list activation to Rune.
         if !self.busy && !state.open_driver_select {
-            if let Some(toggle) = self.on_toggle_driver_select.as_ref() {
+            if let Some(toggle) = self.callbacks.on_toggle_driver_select.as_ref() {
                 let toggle = Rc::clone(toggle);
                 select_el = select_el.on_key(move |s: &mut S, event, tx| {
                     if event.key != rune::Key::Enter
@@ -460,35 +423,32 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                 });
             }
         }
-        body = body.child(setting_row(
+        body = body.child(plain_row(
             &k,
-            layer,
-            "prompt-settings-driver-row".to_owned(),
+            "prompt-settings-driver-row",
             t("settings.prompts.driver"),
-            None,
             select_el,
         ));
 
         // The feedback line.
         if let Some(key) = state.feedback(self.now) {
             body = body.child(
-                text(t(key))
-                    .key("prompt-settings-feedback")
-                    .font(TextStyle::new(12.0, 400.0))
-                    .color(k.c.success.fg),
+                k.success_text(t(key), TextStyle::new(12.0, 400.0))
+                    .key("prompt-settings-feedback"),
             );
         }
 
         // The scenario cards.
-        let mut list = col().key("prompt-settings-list").w_full().gap(8.0);
-        for (idx, prompt) in state.prompts.iter().enumerate() {
-            list = list.child(self.card(&k, layer, dark, idx, prompt));
-        }
-        body = body.child(list);
+        let cards = state
+            .prompts
+            .iter()
+            .enumerate()
+            .map(|(idx, prompt)| self.card(&k, layer, idx, prompt));
+        body = body.child(layout::stack("prompt-settings-list", 8.0).children(cards));
 
         if self.inline_reset_confirmation {
             let mut dialog = ConfirmDialogHost::<S>::new(&state.confirm);
-            if let Some(f) = &self.on_reset_resolved {
+            if let Some(f) = &self.callbacks.on_reset_resolved {
                 let f = Rc::clone(f);
                 dialog = dialog.on_resolved(move |s: &mut S, ok| f(s, ok));
             }
@@ -499,48 +459,32 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
     }
 
     /// One scenario card.
-    fn card(
-        &self,
-        k: &Kit,
-        layer: &mut Vec<El>,
-        dark: bool,
-        idx: usize,
-        prompt: &PromptInfo,
-    ) -> El {
-        let state = self.state;
+    fn card(&self, k: &Kit, layer: &mut Vec<El>, idx: usize, prompt: &PromptInfo) -> El {
         let scenario = scenario_key(prompt.scenario);
-        let is_editing = state.editing_idx == Some(idx);
-        let vars = scenario_variables(prompt.scenario);
-
-        let mut card = col()
-            .key(format!("prompt-card-{scenario}"))
-            .w_full()
-            // CSS p-3 is measured inside its 1px border; Rune's border
-            // paints without adding to the element's layout insets.
+        let head = layout::aligned_row(format!("prompt-card-{scenario}-head"), 8.0)
+            .justify_between()
+            .child(Self::metadata(k, layer, scenario, prompt))
+            .child(self.actions(k, scenario, idx, prompt));
+        let body = if self.state.editing_idx == Some(idx) {
+            self.form(k, scenario, self.editor(k, idx))
+        } else {
+            Self::preview(k, scenario, &prompt.system)
+        };
+        // One point of border is inside the CSS box.
+        layout::stack(format!("prompt-card-{scenario}"), 8.0)
             .padding(13.0)
-            .gap(8.0)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
+            .framed(k, k.radius.md, k.c.surface_base)
+            .child(head)
+            .child(body)
+    }
 
-        // The head: label + variables hint + the source badge; the
-        // actions right.
-        let mut head = row()
-            .key(format!("prompt-card-{scenario}-head"))
-            .w_full()
+    fn metadata(k: &Kit, layer: &mut Vec<El>, scenario: &str, prompt: &PromptInfo) -> El {
+        let vars = scenario_variables(prompt.scenario);
+        let title = k.base_text(prompt.label.clone(), TextStyle::new(14.0, 500.0));
+        let mut meta = row()
             .gap(8.0)
             .center_y()
-            .justify_between();
-        let mut meta = row().gap(8.0).center_y().child(
-            row().gap(4.0).center_y().child(
-                text(prompt.label.clone())
-                    .font(TextStyle {
-                        weight: 500.0,
-                        ..TextStyle::new(14.0, 400.0)
-                    })
-                    .color(k.c.text_base),
-            ),
-        );
+            .child(row().gap(4.0).center_y().child(title));
         if !vars.is_empty() {
             let list = vars
                 .iter()
@@ -556,18 +500,20 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                 .build(k, layer),
             );
         }
-        meta = meta.child(prompt_source_badge(k, scenario, prompt.source));
-        head = head.child(meta);
 
+        meta.child(prompt_source_badge(k, scenario, prompt.source))
+    }
+
+    fn actions(&self, k: &Kit, scenario: &str, idx: usize, prompt: &PromptInfo) -> El {
         let mut actions = row().gap(4.0).center_y();
-        if !is_editing {
+        if self.state.editing_idx != Some(idx) {
             actions = actions.child(prompt_button(
                 k,
                 format!("prompt-card-{scenario}-edit"),
                 t("settings.prompts.edit"),
                 ButtonVariant::Outline,
                 self.busy,
-                self.on_begin_edit.clone().map(|edit| {
+                self.callbacks.on_begin_edit.clone().map(|edit| {
                     move |s: &mut S, tx: &mut Tx| {
                         edit(s, idx);
                         if tx.by_keys() {
@@ -576,211 +522,195 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
                     }
                 }),
             ));
-            if state.can_reset(prompt.scenario) {
+            if self.state.can_reset(prompt.scenario) {
                 actions = actions.child(prompt_button(
                     k,
                     format!("prompt-card-{scenario}-reset"),
                     t("settings.prompts.reset"),
                     ButtonVariant::Outline,
                     self.busy,
-                    self.on_begin_reset
+                    self.callbacks
+                        .on_begin_reset
                         .clone()
                         .map(|reset| move |s: &mut S, _: &mut Tx| reset(s, idx)),
                 ));
             }
         }
-        head = head.child(actions);
-        card = card.child(head);
 
-        // The body: the edit form, or the 260-char preview.
-        if is_editing {
-            let height = state.edit_height.unwrap_or(PROMPT_EDIT_DEFAULT_HEIGHT);
-            let mut field = text_input(
-                &state.edit_system,
-                TextStyle {
-                    size: 12.0,
-                    line_height: 16.0,
-                    ..k.ty.mono
-                },
-            )
-            .key("prompt-edit-system")
-            .label(t("settings.prompts.template"))
-            .w_full()
-            .min_h(height)
-            .px(13.0)
-            .py(9.0)
-            .no_focus_ring()
-            .color(k.c.text_base);
-            if !self.busy {
-                let lens = Rc::clone(&self.edit_system_edit);
-                let line_break_lens = Rc::clone(&self.edit_system_edit);
-                field = field.on_edit::<S>(move |s: &mut S| lens(s)).on_submit::<S>(
-                    move |s: &mut S, _| {
+        actions
+    }
+
+    fn editor(&self, k: &Kit, idx: usize) -> El {
+        let state = self.state;
+        let height = state.edit_height.unwrap_or(PROMPT_EDIT_DEFAULT_HEIGHT);
+        let mut field = text_input(
+            &state.edit_system,
+            TextStyle {
+                size: 12.0,
+                line_height: 16.0,
+                ..k.ty.mono
+            },
+        )
+        .key("prompt-edit-system")
+        .label(t("settings.prompts.template"))
+        .w_full()
+        .min_h(height)
+        .px(13.0)
+        .py(9.0)
+        .no_focus_ring()
+        .color(k.c.text_base);
+        if !self.busy {
+            let lens = Rc::clone(&self.edit_system_edit);
+            let line_break_lens = Rc::clone(&self.edit_system_edit);
+            field =
+                field
+                    .on_edit::<S>(move |s: &mut S| lens(s))
+                    .on_submit::<S>(move |s: &mut S, _| {
                         line_break_lens(s).insert("\n");
-                    },
-                );
-            }
-            // Keep Rune's editor-aware nested scrolling/caret path. Only
-            // the viewport height is controlled by the grip; its field still
-            // lays out every line so it can be scrolled into view.
-            let viewport = rune::auto_grow(field, 8, 8)
-                .key("prompt-edit-system-scroll")
-                .h(height)
-                .min_h(height)
-                .max_h(height);
-            let mut frame = col()
-                .key("prompt-edit-system-frame")
-                .w_full()
-                .h(height)
-                .min_h(height)
-                .radius(k.radius.md)
-                .clip_rounded(k.radius.md)
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
-                .focus_within_ring(2.0, 0.0, k.alpha(k.c.bg_accent, 0.25))
-                .child(viewport);
-            if let Some(resize) = self
-                .on_resize_draft
-                .as_ref()
-                .filter(|_| !self.busy && !state.confirm.is_open())
-            {
-                let resize = Rc::clone(resize);
-                frame = frame.child(
-                    el().key("prompt-edit-system-resize")
-                        .size(14.0, 14.0)
-                        .pin(None, None, Some(1.0), Some(1.0))
-                        .center()
-                        .a11y_hidden()
-                        .cursor(Cursor::ResizeRow)
-                        .preserve_focus_on_press(true)
-                        .child(icon(&ICON_RESIZE_GRIP, 12.0).color(k.c.text_faint))
-                        .on_drag(move |s: &mut S, drag, _| match drag.phase {
-                            Phase::Down => drag.data = height,
-                            Phase::Move => resize(s, idx, drag.data + drag.dy),
-                            Phase::Up if drag.cancelled() => resize(s, idx, drag.data),
-                            Phase::Up => {}
-                        }),
-                );
-            }
-            let mut primary = k.clone();
-            primary.c.bg_icon_button_contrast = k.c.bg_accent;
-            primary.c.submit_highlight = k.c.bg_accent.alpha(0.0);
-            let save = prompt_button(
-                &primary,
-                "prompt-edit-save".into(),
-                t("common.save"),
-                ButtonVariant::Submit,
-                self.busy,
-                self.on_save
-                    .clone()
-                    .map(|save| move |s: &mut S, _: &mut Tx| save(s)),
+                    });
+        }
+        // Keep Rune's editor-aware nested scrolling/caret path. Only
+        // the viewport height is controlled by the grip; its field still
+        // lays out every line so it can be scrolled into view.
+        let viewport = rune::auto_grow(field, 8, 8)
+            .key("prompt-edit-system-scroll")
+            .h(height)
+            .min_h(height)
+            .max_h(height);
+        let mut frame = layout::full_column("prompt-edit-system-frame")
+            .h(height)
+            .min_h(height)
+            .radius(k.radius.md)
+            .clip_rounded(k.radius.md)
+            .fill(k.c.surface_base)
+            .border(1.0, k.c.border_base)
+            .focus_within_ring(2.0, 0.0, k.alpha(k.c.bg_accent, 0.25))
+            .child(viewport);
+        if let Some(resize) = self
+            .on_resize_draft
+            .as_ref()
+            .filter(|_| !self.busy && !state.confirm.is_open())
+        {
+            let resize = Rc::clone(resize);
+            frame = frame.child(
+                el().key("prompt-edit-system-resize")
+                    .size(14.0, 14.0)
+                    .pin(None, None, Some(1.0), Some(1.0))
+                    .center()
+                    .a11y_hidden()
+                    .cursor(Cursor::ResizeRow)
+                    .preserve_focus_on_press(true)
+                    .child(icon(&ICON_RESIZE_GRIP, 12.0).color(k.c.text_faint))
+                    .on_drag(move |s: &mut S, drag, _| match drag.phase {
+                        Phase::Down => drag.data = height,
+                        Phase::Move => resize(s, idx, drag.data + drag.dy),
+                        Phase::Up if drag.cancelled() => resize(s, idx, drag.data),
+                        Phase::Up => {}
+                    }),
             );
-            let cancel = prompt_button(
-                k,
-                "prompt-edit-cancel".into(),
-                t("common.cancel"),
-                ButtonVariant::Outline,
-                self.busy,
-                self.on_cancel.clone().map(|cancel| {
-                    move |s: &mut S, tx: &mut Tx| {
-                        cancel(s);
-                        tx.return_focus(
-                            format!("prompt-card-{scenario}-edit"),
-                            tx.by_keys() || tx.focus_visible(),
-                        );
-                    }
-                }),
-            );
-            card = card.child(
-                col()
-                    .key(format!("prompt-card-{scenario}-form"))
-                    .w_full()
-                    .gap(8.0)
-                    .child(
-                        col()
-                            .gap(4.0)
-                            .child(
-                                text(t("settings.prompts.template"))
-                                    .font(TextStyle::new(12.0, 400.0))
-                                    .color(k.c.text_muted),
-                            )
-                            .child(frame),
-                    )
-                    .child(row().gap(8.0).child(save).child(cancel)),
-            );
-        } else {
-            let mut preview: String = prompt.system.chars().take(PROMPT_PREVIEW_CUT).collect();
-            if prompt.system.chars().count() > PROMPT_PREVIEW_CUT {
-                preview.push('…');
-            }
-            let key = format!("prompt-card-{scenario}-preview-box");
-            let content = format!("prompt-card-{scenario}-preview-content");
-            let overflow = rune::memo::layout_with(&content, |r| r[3] > 96.0).unwrap_or(false);
-            let viewport = col()
-                .key(key.clone())
-                .w_full()
-                .max_h(96.0)
-                .radius(k.radius.sm)
-                .fill(k.c.surface_weak)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(
-                    // Put the padding inside the scrolling content so the
-                    // final line can be scrolled fully into view.
-                    col()
-                        .key(content)
-                        .w_full()
-                        .padding(8.0)
-                        .pr(if overflow { 17.0 } else { 8.0 })
-                        .child(
-                            text(preview)
-                                .key(format!("prompt-card-{scenario}-preview"))
-                                .w_full()
-                                .font(TextStyle {
-                                    size: 11.0,
-                                    line_height: 16.5,
-                                    ..k.ty.mono
-                                })
-                                .color(k.c.text_faint)
-                                .wrap()
-                                .selectable(true),
-                        ),
-                );
-            card = card.child(super::settings_content::with_preview_scrollbar(
-                viewport, &key, k,
-            ));
         }
 
-        card
+        frame
+    }
+
+    fn form(&self, k: &Kit, scenario: &'static str, frame: El) -> El {
+        let primary = crate::ui::kit::accent_submit(k);
+        let save = prompt_button(
+            &primary,
+            "prompt-edit-save".into(),
+            t("common.save"),
+            ButtonVariant::Submit,
+            self.busy,
+            self.callbacks
+                .on_save
+                .clone()
+                .map(|save| move |s: &mut S, _: &mut Tx| save(s)),
+        );
+        let cancel = prompt_button(
+            k,
+            "prompt-edit-cancel".into(),
+            t("common.cancel"),
+            ButtonVariant::Outline,
+            self.busy,
+            self.on_cancel.clone().map(|cancel| {
+                move |s: &mut S, tx: &mut Tx| {
+                    cancel(s);
+                    tx.return_focus(
+                        format!("prompt-card-{scenario}-edit"),
+                        tx.by_keys() || tx.focus_visible(),
+                    );
+                }
+            }),
+        );
+        layout::stack(format!("prompt-card-{scenario}-form"), 8.0)
+            .child(
+                col()
+                    .gap(4.0)
+                    .child(
+                        k.muted_text(t("settings.prompts.template"), TextStyle::new(12.0, 400.0)),
+                    )
+                    .child(frame),
+            )
+            .child(row().gap(8.0).child(save).child(cancel))
+    }
+
+    fn preview(k: &Kit, scenario: &str, system: &str) -> El {
+        // One lookahead determines truncation without scanning the rest of the template.
+        let mut chars = system.chars();
+        let mut preview: String = chars.by_ref().take(PROMPT_PREVIEW_CUT).collect();
+        if chars.next().is_some() {
+            preview.push('…');
+        }
+        let key = format!("prompt-card-{scenario}-preview-box");
+        let content = format!("prompt-card-{scenario}-preview-content");
+        let overflow = rune::memo::layout_with(&content, |r| r[3] > 96.0).unwrap_or(false);
+        let viewport = layout::full_column(key.clone())
+            .max_h(96.0)
+            .radius(k.radius.sm)
+            .fill(k.c.surface_weak)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(
+                // Put the padding inside the scrolling content so the
+                // final line can be scrolled fully into view.
+                layout::full_column(content)
+                    .padding(8.0)
+                    .pr(if overflow { 17.0 } else { 8.0 })
+                    .child(
+                        text(preview)
+                            .key(format!("prompt-card-{scenario}-preview"))
+                            .w_full()
+                            .font(TextStyle {
+                                size: 11.0,
+                                line_height: 16.5,
+                                ..k.ty.mono
+                            })
+                            .color(k.c.text_faint)
+                            .wrap()
+                            .selectable(true),
+                    ),
+            );
+        super::settings_content::with_preview_scrollbar(viewport, &key, k)
     }
 }
 
-/// The scenario's wire spelling (the card keys).
 fn prompt_button<S: 'static>(
     k: &Kit,
     key: String,
     label: &str,
     variant: ButtonVariant,
     disabled: bool,
-    action: Option<impl Fn(&mut S, &mut Tx) + 'static>,
+    action: Option<impl Fn(&mut S, &mut Tx) + Clone + 'static>,
 ) -> El {
-    let button = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(disabled);
-    let Some(action) = action.filter(|_| !disabled) else {
-        return button.build(k).key(key);
-    };
-    let action = Rc::new(action);
-    let press = action.clone();
-    let el = button
-        .on_press_tx(move |state, tx| press(state, tx))
-        .build(k)
-        .key(key.clone());
-    focused_enter(el, key, move |state, tx| action(state, tx))
+    let button = button::extra_large(label, variant).disabled(disabled);
+    match action.filter(|_| !disabled) {
+        Some(action) => button::activated(button, k, key, action),
+        None => button.build_keyed(k, key),
+    }
 }
 
+/// The scenario's wire spelling (the card keys).
 pub(super) fn scenario_key(scenario: PromptScenario) -> &'static str {
     use PromptScenario as P;
     match scenario {
@@ -827,10 +757,8 @@ fn prompt_source_badge(k: &Kit, scenario: &str, source: PromptSource) -> El {
         .radius(999.0)
         .fill(fill)
         .child(
-            text(label)
+            styled_text(label, TextStyle::new(10.0, 500.0).lh(15.0), fg)
                 .key(format!("{key}-text"))
-                .font(TextStyle::new(10.0, 500.0).lh(15.0))
-                .color(fg)
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate()

@@ -22,11 +22,6 @@
 //! - React's `profileCache` (a `Map` memo) is elided: the built-ins are
 //!   consts and a declared profile is constructed once per call — the
 //!   cache is memoization, not semantics.
-//! - The minimal fold/quote copy `relation_metadata/identity.rs` carried
-//!   since T032 is this module's first consumer seam: its private
-//!   `resolve_dialect_profile` shrinks to a call here once its callers
-//!   pass declarations through (the fold behaviour it pinned — the
-//!   builtin table's fold-case per key — is byte-identical below).
 //!
 //! Known deltas: none behavioural — every profile row, key and default is
 //! the React table verbatim.

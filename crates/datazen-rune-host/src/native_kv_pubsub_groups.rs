@@ -1,10 +1,9 @@
-//! Bound a Redis group to an exact native database pane and physical session.
+//! Bound a subscription group to an exact native database pane and physical session.
+use super::ENGINE;
 use super::{call, tools, LiveSession};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
-use datazen_ui_api::native_kv::{
-    KvPubSubAction, KvPubSubGroup, KvPubSubGroups, KvRead, NativeKvDriver,
-};
-use serde_json::json;
+use datazen_driver_bundle::key_value::{replies, requests as kv};
+use datazen_ui_api::native_kv::{KvPubSubAction, KvPubSubGroup, KvPubSubGroups, KvRead};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -12,7 +11,9 @@ use std::{
 
 const MAX_SESSION_GROUPS: usize = 8;
 const MAX_NAMES: usize = 8;
-const OWNER_ERROR: &str = "This Redis subscription pane is no longer active.";
+fn owner_error() -> String {
+    super::stale("subscription pane")
+}
 
 struct Group {
     row: KvPubSubGroup,
@@ -34,7 +35,7 @@ pub(super) struct Groups {
 impl Groups {
     fn admit(&mut self, db: u32, pane: u64, close: bool) -> Result<&mut Slot, String> {
         if pane == 0 {
-            return Err(OWNER_ERROR.into());
+            return Err(owner_error());
         }
         let slot = self.slots.entry(db).or_insert_with(|| Slot {
             incarnation: pane,
@@ -46,7 +47,7 @@ impl Groups {
             slot.closed = false;
         }
         if pane != slot.incarnation || (slot.closed && !close) {
-            return Err(OWNER_ERROR.into());
+            return Err(owner_error());
         }
         if close {
             slot.closed = true;
@@ -77,21 +78,10 @@ async fn active_ids(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
 ) -> Result<Vec<String>, String> {
-    let out = call(driver, handle, "pubsub_list_subscriptions", json!({}))
+    let out = call(driver, handle, kv::subscriptions())
         .await
-        .map_err(|_| "Redis could not verify the active subscriptions.".to_owned())?;
-    out["subscriptions"]
-        .as_array()
-        .ok_or("Invalid Redis subscription list.")?
-        .iter()
-        .map(|entry| {
-            entry["subscriptionId"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-                .ok_or_else(|| "Invalid Redis subscription list.".to_owned())
-        })
-        .collect()
+        .map_err(|_| format!("{ENGINE} could not verify the active subscriptions."))?;
+    replies::subscription_ids(&out).map_err(str::to_owned)
 }
 
 async fn stop(
@@ -99,15 +89,7 @@ async fn stop(
     handle: &ConnectionHandle,
     id: &str,
 ) -> Result<(), String> {
-    if call(
-        driver,
-        handle,
-        "pubsub_unsubscribe",
-        json!({"subscriptionId":id}),
-    )
-    .await
-    .is_ok()
-    {
+    if call(driver, handle, kv::unsubscribe(&id)).await.is_ok() {
         return Ok(());
     }
     // The driver socket may have ended by itself. Absence from the authoritative
@@ -119,7 +101,7 @@ async fn stop(
     {
         return Ok(());
     }
-    Err("Redis could not confirm subscription cleanup.".into())
+    Err(format!("{ENGINE} could not confirm subscription cleanup."))
 }
 
 fn with_owner<T>(
@@ -129,17 +111,9 @@ fn with_owner<T>(
     db: u32,
     op: impl FnOnce(&mut Groups) -> Result<T, String>,
 ) -> Result<T, String> {
-    let mut session = live.lock().map_err(|_| OWNER_ERROR.to_string())?;
-    if request.db_index != Some(db)
-        || session.connection.as_deref() != Some(request.connection_id.as_str())
-        || session.kv != Some((NativeKvDriver::Redis, request.session_generation))
-        || !session.kv_state.databases.contains(&db)
-        || !session
-            .handle
-            .as_ref()
-            .is_some_and(|active| active.pool_id == handle.pool_id && active.id == handle.id)
-    {
-        return Err(OWNER_ERROR.into());
+    let mut session = live.lock().map_err(|_| owner_error())?;
+    if request.db_index != Some(db) || !session.owns_kv_handle(request, db, handle) {
+        return Err(owner_error());
     }
     op(&mut session.kv_state.pubsub_groups)
 }
@@ -165,7 +139,7 @@ pub(super) async fn run(
                     .collect()
             };
             if channels.len() + patterns.len() > 4096 {
-                return Err("Redis subscription input is too long.".into());
+                return Err(format!("{ENGINE} subscription input is too long."));
             }
             let channels = names(channels);
             let patterns = names(patterns);
@@ -192,25 +166,19 @@ pub(super) async fn run(
                 {
                     return Err("Remove a subscription before opening another one.".into());
                 }
-                book.next_id = book.next_id.checked_add(1).ok_or(OWNER_ERROR)?;
+                book.next_id = book.next_id.checked_add(1).ok_or_else(owner_error)?;
                 Ok(book.next_id)
             })?;
             let _ = tools::pubsub_snapshot_groups(&request.connection_id, &[])?;
-            let confirmed = call(
-                driver,
-                handle,
-                "pubsub_subscribe",
-                json!({"channels":&channels,"patterns":&patterns}),
-            )
-            .await
-            .map_err(|_| {
-                "Redis could not subscribe. Check the connection and subscription permissions."
-                    .to_owned()
-            })?;
+            let confirmed = call(driver, handle, kv::subscribe(&channels, &patterns))
+                .await
+                .map_err(|_| {
+                    format!("{ENGINE} could not subscribe. Check the connection and subscription permissions.")
+                })?;
             let driver_id = confirmed
                 .as_str()
                 .filter(|id| !id.is_empty())
-                .ok_or("Redis did not confirm the subscription.")?;
+                .ok_or_else(|| format!("{ENGINE} did not confirm the subscription."))?;
             let attached = with_owner(live, request, handle, db, |book| {
                 let slot = book.admit(db, pane, false)?;
                 slot.groups.push(Group {
@@ -268,7 +236,9 @@ pub(super) async fn run(
                 })?;
             }
             if failed {
-                return Err("Redis could not confirm cleanup for the closed pane.".into());
+                return Err(format!(
+                    "{ENGINE} could not confirm cleanup for the closed pane."
+                ));
             }
             return Ok(KvPubSubGroups {
                 groups: Vec::new(),

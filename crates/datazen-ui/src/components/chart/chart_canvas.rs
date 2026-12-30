@@ -26,10 +26,11 @@
 //!
 //! All colors/fonts come from `kit(dark)` tokens; no raw `oklch`, no recharts.
 
+use crate::ui::layout;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, text, El, Tx};
+use rune::{El, Tx};
 
 use crate::ui::kit::kit;
 
@@ -45,61 +46,19 @@ pub const PAD_COMPACT: f32 = 4.0;
 
 // ---- View models mirroring `packages/frontend/src/types/chart.ts` ----------
 
-/// Mirror of `ChartType`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub enum ChartType {
-    Bar,
-    Line,
-    Pie,
-    Scatter,
-    Area,
-}
+pub use datazen_ui_api::{AggregationType, ChartSortBy as ChartSort, ChartType, InferredFieldType};
 
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-impl ChartType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Bar => "bar",
-            Self::Line => "line",
-            Self::Pie => "pie",
-            Self::Scatter => "scatter",
-            Self::Area => "area",
-        }
-    }
+pub const ALL_CHART_TYPES: [ChartType; 5] = ChartType::ALL;
 
-    /// Parse a TS `ChartType` string; unknown values fall back to the React
-    /// default (`bar`) so a malformed payload cannot select a phantom renderer.
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "line" => Self::Line,
-            "pie" => Self::Pie,
-            "scatter" => Self::Scatter,
-            "area" => Self::Area,
-            _ => Self::Bar,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Bar => "Bar",
-            Self::Line => "Line",
-            Self::Pie => "Pie",
-            Self::Scatter => "Scatter",
-            Self::Area => "Area",
-        }
+fn chart_label(kind: ChartType) -> &'static str {
+    match kind {
+        ChartType::Bar => "Bar",
+        ChartType::Line => "Line",
+        ChartType::Pie => "Pie",
+        ChartType::Scatter => "Scatter",
+        ChartType::Area => "Area",
     }
 }
-
-/// Every renderer the dispatcher knows about, in React declaration order.
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub const ALL_CHART_TYPES: [ChartType; 5] = [
-    ChartType::Bar,
-    ChartType::Line,
-    ChartType::Pie,
-    ChartType::Scatter,
-    ChartType::Area,
-];
 
 /// Stable marker key for the placeholder note of a given chart type.
 pub fn renderer_note_key(chart_type: ChartType) -> &'static str {
@@ -110,45 +69,6 @@ pub fn renderer_note_key(chart_type: ChartType) -> &'static str {
         ChartType::Scatter => "chart-renderer-note-scatter",
         ChartType::Area => "chart-renderer-note-area",
     }
-}
-
-/// Mirror of `AggregationType`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub enum AggregationType {
-    None,
-    Sum,
-    Avg,
-    Count,
-    Min,
-    Max,
-    DistinctCount,
-}
-
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-impl AggregationType {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Sum => "sum",
-            Self::Avg => "avg",
-            Self::Count => "count",
-            Self::Min => "min",
-            Self::Max => "max",
-            Self::DistinctCount => "distinct_count",
-        }
-    }
-}
-
-/// Mirror of `InferredFieldType`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub enum InferredFieldType {
-    Numeric,
-    Datetime,
-    Categorical,
-    Boolean,
-    Unknown,
 }
 
 /// Mirror of `ChartField` (`sampleValues?: unknown[]` is carried as display-safe
@@ -221,30 +141,6 @@ impl ChartDataPoint {
     }
 }
 
-/// Mirror of `ChartConfig['sortBy']`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub enum ChartSort {
-    XAsc,
-    XDesc,
-    YAsc,
-    YDesc,
-    None,
-}
-
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-impl ChartSort {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::XAsc => "x_asc",
-            Self::XDesc => "x_desc",
-            Self::YAsc => "y_asc",
-            Self::YDesc => "y_desc",
-            Self::None => "none",
-        }
-    }
-}
-
 /// Mirror of `ChartConfig`.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(dead_code)] // reusable VM; consumed by the chart-view track
@@ -286,10 +182,9 @@ impl Default for ChartConfig {
 
 #[allow(dead_code)] // reusable VM; consumed by the chart-view track
 impl ChartConfig {
-    /// Set the chart type (builder for tests and the future view track).
-    pub fn chart_type(mut self, chart_type: ChartType) -> Self {
-        self.chart_type = chart_type;
-        self
+    crate::ui::setters! {
+        /// Set the chart type (builder for tests and the future view track).
+        pub chart_type: ChartType;
     }
 }
 
@@ -334,19 +229,18 @@ impl<S: 'static> ChartRenderer<S> for PlaceholderChartRenderer {
     fn render(&self, ctx: &ChartRenderContext<'_, S>) -> El {
         let k = kit(ctx.dark);
         let note_key = renderer_note_key(self.chart_type);
-        col()
-            .key(note_key)
-            .w_full()
+        layout::full_column(note_key)
             .h_full()
             .min_w(0.0)
             .min_h(0.0)
             .center()
             .child(
-                text(format!("{} renderer not ported", self.chart_type.label()))
-                    .key(format!("{note_key}-text"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
-                    .wrap(),
+                crate::ui::typography::secondary(
+                    k,
+                    format!("{} renderer not ported", chart_label(self.chart_type)),
+                )
+                .key(format!("{note_key}-text"))
+                .wrap(),
             )
     }
 }
@@ -386,33 +280,19 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
         }
     }
 
-    pub fn dark(mut self, dark: bool) -> Self {
-        self.dark = dark;
-        self
+    crate::ui::setters! {
+        pub dark: bool;
+        pub compact: bool;
+        /// Bound the viewport to an explicit height instead of filling the space
+        /// the parent leaves. This is the tile/fixed-height case.
+        pub height: f32 => Some;
     }
 
-    pub fn compact(mut self, compact: bool) -> Self {
-        self.compact = compact;
-        self
-    }
-
-    /// Bound the viewport to an explicit height instead of filling the space
-    /// the parent leaves. This is the tile/fixed-height case.
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
-    }
-
-    pub fn on_data_point_click(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_data_point_click = Some(Rc::new(f));
-        self
-    }
-
-    /// Observe the runtime-measured rect `[x, y, w, h]` of the viewport. This
-    /// is the observable channel for "the container has a measurable rect".
-    pub fn on_measured(mut self, f: impl Fn(&mut S, [f32; 4]) + 'static) -> Self {
-        self.on_measured = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_data_point_click(&mut S, usize);
+        /// Observe the runtime-measured rect `[x, y, w, h]` of the viewport. This
+        /// is the observable channel for "the container has a measurable rect".
+        on_measured(&mut S, [f32; 4]);
     }
 
     /// Inject the five concrete renderers later without touching this file.
@@ -425,11 +305,7 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
     }
 
     pub fn build(self) -> El {
-        let mut viewport = col()
-            .key(CANVAS_CONTAINER_KEY)
-            .w_full()
-            .min_w(0.0)
-            .min_h(0.0);
+        let mut viewport = layout::flexible_column(CANVAS_CONTAINER_KEY).min_h(0.0);
         viewport = match self.height {
             Some(h) => viewport.h(h),
             None => viewport.grow(1.0),
@@ -452,9 +328,7 @@ impl<'a, S: 'static> ChartCanvas<'a, S> {
         let renderer_el = renderer.render(&ctx);
 
         let pad = if self.compact { PAD_COMPACT } else { PAD_FULL };
-        col()
-            .key(CANVAS_KEY)
-            .w_full()
+        layout::full_column(CANVAS_KEY)
             .h_full()
             .min_w(0.0)
             .padding(pad)

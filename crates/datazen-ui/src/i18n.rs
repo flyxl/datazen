@@ -864,6 +864,10 @@ fn lookup(locale: BuiltinLanguage, key: &str) -> Option<&'static str> {
             "无法编辑此配置。只能修改有效 stdio 配置的名称。",
             "This configuration could not be opened. Only saved stdio configurations can be renamed.",
         )),
+        "settings.nativeMcpClientPartialInventory" => Some((
+            "部分 MCP 配置无法编辑。为保护已保存的配置，当前仅显示服务名称。请检查配置后刷新。",
+            "Some MCP configurations cannot be edited. Only server names are shown to protect your saved settings. Check the configuration and refresh.",
+        )),
         "settings.nativeMcpClientReadOnly" => Some((
             "此 Rune 构建只能查看已保存的 MCP 客户端配置，不能编辑或连接服务器。",
             "This Rune build can only display saved MCP client configurations. Editing and connecting are unavailable.",

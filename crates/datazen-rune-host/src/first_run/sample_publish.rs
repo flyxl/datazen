@@ -1,8 +1,6 @@
 //! Private-generation publication for an explicitly accepted first-run sample.
 //! An existing profile (even an empty directory) is never taken over.
-use super::fs::{
-    changed, create_directory, missing, verify_directory, StagedDirectory, StagedFile,
-};
+use super::fs::{changed, missing, verify_directory, StagedDirectory, StagedFile};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -20,7 +18,7 @@ pub(super) enum Publication {
 }
 
 /// The caller pins the canonical immediate parent after first-run admission.
-/// The callback must persist exactly one password-free SQLite profile using the
+/// The callback must persist exactly one password-free file profile using the
 /// real Native repository. Its database path is the final absolute path.
 /// No live adapter may run against staging or the destination before publication.
 pub(super) fn publish(
@@ -60,13 +58,11 @@ pub(super) fn publish_with(
     let stage = StagedDirectory::new(parent, parent_path)?;
     stage.verify()?;
     if make_sample {
-        let sample_handle = create_directory(&stage.directory, OsStr::new("sample"))?;
-        sample::initialize(&sample_handle, &stage.path.join("sample"))?;
-        sample_handle.sync_all()?;
+        sample::stage(&stage)?;
     }
     stage.verify()?;
     let connections = stage.path.join("connections.json");
-    let has_connection = save_connection(&connections, &root.join("sample/playground.db"))?;
+    let has_connection = save_connection(&connections, &sample::database_path(root))?;
     stage.verify()?;
     if has_connection {
         File::open(connections)?.sync_all()?;

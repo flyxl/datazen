@@ -125,3 +125,128 @@ fn refreshed_completion_catalog_preserves_the_active_editor_and_results() {
         ["existing", "created_outside_datazen"],
     );
 }
+
+#[test]
+fn picker_and_export_replies_belong_to_the_originating_result_even_after_switching_editors() {
+    use crate::state_def::NativeQueryExportStatus as Export;
+    let mut state = AppState::default();
+    let owner = state.open_query_tab("Owner").unwrap();
+    let first = state.add_query_result_tab(None);
+    assert!(state.select_query_result_tab(first));
+    state.query_export_dialog = Some(first);
+    state.selected_result_mut().unwrap().export_status = Some(Export::ChoosingFile);
+
+    let other = state.open_query_tab("Other").unwrap();
+    let second = state.add_query_result_tab(None);
+    assert!(state.select_query_result_tab(second));
+    state.selected_result_mut().unwrap().export_status = Some(Export::ChoosingFile);
+    state.query_export_dialog = Some(second);
+    assert!(!state.accept_query_export_picker(first));
+    assert!(state
+        .retained_query_result_mut(first)
+        .unwrap()
+        .export_status
+        .is_none());
+    assert_eq!(state.selected_result().unwrap().id, second);
+    assert!(state.accept_query_export_picker(second));
+    assert!(!state.accept_query_export_picker(second));
+
+    assert!(state.select_tab(owner));
+    assert_eq!(state.selected_result().unwrap().id, first);
+    state.deliver_host_job(AdapterDelivery::NativeQueryExportSaved {
+        result_id: second,
+        result: Ok(()),
+    });
+    state.deliver_host_job(AdapterDelivery::NativeQueryExportSaved {
+        result_id: second,
+        result: Err("late".into()),
+    });
+    assert!(state.selected_result().unwrap().export_status.is_none());
+    assert!(state.select_tab(other));
+    assert!(matches!(
+        state.selected_result().unwrap().export_status,
+        Some(Export::Saved)
+    ));
+}
+
+#[test]
+fn published_export_ignores_replies_before_confirmation_and_after_completion() {
+    let mut state = AppState::default();
+    let id = state.add_query_result_tab(None);
+    assert!(state.select_query_result_tab(id));
+    let tab = state.selected_result_mut().unwrap();
+    tab.published_results = Some(datazen_ui_api::NativePublishedQueryResults {
+        execution_id: "run".into(),
+        artifact_ids: vec!["page".into()],
+        truncated: true,
+    });
+    let saved = || AdapterDelivery::PublishedQueryArtifactSaved {
+        result_id: id,
+        result: Ok(("page".into(), 15)),
+    };
+    assert!(tab.published_export.begin_export());
+    tab.published_export_review = Some("page".into());
+    state.deliver_host_job(saved());
+    let tab = state.selected_result_mut().unwrap();
+    assert!(tab.published_export.busy);
+    assert!(!tab.published_export.saved);
+    tab.published_export_review = None;
+    state.deliver_host_job(saved());
+    state.deliver_host_job(AdapterDelivery::PublishedQueryArtifactSaved {
+        result_id: id,
+        result: Err("late".into()),
+    });
+    let export = &state.selected_result().unwrap().published_export;
+    assert!(export.saved && !export.busy && export.error.is_none());
+}
+
+#[test]
+fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
+    use crate::components::chart::native_export::ChartExportStatus as Status;
+    use crate::state_def::{WorkflowChartExport, WorkflowChartOwner};
+    use datazen_ui_api::NativeChartExportOwner::{Query, Workflow};
+    let mut state = AppState::default();
+    let editor = state.open_query_tab("Chart").unwrap();
+    let id = state.add_query_result_tab(None);
+    assert!(state.select_query_result_tab(id));
+    state.selected_result_mut().unwrap().chart.export = Some(Status::ChoosingFile);
+    let saved = |owner| AdapterDelivery::NativeChartSaved {
+        owner,
+        result: Ok(()),
+    };
+    state.deliver_host_job(saved(Query(id)));
+    assert!(matches!(
+        state.selected_result().unwrap().chart.export,
+        Some(Status::ChoosingFile)
+    ));
+    state.selected_result_mut().unwrap().chart.export = Some(Status::Saving);
+    state.open_query_tab("Second").unwrap();
+    let workflow = u64::from(id);
+    state.workflow_chart_image_export = Some(WorkflowChartExport {
+        id: workflow,
+        owner: WorkflowChartOwner {
+            panel: None,
+            step: "abc".into(),
+        },
+        status: Status::Saving,
+    });
+    state.deliver_host_job(saved(Query(id)));
+    state.deliver_host_job(saved(Workflow(workflow + 1)));
+    assert!(matches!(
+        state.workflow_chart_image_export.as_ref().unwrap().status,
+        Status::Saving
+    ));
+    state.deliver_host_job(AdapterDelivery::NativeChartSaved {
+        owner: Workflow(workflow),
+        result: Err("write".to_owned()),
+    });
+    state.deliver_host_job(saved(Workflow(workflow)));
+    assert!(
+        matches!(&state.workflow_chart_image_export.as_ref().unwrap().status,Status::Failed(msg) if msg=="write")
+    );
+    assert!(state.select_tab(editor));
+    assert!(matches!(
+        state.selected_result().unwrap().chart.export,
+        Some(Status::Saved)
+    ));
+}

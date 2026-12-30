@@ -32,15 +32,20 @@
 //! Not composed into the content-view slot yet: drop the per-item
 //! `#[allow(dead_code)]` annotations when the host mounts this view.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, el, icon as rune_icon, row, text, El, Icon, TextEdit};
+use rune::{el, icon as rune_icon, row, El, Icon, TextEdit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_TABLE, ICON_TRASH};
 use crate::relation_metadata::{ColumnSchema, IndexInfo};
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub(super) mod dialogs;
@@ -56,7 +61,6 @@ pub const CREATE_KEY: &str = "idx-create-dialog";
 pub const DELETE_KEY: &str = "idx-delete-dialog";
 
 /// React's `INDEX_METHOD_LABELS`; the strings are authored in React, not i18n.
-#[allow(dead_code)] // literal port; remove when the dialect port owns method labels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum IndexMethod {
     #[default]
@@ -67,27 +71,19 @@ pub enum IndexMethod {
 }
 
 impl IndexMethod {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::BTree => "btree",
-            Self::Hash => "hash",
-            Self::Gin => "gin",
-            Self::Gist => "gist",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::BTree => "B-Tree",
-            Self::Hash => "Hash",
-            Self::Gin => "GIN",
-            Self::Gist => "GiST",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        fn label;
+        {
+            BTree => ("btree", "B-Tree"),
+            Hash => ("hash", "Hash"),
+            Gin => ("gin", "GIN"),
+            Gist => ("gist", "GiST"),
         }
     }
 }
 
 /// React props, kept as a contract mirror for the host.
-#[allow(dead_code)] // contract mirror; remove when the host panel store lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexesIdentity {
     pub db_session_id: String,
@@ -99,7 +95,6 @@ pub struct IndexesIdentity {
 }
 
 /// React's `useState` values plus the create dialog's local fields.
-#[allow(dead_code)] // VM; owned by the host until the panel view lands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IndexesViewState {
     pub indexes: Vec<IndexInfo>,
@@ -121,7 +116,6 @@ pub struct IndexesViewState {
 /// Every interaction the view asks the host to apply to `S`. Local UI edits
 /// (open/toggle/cancel) and real commands (create/drop/load) share one port so
 /// a host reducer can mirror React's `useState` in one place.
-#[allow(dead_code)] // host port; remove when the host wires the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexesAction {
     Load,
@@ -145,26 +139,16 @@ pub enum IndexesAction {
     },
 }
 
-#[allow(dead_code)] // host port; remove when the host wires the view.
 pub type IndexesActionFn<S> = Rc<dyn Fn(&mut S, IndexesAction) + 'static>;
-#[allow(dead_code)] // text accessor; remove when the host wires the form.
 pub type IndexesVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut IndexesViewState + 'static>;
 type PressFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
-/// The two host-request channels: all actions, and the optional navigation to
-/// the table-structure editor (React's `onEditStructure` prop).
-#[allow(dead_code)] // host port; remove when the host wires the view.
-pub struct IndexesHostPort<S> {
-    pub on_action: Option<IndexesActionFn<S>>,
-    pub on_edit_structure: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
-}
-
-impl<S> Default for IndexesHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_action: None,
-            on_edit_structure: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// The two host-request channels: all actions, and the optional navigation to
+    /// the table-structure editor (React's `onEditStructure` prop).
+    pub struct IndexesHostPort<S> {
+        pub on_action: Option<IndexesActionFn<S>>,
+        pub on_edit_structure: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
     }
 }
 
@@ -181,7 +165,6 @@ fn emit<S: 'static>(
 }
 
 /// React `suggestedIndexName` from `structure/StructureIndexTable.tsx`.
-#[allow(dead_code)] // pure helper; remove when the dialect port owns it.
 pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
     let trimmed = table_name.trim();
     let base = if trimmed.is_empty() { "table" } else { trimmed };
@@ -194,7 +177,6 @@ pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
 
 /// `DB_REGISTRY[dbType]?.quoteChar || '"'`, reduced to the quote chars the
 /// supported built-in dialects use.
-#[allow(dead_code)] // pure helper; remove when the dialect port owns it.
 pub fn quote_char(database_type: &str) -> &'static str {
     match database_type {
         "mysql" | "mariadb" => "`",
@@ -232,7 +214,6 @@ fn has_index_dialect(database_type: &str) -> bool {
 }
 
 /// React `indexDialect?.supportedIndexMethods ?? ['btree']`.
-#[allow(dead_code)] // pure helper; remove when the dialect port owns it.
 pub fn supported_methods(database_type: &str) -> Vec<IndexMethod> {
     match database_type {
         "postgresql" => vec![
@@ -250,7 +231,6 @@ pub fn supported_methods(database_type: &str) -> Vec<IndexMethod> {
 
 /// Reproduces the three built-in `getCreateIndexSql` implementations. An
 /// unknown dialect yields an empty string, just like React's guard.
-#[allow(dead_code)] // pure helper; remove when the dialect port owns it.
 pub fn build_create_index_sql(
     database_type: &str,
     table_name: &str,
@@ -284,7 +264,6 @@ pub fn build_create_index_sql(
 
 /// Reproduces `getDropIndexSql`; the generic fallback matches React's
 /// `DROP INDEX "name"` when no dialect is available.
-#[allow(dead_code)] // pure helper; remove when the dialect port owns it.
 pub fn build_drop_index_sql(database_type: &str, index_name: &str, table_name: &str) -> String {
     let q = quote_char(database_type);
     let index = quote_ident(index_name, q);
@@ -298,7 +277,6 @@ pub fn build_drop_index_sql(database_type: &str, index_name: &str, table_name: &
     }
 }
 
-#[allow(dead_code)] // state transitions; remove with the host.
 impl IndexesViewState {
     /// React's `loadSchema` prologue: start the spinner, clear the old error.
     pub fn begin_load(&mut self) {
@@ -417,15 +395,8 @@ fn button<S: 'static>(
         .px(8.0)
         .gap(4.0)
         .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .fill(k.c.surface_raised)
-        .border(1.0, k.c.border_base)
-        .child(
-            text(label)
-                .key(format!("{key}-label"))
-                .font(k.ty.text_small)
-                .color(fg),
-        );
+        .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_raised)
+        .child(styled_text(label, k.ty.text_small, fg).key(format!("{key}-label")));
     if let Some(icon) = icon {
         element = element.child(rune_icon(icon, 14.0).color(fg));
     }
@@ -441,11 +412,7 @@ pub(super) fn load_status<S: 'static>(
     let k = kit(dark);
     if loading {
         return Some(
-            col()
-                .key(LOADING_KEY)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            crate::ui::layout::pane(LOADING_KEY)
                 .center()
                 .gap(8.0)
                 .child(
@@ -453,40 +420,30 @@ pub(super) fn load_status<S: 'static>(
                         .size(SpinnerSize::Lg)
                         .build(dark),
                 )
-                .child(
-                    text(t("indexes.loading"))
-                        .key("idx-loading-text")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
+                .child(typography::secondary(k, t("indexes.loading")).key("idx-loading-text")),
         );
     }
     if let Some(error) = error {
         let pointer = retry.clone();
-        let retry_button = rune_kit::Button::new(t("common.retry"))
-            .variant(rune_kit::ButtonVariant::Outline)
-            .on_press(move |state: &mut S| pointer(state))
-            .build(k)
-            .key("idx-retry")
-            .min_w(70.0)
-            .h(28.0);
+        let retry_button =
+            crate::ui::button::regular(t("common.retry"), rune_kit::ButtonVariant::Outline)
+                .on_press(move |state: &mut S| pointer(state))
+                .build_keyed(k, "idx-retry")
+                .min_w(70.0)
+                .h(28.0);
         let retry = crate::ui::dialog::focused_enter(
             retry_button,
             "idx-retry".to_owned(),
             move |state, _| retry(state),
         );
         return Some(
-            col()
-                .key(ERROR_KEY)
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            crate::ui::layout::pane(ERROR_KEY)
                 .center()
                 .gap(8.0)
                 .padding(16.0)
                 .child(
                     CopyableError::new("idx-error-text", error)
-                        .text_style(rune::TextStyle::new(14.0, 400.0).lh(20.0))
+                        .text_style(typography::BODY)
                         .build::<S>(k)
                         .max_w(512.0)
                         .items_center(),
@@ -500,7 +457,6 @@ pub(super) fn load_status<S: 'static>(
 
 /// Render the view into `layer`. Dialogs are appended as absolute layers so
 /// they overlay the table without consuming layout space.
-#[allow(dead_code)] // view entry; remove when the host wires it.
 pub fn build<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
@@ -522,25 +478,14 @@ pub fn build<S: 'static>(
     let k = kit(dark);
 
     let count = t("common.indexCount").replace("{count}", &state.indexes.len().to_string());
-    let mut header = row()
-        .key(HEADER_KEY)
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    let mut header = crate::ui::layout::aligned_row(HEADER_KEY, 8.0)
         .px(16.0)
         .py(12.0)
         .child(
-            text(&identity.table_name)
-                .key("idx-title")
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
+            k.base_text(&identity.table_name, k.ty.ui_medium)
+                .key("idx-title"),
         )
-        .child(
-            text(count)
-                .key("idx-count")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(typography::secondary(k, count).key("idx-count"))
         .child(row().grow(1.0).h(1.0));
 
     if let Some(on_edit) = &host.on_edit_structure {
@@ -570,11 +515,7 @@ pub fn build<S: 'static>(
         table(identity, state, host, dark)
     };
     layer.push(
-        col()
-            .key(ROOT_KEY)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        crate::ui::layout::pane(ROOT_KEY)
             .min_w(0.0)
             .fill(k.c.surface_base)
             .child(header)
@@ -595,19 +536,10 @@ fn empty_state<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut empty = col()
-        .key(EMPTY_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut empty = crate::ui::layout::pane(EMPTY_KEY)
         .center()
         .gap(12.0)
-        .child(
-            text(t("indexes.noIndexes"))
-                .key("idx-empty-text")
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        );
+        .child(typography::secondary(k, t("indexes.noIndexes")).key("idx-empty-text"));
     if let Some(on_edit) = &host.on_edit_structure {
         let table = identity.table_name.clone();
         let on_edit = on_edit.clone();
@@ -636,11 +568,7 @@ fn table<S: 'static>(
     host: &IndexesHostPort<S>,
     dark: bool,
 ) -> El {
-    let mut body = col()
-        .key(TABLE_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut body = crate::ui::layout::pane(TABLE_KEY)
         .min_w(0.0)
         .clip_soft(0.0)
         .scroll(rune::ScrollSpec {
@@ -665,23 +593,18 @@ fn head_row(dark: bool) -> El {
         t("indexes.colPrimary"),
         t("indexes.colActions"),
     ];
-    let mut head = row()
-        .key(HEAD_KEY)
-        .w_full()
-        .min_w(0.0)
+    let mut head = crate::ui::layout::flexible_row(HEAD_KEY)
         .h(32.0)
         .center_y()
         .fill(k.c.layer_02);
     for (at, title) in titles.iter().enumerate() {
-        let mut cell = text((*title).to_owned())
+        let mut cell = typography::secondary(k, (*title).to_owned())
             .key(format!("idx-head-{at}"))
-            .font(k.ty.text_small)
-            .color(k.c.text_muted)
             .truncate();
         cell = if at == 5 {
             cell.w(64.0)
         } else {
-            cell.grow(1.0).min_w(0.0)
+            cell.flex_width()
         };
         head = head.child(cell);
     }
@@ -699,12 +622,9 @@ fn flag_cell(yes: bool, accent: bool, key: &str, dark: bool) -> El {
     } else {
         k.c.text_muted
     };
-    text(if yes { "YES" } else { "NO" })
+    styled_text(if yes { "YES" } else { "NO" }, k.ty.text_small, color)
         .key(key.to_owned())
-        .font(k.ty.text_small)
-        .color(color)
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
 }
 
 fn index_row<S: 'static>(
@@ -716,8 +636,7 @@ fn index_row<S: 'static>(
     let k = kit(dark);
     let mut chips = row()
         .key(format!("idx-columns-{}", index.name))
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(4.0)
         .center_y();
     for (at, column) in index.columns.iter().enumerate() {
@@ -729,11 +648,7 @@ fn index_row<S: 'static>(
                 .center_y()
                 .radius(4.0)
                 .fill(k.alpha(k.c.text_accent, 0.10))
-                .child(
-                    text(column.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_accent),
-                ),
+                .child(typography::accent_caption(k, column.clone())),
         );
     }
 
@@ -762,22 +677,16 @@ fn index_row<S: 'static>(
         );
     }
 
-    row()
-        .key(format!("idx-row-{}", index.name))
-        .w_full()
-        .min_w(0.0)
+    crate::ui::layout::flexible_row(format!("idx-row-{}", index.name))
         .h(40.0)
         .gap(8.0)
         .center_y()
         .fill(k.c.surface_base)
         .hover(k.c.surface_hover)
         .child(
-            text(&index.name)
+            typography::code(k, &index.name)
                 .key(format!("idx-name-{}", index.name))
-                .font(k.ty.mono)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         )
         .child(chips)
@@ -789,18 +698,16 @@ fn index_row<S: 'static>(
                 .center_y()
                 .radius(4.0)
                 .fill(k.c.surface_raised)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .child(
-                    text(
+                    typography::muted_code(
+                        k,
                         index
                             .index_type
                             .clone()
                             .unwrap_or_else(|| "btree".to_owned()),
                     )
-                    .key(format!("idx-type-text-{}", index.name))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
+                    .key(format!("idx-type-text-{}", index.name)),
                 ),
         )
         .child(flag_cell(

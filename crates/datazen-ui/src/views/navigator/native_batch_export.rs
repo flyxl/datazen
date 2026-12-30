@@ -427,11 +427,7 @@ fn mount_menu(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     let Some(menu) = state.native_batch_export.menu.take() else {
                         return;
                     };
-                    let Some(profile) = state.desktop_connections.as_ref().and_then(|profiles| {
-                        profiles
-                            .iter()
-                            .find(|profile| profile.id == target.connection_id)
-                    }) else {
+                    let Some(profile) = state.desktop_profile(&target.connection_id) else {
                         return;
                     };
                     crate::app::native_workspace_sql_file::open(

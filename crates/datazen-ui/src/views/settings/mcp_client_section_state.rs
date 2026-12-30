@@ -8,7 +8,6 @@
 
 // No production consumer yet (the settings view wiring track mounts
 // the section); this crate's tests are the callers meanwhile.
-#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,35 +47,21 @@ impl McpTransport {
     }
 }
 
-/// React `McpServerConfig` (types/index.ts, the settings-store shape
-/// persisted under `mcpClientServers`). `command` is a plain `String`
-/// (React's `command?: string` — `EMPTY_DRAFT` carries `''`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct McpServerConfigVm {
-    pub id: String,
-    pub name: String,
-    pub transport: McpTransport,
-    pub command: String,
-    pub args: Vec<String>,
-    pub env: BTreeMap<String, String>,
-    pub enabled: bool,
-    /// When false, tools from this server are excluded from AI Chat.
-    pub enabled_for_ai: bool,
-}
-
-impl Default for McpServerConfigVm {
-    /// React `EMPTY_DRAFT` — the add form's starting shape.
-    fn default() -> Self {
-        McpServerConfigVm {
-            id: String::new(),
-            name: String::new(),
-            transport: McpTransport::Stdio,
-            command: String::new(),
-            args: Vec::new(),
-            env: BTreeMap::new(),
-            enabled: true,
-            enabled_for_ai: true,
-        }
+crate::defaults::state_with_defaults! {
+    /// React `McpServerConfig` (types/index.ts, the settings-store shape
+    /// persisted under `mcpClientServers`). `command` is a plain `String`
+    /// (React's `command?: string` — `EMPTY_DRAFT` carries `''`).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct McpServerConfigVm {
+        pub id: String,
+        pub name: String,
+        pub transport: McpTransport = McpTransport::Stdio,
+        pub command: String,
+        pub args: Vec<String>,
+        pub env: BTreeMap<String, String>,
+        pub enabled: bool = true,
+        /// When false, tools from this server are excluded from AI Chat.
+        pub enabled_for_ai: bool = true,
     }
 }
 

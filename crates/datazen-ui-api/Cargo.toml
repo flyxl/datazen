@@ -11,10 +11,6 @@ description = "UI contracts and in-memory workspace for the DataZen Rune interfa
 # them (see src/metadata/identity.rs). Same workspace pin the rest of the
 # graph already uses.
 serde_json = { workspace = true }
-# ai_sessions (T040) mirrors React's stored/IPC DTOs (localStorage blob and
-# the `aiCommands.sessions*` payloads) as camelCase serde shapes, with the
-# order-preserving SessionMap hand-implementing the JS object-key contract
-# on top of serde_json's stream. Workspace pin (`derive` feature), wasm-safe.
 serde = { workspace = true }
 
 [lints]

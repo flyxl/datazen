@@ -47,11 +47,12 @@
 //! | root   | `<key>`                                    |
 //! | glyph  | kit-internal `icon` (hidden from AT)       |
 //! | label  | kit-internal `label` (hidden from AT)      |
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::time::Duration;
 
-use rune::{col, icon, row, text, El, Icon, TextStyle, Tx};
+use crate::ui::typography::{styled_text, KitText};
+use rune::{icon, row, text, El, Icon, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n;
@@ -104,51 +105,26 @@ impl<'a> CopyButton<'a> {
         }
     }
 
-    /// Glyph shown while not copied. Defaults to [`ICON_COPY`].
-    pub fn icon(mut self, icon: &'static Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Label shown while not copied. Defaults to `common.copy`.
-    pub fn label(mut self, label: &'a str) -> Self {
-        self.label = Some(label);
-        self
-    }
-
-    /// Override the visual label style while retaining the kit button's accessible name.
-    pub fn label_style(mut self, style: TextStyle) -> Self {
-        self.label_style = Some(style);
-        self
-    }
-
-    /// Button height in points. Defaults to [`BUTTON_SM`].
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
-    /// Override the kit button's control size.
-    pub fn control_size(mut self, size: ControlSize) -> Self {
-        self.control_size = size;
-        self
+    crate::ui::setters! {
+        /// Glyph shown while not copied. Defaults to [`ICON_COPY`].
+        pub icon: &'static Icon => Some;
+        /// Label shown while not copied. Defaults to `common.copy`.
+        pub label: &'a str => Some;
+        /// Override the visual label style while retaining the kit button's accessible name.
+        pub label_style: TextStyle => Some;
+        /// Tooltip/description text (the React `title` prop).
+        pub help: &'a str => Some;
+        /// Button height in points. Defaults to [`BUTTON_SM`].
+        pub height: f32;
+        /// Override the kit button's control size.
+        pub control_size: ControlSize;
+        /// Show feedback (`common.copied` + check glyph) when true.
+        pub copied: bool;
     }
 
     /// Override the button's horizontal and vertical padding.
     pub fn padding(mut self, horizontal: f32, vertical: f32) -> Self {
         self.padding = Some((horizontal, vertical));
-        self
-    }
-
-    /// Show feedback (`common.copied` + check glyph) when true.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
-    }
-
-    /// Tooltip/description text (the React `title` prop).
-    pub fn help(mut self, help: &'a str) -> Self {
-        self.help = Some(help);
         self
     }
 
@@ -196,12 +172,12 @@ impl<'a> CopyButton<'a> {
             .icon(glyph);
         if let Some(style) = self.label_style {
             let label_text = label.to_owned();
-            btn = btn.label_with(move |_font, ink| text(label_text).font(style).color(ink));
+            btn = btn.label_with(move |_font, ink| styled_text(label_text, style, ink));
         }
         if let Some(help) = self.help {
             btn = btn.help(help);
         }
-        let mut e = btn.build(&k).key(self.key.clone()).h(self.height);
+        let mut e = btn.build_keyed(&k, self.key.clone()).h(self.height);
         if let Some((horizontal, vertical)) = self.padding {
             e = e.px(horizontal).py(vertical);
         }
@@ -246,28 +222,15 @@ impl CopyableError {
         }
     }
 
-    /// Show a copy control beside the message.
-    pub fn copy_button(mut self, on: bool) -> Self {
-        self.copy_button = on;
-        self
-    }
-
-    /// Render in monospace (the React `<pre>` form).
-    pub fn mono(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self
-    }
-
-    pub fn text_style(mut self, style: TextStyle) -> Self {
-        self.text_style = Some(style);
-        self
-    }
-
-    /// Show transient "copied" feedback (`common.copied` + check icon) when true.
-    /// Caller computes this from its state, e.g. `copied_until.map_or(false, |u| now < u)`.
-    pub fn copied(mut self, on: bool) -> Self {
-        self.copied = on;
-        self
+    crate::ui::setters! {
+        /// Show a copy control beside the message.
+        pub copy_button: bool;
+        /// Render in monospace (the React `<pre>` form).
+        pub mono: bool;
+        /// Show transient "copied" feedback (`common.copied` + check icon) when true.
+        /// Caller computes this from its state, e.g. `copied_until.map_or(false, |u| now < u)`.
+        pub copied: bool;
+        pub text_style: TextStyle => Some;
     }
 
     /// Called when the copy control is pressed. The control also writes the
@@ -334,7 +297,7 @@ impl CopyableError {
                 .label(label)
                 .hover(k.alpha(k.c.danger.fg, 0.1))
                 .child(icon(glyph, 12.0).color(k.c.text_muted).a11y_hidden())
-                .child(text(label).font(k.ty.small).color(k.c.text_muted));
+                .child(k.muted_text(label, k.ty.small));
 
             if let Some(handle) = self.on_copy {
                 btn = handle(btn);
@@ -348,15 +311,13 @@ impl CopyableError {
                 });
             }
 
-            row()
-                .key(self.key.clone())
-                .w_full()
+            crate::ui::layout::full_row(self.key.clone())
                 .items_start()
                 .gap(8.0)
                 .child(msg)
                 .child(btn)
         } else {
-            col().key(self.key.clone()).w_full().child(msg)
+            crate::ui::layout::full_column(self.key.clone()).child(msg)
         };
 
         if self.mono {

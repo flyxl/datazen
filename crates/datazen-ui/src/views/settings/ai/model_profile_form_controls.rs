@@ -4,11 +4,10 @@
 //! path fields, the single-open select, and the slider+readout row — split
 //! out of [`super::model_profile_form`] for the file-size rule.
 
-// The form core (`model_profile_form.rs`) owns the wiring story; until the
-// dialog/section consumers land, this crate's tests are the only callers.
-#![allow(dead_code)]
-
-use rune::{col, row, text, El, TextEdit, TextStyle};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{col, row, El, TextEdit, TextStyle};
 use rune_kit::Kit;
 
 use crate::ui::field::TextField;
@@ -34,9 +33,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     /// React's `SettingRow` (settingsUi.tsx, the T397 stand-in): a 160pt
     /// label column beside a growing control column.
     pub(super) fn setting_row(&self, label: &str, control: El, k: &Kit) -> El {
-        row()
-            .key(format!("{}-row-{}", self.key, row_key_of(label)))
-            .w_full()
+        layout::full_row(format!("{}-row-{}", self.key, row_key_of(label)))
             .gap(16.0)
             .items_start()
             .child(
@@ -48,7 +45,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                     .w(LABEL_W)
                     .min_h(LABEL_MIN_H)
                     .center_y()
-                    .child(text(label.to_owned()).font(k.ty.body).color(k.c.text_muted)),
+                    .child(k.muted_text(label.to_owned(), k.ty.body)),
             )
             .child(
                 col()
@@ -83,25 +80,17 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .key(format!("{key}-hint-mark"))
             .size(16.0, 16.0)
             .center()
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .child(text("?").font(TEXT_11).color(k.c.text_muted));
+            .outlined(k, 8.0)
+            .child(k.muted_text("?", TEXT_11));
         let tooltip = Tooltip::new(format!("{key}-hint"))
             .trigger(mark)
             .text(hint.to_owned())
             .build(k, layer);
-        row()
-            .key(format!("{key}-row"))
-            .w_full()
-            .gap(16.0)
-            .center_y()
+        layout::aligned_row(format!("{key}-row"), 16.0)
             .justify_between()
             .child(
-                row()
-                    .key(format!("{key}-label"))
-                    .gap(4.0)
-                    .center_y()
-                    .child(text(label.to_owned()).font(k.ty.body).color(k.c.text_muted))
+                layout::control_group(format!("{key}-label"), 4.0)
+                    .child(k.muted_text(label.to_owned(), k.ty.body))
                     .child(tooltip),
             )
             .child(switch.build(k))
@@ -118,7 +107,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     ) -> El {
         let field = TextField::new(key, edit)
             .height(self.input_height())
-            .w_full()
             .border(1.0, k.c.border_base)
             .fill(k.c.bg_base)
             .placeholder(placeholder);
@@ -140,7 +128,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let workspace_access = self.slots.cli_workspace_edit;
         let field_el = TextField::new(key.to_owned(), edit)
             .height(self.input_height())
-            .w_full()
             .border(1.0, k.c.border_base)
             .fill(k.c.bg_base)
             .placeholder(placeholder);
@@ -160,12 +147,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     /// The select builder every picker funnels through: one open listbox,
     /// Escape / an outside press closes, a choice closes and reports the
     /// value behind the chosen label.
-    pub(super) fn select_field(
+    pub(super) fn select_field<'b>(
         &self,
         key: impl Into<String>,
-        labels: Vec<String>,
-        values: Vec<String>,
-        current: Option<String>,
+        choices: impl IntoIterator<Item = (&'b str, &'b str)>,
+        selected: &str,
         label: &str,
         which: ModelFormSelect,
         s: &S,
@@ -174,25 +160,18 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         on_choose: impl Fn(&mut S, &str) + Clone + 'static,
     ) -> El {
         let slots = self.slots;
-        let mut select = Select::new(key, &labels)
-            .values(&values)
-            .current(current.as_deref())
+        // Model catalogs may repeat an ID. Show its last label, without
+        // reordering or removing any of the choices in the menu.
+        let mut current = None;
+        let options = choices.into_iter().inspect(|&(id, name)| {
+            if id == selected {
+                current = Some(name);
+            }
+        });
+        let select = Select::from_pairs(key, options)
+            .current(current)
             .label(label)
-            .open((slots.open)(s) == Some(which));
-        select = select
-            .on_toggle(move |state: &mut S| {
-                let next = if (slots.open)(state) == Some(which) {
-                    None
-                } else {
-                    Some(which)
-                };
-                (slots.set_open)(state, next);
-            })
-            .on_close(move |state: &mut S| (slots.set_open)(state, None))
-            .on_choose(move |state: &mut S, value: &str, _tx| {
-                on_choose(state, value);
-                (slots.set_open)(state, None);
-            });
+            .exclusive(s, which, slots.open, slots.set_open, on_choose);
         select.build(k, layer).h(
             if self.variant == super::model_profile_form::FormVariant::Inline {
                 36.0
@@ -222,23 +201,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             .step(step)
             .on_change(on_change)
             .build(k.dark);
-        row()
-            .key(format!("{}-slider-row", key))
-            .w_full()
-            .gap(12.0)
-            .center_y()
+        layout::aligned_row(format!("{}-slider-row", key), 12.0)
+            .child(layout::split_column(format!("{}-track-col", key)).child(slider))
             .child(
-                col()
-                    .key(format!("{}-track-col", key))
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(slider),
-            )
-            .child(
-                text(format!("{}", value as i64))
+                k.base_text(format!("{}", value as i64), MONO_XS.mono())
                     .key(format!("{}-value", key))
-                    .font(MONO_XS.mono())
-                    .color(k.c.text_base)
                     .w(value_w),
             )
     }

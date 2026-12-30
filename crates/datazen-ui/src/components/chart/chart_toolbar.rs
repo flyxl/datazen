@@ -71,7 +71,7 @@
 
 use std::rc::Rc;
 
-use rune::{el, icon, row, text, El};
+use rune::{el, icon, text, El};
 
 use super::chart_canvas::{ChartConfig, ChartType, ALL_CHART_TYPES};
 use crate::i18n::t;
@@ -160,8 +160,6 @@ impl ExportFormat {
     }
 }
 
-type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig)>;
-type ActionFn<S> = Rc<dyn Fn(&mut S)>;
 type ExportFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx, ExportFormat)>;
 
 /// The strip above the chart. React's props are required; here the callbacks
@@ -173,12 +171,24 @@ pub struct ChartToolbar<'a, S: 'static> {
     split_view: bool,
     export_open: bool,
     show_export: bool,
-    on_change: Option<ChangeFn<S>>,
-    on_expand: Option<ActionFn<S>>,
-    on_toggle_split: Option<ActionFn<S>>,
-    on_export_toggle: Option<ActionFn<S>>,
-    on_export_close: Option<ActionFn<S>>,
     on_export: Option<ExportFn<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for ChartToolbar<'_, S> {
+        /// React `onChange`: receives the full replacement config.
+        on_change(&mut S, ChartConfig);
+        /// React `onExpand`.
+        on_expand(&mut S);
+        /// React `onToggleSplit`.
+        on_toggle_split(&mut S);
+        /// The export trigger's press (React flips `exportOpen`).
+        on_export_toggle(&mut S);
+        /// The dropdown closing (React's `setExportOpen(false)` on the click-away
+        /// layer; here also Escape and leaf selection, via the kit's dismissal).
+        on_export_close(&mut S);
+    }
 }
 
 impl<'a, S: 'static> ChartToolbar<'a, S> {
@@ -188,61 +198,17 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             split_view: false,
             export_open: false,
             show_export: true,
-            on_change: None,
-            on_expand: None,
-            on_toggle_split: None,
-            on_export_toggle: None,
-            on_export_close: None,
+            callbacks: Default::default(),
             on_export: None,
         }
     }
 
-    /// React `splitView`.
-    pub fn split_view(mut self, split: bool) -> Self {
-        self.split_view = split;
-        self
-    }
-
-    /// React `exportOpen` (the dropdown's `useState`, owned by the caller).
-    pub fn export_open(mut self, open: bool) -> Self {
-        self.export_open = open;
-        self
-    }
-
-    pub(super) fn show_export(mut self, show: bool) -> Self {
-        self.show_export = show;
-        self
-    }
-
-    /// React `onChange`: receives the full replacement config.
-    pub fn on_change(mut self, f: impl Fn(&mut S, ChartConfig) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onExpand`.
-    pub fn on_expand(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_expand = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onToggleSplit`.
-    pub fn on_toggle_split(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_split = Some(Rc::new(f));
-        self
-    }
-
-    /// The export trigger's press (React flips `exportOpen`).
-    pub fn on_export_toggle(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_export_toggle = Some(Rc::new(f));
-        self
-    }
-
-    /// The dropdown closing (React's `setExportOpen(false)` on the click-away
-    /// layer; here also Escape and leaf selection, via the kit's dismissal).
-    pub fn on_export_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_export_close = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// React `splitView`.
+        pub split_view: bool;
+        /// React `exportOpen` (the dropdown's `useState`, owned by the caller).
+        pub export_open: bool;
+        pub(super) show_export: bool;
     }
 
     /// The export request: the seam that replaces React's `handleExport`
@@ -268,10 +234,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         let config = self.config;
 
         // ---- Chart type selector -----------------------------------------
-        let mut group = row()
-            .key(TYPE_GROUP_KEY)
-            .items_center()
-            .gap(GROUP_GAP)
+        let mut group = crate::ui::layout::control_group(TYPE_GROUP_KEY, GROUP_GAP)
             .padding(GROUP_PAD)
             .radius(k.radius.md) // React `rounded-md`
             .fill(c.layer_02); // React `bg-surface` on the `surface-alt` strip
@@ -279,10 +242,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             group = group.child(self.type_button(k, chart_type));
         }
 
-        let mut bar = row()
-            .key(ROOT_KEY)
-            .w_full()
-            .min_w(0.0)
+        let mut bar = crate::ui::layout::flexible_row(ROOT_KEY)
             .items_center()
             .gap(SHELL_GAP)
             .px(SHELL_PAD_X)
@@ -323,7 +283,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         );
 
         // ---- Split view toggle (both gates, as in React) ------------------
-        if self.on_toggle_split.is_some() && config.y_axes.len() > 1 {
+        if self.callbacks.on_toggle_split.is_some() && config.y_axes.len() > 1 {
             bar = bar
                 .child(separator(SEP_SPLIT_KEY, c.border_base))
                 .child(self.split_button(k));
@@ -332,7 +292,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         bar = bar.child(el().key(SPACER_KEY).grow(1.0).min_w(0.0)); // React `flex-1`
 
         // ---- Expand button -------------------------------------------------
-        if let Some(on_expand) = self.on_expand.as_ref() {
+        if let Some(on_expand) = self.callbacks.on_expand.as_ref() {
             let on_expand = Rc::clone(on_expand);
             bar = bar.child(
                 icon_button(k, EXPAND_KEY, t("chart.expand"), &ICON_MAXIMIZE_2)
@@ -361,7 +321,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
                 }),
             );
         }
-        if let Some(on_close) = self.on_export_close.as_ref() {
+        if let Some(on_close) = self.callbacks.on_export_close.as_ref() {
             let on_close = Rc::clone(on_close);
             menu = menu.on_close(move |s: &mut S| on_close(s));
         }
@@ -383,17 +343,13 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             } else {
                 c.text_muted // React `text-fg-muted`
             });
-        let mut button = row()
-            .key(format!("chart-type-{}", chart_type.as_str()))
-            .role("button")
-            .label(label)
-            .help(label)
-            .items_center()
-            .px(BUTTON_PAD_X)
-            .py(BUTTON_PAD_Y)
-            .radius(crate::ui::BUTTON_RADIUS)
-            .focusable(true)
-            .focus_ring(2.0, 2.0, c.border_focus);
+        let mut button =
+            crate::ui::button::hinted_action(format!("chart-type-{}", chart_type.as_str()), label)
+                .items_center()
+                .px(BUTTON_PAD_X)
+                .py(BUTTON_PAD_Y)
+                .radius(crate::ui::BUTTON_RADIUS)
+                .focus_ring(2.0, 2.0, c.border_focus);
 
         if selected {
             // React `bg-accent/20` (the execution-result-panel mapping).
@@ -406,7 +362,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         }
         button = button.child(glyph);
 
-        if let Some(on_change) = self.on_change.as_ref() {
+        if let Some(on_change) = self.callbacks.on_change.as_ref() {
             let on_change = Rc::clone(on_change);
             let mut new_config = self.config.clone();
             new_config.chart_type = chart_type;
@@ -422,7 +378,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     /// shared checkbox.
     fn display_toggle(&self, k: &Kit, key: &str, label: &str, checked: bool, which: Toggle) -> El {
         let mut checkbox = Checkbox::new(key, checked).label(label);
-        if let Some(on_change) = self.on_change.as_ref() {
+        if let Some(on_change) = self.callbacks.on_change.as_ref() {
             let on_change = Rc::clone(on_change);
             let base = self.config.clone();
             checkbox = checkbox.on_toggle(move |s: &mut S| {
@@ -450,17 +406,12 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
             } else {
                 c.text_muted // React `text-fg-muted`
             });
-        let mut button = row()
-            .key(SPLIT_KEY)
-            .role("button")
-            .label(label)
-            .help(label)
+        let mut button = crate::ui::button::hinted_action(SPLIT_KEY, label)
             .items_center()
             .gap(4.0) // React `gap-1` on the button's flex
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
             .radius(crate::ui::BUTTON_RADIUS)
-            .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus);
 
         if selected {
@@ -472,7 +423,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         }
         button = button.child(glyph);
 
-        if let Some(on_toggle_split) = self.on_toggle_split.as_ref() {
+        if let Some(on_toggle_split) = self.callbacks.on_toggle_split.as_ref() {
             let on_toggle_split = Rc::clone(on_toggle_split);
             button = button.on_press(move |s: &mut S| on_toggle_split(s));
         }
@@ -483,17 +434,12 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     fn export_trigger(&self, k: &Kit) -> El {
         let c = &k.c;
         let label = t("chart.export");
-        let mut trigger = row()
-            .key(EXPORT_BUTTON_KEY)
-            .role("button")
-            .label(label)
-            .help(label)
+        let mut trigger = crate::ui::button::hinted_action(EXPORT_BUTTON_KEY, label)
             .items_center()
             .gap(4.0) // React `gap-1`
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
             .radius(crate::ui::BUTTON_RADIUS)
-            .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus)
             .hover_group()
             .hover(c.hover) // React `hover:bg-surface`
@@ -510,7 +456,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
                     .color(c.text_muted)
                     .group_color(c.text_weak), // `hover:text-fg-secondary`
             );
-        if let Some(on_export_toggle) = self.on_export_toggle.as_ref() {
+        if let Some(on_export_toggle) = self.callbacks.on_export_toggle.as_ref() {
             let on_export_toggle = Rc::clone(on_export_toggle);
             trigger = trigger.on_press(move |s: &mut S| on_export_toggle(s));
         }
@@ -551,16 +497,11 @@ fn separator(key: &str, color: rune::Color) -> El {
 /// glyph, hover tint, focus ring and activation.
 fn icon_button(k: &Kit, key: &str, label: &str, glyph: &'static rune::Icon) -> El {
     let c = &k.c;
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .help(label)
+    crate::ui::button::hinted_action(key, label)
         .items_center()
         .px(BUTTON_PAD_X)
         .py(BUTTON_PAD_Y)
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true)
         .focus_ring(2.0, 2.0, c.border_focus)
         .hover_group()
         .hover(c.hover) // React `hover:bg-surface`

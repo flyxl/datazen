@@ -1,4 +1,4 @@
-//! Detached SQLite Schema Compare, using the migration kernel's renderer and executor.
+//! Detached file schema comparison, using the migration kernel's renderer and executor.
 use super::super::live_transfer;
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
@@ -14,6 +14,7 @@ use datazen::migration::schema_diff::{
     StatementRisk,
 };
 use datazen_driver_api::{ConnectionConfig, DatabaseDriver, SqlTarget, TableSchema};
+use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_schema_deploy::{
     DeployRequest, DeployResult, DeployStatus, PlanRequest, ReviewedPlan, Risk, Statement,
 };
@@ -23,7 +24,7 @@ use std::{
     time::Instant,
 };
 
-const STALE: &str = "A selected SQLite schema changed. Compare again and review a new plan.";
+use local_db::{NAME, SCHEMA_CHANGED as STALE};
 const READ_ONLY: &str = "The target connection is read-only.";
 
 pub(super) type ReviewSlot = Arc<Mutex<Option<Prepared>>>;
@@ -63,12 +64,9 @@ async fn read_profiles(
     request: &PlanRequest,
 ) -> Result<(ConnectionConfig, ConnectionConfig), String> {
     let pair = &request.comparison;
-    if pair.source.connection_id == pair.target.connection_id
-        || pair.source.identity == pair.target.identity
-        || pair.source.sql_scope.is_some()
-        || pair.target.sql_scope.is_some()
-    {
-        return Err("Select two different SQLite files.".into());
+    live_transfer::require_distinct_files(&pair.source, &pair.target)?;
+    if pair.source.sql_scope.is_some() || pair.target.sql_scope.is_some() {
+        return Err(format!("Select two different {NAME} files."));
     }
     let source = live_transfer::profile(service, &pair.source.connection_id).await?;
     let target = live_transfer::profile(service, &pair.target.connection_id).await?;
@@ -84,17 +82,11 @@ fn verify_profile(config: &ConnectionConfig, selected: &TransferEndpoint) -> Res
     if config
         .schema
         .as_deref()
-        .is_some_and(|schema| !matches!(schema, "" | "main"))
+        .is_some_and(|schema| !matches!(schema, "" | local_db::CATALOG))
     {
-        return Err("Select the main database of the SQLite connection.".into());
+        return Err(local_db::WRONG_CATALOG.into());
     }
-    let file = config.database.as_deref().ok_or(STALE)?;
-    let identity = datazen_driver_sqlite::sqlite_existing_file_identity(std::path::Path::new(file))
-        .map_err(|_| STALE)?;
-    if identity != selected.identity {
-        return Err(STALE.into());
-    }
-    Ok(())
+    local_db::validate_named_file(config, &selected.identity).map_err(|_| STALE.into())
 }
 
 pub(super) async fn prepare(
@@ -117,8 +109,8 @@ pub(super) async fn prepare(
             source_schema.clone(),
             target_schema.clone(),
         )],
-        "sqlite",
-        "sqlite",
+        local_db::ENGINE,
+        local_db::ENGINE,
         PlanOptions {
             allow_destructive: request.allow_destructive,
             include_indexes: request.include_indexes,
@@ -131,10 +123,8 @@ pub(super) async fn prepare(
         .any(|statement| statement.requires_transaction)
     {
         plan.requirements.push(PlanRequirement::Unsupported {
-            operation: "sqlite-table-rebuild".into(),
-            reason:
-                "This window cannot verify every object that depends on a rebuilt SQLite table."
-                    .into(),
+            operation: local_db::REBUILD_OPERATION.into(),
+            reason: local_db::REBUILD_LIMIT.into(),
         });
     }
     let visible = public_plan(&plan, true);
@@ -198,7 +188,7 @@ async fn verify_schema(
         return Err(STALE.into());
     }
     let current = driver
-        .get_table_schema(handle, &selected.table, "main", None)
+        .get_table_schema(handle, &selected.table, local_db::CATALOG, None)
         .await
         .map_err(|_| STALE)?;
     validate_snapshot(&selected.table, reviewed, &current).map_err(|_| STALE.into())
@@ -252,16 +242,16 @@ async fn execute(
     )
     .await?;
     source.read_only = true;
-    let driver = live_transfer::driver(registry).await?;
+    let driver = crate::live::transfer_support::file_driver(registry).await?;
     let source_handle = driver
         .connect(&source)
         .await
-        .map_err(|_| "Could not open the source SQLite file.")?;
+        .map_err(|_| format!("Could not open the source {NAME} file."))?;
     let result = async {
         let target_handle = driver
             .connect(&target)
             .await
-            .map_err(|_| "Could not open the target SQLite file for deployment.")?;
+            .map_err(|_| format!("Could not open the target {NAME} file for deployment."))?;
         let kernel = execute_schema_diff_deploy_with_verification(
             driver.as_ref(),
             &target_handle,
@@ -271,7 +261,7 @@ async fn execute(
                 ..DeployOptions::default()
             },
             None,
-            SqlTarget::new(Some("main"), None),
+            SqlTarget::new(Some(local_db::CATALOG), None),
             async || {
                 let (current_source, current_target) =
                     read_profiles(service, &prepared.request).await?;

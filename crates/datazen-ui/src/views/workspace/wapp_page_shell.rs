@@ -71,8 +71,7 @@
 //! | iframe (React `wapp-iframe`, React key `${tab.key}#${nonce}`) | `-iframe`, with `#<nonce>` suffixed from the first reload on (the remount identity) |
 //! | missing block / failure text / retry button | `-missing`, `-missing-failed`, `-retry` (React `wapp-shell-retry`) |
 
-#![allow(dead_code)] // reusable port; wired by the workspace wapp tracks
-
+use crate::ui::button::KeyedButton;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
@@ -485,16 +484,11 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
         }
     }
 
-    /// The header icon's picture wire (the T017 port's `WappIconImages`).
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
-    }
-
-    /// The page-surface wire ([`WappPageSurface`]).
-    pub fn surface(mut self, surface: WappPageSurface) -> Self {
-        self.surface = Some(surface);
-        self
+    crate::ui::setters! {
+        /// The header icon's picture wire (the T017 port's `WappIconImages`).
+        pub images: WappIconImages => Some;
+        /// The page-surface wire ([`WappPageSurface`]).
+        pub surface: WappPageSurface => Some;
     }
 
     /// The lens the reload/retry presses run `handleReload` through. Without
@@ -600,11 +594,7 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
             EntryPhase::Missing => self.missing(k, dark, root_key),
             EntryPhase::Idle | EntryPhase::Resolving => self.loading(dark, root_key),
         };
-        col()
-            .key(format!("{root_key}-body"))
-            .grow(1.0)
-            .min_h(0.0)
-            .child(branch)
+        crate::ui::layout::vertical_pane(format!("{root_key}-body")).child(branch)
     }
 
     /// The sandboxed page: React's `<iframe data-testid="wapp-iframe"
@@ -639,9 +629,7 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
     /// React's missing branch: `flex h-full flex-col items-center
     /// justify-center gap-3` — the failure text and the retry button.
     fn missing(&self, k: &'static Kit, dark: bool, root_key: &str) -> El {
-        col()
-            .key(format!("{root_key}-missing"))
-            .w_full()
+        crate::ui::layout::full_column(format!("{root_key}-missing"))
             .h_full()
             .center()
             .gap(12.0) // gap-3
@@ -688,6 +676,6 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
             let lens = Rc::clone(lens);
             button = button.on_press_tx(move |state: &mut S, tx: &mut Tx| lens(state).reload(tx));
         }
-        button.build(k).key(key).shrink()
+        button.build_keyed(k, key).shrink()
     }
 }

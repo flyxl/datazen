@@ -1,6 +1,6 @@
 //! Local command and exact-key completions for the native Redis console.
 use super::{control, AppState, KvWorkbench};
-use datazen_ui_api::native_kv::{KvKey, KvTool, REDIS_CONSOLE_READ_COMMANDS};
+use datazen_ui_api::native_kv::{KvConsoleCommands, KvKey, KvTool};
 use rune::{col, text, tok::Theme, El};
 
 pub(super) struct Completion {
@@ -9,7 +9,11 @@ pub(super) struct Completion {
     pub text: String,
 }
 
-pub(super) fn completions(text: &str, keys: &[KvKey]) -> Vec<Completion> {
+pub(super) fn suggestions(vm: &KvWorkbench) -> Vec<Completion> {
+    completions(&vm.tools.command.text, &vm.keys, vm.commands)
+}
+
+fn completions(text: &str, keys: &[KvKey], commands: KvConsoleCommands) -> Vec<Completion> {
     let text = text.trim_start();
     if text.is_empty() || text.chars().any(char::is_control) {
         return Vec::new();
@@ -18,24 +22,9 @@ pub(super) fn completions(text: &str, keys: &[KvKey]) -> Vec<Completion> {
         let primary = verb.to_ascii_uppercase();
         let key_prefix = argument.trim_start();
         if key_prefix.contains([' ', '"', '\\'])
-            || !matches!(
-                primary.as_str(),
-                "GET"
-                    | "TYPE"
-                    | "TTL"
-                    | "PTTL"
-                    | "EXISTS"
-                    | "HLEN"
-                    | "HGET"
-                    | "STRLEN"
-                    | "LLEN"
-                    | "LINDEX"
-                    | "SCARD"
-                    | "SISMEMBER"
-                    | "ZCARD"
-                    | "ZSCORE"
-                    | "XLEN"
-            )
+            || !commands
+                .iter()
+                .any(|&(name, suggests_key)| suggests_key && name == primary)
         {
             return Vec::new();
         }
@@ -66,9 +55,9 @@ pub(super) fn completions(text: &str, keys: &[KvKey]) -> Vec<Completion> {
             .collect();
     }
     let prefix = text.to_ascii_uppercase();
-    REDIS_CONSOLE_READ_COMMANDS
+    commands
         .iter()
-        .copied()
+        .map(|&(name, _)| name)
         .filter(|verb| verb.starts_with(&prefix) && *verb != prefix)
         .take(5)
         .map(|verb| Completion {
@@ -143,12 +132,34 @@ mod tests {
     }
 
     #[test]
+    fn suggestions_only_use_the_attached_catalog() {
+        let keys = [KvKey {
+            key: "entry".into(),
+            key_type: "string".into(),
+            ttl: -1,
+        }];
+        assert!(completions("G", &keys, &[]).is_empty());
+        assert!(completions("GET e", &keys, &[("GET", false)]).is_empty());
+        assert_eq!(
+            completions("look e", &keys, &[("LOOK", true)])[0].label,
+            "entry"
+        );
+    }
+
+    #[test]
     fn completion_is_key_scoped_and_escapes_literal_bytes() {
         let keys = [KvKey {
             key: "with \" space".into(),
             key_type: "string".into(),
             ttl: -1,
         }];
+        let completions = |text: &str, keys: &[KvKey]| {
+            completions(
+                text,
+                keys,
+                &[("GET", true), ("INFO", false), ("PING", false)],
+            )
+        };
         assert_eq!(completions("PIN", &keys)[0].text, "PING ");
         assert_eq!(
             completions("GET with", &keys)[0].text,

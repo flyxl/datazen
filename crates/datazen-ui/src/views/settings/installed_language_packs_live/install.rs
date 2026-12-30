@@ -1,8 +1,9 @@
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
 use datazen_ui_api::{NativeLanguagePackInstallError, NativeLanguagePackInstallReview};
 use rune::{El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 use super::general_is_active;
 use crate::i18n::t;
@@ -42,11 +43,12 @@ fn owned(state: &AppState, owner: &Rc<()>) -> bool {
 
 pub(super) fn entry(dark: bool) -> El {
     let k = kit(dark);
-    let control = Button::new(t("settings.languagePacks.install.button"))
-        .variant(ButtonVariant::Outline)
-        .on_press(open)
-        .build(k)
-        .key(ENTRY);
+    let control = crate::ui::button::regular(
+        t("settings.languagePacks.install.button"),
+        ButtonVariant::Outline,
+    )
+    .on_press(open)
+    .build_keyed(k, ENTRY);
     focused_enter(control, ENTRY.to_owned(), |state, _| open(state))
 }
 

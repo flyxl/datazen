@@ -36,12 +36,31 @@ pub enum RowAction {
     SelectObject,
 }
 
-pub struct TreeRowHostPort<S> {
-    pub on_action: Option<Rc<dyn Fn(&mut S, RowAction) + 'static>>,
+/// Only the live drag gesture can decorate the last rendered snapshot.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum DropMarker {
+    #[default]
+    None,
+    Before,
+    After,
+    Group,
 }
 
-impl<S> Default for TreeRowHostPort<S> {
-    fn default() -> Self {
-        Self { on_action: None }
+crate::defaults::state_with_defaults! {
+    pub struct TreeRowHostPort<S> {
+        pub drop_marker: DropMarker = DropMarker::None,
+        pub kv_count: Option<usize>,
+        pub on_action: Option<Rc<dyn Fn(&mut S, RowAction) + 'static>>,
+    }
+}
+
+impl<S: 'static> TreeRowHostPort<S> {
+    /// An unwired tree stays inert. Snapshot the intent only for wired rows.
+    pub(super) fn press(&self, row: rune::El, action: impl FnOnce() -> RowAction) -> rune::El {
+        let Some(send) = self.on_action.clone() else {
+            return row;
+        };
+        let action = action();
+        row.on_press(move |state: &mut S| send(state, action.clone()))
     }
 }

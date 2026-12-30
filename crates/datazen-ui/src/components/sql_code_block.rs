@@ -67,13 +67,11 @@
 //!   forwards to the focused block through the host wiring — the
 //!   component exposes [`SqlCodeBlockState::handle_ime`] for it.
 
-#![allow(dead_code)]
-
 use std::rc::Rc;
 
 use rune::{col, row, text, Align, Color, El, KeyEvent, Span, Tx};
 
-use crate::components::sql_editor::contracts::{resolve_cm_dialect, CmSqlDialect};
+use crate::components::sql_editor::contracts::CmSqlDialect;
 use crate::sql_editor::{
     code_block_line_row, editor_font, highlight_code_block, highlight_sql, line_row,
     on_ime as editor_on_ime, on_key as editor_on_key, split_lines, SqlEditor, SyntaxPalette,
@@ -321,9 +319,7 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
             ));
         }
 
-        let mut root = row()
-            .key("sql-code-block")
-            .w_full()
+        let mut root = crate::ui::layout::full_row("sql-code-block")
             .h_full()
             .scroll_xy()
             .child(row().child(gutters).child(content));

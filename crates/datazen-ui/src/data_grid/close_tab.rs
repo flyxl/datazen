@@ -90,10 +90,15 @@ mod tests {
     };
 
     struct QueuedRead;
-    impl DesktopAdapter for QueuedRead {
+    datazen_ui_api::default_desktop_ports!(QueuedRead);
+
+    impl datazen_ui_api::ports::ConnectionPort for QueuedRead {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for QueuedRead {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -104,9 +109,13 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("fallback must not be used")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("no mutations")
         }
+    }
+
+    impl DesktopAdapter for QueuedRead {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             matches!(job, AdapterJob::ReadTable { .. })
         }

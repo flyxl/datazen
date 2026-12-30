@@ -1,8 +1,11 @@
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use std::collections::HashMap;
 
 use datazen_ui_api::native_schema_deploy::{DeployStatus, Risk};
 use rune::{col, row, text, tok::Family, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     commands::schema_diff::wire::{
@@ -22,10 +25,31 @@ use crate::{
 };
 
 use super::{
-    wizard::card,
-    wizard_chrome::{nav_button, outline_button},
+    wizard_chrome::{card, nav_button, outline_button},
     wizard_profiles::distinct_labels,
 };
+
+fn diff_group<T: Into<String>>(
+    dark: bool,
+    label: &str,
+    ink: rune::Color,
+    rows: impl ExactSizeIterator<Item = T>,
+) -> Option<El> {
+    if rows.len() == 0 {
+        return None;
+    }
+    let style = TextStyle::new(11.0, 400.0).family(Family::Mono);
+    let fg = colors(dark).fg;
+    Some(
+        col()
+            .gap(4.0)
+            .min_w(0.0)
+            .child(note(t(label), dark).color(ink))
+            .children(
+                rows.map(|entry| crate::ui::typography::styled_text(entry, style, fg).wrap()),
+            ),
+    )
+}
 
 pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -> El {
     let c = colors(dark);
@@ -39,16 +63,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .map(|pick| (pick.name.clone(), true))
         .collect();
     for (name, diff) in &native.schema_tables.results {
-        let different = !diff.missing_on_target.is_empty()
-            || !diff.extra_on_target.is_empty()
-            || !diff.changed.is_empty()
-            || !diff.unresolved.is_empty()
-            || diff.objects.as_ref().is_some_and(|objects| {
-                [&objects.checks, &objects.indexes].iter().any(|section| {
-                    !section.expected_on_target.is_empty()
-                        || !section.unexpected_on_target.is_empty()
-                })
-            });
+        let different = super::has_schema_changes(diff) || !diff.unresolved.is_empty();
         differences.insert(name.clone(), different);
     }
     let table_list = SchemaDiffTableListPanel::<AppState>::new(&names, table)
@@ -60,10 +75,8 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
     let active_target_only = picks.iter().any(|pick| {
         Some(pick.name.as_str()) == table && pick.origin == TablePickOriginVm::TargetOnly
     });
-    let copy = Button::new(t("schemaDiff.copySummary"))
+    let copy = crate::ui::button::regular(t("schemaDiff.copySummary"), ButtonVariant::Outline)
         .icon(&ICON_COPY)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Regular)
         .disabled(native.comparing_schema || picks.is_empty())
         .on_press_tx(|s: &mut AppState, tx| {
             let native = &s.native_transfer;
@@ -110,14 +123,12 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
                 tx.copy(summaries.join("\n\n"));
             }
         })
-        .build(kit(dark))
-        .key("schema-diff-copy-summary")
+        .build_keyed(kit(dark), "schema-diff-copy-summary")
         .h(28.0);
     let mut details = col()
         .key("schema-diff-detail-panel")
         .w(0.0)
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(12.0)
         .padding(16.0)
         .scroll(ScrollSpec {
@@ -133,8 +144,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
                     text(table.unwrap_or_default())
                         .font(TextStyle::new(14.0, 500.0).family(Family::Mono))
                         .color(c.fg)
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .truncate(),
                 )
                 .child(copy),
@@ -149,26 +159,26 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
             .build(dark),
         );
     } else if let Some(diff) = active_diff {
-        let mut groups: Vec<(&str, rune::Color, Vec<String>)> = vec![
+        for (label, ink, rows) in [
             (
                 "schemaDiff.missingOnTarget",
                 c.success,
-                diff.missing_on_target.clone(),
+                &diff.missing_on_target,
             ),
-            (
-                "schemaDiff.extraOnTarget",
-                c.danger,
-                diff.extra_on_target.clone(),
-            ),
-            (
-                "schemaDiff.changedColumn",
-                c.warning,
-                diff.changed
-                    .iter()
-                    .map(|(name, aspects)| format!("{name} ({})", aspects.join(", ")))
-                    .collect(),
-            ),
-        ];
+            ("schemaDiff.extraOnTarget", c.danger, &diff.extra_on_target),
+        ] {
+            details = details.children(diff_group(dark, label, ink, rows.iter()));
+        }
+        let changed = diff
+            .changed
+            .iter()
+            .map(|(name, aspects)| format!("{name} ({})", aspects.join(", ")));
+        details = details.children(diff_group(
+            dark,
+            "schemaDiff.changedColumn",
+            c.warning,
+            changed,
+        ));
         if let Some(objects) = &diff.objects {
             for (missing, extra, section) in [
                 (
@@ -182,32 +192,17 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
                     &objects.indexes,
                 ),
             ] {
-                let entries = |rows: &[(String, String)]| {
-                    rows.iter()
-                        .map(|(name, definition)| format!("{name} ({definition})"))
-                        .collect()
-                };
-                groups.push((missing, c.success, entries(&section.expected_on_target)));
-                groups.push((extra, c.danger, entries(&section.unexpected_on_target)));
+                for (label, ink, entries) in [
+                    (missing, c.success, &section.expected_on_target),
+                    (extra, c.danger, &section.unexpected_on_target),
+                ] {
+                    let rows = entries
+                        .iter()
+                        .map(|(name, definition)| format!("{name} ({definition})"));
+                    details = details.children(diff_group(dark, label, ink, rows));
+                }
             }
         }
-        details = details.children(
-            groups
-                .into_iter()
-                .filter(|(_, _, entries)| !entries.is_empty())
-                .map(|(label, ink, entries)| {
-                    col()
-                        .gap(4.0)
-                        .min_w(0.0)
-                        .child(note(t(label), dark).color(ink))
-                        .children(entries.into_iter().map(|entry| {
-                            text(entry)
-                                .font(TextStyle::new(11.0, 400.0).family(Family::Mono))
-                                .color(c.fg)
-                                .wrap()
-                        }))
-                }),
-        );
         details = details.children(
             diff.unresolved
                 .iter()
@@ -238,10 +233,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
                     .map(|error| note(error, dark).color(c.danger).role("status")),
             );
     }
-    row()
-        .key("schema-diff-compare-row")
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_row("schema-diff-compare-row")
         .h(height.max(170.0))
         .radius(12.0)
         .border(1.0, c.edge)
@@ -291,9 +283,7 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
     })
     .on_regenerate(|s: &mut AppState| s.prepare_schema_plan())
     .build(dark);
-    col()
-        .key("schema-diff-plan-root")
-        .w_full()
+    layout::full_column("schema-diff-plan-root")
         .h((height - 279.0).max(0.0))
         .min_h(0.0)
         .child(panels)
@@ -305,8 +295,13 @@ fn reviewed_plan_vm(
     review: &datazen_ui_api::native_schema_deploy::ReviewedPlan,
 ) -> SchemaDiffPlanVm {
     let native = &state.native_transfer;
-    let source_dialect = engine(&native.source).to_owned();
-    let target_dialect = engine(&native.target).to_owned();
+    let engines = state.desktop.native_migration_engines();
+    let dialect = |endpoint: &crate::native_transfer_state::EndpointState| {
+        let scope = endpoint.catalog.as_ref().and_then(|c| c.sql_scope.as_ref());
+        engines.engine(scope).to_owned()
+    };
+    let source_dialect = dialect(&native.source);
+    let target_dialect = dialect(&native.target);
     let tables: Vec<_> = native
         .selected_schema_tables()
         .into_iter()
@@ -364,10 +359,8 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
     let native = &state.native_transfer;
     let ready = !native.profiles.busy() && !native.busy();
     let profiles = &native.profiles;
-    let copied = Button::new(t("common.copySql"))
+    let copied = crate::ui::button::extra_large(t("common.copySql"), ButtonVariant::Outline)
         .icon(&ICON_COPY)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::ExtraLarge)
         .disabled(native.schema_deployment.review.is_none())
         .on_press_tx(|s: &mut AppState, tx| {
             if let Some(review) = &s.native_transfer.schema_deployment.review {
@@ -381,8 +374,7 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
                 );
             }
         })
-        .build(kit(dark))
-        .key("schema-diff-copy-sql")
+        .build_keyed(kit(dark), "schema-diff-copy-sql")
         .h(36.0);
     let names = distinct_labels(
         profiles.rows.iter().map(|row| row.name.as_str()).collect(),
@@ -419,10 +411,7 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
         .build(kit(dark), layer)
         .w(144.0)
         .h(36.0);
-    col()
-        .key("schema-diff-plan-actions")
-        .w_full()
-        .gap(8.0)
+    layout::stack("schema-diff-plan-actions", 8.0)
         .child(
             row()
                 .w_full()
@@ -495,12 +484,11 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
         } else {
             tables.join(", ")
         };
-        let target = native.target.active.as_ref().and_then(|choice| {
-            state
-                .visible_connections()
-                .into_iter()
-                .find(|profile| profile.id == choice.connection_id)
-        });
+        let target = native
+            .target
+            .active
+            .as_ref()
+            .and_then(|choice| state.visible_profile(&choice.connection_id));
         if let Some(target) = target {
             let summary = format!(
                 "{}: {} ({})\n{}: {tables}\n{}: {}",
@@ -514,7 +502,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
             panel = panel.child(
                 card(dark).radius(4.0).padding(12.0).child(
                     text(summary)
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0).family(Family::Mono))
+                        .font(crate::ui::typography::SMALL.family(Family::Mono))
                         .color(c.fg)
                         .wrap(),
                 ),
@@ -649,9 +637,7 @@ pub(super) fn job_status(state: &AppState, step: MigrationStep, dark: bool) -> O
         "apply"
     };
     Some(
-        col()
-            .key("schema-diff-job-status")
-            .w_full()
+        layout::full_column("schema-diff-job-status")
             .px(24.0)
             .fill(c.surface_alt)
             .border_sides([0.0, 0.0, 1.0, 0.0], c.edge)
@@ -693,21 +679,12 @@ pub(super) fn job_status(state: &AppState, step: MigrationStep, dark: bool) -> O
 fn schema_panel(dark: bool) -> El {
     let c = colors(dark);
     col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(12.0)
         .padding(16.0)
         .border(1.0, c.edge)
         .border_layout()
         .fill(c.surface)
-}
-
-fn engine(endpoint: &crate::native_transfer_state::EndpointState) -> &str {
-    endpoint
-        .catalog
-        .as_ref()
-        .and_then(|catalog| catalog.sql_scope.as_ref())
-        .map_or("sqlite", |scope| scope.engine.as_str())
 }
 
 fn result_status(status: DeployStatus) -> &'static str {
@@ -744,7 +721,7 @@ fn error(state: &AppState, dark: bool) -> Option<El> {
 
 fn note(message: &str, dark: bool) -> El {
     text(message)
-        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+        .font(crate::ui::typography::SMALL)
         .color(colors(dark).fg_muted)
         .wrap()
 }

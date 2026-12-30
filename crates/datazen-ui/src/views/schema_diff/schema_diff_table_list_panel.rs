@@ -47,6 +47,7 @@
 //! `px-3`/`py-2` 9/6pt); the row `type="button"` semantics become the
 //! `button` role (Return activation follows the shell's focus rules).
 
+use crate::ui::typography::KitText;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -79,24 +80,18 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
         }
     }
 
-    /// React's optional `tableHasDiff` map (`undefined` renders neither
-    /// badge nor hint).
-    pub fn table_has_diff(mut self, map: Option<&'a HashMap<String, bool>>) -> Self {
-        self.table_has_diff = map;
-        self
+    crate::ui::setters! {
+        /// React's optional `tableHasDiff` map (`undefined` renders neither
+        /// badge nor hint).
+        pub table_has_diff: Option<&'a HashMap<String, bool>>;
+        /// React's `className="flex-none" style={{ width }}` composition from
+        /// the compare step: the rail's fixed width in points.
+        pub width: f32 => Some;
     }
 
-    /// React's `className="flex-none" style={{ width }}` composition from
-    /// the compare step: the rail's fixed width in points.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// React's `onSelect(table)`.
-    pub fn on_select(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onSelect(table)`.
+        on_select(&mut S, String);
     }
 
     /// Paint the rail (React's bordered column).
@@ -123,33 +118,24 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
                 .pb(8.0) // Match the React header's 32px line box and py-2.
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .child(
-                    text(t("schemaDiff.tables").to_uppercase())
-                        .key("schema-diff-table-list-header-label")
-                        .font(header_type())
-                        .color(k.c.text_muted),
+                    k.muted_text(t("schemaDiff.tables").to_uppercase(), header_type())
+                        .key("schema-diff-table-list-header-label"),
                 ),
         );
 
         // --- The scrolling row list (or the empty hint). ---
-        let mut list = col()
-            .key("schema-diff-table-list-rows")
-            .min_h(0.0)
-            .grow(1.0)
-            .scroll(ScrollSpec {
+        let mut list =
+            crate::ui::layout::vertical_pane("schema-diff-table-list-rows").scroll(ScrollSpec {
                 stick_bottom: false,
             });
         if self.tables.is_empty() {
             list = list.child(
-                col()
-                    .key("schema-diff-table-list-empty")
-                    .w_full()
+                crate::ui::layout::full_column("schema-diff-table-list-empty")
                     .padding(12.0) // React p-4
                     .center_y() // horizontal centring on a column's cross axis
                     .child(
-                        text(t("schemaDiff.tableRequired").to_owned())
-                            .key("schema-diff-table-list-empty-hint")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        crate::ui::typography::caption(k, t("schemaDiff.tableRequired").to_owned())
+                            .key("schema-diff-table-list-empty-hint"),
                     ),
             );
         } else {
@@ -236,11 +222,7 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
                     .fill(k.alpha(k.c.warning.fg, 0.15)), // bg-warning/15
             );
         } else if has_diff == Some(false) {
-            row_el = row_el.child(
-                text(t("schemaDiff.identical").to_owned())
-                    .font(badge_type())
-                    .color(k.c.text_muted),
-            );
+            row_el = row_el.child(k.muted_text(t("schemaDiff.identical").to_owned(), badge_type()));
         }
         row_el
     }

@@ -3,7 +3,7 @@ use super::{
     control, tools, AppState, DatabasePickerKind, DatabaseToolRoute, KvWorkbench, TextField,
 };
 use datazen_ui_api::native_kv::{KvRead, KvReadKind, KvReply, KvTool, KvZipPatternPage};
-use rune::{col, row, text, tok, El, TextEdit, Tx};
+use rune::{row, text, tok, El, TextEdit, Tx};
 use std::collections::BTreeSet;
 
 const LIMIT: usize = 128;
@@ -225,44 +225,27 @@ fn save(s: &mut AppState, tx: &mut Tx, owner: &Owner, revision: u64) {
         return;
     };
     let keys = scan.pages.keys.iter().cloned().collect::<Vec<_>>();
-    let Some(ticket) = s.begin_kv_database_picker(DatabasePickerKind::ExportPattern) else {
-        return;
-    };
     let owner = owner.clone();
-    tx.save_file(
-        rune::FileDialogOptions {
-            title: "Export matched Redis keys".into(),
-            file_name: Some("redis-pattern.zip".into()),
-            ..Default::default()
+    DatabasePickerKind::ExportPattern.choose(s, tx, move |s, path| {
+        if !owner.mounted(s) {
+            return;
         }
-        .filter("Redis ZIP", &["zip"]),
-        move |s: &mut AppState, picked, _| {
-            if !s.finish_kv_database_picker(&ticket, DatabasePickerKind::ExportPattern)
-                || !owner.mounted(s)
-            {
-                return;
-            }
-            let Ok(Some(path)) = picked else { return };
-            let Some(vm) = s.native_kv.as_ref() else {
-                return;
-            };
-            if vm.tools.request.is_some()
-                || vm.zip_pattern.revision != revision
-                || !vm.zip_pattern.scan.as_ref().is_some_and(|a| {
-                    a.ready()
-                        && a.owner == owner
-                        && a.pattern == vm.zip_pattern.input.text
-                        && a.pages.keys.iter().eq(keys.iter())
-                })
-            {
-                return;
-            }
-            s.kv_tool(KvTool::Export {
-                keys: keys.clone(),
-                path,
-            });
-        },
-    );
+        let Some(vm) = s.native_kv.as_ref() else {
+            return;
+        };
+        if vm.tools.request.is_some()
+            || vm.zip_pattern.revision != revision
+            || !vm.zip_pattern.scan.as_ref().is_some_and(|a| {
+                a.ready()
+                    && a.owner == owner
+                    && a.pattern == vm.zip_pattern.input.text
+                    && a.pages.keys.iter().eq(keys.iter())
+            })
+        {
+            return;
+        }
+        s.kv_tool(KvTool::Export { keys, path });
+    });
 }
 
 pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) -> Option<El> {
@@ -284,7 +267,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
                     return &mut vm.zip_pattern.input;
                 }
             }
-            &mut s.native_kv_unused_input
+            &mut s.detached_input
         })
         .on_change(move |s: &mut AppState, _| {
             if change_owner.mounted(s) {
@@ -312,11 +295,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
     } else {
         save_button.disabled(true).focusable(false)
     };
-    let mut body = col()
-        .key("native-kv-zip-pattern")
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
+    let mut body = crate::ui::layout::flexible_stack("native-kv-zip-pattern", 4.0)
         .child(text("Export by pattern").color(theme.text))
         .child(field)
         .child(

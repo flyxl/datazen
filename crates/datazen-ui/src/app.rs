@@ -83,9 +83,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 "Disconnecting…"
             };
             state.system_dark.set(cx.system_dark());
-            rune::col()
-                .key("sql-disconnect-pending")
-                .w_full()
+            crate::ui::layout::full_column("sql-disconnect-pending")
                 .h_full()
                 .center()
                 .child(rune::text(notice))
@@ -307,13 +305,16 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if workspace_fallback_keys_blocked(state) || state.toolbar_history_clear_dialog().is_some() {
         return true;
     }
-    if matches!(state.active, Section::Connections | Section::Workspace) {
-        if ev.is_command('f') && ev.mods.shift {
-            state.navigator_hidden = false;
-            state.open_sql_search();
-            tx.focus("hub-search", true);
-            return true;
-        }
+    // Shift+Mod+F belongs to the editor keymap while editing a query.
+    if matches!(state.active, Section::Connections | Section::Workspace)
+        && ev.is_command('f')
+        && ev.mods.shift
+        && !sql_editor::query_canvas_focused(tx)
+    {
+        state.navigator_hidden = false;
+        state.open_sql_search();
+        tx.focus("hub-search", true);
+        return true;
     }
     if query_shortcuts::close_window(state, ev, tx)
         || query_shortcuts::new_query(state, ev, tx)
@@ -485,20 +486,15 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && ev.mods == rune::Mods::default()
                 && ev.key == Key::Enter
             {
-                if let Some((row, column)) = state
+                let selection = state
                     .result_grid
                     .as_ref()
                     .filter(|grid| grid.has_selection())
-                    .map(|grid| grid.focus())
-                {
-                    let edit =
-                        crate::views::result_workspace::live_write::editable_column(state, column);
-                    if edit {
-                        crate::views::result_workspace::live_write::start_edit(
-                            state, tx, row, column,
-                        );
-                        return true;
-                    }
+                    .map(|grid| grid.focus());
+                if selection.is_some_and(|(row, column)| {
+                    crate::data_grid::result_edit::start_edit(state, tx, row, column)
+                }) {
+                    return true;
                 }
             }
             if matches!(ev.key, Key::Escape) {
@@ -632,10 +628,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= crate::native_admin_create::poll(state, tx);
     dirty |= crate::native_create_user::poll(state, tx);
     dirty |= crate::native_close_database::poll(state, tx);
-    dirty |= crate::native_drop_database::poll(state, tx);
-    dirty |= crate::native_drop_relation::poll(state, tx);
-    dirty |= crate::native_drop_schema::poll(state, tx);
-    dirty |= crate::native_truncate_table::poll(state, tx);
+    dirty |= crate::views::navigator_object_structure::confirmation::poll(state, tx);
     dirty |= state.tick_global_query_history(now);
     dirty |= state.tick_home_recent_queries(tx);
     dirty |= crate::native_result_message::poll(state, now);
@@ -655,11 +648,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     dirty |= state.native_transfer.tick_operation_error_copy(now);
     dirty |= state.tick_native_prompts(now);
     dirty |= state.tick_workflow_retention_focus();
-    dirty |= state.tick_query_retention_focus();
-    dirty |= state.poll_query_retention();
-    dirty |= state.tick_combined_retention_focus();
-    dirty |= state.poll_combined_retention();
-    dirty |= state.restore_combined_retention_focus(tx);
+    dirty |= state.poll_settings_cleanup(tx);
     // N1: the host's finished jobs land first, whatever section is showing;
     // a delivery redraws (it wrote state or cleared its marker), and stale
     // generations were dropped inside `deliver_host_job`.
@@ -795,10 +784,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
         && state.table_read_error.is_none()
         && state.table_loading.is_none()
         && state.table_view == crate::types::TableView::Data
-        && state
-            .tabs
-            .selected()
-            .is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Table);
+        && state.tabs.selected_table().is_some();
     dirty |= state.grid.cancel_table_drag_if_needed(table_grid_mounted);
     // A completed job can switch the workspace directly, bypassing Settings'
     // normal navigation handlers. Retire its consent action before rendering
@@ -863,10 +849,7 @@ fn shell_dialog_blocks_keys(state: &AppState) -> bool {
         || state.connection_dialog_open
         || crate::native_admin_create::active(state)
         || crate::native_create_user::active(state)
-        || crate::native_drop_database::active(state)
-        || crate::native_drop_relation::active(state)
-        || crate::native_drop_schema::active(state)
-        || crate::native_truncate_table::active(state)
+        || crate::views::navigator_object_structure::confirmation::active(state).is_some()
 }
 
 pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {

@@ -1,4 +1,8 @@
 use super::*;
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The Streamable HTTP listener's setting row.
@@ -6,38 +10,22 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let state = self.state;
         let dark = self.dark;
 
-        let mut block = col().key("mcp-http-block").w_full().gap(12.0);
+        let mut block = layout::stack("mcp-http-block", 12.0);
 
         // The enable card: label + hint left, the switch right.
-        let mut card = row()
-            .key("mcp-http-enable-card")
-            .w_full()
+        let mut card = layout::full_row("mcp-http-enable-card")
             .px(12.0)
             .py(8.0)
             .gap(12.0)
             .center_y()
             .justify_between()
             .flex_wrap()
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
+            .framed(k, k.radius.md, k.c.surface_base);
         card = card.child(
-            col()
-                .key("mcp-http-enable-meta")
-                .grow(1.0)
-                .min_w(0.0)
+            layout::split_column("mcp-http-enable-meta")
                 .gap(2.0)
-                .child(
-                    text(t("mcp.http.enable"))
-                        .font(TEXT_SM)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(t("mcp.http.enableHint"))
-                        .font(TEXT_XS)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                ),
+                .child(k.base_text(t("mcp.http.enable"), TEXT_SM))
+                .child(k.muted_text(t("mcp.http.enableHint"), TEXT_XS).wrap()),
         );
         let http_checked = state
             .http_status
@@ -49,7 +37,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             .hide_label();
         if state.http_toggling {
             switch = switch.disabled(true);
-        } else if let Some(f) = &self.on_toggle_http {
+        } else if let Some(f) = &self.callbacks.on_toggle_http {
             let f = Rc::clone(f);
             let next = !http_checked;
             switch = switch.on_toggle(move |s: &mut S| f(s, next));
@@ -66,30 +54,26 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let port_field_col = col()
             .key("mcp-http-port-wrap")
             .gap(4.0)
-            .child(text(t("mcp.http.port")).font(TEXT_XS).color(k.c.text_muted))
+            .child(k.muted_text(t("mcp.http.port"), TEXT_XS))
             .child(port_input.build(dark));
         let mut apply = Button::new(t("mcp.http.applyPort"))
             .variant(ButtonVariant::Outline) // React secondary
             .control_size(ControlSize::Regular);
         if state.http_toggling {
             apply = apply.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.on_apply_port {
+        } else if let Some(f) = &self.callbacks.on_apply_port {
             let f = Rc::clone(f);
             apply = apply.on_press(move |s: &mut S| f(s));
         }
-        let port_row = row()
-            .key("mcp-http-port-row")
-            .w_full()
+        let port_row = layout::full_row("mcp-http-port-row")
             .gap(8.0)
             .items_end()
             .flex_wrap()
             .child(port_field_col)
-            .child(apply.build(k).key("mcp-http-apply-port"))
+            .child(apply.build_keyed(k, "mcp-http-apply-port"))
             .child(
-                text(t("mcp.http.portHint"))
+                k.muted_text(t("mcp.http.portHint"), TEXT_XS)
                     .key("mcp-http-port-hint")
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted)
                     .grow(1.0)
                     .min_w(280.0)
                     .wrap(),
@@ -98,55 +82,43 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
 
         // The status line: dot + running/stopped + the URL.
         let http_running = state.http_status.as_ref().is_some_and(|s| s.running);
-        let mut status_line = row()
-            .key("mcp-http-status")
-            .gap(8.0)
-            .center_y()
-            .child(status_dot(
-                k,
-                http_running,
-                if http_running {
-                    t("mcp.http.running")
-                } else {
-                    t("mcp.http.stopped")
-                },
-                "mcp-http-status-dot",
-            ));
+        let mut status_line = layout::control_group("mcp-http-status", 8.0).child(status_dot(
+            k,
+            http_running,
+            if http_running {
+                t("mcp.http.running")
+            } else {
+                t("mcp.http.stopped")
+            },
+            "mcp-http-status-dot",
+        ));
         if let Some(url) = state.http_status.as_ref().and_then(|s| s.url.as_deref()) {
-            status_line =
-                status_line.child(text(url.to_owned()).font(k.ty.mono).color(k.c.text_base));
+            status_line = status_line.child(crate::ui::typography::code(k, url.to_owned()));
         }
         block = block.child(status_line);
         if http_running {
             if let Some(port) = state.http_status.as_ref().and_then(|s| s.port) {
                 let i18n = UseI18n::new();
                 block = block.child(
-                    text(i18n.t_with_params("mcp.http.actualPort", &[("port", &port.to_string())]))
-                        .key("mcp-http-actual-port")
-                        .font(TEXT_XS)
-                        .color(k.c.text_muted),
+                    k.muted_text(
+                        i18n.t_with_params("mcp.http.actualPort", &[("port", &port.to_string())]),
+                        TEXT_XS,
+                    )
+                    .key("mcp-http-actual-port"),
                 );
             }
         }
 
         // The token card.
-        let mut token_card = col()
-            .key("mcp-http-token-card")
-            .w_full()
+        let mut token_card = layout::full_column("mcp-http-token-card")
             .padding(12.0)
             .gap(8.0)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
-        let token_head = row()
-            .key("mcp-http-token-head")
-            .w_full()
-            .gap(8.0)
-            .center_y()
+            .framed(k, k.radius.md, k.c.surface_base);
+        let token_head = layout::aligned_row("mcp-http-token-head", 8.0)
             .justify_between()
             .flex_wrap()
             .child(
-                text(
+                k.muted_text(
                     state
                         .http_status
                         .as_ref()
@@ -156,9 +128,8 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                             i18n.t_with_params("mcp.http.tokenLast4", &[("last4", last4)])
                         })
                         .unwrap_or_else(|| t("mcp.http.noToken").to_owned()),
+                    TEXT_XS,
                 )
-                .font(TEXT_XS)
-                .color(k.c.text_muted)
                 .wrap(),
             );
         let regenerate_label = if state
@@ -175,12 +146,12 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             .control_size(ControlSize::Regular);
         if state.http_toggling {
             regenerate = regenerate.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.on_regenerate_token {
+        } else if let Some(f) = &self.callbacks.on_regenerate_token {
             let f = Rc::clone(f);
             regenerate = regenerate.on_press(move |s: &mut S| f(s));
         }
         token_card =
-            token_card.child(token_head.child(regenerate.build(k).key("mcp-http-regenerate")));
+            token_card.child(token_head.child(regenerate.build_keyed(k, "mcp-http-regenerate")));
 
         if let Some(token) = state.http_token.as_deref() {
             token_card = token_card.child(
@@ -203,7 +174,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             })
             .variant(ButtonVariant::Outline) // React secondary
             .control_size(ControlSize::Regular);
-            if let Some(f) = &self.on_copy_token {
+            if let Some(f) = &self.callbacks.on_copy_token {
                 let f = Rc::clone(f);
                 copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| f(s, tx));
             }
@@ -212,7 +183,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                     .key("mcp-http-token-row")
                     .gap(8.0)
                     .child(token_field.build(dark).grow(1.0).min_w(0.0))
-                    .child(copy.build(k).key("mcp-http-copy")),
+                    .child(copy.build_keyed(k, "mcp-http-copy")),
             );
         }
         block = block.child(token_card);

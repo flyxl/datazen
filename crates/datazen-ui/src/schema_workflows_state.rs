@@ -1,31 +1,18 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
-use crate::constants::*;
-use crate::data_grid::DataGrid;
-use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::types::{Section, TableView, Tool};
-use crate::views::next_connection;
-use crate::views::workflow_yaml;
+use crate::state_def::AppState;
+use crate::types::Section;
 use crate::views::WorkflowExecutionResult;
 use crate::views::WorkflowFormSlots;
-use crate::{icons, splitter};
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
+    ColumnDraft, DashboardWidget, DesktopAdapter, TabKind, Workflow, WorkflowStepResult,
     WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
-use rune::tok::{self, type_};
-use rune::{
-    col, oklch, row, text, text_input, App, AppSpec, Color, Cx, El, FileDialogOptions,
-    FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
-};
+use rune::{TextEdit, Tx};
 
 #[derive(PartialEq, Eq)]
 enum ErTabOwner {
-    Sqlite(datazen_ui_api::native_sql_close::Owner),
+    File(datazen_ui_api::native_sql_close::Owner),
     Navigator(datazen_ui_api::native_navigator_objects::Attachment),
 }
 
@@ -159,20 +146,20 @@ impl AppState {
         }
     }
 
-    /// Open or select the exact SQLite database-row tab. Do not select a
+    /// Open or select the exact file database-row tab. Do not select a
     /// fallback schema or take ownership of legacy toolbar-only routes.
-    pub(crate) fn open_sqlite_database_er_tab(
+    pub(crate) fn open_file_database_er_tab(
         &mut self,
         database: &str,
         owner: datazen_ui_api::native_sql_close::Owner,
         opener: String,
     ) -> Option<u32> {
-        if database != "main" {
+        if database != self.active_file_catalog()?.name {
             return None;
         }
         self.open_navigator_er_tab(
             (database.to_owned(), database.to_owned()),
-            ErTabOwner::Sqlite(owner),
+            ErTabOwner::File(owner),
             opener,
         )
     }
@@ -246,9 +233,9 @@ impl AppState {
             return false;
         }
         let current_owner = match owner {
-            ErTabOwner::Sqlite(owner) => {
-                scope.0 == "main"
-                    && scope.1 == "main"
+            ErTabOwner::File(owner) => {
+                self.active_file_catalog()
+                    .is_some_and(|file| scope.0 == file.name && scope.1 == file.name)
                     && self.desktop_connection.as_ref() == Some(&owner.connection_id)
                     && self.navigator_value_search_session_generation
                         == Some(owner.session_generation)
@@ -282,9 +269,8 @@ impl AppState {
 
     fn er_database_tab_current(&self, tab: &ErDatabaseTab) -> bool {
         self.tabs
-            .tabs()
-            .iter()
-            .any(|t| t.id == tab.id && t.kind == TabKind::Object)
+            .get(tab.id)
+            .is_some_and(|t| t.kind == TabKind::Object)
             && self.er_database_scope_current(&tab.owner, &tab.scope)
     }
 
@@ -295,7 +281,7 @@ impl AppState {
     pub(crate) fn database_er_tab_connection(&self, id: u32) -> Option<&str> {
         let tab = self.er_database_tab.as_ref().filter(|tab| tab.id == id)?;
         match &tab.owner {
-            ErTabOwner::Sqlite(owner) => Some(owner.connection_id.as_str()),
+            ErTabOwner::File(owner) => Some(owner.connection_id.as_str()),
             ErTabOwner::Navigator(owner) => Some(owner.connection.as_str()),
         }
     }
@@ -467,7 +453,7 @@ impl AppState {
     ) -> bool {
         let id = self.er_database_tab.as_ref().and_then(|tab| {
             let owned = match &tab.owner {
-                ErTabOwner::Sqlite(owner) => owner.connection_id == connection_id,
+                ErTabOwner::File(owner) => owner.connection_id == connection_id,
                 ErTabOwner::Navigator(owner) => owner.connection == connection_id,
             };
             (owned && tab.scope.0 == database).then_some(tab.id)
@@ -511,7 +497,7 @@ impl AppState {
         }
     }
 
-    /// Session teardown removes any parked SQLite ER descriptor too.
+    /// Session teardown removes any parked file database ER descriptor too.
     pub fn close_er(&mut self) {
         self.er_database_tab = None;
         self.clear_er_view();

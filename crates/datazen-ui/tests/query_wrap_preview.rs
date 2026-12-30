@@ -8,10 +8,29 @@ use std::{cell::Cell, rc::Rc};
 // input routing, shape reads, selection and layout are production code.
 struct SoftWrapPolicy(Rc<Cell<Option<bool>>>);
 
-impl DesktopAdapter for SoftWrapPolicy {
+datazen_ui_api::default_desktop_ports!(SoftWrapPolicy, except PreferencesPort);
+
+impl datazen_ui_api::ports::ConnectionPort for SoftWrapPolicy {
     fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for SoftWrapPolicy {
+    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
+        Ok(self.0.get())
+    }
+
+    fn write_native_editor_soft_wrap(&mut self, enabled: bool) -> Result<(), String> {
+        if self.0.get().is_none() {
+            return Err("Soft wrap unsupported".to_owned());
+        }
+        self.0.set(Some(enabled));
+        Ok(())
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for SoftWrapPolicy {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -22,20 +41,13 @@ impl DesktopAdapter for SoftWrapPolicy {
     ) -> Result<datazen_ui_api::TablePage, String> {
         panic!("soft-wrap diagnostic unexpectedly read an unrelated table")
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         panic!("soft-wrap diagnostic unexpectedly wrote unrelated table cells")
     }
-    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
-        Ok(self.0.get())
-    }
-    fn write_native_editor_soft_wrap(&mut self, enabled: bool) -> Result<(), String> {
-        if self.0.get().is_none() {
-            return Err("Soft wrap unsupported".to_owned());
-        }
-        self.0.set(Some(enabled));
-        Ok(())
-    }
 }
+
+impl DesktopAdapter for SoftWrapPolicy {}
 
 fn enabled_state() -> AppState {
     let mut state = AppState::default();

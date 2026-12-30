@@ -33,7 +33,6 @@
 
 use serde_json::Value;
 
-use crate::i18n::t;
 use crate::views::data_sync::data_sync_compare_step::{
     DataSyncMappingStatus, DataSyncOperation, DataSyncRowChange, DataSyncTableResult, SyncOptions,
     TableDiffFilter,

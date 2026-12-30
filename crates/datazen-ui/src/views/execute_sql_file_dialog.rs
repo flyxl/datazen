@@ -21,10 +21,11 @@
 //! progress lines. Replace those stand-ins with the shared confirm/log ports
 //! when they land, then drop the per-item allows.
 
+use crate::ui::button::{self, KeyedButton};
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_X};
@@ -36,7 +37,6 @@ pub const EXECUTE_KEY: &str = "sql-file-execute";
 pub const STATUS_KEY: &str = "sql-file-status";
 
 /// React `StatusKind`.
-#[allow(dead_code)] // view VM; consumer: the host execution port (not wired).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SqlFileStatusKind {
     #[default]
@@ -58,7 +58,6 @@ impl SqlFileStatusKind {
 }
 
 /// The three `useState` values around the host execution.
-#[allow(dead_code)] // view VM; consumer: the host execution port (not wired).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecuteSqlFileState {
     pub running: bool,
@@ -69,7 +68,6 @@ pub struct ExecuteSqlFileState {
 
 impl ExecuteSqlFileState {
     /// React's `open === false` reset effect.
-    #[allow(dead_code)] // host API; consumer: the dialog host (not wired).
     pub fn reset(&mut self) {
         self.running = false;
         self.status_message.clear();
@@ -78,7 +76,6 @@ impl ExecuteSqlFileState {
     }
 
     /// React `handleExecute` prologue: no database means no command at all.
-    #[allow(dead_code)] // validation; consumed by the execute button.
     pub fn begin(&mut self, database: Option<&str>) -> bool {
         if database.map_or(true, str::is_empty) {
             return false;
@@ -92,7 +89,6 @@ impl ExecuteSqlFileState {
 
     /// React `onProgress` — a `done` phase settles success, any other line keeps
     /// the running state.
-    #[allow(dead_code)] // host API; consumer: the execution port (not wired).
     pub fn apply_progress(&mut self, line: String, done: bool) {
         self.status_message = line.clone();
         if done {
@@ -104,7 +100,6 @@ impl ExecuteSqlFileState {
     }
 
     /// React `onError`.
-    #[allow(dead_code)] // host API; consumer: the execution port (not wired).
     pub fn apply_error(&mut self, message: String) {
         self.status_message = message.clone();
         self.status_kind = SqlFileStatusKind::Error;
@@ -112,43 +107,30 @@ impl ExecuteSqlFileState {
     }
 
     /// React `finally { setRunning(false) }`.
-    #[allow(dead_code)] // host API; consumer: the execution port (not wired).
     pub fn settle(&mut self) {
         self.running = false;
     }
 }
 
 /// The request the host executes: it owns the native file picker and session.
-#[allow(dead_code)] // host port; consumer: the dialog host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SqlFileRequest {
     pub db_session_id: String,
     pub database: String,
 }
 
-/// Host ports behind the dialog. `on_confirm` gates execution like React's
-/// `confirmBeforeExecute`; a missing port means "confirmed".
-#[allow(dead_code)] // host port; consumer: the dialog host (not wired).
-pub struct ExecuteSqlFileHostPort<S> {
-    pub on_close: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_execute: Option<Rc<dyn Fn(&mut S, SqlFileRequest) + 'static>>,
-    pub on_executed: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_confirm: Option<Rc<dyn Fn(&mut S) -> bool + 'static>>,
-}
-
-impl<S> Default for ExecuteSqlFileHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_close: None,
-            on_execute: None,
-            on_executed: None,
-            on_confirm: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// Host ports behind the dialog. `on_confirm` gates execution like React's
+    /// `confirmBeforeExecute`; a missing port means "confirmed".
+    pub struct ExecuteSqlFileHostPort<S> {
+        pub on_close: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_execute: Option<Rc<dyn Fn(&mut S, SqlFileRequest) + 'static>>,
+        pub on_executed: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_confirm: Option<Rc<dyn Fn(&mut S) -> bool + 'static>>,
     }
 }
 
 /// React `ExecuteSqlFileDialogProps` plus the state slice the host owns.
-#[allow(dead_code)] // view VM; consumer: the dialog host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExecuteSqlFileVm {
     pub open: bool,
@@ -171,7 +153,6 @@ impl Default for ExecuteSqlFileVm {
 }
 
 /// Build the dialog into `layer`. A closed dialog mounts nothing, as in React.
-#[allow(dead_code)] // view entry point; consumer: the content-view dialogs slot.
 pub fn execute_sql_file_dialog<S: 'static>(
     vm: &ExecuteSqlFileVm,
     dark: bool,
@@ -248,24 +229,20 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
         );
         for (index, line) in vm.state.progress_log.iter().enumerate() {
             status = status.child(
-                text(line.clone())
+                crate::ui::typography::caption(k, line.clone())
                     .key(format!("{STATUS_KEY}-log-{index}"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
         }
         dialog = dialog.child(status);
     }
 
-    let mut cancel = Button::new(t("common.close"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(vm.state.running);
+    let mut cancel =
+        button::extra_large(t("common.close"), ButtonVariant::Ghost).disabled(vm.state.running);
     if let Some(on_close) = host.on_close.clone() {
         cancel = cancel.on_press(move |s: &mut S| on_close(s));
     }
-    dialog = dialog.footer(cancel.build(k).key(format!("{DIALOG_KEY}-cancel")));
+    dialog = dialog.footer(cancel.build_keyed(k, format!("{DIALOG_KEY}-cancel")));
 
     let execute_label = if vm.state.running {
         t("backup.restoring")
@@ -273,10 +250,8 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
         t("sqlFile.selectAndRun")
     };
     let disabled = vm.state.running || vm.database.as_deref().map_or(true, str::is_empty);
-    let mut execute = Button::new(execute_label)
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(disabled);
+    let mut execute =
+        button::extra_large(execute_label, ButtonVariant::Contrast).disabled(disabled);
     let request = vm.database.as_deref().map(|database| SqlFileRequest {
         db_session_id: vm.db_session_id.clone(),
         database: database.to_owned(),
@@ -298,7 +273,7 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
     if let Some(ask) = ask.filter(|_| !disabled) {
         execute = execute.on_press_tx(ask);
     }
-    let mut execute_button = execute.build(k).key(EXECUTE_KEY);
+    let mut execute_button = execute.build_keyed(k, EXECUTE_KEY);
     if let Some(ask) = ask.filter(|_| !disabled) {
         execute_button = crate::ui::dialog::focused_enter(execute_button, EXECUTE_KEY.into(), ask);
     }

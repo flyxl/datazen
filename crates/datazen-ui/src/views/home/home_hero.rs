@@ -91,9 +91,7 @@ pub fn build_home_hero(vm: &HomeHeroVm, theme: tok::Theme, dark: bool) -> El {
 
 pub(crate) fn render(vm: &HomeHeroVm, theme: tok::Theme, dark: bool, parity_layout: bool) -> El {
     let (line, spans) = counts_line(vm, theme.text);
-    let mut hero = row()
-        .key("connections-home-hero")
-        .w_full()
+    let mut hero = crate::ui::layout::full_row("connections-home-hero")
         .items_end()
         .gap(16.0)
         .child(

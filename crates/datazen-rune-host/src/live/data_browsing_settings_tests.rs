@@ -1,5 +1,6 @@
 use super::*;
 use crate::store::FileConnectionRepository;
+use datazen_ui_api::ports::PreferencesPort;
 use datazen_ui_api::{NativeTimestampRendererUpdate, NativeValuePresentationUpdate};
 
 fn adapter(data_dir: &Path) -> LiveAdapter {
@@ -159,5 +160,81 @@ fn rules_refuse_unknown_versions_and_malformed_settings_without_writing() {
         std::fs::read(&path)
             .unwrap_or_else(|error| panic!("read settings after malformed refusal: {error}")),
         malformed
+    );
+}
+
+#[test]
+fn scalar_preferences_keep_their_keys_defaults_and_last_committed_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut document = serde_json::json!({"peer": ["unchanged"]});
+    let path = write_settings(dir.path(), &document);
+    macro_rules! check {
+        ($read:ident, $write:ident, $key:literal, $default:expr) => {{
+            document[$key] = serde_json::json!("not a boolean");
+            write_settings(dir.path(), &document);
+            let mut live = adapter(dir.path());
+            assert_eq!(live.$read(), Ok($default));
+            let next = !$default;
+            live.$write(next).unwrap();
+            document[$key] = serde_json::json!(next);
+            assert_eq!(live.$read(), Ok(next));
+            let actual: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(actual, document);
+            let mut reopened = adapter(dir.path());
+            assert_eq!(reopened.$read(), Ok(next));
+            std::fs::write(&path, b"[").unwrap();
+            assert!(reopened.$write($default).is_err());
+            assert_eq!(reopened.$read(), Ok(next));
+            assert_eq!(std::fs::read(&path).unwrap(), b"[");
+        }};
+    }
+    check!(
+        read_native_confirm_row_delete,
+        write_native_confirm_row_delete,
+        "confirmOnDelete",
+        true
+    );
+    check!(
+        read_native_auto_commit,
+        write_native_auto_commit,
+        "autoCommit",
+        true
+    );
+    check!(
+        read_native_confirm_dangerous_execution,
+        write_native_confirm_dangerous_execution,
+        "confirmDangerousExecution",
+        true
+    );
+    check!(
+        read_native_ai_strict_egress,
+        write_native_ai_strict_egress,
+        "aiStrictEgress",
+        true
+    );
+    check!(
+        read_native_auto_chart_on_query,
+        write_native_auto_chart_on_query,
+        "autoChartOnQuery",
+        false
+    );
+    check!(
+        read_native_grid_alternating_rows,
+        write_native_grid_alternating_rows,
+        "gridAlternatingRows",
+        true
+    );
+    check!(
+        read_native_grid_row_numbers,
+        write_native_grid_row_numbers,
+        "gridRowNumbers",
+        true
+    );
+    check!(
+        read_native_grid_auto_hide_scrollbar,
+        write_native_grid_auto_hide_scrollbar,
+        "gridAutoHideScrollbar",
+        false
     );
 }

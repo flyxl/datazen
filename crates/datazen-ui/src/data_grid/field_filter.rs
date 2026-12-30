@@ -1,13 +1,16 @@
 //! Per-tab, fetch-free Field Filter for the real SQLite Table Data panel.
+use crate::ui::button::KeyedButton;
 use std::{collections::BTreeMap, rc::Rc};
 
-use rune::{col, text, Align, El, Side, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune::{Align, El, Side, TextEdit, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
+    components::data_table::table_column_filter::{
+        self as ui, FilterColumn, TableColumnFilterAction as Action,
+    },
     i18n::t,
     ui::kit::kit,
-    views::table_column_filter::{self as ui, FilterColumn, TableColumnFilterAction as Action},
     AppState,
 };
 
@@ -53,22 +56,13 @@ struct Popup {
     nonce: u64,
 }
 
+crate::defaults::state_with_defaults! {
 pub(crate) struct TableFieldFilter {
     tabs: BTreeMap<u32, Choice>,
     popup: Option<Popup>,
     nonce: u64,
-    search: TextEdit,
+    search: TextEdit = TextEdit::new(String::new()),
 }
-
-impl Default for TableFieldFilter {
-    fn default() -> Self {
-        Self {
-            tabs: BTreeMap::new(),
-            popup: None,
-            nonce: 0,
-            search: TextEdit::new(String::new()),
-        }
-    }
 }
 
 impl TableFieldFilter {
@@ -191,18 +185,13 @@ fn on_action(state: &mut AppState, nonce: u64, action: Action) {
             let Some(raw) = state.grid.column_index(&name) else {
                 return;
             };
-            let mut displayed = (0..state.grid.displayed_count())
-                .filter_map(|at| state.grid.displayed_raw(at))
-                .collect::<Vec<_>>();
-            if let Some(index) = displayed.iter().position(|&current| current == raw) {
-                displayed.remove(index);
-            } else {
-                displayed.push(raw);
-            }
-            let visible = (displayed.len() != state.grid.cols as usize).then(|| {
-                displayed
-                    .into_iter()
-                    .filter_map(|raw| state.grid.column_name(raw).map(str::to_owned))
+            let grid = &state.grid;
+            let displayed = (0..grid.displayed_count())
+                .filter_map(|at| grid.displayed_raw(at))
+                .collect();
+            let visible = ui::toggle_visible(displayed, raw, grid.cols as usize).map(|next| {
+                next.into_iter()
+                    .filter_map(|raw| grid.column_name(raw).map(str::to_owned))
                     .collect()
             });
             change(state, popup.lease, visible);
@@ -281,26 +270,20 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
 pub(super) fn empty(state: &AppState, dark: bool) -> El {
     let k = kit(dark);
     let lease = Lease::current(state);
-    let mut reset = Button::new(t("tableData.resetColumns").to_owned())
-        .variant(ButtonVariant::Ghost)
-        .build(k)
-        .key("table-reset-hidden-columns")
-        .disabled(lease.is_none());
+    let mut reset =
+        crate::ui::button::regular(t("tableData.resetColumns").to_owned(), ButtonVariant::Ghost)
+            .build_keyed(k, "table-reset-hidden-columns")
+            .disabled(lease.is_none());
     if let Some(lease) = lease {
         reset = reset.on_press(move |state: &mut AppState| change(state, lease, None));
     }
-    col()
-        .key("all-columns-hidden-state")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    crate::ui::layout::pane("all-columns-hidden-state")
         .role("status")
         .center()
         .gap(8.0)
-        .child(
-            text(t("tableData.allColumnsHidden"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(crate::ui::typography::secondary(
+            k,
+            t("tableData.allColumnsHidden"),
+        ))
         .child(reset)
 }

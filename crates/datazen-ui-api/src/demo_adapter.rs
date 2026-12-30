@@ -22,7 +22,9 @@ impl DemoAdapter {
     }
 }
 
-impl DesktopAdapter for DemoAdapter {
+crate::default_desktop_ports!(DemoAdapter);
+
+impl crate::ports::ConnectionPort for DemoAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(self
             .connection_override
@@ -30,7 +32,9 @@ impl DesktopAdapter for DemoAdapter {
             .unwrap_or_else(|| self.workspace.connections())
             .to_vec())
     }
+}
 
+impl crate::ports::TablePort for DemoAdapter {
     fn read_table_page(
         &mut self,
         table: &str,
@@ -60,9 +64,12 @@ impl DesktopAdapter for DemoAdapter {
     }
 }
 
+impl DesktopAdapter for DemoAdapter {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::{ConnectionPort, TablePort};
     use crate::{AdapterJob, UnimplementedAdapter};
 
     #[test]

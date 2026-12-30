@@ -42,6 +42,7 @@ use rune::{row, text, Color, El, TextStyle};
 use crate::icons::driver_icon;
 use crate::ui::badge::BadgeTone;
 use crate::ui::kit::kit;
+use crate::ui::typography::styled_text;
 
 /// React `DRIVER_ICON_PARENT` (`scripts/resolve-drivers.mjs:295`):
 /// protocol-reuse db types → the parent db type whose SVG the composite
@@ -49,7 +50,7 @@ use crate::ui::kit::kit;
 /// listed here ships its own SVG in the full build
 /// (`crates/drivers/*/ui/icons/`), so the composite only fires in a
 /// reduced-driver build; in Rune it never fires (see the module docs).
-#[allow(dead_code)] // decision-tree record; revived if SVG loading lands
+// decision-tree record; revived if SVG loading lands
 pub fn db_icon_parent(db_type: &str) -> Option<&'static str> {
     match db_type {
         "questdb" => Some("postgresql"),
@@ -62,38 +63,8 @@ pub fn db_icon_parent(db_type: &str) -> Option<&'static str> {
     }
 }
 
-/// React `getDbIcon` (`lib/databaseTypes.ts`): the driver's short label
-/// and `iconBg` tone, from the shipped driver metas
-/// (`crates/drivers/*/ui/meta.ts`); an unknown type falls back to `DB`
-/// on the neutral tone. Canonical home of the table the Backup window
-/// used to keep inline.
-pub fn db_badge_meta(db_type: &str) -> (&'static str, BadgeTone) {
-    match db_type {
-        "mysql" => ("My", BadgeTone::Warning),
-        "mariadb" => ("Ma", BadgeTone::Warning),
-        "doris" => ("Do", BadgeTone::Warning),
-        "starrocks" => ("Sr", BadgeTone::Warning),
-        "manticore" => ("Mc", BadgeTone::Warning),
-        "ob_oracle" => ("Ob", BadgeTone::Warning),
-        "postgresql" => ("Pg", BadgeTone::Accent),
-        "questdb" => ("Qd", BadgeTone::Accent),
-        "cloudberry" => ("Cb", BadgeTone::Accent),
-        "sqlite" => ("Lt", BadgeTone::Success),
-        "rqlite" => ("Rq", BadgeTone::Accent),
-        "turso" => ("Tu", BadgeTone::Success),
-        "sqlserver" => ("Ss", BadgeTone::Danger),
-        "clickhouse" => ("Ch", BadgeTone::Warning),
-        "duckdb" => ("Dk", BadgeTone::Accent),
-        "redis" => ("Rd", BadgeTone::Danger),
-        "mongodb" => ("Mb", BadgeTone::Success),
-        "elasticsearch" => ("Es", BadgeTone::Warning),
-        "hbase" => ("Hb", BadgeTone::Warning),
-        "influxdb" => ("If", BadgeTone::Warning),
-        "vector" => ("Vc", BadgeTone::Success),
-        "victoriametrics" => ("Vm", BadgeTone::Accent),
-        _ => ("DB", BadgeTone::Neutral),
-    }
-}
+use crate::database_types::canonical_db_type;
+pub use crate::database_types::db_badge_meta;
 
 /// The tile fill behind a tone: the `iconBg` class projected onto kit
 /// tokens — warning / accent / success / danger paint with their
@@ -124,7 +95,7 @@ pub fn badge_font_size(size: f32) -> f32 {
 
 /// React `cornerFontSize`: `size * 0.38`, rounded, clamped to 8–11pt.
 /// Only the composite branch uses it (see the module docs).
-#[allow(dead_code)] // composite branch only; exercised by tests
+// composite branch only; exercised by tests
 pub fn corner_font_size(size: f32) -> f32 {
     (size * 0.38).round().clamp(8.0, 11.0)
 }
@@ -132,14 +103,12 @@ pub fn corner_font_size(size: f32) -> f32 {
 /// The letter-tile badge: a `size` square, `rounded-lg`, the short label
 /// in bold white on the tone fill, `aria-hidden` like React's span.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by the connection views
 pub struct DbTypeBadge {
     key: String,
     database_type: String,
     size: f32,
 }
 
-#[allow(dead_code)] // reusable component; wired by the connection views
 impl DbTypeBadge {
     /// React `<DbTypeBadge databaseType={…} />`; `size` defaults to 24,
     /// the compact badge React uses everywhere.
@@ -151,17 +120,12 @@ impl DbTypeBadge {
         }
     }
 
-    /// Override the key prefix (two badges under one parent need
-    /// distinct keys; the default is one fixed string).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
-
-    /// React's `size` prop: pixel width/height of the square.
-    pub fn size(mut self, size: f32) -> Self {
-        self.size = size;
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two badges under one parent need
+        /// distinct keys; the default is one fixed string).
+        pub key: impl Into<String> => Into::into;
+        /// React's `size` prop: pixel width/height of the square.
+        pub size: f32;
     }
 
     /// Builds the tile. The font follows [`badge_font_size`]; the label
@@ -177,11 +141,11 @@ impl DbTypeBadge {
             .radius(8.0)
             .fill(badge_tone_fill(tone, dark))
             .a11y_hidden()
-            .child(
-                text(label.to_owned())
-                    .font(TextStyle::new(font, 700.0).lh(font + 2.0))
-                    .color(Color::WHITE),
-            )
+            .child(styled_text(
+                label.to_owned(),
+                TextStyle::new(font, 700.0).lh(font + 2.0),
+                Color::WHITE,
+            ))
     }
 }
 
@@ -207,15 +171,4 @@ pub(crate) fn driver_badge(
 
 pub(crate) fn navigator_badge(database_type: &str, id: &str, dark: bool) -> El {
     driver_badge(database_type, format!("conn-engine-{id}"), 18.0, dark)
-}
-
-pub(crate) fn canonical_db_type(database_type: &str) -> String {
-    let engine = database_type.to_ascii_lowercase();
-    match engine.as_str() {
-        "pg" | "postgres" => "postgresql".into(),
-        "sqlite3" => "sqlite".into(),
-        "mongo" => "mongodb".into(),
-        "mssql" => "sqlserver".into(),
-        _ => engine,
-    }
 }

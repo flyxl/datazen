@@ -3,24 +3,71 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Sender};
 
 use datazen_ui_api::{
-    ColumnFilter, ColumnSort, ConnectionProfile, DatabaseNode, DesktopAdapter, SchemaNode,
-    TablePage,
+    ColumnFilter, ColumnSort, ConnectionProfile, DatabaseNode, DesktopAdapter, NativeQueryDatabase,
+    NativeQueryToolTarget, SchemaNode, TablePage,
 };
 
 use super::*;
 
 struct Worker {
     attachment: Attachment,
+    drops: Vec<(String, Sender<Result<(), String>>)>,
     pending: VecDeque<(Request, Sender<Result<Reply, String>>)>,
 }
 
 struct Adapter(Rc<RefCell<Worker>>);
 
-impl DesktopAdapter for Adapter {
+datazen_ui_api::default_desktop_ports!(Adapter, except QueryPort, SchemaPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Adapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
 
+    fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
+        Some(self.0.borrow().attachment.clone())
+    }
+
+    fn begin_native_navigator_objects(&mut self, request: Request) -> Result<Pending, String> {
+        let (sender, receiver) = mpsc::channel();
+        self.0.borrow_mut().pending.push_back((request, sender));
+        Ok(receiver)
+    }
+}
+
+impl datazen_ui_api::ports::QueryPort for Adapter {
+    fn native_query_tool_target(&self) -> Option<NativeQueryToolTarget> {
+        let worker = self.0.borrow();
+        let a = &worker.attachment;
+        Some(NativeQueryToolTarget {
+            live_generation: a.generation,
+            current: NativeQueryDatabase {
+                connection_id: a.connection.clone(),
+                database: a.default_database.clone()?,
+            },
+            engine: a.engine.clone(),
+            connection_read_only: false,
+        })
+    }
+}
+
+impl datazen_ui_api::ports::SchemaPort for Adapter {
+    fn supports_native_drop_database(&self, _: &NativeQueryToolTarget, db: &str) -> bool {
+        db == "main"
+    }
+
+    fn submit_native_drop_database(
+        &mut self,
+        _: NativeQueryToolTarget,
+        database: String,
+    ) -> Result<mpsc::Receiver<Result<(), String>>, String> {
+        let (sender, receiver) = mpsc::channel();
+        self.0.borrow_mut().drops.push((database, sender));
+        Ok(receiver)
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Adapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -35,17 +82,9 @@ impl DesktopAdapter for Adapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("unused by trigger browsing".into())
     }
-
-    fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
-        Some(self.0.borrow().attachment.clone())
-    }
-
-    fn begin_native_navigator_objects(&mut self, request: Request) -> Result<Pending, String> {
-        let (sender, receiver) = mpsc::channel();
-        self.0.borrow_mut().pending.push_back((request, sender));
-        Ok(receiver)
-    }
 }
+
+impl DesktopAdapter for Adapter {}
 
 fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
     let attachment = Attachment {
@@ -60,7 +99,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
         relation_reads: true,
         quote_char: '"',
         batch_export: true,
-        sqlite_csv_import: false,
+        file_csv_import: false,
         server_status: false,
         process_list: false,
         terminate_process: false,
@@ -74,6 +113,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
     let worker = Rc::new(RefCell::new(Worker {
         attachment,
         pending: VecDeque::new(),
+        drops: Vec::new(),
     }));
     let mut state = AppState::default();
     state.desktop = Box::new(Adapter(worker.clone()));
@@ -174,4 +214,67 @@ fn completed_work_and_rendered_rows_cannot_cross_attachment_boundaries() {
     );
     assert!(state.tabs.selected().is_none());
     assert!(worker.borrow().pending.is_empty());
+}
+
+#[test]
+fn drop_dialog_rechecks_the_session_and_waits_for_its_own_reply() {
+    use crate::{navigator_commands::Action, views::navigator_object_structure::confirmation};
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    let (state, worker, _) = fixture();
+    let mut rt = Runtime::new(state, crate::view, (1280.0, 800.0), Env::new(false, 1.0));
+    let open = |rt: &mut Runtime<AppState>| {
+        rt.update(|state, tx| {
+            let target = state.desktop.native_query_tool_target().unwrap();
+            confirmation::open(
+                state,
+                Action::DropDatabase(target, "main".into()),
+                "current-pool".into(),
+                "menu".into(),
+                tx,
+            );
+        });
+        rt.frame(0.0);
+        rt.settle_all();
+    };
+    let press = |rt: &mut Runtime<AppState>, key: &str| {
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(key)));
+        rt.update(|_, tx| tx.focus(key, true));
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Mods::default(),
+        });
+        rt.frame(0.0);
+    };
+    open(&mut rt);
+    let first = confirmation::active(&rt.state).unwrap().id;
+    press(&mut rt, "confirm-dialog-cancel");
+    assert!(rt.state.navigator_commands.pending.is_empty());
+    assert!(worker.borrow().drops.is_empty());
+
+    open(&mut rt);
+    let second = confirmation::active(&rt.state).unwrap().id;
+    assert_ne!(first, second);
+    open(&mut rt);
+    assert_eq!(confirmation::active(&rt.state).unwrap().id, second);
+    worker.borrow_mut().attachment.generation += 1;
+    assert!(confirmation::active(&rt.state).is_none());
+    rt.update(|s, tx| assert!(confirmation::poll(s, tx)));
+    assert!(worker.borrow().drops.is_empty());
+
+    worker.borrow_mut().attachment.generation -= 1;
+    open(&mut rt);
+    press(&mut rt, "confirm-dialog-ok");
+    assert_eq!(worker.borrow().drops.len(), 1);
+    assert_eq!(worker.borrow().drops[0].0, "main");
+    open(&mut rt);
+    assert!(confirmation::active(&rt.state).is_none());
+    rt.update(|s, tx| assert!(!confirmation::poll(s, tx)));
+    worker.borrow_mut().drops.clear();
+    rt.update(|s, tx| assert!(confirmation::poll(s, tx)));
+    assert!(rt.state.navigator_commands.pending.is_empty());
+    assert_eq!(
+        rt.state.desktop_catalog.as_ref().unwrap().databases.len(),
+        1
+    );
 }

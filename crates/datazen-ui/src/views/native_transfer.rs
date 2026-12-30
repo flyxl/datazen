@@ -1,10 +1,15 @@
 //! Live SQLite transfer, schema diff and sync preview, separate from demo tools.
-use super::{data_transfer::column_mapping_editor::ColumnMappingEditor, settings::backup_section};
+use super::{
+    data_transfer::column_mapping_editor::ColumnMappingEditor, transfer_forms::backup_section,
+};
 use crate::i18n::t;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use crate::{native_transfer_state::NativeTool, state_def::AppState};
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide, NATIVE_SYNC_ROW_LIMIT};
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, ScrollSpec, Tx};
+use rune::{row, El, ScrollSpec, Tx};
 
 mod endpoint_pair;
 mod history;
@@ -18,6 +23,7 @@ mod wizard_chrome;
 mod wizard_database;
 mod wizard_database_result;
 mod wizard_endpoints;
+mod wizard_navigation;
 mod wizard_profiles;
 mod wizard_schema;
 mod wizard_schema_config;
@@ -34,31 +40,32 @@ mod wizard_sql_file;
 mod worker_error;
 
 fn available_profiles(state: &AppState) -> Vec<datazen_ui_api::ConnectionProfile> {
+    let engines = state.desktop.native_migration_engines();
+    let servers = state.migration_servers_enabled();
     state
-        .visible_connections()
-        .into_iter()
-        .filter(|profile| {
-            profile.engine == "sqlite"
-                || ((state.native_transfer.tool == NativeTool::Transfer
-                    || (state.native_transfer.tool == NativeTool::SchemaDiff
-                        && state.desktop.supports_native_schema_deploy())
-                    || (state.native_transfer.tool == NativeTool::SyncPreview
-                        && state.desktop.supports_native_data_sync()))
-                    && matches!(profile.engine.as_str(), "postgresql" | "mysql"))
-        })
+        .visible_profiles()
+        .iter()
+        .filter(|profile| engines.supports(&profile.engine, servers))
+        .cloned()
         .collect()
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) fn supports_sync_source(state: &AppState, id: &str) -> bool {
     crate::components::menu_bar::product_feature_enabled("dataSync")
-        && state.desktop.supports_native_transfer()
-        && state.desktop_connections.as_ref().is_some_and(|profiles| {
-            profiles.iter().any(|profile| {
-                profile.id == id
-                    && matches!(profile.engine.as_str(), "sqlite" | "postgresql" | "mysql")
-            })
-        })
+        && state.supports_migration_source(id)
+}
+
+fn tool_button(key: impl Into<String>, label: impl Into<String>, theme: tok::Theme) -> El {
+    let label = label.into();
+    crate::ui::button::action(key.into(), label.clone())
+        .h(24.0)
+        .px(8.0)
+        .center_y()
+        .radius(crate::ui::BUTTON_RADIUS)
+        .fill(theme.control_off)
+        .hover(theme.hover)
+        .child(typography::label(theme, label))
 }
 
 pub(super) fn button(
@@ -67,20 +74,7 @@ pub(super) fn button(
     theme: tok::Theme,
     on_press: impl Fn(&mut AppState) + 'static,
 ) -> El {
-    let label = label.into();
-    row()
-        .key(key.into())
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .fill(theme.control_off)
-        .hover(theme.hover)
-        .role("button")
-        .focusable(true)
-        .label(label.clone())
-        .child(text(label).font(type_::LABEL).color(theme.text))
-        .on_press(on_press)
+    tool_button(key, label, theme).on_press(on_press)
 }
 
 /// The Tools tool button with a Tx-aware press, for the actions that
@@ -91,37 +85,19 @@ pub(super) fn button_tx(
     theme: tok::Theme,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    let label = label.into();
-    row()
-        .key(key.into())
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .fill(theme.control_off)
-        .hover(theme.hover)
-        .role("button")
-        .focusable(true)
-        .label(label.clone())
-        .child(text(label).font(type_::LABEL).color(theme.text))
-        .on_press_tx(on_press)
+    tool_button(key, label, theme).on_press_tx(on_press)
 }
 
 pub(super) fn label(key: &str, value: impl Into<String>, theme: tok::Theme) -> El {
-    text(value.into())
+    styled_text(value.into(), type_::LABEL, theme.text)
         .key(key)
-        .font(type_::LABEL)
         .w_full()
-        .color(theme.text)
 }
 
 fn endpoint(state: &AppState, side: TransferSide, theme: tok::Theme) -> El {
     let prefix = side.key();
     let endpoint = state.native_transfer.side(side);
-    let mut panel = col()
-        .key(format!("native-transfer-{prefix}"))
-        .w_full()
-        .gap(5.0);
+    let mut panel = layout::stack(format!("native-transfer-{prefix}"), 5.0);
     panel = panel.child(label(
         "native-transfer-side",
         if side == TransferSide::Source {
@@ -269,27 +245,17 @@ pub(super) fn view(
     root_layer: &mut Vec<El>,
 ) -> El {
     let transfer = &state.native_transfer;
-    let mut tools = row()
-        .gap(8.0)
-        .child(button(
-            "native-tool-transfer",
-            "Data Transfer",
-            theme,
-            |s| {
-                s.show_native_transfer_tool(NativeTool::Transfer);
-            },
-        ))
-        .child(button(
-            "native-tool-schema-diff",
-            "Schema Diff",
-            theme,
-            |s| {
-                s.show_native_transfer_tool(NativeTool::SchemaDiff);
-            },
-        ))
-        .child(button("native-tool-data-sync", "Data Sync", theme, |s| {
-            s.show_native_transfer_tool(NativeTool::SyncPreview);
+    let mut tools = row().gap(8.0);
+    for tool in [
+        NativeTool::Transfer,
+        NativeTool::SchemaDiff,
+        NativeTool::SyncPreview,
+    ] {
+        let spec = tool.wizard();
+        tools = tools.child(button(spec.launcher, spec.caption, theme, move |s| {
+            s.show_native_transfer_tool(tool)
         }));
+    }
     if state.supports_tools_backup() {
         tools = tools.child(button_tx(
             "native-tool-backup",
@@ -304,9 +270,7 @@ pub(super) fn view(
             },
         ));
     }
-    let page = col()
-        .key("native-transfer")
-        .w_full()
+    let page = layout::full_column("native-transfer")
         .h_full()
         .min_h(0.0)
         .gap(9.0)
@@ -318,12 +282,8 @@ pub(super) fn view(
     if state.native_tools_backup_open && state.supports_tools_backup() {
         return page.child(backup_section(state, theme));
     }
-    let title = match transfer.tool {
-        NativeTool::SchemaDiff => "common.schemaDiff",
-        NativeTool::SyncPreview => "common.dataSyncTitle",
-        NativeTool::Transfer => "common.dataTransfer",
-    };
-    let (title, history_layer) = history::header(state, theme, dark, t(title), None);
+    let (title, history_layer) =
+        history::header(state, theme, dark, t(transfer.tool.wizard().title), None);
     root_layer.extend(history_layer);
     limitations::mount(state, dark, root_layer);
     let page = page.child(title);
@@ -354,10 +314,8 @@ fn transfer_content(
     if let Some(approved) = &transfer.confirming {
         let caption = |id: &str| {
             state
-                .visible_connections()
-                .into_iter()
-                .find(|p| p.id == id)
-                .map_or_else(|| id.to_owned(), |p| p.name)
+                .visible_profile(id)
+                .map_or_else(|| id.to_owned(), |p| p.name.clone())
         };
         let reviewed_table = |endpoint: &datazen_ui_api::native_transfer::TransferEndpoint| {
             match &endpoint.sql_scope {
@@ -447,9 +405,7 @@ fn transfer_content(
     }
     if transfer.mapping.open {
         page = page.child(
-            col()
-                .key("native-transfer-editor-pane")
-                .w_full()
+            layout::full_column("native-transfer-editor-pane")
                 .h(240.0)
                 .shrink()
                 .child(
@@ -472,12 +428,10 @@ fn transfer_content(
                 row()
                     .gap(6.0)
                     .child(
-                        text(format!("{left} → {right}"))
+                        styled_text(format!("{left} → {right}"), type_::LABEL, theme.text)
                             .key(format!("native-transfer-pair-{index}"))
                             .grow(1.0)
-                            .min_w(0.0)
-                            .font(type_::LABEL)
-                            .color(theme.text),
+                            .min_w(0.0),
                     )
                     .child(button(
                         format!("native-transfer-remove-{index}"),
@@ -514,18 +468,32 @@ fn transfer_content(
 /// A successful read-only result is scoped to the exact catalog pair that
 /// produced it. The endpoint controller retires the result on either change.
 fn compared_tables(state: &AppState, key: &str, theme: tok::Theme) -> Option<El> {
-    let profiles = state.visible_connections();
     let name = |side: TransferSide, fallback: &str| {
         let choice = &state.native_transfer.side(side).catalog.as_ref()?.choice;
-        let profile = profiles
-            .iter()
-            .find(|profile| profile.id == choice.connection_id)
+        let profile = state
+            .visible_profile(&choice.connection_id)
             .map_or(fallback, |profile| profile.name.as_str());
         Some(format!("{profile} / {}", choice.table.as_deref()?))
     };
     let source = name(TransferSide::Source, t("sync.source"))?;
     let target = name(TransferSide::Target, t("sync.target"))?;
     Some(label(key, format!("{source} → {target}"), theme))
+}
+
+// Only compare known objects. The inline panel treats an absent object
+// comparison as incomplete; the wizard reports its unresolved reasons.
+fn has_schema_changes(diff: &datazen_ui_api::native_transfer::NativeSchemaDiff) -> bool {
+    !diff.missing_on_target.is_empty()
+        || !diff.extra_on_target.is_empty()
+        || !diff.changed.is_empty()
+        || diff.objects.as_ref().is_some_and(|objects| {
+            [&objects.checks, &objects.indexes]
+                .into_iter()
+                .any(|section| {
+                    !section.expected_on_target.is_empty()
+                        || !section.unexpected_on_target.is_empty()
+                })
+        })
 }
 
 fn schema_diff_content(
@@ -571,24 +539,14 @@ fn schema_diff_content(
         "native-schema-comparison-tables",
         theme,
     ));
-    if diff.missing_on_target.is_empty()
-        && diff.extra_on_target.is_empty()
-        && diff.changed.is_empty()
-        && diff.objects.as_ref().is_some_and(|objects| {
-            [&objects.checks, &objects.indexes]
-                .into_iter()
-                .all(|section| {
-                    section.expected_on_target.is_empty() && section.unexpected_on_target.is_empty()
-                })
-        })
-    {
+    if diff.objects.is_some() && !has_schema_changes(diff) {
         return page.child(label(
             "native-schema-equal",
             "No differences in the compared columns, named CHECK constraints or ordinary secondary indexes.",
             theme,
         ));
     }
-    let mut results = col().key("native-schema-results").w_full().gap(4.0);
+    let mut results = layout::stack("native-schema-results", 4.0);
     for (key, heading, columns) in [
         ("missing", "Missing on target", &diff.missing_on_target),
         ("extra", "Extra on target", &diff.extra_on_target),
@@ -681,15 +639,11 @@ fn sync_preview_content(
     let Some(preview) = &sync.sync_preview else {
         return page;
     };
-    let mut results = col()
-        .key("native-sync-results")
-        .w_full()
-        .gap(4.0)
-        .children(compared_tables(
-            state,
-            "native-sync-comparison-tables",
-            theme,
-        ));
+    let mut results = layout::stack("native-sync-results", 4.0).children(compared_tables(
+        state,
+        "native-sync-comparison-tables",
+        theme,
+    ));
     for (key, caption, count) in [
         ("native-sync-insert", "Would insert", preview.source_only),
         ("native-sync-update", "Would update", preview.changed),
@@ -703,15 +657,11 @@ fn sync_preview_content(
         results = results.child(label(key, format!("{caption}: {count}"), theme));
     }
     if !preview.changed_columns.is_empty() || preview.omitted_changed_columns != 0 {
-        let mut detail = col()
-            .key("native-sync-updated-columns")
-            .w_full()
-            .gap(4.0)
-            .child(label(
-                "native-sync-updated-columns-heading",
-                "Updated rows by changed column",
-                theme,
-            ));
+        let mut detail = layout::stack("native-sync-updated-columns", 4.0).child(label(
+            "native-sync-updated-columns-heading",
+            "Updated rows by changed column",
+            theme,
+        ));
         for (index, (name, count)) in preview.changed_columns.iter().enumerate() {
             detail = detail.child(label(
                 &format!("native-sync-updated-column-{index}"),

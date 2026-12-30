@@ -3,6 +3,8 @@ use crate::i18n::t;
 use crate::query_history_state::HistoryMenu;
 use crate::state_def::AppState;
 use crate::support::formatters::{format_last_connected, parse_zoned_instant};
+use crate::ui::layout;
+use crate::ui::typography;
 use crate::views::query::query_sidebar_section::{
     history::{group_history, history_entry_content, scope_row, search_row},
     HistoryEntryVm, HistoryScope, HistorySection, QuerySidebarAction, QuerySidebarActionFn,
@@ -11,8 +13,8 @@ use crate::views::query::query_sidebar_section::{
 use datazen_ui_api::{
     ToolbarQueryHistoryEffectiveScope, ToolbarQueryHistoryEntry, ToolbarQueryHistorySearchError,
 };
-use rune::tok::{self, type_};
-use rune::{col, row, text, El, Tx};
+use rune::tok;
+use rune::{El, Tx};
 use std::{collections::HashMap, rc::Rc};
 
 fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> Vec<String> {
@@ -46,12 +48,10 @@ fn panel_with_search_mode(
     dark: bool,
     host_search: bool,
 ) -> El {
-    let panel = col().key("query-history-panel").w_full();
+    let panel = layout::full_column("query-history-panel");
     let notice = |key, message: String| {
-        text(message)
+        typography::secondary_label(theme, message)
             .key(key)
-            .font(type_::LABEL)
-            .color(theme.text_secondary)
             .w_full()
     };
     let mut vm = SidebarSectionVm {
@@ -221,20 +221,14 @@ fn panel_with_search_mode(
     if let Some(database) = current {
         let k = crate::ui::kit::kit(dark);
         panel = panel.child(
-            row()
-                .key("history-current-db")
-                .w_full()
+            layout::full_row("history-current-db")
                 .gap(4.0)
                 .px(12.0)
                 .py(5.5)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                .child(
-                    text(t("query.database"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
-                .child(text(":").font(k.ty.text_xsmall).color(k.c.text_muted))
-                .child(text(database).font(k.ty.text_xsmall).color(k.c.text_base)),
+                .child(typography::caption(k, t("query.database")))
+                .child(typography::caption(k, ":"))
+                .child(typography::compact(k, database)),
         );
     }
     let indexed = entries
@@ -242,28 +236,25 @@ fn panel_with_search_mode(
         .enumerate()
         .map(|(index, entry)| (entry.record.id.as_str(), (index, entry)))
         .collect::<HashMap<_, _>>();
-    let mut list = col().key("query-history-list").w_full();
+    let mut list = layout::full_column("query-history-list");
     for (index, section) in sections
         .into_iter()
         .filter(|section| !section.items.is_empty())
         .enumerate()
     {
-        let mut group = col().key(format!("history-group-{index}")).w_full();
+        let mut group = layout::full_column(format!("history-group-{index}"));
         if let Some(label) = section.label {
             let k = crate::ui::kit::kit(dark);
             group = group.child(
-                row()
-                    .key("history-group-label")
-                    .w_full()
+                layout::full_row("history-group-label")
                     .px(12.0)
                     .py(4.0)
                     .fill(k.c.layer_02)
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                    .child(
-                        text(format!("{label} ({})", section.items.len()))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    ),
+                    .child(typography::caption(
+                        k,
+                        format!("{label} ({})", section.items.len()),
+                    )),
             );
         }
         for (item_at, vm_entry) in section.items.into_iter().enumerate() {

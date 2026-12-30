@@ -1,11 +1,8 @@
 use crate::{state_def::AppState, types::Section};
-use datazen_ui_api::{NativeQueryDatabase, TabKind};
+use datazen_ui_api::NativeQueryDatabase;
 
 pub(super) fn resolve(state: &AppState) -> Option<NativeQueryDatabase> {
-    let tab = state
-        .tabs
-        .selected()
-        .filter(|tab| tab.kind == TabKind::Query)?;
+    let tab = state.tabs.selected_query()?;
     // Preserve an explicit choice until session replacement clears it. A
     // stale choice must be rejected by the worker, never replaced by default.
     state

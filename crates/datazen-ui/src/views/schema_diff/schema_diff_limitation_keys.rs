@@ -34,7 +34,6 @@
 /// the six bullets of the schema-diff limitations notice, in the React
 /// order (no views, no online ALTER, no rename guessing, cross-dialect
 /// risk, no auto backup, no MCP deploy).
-#[allow(dead_code)] // reusable port; wired by the schema-diff window's limitations dialog
 pub const SCHEMA_DIFF_LIMITATION_KEYS: [&str; 6] = [
     "schemaDiff.limitations.noViews",
     "schemaDiff.limitations.noOnlineAlter",

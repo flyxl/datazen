@@ -22,40 +22,29 @@ pub const BRIDGE_ERROR_CODES: [&str; 8] = [
     "E_INTERNAL",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum BridgeErrorCode {
-    #[serde(rename = "E_PERMISSION")]
-    Permission,
-    #[serde(rename = "E_NOT_FOUND")]
-    NotFound,
-    #[serde(rename = "E_TIMEOUT")]
-    Timeout,
-    #[serde(rename = "E_RATE_LIMIT")]
-    RateLimit,
-    #[serde(rename = "E_WAPP_DISABLED")]
-    WappDisabled,
-    #[serde(rename = "E_BAD_REQUEST")]
-    BadRequest,
-    #[serde(rename = "E_NOT_IMPLEMENTED")]
-    NotImplemented,
-    #[serde(rename = "E_INTERNAL")]
-    Internal,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    pub enum BridgeErrorCode {
+        #[serde(rename = "E_PERMISSION")]
+        Permission => "E_PERMISSION",
+        #[serde(rename = "E_NOT_FOUND")]
+        NotFound => "E_NOT_FOUND",
+        #[serde(rename = "E_TIMEOUT")]
+        Timeout => "E_TIMEOUT",
+        #[serde(rename = "E_RATE_LIMIT")]
+        RateLimit => "E_RATE_LIMIT",
+        #[serde(rename = "E_WAPP_DISABLED")]
+        WappDisabled => "E_WAPP_DISABLED",
+        #[serde(rename = "E_BAD_REQUEST")]
+        BadRequest => "E_BAD_REQUEST",
+        #[serde(rename = "E_NOT_IMPLEMENTED")]
+        NotImplemented => "E_NOT_IMPLEMENTED",
+        #[serde(rename = "E_INTERNAL")]
+        Internal => "E_INTERNAL",
+    }
 }
 
 impl BridgeErrorCode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Permission => "E_PERMISSION",
-            Self::NotFound => "E_NOT_FOUND",
-            Self::Timeout => "E_TIMEOUT",
-            Self::RateLimit => "E_RATE_LIMIT",
-            Self::WappDisabled => "E_WAPP_DISABLED",
-            Self::BadRequest => "E_BAD_REQUEST",
-            Self::NotImplemented => "E_NOT_IMPLEMENTED",
-            Self::Internal => "E_INTERNAL",
-        }
-    }
-
     pub fn from_str(value: &str) -> Option<Self> {
         match value {
             "E_PERMISSION" => Some(Self::Permission),

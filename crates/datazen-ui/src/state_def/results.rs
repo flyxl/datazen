@@ -1,0 +1,169 @@
+//! Per-tab query, structure and widget results retained by the workspace.
+use super::AppState;
+use crate::components::chart::{
+    chart_canvas::ChartConfig,
+    chart_view::{ColumnInfo, StatementCell, StatementResult},
+    native_export::ChartExportStatus,
+    native_pipeline::NativeChartPipeline,
+};
+use crate::data_grid::DataGrid;
+use crate::types::{ResultView, Section};
+use std::collections::HashMap;
+
+#[derive(Debug, Default)]
+pub(crate) struct ChartState {
+    pub(crate) view: ResultView,
+    pub(crate) config: Option<ChartConfig>,
+    pub(crate) expanded: bool,
+    pub(crate) split: bool,
+    pub(crate) axes_collapsed: bool,
+    pub(crate) axis_open: HashMap<String, bool>,
+    pub(crate) export_open: bool,
+    pub(crate) export: Option<ChartExportStatus>,
+}
+
+impl ChartState {
+    pub(crate) fn statement(grid: &DataGrid, max_rows: usize) -> StatementResult {
+        let columns = (0..grid.cols)
+            .map(|index| ColumnInfo {
+                name: grid.column_name(index).unwrap_or_default().to_owned(),
+                data_type: grid.query_column_type(index).unwrap_or_default().to_owned(),
+            })
+            .collect::<Vec<_>>();
+        let rows = (0..grid.total_rows().min(max_rows as u32))
+            .map(|row| {
+                columns
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| {
+                        if grid.is_result_null(row as usize, index as u32) {
+                            return StatementCell::Null;
+                        }
+                        StatementCell::Text(grid.unfiltered_cell(row as usize, index as u32))
+                    })
+                    .collect()
+            })
+            .collect();
+        StatementResult { columns, rows }
+    }
+
+    pub(crate) fn available(grid: &DataGrid) -> bool {
+        grid.total_rows() > 0 && NativeChartPipeline::is_chartable(&Self::statement(grid, 50))
+    }
+
+    pub(crate) fn dismiss_overlays(&mut self) {
+        self.expanded = false;
+        self.export_open = false;
+        self.axis_open.clear();
+    }
+}
+
+#[derive(PartialEq, Eq, Clone)]
+pub(crate) struct WorkflowChartOwner {
+    pub(crate) panel: Option<String>,
+    pub(crate) step: String,
+}
+
+impl WorkflowChartOwner {
+    pub(crate) fn is_current(&self, state: &AppState) -> bool {
+        state.active == Section::Workflows
+            && state.workflow_active_panel == self.panel
+            && state.workflow_step_chart.contains(&self.step)
+            && state
+                .active_workflow_panel()
+                .and_then(|panel| panel.execution_result())
+                .zip(state.workflow_active_step)
+                .and_then(|(result, index)| result.steps.get(index))
+                .is_some_and(|step| step.step_id == self.step)
+    }
+}
+
+pub(crate) struct WorkflowChartExport {
+    pub(crate) id: u64,
+    pub(crate) owner: WorkflowChartOwner,
+    pub(crate) status: ChartExportStatus,
+}
+
+#[derive(Debug)]
+pub(crate) enum NativeQueryExportStatus {
+    ChoosingFile,
+    Saving,
+    Saved,
+    Cancelled,
+    Failed(String),
+}
+
+impl NativeQueryExportStatus {
+    pub(crate) fn busy(&self) -> bool {
+        matches!(self, Self::ChoosingFile | Self::Saving)
+    }
+}
+
+/// A3: one query result tab. Multiple executions produce multiple tabs; pinned
+/// tabs stay across later runs.
+#[derive(Debug)]
+pub struct QueryResultTab {
+    pub id: u32,
+    pub label: String,
+    pub generation: Option<u32>,
+    pub execution_stats: Option<datazen_ui_api::QueryExecutionStats>,
+    pub(crate) executed_sql: String,
+    pub(crate) owner_editor_tab: Option<u32>,
+    pub(crate) owner_target: Option<datazen_ui_api::NativeQueryDatabase>,
+    pub(crate) result_edits: super::result_edits::ResultEdits,
+    pub error_key: Option<&'static str>,
+    pub(crate) error_message: Option<String>,
+    pub error_copied_until: Option<f64>,
+    pub(crate) artifact: Option<datazen_ui_api::NativeQueryArtifact>,
+    pub(crate) published_export_review: Option<String>,
+    pub(crate) published_results: Option<datazen_ui_api::NativePublishedQueryResults>,
+    pub(crate) published_export:
+        crate::components::query::query_artifact_export::ArtifactExportState,
+    pub(crate) export_status: Option<NativeQueryExportStatus>,
+    pub(crate) auto_chart: bool,
+    pub(crate) chart: ChartState,
+    pub grid: Option<DataGrid>,
+    pub pinned: bool,
+}
+
+/// Query plan work is owned by the editor and cannot publish into a newer run.
+pub(crate) struct NativeExplainState {
+    pub(crate) tab_id: u32,
+    pub(crate) generation: u32,
+    pub(crate) outcome: Option<Result<datazen_ui_api::ExplainResult, String>>,
+    pub(crate) tree_overrides: crate::components::query::explain_plan_tree::ExpandOverrides,
+}
+
+/// One table's structure read state (E1): the generation the entry waits
+/// on, its loading and error marks, and the four-part answer once it
+/// lands. Render functions read the data; the honest states say
+/// themselves instead of drawing a phantom empty table.
+pub struct StructureState {
+    pub generation: u32,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub data: Option<datazen_ui_api::TableStructure>,
+}
+
+/// One widget's bars read state (E2): the generation the entry waits on,
+/// its loading and error marks, and the chart's answer once it lands.
+pub struct WidgetBarsState {
+    pub generation: u32,
+    pub loading: bool,
+    pub error: Option<String>,
+    pub bars: Option<Vec<(String, u32)>>,
+}
+
+/// A4: one step in the FK navigation breadcrumb trail.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FkBreadcrumb {
+    pub label: String,
+    pub table: String,
+    pub page: u32,
+    pub sort: Option<datazen_ui_api::ColumnSort>,
+    pub filter: Option<datazen_ui_api::ColumnFilter>,
+    pub(crate) structured_filter: Vec<datazen_ui_api::FilterCondition>,
+    pub(crate) structured_logic: datazen_ui_api::FilterConnector,
+    pub(crate) bound: Option<datazen_ui_api::NativeStructureTarget>,
+    pub(crate) bound_filter: Option<datazen_ui_api::native_navigator_objects::ValuePredicate>,
+}

@@ -5,88 +5,81 @@ impl DataGrid {
         &mut self,
         read: &datazen_ui_api::NativeTablePage,
     ) {
-        use crate::hooks::use_column_resize::{
-            compute_initial_column_widths, ColumnWidthInput, SAMPLE_ROWS,
-        };
-
         let previous = (self.table_label() == read.page.table
             && self.columns == read.page.columns
             && self.column_types == read.column_types)
             .then(|| self.column_widths());
         self.load_native_table_page(read);
-        if let Some(widths) = previous {
-            self.set_column_widths(widths);
-            return;
-        }
+        let widths = previous.unwrap_or_else(|| self.measured_widths(Self::column_type));
+        self.set_column_widths(widths);
+    }
+
+    pub(crate) fn size_query_columns(&mut self) {
+        self.set_column_widths(self.measured_widths(Self::query_column_type));
+    }
+
+    fn measured_widths(&self, column_type: fn(&Self, u32) -> Option<&str>) -> Vec<u32> {
+        use crate::hooks::use_column_resize::{compute_initial_column_widths, ColumnWidthInput};
+
         let columns = self
             .columns
             .iter()
             .enumerate()
-            .map(|(index, name)| ColumnWidthInput::new(name, self.column_type(index as u32)))
+            .map(|(index, name)| ColumnWidthInput::new(name, column_type(self, index as u32)))
             .collect::<Vec<_>>();
-        let samples = self
-            .source
-            .iter()
-            .flatten()
-            .take(SAMPLE_ROWS)
-            .map(|row| {
-                row.iter()
-                    .map(|cell| serde_json::Value::String(cell.clone()))
-                    .collect()
-            })
-            .collect::<Vec<_>>();
-        let widths = compute_initial_column_widths(&columns, &samples)
+        compute_initial_column_widths(&columns, self.source.as_deref().unwrap_or_default())
             .into_iter()
             .map(|width| width.round() as u32)
-            .collect();
-        self.set_column_widths(widths);
+            .collect()
     }
+}
 
-    /// The React column sizing rule from useColumnResize, including the
-    /// header controls' reserved space and a sample of at most 20 rows.
-    pub(crate) fn size_query_columns(&mut self) {
-        let widths = self
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                let ty = self
-                    .query_column_type(index as u32)
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                let type_width: f32 = if ty.contains("bool") {
-                    80.0
-                } else if ty.contains("serial")
-                    || ty.contains("bigint")
-                    || matches!(ty.as_str(), "integer" | "int4" | "int2" | "smallint")
-                {
-                    90.0
-                } else if ["numeric", "decimal", "float", "double", "real"]
-                    .iter()
-                    .any(|part| ty.contains(part))
-                {
-                    100.0
-                } else if ty.contains("date") || ty.contains("timestamp") {
-                    180.0
-                } else if ty.contains("json") {
-                    260.0
-                } else {
-                    150.0
-                };
-                let header = name.encode_utf16().count() as f32 * 6.5 + 56.0;
-                let samples = self
-                    .source
-                    .iter()
-                    .flatten()
-                    .take(20)
-                    .filter_map(|row| row.get(index))
-                    .map(|value| value.encode_utf16().count())
-                    .max()
-                    .unwrap_or(0);
-                let data = samples as f32 * 7.5 + 24.0;
-                type_width.max(header).max(data).min(400.0).round() as u32
-            })
-            .collect();
-        self.set_column_widths(widths);
+#[cfg(test)]
+mod tests {
+    use super::DataGrid;
+    use datazen_ui_api::{NativeTablePage, NativeTableRowCount, TablePage};
+
+    #[test]
+    fn rows_keep_measured_and_dragged_widths_until_the_table_or_columns_change() {
+        let mut grid = DataGrid::new();
+        let mut read = NativeTablePage {
+            page: TablePage {
+                table: "orders".into(),
+                columns: vec!["name".into()],
+                rows: vec![vec!["ab".into()]],
+                page: 0,
+                page_size: 1,
+                total_rows: 2,
+                sort: None,
+                filter: None,
+                primary_key: Vec::new(),
+                read_only: None,
+            },
+            column_types: vec!["TEXT".into()],
+            row_count: NativeTableRowCount::Exact(2),
+            bounded_offset: true,
+            applied_plan: None,
+            cell_copy_kinds: Vec::new(),
+        };
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [150]);
+        read.page.page = 1;
+        read.page.rows[0][0] = "x".repeat(80);
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [150]);
+        grid.set_col_w(0, 205);
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [205]);
+        read.page.columns[0] = "description".into();
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [400]);
+        read.page.rows[0][0] = "short".into();
+        read.column_types[0] = "JSON".into();
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [260]);
+        grid.set_col_w(0, 175);
+        read.page.table = "archive".into();
+        grid.load_table_page_with_column_sizing(&read);
+        assert_eq!(grid.column_widths(), [260]);
     }
 }

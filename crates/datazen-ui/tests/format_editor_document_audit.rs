@@ -3,8 +3,7 @@
 //! `format/__tests__/formatEditorDocument.test.ts` (the
 //! selection-scope group in full; the `formatSql` options group is
 //! T615's formatter half, injected here as a stub whose received
-//! options are pinned). The engine's `SqlEditorState::format_document`
-//! deepening is exercised through its own component suite.
+//! options are pinned).
 //!
 //! Tester-written: every expectation below is re-derived from the React
 //! files.
@@ -32,7 +31,8 @@ fn reflow(sql: &str) -> String {
     }
 }
 
-fn ok_formatter() -> impl Fn(&str, Option<&str>, &SqlFormatOptionsVm) -> Result<String, FormatRejection> {
+fn ok_formatter(
+) -> impl Fn(&str, Option<&str>, &SqlFormatOptionsVm) -> Result<String, FormatRejection> {
     |_sql, _db, _opts| Ok(reflow(_sql))
 }
 
@@ -110,7 +110,10 @@ fn an_indented_selection_keeps_its_indent() {
     // second line gains the block's own indent.
     assert_eq!(edit.insert, "select  1\n  second");
     let replaced = format!("{}{}{}", &doc[..edit.from], edit.insert, &doc[edit.to..]);
-    assert!(replaced.starts_with("  "), "the document keeps its leading indent");
+    assert!(
+        replaced.starts_with("  "),
+        "the document keeps its leading indent"
+    );
 }
 
 /// A mid-line selection owns no indent: nothing is re-indented.
@@ -130,7 +133,13 @@ fn a_mid_line_selection_owns_no_indent() {
     assert_eq!(edit.insert, "<bbbb>");
     assert_eq!(
         edit,
-        FormatEdit { from: 5, to: 9, insert: "<bbbb>".to_owned(), anchor: 5, head: 11 }
+        FormatEdit {
+            from: 5,
+            to: 9,
+            insert: "<bbbb>".to_owned(),
+            anchor: 5,
+            head: 11
+        }
     );
 }
 
@@ -178,7 +187,10 @@ fn the_cursor_anchors_to_its_statement() {
     )
     .expect("it formats");
     let third = formatted.rfind("SELECT").expect("the third statement");
-    assert!(edit.head >= third, "the anchor lands in the third statement");
+    assert!(
+        edit.head >= third,
+        "the anchor lands in the third statement"
+    );
     assert!(edit.head < formatted.len());
     // And it is the statement's CONTENT start (after the leading
     // newline of its line, not the newline itself).
@@ -273,7 +285,10 @@ fn an_unchanged_format_is_a_no_op() {
 #[test]
 fn the_options_overlay_resolves_and_travels() {
     assert_eq!(DEFAULT_SQL_FORMAT_OPTIONS.keyword_case, KeywordCase::Upper);
-    assert_eq!(DEFAULT_SQL_FORMAT_OPTIONS.indent_style, IndentStyle::TwoSpaces);
+    assert_eq!(
+        DEFAULT_SQL_FORMAT_OPTIONS.indent_style,
+        IndentStyle::TwoSpaces
+    );
     assert!(DEFAULT_SQL_FORMAT_OPTIONS.break_before_boolean_operators);
     assert_eq!(DEFAULT_SQL_FORMAT_OPTIONS.lines_between_queries, 1);
 
@@ -336,12 +351,14 @@ fn anchor_for_format(original: &str, formatted: &str, cursor: usize) -> usize {
 #[test]
 fn remapping_ignores_lexical_semicolons_and_counts_delimiter_only_ordinals() {
     let original = "-- old;\nselect [x]];名字], $$💜; else$$, (1;2);;\n    SELECT final;";
-    let formatted =
-        "-- new;\nSELECT [x]];名字], $$💜; else$$, (1;2);\n    ;\n \tSELECT FINAL;";
+    let formatted = "-- new;\nSELECT [x]];名字], $$💜; else$$, (1;2);\n    ;\n \tSELECT FINAL;";
     let expected = formatted.find("SELECT FINAL").unwrap();
     // The blank separator is a physical ordinal with no valid content;
     // neither its semicolon nor semicolons inside lexical regions grab caret.
-    for offset in [original.find("final").unwrap(), original.rfind('\n').unwrap() + 2] {
+    for offset in [
+        original.find("final").unwrap(),
+        original.rfind('\n').unwrap() + 2,
+    ] {
         assert_eq!(anchor_for_format(original, formatted, offset), expected);
     }
 
@@ -415,10 +432,21 @@ fn raw_delimiter_and_routine_hints_degrade_the_document_to_one_span() {
 fn invalid_native_selection_bounds_are_rejected_without_calling_formatter() {
     let doc = "select '🚲';";
     let mid_scalar = doc.find('🚲').unwrap() + 1;
-    for (from, to) in [(mid_scalar, doc.len()), (0, mid_scalar), (doc.len(), 0), (0, doc.len() + 1)] {
+    for (from, to) in [
+        (mid_scalar, doc.len()),
+        (0, mid_scalar),
+        (doc.len(), 0),
+        (0, doc.len() + 1),
+    ] {
         assert!(format_editor_document(
-            doc, from, to, to, None, PartialSqlFormatOptions::default(),
+            doc,
+            from,
+            to,
+            to,
+            None,
+            PartialSqlFormatOptions::default(),
             &|_, _, _| panic!("an invalid Native selection must not reach the formatter"),
-        ).is_none());
+        )
+        .is_none());
     }
 }

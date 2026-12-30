@@ -1,5 +1,6 @@
 //! Native driver-command dialogs for creating databases and schemas.
 
+use crate::worker_reply;
 use crate::{
     components::admin::{
         AdminCreateDialog, AdminCreateDialogConfig, AdminCreateDialogState, AdminSchemaField,
@@ -8,34 +9,23 @@ use crate::{
 };
 use datazen_ui_api::NativeQueryToolTarget;
 use rune::{El, Tx};
-use std::{sync::mpsc::TryRecvError, time::Duration};
+use std::time::Duration;
 
 pub(crate) const CREATE_DATABASE: &str = "create_database";
 pub(crate) const CREATE_SCHEMA: &str = "create_schema";
 pub(crate) const CREATE_USER: &str = "create_user";
 pub(crate) const GRANT_PRIVILEGES: &str = "grant_privileges";
 
-pub(crate) struct AdminCreate {
-    pub(crate) dialog: AdminCreateDialogState,
-    target: Option<NativeQueryToolTarget>,
-    command: String,
-    return_focus: Option<(String, bool)>,
-    definition: Option<datazen_ui_api::native_admin_create::DefinitionReply>,
-    submitted: usize,
-    execution: Option<datazen_ui_api::native_admin_create::ExecuteReply>,
-}
-
-impl Default for AdminCreate {
-    fn default() -> Self {
-        Self {
-            dialog: AdminCreateDialogState::new(config("", CREATE_DATABASE, None)),
-            target: None,
-            command: CREATE_DATABASE.to_owned(),
-            return_focus: None,
-            definition: None,
-            submitted: 0,
-            execution: None,
-        }
+crate::defaults::state_with_defaults! {
+    pub(crate) struct AdminCreate {
+        pub(crate) dialog: AdminCreateDialogState =
+            AdminCreateDialogState::new(config("", CREATE_DATABASE, None)),
+        target: Option<NativeQueryToolTarget>,
+        command: String = CREATE_DATABASE.to_owned(),
+        return_focus: Option<(String, bool)>,
+        definition: Option<datazen_ui_api::native_admin_create::DefinitionReply>,
+        submitted: usize,
+        execution: Option<datazen_ui_api::native_admin_create::ExecuteReply>,
     }
 }
 
@@ -163,15 +153,13 @@ fn admin_fields(
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let flow = &mut state.native_admin_create;
     if !flow.dialog.is_open() && flow.execution.is_none() {
-        let mut dirty = flow.target.take().is_some() || flow.definition.take().is_some();
+        let mut dirty = flow.target.take().is_some();
+        dirty |= flow.definition.take().is_some();
         if let Some((key, ring)) = flow.return_focus.take() {
             tx.focus_when_shown(key, ring);
             dirty = true;
         }
-        if dirty {
-            return true;
-        }
-        return false;
+        return dirty;
     }
     if let Some(target) = flow.target.as_ref() {
         if state.desktop.native_query_tool_target().as_ref() != Some(target)
@@ -184,45 +172,33 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
 
-    if let Some(receiver) = &flow.definition {
-        match receiver.try_recv() {
-            Ok(Ok(definition)) => {
-                flow.dialog.set_definition(admin_fields(definition));
-                flow.definition = None;
-                return true;
-            }
-            Ok(Err(message)) => {
-                flow.dialog.set_error_message(message);
-                flow.definition = None;
-                return true;
-            }
-            Err(TryRecvError::Disconnected) => {
-                flow.dialog.set_error_message(
-                    "The command definition could not be loaded for this connection.",
-                );
-                flow.definition = None;
-                return true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(30)),
+    if let Some(result) = worker_reply::take(
+        &mut flow.definition,
+        tx,
+        Duration::from_millis(30),
+        "The command definition could not be loaded for this connection.",
+    ) {
+        match result {
+            Ok(definition) => flow.dialog.set_definition(admin_fields(definition)),
+            Err(message) => flow.dialog.set_error_message(message),
         }
+        return true;
     }
 
     let request_count = flow.dialog.execute_requests().len();
     if request_count > flow.submitted {
         let request = flow.dialog.execute_requests()[request_count - 1].clone();
         flow.submitted = request_count;
-        let Some(target) = flow.target.clone() else {
+        let Some(target) = flow
+            .target
+            .clone()
+            .filter(|target| state.desktop.native_query_tool_target().as_ref() == Some(target))
+        else {
             flow.dialog.execute_failed(
                 "The active database connection changed. Reopen the dialog and try again.",
             );
             return true;
         };
-        if state.desktop.native_query_tool_target().as_ref() != Some(&target) {
-            flow.dialog.execute_failed(
-                "The active database connection changed. Reopen the dialog and try again.",
-            );
-            return true;
-        }
         match state
             .desktop
             .submit_native_admin_create(target, flow.command.clone(), request.input)
@@ -233,30 +209,18 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         return true;
     }
 
-    if let Some(receiver) = &flow.execution {
-        match receiver.try_recv() {
-            Ok(Ok(())) => {
-                flow.dialog.execute_succeeded();
-                flow.execution = None;
-                flow.target = None;
-                state.refresh_catalog();
-                return true;
-            }
-            Ok(Err(message)) => {
-                flow.dialog.execute_failed(message);
-                flow.execution = None;
-                return true;
-            }
-            Err(TryRecvError::Disconnected) => {
-                flow.dialog
-                    .execute_failed("The database operation worker stopped.");
-                flow.execution = None;
-                return true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(30)),
+    let Some(result) = worker_reply::database(&mut flow.execution, tx) else {
+        return false;
+    };
+    match result {
+        Ok(()) => {
+            flow.dialog.execute_succeeded();
+            flow.target = None;
+            state.refresh_catalog();
         }
+        Err(message) => flow.dialog.execute_failed(message),
     }
-    false
+    true
 }
 
 pub(crate) fn active(state: &AppState) -> bool {
@@ -267,4 +231,37 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     AdminCreateDialog::new(&state.native_admin_create.dialog)
         .host_mut(|state: &mut AppState| &mut state.native_admin_create.dialog)
         .build(dark, layer);
+}
+
+#[cfg(test)]
+mod closed_dialog_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn target() -> NativeQueryToolTarget {
+        NativeQueryToolTarget {
+            live_generation: 9,
+            current: datazen_ui_api::NativeQueryDatabase {
+                connection_id: "test-id".into(),
+                database: "main".into(),
+            },
+            engine: "test-engine".into(),
+            connection_read_only: false,
+        }
+    }
+
+    #[test]
+    fn closing_admin_dialog_releases_the_definition_in_the_same_frame() {
+        let mut state = AppState::default();
+        let (send, pending) = mpsc::channel();
+        let flow = &mut state.native_admin_create;
+        flow.target = Some(target());
+        flow.dialog.open_dialog();
+        flow.definition = Some(pending);
+        flow.dialog.close();
+        assert!(poll(&mut state, &mut Tx::default()));
+        assert!(state.native_admin_create.target.is_none());
+        assert!(send.send(Err("late definition".into())).is_err());
+        assert!(!poll(&mut state, &mut Tx::default()));
+    }
 }

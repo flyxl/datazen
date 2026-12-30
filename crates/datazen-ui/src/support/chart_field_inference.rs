@@ -17,21 +17,11 @@
 //!   `/time/` matches `runtime`. Those columns take the regex branch
 //!   and never look at samples.
 
-#![allow(dead_code)] // consumer: the chart view, not landed yet
-
 use std::cmp::Ordering;
 
 use chrono::DateTime;
 
-/// `InferredFieldType` (`types/chart.ts`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InferredFieldType {
-    Numeric,
-    Datetime,
-    Categorical,
-    Boolean,
-    Unknown,
-}
+pub use datazen_ui_api::InferredFieldType;
 
 /// A cell the inference looks at. Objects become [`ChartValue::Object`]
 /// (`String(obj)` is `[object Object]`). Arrays keep their elements so
@@ -109,17 +99,24 @@ pub fn infer_field_type(column: &ChartColumn, sample_values: &[ChartValue]) -> I
 /// insertion-ordered `String(value)` of the non-null samples; the field
 /// keeps the first five.
 pub fn infer_all_fields(result: &ChartResult) -> Vec<ChartField> {
-    let sample_size = result.rows.len().min(50);
-    result
-        .columns
+    infer_rows(&result.columns, &result.rows, Clone::clone)
+}
+
+/// Convert only the cells used by inference. Both native and dashboard
+/// results keep their own representation for arrays and objects.
+pub(crate) fn infer_rows<T>(
+    columns: &[ChartColumn],
+    rows: &[Vec<T>],
+    value: impl Fn(&T) -> ChartValue,
+) -> Vec<ChartField> {
+    columns
         .iter()
         .enumerate()
         .map(|(col_idx, col)| {
-            let samples: Vec<ChartValue> = result
-                .rows
+            let samples: Vec<ChartValue> = rows
                 .iter()
-                .take(sample_size)
-                .map(|row| row.get(col_idx).cloned().unwrap_or(ChartValue::Null))
+                .take(50)
+                .map(|row| row.get(col_idx).map_or(ChartValue::Null, &value))
                 .collect();
             let mut distinct = Vec::new();
             for sample in samples.iter().filter(|v| !is_null(v)) {
@@ -146,7 +143,11 @@ pub fn is_chartable_result(result: &ChartResult) -> bool {
     if result.rows.is_empty() || result.columns.is_empty() {
         return false;
     }
-    infer_all_fields(result)
+    has_numeric_field(&infer_all_fields(result))
+}
+
+pub(crate) fn has_numeric_field(fields: &[ChartField]) -> bool {
+    fields
         .iter()
         .any(|field| field.inferred_type == InferredFieldType::Numeric)
 }
@@ -249,7 +250,16 @@ pub fn js_string(value: &ChartValue) -> String {
         ChartValue::Bool(flag) => flag.to_string(),
         ChartValue::Number(number) => js_number_text(*number),
         ChartValue::String(text) => text.clone(),
-        ChartValue::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(","),
+        // Array.join renders null as an empty element. A standalone null
+        // still uses String(null) above.
+        ChartValue::Array(items) => items
+            .iter()
+            .map(|item| match item {
+                ChartValue::Null => String::new(),
+                item => js_string(item),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
         ChartValue::Object => "[object Object]".to_owned(),
     }
 }

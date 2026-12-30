@@ -3,48 +3,27 @@ mod tests;
 
 use crate::{DatabaseRegistry, TableContextInput, TableSqlActionKind};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QueryOpenSource {
-    TableAction,
-    ObjectSearch,
-    AiAction,
-}
-
-impl QueryOpenSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            QueryOpenSource::TableAction => "table-action",
-            QueryOpenSource::ObjectSearch => "object-search",
-            QueryOpenSource::AiAction => "ai-action",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum QueryOpenSource {
+        TableAction => "table-action",
+        ObjectSearch => "object-search",
+        AiAction => "ai-action",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QueryOpenFocus {
-    Editor,
-    Result,
-}
-
-impl QueryOpenFocus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            QueryOpenFocus::Editor => "editor",
-            QueryOpenFocus::Result => "result",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum QueryOpenFocus {
+        Editor => "editor",
+        Result => "result",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlActionExecution {
-    DraftOnly,
-}
-
-impl SqlActionExecution {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlActionExecution::DraftOnly => "draft-only",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlActionExecution {
+        DraftOnly => "draft-only",
     }
 }
 

@@ -41,9 +41,20 @@ impl Tabs {
         &self.tabs
     }
 
+    pub fn get(&self, id: u32) -> Option<&Tab> {
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+
     pub fn selected(&self) -> Option<&Tab> {
-        self.selected
-            .and_then(|id| self.tabs.iter().find(|tab| tab.id == id))
+        self.selected.and_then(|id| self.get(id))
+    }
+
+    pub fn selected_table(&self) -> Option<&Tab> {
+        self.selected().filter(|tab| tab.kind == TabKind::Table)
+    }
+
+    pub fn selected_query(&self) -> Option<&Tab> {
+        self.selected().filter(|tab| tab.kind == TabKind::Query)
     }
 
     pub fn open(&mut self, kind: TabKind, title: &str) -> Option<u32> {
@@ -110,6 +121,23 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_titles_cannot_change_the_selected_kind_or_retarget_closed_tabs() {
+        let mut tabs = Tabs::new();
+        let table = tabs.open(TabKind::Table, "orders").unwrap();
+        let query = tabs.open(TabKind::Query, "orders").unwrap();
+        assert_eq!(tabs.selected_query(), tabs.get(query));
+        assert!(tabs.selected_table().is_none());
+        let object = tabs.open(TabKind::Object, "orders").unwrap();
+        assert!(tabs.selected_query().is_none() && tabs.selected_table().is_none());
+        assert!(tabs.close(object) && tabs.close(query));
+        assert!(tabs.get(query).is_none());
+        assert_eq!(tabs.selected_table().map(|t| t.id), Some(table));
+        assert!(tabs.clear_selection());
+        assert!(tabs.selected_table().is_none() && tabs.selected_query().is_none());
+        assert!(tabs.get(table).is_some());
+    }
 
     #[test]
     fn opening_two_tables_selects_the_second_and_closing_it_returns_to_the_first() {

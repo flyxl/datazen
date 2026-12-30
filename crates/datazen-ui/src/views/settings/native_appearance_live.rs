@@ -2,8 +2,7 @@ use crate::{types::Section, AppState};
 use rune::El;
 
 use super::appearance_section::{
-    AppearanceSection, AppearanceWappTheme, AppearanceWappVm, PackChoice, ThemeMode,
-    ThemePreference,
+    AppearanceSection, AppearanceWappVm, PackChoice, ThemeMode, ThemePreference,
 };
 
 const NATIVE_SCHEME_LISTBOX: usize = 0;
@@ -43,15 +42,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> El {
         .map(|wapp| AppearanceWappVm {
             id: wapp.id.clone(),
             enabled: wapp.enabled,
-            themes: wapp
-                .themes
-                .iter()
-                .map(|theme| AppearanceWappTheme {
-                    id: theme.id.clone(),
-                    name: theme.name.clone(),
-                    modes: theme.modes.clone(),
-                })
-                .collect(),
+            themes: wapp.themes.clone(),
         })
         .collect::<Vec<_>>();
     let mut overlays = Vec::new();
@@ -64,9 +55,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> El {
         .listbox(|state| state.appearance_select, set_listbox)
         .build(state, dark, &mut overlays);
 
-    rune::col()
-        .key("settings-section-appearance")
-        .w_full()
+    crate::ui::layout::full_column("settings-section-appearance")
         .child(section)
         .children(overlays)
 }
@@ -91,30 +80,36 @@ mod tests {
         supports_theme_packs: bool,
     }
 
-    impl DesktopAdapter for Fixture {
+    datazen_ui_api::default_desktop_ports!(Fixture, except ExtensionPort, PreferencesPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err("not used".to_owned())
+    impl datazen_ui_api::ports::ExtensionPort for Fixture {
+        fn supports_native_theme_packs(&self) -> bool {
+            self.supports_theme_packs
         }
 
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err("not used".to_owned())
+        fn read_native_theme_pack(&self, pack_id: &str) -> Result<NativeThemePack, String> {
+            if !self.supports_theme_packs || pack_id != "wapp:acme.theme-test:night" {
+                return Err("isolated theme pack unavailable".to_owned());
+            }
+            Ok(NativeThemePack {
+                pack_id: pack_id.to_owned(),
+                modes: vec!["dark".to_owned(), "light".to_owned()],
+                tokens_css: if self.malformed_theme_pack.get() {
+                    ":root { --c-surface: url(https://example.invalid/theme.png); }".to_owned()
+                } else {
+                    ":root { --c-surface: #f8fafc; } .dark { --c-surface: #12101f; }".to_owned()
+                },
+            })
         }
+    }
 
-        fn begin_job(&mut self, _: AdapterJob) -> bool {
-            false
-        }
-
+    impl datazen_ui_api::ports::PreferencesPort for Fixture {
         fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
             if self.missing_ui_settings.get() {
                 return Err("no ui settings yet".to_owned());
@@ -146,24 +141,28 @@ mod tests {
             }
             Ok(())
         }
+    }
 
-        fn supports_native_theme_packs(&self) -> bool {
-            self.supports_theme_packs
+    impl datazen_ui_api::ports::TablePort for Fixture {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".to_owned())
         }
 
-        fn read_native_theme_pack(&self, pack_id: &str) -> Result<NativeThemePack, String> {
-            if !self.supports_theme_packs || pack_id != "wapp:acme.theme-test:night" {
-                return Err("isolated theme pack unavailable".to_owned());
-            }
-            Ok(NativeThemePack {
-                pack_id: pack_id.to_owned(),
-                modes: vec!["dark".to_owned(), "light".to_owned()],
-                tokens_css: if self.malformed_theme_pack.get() {
-                    ":root { --c-surface: url(https://example.invalid/theme.png); }".to_owned()
-                } else {
-                    ":root { --c-surface: #f8fafc; } .dark { --c-surface: #12101f; }".to_owned()
-                },
-            })
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".to_owned())
+        }
+    }
+
+    impl DesktopAdapter for Fixture {
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            false
         }
     }
 

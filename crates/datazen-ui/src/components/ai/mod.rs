@@ -75,13 +75,12 @@ pub mod ai_code_block_state;
 pub mod ai_egress_notice;
 pub mod ai_input;
 pub mod ai_message_content;
-pub mod ai_session_history;
 pub mod ai_write_proposal_host;
 pub mod ai_write_proposal_host_view;
+mod chat_actions;
 pub mod chat_bubble;
 pub mod context_picker;
 pub mod diagnosis_panel;
-pub mod explain_panel;
 // T280: the NL2SQL panel (the natural-language-to-SQL composer).
 pub mod nl2_sql_panel;
 // T299: the natural-language filter input (the smart-filter composer).
@@ -100,7 +99,4 @@ pub use context_picker::{
 /// body states). The query workspace wiring task is the mount point.
 pub use diagnosis_panel::{
     diagnose_request, DiagnoseRequest, DiagnosisPanel, DiagnosisPanelState, BODY_MAX_HEIGHT,
-};
-pub use explain_panel::{
-    raw_explain_table, AnalyzeExplainRequest, ExplainPanel, ExplainPanelVm, RawExplainTable,
 };

@@ -2,8 +2,9 @@
 use super::indexes_view::{
     dialogs, IndexesAction, IndexesHostPort, IndexesIdentity, IndexesViewState,
 };
+use crate::support::catalog::TableMatch;
 use crate::{AppState, Section, TableView};
-use datazen_ui_api::{NativeIndexChange, NativeStructureTarget, TabKind};
+use datazen_ui_api::{NativeIndexChange, NativeStructureTarget};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -35,10 +36,9 @@ fn columns(schema: &datazen_ui_api::TableStructure) -> Vec<crate::relation_metad
 }
 
 pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
-    let tab = state.tabs.selected()?;
+    let tab = state.tabs.selected_table()?;
     if state.active != Section::Workspace
         || state.table_view != TableView::Indexes
-        || tab.kind != TabKind::Table
         || tab.title != title
         || state.connect_loading.is_some()
         || state.grid.dirty_cells() != 0
@@ -47,36 +47,11 @@ pub(super) fn owner(state: &AppState, title: &str) -> Option<Owner> {
         return None;
     }
 
-    let id = state.desktop_connection.as_deref()?;
-    let session = state.navigator_value_search_session_generation?;
-    let engine = &state
-        .desktop_connections
-        .as_ref()?
-        .iter()
-        .find(|profile| profile.id == id)?
-        .engine;
-    let mut relations = state
-        .desktop_catalog
-        .as_ref()?
-        .databases
-        .iter()
-        .flat_map(|db| {
-            db.schemas
-                .iter()
-                .flat_map(move |schema| schema.tables.iter().map(move |name| (db, schema, name)))
-        })
-        .filter(|(_, _, name)| name.as_str() == title);
-    let (db, schema, _) = relations.next()?;
-    if relations.next().is_some() || state.selected_bound_table().is_some() {
+    if state.selected_bound_table().is_some() {
         return None;
     }
-    let target = NativeStructureTarget {
-        connection: id.into(),
-        session,
-        database: db.name.clone(),
-        schema: schema.name.clone(),
-        table: title.into(),
-    };
+    let engine = &state.current_desktop_profile()?.engine;
+    let target = state.catalog_table_target(title, TableMatch::OneTable)?;
     state
         .desktop
         .supports_native_index_change(&target)
@@ -115,7 +90,7 @@ pub(super) fn control(
             }
         }
     };
-    crate::ui::dialog::focused_enter(
+    crate::ui::dialog::on_activate(
         rune::row()
             .key(key.clone())
             .role("button")
@@ -125,8 +100,7 @@ pub(super) fn control(
             .h(28.0)
             .px(6.0)
             .center_y()
-            .child(rune::text(label))
-            .on_press_tx(press.clone()),
+            .child(rune::text(label)),
         key,
         press,
     )

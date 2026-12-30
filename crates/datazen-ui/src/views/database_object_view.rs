@@ -18,18 +18,21 @@
 //! `db-object-view` (root), `-header`, `-title`, `-refresh`, `-execute`,
 //! `-loading`, `-editor`, `-ddl`, `-message`.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_PLAY, ICON_REFRESH};
+use crate::ui::bind_action as emit;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React `DatabaseObjectKind` (from `@datazen/extension-points`).
-#[allow(dead_code)] // contract mirror; remove when the extension-points port lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObjectKind {
     Function,
@@ -53,7 +56,6 @@ impl ObjectKind {
 }
 
 /// The object identity the host supplies (React props).
-#[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObjectIdentity {
     pub db_session_id: String,
@@ -68,7 +70,6 @@ pub struct ObjectIdentity {
 }
 
 /// The three `useState` values plus the loaded DDL.
-#[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectViewState {
     pub ddl: String,
@@ -78,7 +79,6 @@ pub struct ObjectViewState {
 }
 
 /// Host calls the view emits. The host owns commands/session ids.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectAction {
     LoadDdl,
@@ -90,7 +90,6 @@ pub enum ObjectAction {
 }
 
 /// Host answers fed back into the view state.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectEvent {
     DdlLoaded(Result<String, String>),
@@ -99,14 +98,12 @@ pub enum ObjectEvent {
 
 impl ObjectViewState {
     /// React `loadDdl` prologue: clear the prior message and show the spinner.
-    #[allow(dead_code)] // consumer: the object-detail host result feed (not landed); remove when wired.
     pub fn begin_load(&mut self) {
         self.loading = true;
         self.message.clear();
     }
 
     /// React's DDL answer: a failure is shown as a SQL comment, not an error bar.
-    #[allow(dead_code)] // consumer: the object-detail host result feed (not landed); remove when wired.
     pub fn apply_ddl(&mut self, result: Result<String, String>) {
         self.loading = false;
         match result {
@@ -116,7 +113,6 @@ impl ObjectViewState {
     }
 
     /// React `handleExecute` guard + payload readiness.
-    #[allow(dead_code)] // consumer: the object-detail host (not landed); remove when wired.
     pub fn begin_execute(&mut self) -> bool {
         if self.ddl.trim().is_empty() || self.loading || self.running {
             return false;
@@ -127,7 +123,6 @@ impl ObjectViewState {
     }
 
     /// React's execute answer: success shows the localized `objects.executeOk`.
-    #[allow(dead_code)] // consumer: the object-detail host result feed (not landed); remove when wired.
     pub fn apply_execute(&mut self, result: Result<(), String>) {
         self.running = false;
         self.message = match result {
@@ -144,7 +139,6 @@ impl ObjectViewState {
 
 /// The snapshot a host supplies when an object is selected; carried by
 /// `ContentViewVm` so `connection_page` can compose this view.
-#[allow(dead_code)] // composition VM; remove when the panel/object store lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DatabaseObjectVm {
     pub identity: ObjectIdentity,
@@ -153,20 +147,7 @@ pub struct DatabaseObjectVm {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: ObjectAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Render the object detail view into `layer`.
-#[allow(dead_code)] // consumer: connection_page composition (wired by T305).
 pub fn build<S: 'static>(
     identity: &ObjectIdentity,
     state: &ObjectViewState,
@@ -196,9 +177,7 @@ fn build_view<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = col()
-        .key("db-object-view")
-        .w_full()
+    let mut root = layout::full_column("db-object-view")
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
@@ -211,21 +190,15 @@ fn build_view<S: 'static>(
         }
         _ => format!("{} · {}", identity.kind.label(), identity.name),
     };
-    let refresh = Button::new("")
+    let refresh = crate::ui::button::small("", ButtonVariant::Ghost)
         .icon(&ICON_REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .build(k)
-        .key("db-object-refresh")
+        .build_keyed(k, "db-object-refresh")
         .on_press(emit(&on_action, ObjectAction::LoadDdl));
 
-    let execute = Button::new(t("query.execute"))
+    let execute = crate::ui::button::small(t("query.execute"), ButtonVariant::Contrast)
         .icon(&ICON_PLAY)
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
         .disabled(read_only || state.execute_disabled())
-        .build(k)
-        .key("db-object-execute")
+        .build_keyed(k, "db-object-execute")
         .on_press({
             let callback = on_action.clone();
             let sql = state.ddl.clone();
@@ -245,26 +218,21 @@ fn build_view<S: 'static>(
             }
         });
     root = root.child(
-        row()
-            .key("db-object-header")
-            .w_full()
+        layout::full_row("db-object-header")
             .h(36.0)
             .min_w(0.0)
             .center_y()
             .gap(8.0)
             .child(text(title).key("db-object-title").wrap())
-            .child(row().grow(1.0).min_w(0.0))
+            .child(row().flex_width())
             .child(refresh)
             .child(execute),
     );
 
     if state.loading {
         root = root.child(
-            row()
-                .key("db-object-loading")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::full_row("db-object-loading")
+                .flex_height()
                 .center()
                 .child(
                     Spinner::new("db-object-spinner")
@@ -282,12 +250,7 @@ fn build_view<S: 'static>(
             dark,
             &mut ddl_layer,
         );
-        let mut editor = col()
-            .key("db-object-editor")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .min_w(0.0);
+        let mut editor = layout::pane("db-object-editor").min_w(0.0);
         for element in ddl_layer {
             editor = editor.child(element);
         }
@@ -295,11 +258,10 @@ fn build_view<S: 'static>(
     }
     if !state.message.is_empty() {
         root = root.child(
-            row().key("db-object-message").w_full().min_w(0.0).child(
+            layout::flexible_row("db-object-message").child(
                 text(state.message.clone())
                     .key("db-object-message-text")
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap_anywhere(),
             ),
         );

@@ -1261,10 +1261,34 @@ enum QueryHost {
     DefaultKeymap,
 }
 
-impl DesktopAdapter for QueryHost {
+datazen_ui_api::default_desktop_ports!(QueryHost, except PreferencesPort, QueryPort);
+
+impl datazen_ui_api::ports::ConnectionPort for QueryHost {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for QueryHost {
+    fn native_execute_shortcut(&self) -> Option<NativeExecuteShortcut> {
+        matches!(self, Self::ModR).then_some(NativeExecuteShortcut::ModR)
+    }
+
+    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
+        matches!(self, Self::DefaultKeymap).then(NativeKeymapSettings::default)
+    }
+}
+
+impl datazen_ui_api::ports::QueryPort for QueryHost {
+    fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
+        matches!(self, Self::Catalog).then(|| NativeQueryDatabase {
+            connection_id: "fixture".into(),
+            database: "main".into(),
+        })
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for QueryHost {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -1275,21 +1299,13 @@ impl DesktopAdapter for QueryHost {
     ) -> Result<TablePage, String> {
         panic!("Query shortcut regression does not read a database")
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         panic!("Query shortcut regression does not write a database")
     }
-    fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
-        matches!(self, Self::Catalog).then(|| NativeQueryDatabase {
-            connection_id: "fixture".into(),
-            database: "main".into(),
-        })
-    }
-    fn native_execute_shortcut(&self) -> Option<NativeExecuteShortcut> {
-        matches!(self, Self::ModR).then_some(NativeExecuteShortcut::ModR)
-    }
-    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
-        matches!(self, Self::DefaultKeymap).then(NativeKeymapSettings::default)
-    }
+}
+
+impl DesktopAdapter for QueryHost {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         if let (Self::RecordRuns(sent), AdapterJob::RunQuery { generation, sql }) = (self, job) {
             sent.borrow_mut().push((generation, sql));
@@ -1455,10 +1471,15 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
 #[test]
 fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_running_sql() {
     struct CatalogOnly(&'static str);
-    impl DesktopAdapter for CatalogOnly {
+    datazen_ui_api::default_desktop_ports!(CatalogOnly, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for CatalogOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             panic!("the toolbar must not fetch saved profiles")
         }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for CatalogOnly {
         fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
             Some(QueryDatabaseContext {
                 current: NativeQueryDatabase {
@@ -1468,9 +1489,9 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
                 choices: vec!["default".into(), "selected".into()],
             })
         }
-        fn begin_job(&mut self, _: AdapterJob) -> bool {
-            panic!("creating a draft must not open a connection or execute SQL")
-        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for CatalogOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -1481,8 +1502,15 @@ fn live_workspace_toolbar_new_query_keeps_the_current_postgres_database_without_
         ) -> Result<TablePage, String> {
             panic!("creating a draft must not read rows")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("creating a draft must not write rows")
+        }
+    }
+
+    impl DesktopAdapter for CatalogOnly {
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("creating a draft must not open a connection or execute SQL")
         }
     }
 

@@ -1,4 +1,6 @@
 //! Bounded projections of a single Redis detail read. No paging or mutation implied.
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::native_kv::KvCollectionPreview;
 use rune::{col, row, text, tok::type_, El};
 
@@ -83,8 +85,7 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
     .map(|preferred: f32| preferred.min(((width - 26.0) * 0.4).max(0.0)));
     let mut head = row()
         .role("row")
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(8.0)
         .px(8.0)
         .py(4.0)
@@ -98,16 +99,14 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
         .key("native-kv-collection-table")
         .role("table")
         .label(label.clone())
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .border(1.0, kit.c.border_base)
         .child(head);
     for (i, values) in rows.into_iter().enumerate() {
         let mut line = row()
             .key(format!("native-kv-collection-row-{i}"))
             .role("row")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(8.0)
             .px(8.0)
             .py(4.0)
@@ -132,7 +131,7 @@ pub(super) fn view(preview: &KvCollectionPreview, dark: bool) -> El {
         .max_w(width)
         .min_w(0.0)
         .gap(4.0)
-        .child(text(label).font(type_::LABEL).color(kit.c.text_base))
+        .child(styled_text(label, type_::LABEL, kit.c.text_base))
         .child(table)
         .child(
             text(status)

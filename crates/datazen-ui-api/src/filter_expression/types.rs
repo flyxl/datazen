@@ -6,51 +6,27 @@ pub enum FilterExpressionValue {
     Null,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FilterExpressionOperator {
-    Eq,
-    Ne,
-    Gt,
-    Gte,
-    Lt,
-    Lte,
-    IsNull,
-    IsNotNull,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FilterExpressionOperator {
+        Eq => "eq",
+        Ne => "ne",
+        Gt => "gt",
+        Gte => "gte",
+        Lt => "lt",
+        Lte => "lte",
+        IsNull => "isNull",
+        IsNotNull => "isNotNull",
+    }
 }
 
 impl FilterExpressionOperator {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Eq => "eq",
-            Self::Ne => "ne",
-            Self::Gt => "gt",
-            Self::Gte => "gte",
-            Self::Lt => "lt",
-            Self::Lte => "lte",
-            Self::IsNull => "isNull",
-            Self::IsNotNull => "isNotNull",
-        }
-    }
-
     pub fn is_comparison(self) -> bool {
         !matches!(self, Self::IsNull | Self::IsNotNull)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FilterExpressionLogic {
-    And,
-    Or,
-}
-
-impl FilterExpressionLogic {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::And => "and",
-            Self::Or => "or",
-        }
-    }
-}
+pub use crate::filter_types::FilterConnector as FilterExpressionLogic;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum FilterExpression {

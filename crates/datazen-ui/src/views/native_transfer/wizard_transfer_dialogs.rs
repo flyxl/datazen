@@ -1,5 +1,8 @@
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
-use rune::{col, row, text, El, TextStyle, Tx};
+use rune::{col, row, El, Tx};
 use rune_kit::Kit;
 
 use crate::{
@@ -15,8 +18,8 @@ fn dialog_kit(dark: bool) -> Kit {
     let c = colors(dark);
     let mut k = kit(dark).clone();
     k.c.bg_base = c.surface_alt;
-    k.ty.ui_medium = TextStyle::new(14.0, 600.0).lh(20.0);
-    k.ty.text_xsmall = TextStyle::new(14.0, 400.0).lh(20.0);
+    k.ty.ui_medium = crate::ui::typography::BODY_SEMIBOLD;
+    k.ty.text_xsmall = crate::ui::typography::BODY;
     k
 }
 
@@ -36,37 +39,25 @@ pub(super) fn confirm<'a>(
         TransferWriteMode::DropCreateInsert => t("transfer.executeConfirm.introDrop"),
     };
     let c = colors(dark);
-    let font = TextStyle::new(14.0, 400.0).lh(20.0);
-    let body = col()
-        .key("data-transfer-execute-confirm")
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0)
-        .child(text(intro).font(font).color(c.fg_secondary).wrap())
-        .child(
-            col()
-                .w_full()
-                .min_w(0.0)
-                .gap(4.0)
-                .role("list")
-                .children(pairs.map(|(source, target)| {
+    let font = crate::ui::typography::BODY;
+    let body =
+        crate::ui::layout::flexible_stack("data-transfer-execute-confirm", 12.0)
+            .child(styled_text(intro, font, c.fg_secondary).wrap())
+            .child(col().fit_width().gap(4.0).role("list").children(pairs.map(
+                |(source, target)| {
                     row()
                         .key(format!("data-transfer-execute-confirm-table-{target}"))
                         .role("listitem")
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .gap(8.0)
-                        .child(text("•").font(font).color(c.fg_muted))
+                        .child(styled_text("•", font, c.fg_muted))
                         .child(
-                            text(format!("{source} → {target}"))
-                                .font(font)
-                                .color(c.fg_muted)
-                                .grow(1.0)
-                                .min_w(0.0)
+                            styled_text(format!("{source} → {target}"), font, c.fg_muted)
+                                .flex_width()
                                 .wrap_anywhere(),
                         )
-                })),
-        );
+                },
+            )));
     let confirm = move |state: &mut AppState, tx: &mut Tx| {
         state.native_transfer.confirm_open = false;
         execute(state, tx);
@@ -94,12 +85,12 @@ pub(super) fn confirm<'a>(
         Some(close),
     ))
     .footer(crate::ui::dialog::focused_enter(
-        rune_kit::Button::new(t("transfer.execute"))
-            .variant(rune_kit::ButtonVariant::Neutral)
-            .control_size(rune_kit::ControlSize::ExtraLarge)
+        button::extra_large(t("transfer.execute"), rune_kit::ButtonVariant::Neutral)
             .on_press_tx(confirm)
-            .build(&super::wizard_chrome::primary_kit(dark))
-            .key("data-transfer-execute-confirm-proceed")
+            .build_keyed(
+                &super::wizard_chrome::primary_kit(dark),
+                "data-transfer-execute-confirm-proceed",
+            )
             .h(36.0),
         "data-transfer-execute-confirm-proceed".into(),
         confirm,
@@ -163,12 +154,12 @@ pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .build::<AppState>(&k),
         )
         .footer(crate::ui::dialog::focused_enter(
-            rune_kit::Button::new(t("common.ok"))
-                .variant(rune_kit::ButtonVariant::Neutral)
-                .control_size(rune_kit::ControlSize::ExtraLarge)
+            button::extra_large(t("common.ok"), rune_kit::ButtonVariant::Neutral)
                 .on_press_tx(close)
-                .build(&super::wizard_chrome::primary_kit(dark))
-                .key("data-transfer-error-ok")
+                .build_keyed(
+                    &super::wizard_chrome::primary_kit(dark),
+                    "data-transfer-error-ok",
+                )
                 .h(36.0),
             "data-transfer-error-ok".into(),
             close,

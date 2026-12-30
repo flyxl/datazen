@@ -1,6 +1,7 @@
 //! Workspace overview on the same connection attachment as the Navigator.
 use super::{begin, receive, SchemaKind};
 use crate::state_def::AppState;
+use crate::ui::button::KeyedButton;
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::views::navigation::object_structure::{open_sql_draft, query_target};
 use crate::views::object_browser::{
@@ -253,8 +254,7 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
     let pointer = activate.clone();
     let button = Button::new(crate::i18n::t("tableNoPk.editInSql"))
         .on_press_tx(move |state, tx| pointer(state, tx, false))
-        .build(&kit(dark))
-        .key(KEY);
+        .build_keyed(&kit(dark), KEY);
     Some(focused_enter(button, KEY.to_owned(), move |state, tx| {
         activate(state, tx, true)
     }))

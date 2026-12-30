@@ -27,6 +27,8 @@ pub struct ValueFrame {
     /// TTL in seconds: -1 = no expiry, -2 = key missing, >= 0 = remaining.
     pub ttl: i64,
     /// Logical length (STRLEN / HLEN / LLEN / SCARD / ZCARD / XLEN).
+    // Legacy preview replies can omit the optional size badge.
+    #[serde(default)]
     pub logical_len: u64,
     /// MEMORY USAGE bytes when available (None if Redis < 4.0 or unsupported).
     pub mem_bytes: Option<u64>,
@@ -35,4 +37,14 @@ pub struct ValueFrame {
     pub raw_b64: Option<String>,
     /// True when the value exceeded the size budget and was not fetched.
     pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CreateStatus {
+    Created,
+    AlreadyExists,
+    Conflict,
+    Unsupported,
+    Unknown,
 }

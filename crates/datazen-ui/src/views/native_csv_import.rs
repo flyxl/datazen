@@ -1,18 +1,15 @@
 //! Live CSV mapping, review and explicit append inside Settings.
 use crate::state_def::AppState;
 use crate::ui::field::TextField;
-use rune::tok::{self, type_};
-use rune::{col, row, text, El};
+use rune::tok::{self};
+use rune::{row, El};
 
 use super::native_transfer::{button, label};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let native = &state.native_csv;
-    let page = col().key("import-section").w_full().gap(6.0).child(
-        text("SQLite CSV Import")
-            .font(type_::TITLE)
-            .color(theme.text),
-    );
+    let page = crate::ui::layout::stack("import-section", 6.0)
+        .child(crate::ui::typography::title(theme, "SQLite CSV Import"));
     if native.busy() {
         return page.child(label("native-csv-working", "Working on the CSV…", theme));
     }
@@ -63,23 +60,21 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 |s| s.restart_csv_import(),
             ));
     }
-    let mut profiles = row()
-        .key("native-csv-profiles")
-        .w_full()
+    let mut profiles = crate::ui::layout::full_row("native-csv-profiles")
         .gap(6.0)
         .flex_wrap();
     for profile in state
-        .visible_connections()
-        .into_iter()
-        .filter(|p| p.engine == "sqlite")
+        .visible_profiles()
+        .iter()
+        .filter(|p| state.is_canonical_file_engine(&p.engine))
     {
         let selected = native.profile.as_ref() == Some(&profile.id);
         let caption = if selected {
             format!("✓ {}", profile.name)
         } else {
-            profile.name
+            profile.name.clone()
         };
-        let id = profile.id;
+        let id = profile.id.clone();
         profiles = profiles.child(button(
             format!("native-csv-profile-{id}"),
             caption,

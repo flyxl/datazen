@@ -230,23 +230,7 @@ pub fn merge_schema_diff_table_picks(
 pub fn table_diff_has_changes(
     diff: &crate::components::schema::schema_diff_panel::TableSchemaDiffVm,
 ) -> bool {
-    if diff.target_only {
-        return true;
-    }
-    let missing = diff.missing_on_target.as_deref().unwrap_or(&diff.added);
-    let extra = diff.extra_on_target.as_deref().unwrap_or(&diff.removed);
-    !missing.is_empty()
-        || !extra.is_empty()
-        || !diff.changed.is_empty()
-        || diff
-            .missing_check_constraints
-            .as_ref()
-            .map_or(false, |c| !c.is_empty())
-        || diff
-            .extra_check_constraints
-            .as_ref()
-            .map_or(false, |c| !c.is_empty())
-        || diff.table_options.is_some()
+    !diff.is_identical()
 }
 
 /// React `enabledTableNames`: the enabled picks' bare names.

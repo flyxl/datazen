@@ -1,15 +1,8 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportPasswordPolicy {
-    Required,
-    Optional,
-}
-
-impl ImportPasswordPolicy {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ImportPasswordPolicy::Required => "required",
-            ImportPasswordPolicy::Optional => "optional",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ImportPasswordPolicy {
+        Required => "required",
+        Optional => "optional",
     }
 }
 

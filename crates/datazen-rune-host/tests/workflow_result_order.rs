@@ -1,4 +1,8 @@
 //! Mount actual Settings/Workflow controls against a fresh stock LiveAdapter.
+use datazen_ui_api::ports::PreferencesPort;
+#[path = "support/viewport.rs"]
+mod viewport;
+
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -58,6 +62,7 @@ fn settings(rt: &mut Runtime<AppState>) {
     press(rt, "rail-settings");
     press(rt, "settings-nav-dataBrowsing");
     assert_eq!(rt.state.settings_section(), "dataBrowsing");
+    viewport::reveal(rt, SELECT);
 }
 
 fn has_choice(rt: &Runtime<AppState>, label: &str) {
@@ -277,7 +282,7 @@ fn workflow_order_has_separate_wrapping_label_hint_and_select_in_the_live_host()
         let help_mark = element(&rt, &format!("{ROW}-hint-mark"));
         let mark = help_mark.rect;
         let target = element(&rt, SELECT).rect;
-        let prior = element(&rt, "settings-auto-chart-row").rect;
+        let prior = element(&rt, "settings-new-profile-pool-row").rect;
         assert_eq!(slot[2], 160.0);
         assert_eq!([mark[2], mark[3]], [16.0, 16.0]);
         assert!(

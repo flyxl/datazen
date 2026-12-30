@@ -22,6 +22,7 @@ use datazen_driver_api::{
     ConnectionConfig, DatabaseObject, DdlAtomicity, LegacySchemaMigration, ObjectKind,
     SchemaMigration, SqlTarget, TableType,
 };
+use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_schema_deploy::{
     DeployResult, ObjectCatalog, ReviewedPlan as VisiblePlan, SchemaEndpoint, SchemaEndpoints,
     SchemaObject, UnifiedDeployRequest, UnifiedPlanRequest,
@@ -109,7 +110,9 @@ async fn config(
     }
     match &endpoint.sql_scope {
         Some(scope) => {
-            let mut config = live_transfer::read_profile(service, &endpoint.connection_id).await?;
+            let mut config =
+                crate::live::transfer_support::read_profile(service, &endpoint.connection_id)
+                    .await?;
             let current = if endpoint.explicit_scope {
                 live_sql_transfer::scope_for_selection(&config, scope)?
             } else {
@@ -124,13 +127,13 @@ async fn config(
         }
         None => {
             let mut config = live_transfer::profile(service, &endpoint.connection_id).await?;
-            live_transfer::validate_named_file(&config, &endpoint.identity)?;
+            local_db::validate_named_file(&config, &endpoint.identity)?;
             if config
                 .schema
                 .as_deref()
-                .is_some_and(|s| !matches!(s, "" | "main"))
+                .is_some_and(|s| !matches!(s, "" | local_db::CATALOG))
             {
-                return Err("Select the main database of the SQLite connection.".into());
+                return Err(local_db::WRONG_CATALOG.into());
             }
             config.schema = None;
             Ok(config)

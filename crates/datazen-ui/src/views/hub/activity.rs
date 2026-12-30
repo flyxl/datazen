@@ -28,7 +28,7 @@ impl Hub {
 
 impl AppState {
     pub(crate) fn record_closed_tab(&mut self, id: u32) {
-        let Some(tab) = self.tabs.tabs().iter().find(|t| t.id == id) else {
+        let Some(tab) = self.tabs.get(id) else {
             return;
         };
         self.hub.visits.retain(|old| *old != id);
@@ -209,12 +209,7 @@ impl AppState {
     }
 
     pub(crate) fn begin_tab_rename(&mut self, id: u32) {
-        if let Some(tab) = self
-            .tabs
-            .tabs()
-            .iter()
-            .find(|t| t.id == id && t.kind == TabKind::Query)
-        {
+        if let Some(tab) = self.tabs.get(id).filter(|t| t.kind == TabKind::Query) {
             self.hub.name = TextEdit::new(self.resource_name(tab));
             self.hub.rename = Some(id);
         }

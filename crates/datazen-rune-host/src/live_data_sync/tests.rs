@@ -1,6 +1,7 @@
 use super::*;
 use crate::{live::LiveAdapter, store::FileConnectionRepository};
 use datazen_driver_api::ConnectionConfig;
+use datazen_ui_api::ports::TransferPort;
 use datazen_ui_api::{
     native_transfer::{NativeSqlScope, TransferChoice, TransferEndpoint, TransferSide},
     AdapterDelivery, AdapterJob, DesktopAdapter,
@@ -10,8 +11,12 @@ use serde_json::json;
 fn answer(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
-        if let Some(reply) = port.poll_jobs().pop() {
-            return reply;
+        for reply in port.poll_jobs() {
+            // Apply can publish progress in the same poll as its final reply.
+            match reply {
+                AdapterDelivery::NativeDataSyncJobProgress { epoch, .. } => assert_eq!(epoch, 2),
+                other => return other,
+            }
         }
         assert!(
             Instant::now() < deadline,
@@ -523,4 +528,19 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
         (applied.inserted, applied.updated, applied.deleted),
         (1, 1, 0)
     );
+}
+
+#[test]
+fn dropping_an_idle_fixture_finishes_job_store_initialization_and_releases_ownership() {
+    let dir = tempfile::tempdir().unwrap();
+    let repository =
+        Arc::new(FileConnectionRepository::open(&dir.path().join("connections.json")).unwrap());
+    drop(LiveAdapter::with_data_dir(repository, dir.path()));
+
+    let mut lock = jobs_lock(dir.path()).expect("fixture job lock");
+    let _owner = lock
+        .try_write()
+        .expect("idle worker released the job store");
+    let db = dir.path().join("rune-data-sync-jobs.sqlite");
+    assert!(db.metadata().is_ok_and(|meta| meta.len() > 0));
 }

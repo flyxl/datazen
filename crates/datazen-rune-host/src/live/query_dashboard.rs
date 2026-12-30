@@ -20,9 +20,8 @@ use datazen_ui_api::{
 };
 
 use super::{
-    live_query_command, live_query_export,
-    live_sqlite_script::{ResultPages, ScriptDialect},
-    LiveAdapter, RuntimeConnectionUseCases, WorkflowRegistry,
+    driver_catalog::DriverCatalog, live_query_command, live_query_export,
+    query_script::ResultPages, LiveAdapter, RuntimeConnectionUseCases, WorkflowRegistry,
 };
 
 const MAX_QUERY_SOURCES: usize = 48;
@@ -174,7 +173,7 @@ impl LiveAdapter {
             &source.workflow,
         )?;
         if recipe.connection.as_deref() != Some(owner.connection.as_str())
-            || recipe.database.as_deref() != Some("main")
+            || recipe.database.as_deref() != Some(datazen_driver_bundle::file::CATALOG)
             || !recipe.blocks.is_empty()
             || !recipe.variables.is_empty()
             || recipe.schedule.is_some()
@@ -191,8 +190,7 @@ impl LiveAdapter {
             return None;
         };
         let profile = self.plain_config(&owner.connection).ok()?;
-        if !ScriptDialect::linked_driver(&profile.database_type)
-            .is_some_and(|d| d.is_single_read_select(sql))
+        if !self.drivers.single_read(&profile.database_type, sql)
             || refresh_binding(&profile, recipe.database.as_deref(), sql) != source.refresh_binding
         {
             return None;
@@ -343,6 +341,7 @@ async fn refresh_profile(
 }
 
 pub(super) async fn refresh(
+    drivers: &DriverCatalog,
     runtime: &Arc<RuntimeConnectionUseCases>,
     profiles: &crate::backend::HostProfiles,
     service: &ConnectionService,
@@ -380,8 +379,7 @@ pub(super) async fn refresh(
         .binding
         .as_ref()
         .is_some_and(|expected| expected != &binding)
-        || !ScriptDialect::linked_driver(&profile.database_type)
-            .is_some_and(|dialect| dialect.is_single_read_select(sql))
+        || !drivers.single_read(&profile.database_type, sql)
     {
         return Err(Error::PermissionDenied);
     }
@@ -574,6 +572,7 @@ fn query_error(error: datazen::shared::error::ApiError) -> NativeDashboardCaptur
 /// The report editor refreshes the persisted source even when the navigator
 /// still has a different connection open.
 pub(super) async fn refresh_saved_sql(
+    drivers: &DriverCatalog,
     runtime: &Arc<RuntimeConnectionUseCases>,
     profiles: &crate::backend::HostProfiles,
     service: &ConnectionService,
@@ -607,9 +606,7 @@ pub(super) async fn refresh_saved_sql(
     let profile = refresh_profile(service, &source.connection_id)
         .await
         .map_err(|_| unavailable())?;
-    if !ScriptDialect::linked_driver(&profile.database_type)
-        .is_some_and(|dialect| dialect.is_single_read_select(&source.sql))
-    {
+    if !drivers.single_read(&profile.database_type, &source.sql) {
         return Err("The saved dashboard refresh requires a single read-only SELECT.".into());
     }
     let context = crate::host_request_context();

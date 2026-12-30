@@ -14,7 +14,7 @@ use datazen_ui_api::{
     },
     AdapterJob,
 };
-use rune::{row, text, tok, El};
+use rune::{row, tok, El};
 
 const READ_ERROR: &str = "Could not read migration run history.";
 
@@ -38,17 +38,13 @@ impl AppState {
             return None;
         }
         let transfer = &self.native_transfer;
-        Some(match transfer.tool {
-            NativeTool::Transfer
-                if (transfer.busy() || transfer.mapping.open)
-                    && !self.in_migration_child_window() =>
-            {
-                return None;
-            }
-            NativeTool::Transfer => MigrationOperation::DataTransfer,
-            NativeTool::SchemaDiff => MigrationOperation::SchemaDiff,
-            NativeTool::SyncPreview => MigrationOperation::DataSync,
-        })
+        if transfer.tool == NativeTool::Transfer
+            && (transfer.busy() || transfer.mapping.open)
+            && !self.in_migration_child_window()
+        {
+            return None;
+        }
+        Some(transfer.tool.wizard().operation)
     }
 
     pub(crate) fn retire_native_migration_history(&mut self) {
@@ -211,9 +207,7 @@ pub(super) fn header(
         .center_y()
         .gap(8.0)
         .child(
-            text(title.into())
-                .font(tok::type_::TITLE)
-                .color(theme.text)
+            crate::ui::typography::title(theme, title.into())
                 .grow(1.0)
                 .min_w(0.0)
                 .wrap(),
@@ -313,17 +307,15 @@ mod tests {
         }
     }
 
-    impl DesktopAdapter for Reads {
-        fn supports_native_transfer(&self) -> bool {
-            true
-        }
-        fn supports_native_migration_history(&self) -> bool {
-            true
-        }
+    datazen_ui_api::default_desktop_ports!(Reads, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Reads {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for Reads {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -338,7 +330,23 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("history is read-only")
         }
+    }
 
+    impl datazen_ui_api::ports::TransferPort for Reads {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+
+        fn supports_native_migration_history(&self) -> bool {
+            true
+        }
+    }
+
+    impl DesktopAdapter for Reads {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             match job {
                 AdapterJob::ReadNativeMigrationHistory { epoch, operation } => {

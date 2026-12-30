@@ -1,13 +1,16 @@
 //! Built-in syntax themes for the actual native SQL workspace.
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::views::settings::settings_ui::plain_row;
 use datazen_ui_api::{EditorFontFamily, SqlSyntaxTheme, SQL_SYNTAX_PRESETS};
-use rune::{col, text, Color, El, Span, TextStyle};
+use rune::{col, Color, El, Span, TextStyle};
 use rune_kit::Kit;
 
 use super::{
     settings_content_state::SettingsSelect,
     settings_ui::{self, setting_row, ToggleRow},
 };
-use crate::components::sql_syntax_preview::live_sample_spans;
+use crate::components::sql_syntax_preview::{preset_for, sample_token_spans};
 use crate::i18n::t;
 use crate::icons::{ICON_SYNTAX_CHEVRON_DOWN, ICON_SYNTAX_CHEVRON_UP};
 use crate::sql_editor::SyntaxPalette;
@@ -21,67 +24,8 @@ fn font_label(family: EditorFontFamily) -> &'static str {
     }
 }
 
-pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> El {
-    let label = t("settings.fontFamily");
-    let which = SettingsSelect::EditorFontFamily;
-    let select = Select::new(
-        "settings-editor-font-family",
-        &EditorFontFamily::MODES.map(font_label),
-    )
-    .values(&EditorFontFamily::MODES.map(EditorFontFamily::css_family))
-    .current(Some(font_label(state.editor_font_family())))
-    .label(label)
-    .open(state.settings_content.open_select == Some(which))
-    .on_toggle(move |state: &mut AppState| {
-        if state.active == crate::types::Section::Settings && state.settings_section() == "editor" {
-            state.settings_content.toggle_select(which);
-        }
-    })
-    .on_close(move |state: &mut AppState| {
-        if state.settings_content.open_select == Some(which) {
-            state.settings_content.close_select();
-        }
-    })
-    .on_choose(|state: &mut AppState, value, _tx| {
-        if let Some(family) = EditorFontFamily::from_css_family(value) {
-            state.save_editor_font_family(family);
-        }
-    });
-    let field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
-    setting_row(
-        kit,
-        overlays,
-        "settings-editor-font-family-row".to_owned(),
-        label,
-        None,
-        field,
-    )
-}
-
-pub(super) fn completion_quote_policy_row(
-    state: &AppState,
-    kit: &Kit,
-    overlays: &mut Vec<El>,
-) -> El {
-    use datazen_ui_api::NativeEditorCompletionQuotePolicy as Policy;
-
-    let label = t("settings.editorCompletionQuotePolicy");
-    let labels = [
-        t("settings.quotePolicy.unquoted"),
-        t("settings.quotePolicy.both"),
-        t("settings.quotePolicy.always"),
-    ];
-    let policies = [Policy::Unquoted, Policy::Both, Policy::Always];
-    let current = match state.editor_completion_quote_policy() {
-        Policy::Unquoted => labels[0],
-        Policy::Both => labels[1],
-        Policy::Always => labels[2],
-    };
-    let which = SettingsSelect::QuotePolicy;
-    let select = Select::new("settings-completion-quote-policy", &labels)
-        .values(&policies.map(Policy::as_wire))
-        .current(Some(current))
-        .label(label)
+pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Select) -> Select {
+    field
         .open(state.settings_content.open_select == Some(which))
         .on_toggle(move |state: &mut AppState| {
             if state.active == crate::types::Section::Settings
@@ -95,30 +39,52 @@ pub(super) fn completion_quote_policy_row(
                 state.settings_content.close_select();
             }
         })
-        .on_choose(|state: &mut AppState, value, _tx| {
+}
+
+pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> El {
+    let label = t("settings.fontFamily");
+    let choices = EditorFontFamily::MODES.map(|family| (family.css_family(), font_label(family)));
+    let field = Select::from_pairs("settings-editor-font-family", choices)
+        .current(Some(font_label(state.editor_font_family())))
+        .label(label);
+    let select = editor_select(state, SettingsSelect::EditorFontFamily, field).on_choose(
+        |state: &mut AppState, value, _tx| {
+            if let Some(family) = EditorFontFamily::from_css_family(value) {
+                state.save_editor_font_family(family);
+            }
+        },
+    );
+    let field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    plain_row(kit, "settings-editor-font-family-row", label, field)
+}
+
+pub(super) fn completion_quote_policy_row(
+    state: &AppState,
+    kit: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
+    use datazen_ui_api::NativeEditorCompletionQuotePolicy as Policy;
+
+    let label = t("settings.editorCompletionQuotePolicy");
+    let field = settings_ui::quote_policy_select(
+        "settings-completion-quote-policy",
+        state.editor_completion_quote_policy(),
+    )
+    .label(label);
+    let select = editor_select(state, SettingsSelect::QuotePolicy, field).on_choose(
+        |state: &mut AppState, value, _tx| {
             if let Some(policy) = Policy::from_wire(value) {
                 state.save_editor_completion_quote_policy(policy);
             }
-        });
+        },
+    );
     let mut field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
     if state.settings_content.open_select.is_none() {
-        field = field.on_key(|state: &mut AppState, event, tx| {
-            if event.key != rune::Key::Enter
-                || event.mods != rune::Mods::default()
-                || tx.focused() != Some("settings-completion-quote-policy-trigger")
-                || state.active != crate::types::Section::Settings
-                || state.settings_section() != "editor"
-                || state.settings_content.open_select.is_some()
-            {
-                return false;
-            }
-            if !tx.key_repeat() {
-                state
-                    .settings_content
-                    .toggle_select(SettingsSelect::QuotePolicy);
-            }
-            true
-        });
+        field = open_on_enter(
+            field,
+            "settings-completion-quote-policy-trigger",
+            SettingsSelect::QuotePolicy,
+        );
     }
     setting_row(
         kit,
@@ -155,38 +121,20 @@ const THEME_TRIGGER: &str = "settings-sql-syntax-theme-trigger";
 
 pub(super) fn row(state: &AppState, dark: bool, kit: &Kit, overlays: &mut Vec<El>) -> El {
     let theme = state.sql_syntax_theme();
-    let current = SQL_SYNTAX_PRESETS
-        .iter()
-        .find(|preset| preset.id == theme.id())
-        .expect("validated preset ID");
-    let labels = SQL_SYNTAX_PRESETS.map(|preset| preset.label);
-    let values = SQL_SYNTAX_PRESETS.map(|preset| preset.id);
+    let current = preset_for(theme.id());
     let label = t("settings.sqlSyntaxTheme");
     let open = state.settings_content.open_select == Some(SettingsSelect::SyntaxTheme);
-    let select = Select::new(THEME_SELECT, &labels)
-        .values(&values)
+    let choices = SQL_SYNTAX_PRESETS.map(|preset| (preset.id, preset.label));
+    let field = Select::from_pairs(THEME_SELECT, choices)
         .current(Some(current.label))
-        .label(label)
-        .open(open)
-        .on_toggle(|state: &mut AppState| {
-            if state.active == crate::types::Section::Settings
-                && state.settings_section() == "editor"
-            {
-                state
-                    .settings_content
-                    .toggle_select(SettingsSelect::SyntaxTheme);
-            }
-        })
-        .on_close(|state: &mut AppState| {
-            if state.settings_content.open_select == Some(SettingsSelect::SyntaxTheme) {
-                state.settings_content.close_select();
-            }
-        })
-        .on_choose(|state: &mut AppState, value, _tx| {
+        .label(label);
+    let select = editor_select(state, SettingsSelect::SyntaxTheme, field).on_choose(
+        |state: &mut AppState, value, _tx| {
             if let Some(theme) = SqlSyntaxTheme::from_id(value) {
                 state.save_sql_syntax_theme(theme);
             }
-        });
+        },
+    );
     let select = theme_select_trigger(select, kit, overlays, open);
     setting_row(
         kit,
@@ -196,7 +144,7 @@ pub(super) fn row(state: &AppState, dark: bool, kit: &Kit, overlays: &mut Vec<El
         Some(t("settings.sqlSyntaxThemeHint")),
         col().w_full().gap(8.0).child(select).child(preview(
             SyntaxPalette::preview(theme, dark),
-            if dark { current.dark } else { current.light },
+            *current.palette(dark),
             state.editor_font_family(),
             dark,
             kit,
@@ -224,28 +172,30 @@ fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open:
         }
     }
     if !open {
-        // The reference button handles Return in either theme. Rune's
-        // closed combobox already handles Space and Up/Down.
-        trigger = trigger.on_key(|state: &mut AppState, event, tx| {
-            if event.key != rune::Key::Enter
-                || event.mods != rune::Mods::default()
-                || tx.focused() != Some(THEME_TRIGGER)
-                || state.active != crate::types::Section::Settings
-                || state.settings_section() != "editor"
-                || state.settings_content.open_select.is_some()
-            {
-                return false;
-            }
-            if !tx.key_repeat() {
-                state
-                    .settings_content
-                    .toggle_select(SettingsSelect::SyntaxTheme);
-            }
-            true
-        });
+        trigger = open_on_enter(trigger, THEME_TRIGGER, SettingsSelect::SyntaxTheme);
     }
     overlays.extend(menu);
     trigger
+}
+
+/// Closed comboboxes already handle Space and Up/Down. Handle Return once
+/// for the focused trigger, only while no other editor menu is open.
+fn open_on_enter(trigger: El, key: &'static str, which: SettingsSelect) -> El {
+    trigger.on_key(move |state: &mut AppState, event, tx| {
+        if event.key != rune::Key::Enter
+            || event.mods != rune::Mods::default()
+            || tx.focused() != Some(key)
+            || state.active != crate::types::Section::Settings
+            || state.settings_section() != "editor"
+            || state.settings_content.open_select.is_some()
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            state.settings_content.toggle_select(which);
+        }
+        true
+    })
 }
 
 /// The original setting uses a 1pt inside edge on a 36pt field, not
@@ -267,7 +217,7 @@ fn editor_field_kit(kit: &Kit) -> Kit {
     field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
     // The kit uses button-neutral as a fallback for an empty input list.
     field.elevation.button_neutral.clear();
-    field.ty.ui_compact = TextStyle::new(14.0, 400.0).lh(20.0);
+    field.ty.ui_compact = crate::ui::typography::BODY;
     field.c.icon_muted = kit.c.text_faint;
     field
 }
@@ -300,7 +250,7 @@ fn preview(
     kit: &Kit,
 ) -> El {
     let foreground = colors.foreground.unwrap_or(Color::BLACK);
-    let (source, spans) = live_sample_spans(palette, foreground);
+    let (source, spans) = sample_token_spans(&palette, foreground);
     // A horizontal viewport lays its direct children out side by side.
     // Give it one naturally sized, vertical code block, so the longest
     // line can scroll without turning the five lines into a filmstrip.
@@ -330,18 +280,14 @@ fn preview(
             })
             .collect();
         lines = lines.child(
-            text(line)
+            styled_text(line, font, foreground)
                 .key(format!("settings-sql-syntax-preview-line-{index}"))
-                .font(font)
-                .color(foreground)
                 .spans(row_spans),
         );
         start = end + 1;
     }
     let radius = preview_radius(dark);
-    col()
-        .key("settings-sql-syntax-preview")
-        .w_full()
+    layout::full_column("settings-sql-syntax-preview")
         .radius(radius)
         .clip_rounded(radius)
         .border(1.0, kit.c.border_base)
@@ -350,9 +296,7 @@ fn preview(
         .padding(1.0)
         .fill(colors.background.unwrap_or(kit.c.bg_base))
         .child(
-            col()
-                .key("settings-sql-syntax-preview-scroll")
-                .w_full()
+            layout::full_column("settings-sql-syntax-preview-scroll")
                 .scroll_x()
                 .child(lines),
         )
@@ -366,7 +310,7 @@ mod visual_tests {
     fn picker_sample_preserves_chromium_token_roles_for_all_live_palettes() {
         for preset in SQL_SYNTAX_PRESETS {
             for palette in [preset.light, preset.dark] {
-                let (source, spans) = live_sample_spans(palette, Color::BLACK);
+                let (source, spans) = sample_token_spans(&palette, Color::BLACK);
                 for (word, role) in [
                     ("COUNT", "name"),
                     ("name", "propertyName"),

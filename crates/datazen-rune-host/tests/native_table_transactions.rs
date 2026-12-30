@@ -10,7 +10,6 @@ use std::{
 
 use datazen::connection::{ConnectionRepository, ConnectionScope};
 use datazen_driver_api::{ConnectionConfig, DatabaseDriver};
-use datazen_driver_postgres::PostgresDriver;
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{app_poll, start_shared_app_state, view, AppState};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
@@ -55,6 +54,10 @@ fn stable(rt: &Runtime<AppState>, key: &str) -> bool {
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     rt.settle_all();
+    // Settling takes effect on the next frame. The error banner can move the
+    // rollback button between pointer-down and pointer-up otherwise.
+    rt.frame(0.0);
+    assert!(stable(rt, key), "unstable interactive node {key}");
     let (x, y) = rt
         .find(key)
         .unwrap_or_else(|| panic!("missing interactive node {key}"));
@@ -67,12 +70,7 @@ fn press(rt: &mut Runtime<AppState>, key: &str) {
 }
 
 fn enter_value(rt: &mut Runtime<AppState>, value: &str) {
-    let (x, y) = rt.find("cell-0-1").expect("editable text cell is mounted");
-    rt.pointer_move(x, y);
-    rt.pointer_down(x, y);
-    rt.frame(1.0 / 60.0);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
+    press(rt, "cell-0-1");
     rt.key(KeyEvent {
         key: Key::Enter,
         mods: Mods::default(),
@@ -108,13 +106,20 @@ fn postgres_config(id: &str, port: u16) -> ConnectionConfig {
     .expect("isolated PostgreSQL profile config")
 }
 
+fn fixture_driver(config: &ConnectionConfig) -> std::sync::Arc<dyn DatabaseDriver> {
+    datazen_driver_bundle::factories()
+        .find(|factory| factory.driver_id() == config.database_type)
+        .expect("fixture driver must be linked")
+        .create()
+}
+
 fn postgres_value(config: &ConnectionConfig, table: &str) -> String {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
     runtime.block_on(async {
-        let driver = PostgresDriver::new();
+        let driver = fixture_driver(config);
         let handle = driver.connect(config).await.unwrap();
         let result = driver
             .query(
@@ -137,7 +142,7 @@ fn create_table(config: &ConnectionConfig, table: &str) {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let driver = PostgresDriver::new();
+        let driver = fixture_driver(config);
         let handle = driver.connect(config).await.unwrap();
         driver
             .execute(
@@ -165,7 +170,7 @@ fn drop_table(config: &ConnectionConfig, table: &str) {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let driver = PostgresDriver::new();
+        let driver = fixture_driver(config);
         let handle = driver.connect(config).await.unwrap();
         driver
             .execute(&handle, "SET lock_timeout = '2s'")
@@ -332,6 +337,7 @@ fn table_edits_share_the_manual_runtime_transaction_and_keep_failures_staged() {
         wait(&mut rt, "constraint failure", |rt| {
             rt.find("table-status-error").is_some()
                 && stable(rt, "pending-commit")
+                && stable(rt, "table-tx-rollback")
                 && rt.state.commit_loading.is_none()
                 && rt.state.table_loading.is_none()
         });

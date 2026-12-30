@@ -358,3 +358,65 @@ fn audit_object_tree_indent_and_bounds_at_both_sizes() {
         }
     }
 }
+
+#[test]
+fn a_new_selection_reveals_once_and_respects_manual_scrolling() {
+    for dark in [false, true] {
+        let mut rt = rt_at((960.0, 640.0), dark, 72);
+        rt.pointer_leave();
+        let visible = |rt: &Runtime<AppState>, key: &str| {
+            let [_, y, _, h] = by_key(rt, key).rect;
+            let [_, top, _, height] = by_key(rt, "navigator-connections").rect;
+            y >= top - 1.0 && y + h <= top + height + 1.0
+        };
+        let select = |rt: &mut Runtime<AppState>, id: &str| {
+            rt.state.desktop_connection = Some(id.to_owned());
+            rt.invalidate();
+            for _ in 0..8 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert!(visible(rt, &format!("nav-conn-{id}")), "{id}");
+        };
+        select(&mut rt, "c65");
+        let [x, y, w, h] = by_key(&rt, "navigator-connections").rect;
+        rt.wheel(x + w / 2.0, y + h / 2.0, 1600.0);
+        for _ in 0..24 {
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!visible(&rt, "nav-conn-c65"));
+        select(&mut rt, "c01");
+        select(&mut rt, "c65");
+        rt.state.desktop_connection = None;
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+        select(&mut rt, "c01");
+        for id in ["c69", "c02", "c67"] {
+            rt.state.desktop_connection = Some(id.into());
+            rt.invalidate();
+            rt.frame(1.0 / 60.0);
+        }
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(visible(&rt, "nav-conn-c67"));
+    }
+}
+
+#[test]
+fn settled_tree_keeps_no_reveal_animation_or_mount_hook() {
+    let mut rt = rt_at((960.0, 640.0), true, 72);
+    rt.pointer_leave();
+    for id in [Some("c62"), None, Some("c00"), Some("c65")] {
+        rt.state.desktop_connection = id.map(str::to_owned);
+        rt.invalidate();
+        for _ in 0..8 {
+            rt.frame(1.0 / 60.0);
+        }
+        assert!(!mounted(&rt, "navigator-connections-cursor-heartbeat"));
+        assert!(!mounted(&rt, "navigator-reveal-selection"));
+        if let Some(id) = id {
+            assert!(mounted(&rt, &format!("nav-conn-{id}")));
+        }
+    }
+}

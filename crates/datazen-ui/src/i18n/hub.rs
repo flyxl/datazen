@@ -1,6 +1,12 @@
-//! Native navigation and SQL resource terminology.
+//! Native navigation, table and SQL resource terminology.
 pub(super) fn labels(key: &str) -> Option<(&'static str, &'static str)> {
     match key {
+        "dataTable.filtersNeedLiveTable" => Some((
+            "请先连接数据库并打开数据表，再应用结构化筛选。",
+            "Connect to a database and open a table before applying structured filters.",
+        )),
+        "dataTable.freezeThrough" => Some(("冻结到此列", "Freeze through This Column")),
+        "dataTable.unfreezeColumns" => Some(("取消冻结", "Unfreeze Columns")),
         "settings.extensions.title" => Some(("驱动设置", "Driver settings")),
         "hub.otherOwner" => Some((
             "此查询属于其他连接。请切回标签上标明的连接后执行，或在当前连接中新建查询。",
@@ -113,7 +119,7 @@ pub(super) fn labels(key: &str) -> Option<(&'static str, &'static str)> {
             "收藏已更新，请重新选择。",
             "Favorites have changed. Select the entry again.",
         )),
-        "hub.saved" => Some(("SQL 文件已保存", "SQL file saved")),
+        "hub.fileSaved" => Some(("SQL 文件已保存", "SQL file saved")),
         "hub.addFavorite" => Some(("添加到 SQL 收藏", "Add to SQL favorites")),
         "hub.frequent" => Some(("常用连接", "Frequent connections")),
         "workspace.defaultTitle" => Some(("扩展应用", "Extension apps")),

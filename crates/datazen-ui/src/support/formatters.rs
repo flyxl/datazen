@@ -4,7 +4,6 @@
 //! designator is **wall clock**, not an instant. Round-tripping it through
 //! `to_iso_string` would shift it by the local UTC offset and append a bogus
 //! `Z`, so such strings are returned verbatim.
-#![allow(dead_code)] // consumers: T004 CellRenderer
 
 use serde_json::Value;
 

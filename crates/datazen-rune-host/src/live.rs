@@ -36,7 +36,10 @@ use datazen::workflow::domain::error::WorkflowError;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility};
 use datazen_driver_api::filters::{FilterCondition, FilterOperator, SortCondition};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableType, Value as Cell};
-use datazen_ui_api::native_kv::{native_kv_driver, KvRead, KvReply, NativeKvDriver};
+use datazen_driver_bundle::file as local_db;
+use datazen_driver_bundle::operations as ops;
+use datazen_ui_api::native_kv::{KvProbeError, KvRead, KvReply};
+use datazen_ui_api::ports::{ConnectionPort, PreferencesPort, TunnelPort};
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionDraft,
     ConnectionProbeError, ConnectionProfile, DashboardWidget, DatabaseNode, DesktopAdapter,
@@ -45,36 +48,17 @@ use datazen_ui_api::{
     QueryExecutionStats, SchemaNode, Snippet, TablePage, TableStructure, ValueSearchHit, Workflow,
     WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
 };
-use datazen_ui_api::{
-    FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef, QueryHistorySnapshot,
-};
+use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-/// The host's registry, in its static form: every factory the host links
-/// is admitted at construction — the registry's own constructor, not a
-/// second registration — so a type is either here or a hard error, and no
-/// test-binary link can drop an inventory registration the lazy form
-/// would scan for. E4 links the basic SKU's whole set: sqlite, the
-/// postgres family (postgresql, questdb, cloudberry), the mysql family
-/// (mysql, mariadb, doris, starrocks, manticore, ob_oracle) and redis —
-/// eleven factory ids, the same set `scripts/resolve-drivers.mjs` names
-/// the basic preset.
+/// Use the linked bundle's factories, including their shared resource providers.
 pub(crate) fn host_registry() -> DriverRegistry {
-    let factories = datazen_driver_sqlite::factories()
-        .into_iter()
-        .chain(datazen_driver_postgres::factories())
-        .chain(datazen_driver_mysql::factories())
-        .chain(datazen_driver_redis::factories());
-    #[cfg(feature = "driver-mongodb")]
-    let factories = factories.chain(datazen_driver_mongodb::factories());
-    DriverRegistry::with_factories(factories)
+    DriverRegistry::with_factories(datazen_driver_bundle::factories())
         .expect("the basic driver factories admit at construction")
 }
 
-#[path = "live/ai_egress_settings.rs"]
-mod ai_egress_settings;
 #[path = "live/binary_cell_file.rs"]
 mod binary_cell_file;
 #[path = "live/grid_export.rs"]
@@ -96,6 +80,8 @@ mod native_kv_string_search;
 mod native_mcp_admin;
 #[path = "live/navigator_batch_export.rs"]
 mod navigator_batch_export;
+#[path = "live/preferences.rs"]
+mod preferences;
 #[path = "live/query_catalog_refresh.rs"]
 mod query_catalog_refresh;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -120,22 +106,21 @@ use datazen_ui_api::native_table_time_display as time_display_dto;
 mod native_admin_create;
 #[path = "live/native_close_database.rs"]
 mod native_close_database;
-#[path = "live/native_drop_database.rs"]
-mod native_drop_database;
-#[path = "live/native_drop_relation.rs"]
-mod native_drop_relation;
-#[path = "live/native_drop_schema.rs"]
-mod native_drop_schema;
-#[path = "live/native_truncate_table.rs"]
-mod native_truncate_table;
+mod native_drop;
+use native_drop::DropObject;
+mod native_relation;
+use native_relation::RelationAction;
+mod job_admission;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
 mod navigator_values;
+mod sql_jobs;
 mod toolbar_clear;
 use live_table_targets::LiveTableTargets;
 #[cfg(test)]
 #[path = "live/data_browsing_settings_tests.rs"]
 mod data_browsing_settings_tests;
+mod driver_catalog;
 mod editor_transactions;
 mod fk_prediction;
 #[path = "live_backup_window_port.rs"]
@@ -175,8 +160,6 @@ mod live_result_write;
 mod live_sql_format;
 #[path = "live_sql_transfer.rs"]
 mod live_sql_transfer;
-#[path = "live_sqlite_script.rs"]
-mod live_sqlite_script;
 #[path = "live_sync.rs"]
 mod live_sync;
 #[path = "live_sync_child.rs"]
@@ -196,8 +179,13 @@ mod query_dashboard;
 #[cfg(test)]
 #[path = "live/query_dashboard_tests.rs"]
 mod query_dashboard_tests;
+mod query_script;
 pub(crate) mod report_monitor;
 mod table_toolbar;
+#[path = "live_transfer/insert.rs"]
+mod transfer_insert;
+#[path = "live_transfer/support.rs"]
+mod transfer_support;
 use datazen_ui_api::native_csv_import::{CsvImportChoice, CsvImportReview, ImportWrite};
 use datazen_ui_api::native_migration_profiles as migration_profiles;
 #[path = "live_query_tool_metadata.rs"]
@@ -207,8 +195,7 @@ use datazen_ui_api::native_query_tool_metadata::{
     ReadReply as QueryToolReadReply, ReadRequest as QueryToolReadRequest,
 };
 use datazen_ui_api::native_transfer::{
-    NativeSchemaDiff, NativeSyncPreview, NativeTransferRequest, SqliteReadComparison,
-    TransferCatalog, TransferChoice, TransferSide,
+    FileReadComparison, NativeTransferRequest, TransferChoice, TransferSide,
 };
 
 enum WorkflowRunTarget {
@@ -302,63 +289,19 @@ enum HostJob {
         datazen_ui_api::native_navigator_objects::Request,
         std::sync::mpsc::Sender<Result<datazen_ui_api::native_navigator_objects::Reply, String>>,
     ),
-    DescribeAdminCreate {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        command: String,
-        reply: std::sync::mpsc::Sender<
-            Result<datazen_ui_api::native_admin_create::Definition, String>,
-        >,
-    },
-    SubmitAdminCreate {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        command: String,
-        input: Vec<(String, String)>,
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
-    },
-    DropDatabase {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
-    },
-    CloseDatabase {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-        reply: std::sync::mpsc::Sender<Result<bool, String>>,
-    },
-    DropSchema {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-        schema: String,
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
-    },
-    DropRelation {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeStructureTarget,
-        kind: datazen_ui_api::NativeRelationKind,
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
-    },
-    TruncateTable {
-        session: QueuedSqlAdmission,
-        target: datazen_ui_api::NativeStructureTarget,
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
-    },
+    SqlCommand(sql_jobs::Command),
     DetachedSync(live_sync_child::Envelope),
     NativePrompts {
         epoch: u64,
         request: datazen_ui_api::native_prompts::NativePromptRequest,
     },
-    ReadSqliteSchemaCatalog {
+    ReadFileSchemaCatalog {
         epoch: u32,
         side: TransferSide,
         choice: TransferChoice,
         expected_file: Option<String>,
     },
-    ReadNamedSqliteTransferTable {
+    ReadNamedFileTransferTable {
         epoch: u32,
         side: TransferSide,
         choice: TransferChoice,
@@ -393,11 +336,11 @@ enum HostJob {
     },
     CompareNativeSchema {
         epoch: u32,
-        request: SqliteReadComparison,
+        request: FileReadComparison,
     },
     PreviewNativeSync {
         epoch: u32,
-        request: SqliteReadComparison,
+        request: FileReadComparison,
     },
     ReviewNativeCsv {
         epoch: u32,
@@ -415,7 +358,7 @@ enum HostJob {
         request_id: u64,
         config: datazen_driver_api::ConnectionConfig,
     },
-    ProbeRedis {
+    ProbeKv {
         epoch: u64,
         config: datazen_driver_api::ConnectionConfig,
     },
@@ -667,9 +610,7 @@ enum HostJob {
         history_sql: Option<String>,
         stop: Arc<std::sync::atomic::AtomicBool>,
         script: bool,
-        target: Option<datazen_ui_api::NativeQueryDatabase>,
-        owner: Option<ScopedQueryOwner>,
-        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
+        scope: Option<ScopedQuery>,
         configured_limit: Option<u32>,
     },
     ExplainQuery {
@@ -687,146 +628,16 @@ type StructureFkSidecar = (
     Vec<datazen_ui_api::NativeForeignKeyActions>,
 );
 
+use self::HostAnswer::Deliver;
+
 /// A finished job on the answer channel.
 enum HostAnswer {
-    NativeMcpClient {
-        epoch: u64,
-        action: datazen_ui_api::NativeMcpClientAction,
-        result: Result<datazen_ui_api::NativeMcpClientSnapshot, String>,
-    },
-    DashboardScheduleUpdated,
-    DashboardNotification {
-        title: String,
-        body: String,
-    },
-
-    TableReadPreview {
-        epoch: u64,
-        result: Result<datazen_ui_api::NativeAppliedTablePlan, String>,
-    },
-    NativePrompts {
-        epoch: u64,
-        result: Result<datazen_ui_api::native_prompts::NativePromptView, String>,
-    },
-    SqliteSchemaCatalogRead {
-        epoch: u32,
-        side: TransferSide,
-        result:
-            Result<TransferCatalog, datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure>,
-    },
-    NativeTransferRead {
-        epoch: u32,
-        side: TransferSide,
-        result: Result<TransferCatalog, String>,
-    },
-    NativeTransferReviewed {
-        epoch: u32,
-        result: Result<datazen_ui_api::native_transfer::NativeTransferReview, String>,
-    },
-    NativeMigrationHistoryRead {
-        epoch: u64,
-        operation: datazen_ui_api::native_transfer::MigrationOperation,
-        result: Result<Vec<datazen_ui_api::native_transfer::NativeMigrationHistoryRow>, String>,
-    },
-    NativeMigrationProfiles {
-        epoch: u64,
-        kind: migration_profiles::Kind,
-        result: Result<migration_profiles::Reply, migration_profiles::Error>,
-    },
-    NativeSyncHistoryRecovered {
-        epoch: u64,
-        result: Result<
-            datazen_ui_api::native_transfer::NativeSyncHistoryRecovery,
-            datazen_ui_api::native_transfer::NativeSyncHistoryError,
-        >,
-    },
-    NativeTransferFinished {
-        epoch: u32,
-        result: Result<u64, String>,
-    },
-    NativeSchemaCompared {
-        epoch: u32,
-        result: Result<NativeSchemaDiff, String>,
-    },
-    NativeSyncPreviewed {
-        epoch: u32,
-        result: Result<NativeSyncPreview, String>,
-    },
-    NativeCsvReviewed {
-        epoch: u32,
-        result: Result<CsvImportReview, String>,
-    },
-    NativeCsvAppended {
-        epoch: u32,
-        result: Result<datazen_ui_api::ImportRunResult, String>,
-    },
-    ConnectionProbed {
-        request_id: u64,
-        result: Result<(), ConnectionProbeError>,
-    },
-    RedisProbed {
-        epoch: u64,
-        result: Result<(), String>,
-    },
-    KvRead {
-        request: KvRead,
-        result: Result<KvReply, String>,
-    },
-    Connection {
-        generation: u32,
-        id: String,
-        catalog: Result<Catalog, String>,
-    },
-    QueryCompletionRefreshed {
-        serial: u64,
-        connection_id: String,
-        result: Result<Catalog, String>,
-    },
-    ValueSearched {
-        generation: u32,
-        hits: Result<Vec<ValueSearchHit>, String>,
-    },
-    WorkflowRun {
-        generation: u32,
-        results: Result<datazen_ui_api::NativeWorkflowRun, String>,
-    },
-    TablePage {
-        generation: u32,
-        page: Result<NativeTablePage, String>,
-    },
-    TableTransaction {
-        generation: u32,
-        snapshot: datazen_ui_api::native_table_transaction::Snapshot,
-    },
-    /// One table's four-part structure (or its failure sentence) (E1).
+    /// Ready for the UI. The remaining cases need host-side state or validation.
+    Deliver(AdapterDelivery),
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     RetainedTableTimeDisplay {
         request: time_display_dto::Candidate,
         result: Result<retained_time_display::Offer, TimeDisplayReadRefusal>,
-    },
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    RetainedTableTimeDisplayCommitted {
-        ack: time_display_dto::Ack,
-        committed: bool,
-    },
-    BoundTable {
-        generation: u32,
-        target: datazen_ui_api::NativeStructureTarget,
-        result: Result<NativeTablePage, String>,
-    },
-    BoundStructure {
-        generation: u32,
-        target: datazen_ui_api::NativeStructureTarget,
-        result: Result<TableStructure, String>,
-    },
-    QueryCompletionColumns {
-        serial: u64,
-        target: datazen_ui_api::NativeStructureTarget,
-        result: Result<Vec<String>, String>,
-    },
-    ColumnStats {
-        revision: u64,
-        result: Result<datazen_ui_api::native_column_stats::NativeColumnStats, String>,
     },
     Structure {
         generation: u32,
@@ -842,63 +653,12 @@ enum HostAnswer {
         feature = "native-workflow-widget-run"
     ))]
     NativeIntegerTableRan(legacy_dashboard_report::stock::Answer),
-    NativeDashboardQueryRefreshed {
-        request: datazen_ui_api::NativeDashboardQueryRefresh,
-        result: Result<(), datazen_ui_api::NativeDashboardCaptureError>,
-    },
     /// One widget's chart bars (or its failure sentence) (E2).
     WidgetBars {
         generation: u32,
         id: u64,
         bars: Result<Vec<(String, u32)>, String>,
         alert_fired: bool,
-    },
-    /// One table's inbound references (or its failure sentence) (E3).
-    InboundRefs {
-        generation: u32,
-        table: String,
-        refs: Result<Vec<InboundRef>, String>,
-    },
-    CommitCount {
-        generation: u32,
-        count: Result<u32, String>,
-    },
-    CellPreviewRead {
-        nonce: u32,
-        result: Result<datazen_ui_api::CellEditPreview, String>,
-    },
-    QueryHistoryRead {
-        generation: u32,
-        result: Result<QueryHistorySnapshot, String>,
-    },
-    ToolbarQueryHistorySearched {
-        generation: u32,
-        result: Result<
-            datazen_ui_api::ToolbarQueryHistorySearchPage,
-            datazen_ui_api::ToolbarQueryHistorySearchError,
-        >,
-    },
-    ToolbarFavoritesRead {
-        generation: u64,
-        result:
-            Result<datazen_ui_api::ToolbarFavoritesSnapshot, datazen_ui_api::ToolbarFavoritesError>,
-    },
-    ToolbarHistoryClear {
-        epoch: u64,
-        result: Result<
-            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearOutcome,
-            datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError,
-        >,
-    },
-    GlobalQueryHistoryRead {
-        epoch: datazen_ui_api::GlobalQueryHistoryEpoch,
-        result: Result<datazen_ui_api::GlobalQueryHistoryPage, String>,
-    },
-    QueryTerminal {
-        generation: u32,
-    },
-    QueryStopRejected {
-        generation: u32,
     },
     QueryPage {
         generation: u32,
@@ -907,39 +667,6 @@ enum HostAnswer {
         artifact: Option<NativeQueryArtifact>,
         published: Option<datazen_ui_api::NativePublishedQueryResults>,
         native_block_reason: Option<datazen_ui_api::NativeQueryBlockReason>,
-    },
-    HistoryRowDeleted {
-        request: u64,
-        result: Result<u64, String>,
-    },
-    HistorySqlSaved {
-        export_id: u64,
-        result: Result<(), String>,
-    },
-    WorkflowCsvSaved {
-        export_id: u64,
-        result: Result<(), String>,
-    },
-    NativeQueryEditsCommitted {
-        result_id: u32,
-        outcome: datazen_ui_api::NativeQueryEditsOutcome,
-    },
-    #[cfg(unix)]
-    NativeTunnelProbeFinished {
-        epoch: u64,
-        result: Result<u64, datazen_ui_api::NativeTunnelProbeError>,
-    },
-    NativeChartSaved {
-        owner: datazen_ui_api::NativeChartExportOwner,
-        result: Result<(), String>,
-    },
-    PublishedQueryArtifactSaved {
-        result_id: u32,
-        result: Result<(String, u64), String>,
-    },
-    NativeQueryExportSaved {
-        result_id: u32,
-        result: Result<(), String>,
     },
     QueryScriptPages {
         generation: u32,
@@ -956,9 +683,10 @@ enum HostAnswer {
 #[derive(Default)]
 struct LiveSession {
     _tunnel: Option<crate::live_tunnels::route::Lease>,
-    redis_config: Option<[u8; 32]>,
+    kv_config: Option<[u8; 32]>,
     generation: u32,
-    kv: Option<(NativeKvDriver, u32)>,
+    // A retained handle keeps its original epoch across foreground activations.
+    kv_epoch: Option<u32>,
     kv_state: native_kv::KvSessionState,
     driver: Option<Arc<dyn DatabaseDriver>>,
     handle: Option<ConnectionHandle>,
@@ -968,7 +696,7 @@ struct LiveSession {
     dashboard_save_database_verified: bool,
     workspace_sql_file_services: std::collections::HashMap<String, String>,
     dashboard_databases: Vec<String>,
-    sqlite_backup_identity: Option<String>,
+    opened_file_identity: Option<String>,
     // Immutable provenance for this open. Never refresh from the current
     // profile on a report click, including after an object-filter save.
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
@@ -1000,15 +728,15 @@ fn csv_opened_identity(
     }
     if target.connection != choice.connection_id
         || target.table != choice.table
-        || target.database != "main"
-        || target.schema != "main"
+        || target.database != local_db::CATALOG
+        || target.schema != local_db::CATALOG
         || bound_structure::resolve(target, &current).is_none()
         || bound_structure::is_view(target, &current)
     {
         return Err(bound_structure::STALE.into());
     }
     current
-        .sqlite_backup_identity
+        .opened_file_identity
         .clone()
         .map(Some)
         .ok_or_else(|| bound_structure::STALE.into())
@@ -1100,7 +828,7 @@ enum QueuedSqlAdmission {
 
 impl QueuedSqlAdmission {
     fn snapshot(session: &LiveSession) -> Option<QueuedSqlOwner> {
-        if session.kv.is_some()
+        if session.kv_epoch.is_some()
             || session.driver.as_ref()?.driver_category() != datazen_driver_api::DriverCategory::Sql
         {
             return None;
@@ -1149,16 +877,26 @@ impl QueuedSqlAdmission {
         match self {
             Self::Legacy => true,
             Self::Unavailable => false,
-            Self::ExactSql(expected) => live
+            _ => live
                 .lock()
-                .is_ok_and(|session| &Self::snapshot(&session) == expected),
+                .is_ok_and(|session| self.matches_session(&session)),
+        }
+    }
+
+    /// Check the already locked session. Callers must not release the lock
+    /// between this check and obtaining the driver handle for that session.
+    fn matches_session(&self, session: &LiveSession) -> bool {
+        match self {
+            Self::Legacy => true,
+            Self::Unavailable => false,
+            Self::ExactSql(expected) => &Self::snapshot(session) == expected,
             Self::ExactAsk {
                 owner,
                 default_database,
-            } => live.lock().is_ok_and(|session| {
-                Self::snapshot(&session).as_ref() == Some(owner)
+            } => {
+                Self::snapshot(session).as_ref() == Some(owner)
                     && session.database.as_ref() == Some(default_database)
-            }),
+            }
         }
     }
 }
@@ -1198,16 +936,25 @@ fn toolbar_favorites_owner(
 
 /// An ordinary query explicitly targeted by the live editor. Carry the
 /// session generation through the worker queue, even when names repeat.
-struct ScopedQueryOwner {
+struct ScopedQuery {
+    target: datazen_ui_api::NativeQueryDatabase,
     session_generation: u32,
     editor_tab: Option<u32>,
-    query_block_attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
+    attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
 }
 
-impl ScopedQueryOwner {
-    fn allows(&self, session: &LiveSession, target: &datazen_ui_api::NativeQueryDatabase) -> bool {
+impl ScopedQuery {
+    fn allows(&self, session: &LiveSession) -> bool {
         self.session_generation == session.generation
-            && session.allows_editor_query_database(target)
+            && session.allows_editor_query_database(&self.target)
+    }
+
+    fn block_reason(&self) -> Option<datazen_ui_api::NativeQueryBlockReason> {
+        Some(datazen_ui_api::NativeQueryBlockReason::ReadOnly {
+            editor_tab: self.editor_tab?,
+            target: self.target.clone(),
+            attachment: self.attachment.clone()?,
+        })
     }
 }
 
@@ -1244,11 +991,8 @@ impl LiveSession {
                 && self.connection.as_deref() == Some(target.connection_id.as_str())
                 && (self.database.as_deref() == Some(target.database.as_str())
                     || (self.database.is_none()
-                        && target.database == "main"
-                        && self
-                            .driver
-                            .as_ref()
-                            .is_some_and(|driver| driver.driver_type() == "sqlite"))))
+                        && self.query_editor().and_then(|e| e.implicit_database)
+                            == Some(target.database.as_str()))))
     }
 
     fn supports_query_explain(&self) -> bool {
@@ -1264,8 +1008,8 @@ impl LiveSession {
 
     fn backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
         if !self.is_open()
-            || self.sqlite_backup_identity.is_none()
-            || self.driver.as_ref()?.driver_type() != "sqlite"
+            || self.opened_file_identity.is_none()
+            || !local_db::supports(&self.driver.as_ref()?.driver_type())
         {
             return None;
         }
@@ -1281,10 +1025,15 @@ impl LiveSession {
     }
 }
 
+mod connection_draft;
+use connection_draft::{
+    connection_draft_record, probe_connection, probe_draft, saved_connection_draft_record,
+    ProbeRoute,
+};
 mod inline_tunnel;
+mod kv_recent;
 mod native_driver_settings;
-mod redis_recent;
-mod retained_redis;
+mod retained_kv;
 mod saved_delete;
 #[cfg(unix)]
 use saved_delete::close_saved_delete_owner;
@@ -1448,10 +1197,7 @@ pub struct LiveAdapter {
     language_pack_install: crate::installed_language_packs::InstallReviewSlot,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     active_custom_language: Option<Arc<datazen_ui_api::LanguagePackMessages>>,
-    connection_ports: std::collections::BTreeMap<String, u16>,
-    driver_settings_contributions: Vec<datazen_ui_api::NativeDriverSettingsContribution>,
-    file_connection_engines: std::collections::BTreeSet<String>,
-    ssh_connection_engines: std::collections::BTreeSet<String>,
+    drivers: Arc<driver_catalog::DriverCatalog>,
     query_stops: std::collections::HashMap<u32, Arc<std::sync::atomic::AtomicBool>>,
     /// Jobs to the worker.
     jobs: Mutex<tokio::sync::mpsc::UnboundedSender<HostJob>>,
@@ -1604,7 +1350,7 @@ pub struct LiveAdapter {
         Mutex<
             Option<(
                 workflow_widget_ui::Ticket,
-                Arc<datazen_driver_sqlite::ProjectionMainProof>,
+                Arc<datazen_driver_bundle::file::ProjectionMainProof>,
             )>,
         >,
     >,
@@ -1613,7 +1359,14 @@ pub struct LiveAdapter {
     /// workflow and widget query paths carry the same config revision the
     /// runtime's sessions were opened with.
     profiles: Arc<crate::backend::HostProfiles>,
+    // Last so the adapter's own job senders have already been dropped.
+    #[cfg(test)]
+    _fixture_worker: fixture_worker::Guard,
 }
+
+#[cfg(test)]
+#[path = "live/fixture_worker.rs"]
+mod fixture_worker;
 
 // The sync reads' own session over the live connection — deleted with the
 // sync session itself (E3): the reads it served now run on the worker's
@@ -1717,16 +1470,16 @@ impl LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
     fn native_workflow_widget_owner(&self) -> Option<(QueuedSqlOwner, String)> {
         let live = self.session.lock().ok()?;
-        let sqlite = datazen_driver_sqlite::factory().create();
+        let provider = local_db::driver();
         if !live.read_only
-            || live.database.as_deref() != Some("main")
-            || !Arc::ptr_eq(live.driver.as_ref()?, &sqlite)
+            || live.database.as_deref() != Some(local_db::CATALOG)
+            || !Arc::ptr_eq(live.driver.as_ref()?, &provider)
         {
             return None;
         }
         Some((
             QueuedSqlAdmission::snapshot(&live)?,
-            live.sqlite_backup_identity.clone()?,
+            live.opened_file_identity.clone()?,
         ))
     }
 
@@ -1920,33 +1673,10 @@ impl LiveAdapter {
         let (answer_tx, answer_rx) = std::sync::mpsc::channel::<HostAnswer>();
         let registry = Arc::new(host_registry());
         // Resolve the admitted driver metadata at startup, not on a form press.
-        let (
-            connection_ports,
-            file_connection_engines,
-            ssh_connection_engines,
-            driver_settings_contributions,
-        ) = futures_executor::block_on(async {
-            let mut ports = std::collections::BTreeMap::new();
-            let mut file_engines = std::collections::BTreeSet::new();
-            let mut ssh_engines = std::collections::BTreeSet::new();
-            let mut settings_contributions = Vec::new();
-            for engine in registry.available_types() {
-                if let Some(driver) = registry.get(&engine).await {
-                    settings_contributions
-                        .extend(native_driver_settings::admitted_contribution(&engine));
-                    if let Some(port) = driver.default_port() {
-                        ports.insert(engine.clone(), port);
-                        if driver.driver_category() == datazen_driver_api::DriverCategory::Sql {
-                            ssh_engines.insert(engine.clone());
-                        }
-                    }
-                    if driver.database_names_location() {
-                        file_engines.insert(engine);
-                    }
-                }
-            }
-            (ports, file_engines, ssh_engines, settings_contributions)
-        });
+        let drivers = Arc::new(futures_executor::block_on(
+            driver_catalog::DriverCatalog::load(&registry),
+        ));
+        let worker_drivers = Arc::clone(&drivers);
         // N5: the execution runtime over the three host parts, sharing the
         // one repository with the adapter's connection use case.
         let monitor_policy = Arc::new(std::sync::OnceLock::new());
@@ -2001,7 +1731,7 @@ impl LiveAdapter {
         let settings_document = Arc::new(Mutex::new(
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
-        native_driver_settings::sync_redis_flush_gate(&settings_document);
+        native_driver_settings::initialize(&settings_document);
         #[cfg(feature = "native-sql-formatter")]
         let workflow_format = file_repository
             .clone()
@@ -2121,7 +1851,7 @@ impl LiveAdapter {
         let mut saved_delete = file_repository
             .clone()
             .map(crate::saved_delete_controller::SavedDeleteController::new);
-        thread::Builder::new()
+        let _worker = thread::Builder::new()
             .name("datazen-live-jobs".into())
             .spawn(move || {
                 // One runtime for the worker's whole life; every job's async
@@ -2183,78 +1913,54 @@ impl LiveAdapter {
                                     let _ = reply.send(Err(navigator_objects::UNAVAILABLE.into()));
                                     continue;
                                 }
-                                HostJob::DescribeAdminCreate { reply, .. } => {
-                                    let _ = reply.send(Err(native_admin_create::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::SubmitAdminCreate { reply, .. } => {
-                                    let _ = reply.send(Err(native_admin_create::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::DropDatabase { reply, .. } => {
-                                    let _ = reply.send(Err(native_drop_database::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::CloseDatabase { reply, .. } => {
-                                    let _ = reply.send(Err(native_close_database::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::DropSchema { reply, .. } => {
-                                    let _ = reply.send(Err(native_drop_schema::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::DropRelation { reply, .. } => {
-                                    let _ = reply.send(Err(native_drop_relation::UNAVAILABLE.into()));
-                                    continue;
-                                }
-                                HostJob::TruncateTable { reply, .. } => {
-                                    let _ = reply.send(Err(native_truncate_table::UNAVAILABLE.into()));
+                                HostJob::SqlCommand(command) => {
+                                    command(sql_jobs::Worker::Unavailable);
                                     continue;
                                 }
                                 HostJob::DetachedSync(job) => {
                                     job.unavailable();
                                     continue;
                                 }
-                                HostJob::NativeMcpClient { epoch, action } => HostAnswer::NativeMcpClient {
+                                HostJob::NativeMcpClient { epoch, action } => Deliver(AdapterDelivery::NativeMcpClient {
                                     epoch,
                                     action,
                                     result: Err("The MCP client worker could not start.".into()),
-                                },
-                                HostJob::NativePrompts { epoch, .. } => HostAnswer::NativePrompts {
+                                }),
+                                HostJob::NativePrompts { epoch, .. } => Deliver(AdapterDelivery::NativePrompts {
                                     epoch, result: Err(live_prompts::UNAVAILABLE.into()),
-                                },
-                                HostJob::ReadSqliteSchemaCatalog { epoch, side, .. } => HostAnswer::SqliteSchemaCatalogRead {
+                                }),
+                                HostJob::ReadFileSchemaCatalog { epoch, side, .. } => Deliver(AdapterDelivery::FileSchemaCatalogRead {
                                     epoch, side, result: Err(live_transfer::schema_catalog_reselect()),
-                                },
-                                HostJob::ReadNamedSqliteTransferTable { epoch, side, .. }
-                                | HostJob::ReadNativeTransfer { epoch, side, .. } => HostAnswer::NativeTransferRead {
+                                }),
+                                HostJob::ReadNamedFileTransferTable { epoch, side, .. }
+                                | HostJob::ReadNativeTransfer { epoch, side, .. } => Deliver(AdapterDelivery::NativeTransferRead {
                                     epoch, side, result: Err("The transfer worker could not start.".into()),
-                                },
-                                HostJob::ReviewNativeTransfer { epoch, .. } => HostAnswer::NativeTransferReviewed { epoch, result: Err("The transfer worker could not start.".into()) },
-                                HostJob::ReadNativeMigrationHistory { epoch, operation } => HostAnswer::NativeMigrationHistoryRead {
+                                }),
+                                HostJob::ReviewNativeTransfer { epoch, .. } => Deliver(AdapterDelivery::NativeTransferReviewed { epoch, result: Err("The transfer worker could not start.".into()) }),
+                                HostJob::ReadNativeMigrationHistory { epoch, operation } => Deliver(AdapterDelivery::NativeMigrationHistoryRead {
                                     epoch, operation, result: Err("Could not read migration run history.".into()),
-                                },
-                                HostJob::NativeMigrationProfiles { epoch, kind, .. } => HostAnswer::NativeMigrationProfiles {
+                                }),
+                                HostJob::NativeMigrationProfiles { epoch, kind, .. } => Deliver(AdapterDelivery::NativeMigrationProfiles {
                                     epoch, kind, result: Err(migration_profiles::Error::Unavailable),
-                                },
-                                HostJob::RecoverNativeSyncHistory { epoch, .. } => HostAnswer::NativeSyncHistoryRecovered {
+                                }),
+                                HostJob::RecoverNativeSyncHistory { epoch, .. } => Deliver(AdapterDelivery::NativeSyncHistoryRecovered {
                                     epoch, result: Err(datazen_ui_api::native_transfer::NativeSyncHistoryError::Unavailable),
-                                },
-                                HostJob::RunNativeTransfer { epoch, .. } => HostAnswer::NativeTransferFinished {
+                                }),
+                                HostJob::RunNativeTransfer { epoch, .. } => Deliver(AdapterDelivery::NativeTransferFinished {
                                     epoch, result: Err("The transfer worker could not start.".into()),
-                                },
-                                HostJob::ReviewNativeCsv { epoch, .. } => HostAnswer::NativeCsvReviewed {
+                                }),
+                                HostJob::ReviewNativeCsv { epoch, .. } => Deliver(AdapterDelivery::NativeCsvReviewed {
                                     epoch, result: Err("The CSV preview worker could not start.".into()),
-                                },
-                                HostJob::AppendNativeCsv { epoch, .. } => HostAnswer::NativeCsvAppended {
+                                }),
+                                HostJob::AppendNativeCsv { epoch, .. } => Deliver(AdapterDelivery::NativeCsvAppended {
                                     epoch, result: Err("The CSV import worker could not start.".into()),
-                                },
-                                HostJob::PreviewNativeSync { epoch, .. } => HostAnswer::NativeSyncPreviewed {
+                                }),
+                                HostJob::PreviewNativeSync { epoch, .. } => Deliver(AdapterDelivery::NativeSyncPreviewed {
                                     epoch, result: Err("The data sync preview worker could not start.".into()),
-                                },
-                                HostJob::CompareNativeSchema { epoch, .. } => HostAnswer::NativeSchemaCompared {
+                                }),
+                                HostJob::CompareNativeSchema { epoch, .. } => Deliver(AdapterDelivery::NativeSchemaCompared {
                                     epoch, result: Err("The schema comparison worker could not start.".into()),
-                                },
+                                }),
                                 HostJob::ReadQueryTool { request, reply } => {
                                     let _ = reply.send(QueryToolReadReply {
                                         request,
@@ -2267,12 +1973,12 @@ impl LiveAdapter {
                                     continue;
                                 }
                                 HostJob::CloseKv { .. } | HostJob::RetireEditedConnection { .. } => continue,
-                                HostJob::ProbeConnection { request_id, .. } => HostAnswer::ConnectionProbed {
+                                HostJob::ProbeConnection { request_id, .. } => Deliver(AdapterDelivery::ConnectionProbed {
                                     request_id, result: Err(ConnectionProbeError::Unavailable),
-                                },
-                                HostJob::ProbeRedis { epoch, .. } => HostAnswer::RedisProbed {
-                                    epoch, result: Err("The Redis connection test is unavailable.".into()),
-                                },
+                                }),
+                                HostJob::ProbeKv { epoch, .. } => Deliver(AdapterDelivery::KvProbed {
+                                    epoch, result: Err(KvProbeError::Unavailable),
+                                }),
                                 HostJob::NativeKvAllSearch { request, reply, .. } => {
                                     let _ = reply.send(datazen_ui_api::NativeKvAllSearchDelivery {
                                         request, result: Err(datazen_ui_api::NativeKvStringSearchError::Unavailable),
@@ -2285,35 +1991,35 @@ impl LiveAdapter {
                                     });
                                     continue;
                                 }
-                                HostJob::ReadKv(_, request) => HostAnswer::KvRead {
+                                HostJob::ReadKv(_, request) => Deliver(AdapterDelivery::KvRead {
                                     request,
                                     result: Err("the job runtime did not start".into()),
-                                },
-                                HostJob::OpenConnection { generation, id } => HostAnswer::Connection {
+                                }),
+                                HostJob::OpenConnection { generation, id } => Deliver(AdapterDelivery::ConnectionOpened {
                                     generation,
                                     id,
                                     catalog: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::RefreshQueryCompletion { serial, connection_id, .. } => HostAnswer::QueryCompletionRefreshed {
+                                }),
+                                HostJob::RefreshQueryCompletion { serial, connection_id, .. } => Deliver(AdapterDelivery::QueryCompletionRefreshed {
                                     serial,
                                     connection_id,
                                     result: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::PreviewTableRead { epoch, .. } => HostAnswer::TableReadPreview {
+                                }),
+                                HostJob::PreviewTableRead { epoch, .. } => Deliver(AdapterDelivery::TableReadPreview {
                                     epoch, result: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::ReadTable { generation, .. } => HostAnswer::TablePage {
+                                }),
+                                HostJob::ReadTable { generation, .. } => Deliver(AdapterDelivery::NativeTablePage {
                                     generation,
                                     page: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::TableTransaction { generation, .. } => HostAnswer::TableTransaction {
+                                }),
+                                HostJob::TableTransaction { generation, .. } => Deliver(AdapterDelivery::NativeTableTransaction {
                                     generation,
                                     snapshot: datazen_ui_api::native_table_transaction::Snapshot {
                                         state: datazen_ui_api::native_table_transaction::State::Unknown,
                                         lost: false,
                                         error: Some("The table transaction worker did not start.".into()),
                                     },
-                                },
+                                }),
                                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                                 HostJob::ReadRetainedTableTimeDisplay(request) => HostAnswer::RetainedTableTimeDisplay {
                                     request, result: Err(TimeDisplayReadRefusal::ReadFailed),
@@ -2321,20 +2027,20 @@ impl LiveAdapter {
                                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                                 HostJob::AcceptRetainedTableTimeDisplay(ack) => {
                                     worker_time_display.finish(&ack);
-                                    HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed: false }
+                                    Deliver(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed: false })
                                 }
-                                HostJob::ReadBoundTable { generation, target, .. } => HostAnswer::BoundTable {
+                                HostJob::ReadBoundTable { generation, target, .. } => Deliver(AdapterDelivery::BoundTable {
                                     generation, target, result: Err("The table worker could not start.".into()),
-                                },
-                                HostJob::ReadColumnStats { revision, .. } => HostAnswer::ColumnStats {
+                                }),
+                                HostJob::ReadColumnStats { revision, .. } => Deliver(AdapterDelivery::ColumnStats {
                                     revision, result: Err(bound_structure::STALE.into()),
-                                },
-                                HostJob::ReadQueryCompletionColumns { serial, target, .. } => HostAnswer::QueryCompletionColumns {
+                                }),
+                                HostJob::ReadQueryCompletionColumns { serial, target, .. } => Deliver(AdapterDelivery::QueryCompletionColumns {
                                     serial, target, result: Err("The metadata worker could not start.".into()),
-                                },
-                                HostJob::ReadBoundStructure { generation, target, .. } => HostAnswer::BoundStructure {
+                                }),
+                                HostJob::ReadBoundStructure { generation, target, .. } => Deliver(AdapterDelivery::BoundStructure {
                                     generation, target, result: Err("The structure worker could not start.".into()),
-                                },
+                                }),
                                 HostJob::ReadErCatalog { request, reply, .. } => {
                                     use datazen_ui_api::native_er_catalog::{Error, Reply};
                                     let _ = reply.send(Reply { request, result: Err(Error::Unavailable) });
@@ -2365,10 +2071,10 @@ impl LiveAdapter {
                                     )),
                                 },
                                 HostJob::RefreshNativeDashboardQuery(request) =>
-                                    HostAnswer::NativeDashboardQueryRefreshed {
+                                    Deliver(AdapterDelivery::NativeDashboardQueryRefreshed {
                                         request,
                                         result: Err(datazen_ui_api::NativeDashboardCaptureError::Unavailable),
-                                    },
+                                    }),
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                                 HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
                                     legacy_dashboard_report::Answer {job,result:Err(datazen_ui_api::native_legacy_dashboard_report::RunError::Unavailable)}),
@@ -2382,79 +2088,79 @@ impl LiveAdapter {
                                     bars: Err(format!("the job runtime did not start: {error}")),
                                     alert_fired: false,
                                 },
-                                HostJob::InboundRefs { generation, .. } => HostAnswer::InboundRefs {
+                                HostJob::InboundRefs { generation, .. } => Deliver(AdapterDelivery::InboundRefsRead {
                                     generation,
                                     table: String::new(),
                                     refs: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::CommitCells { generation, .. } => HostAnswer::CommitCount {
+                                }),
+                                HostJob::CommitCells { generation, .. } => Deliver(AdapterDelivery::CommitCount {
                                     generation,
                                     count: Err(format!("the job runtime did not start: {error}")),
-                                },
-                                HostJob::PreviewCells { nonce, .. } => HostAnswer::CellPreviewRead {
+                                }),
+                                HostJob::PreviewCells { nonce, .. } => Deliver(AdapterDelivery::CellPreviewRead {
                                     nonce,
                                     result: Err("The preview worker did not start.".into()),
-                                },
-                                HostJob::DeleteHistoryRow { request, .. } => HostAnswer::HistoryRowDeleted { request, result: Err("History worker unavailable".into()) },
-                                HostJob::SaveHistorySql { export_id, .. } => HostAnswer::HistorySqlSaved {
+                                }),
+                                HostJob::DeleteHistoryRow { request, .. } => Deliver(AdapterDelivery::HistoryRowDeleted { request, result: Err("History worker unavailable".into()) }),
+                                HostJob::SaveHistorySql { export_id, .. } => Deliver(AdapterDelivery::HistorySqlSaved {
                                     export_id, result: Err("History export worker unavailable".into()),
-                                },
+                                }),
                                 HostJob::SaveWorkflowCsv { export_id, .. } =>
-                                    HostAnswer::WorkflowCsvSaved {
+                                    Deliver(AdapterDelivery::WorkflowCsvSaved {
                                         export_id,
                                         result: Err("The result export worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::ReleaseNativeQueryResult { .. } => continue,
-                                HostJob::CommitNativeQueryEdits(request) => HostAnswer::NativeQueryEditsCommitted {
+                                HostJob::CommitNativeQueryEdits(request) => Deliver(AdapterDelivery::NativeQueryEditsCommitted {
                                     result_id: request.result_id, outcome: datazen_ui_api::NativeQueryEditsOutcome {
                                         error: Some("The query write worker did not start.".into()),
                                         ..Default::default()
                                     },
-                                },
+                                }),
                                 #[cfg(unix)]
-                                HostJob::ProbeNativeTunnel { epoch, .. } => HostAnswer::NativeTunnelProbeFinished {
+                                HostJob::ProbeNativeTunnel { epoch, .. } => Deliver(AdapterDelivery::NativeTunnelProbeFinished {
                                     epoch, result: Err(datazen_ui_api::NativeTunnelProbeError::Unavailable),
-                                },
+                                }),
                                 HostJob::SaveNativeChart { owner, .. } =>
-                                    HostAnswer::NativeChartSaved {
+                                    Deliver(AdapterDelivery::NativeChartSaved {
                                         owner,
                                         result: Err("The chart export worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::SavePublishedQueryArtifact { result_id, .. } =>
-                                    HostAnswer::PublishedQueryArtifactSaved {
+                                    Deliver(AdapterDelivery::PublishedQueryArtifactSaved {
                                         result_id,
                                         result: Err("The result export worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::SaveNativeQueryExport { result_id, .. } =>
-                                    HostAnswer::NativeQueryExportSaved {
+                                    Deliver(AdapterDelivery::NativeQueryExportSaved {
                                         result_id,
                                         result: Err("The result export worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::ReadQueryHistory { generation, .. } =>
-                                    HostAnswer::QueryHistoryRead {
+                                    Deliver(AdapterDelivery::QueryHistoryRead {
                                         generation,
                                         result: Err("The query history worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::SearchToolbarQueryHistory { generation, .. } =>
-                                    HostAnswer::ToolbarQueryHistorySearched {
+                                    Deliver(AdapterDelivery::ToolbarQueryHistorySearched {
                                         generation,
                                         result: Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable),
-                                    },
+                                    }),
                                 HostJob::ReadToolbarFavorites { generation, .. } =>
-                                    HostAnswer::ToolbarFavoritesRead {
+                                    Deliver(AdapterDelivery::ToolbarFavoritesRead {
                                         generation,
                                         result: Err(datazen_ui_api::ToolbarFavoritesError::Unavailable),
-                                    },
+                                    }),
                                 HostJob::ToolbarHistoryClear { owner, .. } =>
-                                    HostAnswer::ToolbarHistoryClear {
+                                    Deliver(AdapterDelivery::ToolbarHistoryClear {
                                         epoch: owner.epoch,
                                         result: Err(datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError::Unavailable),
-                                    },
+                                    }),
                                 HostJob::ReadGlobalQueryHistory { epoch, .. } =>
-                                    HostAnswer::GlobalQueryHistoryRead {
+                                    Deliver(AdapterDelivery::GlobalQueryHistoryRead {
                                         epoch,
                                         result: Err("The query history worker did not start.".into()),
-                                    },
+                                    }),
                                 HostJob::ExplainQuery { generation, .. } => HostAnswer::QueryExplained {
                                     generation,
                                     result: Err("The query plan could not be prepared.".into()),
@@ -2480,20 +2186,20 @@ impl LiveAdapter {
                                     native_block_reason: None,
                                 },
                                 HostJob::ValueSearch { generation, .. } => {
-                                    HostAnswer::ValueSearched {
+                                    Deliver(AdapterDelivery::ValueSearched {
                                         generation,
                                         hits: Err(format!(
                                             "the job runtime did not start: {error}"
                                         )),
-                                    }
+                                    })
                                 }
                                 HostJob::RunWorkflow { generation, .. } => {
-                                    HostAnswer::WorkflowRun {
+                                    Deliver(AdapterDelivery::NativeWorkflowRun {
                                         generation,
                                         results: Err(format!(
                                             "the job runtime did not start: {error}"
                                         )),
-                                    }
+                                    })
                                 }
                             };
                             if answer_tx.send(answer).is_err() {
@@ -2532,11 +2238,11 @@ impl LiveAdapter {
                     history: &worker_history,
                 };
                 let mut result_leases = live_result_write::Leases::default();
-                let mut retained = retained_redis::Sessions::default();
-                let mut recent = redis_recent::Recent::default();
+                let mut retained = retained_kv::Sessions::default();
+                let mut recent = kv_recent::Recent::default();
                 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
                 let mut workflow_projection_proof: Option<(workflow_widget_ui::Ticket,
-                    QueuedSqlOwner, Arc<datazen_driver_sqlite::ProjectionMainProof>)> = None;
+                    QueuedSqlOwner, Arc<datazen_driver_bundle::file::ProjectionMainProof>)> = None;
                 // Independent of the active page; the worker keeps its Tokio
                 // runtime live even while waiting for UI jobs.
                 let monitor_engine = monitor_host.as_ref().map(|host| host.start(&runtime));
@@ -2563,7 +2269,7 @@ impl LiveAdapter {
                                 &worker_data_dir,
                                 &action,
                             ));
-                            HostAnswer::NativeMcpClient { epoch, action, result }
+                            Deliver(AdapterDelivery::NativeMcpClient { epoch, action, result })
                         }
                         HostJob::ReadQueryTool { request, reply } => {
                             let result = runtime.block_on(live_query_tool_metadata::read(&worker_session, &request));
@@ -2575,8 +2281,8 @@ impl LiveAdapter {
                             let read_session = || {
                                 let live = worker_session.lock().ok()?;
                                 if QueuedSqlAdmission::snapshot(&live).as_ref() != Some(&owner)
-                                    || !live.read_only || live.database.as_deref() != Some("main")
-                                    || live.sqlite_backup_identity.as_ref() != Some(&main_id)
+                                    || !live.read_only || live.database.as_deref() != Some(local_db::CATALOG)
+                                    || live.opened_file_identity.as_ref() != Some(&main_id)
                                 { return None; }
                                 Some((live.driver.clone()?, live.handle.clone()?))
                             };
@@ -2758,7 +2464,7 @@ impl LiveAdapter {
                             let outcome = { drop(request); Outcome::Unavailable };
                             if let Outcome::Removed { id } = &outcome {
                                 if runtime.block_on(retained.invalidate(&worker_session, id)).is_err() {
-                                    tracing::warn!("Could not retire the removed Redis connection");
+                                    tracing::warn!("Could not retire the removed {} connection", datazen_driver_bundle::key_value::NAME);
                                 }
                                 runtime.block_on(worker_runtime.close_sessions_for_connection(
                                     crate::host_request_context(),
@@ -2826,63 +2532,18 @@ impl LiveAdapter {
                             let _ = reply.send(runtime.block_on(navigator_objects::read(&worker_session, request)));
                             continue;
                         }
-                        HostJob::DescribeAdminCreate { session, target, command, reply } => {
-                            let result = runtime.block_on(native_admin_create::describe(
-                                &worker_session, &session, &target, &command,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::SubmitAdminCreate { session, target, command, input, reply } => {
-                            let result = runtime.block_on(native_admin_create::execute(
-                                &worker_session, &session, &target, &command, input,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::DropDatabase { session, target, database, reply } => {
-                            let result = runtime.block_on(native_drop_database::execute(
-                                &worker_session, &session, &target, &database,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::CloseDatabase { session, target, database, reply } => {
-                            let result = runtime.block_on(native_close_database::execute(
-                                &worker_session, &session, &target, &database,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::DropSchema { session, target, database, schema, reply } => {
-                            let result = runtime.block_on(native_drop_schema::execute(
-                                &worker_session, &session, &target, &database, &schema,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::DropRelation { session, target, kind, reply } => {
-                            let result = runtime.block_on(native_drop_relation::execute(
-                                &worker_session, &session, &target, kind,
-                            ));
-                            let _ = reply.send(result);
-                            continue;
-                        }
-                        HostJob::TruncateTable { session, target, reply } => {
-                            let result = runtime.block_on(native_truncate_table::execute(
-                                &worker_session, &session, &target,
-                            ));
-                            let _ = reply.send(result);
+                        HostJob::SqlCommand(command) => {
+                            command(sql_jobs::Worker::Ready(&runtime, &worker_session));
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
                             runtime.block_on(job.run(&worker_service, &worker_registry, &worker_history, &worker_data_dir, Some(&migration_ports)));
                             continue;
                         }
-                        HostJob::NativePrompts { epoch, request } => HostAnswer::NativePrompts {
+                        HostJob::NativePrompts { epoch, request } => Deliver(AdapterDelivery::NativePrompts {
                             epoch,
                             result: runtime.block_on(live_prompts::run(&worker_data_dir, &worker_registry, request)),
-                        },
+                        }),
                         HostJob::CloseSql { request, reply } => {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             retained_time_read.clear();
@@ -2929,29 +2590,30 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::ProbeConnection { request_id, config } => {
-                            let result = runtime.block_on(probe_connection(&worker_data_dir, &registry, config));
-                            HostAnswer::ConnectionProbed { request_id, result }
+                            let result = runtime.block_on(probe_connection(
+                                &worker_data_dir, &registry, config, ProbeRoute::Standard,
+                            ));
+                            Deliver(AdapterDelivery::ConnectionProbed { request_id, result })
                         }
-                        HostJob::ProbeRedis { epoch, config } => {
-                            let result = runtime.block_on(async {
-                                let driver = registry.get(&config.database_type).await.ok_or("Redis is not linked.")?;
-                                let pending = driver.test_connection(&config);
-                                tokio::time::timeout(std::time::Duration::from_secs(6), pending)
-                                    .await.map_err(|_| "Redis connection test timed out.")?
-                                    .map(|_| ())
-                                    .map_err(|_| "Redis connection failed. Check the address, credentials and TLS settings.")
-                            }).map_err(str::to_owned);
-                            HostAnswer::RedisProbed { epoch, result }
+                        HostJob::ProbeKv { epoch, config } => {
+                            let result = runtime.block_on(probe_connection(
+                                &worker_data_dir, &registry, config, ProbeRoute::DirectKv,
+                            )).map_err(|error| match error {
+                                ConnectionProbeError::Unavailable => KvProbeError::NotLinked,
+                                ConnectionProbeError::TimedOut => KvProbeError::TimedOut,
+                                _ => KvProbeError::Failed,
+                            });
+                            Deliver(AdapterDelivery::KvProbed { epoch, result })
                         }
                         HostJob::NativeKvAllSearch { activation, request, work, reply } => {
-                            let result = if Some(activation) == retained_redis::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
+                            let result = if Some(activation) == retained_kv::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
                                 runtime.block_on(native_kv_string_search::run_all(&worker_session, &request, work))
                             } else { Err(datazen_ui_api::NativeKvStringSearchError::Stale) };
                             let _ = reply.send(datazen_ui_api::NativeKvAllSearchDelivery { request, result });
                             continue;
                         }
                         HostJob::NativeKvStringSearch { activation, request, work, reply } => {
-                            let result = if Some(activation) == retained_redis::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
+                            let result = if Some(activation) == retained_kv::activation(&worker_session, &request.owner.connection_id, request.owner.session_generation) {
                                 runtime.block_on(native_kv_string_search::run(&worker_session, &request, work))
                             } else { Err(datazen_ui_api::NativeKvStringSearchError::Stale) };
                             let _ = reply.send(datazen_ui_api::NativeKvStringSearchDelivery { request, result });
@@ -2960,7 +2622,7 @@ impl LiveAdapter {
                         HostJob::ReadKv(activation, request) => {
                             use datazen_ui_api::native_kv::KvReadKind;
                             let result = match activation {
-                                Some(activation) if Some(activation) == retained_redis::activation(
+                                Some(activation) if Some(activation) == retained_kv::activation(
                                     &worker_session, &request.connection_id, request.session_generation,
                                 ) => match &request.kind {
                                     KvReadKind::OverviewRecent(op) => Ok(KvReply::OverviewRecent(
@@ -2980,9 +2642,9 @@ impl LiveAdapter {
                                     }
                                     _ => runtime.block_on(native_kv::read(&worker_session, &request)),
                                 },
-                                _ => Err("This Redis request belongs to an earlier activation.".into()),
+                                _ => Err(format!("This {} request belongs to an earlier activation.", datazen_driver_bundle::key_value::NAME)),
                             };
-                            HostAnswer::KvRead { request, result }
+                            Deliver(AdapterDelivery::KvRead { request, result })
                         }
                         HostJob::RefreshQueryCompletion { serial, connection_id, session } => {
                             let result = runtime.block_on(query_catalog_refresh::refresh(
@@ -2991,11 +2653,11 @@ impl LiveAdapter {
                                 &session,
                                 &connection_id,
                             ));
-                            HostAnswer::QueryCompletionRefreshed {
+                            Deliver(AdapterDelivery::QueryCompletionRefreshed {
                                 serial,
                                 connection_id,
                                 result,
-                            }
+                            })
                         }
                         HostJob::OpenConnection { generation, id } => {
                             index_attachment_revision = None;
@@ -3010,7 +2672,7 @@ impl LiveAdapter {
                                 ).ok().flatten()?;
                                 let driver = runtime.block_on(registry.get(&config.database_type))?;
                                 (driver.driver_category() == datazen_driver_api::DriverCategory::Sql
-                                    || (driver.driver_type() == "redis" && !repo.redis_recent_default_eligible()))
+                                    || (ops::key_value(&driver.driver_type()) && !repo.kv_recent_default_eligible()))
                                     .then_some((ticket, config))
                             });
                             #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
@@ -3028,12 +2690,12 @@ impl LiveAdapter {
                                         &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                     )),
                                     Some(Arc::new(ticket)),
-                                    redis_recent::Storage::SessionOnly,
+                                    kv_recent::Storage::SessionOnly,
                                 ),
                                 None => {
                                     let eligible = worker_delete_repository.as_ref()
-                                        .filter(|repo| repo.redis_recent_default_eligible());
-                                    match eligible.and_then(|repo| repo.read_redis_recent_profile(&id).ok()
+                                        .filter(|repo| repo.kv_recent_default_eligible());
+                                    match eligible.and_then(|repo| repo.read_kv_recent_profile(&id).ok()
                                         .map(|(config, revision, ticket)| (Arc::clone(repo), config, revision, ticket))) {
                                         Some((repo, config, revision, ticket)) => (
                                             runtime.block_on(open_connection_config(
@@ -3041,7 +2703,7 @@ impl LiveAdapter {
                                                 &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation, config,
                                             )),
                                             Some(ticket),
-                                            redis_recent::Storage::Opened {
+                                            kv_recent::Storage::Opened {
                                                 repo, revision,
                                             },
                                         ),
@@ -3051,7 +2713,7 @@ impl LiveAdapter {
                                                 &worker_service, &worker_data_dir, &registry, &worker_session, &worker_schemas, &mut retained, &id, generation,
                                             )),
                                             None,
-                                            if eligible.is_some() { redis_recent::Storage::Unavailable } else { redis_recent::Storage::SessionOnly },
+                                            if eligible.is_some() { kv_recent::Storage::Unavailable } else { kv_recent::Storage::SessionOnly },
                                         ),
                                     }
                                 }
@@ -3075,7 +2737,7 @@ impl LiveAdapter {
                                         return None;
                                     }
                                     let owner = saved_delete_owner(&session)?;
-                                    Some((owner, sqlite_close_owner(&session).is_some()))
+                                    Some((owner, file_close_owner(&session).is_some()))
                                 });
                                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                                 if let Ok(mut session) = worker_session.lock() {
@@ -3088,15 +2750,15 @@ impl LiveAdapter {
                                                     .unwrap_or(false))
                                     }).cloned();
                                 }
-                                let bound = opened.zip(attachment).and_then(|(ticket, (owner, sqlite))| {
+                                let bound = opened.zip(attachment).and_then(|(ticket, (owner, file_source))| {
                                     let repo = worker_delete_repository.as_ref()?;
                                     let identical = repo.saved_delete_ticket_current(&crate::host_connection_scope(), &ticket).ok()?;
-                                    (identical && owner.connection_id == id_for_answer).then_some((owner, ticket, sqlite))
+                                    (identical && owner.connection_id == id_for_answer).then_some((owner, ticket, file_source))
                                 });
                                 opened_profile = None;
                                 opened_other_delete_profile = None;
-                                if let Some((owner, ticket, sqlite)) = bound {
-                                    if sqlite {
+                                if let Some((owner, ticket, file_source)) = bound {
+                                    if file_source {
                                         opened_profile = Some((owner, ticket));
                                     } else {
                                         opened_other_delete_profile = Some((owner, ticket));
@@ -3112,7 +2774,7 @@ impl LiveAdapter {
                                 let current = worker_session.lock().ok().and_then(|live| object_filter_session(&live));
                                 object_filter.retire_if_changed(current.as_ref());
                             }
-                            HostAnswer::Connection { generation, id: id_for_answer, catalog }
+                            Deliver(AdapterDelivery::ConnectionOpened { generation, id: id_for_answer, catalog })
                         }
                         HostJob::ValueSearch { generation, value, mode, session } => {
                             let hits = if session.allows(&worker_session) {
@@ -3124,7 +2786,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before value search started.".into())
                             };
-                            HostAnswer::ValueSearched { generation, hits }
+                            Deliver(AdapterDelivery::ValueSearched { generation, hits })
                         }
                         HostJob::RunWorkflow { generation, target, session, variables } => {
                             // Live opens and these saved runs share this FIFO. Check before
@@ -3141,7 +2803,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before the workflow started. Run it again from the intended connection.".into())
                             };
-                            HostAnswer::WorkflowRun { generation, results }
+                            Deliver(AdapterDelivery::NativeWorkflowRun { generation, results })
                         }
                         HostJob::PreviewTableRead { epoch, session, table, page, page_size,
                             default_order, count_strategy, sort, filter, structured, raw_preview } => {
@@ -3149,7 +2811,7 @@ impl LiveAdapter {
                                 runtime.block_on(preview_live_table(&worker_session, &table, page, page_size,
                                     default_order, count_strategy, sort, filter, structured, raw_preview))
                             } else { Err("The SQL connection changed. Reopen the table.".into()) };
-                            HostAnswer::TableReadPreview { epoch, result }
+                            Deliver(AdapterDelivery::TableReadPreview { epoch, result })
                         }
                         HostJob::ReadTable {
                             generation, table, session, page, page_size, default_order, count_strategy,
@@ -3188,14 +2850,14 @@ impl LiveAdapter {
                                 opened_profile.as_ref(), observed_schema, page_result.as_ref().ok(),
                                 generation, (default_order, count_strategy),
                             );
-                            HostAnswer::TablePage { generation, page: page_result }
+                            Deliver(AdapterDelivery::NativeTablePage { generation, page: page_result })
                         }
                         HostJob::TableTransaction {
                             generation,
                             table,
                             session,
                             operation,
-                        } => HostAnswer::TableTransaction {
+                        } => Deliver(AdapterDelivery::NativeTableTransaction {
                             generation,
                             snapshot: runtime.block_on(live_table_transaction::run(
                                 &worker_runtime,
@@ -3204,7 +2866,7 @@ impl LiveAdapter {
                                 &table,
                                 operation,
                             )),
-                        },
+                        }),
                         #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                         HostJob::ReadRetainedTableTimeDisplay(request) => {
                             let result = runtime.block_on(retained_time_read.read(
@@ -3219,7 +2881,7 @@ impl LiveAdapter {
                                 &worker_time_display, &worker_session, worker_delete_repository.as_deref(),
                                 opened_profile.as_ref(), &ack, &worker_settings,
                             );
-                            HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed }
+                            Deliver(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed })
                         }
                         HostJob::ReadBoundTable { generation, session, target, page, page_size, sort, filter, structured, value_search } => {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -3234,15 +2896,15 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
-                            HostAnswer::BoundTable { generation, target, result }
+                            Deliver(AdapterDelivery::BoundTable { generation, target, result })
                         }
                         HostJob::ReadColumnStats { revision, session, target, column } => {
                             let result = runtime.block_on(column_stats::read(&worker_session, &session, &target, &column));
-                            HostAnswer::ColumnStats { revision, result }
+                            Deliver(AdapterDelivery::ColumnStats { revision, result })
                         }
                         HostJob::ReadQueryCompletionColumns { serial, session, target } => {
                             let result = runtime.block_on(bound_structure::read_query_columns(&worker_session, &session, &target));
-                            HostAnswer::QueryCompletionColumns { serial, target, result }
+                            Deliver(AdapterDelivery::QueryCompletionColumns { serial, target, result })
                         }
                         HostJob::ReadBoundStructure { generation, session, target } => {
                             let result = if session.allows(&worker_session) {
@@ -3250,7 +2912,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before this read started. Reopen the table and try again.".into())
                             };
-                            HostAnswer::BoundStructure { generation, target, result }
+                            Deliver(AdapterDelivery::BoundStructure { generation, target, result })
                         }
                         HostJob::ReadErCatalog { request, reply, queued_at } => {
                             use datazen_ui_api::native_er_catalog::Reply;
@@ -3334,6 +2996,7 @@ impl LiveAdapter {
                         HostJob::RefreshNativeDashboardQuery(request) => {
                             let previous = worker_dashboard_store.latest_query_alert(&request).map(|run| run.0);
                             let result = runtime.block_on(query_dashboard::refresh(
+                                &worker_drivers,
                                 &worker_runtime, &worker_profiles, &worker_service,
                                 &worker_workflows, &worker_dashboard_store, &request,
                             ));
@@ -3344,7 +3007,7 @@ impl LiveAdapter {
                                         &request.workflow_id, status, alert));
                                 }
                             }
-                            HostAnswer::NativeDashboardQueryRefreshed { request, result }
+                            Deliver(AdapterDelivery::NativeDashboardQueryRefreshed { request, result })
                         }
                         #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                         HostJob::RunNativeLegacyDashboardReport(job) => HostAnswer::NativeLegacyDashboardReportRan(
@@ -3354,6 +3017,7 @@ impl LiveAdapter {
                             legacy_dashboard_report::stock::run(packet, &worker_data_dir, &worker_session, &worker_profiles))),
                         HostJob::RefreshNativeDashboardSql { generation, id } => {
                             let bars = runtime.block_on(query_dashboard::refresh_saved_sql(
+                                &worker_drivers,
                                 &worker_runtime, &worker_profiles, &worker_service, &worker_workflows, &worker_dashboard_store, id,
                             ));
                             if let (Some(host), Ok(run)) = (monitor_host.as_ref(), &bars) {
@@ -3386,7 +3050,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before inbound references could be read.".into())
                             };
-                            HostAnswer::InboundRefs { generation, table, refs }
+                            Deliver(AdapterDelivery::InboundRefsRead { generation, table, refs })
                         }
                         HostJob::CommitCells { generation, session, batch, review } => {
                             let count = if session.allows(&worker_session) {
@@ -3396,7 +3060,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before the changes could be saved.".into())
                             };
-                            HostAnswer::CommitCount { generation, count }
+                            Deliver(AdapterDelivery::CommitCount { generation, count })
                         }
                         HostJob::PreviewCells { nonce, session, batch } => {
                             let result = if session.allows(&worker_session) {
@@ -3406,21 +3070,21 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before the changes could be previewed.".into())
                             };
-                            HostAnswer::CellPreviewRead { nonce, result }
+                            Deliver(AdapterDelivery::CellPreviewRead { nonce, result })
                         }
                         HostJob::DeleteHistoryRow { request, id } => {
                             let result = runtime.block_on(worker_history.delete_query_history(&id)).map_err(|e| e.to_string());
-                            HostAnswer::HistoryRowDeleted { request, result }
+                            Deliver(AdapterDelivery::HistoryRowDeleted { request, result })
                         }
                         HostJob::SaveHistorySql { export_id, body, destination } => {
                             let result = crate::jobs::save_history_sql(&destination, &body).map_err(|e| e.to_string());
-                            HostAnswer::HistorySqlSaved { export_id, result }
+                            Deliver(AdapterDelivery::HistorySqlSaved { export_id, result })
                         }
                         HostJob::SaveWorkflowCsv { export_id, table, destination } => {
                             let result = live_query_export::save_workflow_rows(
                                 &table.columns, table.rows, &destination,
                             );
-                            HostAnswer::WorkflowCsvSaved { export_id, result }
+                            Deliver(AdapterDelivery::WorkflowCsvSaved { export_id, result })
                         }
                         HostJob::ReleaseNativeQueryResult { execution_id } => {
                             runtime.block_on(result_leases.release(&worker_runtime, &execution_id));
@@ -3439,7 +3103,7 @@ impl LiveAdapter {
                                     &worker_runtime, &worker_profiles, &worker_registry, &worker_session, request,
                                 ))
                             };
-                            HostAnswer::NativeQueryEditsCommitted { result_id, outcome }
+                            Deliver(AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome })
                         }
                         #[cfg(unix)]
                         HostJob::ProbeNativeTunnel { epoch, selection, host, port } => {
@@ -3447,13 +3111,13 @@ impl LiveAdapter {
                             let answer_tx = answer_tx.clone();
                             runtime.spawn(async move {
                                 let result = crate::live_tunnels::probe::run(&data_dir, selection, host, port).await;
-                                let _ = answer_tx.send(HostAnswer::NativeTunnelProbeFinished { epoch, result });
+                                let _ = answer_tx.send(Deliver(AdapterDelivery::NativeTunnelProbeFinished { epoch, result }));
                             });
                             continue;
                         }
                         HostJob::SaveNativeChart { owner, png, svg, destination } => {
                             let result = live_chart_export::save(&svg, png, &destination);
-                            HostAnswer::NativeChartSaved { owner, result }
+                            Deliver(AdapterDelivery::NativeChartSaved { owner, result })
                         }
                         HostJob::SavePublishedQueryArtifact { partial_confirmed, result_id, artifact_id, destination } => {
                             let result = runtime.block_on(worker_runtime.save_published_artifact(
@@ -3464,7 +3128,7 @@ impl LiveAdapter {
                             ))
                             .map(|receipt| (receipt.artifact_id.as_str().to_owned(), receipt.byte_length))
                             .map_err(|_| "The published result could not be exported.".to_owned());
-                            HostAnswer::PublishedQueryArtifactSaved { result_id, result }
+                            Deliver(AdapterDelivery::PublishedQueryArtifactSaved { result_id, result })
                         }
                         HostJob::SaveNativeQueryExport { result_id, request, destination } => {
                             let edits = result_leases.edits(&request.source.execution_id);
@@ -3474,7 +3138,7 @@ impl LiveAdapter {
                                 edits,
                                 &destination,
                             ));
-                            HostAnswer::NativeQueryExportSaved { result_id, result }
+                            Deliver(AdapterDelivery::NativeQueryExportSaved { result_id, result })
                         }
                         HostJob::ReadQueryHistory { generation, connection_id } => {
                             let database = worker_session.lock().ok().and_then(|session| {
@@ -3485,7 +3149,7 @@ impl LiveAdapter {
                             let result = runtime.block_on(crate::history::read_native_query_history(
                                 &worker_history, &connection_id, database,
                             ));
-                            HostAnswer::QueryHistoryRead { generation, result }
+                            Deliver(AdapterDelivery::QueryHistoryRead { generation, result })
                         }
                         HostJob::SearchToolbarQueryHistory { generation, request, owner } => {
                             #[cfg(target_os = "linux")]
@@ -3518,7 +3182,7 @@ impl LiveAdapter {
                                 let _ = (request, owner);
                                 Err(datazen_ui_api::ToolbarQueryHistorySearchError::Unavailable)
                             };
-                            HostAnswer::ToolbarQueryHistorySearched { generation, result }
+                            Deliver(AdapterDelivery::ToolbarQueryHistorySearched { generation, result })
                         }
                         HostJob::ReadToolbarFavorites { generation, owner, store } => {
                             #[cfg(target_os = "linux")]
@@ -3561,7 +3225,7 @@ impl LiveAdapter {
                                 let _ = (owner, store);
                                 Err(datazen_ui_api::ToolbarFavoritesError::Unavailable)
                             };
-                            HostAnswer::ToolbarFavoritesRead { generation, result }
+                            Deliver(AdapterDelivery::ToolbarFavoritesRead { generation, result })
                         }
                         HostJob::ToolbarHistoryClear { owner, action } => {
                             let epoch = owner.epoch;
@@ -3574,73 +3238,73 @@ impl LiveAdapter {
                                 let _ = (owner, action);
                                 Err(datazen_ui_api::toolbar_query_history_clear::ToolbarHistoryClearError::Unavailable)
                             };
-                            HostAnswer::ToolbarHistoryClear { epoch, result }
+                            Deliver(AdapterDelivery::ToolbarHistoryClear { epoch, result })
                         }
                         HostJob::ReadGlobalQueryHistory { epoch, request } => {
                             let result = runtime.block_on(crate::history::read_global_query_history(
                                 &worker_history, request,
                             ));
-                            HostAnswer::GlobalQueryHistoryRead { epoch, result }
+                            Deliver(AdapterDelivery::GlobalQueryHistoryRead { epoch, result })
                         }
-                        HostJob::ReadSqliteSchemaCatalog { epoch, side, choice, expected_file } => {
+                        HostJob::ReadFileSchemaCatalog { epoch, side, choice, expected_file } => {
                             let result = runtime.block_on(live_transfer::schema_catalog(
                                 &worker_service, &worker_registry, choice, expected_file.as_deref(),
                             ));
-                            HostAnswer::SqliteSchemaCatalogRead { epoch, side, result }
+                            Deliver(AdapterDelivery::FileSchemaCatalogRead { epoch, side, result })
                         }
-                        HostJob::ReadNamedSqliteTransferTable { epoch, side, choice, expected_identity } => {
-                            let result = runtime.block_on(live_transfer::named_sqlite_catalog(
+                        HostJob::ReadNamedFileTransferTable { epoch, side, choice, expected_identity } => {
+                            let result = runtime.block_on(live_transfer::named_file_catalog(
                                 &worker_service, &worker_registry, choice, &expected_identity,
                             ));
-                            HostAnswer::NativeTransferRead { epoch, side, result }
+                            Deliver(AdapterDelivery::NativeTransferRead { epoch, side, result })
                         }
                         HostJob::ReadNativeTransfer { epoch, side, choice, allow_sql } => {
                             let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql, side, live_sql_transfer::TargetScope::Database));
-                            HostAnswer::NativeTransferRead { epoch, side, result }
+                            Deliver(AdapterDelivery::NativeTransferRead { epoch, side, result })
                         }
                         HostJob::ReviewNativeCsv { epoch, choice } => {
                             let result = csv_opened_identity(&worker_session, &choice).and_then(|identity| {
                                 runtime.block_on(live_csv_import::review(&worker_service, choice, identity.as_deref()))
                             });
-                            HostAnswer::NativeCsvReviewed { epoch, result }
+                            Deliver(AdapterDelivery::NativeCsvReviewed { epoch, result })
                         }
                         HostJob::AppendNativeCsv { epoch, review, write } => {
                             let result = csv_opened_identity(&worker_session, &review.choice).and_then(|identity| {
                                 runtime.block_on(live_csv_import::append(&worker_service, review, write, identity.as_deref()))
                             });
-                            HostAnswer::NativeCsvAppended { epoch, result }
+                            Deliver(AdapterDelivery::NativeCsvAppended { epoch, result })
                         }
                         HostJob::PreviewNativeSync { epoch, request } => {
                             let result = runtime.block_on(live_sync::preview(&worker_service, &worker_registry, request));
-                            HostAnswer::NativeSyncPreviewed { epoch, result }
+                            Deliver(AdapterDelivery::NativeSyncPreviewed { epoch, result })
                         }
                         HostJob::CompareNativeSchema { epoch, request } => {
                             let result = runtime.block_on(live_transfer::compare_schema(&worker_service, &worker_registry, request));
-                            HostAnswer::NativeSchemaCompared { epoch, result }
+                            Deliver(AdapterDelivery::NativeSchemaCompared { epoch, result })
                         }
                         HostJob::ReviewNativeTransfer { epoch, request } => {
                             let result = runtime.block_on(live_transfer::review(&worker_service, &worker_registry, request));
-                            HostAnswer::NativeTransferReviewed { epoch, result }
+                            Deliver(AdapterDelivery::NativeTransferReviewed { epoch, result })
                         }
                         HostJob::ReadNativeMigrationHistory { epoch, operation } => {
                             let result = runtime.block_on(crate::history::migration_run_support::read_native_migration_history(&worker_history, operation));
-                            HostAnswer::NativeMigrationHistoryRead { epoch, operation, result }
+                            Deliver(AdapterDelivery::NativeMigrationHistoryRead { epoch, operation, result })
                         }
                         HostJob::NativeMigrationProfiles { epoch, kind, request } => {
                             let result = runtime.block_on(live_migration_profiles::run(
                                 &worker_data_dir, &worker_service, None, kind, request,
                             ));
-                            HostAnswer::NativeMigrationProfiles { epoch, kind, result }
+                            Deliver(AdapterDelivery::NativeMigrationProfiles { epoch, kind, result })
                         }
                         HostJob::RecoverNativeSyncHistory { epoch, run } => {
                             let result = runtime.block_on(live_sync_recovery::prepare(
                                 &worker_history, &worker_service, &worker_registry, &worker_data_dir, run, None,
                             ));
-                            HostAnswer::NativeSyncHistoryRecovered { epoch, result }
+                            Deliver(AdapterDelivery::NativeSyncHistoryRecovered { epoch, result })
                         }
                         HostJob::RunNativeTransfer { epoch, request } => {
                             let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, &worker_history, request));
-                            HostAnswer::NativeTransferFinished { epoch, result }
+                            Deliver(AdapterDelivery::NativeTransferFinished { epoch, result })
                         }
                         HostJob::ExplainQuery { generation, sql, stop, target, session } => {
                             let result = if session.allows(&worker_session) {
@@ -3649,9 +3313,9 @@ impl LiveAdapter {
                                     target.as_ref(), &stop,
                                     |terminal| {
                                         let answer = if terminal {
-                                            HostAnswer::QueryTerminal { generation }
+                                            Deliver(AdapterDelivery::QueryTerminal { generation })
                                         } else {
-                                            HostAnswer::QueryStopRejected { generation }
+                                            Deliver(AdapterDelivery::QueryStopRejected { generation })
                                         };
                                         let _ = answer_tx.send(answer);
                                     },
@@ -3661,17 +3325,16 @@ impl LiveAdapter {
                             };
                             HostAnswer::QueryExplained { generation, result }
                         }
-                        HostJob::RunQuery { generation, session, sql, history_sql, stop, script, target, owner, default_query_block, configured_limit } => {
+                        HostJob::RunQuery { generation, session, sql, history_sql, stop, script, scope, configured_limit } => {
+                            let target = scope.as_ref().map(|query| &query.target);
                             use std::sync::atomic::Ordering;
                             let auto_commit = worker_settings.lock().ok()
                                 .and_then(|settings| settings.get("autoCommit").and_then(serde_json::Value::as_bool))
                                 .unwrap_or(true);
                             let error = if stop.load(Ordering::Acquire) {
                                 Some("The query was cancelled before execution.")
-                            } else if !session.allows(&worker_session) || owner.as_ref().is_some_and(|owner| {
-                                !worker_session.lock().is_ok_and(|live| {
-                                    target.as_ref().is_some_and(|target| owner.allows(&live, target))
-                                })
+                            } else if !session.allows(&worker_session) || scope.as_ref().is_some_and(|query| {
+                                !worker_session.lock().is_ok_and(|live| query.allows(&live))
                             }) {
                                 Some("The selected query session is no longer current.")
                             } else {
@@ -3681,7 +3344,7 @@ impl LiveAdapter {
                                 // A job refused before submission has no live execution
                                 // to settle. A pending close can finish for this exact
                                 // generation without a synthetic execution receipt.
-                                if answer_tx.send(HostAnswer::QueryTerminal { generation }).is_err() {
+                                if answer_tx.send(Deliver(AdapterDelivery::QueryTerminal { generation })).is_err() {
                                     break;
                                 }
                                 let answer = if script {
@@ -3698,32 +3361,12 @@ impl LiveAdapter {
                             let started = std::time::Instant::now();
                             let mut host_read_only_refused = false;
                             let mut published = None;
-                            let block_owner = (!script).then(|| {
-                                owner.as_ref().and_then(|owner| {
-                                    Some(datazen_ui_api::NativeQueryBlockReason::ReadOnly {
-                                        editor_tab: owner.editor_tab?,
-                                        target: target.as_ref()?.clone(),
-                                        attachment: owner.query_block_attachment.clone()?,
-                                    })
-                                }).or_else(|| {
-                                    if !matches!(&session, QueuedSqlAdmission::ExactAsk { .. })
-                                        || owner.is_some() || target.is_some()
-                                    {
-                                        return None;
-                                    }
-                                    let reason = default_query_block?;
-                                    worker_session.lock().is_ok_and(|live| {
-                                        query_block_owner_matches(&live, &reason)
-                                    }).then_some(reason)
-                                })
-                            }).flatten();
+                            let block_owner = scope.as_ref().filter(|_| !script).and_then(ScopedQuery::block_reason);
                             let output = runtime.block_on(async {
-                                let editor = owner.as_ref().and_then(|owner| {
-                                    Some((owner.editor_tab?, owner.session_generation, target.as_ref()?))
-                                });
-                                let pin = if let Some((tab, generation, target)) = editor {
+                                let editor = scope.as_ref().and_then(|query| Some((query.editor_tab?, query)));
+                                let pin = if let Some((tab, query)) = editor {
                                     worker_transactions.for_query(
-                                        &worker_runtime, tab, generation, target, &sql, auto_commit,
+                                        &worker_runtime, tab, query.session_generation, &query.target, &sql, auto_commit,
                                     ).await?
                                 } else {
                                     None
@@ -3734,7 +3377,7 @@ impl LiveAdapter {
                                     &worker_session,
                                     &sql,
                                     script,
-                                    target.as_ref(),
+                                    target,
                                     configured_limit,
                                     pin.as_ref().map(|pin| &pin.handle),
                                     None,
@@ -3747,14 +3390,14 @@ impl LiveAdapter {
                                     Some(&mut published),
                                     |terminal| {
                                         let answer = if terminal {
-                                            HostAnswer::QueryTerminal { generation }
+                                            Deliver(AdapterDelivery::QueryTerminal { generation })
                                         } else {
-                                            HostAnswer::QueryStopRejected { generation }
+                                            Deliver(AdapterDelivery::QueryStopRejected { generation })
                                         };
                                         let _ = answer_tx.send(answer);
                                     },
                                 ).await;
-                                if let Some(((tab, _, _), pin)) = editor.zip(pin.as_ref()) {
+                                if let Some(((tab, _), pin)) = editor.zip(pin.as_ref()) {
                                     worker_transactions
                                         .after_query(&worker_runtime, tab, pin, &sql, output.is_ok())
                                         .await;
@@ -3768,7 +3411,7 @@ impl LiveAdapter {
                             let (connection, database) = {
                                 let session =
                                     worker_session.lock().expect("the live session lock");
-                                if let Some(target) = target.as_ref() {
+                                if let Some(target) = target {
                                     (target.connection_id.clone(), target.database.clone())
                                 } else {
                                     (
@@ -3909,11 +3552,10 @@ impl LiveAdapter {
             language_pack_install: Default::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             active_custom_language,
-            connection_ports,
-            driver_settings_contributions,
-            file_connection_engines,
-            ssh_connection_engines,
+            drivers,
             query_stops: Default::default(),
+            #[cfg(test)]
+            _fixture_worker: fixture_worker::Guard::new(_worker, &job_tx),
             jobs: Mutex::new(job_tx),
             #[cfg(unix)]
             query_retention_reply: None,
@@ -4041,11 +3683,6 @@ impl LiveAdapter {
 
         // The source read: one session, the read use case over it.
         let source_session = Arc::new(Mutex::new(LiveSession {
-            _tunnel: None,
-            generation: 0,
-            redis_config: None,
-            kv: None,
-            kv_state: Default::default(),
             driver: Some(Arc::clone(&source_driver)),
             handle: Some(
                 source_driver
@@ -4054,25 +3691,14 @@ impl LiveAdapter {
                     .map_err(|error| error.to_string())?,
             ),
             database: source_config.database.clone(),
-            dashboard_save_database_verified: false,
-            workspace_sql_file_services: Default::default(),
-            dashboard_databases: Vec::new(),
-            sqlite_backup_identity: None,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            opened_report_profile: None,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            retained_report_source: None,
-            query_databases: None,
-            table_targets: Default::default(),
-            table_transaction_session: None,
             connection: Some(source_connection.to_owned()),
             read_only: source_config.read_only,
-            object_filter: None,
+            ..Default::default()
         }));
         let runner = SessionRunner {
             pinned: None,
             session: Arc::clone(&source_session),
-            verified_sqlite_nulls: false,
+            verified_file_nulls: false,
         };
         let context = crate::host_request_context().clone();
         let binding = TargetBinding {
@@ -4310,7 +3936,7 @@ async fn open_connection(
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
-    retained: &mut retained_redis::Sessions,
+    retained: &mut retained_kv::Sessions,
     id: &str,
     generation: u32,
 ) -> Result<Catalog, String> {
@@ -4326,30 +3952,11 @@ async fn open_connection(
                 .unwrap_or_else(|| format!("no connection '{id}' in the store")));
         }
     };
-    // The saved profile can still name the database that was just dropped.
-    // Reopen this same live connection on its verified in-session fallback so
-    // the catalog refresh does not reconnect to a database that no longer exists.
-    let fallback = session.lock().ok().and_then(|live| {
-        let configured = config.database.as_deref()?;
-        if live.connection.as_deref() != Some(id)
-            || !live.is_open()
-            || live
-                .dashboard_databases
-                .iter()
-                .any(|database| database == configured)
-        {
-            return None;
-        }
-        let current = live.database.as_ref()?;
-        (current != configured
-            && live
-                .dashboard_databases
-                .iter()
-                .any(|database| database == current))
-        .then(|| current.clone())
-    });
-    if let Some(fallback) = fallback {
-        config.database = Some(fallback);
+    if let Some(database) = config.database.as_deref().and_then(|configured| {
+        let live = session.lock().ok()?;
+        native_drop::reconnect_database(&live, id, configured)
+    }) {
+        config.database = Some(database);
     }
     open_connection_config(
         table_runtime,
@@ -4371,16 +3978,13 @@ async fn open_connection_config(
     registry: &DriverRegistry,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
-    retained: &mut retained_redis::Sessions,
+    retained: &mut retained_kv::Sessions,
     id: &str,
     generation: u32,
     config: datazen_driver_api::ConnectionConfig,
 ) -> Result<Catalog, String> {
-    let redis_config = retained_redis::fingerprint(&config)?;
-    if retained
-        .prepare(session, id, generation, redis_config)
-        .await?
-    {
+    let kv_config = retained_kv::fingerprint(&config)?;
+    if retained.prepare(session, id, generation, kv_config).await? {
         schemas
             .lock()
             .map_err(|_| "the schema cache is unavailable")?
@@ -4396,9 +4000,8 @@ async fn open_connection_config(
         .get(&config.database_type)
         .await
         .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
-    let kv = native_kv_driver(&config.database_type);
-    let kv_route = kv
-        .map(|_| native_kv::configured_route(&config))
+    let kv_route = ops::key_value(&config.database_type)
+        .then(|| native_kv::configured_route(&config))
         .transpose()?;
     let (effective, tunnel) =
         crate::live_tunnels::route::open(data_dir, config.clone(), driver.as_ref()).await?;
@@ -4409,36 +4012,11 @@ async fn open_connection_config(
             error.to_string()
         }
     })?;
-    if let Some((kind, (cluster, db))) = kv.zip(kv_route) {
-        let databases = if cluster {
-            vec![0]
-        } else {
-            let mut indexes: Vec<u32> = driver
-                .get_databases(&handle)
-                .await
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|s| s.strip_prefix("db")?.parse().ok())
-                .take(256)
-                .collect();
-            indexes.push(db);
-            indexes.sort_unstable();
-            indexes.dedup();
-            indexes
-        };
-        let mut kv_state = native_kv::KvSessionState::new(db, databases, cluster);
-        kv_state.typed_create_standalone = config.database_type == "redis"
-            && config
-                .options
-                .as_ref()
-                .and_then(|options| options.get("topology"))
-                .is_none_or(|topology| topology.as_str() == Some("standalone"));
-        kv_state.string_search_standalone = !cluster
-            && config
-                .options
-                .as_ref()
-                .and_then(|options| options.get("topology"))
-                .is_none_or(|topology| topology.as_str() == Some("standalone"));
+    if let Some(route) = kv_route {
+        let databases = route.databases(driver.as_ref(), &handle).await;
+        let mut kv_state = native_kv::KvSessionState::new(route.database, databases, route.cluster);
+        kv_state.typed_create_standalone = route.standalone;
+        kv_state.string_search_standalone = route.standalone;
         if let Some(runtime) = table_runtime {
             live_table_transaction::retire(runtime, session).await;
         }
@@ -4447,27 +4025,17 @@ async fn open_connection_config(
                 session,
                 LiveSession {
                     _tunnel: tunnel,
-                    redis_config,
+                    kv_config,
                     generation,
-                    kv: Some((kind, generation)),
+                    kv_epoch: Some(generation),
                     kv_state,
                     driver: Some(driver),
                     handle: Some(handle),
-                    database: Some(format!("db{db}")),
-                    dashboard_save_database_verified: false,
-                    workspace_sql_file_services: Default::default(),
-                    dashboard_databases: Vec::new(),
-                    sqlite_backup_identity: None,
-                    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                    opened_report_profile: None,
-                    #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                    retained_report_source: None,
-                    query_databases: None,
-                    table_targets: Default::default(),
-                    table_transaction_session: None,
+                    database: Some(route.catalog_name()),
                     connection: Some(id.to_owned()),
                     read_only: config.read_only,
                     object_filter,
+                    ..Default::default()
                 },
             )
             .await?;
@@ -4475,7 +4043,7 @@ async fn open_connection_config(
             .lock()
             .map_err(|_| "the schema cache is unavailable")?
             .clear();
-        // Redis keys are discovered lazily, never through the SQL catalog.
+        // Key discovery runs lazily outside the SQL catalog.
         return Ok(Catalog {
             databases: Vec::new(),
         });
@@ -4608,12 +4176,10 @@ async fn open_connection_config(
             .map(Arc::from),
         _ => None,
     };
-    let sqlite_backup_identity = if config.database_type == "sqlite" {
-        driver
-            .physical_database_identity(&handle, "main")
+    let opened_file_identity = if local_db::supports(&config.database_type) {
+        local_db::backup::source_identity(driver.as_ref(), &handle, local_db::CATALOG)
             .await
             .ok()
-            .flatten()
     } else {
         None
     };
@@ -4649,26 +4215,21 @@ async fn open_connection_config(
             LiveSession {
                 _tunnel: tunnel,
                 generation,
-                redis_config: None,
-                kv: None,
-                kv_state: Default::default(),
                 driver: Some(driver),
                 handle: Some(handle),
                 database,
                 dashboard_save_database_verified,
                 workspace_sql_file_services,
                 dashboard_databases: databases,
-                sqlite_backup_identity,
-                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                opened_report_profile: None,
+                opened_file_identity,
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 retained_report_source,
                 query_databases,
                 table_targets,
-                table_transaction_session: None,
                 connection: Some(id.to_owned()),
                 read_only: config.read_only,
                 object_filter,
+                ..Default::default()
             },
         )
         .await?;
@@ -4685,8 +4246,8 @@ fn object_filter_session(
     })
 }
 
-fn sqlite_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_close::Owner> {
-    if live.driver.as_ref()?.driver_type() != "sqlite" {
+fn file_close_owner(live: &LiveSession) -> Option<datazen_ui_api::native_sql_close::Owner> {
+    if !local_db::supports(&live.driver.as_ref()?.driver_type()) {
         return None;
     }
     saved_sql_close_owner(live)
@@ -4742,14 +4303,17 @@ async fn close_owned_sql(
 async fn retire_edited_connection(
     live: &Arc<Mutex<LiveSession>>,
     schemas: &Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>,
-    retained: &mut retained_redis::Sessions,
+    retained: &mut retained_kv::Sessions,
     id: &str,
 ) -> bool {
     let was_foreground = live
         .lock()
         .is_ok_and(|session| session.connection.as_deref() == Some(id));
     if retained.invalidate(live, id).await.is_err() {
-        tracing::warn!("Could not retire the saved Redis connection");
+        tracing::warn!(
+            "Could not retire the saved {} connection",
+            datazen_driver_bundle::key_value::NAME
+        );
     }
     let previous = live.lock().ok().and_then(|mut session| {
         (session.connection.as_deref() == Some(id)).then(|| std::mem::take(&mut *session))
@@ -4829,13 +4393,13 @@ impl datazen::migration::schema_diff::api::ComparisonPreviewHost for NoPreview {
 struct SessionRunner {
     session: Arc<Mutex<LiveSession>>,
     pinned: Option<(Arc<dyn DatabaseDriver>, ConnectionHandle)>,
-    verified_sqlite_nulls: bool,
+    verified_file_nulls: bool,
 }
 
 #[async_trait::async_trait]
 impl TargetCommandRunner for SessionRunner {
     fn accepts_verified_sql_nulls(&self) -> bool {
-        self.pinned.is_none() && self.verified_sqlite_nulls
+        self.pinned.is_none() && self.verified_file_nulls
     }
 
     async fn run(
@@ -4858,7 +4422,7 @@ impl TargetCommandRunner for SessionRunner {
             fields.remove(datazen_driver_api::VERIFIED_SQL_NULLS);
             if command == "query"
                 && self.accepts_verified_sql_nulls()
-                && driver.driver_type() == "sqlite"
+                && local_db::supports(&driver.driver_type())
             {
                 fields.insert(datazen_driver_api::VERIFIED_SQL_NULLS.into(), true.into());
             }
@@ -4868,7 +4432,7 @@ impl TargetCommandRunner for SessionRunner {
             .await
             .map_err(|error| ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()))?;
         let mut data = result.data;
-        if !self.accepts_verified_sql_nulls() || driver.driver_type() != "sqlite" {
+        if !self.accepts_verified_sql_nulls() || !local_db::supports(&driver.driver_type()) {
             if let Some(items) = data
                 .get_mut("results")
                 .and_then(serde_json::Value::as_array_mut)
@@ -4916,7 +4480,7 @@ fn structured_conditions(
     }))
 }
 
-/// Fresh preview only for the current ordinary SQLite table.
+/// Fresh preview only for the current ordinary file-backed table.
 #[allow(clippy::too_many_arguments)]
 async fn preview_live_table(
     session: &Arc<Mutex<LiveSession>>,
@@ -4935,8 +4499,11 @@ async fn preview_live_table(
             .lock()
             .map_err(|_| "The table session is unavailable.")?;
         let driver = s.driver.clone().ok_or("The table session is closed.")?;
-        if !s.is_open() || driver.driver_type() != "sqlite" {
-            return Err("The SQLite table session is unavailable.".into());
+        if !s.is_open() || !local_db::supports(&driver.driver_type()) {
+            return Err(format!(
+                "The {} table session is unavailable.",
+                local_db::NAME
+            ));
         }
         (
             driver,
@@ -4948,7 +4515,7 @@ async fn preview_live_table(
     let runner = SessionRunner {
         pinned: Some((Arc::clone(&driver), handle)),
         session: Arc::clone(session),
-        verified_sqlite_nulls: false,
+        verified_file_nulls: false,
     };
     if let Some(fragment) = raw_preview.as_deref() {
         if !driver.supports_raw_where_filter() || filter.is_some() || !structured.is_empty() {
@@ -4956,7 +4523,8 @@ async fn preview_live_table(
                 "The raw preview is unavailable for this table or filter combination.".into(),
             );
         }
-        datazen::table_browsing::executor::raw_where::validate_native_sqlite_preview_predicate(
+        datazen::table_browsing::executor::raw_where::validate_native_preview_predicate(
+            driver.as_ref(),
             fragment,
         )?;
     }
@@ -5064,6 +4632,8 @@ async fn read_table(
         )
     };
     let driver_type = driver.driver_type();
+    let file_source = local_db::supports(&driver_type);
+    let server_source = ops::server(&driver_type).is_some();
     let manual = bound
         .is_none()
         .then(|| {
@@ -5078,7 +4648,7 @@ async fn read_table(
     let session_runner = SessionRunner {
         pinned: bound.map(|_| (Arc::clone(&driver), handle.clone())),
         session: Arc::clone(session),
-        verified_sqlite_nulls: bound.is_none() && driver_type == "sqlite",
+        verified_file_nulls: bound.is_none() && file_source,
     };
     let runtime_runner = manual.as_ref().map(|manual| {
         live_table_transaction::RuntimeRunner::new(Arc::clone(runtime), manual.clone())
@@ -5110,16 +4680,15 @@ async fn read_table(
     });
     // The filter editor previews the accepted page, including its initial unfiltered read.
     // A Navigator value search is a distinct owner and must never supply that preview.
-    let retain_applied_plan = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
-    // Retain original binary bytes for ordinary SQLite table reads, without
-    // crossing into bound tables or a Navigator value-search read.
-    let allow_binary_preview = bound.is_none() && value_search.is_none() && driver_type == "sqlite";
-    let keep_cell_types = bound.is_none() || matches!(driver_type.as_str(), "postgresql" | "mysql");
+    let retain_applied_plan = bound.is_none() && value_search.is_none() && file_source;
+    // Original binary bytes are available under the same ownership constraints.
+    let allow_binary_preview = retain_applied_plan;
+    let keep_cell_types = bound.is_none() || server_source;
     let filters = if let Some(search) = value_search {
         Some(navigator_values::filters(search))
     } else {
         if !structured.is_empty() {
-            let exact_key = matches!(driver_type.as_str(), "postgresql" | "mysql")
+            let exact_key = server_source
                 && structured.iter().all(|condition| {
                     condition.operator == datazen_ui_api::FilterOperator::Eq
                         && condition.connector != Some(datazen_ui_api::FilterConnector::Or)
@@ -5133,7 +4702,7 @@ async fn read_table(
                 let current = session.lock().map_err(|_| bound_structure::STALE)?;
                 bound_structure::is_view(owner, &current)
             } else {
-                driver_type == "sqlite"
+                file_source
             };
             if !allowed {
                 return Err("Structured filters are unavailable for this relation.".into());
@@ -6201,7 +5770,10 @@ impl datazen::workflow::application::host::WorkflowHost for LiveWorkflowHost {
             (
                 session.driver.clone().expect("the session driver"),
                 session.handle.clone().expect("the session handle"),
-                session.database.clone().unwrap_or_else(|| "main".into()),
+                session
+                    .database
+                    .clone()
+                    .unwrap_or_else(|| local_db::CATALOG.into()),
                 session.connection.clone().unwrap_or_default(),
             )
         };
@@ -6466,7 +6038,10 @@ async fn value_search_scan(
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
-        let database = session.database.clone().unwrap_or_else(|| "main".into());
+        let database = session
+            .database
+            .clone()
+            .unwrap_or_else(|| local_db::CATALOG.into());
         (
             session.driver.clone().expect("the session driver"),
             session.handle.clone().expect("the session handle"),
@@ -6559,7 +6134,7 @@ async fn run_query(
 }
 
 fn first_query_page(
-    result: Result<Vec<live_sqlite_script::CollectedPage>, String>,
+    result: Result<Vec<query_script::CollectedPage>, String>,
 ) -> Result<NativeQueryPage, String> {
     result?
         .into_iter()
@@ -6584,7 +6159,7 @@ async fn run_query_observed(
     note_execution: impl Fn(bool),
 ) -> Result<
     (
-        Vec<live_sqlite_script::CollectedPage>,
+        Vec<query_script::CollectedPage>,
         Option<live_query_command::PublishedQueryArtifact>,
     ),
     String,
@@ -6599,12 +6174,10 @@ async fn run_query_observed(
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
-        if session.kv.is_some() {
+        if session.kv_epoch.is_some() {
             return Err("SQL queries are not available in the KV workbench.".into());
         }
-        let dialect = session.driver.as_ref().and_then(|driver| {
-            live_sqlite_script::ScriptDialect::linked_driver(&driver.driver_type())
-        });
+        let dialect = session.query_editor();
         let database = if let Some(database) = report_database {
             database
         } else if let Some(target) = target {
@@ -6630,22 +6203,18 @@ async fn run_query_observed(
         )
     };
     let script_statements = if script {
-        Some(
-            dialect
-                .ok_or("Running a SELECT script is only supported for SQLite and PostgreSQL.")?
-                .script_statements(sql)?,
-        )
+        let editor = dialect.ok_or("This connection does not support running SELECT scripts.")?;
+        Some(query_script::statements(editor, sql)?)
     } else {
         None
     };
     let page_count = script_statements.as_ref().map_or(1, Vec::len);
     // Read one extra published row to prove truncation. Neither driver
     // rewrites authored SQL for this opt-in editor output budget.
-    let single_read = !script && dialect.is_some_and(|dialect| dialect.is_single_read_select(sql));
+    let single_read = !script && query_script::single_read(dialect, sql);
     let display_limit = configured_limit.filter(|_| single_read);
     let probe = display_limit.and_then(|rows| rows.checked_add(1));
-    let mut pages =
-        live_sqlite_script::ResultPages::new(page_count, script, display_limit, single_read);
+    let mut pages = query_script::ResultPages::new(page_count, script, display_limit, single_read);
     let retain = editor_handle.is_none()
         && writable
         && !script
@@ -6686,10 +6255,10 @@ async fn run_query_observed(
         for (page, expected) in pages.iter_mut().zip(authored) {
             // Store a dashboard recipe only when the authored ordinal and
             // the provider's row receipts agree on the exact statement.
-            page.observed_sql = page.observed_sql.take().filter(|sql| {
-                sql == &expected
-                    && dialect.is_some_and(|dialect| dialect.is_single_read_select(sql))
-            });
+            page.observed_sql = page
+                .observed_sql
+                .take()
+                .filter(|sql| sql == &expected && query_script::single_read(dialect, sql));
         }
     }
     Ok((pages, artifact))
@@ -6814,178 +6383,13 @@ fn native_new_query_conflicts_with_format(
     matches!((new_query, format), (Ok(a), Some(b)) if a.same_keys(&b, rune::KeyPlatform::current()))
 }
 
-async fn probe_connection(
-    data_dir: &Path,
-    registry: &DriverRegistry,
-    config: datazen_driver_api::ConnectionConfig,
-) -> Result<(), ConnectionProbeError> {
-    use datazen_driver_api::DriverError;
-    use ConnectionProbeError as Error;
-
-    let driver = registry
-        .get(&config.database_type)
-        .await
-        .ok_or(Error::Unavailable)?;
-    let (config, _tunnel) = crate::live_tunnels::route::open(data_dir, config, driver.as_ref())
-        .await
-        .map_err(|_| Error::TunnelUnavailable)?;
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(6),
-        driver.test_connection(&config),
-    )
-    .await
-    {
-        Ok(Ok(_)) => Ok(()),
-        Ok(Err(DriverError::AuthenticationFailed(_))) => Err(Error::AuthenticationFailed),
-        Ok(Err(DriverError::ConnectionTimeout)) | Err(_) => Err(Error::TimedOut),
-        Ok(Err(_)) => Err(Error::CannotConnect),
-    }
-}
-
-fn probe_draft(
-    draft: &ConnectionDraft,
-    id: String,
-    supported_tcp: bool,
-) -> Result<datazen_driver_api::ConnectionConfig, ConnectionProbeError> {
-    let engine = draft.engine.trim();
-    // Only linked TCP engines. A file-driver test could create a database,
-    // and Redis has its own topology/TLS-safe draft conversion.
-    if engine == "redis" || !supported_tcp {
-        return Err(ConnectionProbeError::Unavailable);
-    }
-    if draft.address.trim().is_empty() {
-        return Err(ConnectionProbeError::MissingAddress);
-    }
-    let config = connection_draft_record(draft, id, 4, false)
-        .map_err(|_| ConnectionProbeError::InvalidAddress)?;
-    if config.host.as_deref().is_none_or(str::is_empty) || config.port == Some(0) {
-        return Err(ConnectionProbeError::InvalidAddress);
-    }
-    Ok(config)
-}
-
-fn connection_draft_record(
-    draft: &ConnectionDraft,
-    id: String,
-    timeout: u32,
-    uses_file_path: bool,
-) -> Result<datazen_driver_api::ConnectionConfig, String> {
-    let (host, port) = if uses_file_path {
-        if draft.database.trim().is_empty() {
-            return Err("a database file path is required".into());
-        }
-        (None, None)
-    } else {
-        let address = draft.address.trim();
-        if address.is_empty() {
-            return Err("address is required".into());
-        }
-        match address.rsplit_once(':') {
-            Some((host, port)) => (
-                Some(host.to_owned()),
-                Some(port.parse::<u16>().map_err(|_| {
-                    String::from("the address must be host or host:port with a numeric port")
-                })?),
-            ),
-            None => (Some(address.to_owned()), None),
-        }
-    };
-    Ok(connection_record_with_endpoint(
-        draft,
-        id,
-        timeout,
-        uses_file_path,
-        host,
-        port,
-    ))
-}
-
-fn saved_connection_draft_record(
-    draft: &ConnectionDraft,
-    id: String,
-    port: &str,
-    timeout: u32,
-    uses_file_path: bool,
-) -> Result<datazen_driver_api::ConnectionConfig, ConnectionProbeError> {
-    if uses_file_path {
-        if draft.database.trim().is_empty() {
-            return Err(ConnectionProbeError::MissingAddress);
-        }
-        return Ok(connection_record_with_endpoint(
-            draft, id, timeout, true, None, None,
-        ));
-    }
-    let host = draft.address.trim();
-    if host.is_empty() {
-        return Err(ConnectionProbeError::MissingAddress);
-    }
-    let port = match port.trim() {
-        "" => None,
-        value => Some(
-            value
-                .parse::<std::num::NonZeroU16>()
-                .map_err(|_| ConnectionProbeError::InvalidAddress)?
-                .get(),
-        ),
-    };
-    Ok(connection_record_with_endpoint(
-        draft,
-        id,
-        timeout,
-        false,
-        Some(host.to_owned()),
-        port,
-    ))
-}
-
-fn connection_record_with_endpoint(
-    draft: &ConnectionDraft,
-    id: String,
-    timeout: u32,
-    uses_file_path: bool,
-    host: Option<String>,
-    port: Option<u16>,
-) -> datazen_driver_api::ConnectionConfig {
-    let name = draft.name.trim();
-    let name = if name.is_empty() { "Untitled" } else { name };
-    let engine = draft.engine.trim();
-    datazen_driver_api::ConnectionConfig {
-        id,
-        name: name.to_owned(),
-        database_type: engine.to_owned(),
-        host,
-        port,
-        database: (!draft.database.is_empty()).then(|| draft.database.clone()),
-        schema: None,
-        username: (!uses_file_path && !draft.username.is_empty()).then(|| draft.username.clone()),
-        password: (!uses_file_path && !draft.password.is_empty()).then(|| draft.password.clone()),
-        ssl_mode: datazen_driver_api::SslMode::default(),
-        connection_timeout: timeout,
-        max_pool_size: 10,
-        ssh_tunnel: None,
-        tunnel_kind: None,
-        tunnel_id: None,
-        http_proxy_tunnel: None,
-        websocket_tunnel: None,
-        color_tag: None,
-        group: None,
-        last_connected_at: None,
-        server_version: None,
-        options: None,
-        read_only: false,
-        pinned: false,
-    }
-}
-
 /// Default for the ordinary New Connection form, which has no explicit pool
 /// size field. Do not call this for imported/edited configs or live resources.
 fn new_profile_pool_default(engine: &str, settings: &serde_json::Value) -> Option<u32> {
     // Only these two linked canonical drivers have audited direct-pool
     // consumers. Resource capabilities describe leased/fixed purposes, not
     // the direct connect config knob; do not infer this from a pooled budget.
-    if !matches!(engine, "postgresql" | "mysql") {
-        return None;
-    }
+    ops::server(engine)?;
     stored_pool_default(settings).ok().flatten()
 }
 
@@ -6993,7 +6397,7 @@ fn seed_new_profile_pool_default(
     config: &mut datazen_driver_api::ConnectionConfig,
     data_dir: &Path,
 ) {
-    if !matches!(config.database_type.as_str(), "postgresql" | "mysql") {
+    if ops::server(&config.database_type).is_none() {
         return;
     }
     let file =
@@ -7235,13 +6639,6 @@ fn native_safe_mode(settings: &serde_json::Value) -> bool {
         .unwrap_or(true)
 }
 
-/// Native-owned Editor soft-wrap persistence only. The worksheet and the
-/// Settings UI must not advertise this preference until the renderer uses it.
-const EDITOR_SOFT_WRAP_KEY: &str = "editorSoftWrap";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct EditorSoftWrap(pub(crate) bool);
-
 impl LiveAdapter {
     // Linux only: other platforms do not yet have a verified real gate.
     #[cfg(target_os = "linux")]
@@ -7367,61 +6764,6 @@ impl LiveAdapter {
         Ok(lease)
     }
 
-    fn read_editor_soft_wrap(&self) -> Result<EditorSoftWrap, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the editor soft-wrap preference.")?;
-        Ok(EditorSoftWrap(
-            cache
-                .get(EDITOR_SOFT_WRAP_KEY)
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(true),
-        ))
-    }
-
-    fn write_editor_soft_wrap(&mut self, wrap: EditorSoftWrap) -> Result<(), String> {
-        const FAILURE: &str = "Could not save the editor soft-wrap preference.";
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        let saved = repository
-            .update_strict(|document| {
-                document.insert(EDITOR_SOFT_WRAP_KEY.into(), serde_json::Value::Bool(wrap.0));
-                Ok(())
-            })
-            .map_err(|_| FAILURE.to_owned())?;
-        *cache = saved;
-        Ok(())
-    }
-
-    fn save_data_browsing_preference(
-        &mut self,
-        key: &'static str,
-        value: serde_json::Value,
-        failure: &'static str,
-    ) -> Result<(), String> {
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| failure.to_owned())?;
-        let stored = repository
-            .update_strict(|document| {
-                document.insert(key.into(), value);
-                Ok(())
-            })
-            .map_err(|_| failure.to_owned())?;
-        *cache = stored;
-        Ok(())
-    }
-
     fn save_scoped_shortcut(
         &mut self,
         action: &'static str,
@@ -7525,34 +6867,10 @@ impl LiveAdapter {
         &mut self,
         generation: u32,
         sql: String,
-        script: bool,
-        target: Option<datazen_ui_api::NativeQueryDatabase>,
-        owner: Option<ScopedQueryOwner>,
-        session: QueuedSqlAdmission,
-        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
-    ) -> bool {
-        self.enqueue_query_with_history(
-            generation,
-            sql,
-            None,
-            script,
-            target,
-            owner,
-            session,
-            default_query_block,
-        )
-    }
-
-    fn enqueue_query_with_history(
-        &mut self,
-        generation: u32,
-        sql: String,
         history_sql: Option<String>,
         script: bool,
-        target: Option<datazen_ui_api::NativeQueryDatabase>,
-        owner: Option<ScopedQueryOwner>,
+        scope: Option<ScopedQuery>,
         session: QueuedSqlAdmission,
-        default_query_block: Option<datazen_ui_api::NativeQueryBlockReason>,
     ) -> bool {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let configured_limit = self
@@ -7567,12 +6885,10 @@ impl LiveAdapter {
             history_sql,
             stop: Arc::clone(&stop),
             script,
-            target,
-            owner,
-            default_query_block,
+            scope,
             configured_limit,
         };
-        let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
+        let sent = self.send_job(job);
         if sent {
             self.query_stops.insert(generation, stop);
         }
@@ -7648,7 +6964,7 @@ impl LiveAdapter {
     fn save_connection_with_options(
         &mut self,
         draft: &ConnectionDraft,
-        redis: Option<&datazen_ui_api::native_kv::RedisConnectionOptions>,
+        kv: Option<&datazen_ui_api::native_kv::KvConnectionOptions>,
         tunnel_preset: Option<&str>,
         inline: Option<datazen_ui_api::NativeInlineTunnel>,
     ) -> Result<(), String> {
@@ -7657,8 +6973,6 @@ impl LiveAdapter {
         // before the file ever sees it; the engine must be one the host's
         // registry admitted — linked means offered, anything else is a
         // hard error by construction and gets its sentence here too.
-        let name = draft.name.trim();
-        let name = if name.is_empty() { "Untitled" } else { name };
         let engine = draft.engine.trim();
         let engines = self.registry.available_types();
         if !engines.iter().any(|linked| linked == engine) {
@@ -7667,40 +6981,13 @@ impl LiveAdapter {
                 engines.join(", ")
             ));
         }
-        // The id: the memory port's slug of the name, deduplicated against
-        // the store — the same shape both worlds speak.
         let scope = crate::host_connection_scope();
-        let existing: Vec<String> = futures_executor::block_on(self.service.list_plain(&scope))
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(|config| config.id)
-            .collect();
-        let slug = |name: &str| {
-            let mut id: String = name
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else {
-                        '-'
-                    }
-                })
-                .collect();
-            while id.contains("--") {
-                id = id.replace("--", "-");
-            }
-            id.trim_matches('-').to_owned()
-        };
-        let mut base = slug(name);
-        if base.is_empty() {
-            base = "connection".into();
-        }
-        let mut id = base.clone();
-        let mut counter = 2;
-        while existing.contains(&id) {
-            id = format!("{base}-{counter}");
-            counter += 1;
-        }
+        let existing = futures_executor::block_on(self.service.list_plain(&scope))
+            .map_err(|error| error.to_string())?;
+        let id = draft.available_id(existing.iter().map(|profile| profile.id.as_str()), || {
+            "connection".into()
+        });
+        drop(existing);
         let mut config =
             connection_draft_record(draft, id, 30, self.connection_uses_file_path(engine))?;
         let _catalog_lock = tunnel_preset
@@ -7717,8 +7004,8 @@ impl LiveAdapter {
             inline_tunnel::apply(&mut config, tunnel);
         }
         seed_new_profile_pool_default(&mut config, &self.data_dir);
-        if let Some(redis) = redis {
-            native_kv::apply_connection_options(&mut config, redis)?;
+        if let Some(options) = kv {
+            native_kv::apply_connection_options(&mut config, options)?;
         }
         futures_executor::block_on(self.service.save(&scope, config))
             .map_err(|error| error.to_string())
@@ -7911,3609 +7198,11 @@ impl LiveAdapter {
     }
 }
 
+mod ports;
+
 impl DesktopAdapter for LiveAdapter {
-    fn workflow_driver_command_definitions(
-        &self,
-        driver_type: &str,
-    ) -> Result<Vec<datazen_ui_api::DriverCommandDefinition>, String> {
-        let driver_type = driver_type.to_owned();
-        let driver = self
-            .sync_runtime
-            .block_on(self.registry.get(&driver_type))
-            .ok_or_else(|| format!("Driver '{driver_type}' is unavailable."))?;
-        let definitions =
-            datazen::execution::application::command_policy::discovery_definitions(driver.as_ref());
-        let wire = serde_json::to_value(definitions)
-            .map_err(|_| "Driver command definitions are unavailable.".to_owned())?;
-        serde_json::from_value(wire)
-            .map_err(|_| "Driver command definitions use an unsupported contract.".to_owned())
-    }
-
-    fn supports_native_admin_create(
-        &self,
-        target: &datazen_ui_api::NativeQueryToolTarget,
-        command: &str,
-    ) -> bool {
-        native_admin_create::available(&self.session, target, command)
-    }
-
-    fn begin_native_admin_create(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        command: String,
-    ) -> Result<datazen_ui_api::native_admin_create::DefinitionReply, String> {
-        if !self.supports_native_admin_create(&target, &command) {
-            return Err(native_admin_create::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_admin_create::UNAVAILABLE)?
-            .send(HostJob::DescribeAdminCreate {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                command,
-                reply,
-            })
-            .map_err(|_| native_admin_create::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn submit_native_admin_create(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        command: String,
-        input: Vec<(String, String)>,
-    ) -> Result<datazen_ui_api::native_admin_create::ExecuteReply, String> {
-        if !self.supports_native_admin_create(&target, &command) {
-            return Err(native_admin_create::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_admin_create::UNAVAILABLE)?
-            .send(HostJob::SubmitAdminCreate {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                command,
-                input,
-                reply,
-            })
-            .map_err(|_| native_admin_create::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn supports_native_drop_database(
-        &self,
-        target: &datazen_ui_api::NativeQueryToolTarget,
-        database: &str,
-    ) -> bool {
-        native_drop_database::available(&self.session, target, database)
-    }
-
-    fn submit_native_drop_database(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        if !self.supports_native_drop_database(&target, &database) {
-            return Err(native_drop_database::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_drop_database::UNAVAILABLE)?
-            .send(HostJob::DropDatabase {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                database,
-                reply,
-            })
-            .map_err(|_| native_drop_database::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn supports_native_close_database(
-        &self,
-        target: &datazen_ui_api::NativeQueryToolTarget,
-        database: &str,
-    ) -> bool {
-        native_close_database::available(&self.session, target, database)
-    }
-
-    fn submit_native_close_database(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-    ) -> Result<std::sync::mpsc::Receiver<Result<bool, String>>, String> {
-        if !self.supports_native_close_database(&target, &database) {
-            return Err(native_close_database::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_close_database::UNAVAILABLE)?
-            .send(HostJob::CloseDatabase {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                database,
-                reply,
-            })
-            .map_err(|_| native_close_database::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn supports_native_drop_schema(
-        &self,
-        target: &datazen_ui_api::NativeQueryToolTarget,
-        database: &str,
-        schema: &str,
-    ) -> bool {
-        native_drop_schema::available(&self.session, target, database, schema)
-    }
-
-    fn submit_native_drop_schema(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-        database: String,
-        schema: String,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        if !self.supports_native_drop_schema(&target, &database, &schema) {
-            return Err(native_drop_schema::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_drop_schema::UNAVAILABLE)?
-            .send(HostJob::DropSchema {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                database,
-                schema,
-                reply,
-            })
-            .map_err(|_| native_drop_schema::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn native_drop_relation_kind(
-        &self,
-        target: &datazen_ui_api::NativeStructureTarget,
-    ) -> Option<datazen_ui_api::NativeRelationKind> {
-        use datazen_ui_api::NativeRelationKind as Kind;
-        let kind = {
-            let session = self.session.lock().ok()?;
-            let relation = session.table_targets.export_relation(
-                &target.database,
-                &datazen_ui_api::native_batch_export::Relation {
-                    schema: target.schema.clone(),
-                    name: target.table.clone(),
-                },
-            )?;
-            if relation.is_system_table {
-                return None;
-            } else if relation.is_materialized_view {
-                Kind::MaterializedView
-            } else if relation.is_view {
-                Kind::View
-            } else {
-                Kind::Table
-            }
-        };
-        native_drop_relation::available(&self.session, target, kind).then_some(kind)
-    }
-
-    fn submit_native_drop_relation(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-        kind: datazen_ui_api::NativeRelationKind,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        if self.native_drop_relation_kind(&target) != Some(kind) {
-            return Err(native_drop_relation::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_drop_relation::UNAVAILABLE)?
-            .send(HostJob::DropRelation {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                kind,
-                reply,
-            })
-            .map_err(|_| native_drop_relation::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn native_truncate_table_available(
-        &self,
-        target: &datazen_ui_api::NativeStructureTarget,
-    ) -> bool {
-        native_truncate_table::available(&self.session, target)
-    }
-
-    fn submit_native_truncate_table(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        if !self.native_truncate_table_available(&target) {
-            return Err(native_truncate_table::UNAVAILABLE.into());
-        }
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| native_truncate_table::UNAVAILABLE)?
-            .send(HostJob::TruncateTable {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                reply,
-            })
-            .map_err(|_| native_truncate_table::UNAVAILABLE)?;
-        Ok(receiver)
-    }
-
-    fn begin_native_create_table(
-        &mut self,
-        target: datazen_ui_api::NativeQueryToolTarget,
-    ) -> Result<datazen_ui_api::native_create_table::SetupReply, String> {
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| "The structure worker is unavailable.")?
-            .send(HostJob::DescribeCreateTable {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                reply,
-            })
-            .map_err(|_| "The structure worker is unavailable.")?;
-        Ok(receiver)
-    }
-
-    fn submit_native_create_table(
-        &mut self,
-        request: datazen_ui_api::native_create_table::Request,
-        reviewed: datazen_ui_api::native_create_table::Preview,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        let revision = self
-            .profiles
-            .revision_of(&request.target.current.connection_id);
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| "The structure worker is unavailable.")?
-            .send(HostJob::SubmitCreateTable {
-                session: QueuedSqlAdmission::capture(&self.session),
-                request,
-                reviewed,
-                revision,
-                reply,
-            })
-            .map_err(|_| "The structure worker is unavailable.")?;
-        Ok(receiver)
-    }
-
-    fn preview_native_create_table(
-        &mut self,
-        request: datazen_ui_api::native_create_table::Request,
-    ) -> Result<datazen_ui_api::native_create_table::Reply, String> {
-        let (reply, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| "The structure worker is unavailable.")?
-            .send(HostJob::PreviewCreateTable {
-                session: QueuedSqlAdmission::capture(&self.session),
-                request,
-                reply,
-            })
-            .map_err(|_| "The structure worker is unavailable.")?;
-        Ok(receiver)
-    }
-
-    fn supports_native_index_change(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
-        self.session.lock().is_ok_and(|session| {
-            !session.read_only
-                && bound_structure::resolve(target, &session).is_some()
-                && !bound_structure::is_view(target, &session)
-                && session.driver.as_ref().is_some_and(|driver| {
-                    matches!(
-                        driver.driver_type().as_str(),
-                        "sqlite" | "postgresql" | "mysql" | "mariadb"
-                    )
-                })
-        })
-    }
-
-    fn start_native_index_change(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-        change: datazen_ui_api::NativeIndexChange,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        let revision = self.profiles.revision_of(&target.connection);
-        let (reply, result) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| "The index worker is unavailable.")?
-            .send(HostJob::ChangeStructure {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                revision,
-                change: column_change::Change::Index(change),
-                reply,
-            })
-            .map_err(|_| "The index worker is unavailable.")?;
-        Ok(result)
-    }
-    fn start_native_column_change(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-        changes: Vec<datazen_ui_api::ColumnDraft>,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        let revision = self.profiles.revision_of(&target.connection);
-        let (reply, result) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| "The structure worker is unavailable.")?
-            .send(HostJob::ChangeStructure {
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                revision,
-                change: column_change::Change::Column(changes),
-                reply,
-            })
-            .map_err(|_| "The structure worker is unavailable.")?;
-        Ok(result)
-    }
-
-    fn supports_retained_dashboard_presentation_edit(&self) -> bool {
-        true
-    }
-
-    fn commit_retained_dashboard_presentation(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title: &str,
-        config: &datazen_ui_api::ChartConfig,
-        display: datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay,
-    ) -> Result<
-        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
-        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
-    > {
-        self.edit_retained_dashboard_presentation(lease, title, config, display)
-    }
-
-    fn supports_native_table_toolbar(&self) -> bool {
-        true
-    }
-
-    fn begin_native_table_ai_filter(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-        prompt: String,
-        language: datazen_ui_api::BuiltinLanguage,
-    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::FilterCondition>, String>>>
-    {
-        table_toolbar::smart_filter(
-            self.session.clone(),
-            self.data_dir.clone(),
-            self.ai_profiles.clone(),
-            target,
-            prompt,
-            language,
-        )
-    }
-
-    fn begin_native_named_views(
-        &mut self,
-        target: datazen_ui_api::NativeStructureTarget,
-        request: datazen_ui_api::native_table_toolbar::NamedViewRequest,
-    ) -> Option<
-        std::sync::mpsc::Receiver<
-            Result<datazen_ui_api::native_table_toolbar::NamedViewReply, String>,
-        >,
-    > {
-        table_toolbar::named_views(self.session.clone(), self.data_dir.clone(), target, request)
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn supports_native_dashboard_integer_table(&self, target: &workflow_widget_ui::Target) -> bool {
-        self.startup_diagnostics.is_some()
-            && target.board == crate::dashboards::DEFAULT_DASHBOARD_ID
-            && self.session.lock().is_ok_and(|s| {
-                s.read_only
-                    && s.dashboard_save_database_verified
-                    && s.opened_report_profile.is_some()
-                    && s.retained_report_source.is_some()
-            })
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn begin_native_dashboard_integer_table(
-        &mut self,
-        target: &workflow_widget_ui::Target,
-        action: datazen_ui_api::native_dashboard_integer_table::Action,
-    ) -> bool {
-        let previous = self.integer_table_reply.2.take();
-        if self.integer_table_reply.0 || !self.supports_native_dashboard_integer_table(target) {
-            return false;
-        }
-        let request = datazen_ui_api::native_legacy_dashboard_report::RunRequest {
-            board_id: target.board.clone(),
-            widget_id: target.widget.clone(),
-            workflow_id: target.workflow.clone(),
-            generation: 1, // one non-cloneable job per explicit action; never reused
-        };
-        let Ok(job) = legacy_dashboard_report::prepare_integer_table(self, request) else {
-            return false;
-        };
-        if let datazen_ui_api::native_dashboard_integer_table::Action::Detail(id) = &action {
-            if !previous
-                .as_ref()
-                .is_some_and(|g| g.admits_detail(target, id, &job, self))
-            {
-                return false;
-            }
-        }
-        let predecessor = if matches!(
-            action,
-            datazen_ui_api::native_dashboard_integer_table::Action::Detail(_)
-        ) {
-            previous
-        } else {
-            None
-        };
-        let packet = legacy_dashboard_report::stock::Packet {
-            target: target.clone(),
-            action,
-            job,
-            predecessor,
-        };
-        if !self
-            .jobs
-            .lock()
-            .is_ok_and(|queue| queue.send(HostJob::RunNativeIntegerTable(packet)).is_ok())
-        {
-            return false;
-        }
-        self.integer_table_reply.0 = true;
-        true
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn poll_native_dashboard_integer_table(
-        &mut self,
-    ) -> Option<(
-        workflow_widget_ui::Target,
-        datazen_ui_api::native_dashboard_integer_table::Action,
-        datazen_ui_api::native_dashboard_integer_table::Outcome,
-    )> {
-        let answer = self.integer_table_reply.1.take()?;
-        self.integer_table_reply.0 = false;
-        let (target, action, outcome, guard) = answer.finish(self);
-        self.integer_table_reply.2 = guard;
-        Some((target, action, outcome))
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn native_dashboard_integer_chart_config(
-        &self,
-        target: &workflow_widget_ui::Target,
-        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
-    ) -> Option<datazen_ui_api::ChartConfig> {
-        self.integer_table_reply
-            .2
-            .as_ref()
-            .filter(|g| &g.target == target && &g.lease == lease && g.current(self))?
-            .saved_chart()
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn native_dashboard_integer_table_display_lease(
-        &mut self,
-        target: &workflow_widget_ui::Target,
-    ) -> Option<datazen_ui_api::native_dashboard_integer_table::DisplayLease> {
-        let guard = self
-            .integer_table_reply
-            .2
-            .as_ref()
-            .filter(|g| &g.target == target)?;
-        if guard.current(self) {
-            return Some(guard.lease.clone());
-        }
-        self.integer_table_reply.2.take();
-        None
-    }
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn native_dashboard_integer_table_display_current(
-        &self,
-        target: &workflow_widget_ui::Target,
-        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
-    ) -> bool {
-        self.integer_table_reply
-            .2
-            .as_ref()
-            .is_some_and(|g| &g.target == target && &g.lease == lease && g.current(self))
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-legacy-dashboard-report",
-        feature = "native-workflow-widget-run"
-    ))]
-    fn release_native_dashboard_integer_display(
-        &mut self,
-        target: &workflow_widget_ui::Target,
-        lease: &datazen_ui_api::native_dashboard_integer_table::DisplayLease,
-    ) {
-        if self
-            .integer_table_reply
-            .2
-            .as_ref()
-            .is_some_and(|g| &g.target == target && &g.lease == lease)
-        {
-            self.integer_table_reply.2.take();
-        }
-    }
-
-    fn native_connection_reference_preview(
-        &self,
-        connection_id: &str,
-    ) -> Option<datazen_ui_api::native_reference_preview::Preview> {
-        self.read_native_reference_preview(connection_id)
-    }
-
-    fn supports_native_legacy_dashboard_report(&self) -> bool {
-        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-        {
-            return legacy_dashboard_report::supported(self);
-        }
-        #[allow(unreachable_code)]
-        false
-    }
-    fn native_legacy_dashboard_report_available(
-        &self,
-        request: &datazen_ui_api::native_legacy_dashboard_report::RunRequest,
-    ) -> bool {
-        #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-        {
-            return legacy_dashboard_report::offer(self, request);
-        }
-        #[allow(unreachable_code)]
-        {
-            let _ = request;
-            false
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn native_dashboard_workflow_widget_scope(
-        &self,
-        target: &workflow_widget_ui::Target,
-    ) -> Option<workflow_widget_ui::Ticket> {
-        let (owner, main_id) = self.native_workflow_widget_owner()?;
-        let anchor = self
-            .startup_diagnostics
-            .as_ref()?
-            .profile
-            .try_clone_current()?;
-        let intent = crate::dashboards::workflow_widget_history::RunIntent::prepare(
-            anchor,
-            &self.data_dir,
-            &self.dashboard_store,
-            &self.workflow_edit_store,
-            &target.board,
-            &target.widget,
-            &target.workflow,
-            &main_id,
-        )?;
-        intent.admits_recipe(
-            &self.data_dir,
-            &self.dashboard_store,
-            &self.workflow_edit_store,
-            &owner.connection,
-        )?;
-        Some(intent.ticket(owner.generation, &owner.handle_id, &owner.pool_id))
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn native_dashboard_workflow_widget_qualified(
-        &self,
-        ticket: workflow_widget_ui::Ticket,
-    ) -> bool {
-        self.workflow_widget_physical
-            .lock()
-            .ok()
-            .and_then(|physical| {
-                physical
-                    .as_ref()
-                    .filter(|(bound, _)| *bound == ticket)
-                    .map(|(_, proof)| Arc::clone(proof))
-            })
-            .is_some_and(|proof| proof.still_current())
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn begin_native_dashboard_workflow_widget(
-        &mut self,
-        target: &workflow_widget_ui::Target,
-        operation: workflow_widget_ui::Operation,
-    ) -> bool {
-        use workflow_widget_ui::Operation;
-        if self.workflow_widget_ui_pending.is_some() {
-            return false;
-        }
-        let Some(ticket) = self.native_dashboard_workflow_widget_scope(target) else {
-            return false;
-        };
-        match &operation {
-            Operation::Check => {
-                self.workflow_widget_ui_qualified = None;
-            }
-            Operation::Run(proof) | Operation::History(proof) | Operation::Detail(proof, _)
-                if *proof == ticket
-                    && self.workflow_widget_ui_qualified == Some(ticket)
-                    && self.native_dashboard_workflow_widget_qualified(ticket) => {}
-            _ => return false,
-        }
-        let (reply, receive) = tokio::sync::oneshot::channel();
-        if self
-            .queue_native_workflow_widget(
-                &target.board,
-                &target.widget,
-                &target.workflow,
-                NativeWorkflowWidgetJob::Interactive {
-                    operation: operation.clone(),
-                    ticket,
-                    reply,
-                },
-            )
-            .is_none()
-        {
-            return false;
-        }
-        self.workflow_widget_ui_pending = Some((target.clone(), operation, ticket, receive));
-        true
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn poll_native_dashboard_workflow_widget(
-        &mut self,
-    ) -> Option<(
-        workflow_widget_ui::Target,
-        workflow_widget_ui::Operation,
-        workflow_widget_ui::Outcome,
-    )> {
-        use workflow_widget_ui::Outcome;
-        let (target, operation, ticket, mut receive) = self.workflow_widget_ui_pending.take()?;
-        let mut result = match receive.try_recv() {
-            Ok(value) => value,
-            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
-                self.workflow_widget_ui_pending = Some((target, operation, ticket, receive));
-                return None;
-            }
-            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => Outcome::Unavailable,
-        };
-        let scoped = self.native_dashboard_workflow_widget_scope(&target) == Some(ticket)
-            && self.native_dashboard_workflow_widget_qualified(ticket);
-        if !scoped {
-            result = Outcome::Unavailable;
-        }
-        if matches!(&result, Outcome::Qualified(proof) | Outcome::QualifiedPending {ticket:proof,..} if *proof == ticket)
-        {
-            self.workflow_widget_ui_qualified = Some(ticket);
-        } else if !scoped {
-            self.workflow_widget_ui_qualified = None;
-        }
-        Some((target, operation, result))
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn read_native_dashboard_projection_presentation(
-        &self,
-        target: &workflow_widget_ui::Target,
-        ticket: workflow_widget_ui::Ticket,
-    ) -> Option<workflow_widget_ui::ProjectionPresentationSnapshot> {
-        use workflow_widget_ui::{ProjectionPresentationRevision, ProjectionPresentationSnapshot};
-        let current = || {
-            self.workflow_widget_ui_qualified == Some(ticket)
-                && self.native_dashboard_workflow_widget_qualified(ticket)
-                && self.native_dashboard_workflow_widget_scope(target) == Some(ticket)
-        };
-        if !current() {
-            return None;
-        }
-        let (lease, choices) = self
-            .dashboard_store
-            .prepare_pending_presentation(&target.board, &target.widget, &target.workflow)
-            .ok()?;
-        current().then(|| ProjectionPresentationSnapshot {
-            revision: ProjectionPresentationRevision::from_host_id(lease.presentation_revision),
-            choices,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn save_native_dashboard_projection_presentation(
-        &mut self,
-        target: &workflow_widget_ui::Target,
-        ticket: workflow_widget_ui::Ticket,
-        expected: workflow_widget_ui::ProjectionPresentationRevision,
-        choices: workflow_widget_ui::ProjectionPresentation,
-    ) -> Result<
-        workflow_widget_ui::ProjectionPresentationSnapshot,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::Error;
-        use workflow_widget_ui::ProjectionPresentationRevision;
-        if self.workflow_widget_ui_qualified != Some(ticket)
-            || self.workflow_widget_ui_pending.is_some()
-            || !self.native_dashboard_workflow_widget_qualified(ticket)
-            || self.native_dashboard_workflow_widget_scope(target) != Some(ticket)
-        {
-            return Err(Error::Stale);
-        }
-        let owner = self.native_workflow_widget_owner().ok_or(Error::Stale)?;
-        let anchor = &self
-            .startup_diagnostics
-            .as_ref()
-            .ok_or(Error::Stale)?
-            .profile;
-        let profile = anchor
-            .workflow_projection_store_revision()
-            .ok_or(Error::Stale)?;
-        let (lease, _) = self.dashboard_store.prepare_pending_presentation(
-            &target.board,
-            &target.widget,
-            &target.workflow,
-        )?;
-        if ProjectionPresentationRevision::from_host_id(lease.presentation_revision.clone())
-            != expected
-            || self.native_dashboard_workflow_widget_scope(target) != Some(ticket)
-        {
-            return Err(Error::Stale);
-        }
-        self.dashboard_store
-            .commit_pending_presentation(lease, choices, || {
-                self.native_workflow_widget_owner().as_ref() == Some(&owner)
-                    && anchor.workflow_projection_store_revision() == Some(profile)
-                    && self.native_dashboard_workflow_widget_qualified(ticket)
-            })?;
-        self.read_native_dashboard_projection_presentation(target, ticket)
-            .ok_or(Error::Stale)
-    }
-
-    fn native_redis_lease_generation(&self, id: &str, open_generation: u32) -> Option<u32> {
-        let live = self.session.lock().ok()?;
-        (live.generation == open_generation
-            && live.connection.as_deref() == Some(id)
-            && live.redis_config.is_some()
-            && live.is_open())
-        .then_some(live.kv?.1)
-    }
-
-    fn native_redis_foreground_generation(&self, connection_id: &str) -> Option<u32> {
-        let live = self.session.lock().ok()?;
-        (live.connection.as_deref() == Some(connection_id)
-            && live.redis_config.is_some()
-            && live.is_open())
-        .then_some(live.kv?.1)
-    }
-
-    fn native_kv_all_search_supported(
-        &self,
-        owner: &datazen_ui_api::NativeKvStringSearchOwner,
-    ) -> bool {
-        native_kv_string_search::all_supported(&self.session, owner)
-    }
-
-    fn begin_native_kv_all_search(
-        &mut self,
-        request: datazen_ui_api::NativeKvAllSearchRequest,
-    ) -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvAllSearchDelivery>> {
-        use datazen_ui_api::NativeKvAllSearchDelivery as Delivery;
-        let (reply, receiver) = std::sync::mpsc::channel();
-        match native_kv_string_search::admit_all_current(&self.session, &request) {
-            Ok((activation, work)) => {
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvAllSearch {
-                    activation,
-                    request,
-                    work,
-                    reply,
-                });
-            }
-            Err(error) => {
-                let _ = reply.send(Delivery {
-                    request,
-                    result: Err(error),
-                });
-            }
-        }
-        Some(receiver)
-    }
-
-    fn begin_native_kv_string_search(
-        &mut self,
-        request: datazen_ui_api::NativeKvStringSearchRequest,
-    ) -> Option<std::sync::mpsc::Receiver<datazen_ui_api::NativeKvStringSearchDelivery>> {
-        use datazen_ui_api::NativeKvStringSearchDelivery as Delivery;
-        use native_kv_string_search::Admission;
-        let (reply, receiver) = std::sync::mpsc::channel();
-        match native_kv_string_search::admit_current(&self.session, &request) {
-            Ok((_, Admission::Ready(response))) => {
-                let _ = reply.send(Delivery {
-                    request,
-                    result: Ok(response),
-                });
-            }
-            Err(error) => {
-                let _ = reply.send(Delivery {
-                    request,
-                    result: Err(error),
-                });
-            }
-            Ok((activation, Admission::Work(work))) => {
-                // If a dead worker drops the reply, the caller treats disconnect
-                // as unavailable. Its reserved slot cannot be reused in this adapter.
-                let _ = self.jobs.lock().ok()?.send(HostJob::NativeKvStringSearch {
-                    activation,
-                    request,
-                    work,
-                    reply,
-                });
-            }
-        }
-        Some(receiver)
-    }
-
-    fn supports_native_ai_chat(&self) -> bool {
-        true
-    }
-
-    fn begin_native_ai_chat(
-        &mut self,
-        request: datazen_ui_api::native_ai_chat::NativeAiChatRequest,
-    ) -> Option<String> {
-        if self.native_ai_chat.is_none() {
-            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
-                self.data_dir.clone(),
-                self.ai_profiles.clone(),
-                self.approvals.clone(),
-                Arc::clone(&self.native_mcp_clients),
-                self.service.clone(),
-                self.session.clone(),
-                self.runtime.clone(),
-                self.profiles.clone(),
-                self.backend.clone(),
-                self.workflows.clone(),
-                self.workflow_history.clone(),
-            )
-            .ok();
-        }
-        self.native_ai_chat.as_mut()?.begin(request)
-    }
-
-    fn cancel_native_ai_chat(&mut self, request_id: &str) {
-        if let Some(chat) = &mut self.native_ai_chat {
-            chat.cancel(request_id);
-        }
-    }
-
-    fn poll_native_ai_chat(&mut self) -> Vec<datazen_ui_api::native_ai_chat::NativeAiChatUpdate> {
-        self.native_ai_chat
-            .as_mut()
-            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll)
-    }
-
-    fn supports_native_sql_generation(&self) -> bool {
-        true
-    }
-
-    fn list_native_ai_context_files(&self) -> Option<Vec<datazen_ui_api::ContextEntry>> {
-        let settings = self.settings_document.lock().ok()?.clone();
-        Some(crate::native_ai_context_files::list(
-            &self.data_dir,
-            &settings,
-        ))
-    }
-
-    fn begin_native_sql_generation(
-        &mut self,
-        request: datazen_ui_api::native_sql_generation::NativeSqlGenerationRequest,
-    ) -> Option<String> {
-        if self.native_ai_chat.is_none() {
-            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
-                self.data_dir.clone(),
-                self.ai_profiles.clone(),
-                self.approvals.clone(),
-                Arc::clone(&self.native_mcp_clients),
-                self.service.clone(),
-                self.session.clone(),
-                self.runtime.clone(),
-                self.profiles.clone(),
-                self.backend.clone(),
-                self.workflows.clone(),
-                self.workflow_history.clone(),
-            )
-            .ok();
-        }
-        self.native_ai_chat.as_mut()?.begin_sql_generation(request)
-    }
-
-    fn cancel_native_sql_generation(&mut self, request_id: &str) {
-        if let Some(host) = &mut self.native_ai_chat {
-            host.cancel_sql_generation(request_id);
-        }
-    }
-
-    fn poll_native_sql_generation(
-        &mut self,
-    ) -> Vec<datazen_ui_api::native_sql_generation::NativeSqlGenerationUpdate> {
-        self.native_ai_chat
-            .as_mut()
-            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll_sql_generation)
-    }
-
-    fn supports_native_query_diagnosis(&self) -> bool {
-        true
-    }
-
-    fn begin_native_query_diagnosis(
-        &mut self,
-        request: datazen_ui_api::native_query_diagnosis::NativeQueryDiagnosisRequest,
-    ) -> Option<String> {
-        if self.native_ai_chat.is_none() {
-            self.native_ai_chat = native_ai_chat::NativeAiChat::new(
-                self.data_dir.clone(),
-                self.ai_profiles.clone(),
-                self.approvals.clone(),
-                Arc::clone(&self.native_mcp_clients),
-                self.service.clone(),
-                self.session.clone(),
-                self.runtime.clone(),
-                self.profiles.clone(),
-                self.backend.clone(),
-                self.workflows.clone(),
-                self.workflow_history.clone(),
-            )
-            .ok();
-        }
-        self.native_ai_chat.as_mut()?.begin_query_diagnosis(request)
-    }
-
-    fn cancel_native_query_diagnosis(&mut self, request_id: &str) {
-        if let Some(host) = &mut self.native_ai_chat {
-            host.cancel_query_diagnosis(request_id);
-        }
-    }
-
-    fn poll_native_query_diagnosis(
-        &mut self,
-    ) -> Vec<datazen_ui_api::native_query_diagnosis::NativeQueryDiagnosisUpdate> {
-        self.native_ai_chat
-            .as_mut()
-            .map_or_else(Vec::new, native_ai_chat::NativeAiChat::poll_query_diagnosis)
-    }
-
-    fn native_approval_port(
-        &mut self,
-    ) -> Option<&mut dyn datazen_ui_api::native_approvals::NativeApprovalPort> {
-        if let Some(chat) = &self.native_ai_chat {
-            chat.retire_unavailable();
-        }
-        Some(&mut self.approvals)
-    }
-
-    fn begin_native_er_catalog(
-        &mut self,
-        request: datazen_ui_api::native_er_catalog::Request,
-    ) -> Result<datazen_ui_api::native_er_catalog::Pending, datazen_ui_api::native_er_catalog::Error>
-    {
-        use datazen_ui_api::native_er_catalog::Error;
-        if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
-            return Err(Error::Stale);
-        }
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .get_mut()
-            .map_err(|_| Error::Unavailable)?
-            .send(HostJob::ReadErCatalog {
-                request,
-                reply,
-                queued_at: std::time::Instant::now(),
-            })
-            .map_err(|_| Error::Unavailable)?;
-        Ok(receive)
-    }
-
-    fn supports_native_column_stats(&self, target: &datazen_ui_api::NativeStructureTarget) -> bool {
-        self.session
-            .lock()
-            .is_ok_and(|session| column_stats::available(target, &session))
-    }
-
-    fn native_er_table_target(
-        &self,
-        attachment: &datazen_ui_api::native_navigator_objects::Attachment,
-        database: &str,
-        display_schema: &str,
-        relation: &datazen_ui_api::native_er_catalog::Identity,
-    ) -> Option<datazen_ui_api::NativeStructureTarget> {
-        let live = self.session.lock().ok()?;
-        er_catalog::table_target(&live, attachment, database, display_schema, relation)
-    }
-
-    fn supports_native_er_export(&self) -> bool {
-        true
-    }
-
-    fn save_native_er_export(
-        &mut self,
-        attachment: &datazen_ui_api::native_navigator_objects::Attachment,
-        format: datazen_ui_api::NativeErExportFormat,
-        destination: &std::path::Path,
-        bytes: &[u8],
-    ) -> Result<(), String> {
-        const FAILED: &str = "Could not save the ER diagram.";
-        if !format.allows_destination(destination) || !format.allows_bytes(bytes) {
-            return Err(FAILED.into());
-        }
-        let session = self.session.lock().map_err(|_| FAILED.to_owned())?;
-        if navigator_objects::attachment(&session).as_ref() != Some(attachment) {
-            return Err(FAILED.into());
-        }
-        // Keep the attachment stable across the actual atomic no-clobber
-        // commit. The caller is the same UI event that rechecked the graph.
-        let saved = crate::jobs::save_new_bytes(destination, bytes).map_err(|_| FAILED.to_owned());
-        drop(session);
-        saved
-    }
-
-    fn supports_native_saved_delete(&self) -> bool {
-        self.saved_delete_supported
-    }
-
-    fn native_connected_saved_delete_owner(
-        &self,
-    ) -> Option<datazen_ui_api::native_sql_close::Owner> {
-        if self.sql_close.is_some() || self.connected_delete_closing {
-            return None;
-        }
-        let live = self
-            .session
-            .lock()
-            .ok()
-            .and_then(|session| saved_delete_owner(&session))?;
-        let advertised = self.connected_delete_owner.lock().ok()?;
-        (advertised.as_ref() == Some(&live)).then_some(live)
-    }
-
-    fn begin_native_saved_delete(
-        &mut self,
-        request: datazen_ui_api::native_saved_delete::Request,
-    ) -> Result<(), datazen_ui_api::native_saved_delete::Outcome> {
-        use datazen_ui_api::native_saved_delete::Outcome;
-        if !self.saved_delete_supported || self.saved_delete_reply.is_some() {
-            return Err(Outcome::Unavailable);
-        }
-        use datazen_ui_api::native_saved_delete::Request;
-        let closing = matches!(&request, Request::ConfirmConnected { .. });
-        if let Request::PrepareConnected { live, .. } | Request::ConfirmConnected { live, .. } =
-            &request
-        {
-            if !cfg!(unix)
-                || !self.query_stops.is_empty()
-                || self.native_connected_saved_delete_owner().as_ref() != Some(live)
-            {
-                return Err(Outcome::Stale);
-            }
-        }
-        let owner = request.owner();
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| Outcome::Unavailable)?
-            .send(HostJob::SavedDelete(request, reply))
-            .map_err(|_| Outcome::Unavailable)?;
-        self.saved_delete_reply = Some((owner, receive));
-        self.connected_delete_closing = closing;
-        Ok(())
-    }
-
-    fn poll_native_saved_delete(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_saved_delete::Delivery> {
-        use datazen_ui_api::native_saved_delete::{Delivery, Outcome};
-        use std::sync::mpsc::TryRecvError;
-        let (owner, receive) = self.saved_delete_reply.as_ref()?;
-        let owner = *owner;
-        let outcome = match receive.try_recv() {
-            Ok(outcome) => outcome,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
-        };
-        self.saved_delete_reply = None;
-        self.connected_delete_closing = false;
-        Some(Delivery { owner, outcome })
-    }
-
-    fn cancel_native_saved_delete(&mut self, owner: datazen_ui_api::native_saved_delete::Owner) {
-        if let Ok(sender) = self.jobs.lock() {
-            let _ = sender.send(HostJob::CancelSavedDelete(owner));
-        }
-    }
-
-    #[cfg(unix)]
-    fn supports_native_saved_object_filter(&self) -> bool {
-        self.saved_delete_supported
-    }
-
-    #[cfg(unix)]
-    fn native_saved_object_filter_attachment(
-        &self,
-    ) -> Option<datazen_ui_api::native_saved_object_filter::Attachment> {
-        let live = self.session.try_lock().ok()?;
-        Some(datazen_ui_api::native_saved_object_filter::Attachment {
-            session: object_filter_session(&live)?,
-            prefs: live.object_filter.clone()?,
-            system_tables: live.table_targets.system_tables.clone(),
-        })
-    }
-
-    #[cfg(unix)]
-    fn begin_native_saved_object_filter(
-        &mut self,
-        request: datazen_ui_api::native_saved_object_filter::Request,
-    ) -> Result<(), datazen_ui_api::native_saved_object_filter::Outcome> {
-        use datazen_ui_api::native_saved_object_filter::{Outcome, Request};
-        use std::sync::mpsc::TryRecvError;
-        if !self.supports_native_saved_object_filter() {
-            return Err(Outcome::Unavailable);
-        }
-        let (owner, target) = request.scope();
-        let target = target.clone();
-        if !matches!(&request, Request::Cancel { .. })
-            && (self.saved_delete_reply.is_some()
-                || self.sql_close.is_some()
-                || !self.query_stops.is_empty())
-        {
-            return Err(Outcome::Busy);
-        }
-        if let Some((previous, _, non_write, receive)) = self.saved_object_filter_reply.as_ref() {
-            // The owner that starts a new Load may retire a completed old
-            // non-write reply, never a pending request or accepted Save.
-            if !matches!(&request, Request::Load { .. })
-                || !*non_write
-                || !owner.supersedes(*previous)
-                || matches!(receive.try_recv(), Err(TryRecvError::Empty))
-            {
-                return Err(Outcome::Busy);
-            }
-            self.saved_object_filter_reply = None;
-        }
-        let non_write = !matches!(&request, Request::Save { .. });
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .try_lock()
-            .map_err(|_| Outcome::Unavailable)?
-            .send(HostJob::SavedObjectFilter(request, reply))
-            .map_err(|_| Outcome::Unavailable)?;
-        self.saved_object_filter_reply = Some((owner, target, non_write, receive));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn poll_native_saved_object_filter(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_saved_object_filter::Delivery> {
-        use datazen_ui_api::native_saved_object_filter::{Delivery, Outcome};
-        use std::sync::mpsc::TryRecvError;
-        let (_, _, _, receive) = self.saved_object_filter_reply.as_ref()?;
-        let outcome = match receive.try_recv() {
-            Ok(outcome) => outcome,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
-        };
-        let (owner, target, _, _) = self.saved_object_filter_reply.take()?;
-        Some(Delivery {
-            owner,
-            target,
-            outcome,
-        })
-    }
-
-    fn supports_native_connection_import(&self) -> bool {
-        self.rename_repository.is_some()
-    }
-
-    fn detect_native_connection_import_path(&self, client: &str) -> Option<(String, bool)> {
-        connection_share_import::detect(client)
-    }
-
-    fn begin_native_connection_import(
-        &mut self,
-        request: datazen_ui_api::native_connection_import::Request,
-    ) -> Result<(), datazen_ui_api::native_connection_import::Failure> {
-        let repository = self
-            .rename_repository
-            .clone()
-            .ok_or(datazen_ui_api::native_connection_import::Failure::Unavailable)?;
-        self.connection_share_import
-            .begin(&self.sync_runtime, repository, request)
-    }
-
-    fn poll_native_connection_import(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_connection_import::Delivery> {
-        self.connection_share_import.poll()
-    }
-
-    fn discard_native_app_archive_key_backup(&mut self) {
-        self.profile_archive.discard_key_backup();
-    }
-
-    fn supports_native_app_archive(&self) -> bool {
-        self.profile_archive.available()
-    }
-
-    fn begin_native_app_archive(
-        &mut self,
-        request: datazen_ui_api::native_app_archive::Request,
-    ) -> Result<(), datazen_ui_api::native_app_archive::Failure> {
-        self.profile_archive.begin(request)
-    }
-
-    fn poll_native_app_archive(
-        &mut self,
-    ) -> Option<
-        Result<
-            datazen_ui_api::native_app_archive::Outcome,
-            datazen_ui_api::native_app_archive::Failure,
-        >,
-    > {
-        self.profile_archive.poll()
-    }
-
-    fn take_native_app_archive_restore(
-        &mut self,
-    ) -> Option<Result<(), datazen_ui_api::native_app_archive::Failure>> {
-        self.profile_archive.take_startup()
-    }
-
-    fn supports_native_connection_export(&self) -> bool {
-        true
-    }
-
-    fn begin_native_connection_export(
-        &mut self,
-        request: datazen_ui_api::native_connection_export::Request,
-    ) -> Result<(), datazen_ui_api::native_connection_export::Failure> {
-        self.connection_share_export
-            .begin(&self.sync_runtime, Arc::clone(&self.service), request)
-    }
-
-    fn poll_native_connection_export(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_connection_export::Delivery> {
-        self.connection_share_export.poll()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn native_table_time_display_context(&self) -> Option<time_display_dto::Context> {
-        self.time_display.context(&self.session)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn begin_native_table_time_display(&mut self, request: time_display_dto::Candidate) -> bool {
-        let Ok(jobs) = self.jobs.get_mut() else {
-            return false;
-        };
-        self.time_display.begin(&self.session, request, |request| {
-            jobs.send(HostJob::ReadRetainedTableTimeDisplay(request))
-                .is_ok()
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn accept_native_table_time_display(&mut self, ack: time_display_dto::Ack) -> bool {
-        let Ok(jobs) = self.jobs.get_mut() else {
-            return false;
-        };
-        self.time_display.accept(&self.session, ack, |ack| {
-            jobs.send(HostJob::AcceptRetainedTableTimeDisplay(ack))
-                .is_ok()
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn retire_native_table_time_display(&mut self, request: &time_display_dto::Candidate) {
-        self.time_display.retire(request);
-    }
-
-    fn supports_native_grid_export(&self) -> bool {
-        true
-    }
-
-    fn begin_native_grid_export(
-        &mut self,
-        request: datazen_ui_api::native_grid_export::Request,
-    ) -> Result<datazen_ui_api::native_batch_export::Job, String> {
-        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-        let owner = request.page.clone();
-        let (work, job) = grid_export::Work::new(request);
-        self.jobs
-            .get_mut()
-            .map_err(|_| grid_export::UNAVAILABLE.to_owned())?
-            .send(HostJob::GridExport {
-                work,
-                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                owner,
-            })
-            .map_err(|_| grid_export::UNAVAILABLE.to_owned())?;
-        Ok(job)
-    }
-
-    fn native_batch_export_destination(
-        &self,
-        spec: &datazen_ui_api::native_batch_export::Spec,
-    ) -> Result<datazen_ui_api::native_batch_export::Destination, String> {
-        navigator_batch_export::destination(&self.session, spec)
-    }
-
-    fn begin_native_batch_export(
-        &mut self,
-        request: datazen_ui_api::native_batch_export::Request,
-    ) -> Result<datazen_ui_api::native_batch_export::Job, String> {
-        navigator_batch_export::destination(&self.session, &request.spec)?;
-        let (work, job) = navigator_batch_export::Work::new(request);
-        self.jobs
-            .get_mut()
-            .map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?
-            .send(HostJob::NavigatorBatchExport(work))
-            .map_err(|_| navigator_batch_export::UNAVAILABLE.to_owned())?;
-        Ok(job)
-    }
-
-    fn native_navigator_objects_attachment(
-        &self,
-    ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
-        let session = self.session.lock().ok()?;
-        navigator_objects::attachment(&session)
-    }
-
-    fn begin_native_navigator_objects(
-        &mut self,
-        request: datazen_ui_api::native_navigator_objects::Request,
-    ) -> Result<datazen_ui_api::native_navigator_objects::Pending, String> {
-        if self.native_navigator_objects_attachment().as_ref() != Some(&request.attachment) {
-            return Err("The connection changed before the Navigator request could run.".into());
-        }
-        let (sender, receiver) = std::sync::mpsc::channel();
-        self.jobs
-            .get_mut()
-            .map_err(|_| navigator_objects::UNAVAILABLE.to_owned())?
-            .send(HostJob::NavigatorObjects(request, sender))
-            .map_err(|_| navigator_objects::UNAVAILABLE.to_owned())?;
-        Ok(receiver)
-    }
-
-    fn native_connection_folders(
-        &self,
-    ) -> Option<&dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders> {
-        self.folders
-            .as_ref()
-            .map(|p| p as &dyn datazen_ui_api::native_connection_folders::NativeConnectionFolders)
-    }
-
-    fn native_app_version(&self) -> Option<String> {
-        // The release guard checks this canonical version against tauri.conf.json.
-        // CARGO_PKG_VERSION here belongs to the Rune host crate, not the app.
-        #[derive(serde::Deserialize)]
-        struct Release {
-            version: String,
-        }
-        let release: Release = serde_json::from_str(include_str!("../../../package.json")).ok()?;
-        (!release.version.trim().is_empty()).then_some(release.version)
-    }
-
-    fn read_native_installed_language_packs(
-        &self,
-    ) -> Result<
-        Vec<datazen_ui_api::NativeInstalledLanguagePack>,
-        datazen_ui_api::NativeInstalledLanguagePacksError,
-    > {
-        crate::installed_language_packs::list(&self.data_dir)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn supports_native_installed_language_samples(&self) -> bool {
-        true
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn read_native_language_pack_messages(
-        &self,
-        code: &str,
-    ) -> Result<
-        datazen_ui_api::LanguagePackMessages,
-        datazen_ui_api::NativeInstalledLanguagePacksError,
-    > {
-        crate::installed_language_packs::read_messages(&self.data_dir, code)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn native_active_custom_language(&self) -> Option<Arc<datazen_ui_api::LanguagePackMessages>> {
-        self.active_custom_language.clone()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-    fn begin_native_general_locale_entry(&mut self, generation: u64) -> bool {
-        use native_locale_refresh::worker::GeneralOwner;
-
-        let Some(worker) = self.general_locale_worker.as_mut() else {
-            return false;
-        };
-        if let Some((_, old_owner, _)) = self.general_locale_request.take() {
-            worker.leave(&old_owner);
-        }
-        let owner = GeneralOwner::new();
-        let Some(request) = worker.request(&owner) else {
-            return false;
-        };
-        self.general_locale_request = Some((generation, owner, request));
-        true
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-    fn poll_native_general_locale_entry(
-        &mut self,
-    ) -> Option<datazen_ui_api::NativeGeneralLocaleEntryDelivery> {
-        use native_locale_refresh::worker::GeneralDelivery;
-
-        let (generation, _, request) = self.general_locale_request.as_ref()?;
-        let delivery = self.general_locale_worker.as_ref()?.take(request)?;
-        let (builtin, custom) = match delivery {
-            GeneralDelivery::Snapshot { builtin, custom } => (builtin, custom),
-            GeneralDelivery::Retired { builtin } => (builtin, None),
-        };
-        Some(datazen_ui_api::NativeGeneralLocaleEntryDelivery {
-            generation: *generation,
-            builtin,
-            custom,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-    fn leave_native_general_locale_entry(&mut self, generation: u64) {
-        if self
-            .general_locale_request
-            .as_ref()
-            .is_some_and(|request| request.0 == generation)
-        {
-            if let Some((_, owner, _)) = self.general_locale_request.take() {
-                if let Some(worker) = self.general_locale_worker.as_ref() {
-                    worker.leave(&owner);
-                }
-            }
-        }
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn select_native_custom_language(&mut self, code: Option<&str>) -> Result<(), String> {
-        // Match removal: cache -> checked catalog (Linux, Some only) ->
-        // strict settings writer. Never acquire the catalog from inside the
-        // settings edit: removal calls that writer while holding the catalog.
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "The settings cache is unavailable.".to_owned())?;
-        let active = &mut self.active_custom_language;
-        let mut commit = |next: Option<datazen_ui_api::LanguagePackMessages>| {
-            let stored = repository
-                .update_strict_if_changed(|object| {
-                    if !object.contains_key("ui") && next.is_none() {
-                        return Ok(false);
-                    }
-                    let ui = object
-                        .entry("ui")
-                        .or_insert_with(|| serde_json::json!({}))
-                        .as_object_mut()
-                        .ok_or("The UI settings are invalid.")?;
-                    if let Some(pack) = next.as_ref() {
-                        if ui
-                            .get("nativeCustomLanguage")
-                            .and_then(serde_json::Value::as_str)
-                            == Some(pack.code.as_str())
-                        {
-                            return Ok(false);
-                        }
-                        ui.insert("nativeCustomLanguage".into(), serde_json::json!(pack.code));
-                        Ok(true)
-                    } else {
-                        Ok(ui.remove("nativeCustomLanguage").is_some())
-                    }
-                })
-                .map_err(|_| "The language preference could not be saved.".to_owned())?;
-            *cache = stored;
-            *active = next.map(Arc::new);
-            Ok(())
-        };
-        let Some(code) = code else {
-            return commit(None);
-        };
-        #[cfg(target_os = "linux")]
-        return crate::installed_language_packs::with_selection_messages(
-            &self.data_dir,
-            code,
-            |pack| commit(Some(pack)),
-        );
-        #[cfg(target_os = "macos")]
-        {
-            let pack = crate::installed_language_packs::read_messages(&self.data_dir, code)
-                .map_err(|_| "The installed language could not be verified.".to_owned())?;
-            commit(Some(pack))
-        }
-    }
-
-    #[cfg(unix)]
-    fn supports_native_language_pack_preview(&self) -> bool {
-        true
-    }
-
-    #[cfg(unix)]
-    fn preview_native_language_pack(
-        &self,
-        picked: &std::path::Path,
-    ) -> Result<
-        datazen_ui_api::NativeLanguagePackPreview,
-        datazen_ui_api::NativeLanguagePackPreviewError,
-    > {
-        crate::installed_language_packs::preview(picked)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn supports_native_language_pack_install(&self) -> bool {
-        true
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn review_native_language_pack_install(
-        &mut self,
-        picked: &Path,
-    ) -> Result<
-        datazen_ui_api::NativeLanguagePackInstallReview,
-        datazen_ui_api::NativeLanguagePackInstallError,
-    > {
-        self.language_pack_install.review(picked)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn cancel_native_language_pack_install(&mut self, token: &str) {
-        self.language_pack_install.cancel(token);
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn confirm_native_language_pack_install(
-        &mut self,
-        token: &str,
-    ) -> Result<
-        datazen_ui_api::NativeInstalledLanguagePack,
-        datazen_ui_api::NativeLanguagePackInstallError,
-    > {
-        self.language_pack_install.confirm(token, &self.data_dir)
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn remove_native_language_pack(
-        &mut self,
-        reviewed: &datazen_ui_api::NativeInstalledLanguagePack,
-        was_active: bool,
-    ) -> Result<(), datazen_ui_api::NativeLanguagePackRemovalError> {
-        use datazen_ui_api::NativeLanguagePackRemovalError as Error;
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| Error::SettingsUnavailable)?;
-        crate::installed_language_packs::remove(&self.data_dir, reviewed, || {
-            if let Some(stored) = crate::installed_language_packs::prepare_removal_settings(
-                &self.data_dir,
-                &reviewed.code,
-                was_active,
-            )? {
-                *cache = stored;
-                self.active_custom_language = None;
-            }
-            Ok(())
-        })
-    }
-
-    fn supports_native_saved_tunnels(&self) -> bool {
-        true
-    }
-
-    fn native_saved_tunnel_summaries(
-        &self,
-    ) -> Result<
-        Vec<datazen_ui_api::types::SavedTunnelSummary>,
-        datazen_ui_api::NativeTunnelStoreError,
-    > {
-        self.tunnels.summaries()
-    }
-
-    #[cfg(unix)]
-    fn native_tunnel_inspection_rows(
-        &self,
-    ) -> Result<
-        Vec<datazen_ui_api::NativeTunnelInspectionRow>,
-        datazen_ui_api::NativeTunnelStoreError,
-    > {
-        if self.rename_repository.is_some() {
-            self.tunnels.inspection_rows()
-        } else {
-            self.tunnels.summaries().map(|rows| {
-                rows.into_iter()
-                    .map(|summary| datazen_ui_api::NativeTunnelInspectionRow {
-                        summary,
-                        ticket: None,
-                    })
-                    .collect()
-            })
-        }
-    }
-
-    #[cfg(unix)]
-    fn inspect_native_tunnel_references(
-        &self,
-        ticket: &str,
-    ) -> datazen_ui_api::NativeTunnelReferenceStatus {
-        self.rename_repository.as_ref().map_or(
-            datazen_ui_api::NativeTunnelReferenceStatus::Unverified,
-            |profiles| self.tunnels.inspect_references(ticket, profiles),
-        )
-    }
-
-    #[cfg(unix)]
-    fn supports_native_tunnel_probe(&self) -> bool {
-        cfg!(unix)
-    }
-
-    fn supports_native_tunnel_copy(&self) -> bool {
-        cfg!(unix)
-    }
-
-    #[cfg(unix)]
-    fn copy_native_tunnel(
-        &mut self,
-        ticket: &str,
-        suffix: &str,
-    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.copy_saved(ticket, suffix)
-    }
-
-    fn supports_native_tunnel_delete(&self) -> bool {
-        self.rename_repository.is_some()
-    }
-
-    #[cfg(unix)]
-    fn review_native_tunnel_delete(
-        &self,
-        ticket: &str,
-    ) -> Result<datazen_ui_api::NativeTunnelDeleteReview, datazen_ui_api::NativeTunnelDeleteError>
-    {
-        let profiles = self
-            .rename_repository
-            .as_ref()
-            .ok_or(datazen_ui_api::NativeTunnelDeleteError::Unavailable)?;
-        self.tunnels.review_delete(ticket, profiles)
-    }
-
-    #[cfg(unix)]
-    fn delete_native_tunnel(
-        &mut self,
-        review: &datazen_ui_api::NativeTunnelDeleteReview,
-    ) -> Result<(), datazen_ui_api::NativeTunnelDeleteError> {
-        let profiles = self
-            .rename_repository
-            .as_ref()
-            .ok_or(datazen_ui_api::NativeTunnelDeleteError::Unavailable)?;
-        self.tunnels.delete_reviewed(review, profiles)
-    }
-
-    #[cfg(unix)]
-    fn supports_native_ssh_agent_tunnels(&self) -> bool {
-        true
-    }
-
-    #[cfg(unix)]
-    fn supports_native_saved_ssh(&self) -> bool {
-        true
-    }
-
-    fn supports_native_ssh_connection(&self, engine: &str) -> bool {
-        cfg!(unix) && self.ssh_connection_engines.contains(engine)
-    }
-
-    #[cfg(unix)]
-    fn native_saved_ssh_definition(
-        &self,
-        id: &str,
-    ) -> Result<datazen_ui_api::NativeSshDefinition, datazen_ui_api::NativeTunnelStoreError> {
-        self.tunnels.saved_ssh(id)
-    }
-
-    #[cfg(unix)]
-    fn save_native_ssh_definition(
-        &mut self,
-        reviewed: Option<&datazen_ui_api::NativeSshDefinition>,
-        edit: datazen_ui_api::NativeSshEdit,
-    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.save_ssh(reviewed, edit, || {
-            futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
-                .is_ok_and(|profiles| {
-                    profiles.iter().all(|profile| {
-                        profile.password.is_none()
-                            && profile.ssh_tunnel.is_none()
-                            && profile.http_proxy_tunnel.is_none()
-                            && profile.websocket_tunnel.is_none()
-                    })
-                })
-        })
-    }
-
-    #[cfg(unix)]
-    fn native_ssh_agent_definition(
-        &self,
-        id: &str,
-    ) -> Result<datazen_ui_api::NativeSshAgentDefinition, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.ssh_agent(id)
-    }
-
-    #[cfg(unix)]
-    fn save_native_ssh_agent_definition(
-        &mut self,
-        reviewed: Option<&datazen_ui_api::NativeSshAgentDefinition>,
-        fields: datazen_ui_api::NativeSshAgentFields,
-    ) -> Result<(), datazen_ui_api::NativeTunnelStoreError> {
-        self.tunnels.save_ssh_agent(reviewed, fields)
-    }
-
-    #[cfg(unix)]
-    fn native_websocket_definition(
-        &self,
-        id: &str,
-    ) -> Result<datazen_ui_api::NativeWebSocketDefinition, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.websocket(id)
-    }
-
-    #[cfg(unix)]
-    fn save_native_websocket_definition(
-        &mut self,
-        reviewed: Option<&datazen_ui_api::NativeWebSocketDefinition>,
-        name: &str,
-        relay: datazen_ui_api::WebSocketTunnelConfig,
-        token: datazen_ui_api::NativeTunnelPassword,
-    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels
-            .save_websocket(reviewed, name, relay, token, || {
-                futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
-                    .is_ok_and(|profiles| {
-                        profiles.iter().all(|profile| {
-                            profile.password.is_none()
-                                && profile.ssh_tunnel.is_none()
-                                && profile.http_proxy_tunnel.is_none()
-                                && profile.websocket_tunnel.is_none()
-                        })
-                    })
-            })
-    }
-
-    fn native_http_proxy_definition(
-        &self,
-        id: &str,
-    ) -> Result<datazen_ui_api::NativeHttpProxyDefinition, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.proxy(id)
-    }
-
-    fn save_native_http_proxy_definition(
-        &mut self,
-        id: Option<&str>,
-        name: &str,
-        proxy: datazen_ui_api::HttpProxyTunnelConfig,
-        password: datazen_ui_api::NativeTunnelPassword,
-    ) -> Result<datazen_ui_api::types::SavedTunnelSummary, datazen_ui_api::NativeTunnelStoreError>
-    {
-        self.tunnels.save_proxy(id, name, proxy, password, || {
-            // Only create a master key for a fresh, readable catalog.
-            futures_executor::block_on(self.service.list_plain(&crate::host_connection_scope()))
-                .is_ok_and(|profiles| {
-                    profiles.iter().all(|profile| {
-                        profile.password.is_none()
-                            && profile.ssh_tunnel.is_none()
-                            && profile.http_proxy_tunnel.is_none()
-                            && profile.websocket_tunnel.is_none()
-                    })
-                })
-        })
-    }
-
-    fn supports_wapp_zip_review(&self) -> bool {
-        cfg!(unix)
-    }
-    fn begin_wapp_zip_review(&mut self, epoch: u64, picked: std::path::PathBuf) -> bool {
-        self.wapp_review
-            .get_mut()
-            .ok()
-            .is_some_and(|w| w.begin(epoch, picked))
-    }
-    fn poll_wapp_zip_review(&mut self) -> Option<datazen_ui_api::WappReviewDelivery> {
-        self.wapp_review.get_mut().ok()?.poll()
-    }
-    fn discard_wapp_review(&mut self, pick_token: &str) {
-        if let Ok(worker) = self.wapp_review.get_mut() {
-            worker.discard(pick_token);
-        }
-    }
-    fn cancel_wapp_review(&mut self, epoch: u64) {
-        if let Ok(worker) = self.wapp_review.get_mut() {
-            worker.cancel(epoch);
-        }
-    }
-    fn wapp_listing_is_read_only(&self) -> bool {
-        !cfg!(unix)
-    }
-    fn supports_wapp_list(&self) -> bool {
-        cfg!(unix)
-    }
-    fn supports_wapp_management(&self) -> bool {
-        cfg!(unix)
-    }
-    fn supports_wapp_pages(&self) -> bool {
-        cfg!(target_os = "macos")
-    }
-
-    fn begin_wapp_list(&mut self, generation: u32) -> bool {
-        let data_dir = self.data_dir.clone();
-        self.wapp_listing
-            .get_mut()
-            .ok()
-            .is_some_and(|listing| listing.begin(generation, data_dir))
-    }
-
-    fn poll_wapp_list(&mut self) -> Option<datazen_ui_api::WappListDelivery> {
-        self.wapp_listing.get_mut().ok()?.poll()
-    }
-
-    fn supports_native_theme_packs(&self) -> bool {
-        cfg!(unix)
-    }
-
-    fn read_native_theme_pack(
-        &self,
-        pack_id: &str,
-    ) -> Result<datazen_ui_api::NativeThemePack, String> {
-        crate::wapp_listing::read_native_theme_pack(&self.data_dir, pack_id)
-    }
-
-    fn begin_wapp_action(
-        &mut self,
-        generation: u64,
-        action: datazen_ui_api::NativeWappAction,
-    ) -> bool {
-        if !cfg!(unix) {
-            return false;
-        }
-        let prepared = match &action {
-            datazen_ui_api::NativeWappAction::Install { pick_token } => self
-                .wapp_review
-                .get_mut()
-                .ok()
-                .and_then(|worker| worker.take(pick_token)),
-            _ => None,
-        };
-        if matches!(&action, datazen_ui_api::NativeWappAction::Install { .. }) && prepared.is_none()
-        {
-            return false;
-        }
-        self.wapp_action
-            .get_mut()
-            .ok()
-            .is_some_and(|worker| worker.begin(generation, self.data_dir.clone(), action, prepared))
-    }
-    fn poll_wapp_action(&mut self) -> Option<datazen_ui_api::NativeWappActionDelivery> {
-        self.wapp_action.get_mut().ok()?.poll()
-    }
-
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        let scope = crate::host_connection_scope();
-        let configs = futures_executor::block_on(self.service.list_redacted(&scope))
-            .map_err(|e| e.to_string())?;
-        Ok(configs
-            .into_iter()
-            .map(|config| ConnectionProfile {
-                id: config.id,
-                name: config.name,
-                engine: config.database_type,
-                host: config.host,
-            })
-            .collect())
-    }
-
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&datazen_ui_api::ColumnSort>,
-        _: Option<&datazen_ui_api::ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        // N4 wires the read through the session; until then the fixed
-        // error keeps the port's fallback honest.
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn available_engines(&self) -> Vec<String> {
-        // E4: the registry's admission is the engine whitelist — linked
-        // means offered, and the form deserves the same list the binary
-        // declares.
-        self.registry.available_types()
-    }
-
-    fn default_connection_port(&self, engine: &str) -> Option<u16> {
-        self.connection_ports.get(engine).copied()
-    }
-
-    fn connection_uses_file_path(&self, engine: &str) -> bool {
-        self.file_connection_engines.contains(engine)
-    }
-
-    fn supports_connection_edit(&self) -> bool {
-        self.rename_repository.is_some()
-    }
-
-    fn begin_saved_connection_edit(
-        &mut self,
-        id: &str,
-    ) -> Result<
-        (
-            ConnectionDraft,
-            datazen_ui_api::SavedConnectionOptions,
-            String,
-        ),
-        String,
-    > {
-        self.edit_review = None;
-        let (draft, options, stamp) = self
-            .rename_repository
-            .as_ref()
-            .ok_or_else(|| "Connection editing is unavailable.".to_owned())?
-            .begin_connection_edit(id)
-            .map_err(|error| error.to_string())?;
-        let token = uuid::Uuid::new_v4().to_string();
-        self.edit_review = Some((id.to_owned(), token.clone(), stamp));
-        Ok((draft, options, token))
-    }
-
-    fn cancel_saved_connection_edit(&mut self, id: &str, token: &str) {
-        crate::store::connection_rename::revoke_review(&mut self.edit_review, id, token);
-    }
-
-    fn save_saved_connection_edit(
-        &mut self,
-        id: &str,
-        token: &str,
-        draft: &ConnectionDraft,
-        options: &datazen_ui_api::SavedConnectionOptions,
-    ) -> Result<(), String> {
-        self.save_saved_connection_form(id, token, draft, options, None)
-    }
-
-    fn supports_connection_rename(&self) -> bool {
-        self.rename_repository.is_some()
-    }
-
-    fn begin_saved_connection_rename(&mut self, id: &str) -> Result<(String, String), String> {
-        self.rename_review = None;
-        let (name, stamp) = self
-            .rename_repository
-            .as_ref()
-            .ok_or_else(|| "Connection Rename is unavailable.".to_owned())?
-            .begin_connection_rename(id)
-            .map_err(|error| error.to_string())?;
-        let token = uuid::Uuid::new_v4().to_string();
-        self.rename_review = Some((id.to_owned(), token.clone(), stamp));
-        Ok((name, token))
-    }
-
-    fn cancel_saved_connection_rename(&mut self, id: &str, token: &str) {
-        crate::store::connection_rename::revoke_review(&mut self.rename_review, id, token);
-    }
-
-    fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
-        let (_, _, stamp) = self
-            .rename_review
-            .as_ref()
-            .filter(|(target, current, _)| target == id && current == token)
-            .ok_or_else(|| "The Rename request is no longer current.".to_owned())?;
-        use crate::store::connection_rename::RenameError;
-        let result = self
-            .rename_repository
-            .as_ref()
-            .ok_or_else(|| "Connection Rename is unavailable.".to_owned())?
-            .rename_connection(id, *stamp, name);
-        match result {
-            Ok(changed) => {
-                if changed {
-                    self.cancel_saved_connection_rename(id, token);
-                }
-                Ok(())
-            }
-            Err(RenameError::Rejected) => {
-                self.cancel_saved_connection_rename(id, token);
-                Err("The saved connection changed or is unavailable.".into())
-            }
-            Err(RenameError::InvalidName) => Err("Enter a valid connection name.".into()),
-            Err(RenameError::Store(error)) => Err(error.to_string()),
-        }
-    }
-
-    fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {
-        self.save_connection_with_options(draft, None, None, None)
-    }
-
-    fn save_connection_with_tunnel_preset(
-        &mut self,
-        draft: &ConnectionDraft,
-        preset: &str,
-    ) -> Result<(), String> {
-        self.save_connection_with_options(draft, None, Some(preset), None)
-    }
-
-    fn save_connection_with_inline_tunnel(
-        &mut self,
-        draft: &ConnectionDraft,
-        edited: Option<(&str, &str, &datazen_ui_api::SavedConnectionOptions)>,
-        tunnel: datazen_ui_api::NativeInlineTunnel,
-    ) -> Result<(), String> {
-        match edited {
-            Some((id, token, options)) => {
-                self.save_saved_connection_form(id, token, draft, options, Some(tunnel))
-            }
-            None => self.save_connection_with_options(draft, None, None, Some(tunnel)),
-        }
-    }
-
-    fn begin_inline_connection_probe(
-        &mut self,
-        request_id: u64,
-        draft: &ConnectionDraft,
-        edited: Option<(&str, &str, &datazen_ui_api::SavedConnectionOptions)>,
-        tunnel: datazen_ui_api::NativeInlineTunnel,
-    ) -> Result<(), ConnectionProbeError> {
-        use ConnectionProbeError as Error;
-        if !self.supports_native_ssh_connection(draft.engine.trim()) {
-            return Err(Error::TunnelUnavailable);
-        }
-        let mut config = match edited {
-            Some((id, _, options)) => {
-                let mut config =
-                    saved_connection_draft_record(draft, id.to_owned(), &options.port, 6, false)?;
-                crate::store::connection_edit::apply_saved_options(&mut config, options);
-                config
-            }
-            None => probe_draft(draft, "native-inline-tunnel-probe".into(), true)?,
-        };
-        inline_tunnel::apply(&mut config, tunnel);
-        if let Some((id, token, _)) = edited {
-            let (_, _, stamp) = self
-                .edit_review
-                .as_ref()
-                .filter(|(owner, current, _)| owner == id && current == token)
-                .ok_or(Error::Unavailable)?;
-            config = self
-                .rename_repository
-                .as_ref()
-                .ok_or(Error::Unavailable)?
-                .connection_edit_probe(*stamp, config)?;
-        }
-        self.enqueue_connection_probe(request_id, config)
-    }
-
-    fn begin_tunneled_connection_probe(
-        &mut self,
-        request_id: u64,
-        draft: &ConnectionDraft,
-        preset: &str,
-    ) -> Result<(), ConnectionProbeError> {
-        let mut config = probe_draft(
-            draft,
-            "native-tunnel-probe".into(),
-            self.default_connection_port(draft.engine.trim()).is_some(),
-        )?;
-        let (_lock, kind) = self
-            .lock_connection_tunnel_preset(preset, &config)
-            .map_err(|_| ConnectionProbeError::TunnelUnavailable)?;
-        config.tunnel_id = Some(preset.to_owned());
-        config.tunnel_kind = Some(kind);
-        self.enqueue_connection_probe(request_id, config)
-    }
-
-    fn begin_connection_probe(
-        &mut self,
-        request_id: u64,
-        draft: &ConnectionDraft,
-    ) -> Result<(), ConnectionProbeError> {
-        let config = probe_draft(
-            draft,
-            "native-connection-probe".into(),
-            self.default_connection_port(draft.engine.trim()).is_some(),
-        )?;
-        self.enqueue_connection_probe(request_id, config)
-    }
-
-    fn begin_saved_connection_probe(
-        &mut self,
-        request_id: u64,
-        id: &str,
-        token: &str,
-        draft: &ConnectionDraft,
-        options: &datazen_ui_api::SavedConnectionOptions,
-    ) -> Result<(), ConnectionProbeError> {
-        let (_, _, stamp) = self
-            .edit_review
-            .as_ref()
-            .filter(|(owner, current, _)| owner == id && current == token)
-            .ok_or(ConnectionProbeError::Unavailable)?;
-        if draft.engine == "redis" || self.default_connection_port(draft.engine.trim()).is_none() {
-            return Err(ConnectionProbeError::Unavailable);
-        }
-        let mut fields =
-            saved_connection_draft_record(draft, id.to_owned(), &options.port, 4, false)?;
-        let catalog_lock = options
-            .tunnel_preset
-            .as_deref()
-            .map(|preset| self.lock_connection_tunnel_preset(preset, &fields))
-            .transpose()
-            .map_err(|_| ConnectionProbeError::TunnelUnavailable)?;
-        crate::store::connection_edit::apply_saved_options(&mut fields, options);
-        fields.tunnel_kind = catalog_lock.as_ref().map(|(_, kind)| *kind);
-        let config = self
-            .rename_repository
-            .as_ref()
-            .ok_or(ConnectionProbeError::Unavailable)?
-            .connection_edit_probe(*stamp, fields)?;
-        self.enqueue_connection_probe(request_id, config)
-    }
-
-    fn begin_redis_probe(
-        &mut self,
-        epoch: u64,
-        draft: &ConnectionDraft,
-        options: &datazen_ui_api::native_kv::RedisConnectionOptions,
-    ) -> Result<(), String> {
-        if draft.engine.trim() != "redis"
-            || !self.registry.available_types().iter().any(|e| e == "redis")
-        {
-            return Err("Redis is not available in this host.".into());
-        }
-        let mut config =
-            connection_draft_record(draft, String::from("native-redis-probe"), 4, false)?;
-        native_kv::apply_connection_options(&mut config, options)?;
-        self.jobs
-            .lock()
-            .map_err(|_| "The Redis connection test is unavailable.")?
-            .send(HostJob::ProbeRedis { epoch, config })
-            .map_err(|_| "The Redis connection test is unavailable.".into())
-    }
-
-    fn save_redis_connection(
-        &mut self,
-        draft: &ConnectionDraft,
-        options: &datazen_ui_api::native_kv::RedisConnectionOptions,
-    ) -> Result<(), String> {
-        self.save_connection_with_options(draft, Some(options), None, None)
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.into())
-    }
-
-    fn editor_statement_ranges(
-        &self,
-        sql: &str,
-    ) -> Option<Result<Vec<std::ops::Range<usize>>, String>> {
-        let driver = self.session.lock().ok()?.driver.clone()?;
-        if driver.driver_type() != "sqlite" {
-            return None;
-        }
-        Some(datazen_driver_sqlite::sqlite_statement_ranges(sql).map_err(|error| error.to_string()))
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn native_sql_format_context(
-        &self,
-    ) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatContext> {
-        self.local_format_context()
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn begin_native_sql_format(
-        &mut self,
-        request: datazen_ui_api::native_sql_format::NativeSqlFormatRequest,
-    ) -> Result<(), datazen_ui_api::native_sql_format::NativeSqlFormatError> {
-        self.begin_local_format(request)
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn poll_native_sql_format(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_sql_format::NativeSqlFormatDelivery> {
-        self.poll_local_format()
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn cancel_native_sql_format(&mut self, generation: u64) {
-        self.cancel_local_format(generation);
-    }
-
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn supports_native_query_regex(&self) -> bool {
-        self.native_regex.as_ref().is_some_and(|w| w.available())
-    }
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn begin_native_query_regex(
-        &mut self,
-        request: datazen_ui_api::native_query_regex::Request,
-    ) -> Result<(), datazen_ui_api::native_query_regex::Error> {
-        self.native_regex
-            .as_mut()
-            .ok_or(datazen_ui_api::native_query_regex::Error::Unavailable)?
-            .submit(request)
-    }
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn poll_native_query_regex(&mut self) -> Option<datazen_ui_api::native_query_regex::Delivery> {
-        self.native_regex
-            .as_mut()?
-            .poll()
-            .map(|(id, result)| datazen_ui_api::native_query_regex::Delivery { id, result })
-    }
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn cancel_native_query_regex(&mut self, id: u64) {
-        if let Some(w) = self.native_regex.as_mut() {
-            w.cancel(id);
-        }
-    }
-
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn begin_native_regex_marks(
-        &mut self,
-        request: datazen_ui_api::native_query_regex::MarkRequest,
-    ) -> Result<(), datazen_ui_api::native_query_regex::Error> {
-        // Lazy separate lane: passive work never consumes the command slot.
-        if self.regex_marks.is_none() {
-            self.regex_marks = live_regex::Supervisor::new("query-marks-supervisor");
-        }
-        self.regex_marks
-            .as_mut()
-            .ok_or(datazen_ui_api::native_query_regex::Error::Unavailable)?
-            .submit(request)
-    }
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn poll_native_regex_marks(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_query_regex::MarkDelivery> {
-        self.regex_marks
-            .as_mut()?
-            .poll()
-            .map(|(id, result)| datazen_ui_api::native_query_regex::MarkDelivery { id, result })
-    }
-    #[cfg(all(
-        feature = "native-query-regex",
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    ))]
-    fn cancel_native_regex_marks(&mut self, id: u64) {
-        if let Some(w) = self.regex_marks.as_mut() {
-            w.cancel(id);
-        }
-    }
-
-    fn supports_native_transfer(&self) -> bool {
-        true
-    }
-
-    fn supports_native_migration_profiles(&self, _: migration_profiles::Kind) -> bool {
-        true
-    }
-
-    fn supports_native_migration_history(&self) -> bool {
-        true
-    }
-
-    fn open_native_sync_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        self.open_migration_window_port(live_sync_child::Tool::Sync)
-    }
-
-    fn open_native_schema_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        self.open_migration_window_port(live_sync_child::Tool::Schema)
-    }
-
-    fn open_native_transfer_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        self.open_migration_window_port(live_sync_child::Tool::Transfer)
-    }
-
-    fn supports_native_restore(&self) -> bool {
-        true
-    }
-
-    fn read_dropped_sql(
-        &self,
-        path: PathBuf,
-    ) -> Result<std::sync::mpsc::Receiver<Result<String, String>>, String> {
-        crate::dropped_sql::read(path)
-    }
-
-    fn workspace_sql_file_target(
-        &self,
-        database: &str,
-    ) -> Option<datazen_ui_api::WorkspaceSqlFileTarget> {
-        if self.read_native_safe_mode().unwrap_or(true)
-            || self.sql_close.is_some()
-            || self.connected_delete_closing
-        {
-            return None;
-        }
-        let session = self.session.lock().ok()?;
-        if session.read_only || !session.workspace_sql_file_services.contains_key(database) {
-            return None;
-        }
-        let owner = QueuedSqlAdmission::snapshot(&session)?;
-        let attachment =
-            QueuedSqlAdmission::ExactSql(Some(owner)).attachment_digest(b"workspace-sql-file")?;
-        Some(datazen_ui_api::WorkspaceSqlFileTarget {
-            profile_revision: self.profiles.revision_of(session.connection.as_deref()?),
-            connection_id: session.connection.clone()?,
-            database: database.to_owned(),
-            attachment,
-        })
-    }
-
-    fn open_workspace_sql_file_port(
-        &self,
-        target: &datazen_ui_api::WorkspaceSqlFileTarget,
-        connection_name: &str,
-    ) -> Result<(Box<dyn DesktopAdapter>, datazen_ui_api::BackupWindowSession), String> {
-        let changed = || "The SQL file target changed or is unavailable.".to_owned();
-        if self.workspace_sql_file_target(&target.database).as_ref() != Some(target) {
-            return Err(changed());
-        }
-        let host = live_restore::RestoreHost {
-            service: self.service.clone(),
-            profiles: self.profiles.clone(),
-            runtime: self.runtime.clone(),
-            registry: self.registry.clone(),
-            directory: self.data_dir.clone(),
-        };
-        let review =
-            futures_executor::block_on(host.review(&target.connection_id, &target.database))?;
-        let service_key_matches = self.session.lock().is_ok_and(|session| {
-            session
-                .workspace_sql_file_services
-                .get(&target.database)
-                .map(String::as_str)
-                == Some(review.service_key())
-        });
-        if !service_key_matches
-            || self.workspace_sql_file_target(&target.database).as_ref() != Some(target)
-        {
-            return Err(changed());
-        }
-        let session = datazen_ui_api::BackupWindowSession {
-            connection_id: target.connection_id.clone(),
-            connection_name: connection_name.to_owned(),
-            databases: vec![target.database.clone()],
-            database: target.database.clone(),
-            identity: target.attachment.clone(),
-        };
-        let port = live_backup_window_port::BackupPort::new(
-            Vec::new(),
-            Vec::new(),
-            self.service.clone(),
-            self.registry.clone(),
-            self.host_jobs.clone(),
-        )
-        .with_restore(host)
-        .with_reviewed_workspace_target(session.clone(), review);
-        Ok((Box::new(port), session))
-    }
-
-    fn open_restore_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        let host = live_restore::RestoreHost {
-            service: self.service.clone(),
-            profiles: self.profiles.clone(),
-            runtime: self.runtime.clone(),
-            registry: self.registry.clone(),
-            directory: self.data_dir.clone(),
-        };
-        let profiles = futures_executor::block_on(host.list_profiles()).ok()?;
-        Some(Box::new(
-            live_backup_window_port::BackupPort::new(
-                profiles,
-                self.read_ui_settings().unwrap_or_default(),
-                self.service.clone(),
-                self.registry.clone(),
-                self.host_jobs.clone(),
-            )
-            .with_restore(host),
-        ))
-    }
-
-    fn open_backup_window_port(&self) -> Option<Box<dyn DesktopAdapter>> {
-        let worker = self.jobs.lock().ok()?.clone();
-        if worker.is_closed() {
-            return None;
-        }
-        let profiles =
-            futures_executor::block_on(self.service.list_redacted(&crate::host_connection_scope()))
-                .ok()?
-                .into_iter()
-                .filter(|config| {
-                    config.database_type == "sqlite"
-                        || futures_executor::block_on(
-                            self.registry.resource_provider(&config.database_type),
-                        )
-                        .is_ok_and(|provider| {
-                            provider.capabilities().snapshot.confirmed.contains_key(
-                                datazen_driver_api::sql_dump::stream::BACKUP_CAPABILITY,
-                            )
-                        })
-                })
-                .map(|config| datazen_ui_api::BackupWindowProfile {
-                    group: config.group,
-                    pinned: config.pinned,
-                    connection: ConnectionProfile {
-                        id: config.id,
-                        name: config.name,
-                        engine: config.database_type.clone(),
-                        host: config.host,
-                    },
-                    database: if config.database_type == "sqlite" {
-                        config
-                            .database
-                            .as_deref()
-                            .and_then(|path| std::path::Path::new(path).file_name())
-                            .map(|name| name.to_string_lossy().into_owned())
-                    } else {
-                        config.database
-                    },
-                })
-                .collect();
-        Some(Box::new(
-            live_backup_window_port::BackupPort::new(
-                profiles,
-                self.read_ui_settings().unwrap_or_default(),
-                Arc::clone(&self.service),
-                Arc::clone(&self.registry),
-                Arc::clone(&self.host_jobs),
-            )
-            .with_server_backup(self.runtime.clone(), self.profiles.clone()),
-        ))
-    }
-
-    fn supports_native_sql_close(&self) -> bool {
-        true
-    }
-
-    fn native_sql_close_owner(&self) -> Option<datazen_ui_api::native_sql_close::Owner> {
-        if self.sql_close.is_some() || self.connected_delete_closing {
-            return None;
-        }
-        let session = self.session.lock().ok()?;
-        sqlite_close_owner(&session)
-    }
-
-    fn begin_native_sql_close(
-        &mut self,
-        request: datazen_ui_api::native_sql_close::Request,
-    ) -> Result<(), datazen_ui_api::native_sql_close::Outcome> {
-        use datazen_ui_api::native_sql_close::Outcome;
-        if self.sql_close.is_some() || self.connected_delete_closing || !self.query_stops.is_empty()
-        {
-            return Err(Outcome::Busy);
-        }
-        if request.request_id == 0 {
-            return Err(Outcome::Unavailable);
-        }
-        if self.native_sql_close_owner().as_ref() != Some(&request.owner) {
-            return Err(Outcome::Stale);
-        }
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .map_err(|_| Outcome::Unavailable)?
-            .send(HostJob::CloseSql {
-                request: request.clone(),
-                reply,
-            })
-            .map_err(|_| Outcome::Unavailable)?;
-        self.sql_close = Some((request, receive));
-        Ok(())
-    }
-
-    fn poll_native_sql_close(&mut self) -> Option<datazen_ui_api::native_sql_close::Delivery> {
-        use datazen_ui_api::native_sql_close::{Delivery, Outcome};
-        use std::sync::mpsc::TryRecvError;
-        let (_, receive) = self.sql_close.as_ref()?;
-        let outcome = match receive.try_recv() {
-            Ok(outcome) => outcome,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Outcome::Unavailable,
-        };
-        let (request, _) = self.sql_close.take()?;
-        Some(Delivery { request, outcome })
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn begin_owned_binary_file_save(
-        &mut self,
-        destination: std::path::PathBuf,
-        bytes: Vec<u8>,
-    ) -> Result<std::sync::mpsc::Receiver<datazen_ui_api::NativeBinaryFileSaveOutcome>, String>
-    {
-        crate::binary_file_save::start(destination, bytes)
-            .map_err(|_| "Could not start saving the selected value.".to_owned())
-    }
-
-    fn supports_owned_binary_file_save(&self) -> bool {
-        cfg!(any(target_os = "linux", target_os = "macos"))
-    }
-
-    fn supports_native_cell_preview(&self) -> bool {
-        true
-    }
-
-    fn supports_native_table_transactions(&self) -> bool {
-        true
-    }
-
-    fn supports_native_query_stop(&self) -> bool {
-        true
-    }
-
-    fn supports_native_query_transactions(&self) -> bool {
-        true
-    }
-
-    fn supports_native_query_script(&self) -> bool {
-        self.session.lock().is_ok_and(|session| {
-            session.is_open()
-                && session.driver.as_ref().is_some_and(|driver| {
-                    live_sqlite_script::ScriptDialect::linked_driver(&driver.driver_type())
-                        .is_some()
-                })
-        })
-    }
-
-    fn begin_native_query_script(&mut self, generation: u32, sql: String) -> bool {
-        self.begin_native_query_script_with_history(generation, sql, None)
-    }
-
-    fn begin_native_query_script_with_history(
-        &mut self,
-        generation: u32,
-        sql: String,
-        history_sql: Option<String>,
-    ) -> bool {
-        let session = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if !live.is_open()
-                || !live.driver.as_ref().is_some_and(|driver| {
-                    live_sqlite_script::ScriptDialect::linked_driver(&driver.driver_type())
-                        .is_some()
-                })
-            {
-                return false;
-            }
-            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
-        };
-        self.enqueue_query_with_history(
-            generation,
-            sql,
-            history_sql,
-            true,
-            None,
-            None,
-            session,
-            None,
-        )
-    }
-
-    fn native_query_tool_target(&self) -> Option<datazen_ui_api::NativeQueryToolTarget> {
-        let session = self.session.lock().ok()?;
-        if !session.is_open() || session.kv.is_some() {
-            return None;
-        }
-        let engine = session.driver.as_ref()?.driver_type();
-        if !live_query_tool_metadata::supports(&engine) {
-            return None;
-        }
-        Some(datazen_ui_api::NativeQueryToolTarget {
-            live_generation: session.generation,
-            current: datazen_ui_api::NativeQueryDatabase {
-                connection_id: session.connection.clone()?,
-                database: session.database.clone()?,
-            },
-            engine,
-            connection_read_only: session.read_only,
-        })
-    }
-
-    fn begin_native_query_tool_read(
-        &mut self,
-        request: QueryToolReadRequest,
-    ) -> Option<QueryToolReadReceiver> {
-        let (reply, receiver) = std::sync::mpsc::sync_channel(1);
-        self.jobs
-            .lock()
-            .ok()?
-            .send(HostJob::ReadQueryTool { request, reply })
-            .ok()?;
-        Some(receiver)
-    }
-
-    fn native_query_database_context(&self) -> Option<datazen_ui_api::QueryDatabaseContext> {
-        self.session.lock().ok()?.query_databases.clone()
-    }
-
-    fn native_from_catalog_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
-        let session = self.session.lock().ok()?;
-        if !session.is_open() {
-            return None;
-        }
-        let driver_type = session.driver.as_ref()?.driver_type();
-        if !matches!(driver_type.as_str(), "postgresql" | "sqlite") {
-            return None;
-        }
-        let database = session
-            .database
-            .clone()
-            .or_else(|| (driver_type == "sqlite").then(|| "main".to_owned()))?;
-        Some(datazen_ui_api::NativeQueryDatabase {
-            connection_id: session.connection.clone()?,
-            database,
-        })
-    }
-
-    fn begin_native_query_at(
-        &mut self,
-        generation: u32,
-        sql: String,
-        target: datazen_ui_api::NativeQueryDatabase,
-        script: bool,
-    ) -> bool {
-        let (owner, admission) = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if !live.allows_query_database(&target) {
-                return false;
-            }
-            (
-                ScopedQueryOwner {
-                    session_generation: live.generation,
-                    editor_tab: None,
-                    query_block_attachment: None,
-                },
-                QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live)),
-            )
-        };
-        self.enqueue_query(
-            generation,
-            sql,
-            script,
-            Some(target),
-            Some(owner),
-            admission,
-            None,
-        )
-    }
-
-    fn begin_owned_native_query(
-        &mut self,
-        tab: u32,
-        generation: u32,
-        sql: String,
-        target: datazen_ui_api::NativeQueryDatabase,
-        attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
-        script: bool,
-    ) -> bool {
-        self.begin_owned_native_query_with_history(
-            tab, generation, sql, target, attachment, script, None,
-        )
-    }
-
-    fn begin_owned_native_query_with_history(
-        &mut self,
-        tab: u32,
-        generation: u32,
-        sql: String,
-        target: datazen_ui_api::NativeQueryDatabase,
-        attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
-        script: bool,
-        history_sql: Option<String>,
-    ) -> bool {
-        let (target, owner, admission, default_query_block) = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if let Some(attachment) = attachment.as_ref() {
-                if navigator_objects::attachment(&live).as_ref() != Some(attachment) {
-                    return false;
-                }
-            }
-            let Some(snapshot) = QueuedSqlAdmission::snapshot(&live) else {
-                return false;
-            };
-            if live.allows_editor_query_database(&target) {
-                let owner = ScopedQueryOwner {
-                    session_generation: live.generation,
-                    editor_tab: Some(tab),
-                    query_block_attachment: attachment,
-                };
-                (
-                    Some(target),
-                    Some(owner),
-                    QueuedSqlAdmission::ExactSql(Some(snapshot)),
-                    None,
-                )
-            } else if attachment.is_some()
-                && live.query_databases.is_none()
-                && live.connection.as_deref() == Some(target.connection_id.as_str())
-                && live.database.as_deref() == Some(target.database.as_str())
-            {
-                let default_database = target.database.clone();
-                let default_query_block = attachment.filter(|_| !script).map(|attachment| {
-                    datazen_ui_api::NativeQueryBlockReason::ReadOnly {
-                        editor_tab: tab,
-                        target,
-                        attachment,
-                    }
-                });
-                (
-                    None,
-                    None,
-                    QueuedSqlAdmission::ExactAsk {
-                        owner: snapshot,
-                        default_database,
-                    },
-                    default_query_block,
-                )
-            } else if attachment.is_none()
-                && live.query_databases.is_none()
-                && live.connection.as_deref() == Some(target.connection_id.as_str())
-                && live.driver.as_ref().is_some_and(|driver| {
-                    let driver_type = driver.driver_type();
-                    matches!(driver_type.as_str(), "postgresql" | "sqlite")
-                        && (live.database.as_deref() == Some(target.database.as_str())
-                            || driver_type == "sqlite"
-                                && live.database.is_none()
-                                && target.database == "main")
-                })
-            {
-                (
-                    Some(target),
-                    Some(ScopedQueryOwner {
-                        session_generation: live.generation,
-                        editor_tab: Some(tab),
-                        query_block_attachment: None,
-                    }),
-                    QueuedSqlAdmission::ExactSql(Some(snapshot)),
-                    None,
-                )
-            } else {
-                return false;
-            }
-        };
-        self.enqueue_query_with_history(
-            generation,
-            sql,
-            history_sql,
-            script,
-            target,
-            owner,
-            admission,
-            default_query_block,
-        )
-    }
-
-    fn native_query_transaction_open(
-        &self,
-        tab: u32,
-        source: &datazen_ui_api::NativeQueryDatabase,
-    ) -> bool {
-        let Some(pin) = self.editor_transactions.pin(tab) else {
-            return false;
-        };
-        self.session
-            .lock()
-            .is_ok_and(|live| pin.generation == live.generation && &pin.target == source)
-    }
-
-    fn rollback_native_query_for_switch(
-        &mut self,
-        tab: u32,
-        source: &datazen_ui_api::NativeQueryDatabase,
-        database: &str,
-    ) -> Option<std::sync::mpsc::Receiver<bool>> {
-        let pin = self.editor_transactions.pin(tab)?;
-        let target = datazen_ui_api::NativeQueryDatabase {
-            connection_id: source.connection_id.clone(),
-            database: database.to_owned(),
-        };
-        if &pin.target != source
-            || !self.session.lock().is_ok_and(|live| {
-                live.generation == pin.generation && live.allows_editor_query_database(&target)
-            })
-        {
-            return None;
-        }
-        let (reply, receive) = std::sync::mpsc::channel();
-        let confirmation = editor_transactions::Confirmation { pin, target, reply };
-        self.jobs
-            .lock()
-            .ok()?
-            .send(HostJob::EndEditorTransaction {
-                tab,
-                confirmation: Some(confirmation),
-            })
-            .ok()?;
-        Some(receive)
-    }
-
-    fn rollback_native_query_transaction(
-        &mut self,
-        tab: u32,
-        source: &datazen_ui_api::NativeQueryDatabase,
-    ) -> Option<std::sync::mpsc::Receiver<bool>> {
-        let pin = self.editor_transactions.pin(tab)?;
-        if &pin.target != source
-            || !self.session.lock().is_ok_and(|live| {
-                live.generation == pin.generation && live.allows_editor_query_database(source)
-            })
-        {
-            return None;
-        }
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .lock()
-            .ok()?
-            .send(HostJob::RollbackEditorTransaction { tab, pin, reply })
-            .ok()?;
-        Some(receive)
-    }
-
-    fn retire_native_query_transaction(&mut self, tab: u32) {
-        if self.editor_transactions.pin(tab).is_some() {
-            if let Ok(jobs) = self.jobs.lock() {
-                let _ = jobs.send(HostJob::EndEditorTransaction {
-                    tab,
-                    confirmation: None,
-                });
-            }
-        }
-    }
-
-    fn begin_native_query_ask(
-        &mut self,
-        generation: u32,
-        sql: String,
-        target: datazen_ui_api::NativeQueryDatabase,
-        attachment: datazen_ui_api::native_navigator_objects::Attachment,
-        script: bool,
-    ) -> bool {
-        let (target, owner, admission) = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if navigator_objects::attachment(&live).as_ref() != Some(&attachment) {
-                return false;
-            }
-            let (Some(snapshot), Some(default_database)) =
-                (QueuedSqlAdmission::snapshot(&live), live.database.clone())
-            else {
-                return false;
-            };
-            let (target, owner) = if live.allows_query_database(&target) {
-                (
-                    Some(target),
-                    Some(ScopedQueryOwner {
-                        session_generation: live.generation,
-                        editor_tab: None,
-                        query_block_attachment: None,
-                    }),
-                )
-            } else if live.query_databases.is_none()
-                && live.connection.as_deref() == Some(target.connection_id.as_str())
-                && live.database.as_deref() == Some(target.database.as_str())
-            {
-                // No picker scope: use exactly the original attached handle;
-                // never reroute to another database or construct a default.
-                (None, None)
-            } else {
-                return false;
-            };
-            let admission = QueuedSqlAdmission::ExactAsk {
-                owner: snapshot,
-                default_database,
-            };
-            (target, owner, admission)
-        };
-        self.enqueue_query(generation, sql, script, target, owner, admission, None)
-    }
-
-    fn supports_native_explain(&self) -> bool {
-        self.session
-            .lock()
-            .is_ok_and(|session| session.supports_query_explain())
-    }
-
-    fn begin_native_explain(
-        &mut self,
-        generation: u32,
-        sql: String,
-        target: Option<datazen_ui_api::NativeQueryDatabase>,
-    ) -> bool {
-        if !self.supports_native_explain() {
-            return false;
-        }
-        let session = {
-            let Ok(live) = self.session.lock() else {
-                return false;
-            };
-            if target
-                .as_ref()
-                .is_some_and(|target| !live.allows_query_database(target))
-            {
-                return false;
-            }
-            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live))
-        };
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let job = HostJob::ExplainQuery {
-            generation,
-            session,
-            sql,
-            stop: Arc::clone(&stop),
-            target,
-        };
-        let sent = self.jobs.lock().is_ok_and(|jobs| jobs.send(job).is_ok());
-        if sent {
-            self.query_stops.insert(generation, stop);
-        }
-        sent
-    }
-
-    fn request_native_query_stop(&mut self, generation: u32) -> bool {
-        let Some(stop) = self.query_stops.get(&generation) else {
-            return false;
-        };
-        stop.store(true, std::sync::atomic::Ordering::Release);
-        true
-    }
-
-    fn supports_global_query_history(&self) -> bool {
-        true
-    }
-
-    fn supports_history_sql_export(&self) -> bool {
-        true
-    }
-
-    fn supports_workflow_csv(&self) -> bool {
-        true
-    }
-
     fn begin_job(&mut self, job: AdapterJob) -> bool {
-        let job = match job {
-            AdapterJob::NativeMcpClient { epoch, action } => {
-                HostJob::NativeMcpClient { epoch, action }
-            }
-            AdapterJob::RunNativeLegacyDashboardReport(request) => {
-                #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-                {
-                    if self.legacy_report_pending
-                        || request.generation <= self.legacy_report_generation
-                    {
-                        return false;
-                    }
-                    let Some(packet) = legacy_dashboard_report::prepare(self, request) else {
-                        return false;
-                    };
-                    let generation = packet.request.generation;
-                    if !self.jobs.lock().is_ok_and(|jobs| {
-                        jobs.send(HostJob::RunNativeLegacyDashboardReport(packet))
-                            .is_ok()
-                    }) {
-                        return false;
-                    }
-                    self.legacy_report_generation = generation;
-                    self.legacy_report_pending = true;
-                    return true;
-                }
-                #[allow(unreachable_code)]
-                {
-                    let _ = request;
-                    return false;
-                }
-            }
-            AdapterJob::NativePrompts { epoch, request } => {
-                HostJob::NativePrompts { epoch, request }
-            }
-            AdapterJob::ReadSqliteSchemaCatalog {
-                epoch,
-                side,
-                choice,
-                expected_file,
-            } => HostJob::ReadSqliteSchemaCatalog {
-                epoch,
-                side,
-                choice,
-                expected_file,
-            },
-            AdapterJob::ReadNamedSqliteTransferTable {
-                epoch,
-                side,
-                choice,
-                expected_identity,
-            } => HostJob::ReadNamedSqliteTransferTable {
-                epoch,
-                side,
-                choice,
-                expected_identity,
-            },
-            AdapterJob::ReadNativeMigrationHistory { epoch, operation } => {
-                HostJob::ReadNativeMigrationHistory { epoch, operation }
-            }
-            AdapterJob::NativeMigrationProfiles {
-                epoch,
-                kind,
-                request,
-            } => HostJob::NativeMigrationProfiles {
-                epoch,
-                kind,
-                request,
-            },
-            AdapterJob::RecoverNativeSyncHistory { epoch, run } => {
-                HostJob::RecoverNativeSyncHistory { epoch, run }
-            }
-            AdapterJob::ReadNativeTransfer {
-                epoch,
-                side,
-                choice,
-                allow_sql,
-            } => HostJob::ReadNativeTransfer {
-                epoch,
-                side,
-                choice,
-                allow_sql,
-            },
-            AdapterJob::ReviewNativeTransfer { epoch, request } => {
-                HostJob::ReviewNativeTransfer { epoch, request }
-            }
-            AdapterJob::RunNativeTransfer { epoch, request } => {
-                HostJob::RunNativeTransfer { epoch, request }
-            }
-            AdapterJob::NativeDataSync { .. }
-            | AdapterJob::ReadNativeDataSyncJobs
-            | AdapterJob::NativeDatabaseTransfer { .. }
-            | AdapterJob::ReviewNativeTransferSqlFile { .. }
-            | AdapterJob::RunNativeTransferSqlFile { .. }
-            | AdapterJob::SaveNativeSchemaConfig { .. }
-            | AdapterJob::ReadNativeSchemaObjects { .. }
-            | AdapterJob::CompareNativeUnifiedSchemaTable { .. }
-            | AdapterJob::PrepareNativeUnifiedSchemaPlan { .. }
-            | AdapterJob::DeployNativeUnifiedSchemaPlan { .. }
-            | AdapterJob::PrepareNativeSchemaPlan { .. }
-            | AdapterJob::DeployNativeSchemaPlan { .. } => return false,
-            AdapterJob::ReviewNativeCsv { epoch, choice } => {
-                HostJob::ReviewNativeCsv { epoch, choice }
-            }
-            AdapterJob::AppendNativeCsv {
-                epoch,
-                review,
-                write,
-            } => HostJob::AppendNativeCsv {
-                epoch,
-                review,
-                write,
-            },
-            AdapterJob::PreviewNativeSync { epoch, request } => {
-                HostJob::PreviewNativeSync { epoch, request }
-            }
-            AdapterJob::CompareNativeSchema { epoch, request } => {
-                HostJob::CompareNativeSchema { epoch, request }
-            }
-            AdapterJob::ReadKv(request) => HostJob::ReadKv(
-                retained_redis::activation(
-                    &self.session,
-                    &request.connection_id,
-                    request.session_generation,
-                ),
-                request,
-            ),
-            AdapterJob::CloseKv {
-                connection_id,
-                session_generation,
-            } => HostJob::CloseKv {
-                connection_id,
-                session_generation,
-            },
-            AdapterJob::OpenConnection { generation, id } => {
-                HostJob::OpenConnection { generation, id }
-            }
-            AdapterJob::RefreshQueryCompletion {
-                serial,
-                connection_id,
-            } => HostJob::RefreshQueryCompletion {
-                serial,
-                session: QueuedSqlAdmission::capture(&self.session),
-                connection_id,
-            },
-            AdapterJob::PreviewTableRead {
-                epoch,
-                table,
-                page,
-                page_size,
-                sort,
-                filter,
-                structured,
-                raw_preview,
-            } => {
-                let (default_order, count_strategy) = self
-                    .settings_document
-                    .lock()
-                    .ok()
-                    .map(|doc| {
-                        (
-                            native_table_default_order(&doc),
-                            native_requested_row_count(effective_native_row_count_mode(&doc)),
-                        )
-                    })
-                    .unwrap_or_default();
-                HostJob::PreviewTableRead {
-                    epoch,
-                    session: QueuedSqlAdmission::capture(&self.session),
-                    table,
-                    page,
-                    page_size,
-                    sort,
-                    filter,
-                    structured,
-                    raw_preview,
-                    default_order,
-                    count_strategy,
-                }
-            }
-            AdapterJob::ReadTable {
-                generation,
-                table,
-                page,
-                page_size,
-                sort,
-                filter,
-                structured,
-            } => {
-                let (default_order, count_strategy) = self
-                    .settings_document
-                    .lock()
-                    .ok()
-                    .map(|document| {
-                        (
-                            native_table_default_order(&document),
-                            native_requested_row_count(effective_native_row_count_mode(&document)),
-                        )
-                    })
-                    .unwrap_or_default();
-                HostJob::ReadTable {
-                    generation,
-                    session: QueuedSqlAdmission::capture(&self.session),
-                    table,
-                    page,
-                    page_size,
-                    default_order,
-                    count_strategy,
-                    sort,
-                    filter,
-                    structured,
-                }
-            }
-            AdapterJob::TableTransaction {
-                generation,
-                table,
-                operation,
-            } => HostJob::TableTransaction {
-                generation,
-                table,
-                session: QueuedSqlAdmission::capture(&self.session),
-                operation,
-            },
-
-            AdapterJob::ReadBoundTable {
-                generation,
-                target,
-                page,
-                page_size,
-                sort,
-                filter,
-                structured,
-                value_search,
-            } => HostJob::ReadBoundTable {
-                session: QueuedSqlAdmission::capture(&self.session),
-                generation,
-                target,
-                page,
-                page_size,
-                sort,
-                filter,
-                structured,
-                value_search,
-            },
-            AdapterJob::ReadColumnStats {
-                revision,
-                target,
-                column,
-            } => HostJob::ReadColumnStats {
-                revision,
-                session: QueuedSqlAdmission::capture(&self.session),
-                target,
-                column,
-            },
-            AdapterJob::ReadQueryCompletionColumns { serial, target } => {
-                HostJob::ReadQueryCompletionColumns {
-                    session: QueuedSqlAdmission::capture(&self.session),
-                    serial,
-                    target,
-                }
-            }
-            AdapterJob::ReadBoundStructure { generation, target } => HostJob::ReadBoundStructure {
-                session: QueuedSqlAdmission::capture(&self.session),
-                generation,
-                target,
-            },
-            AdapterJob::ReadStructure { generation, table } => HostJob::ReadStructure {
-                session: QueuedSqlAdmission::capture(&self.session),
-                generation,
-                table,
-            },
-            AdapterJob::RefreshNativeDashboardQuery(request) => {
-                HostJob::RefreshNativeDashboardQuery(request)
-            }
-            AdapterJob::RefreshNativeDashboardSql { generation, id } => {
-                let Ok(board) = self.dashboard_store.legacy_chart_board(id) else {
-                    return false;
-                };
-                let scope = crate::dashboards::host_scope();
-                let Ok(board) =
-                    dashboard_rules::get_dashboard(&scope, self.dashboard_store.as_ref(), &board)
-                else {
-                    return false;
-                };
-                let Some(widget) = board
-                    .widgets
-                    .iter()
-                    .find(|widget| crate::dashboards::widget_ui_id(&widget.id) == id)
-                else {
-                    return false;
-                };
-                if !futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))
-                    .as_ref()
-                    .is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
-                {
-                    return false;
-                }
-                HostJob::RefreshNativeDashboardSql { generation, id }
-            }
-            AdapterJob::WidgetBars { generation, id } => {
-                if self.supports_native_legacy_dashboard_report() {
-                    return false;
-                }
-                HostJob::WidgetBars {
-                    generation,
-                    id,
-                    session: QueuedSqlAdmission::capture(&self.session),
-                }
-            }
-            AdapterJob::InboundRefs { generation, table } => HostJob::InboundRefs {
-                generation,
-                table,
-                session: QueuedSqlAdmission::capture(&self.session),
-            },
-            AdapterJob::PreviewCells { nonce, batch } => HostJob::PreviewCells {
-                nonce,
-                session: QueuedSqlAdmission::capture(&self.session),
-                batch,
-            },
-            AdapterJob::CommitCells { generation, batch } => HostJob::CommitCells {
-                generation,
-                session: QueuedSqlAdmission::capture(&self.session),
-                batch,
-                review: None,
-            },
-            AdapterJob::CommitReviewedCells {
-                generation,
-                batch,
-                review,
-            } => HostJob::CommitCells {
-                generation,
-                session: QueuedSqlAdmission::capture(&self.session),
-                batch,
-                review: Some(review),
-            },
-            AdapterJob::SaveHistorySql {
-                export_id,
-                body,
-                destination,
-            } => HostJob::SaveHistorySql {
-                export_id,
-                body,
-                destination,
-            },
-            AdapterJob::SaveWorkflowCsv {
-                export_id,
-                table,
-                destination,
-            } => HostJob::SaveWorkflowCsv {
-                export_id,
-                table,
-                destination,
-            },
-            AdapterJob::DeleteHistoryRow { request, id } => {
-                HostJob::DeleteHistoryRow { request, id }
-            }
-            AdapterJob::CommitNativeQueryEdits(request) => HostJob::CommitNativeQueryEdits(request),
-            AdapterJob::ReleaseNativeQueryResult { execution_id } => {
-                HostJob::ReleaseNativeQueryResult { execution_id }
-            }
-            #[cfg(unix)]
-            AdapterJob::ProbeNativeTunnel {
-                epoch,
-                ticket,
-                host,
-                port,
-            } => {
-                let Some(selection) = self.tunnels.select_probe(&ticket) else {
-                    return false;
-                };
-                HostJob::ProbeNativeTunnel {
-                    epoch,
-                    selection,
-                    host,
-                    port,
-                }
-            }
-            #[cfg(not(unix))]
-            AdapterJob::ProbeNativeTunnel { .. } => return false,
-            AdapterJob::SaveNativeChart {
-                owner,
-                png,
-                svg,
-                destination,
-            } => HostJob::SaveNativeChart {
-                owner,
-                png,
-                svg,
-                destination,
-            },
-            AdapterJob::SavePublishedQueryArtifact {
-                partial_confirmed,
-                result_id,
-                artifact_id,
-                destination,
-            } => HostJob::SavePublishedQueryArtifact {
-                partial_confirmed,
-                result_id,
-                artifact_id,
-                destination,
-            },
-            AdapterJob::SaveNativeQueryExport {
-                result_id,
-                request,
-                destination,
-            } => HostJob::SaveNativeQueryExport {
-                result_id,
-                request,
-                destination,
-            },
-            AdapterJob::ReadQueryHistory {
-                generation,
-                connection_id,
-            } => HostJob::ReadQueryHistory {
-                generation,
-                connection_id,
-            },
-            AdapterJob::SearchToolbarQueryHistory {
-                generation,
-                request,
-            } => {
-                let valid = crate::history::toolbar_search::valid_search_input(
-                    &request.connection_id,
-                    &request.search,
-                );
-                let request = valid.then_some(request);
-                let owner = request
-                    .as_ref()
-                    .and_then(|request| match QueuedSqlAdmission::capture(&self.session) {
-                        QueuedSqlAdmission::ExactSql(Some(owner))
-                            if owner.connection == request.connection_id =>
-                        {
-                            Some(owner)
-                        }
-                        _ => None,
-                    });
-                HostJob::SearchToolbarQueryHistory {
-                    generation,
-                    request,
-                    owner,
-                }
-            }
-            AdapterJob::ReadToolbarFavorites { generation, owner } => {
-                #[cfg(target_os = "linux")]
-                let owner = (toolbar_favorites_owner(&self.session).as_ref() == Some(&owner))
-                    .then_some(owner);
-                #[cfg(not(target_os = "linux"))]
-                let owner = {
-                    let _ = owner;
-                    None
-                };
-                HostJob::ReadToolbarFavorites {
-                    generation,
-                    owner,
-                    store: Arc::clone(&self.favorites),
-                }
-            }
-            AdapterJob::ReviewToolbarHistoryClear { owner, scope } => {
-                HostJob::ToolbarHistoryClear {
-                    owner,
-                    action: toolbar_clear::Action::Review(scope),
-                }
-            }
-            AdapterJob::ConfirmToolbarHistoryClear { owner, ticket } => {
-                HostJob::ToolbarHistoryClear {
-                    owner,
-                    action: toolbar_clear::Action::Confirm(ticket),
-                }
-            }
-            AdapterJob::CancelToolbarHistoryClear { owner, ticket } => {
-                HostJob::ToolbarHistoryClear {
-                    owner,
-                    action: toolbar_clear::Action::Cancel(ticket),
-                }
-            }
-            AdapterJob::ReadGlobalQueryHistory { epoch, request } => {
-                HostJob::ReadGlobalQueryHistory { epoch, request }
-            }
-            AdapterJob::RunQuery { generation, sql } => {
-                let session = QueuedSqlAdmission::capture(&self.session);
-                return self.enqueue_query(generation, sql, false, None, None, session, None);
-            }
-            AdapterJob::ValueSearch {
-                generation,
-                value,
-                mode,
-            } => HostJob::ValueSearch {
-                generation,
-                session: QueuedSqlAdmission::capture(&self.session),
-                value,
-                mode,
-            },
-            AdapterJob::RunWorkflow {
-                generation,
-                name,
-                variables,
-            } => HostJob::RunWorkflow {
-                generation,
-                target: WorkflowRunTarget::LegacyName(name),
-                session: QueuedSqlAdmission::Legacy,
-                variables,
-            },
-            AdapterJob::RunNativeWorkflowById {
-                generation,
-                workflow_id,
-                variables,
-            } => {
-                let session = QueuedSqlAdmission::capture(&self.session);
-                HostJob::RunWorkflow {
-                    generation,
-                    target: WorkflowRunTarget::SavedId(workflow_id),
-                    session,
-                    variables,
-                }
-            }
-        };
-        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-        {
-            // No additional SQL or synchronization on the stock worker: just
-            // retire a concurrent opt-in offer before any replacement read.
-            if let HostJob::ReadTable { generation, .. }
-            | HostJob::ReadBoundTable { generation, .. } = &job
-            {
-                self.time_display.retire_through(*generation);
-            }
-        }
-        self.jobs.lock().expect("the job channel").send(job).is_ok()
-    }
-
-    fn take_native_foreign_key_actions(
-        &mut self,
-        request: &datazen_ui_api::NativeForeignKeyActionsRequest,
-    ) -> Option<Vec<datazen_ui_api::NativeForeignKeyActions>> {
-        let (issued, actions) = self
-            .structure_fk_sidecars
-            .remove(&(request.generation, request.target.table.clone()))??;
-        (issued == *request).then_some(actions)
+        self.enqueue_job(job)
     }
 
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
@@ -11522,143 +7211,7 @@ impl DesktopAdapter for LiveAdapter {
         let mut deliveries = Vec::new();
         while let Ok(answer) = answers.try_recv() {
             match answer {
-                HostAnswer::NativeMcpClient {
-                    epoch,
-                    action,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeMcpClient {
-                        epoch,
-                        action,
-                        result,
-                    });
-                }
-                HostAnswer::NativePrompts { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativePrompts { epoch, result });
-                }
-                HostAnswer::SqliteSchemaCatalogRead {
-                    epoch,
-                    side,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::SqliteSchemaCatalogRead {
-                        epoch,
-                        side,
-                        result,
-                    });
-                }
-                HostAnswer::NativeTransferRead {
-                    epoch,
-                    side,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeTransferRead {
-                        epoch,
-                        side,
-                        result,
-                    });
-                }
-                HostAnswer::NativeTransferReviewed { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeTransferReviewed { epoch, result });
-                }
-                HostAnswer::NativeMigrationHistoryRead {
-                    epoch,
-                    operation,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeMigrationHistoryRead {
-                        epoch,
-                        operation,
-                        result,
-                    });
-                }
-                HostAnswer::NativeMigrationProfiles {
-                    epoch,
-                    kind,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeMigrationProfiles {
-                        epoch,
-                        kind,
-                        result,
-                    });
-                }
-                HostAnswer::NativeSyncHistoryRecovered { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeSyncHistoryRecovered { epoch, result });
-                }
-                HostAnswer::NativeTransferFinished { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeTransferFinished { epoch, result });
-                }
-                HostAnswer::NativeCsvReviewed { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeCsvReviewed { epoch, result });
-                }
-                HostAnswer::NativeCsvAppended { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeCsvAppended { epoch, result });
-                }
-                HostAnswer::NativeSyncPreviewed { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeSyncPreviewed { epoch, result });
-                }
-                HostAnswer::NativeSchemaCompared { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeSchemaCompared { epoch, result });
-                }
-                HostAnswer::ConnectionProbed { request_id, result } => {
-                    deliveries.push(AdapterDelivery::ConnectionProbed { request_id, result });
-                }
-                HostAnswer::RedisProbed { epoch, result } => {
-                    deliveries.push(AdapterDelivery::RedisProbed { epoch, result });
-                }
-                HostAnswer::KvRead { request, result } => {
-                    deliveries.push(AdapterDelivery::KvRead { request, result });
-                }
-                HostAnswer::Connection {
-                    generation,
-                    id,
-                    catalog,
-                } => {
-                    deliveries.push(AdapterDelivery::ConnectionOpened {
-                        generation,
-                        id,
-                        catalog,
-                    });
-                }
-                HostAnswer::QueryCompletionRefreshed {
-                    serial,
-                    connection_id,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::QueryCompletionRefreshed {
-                        serial,
-                        connection_id,
-                        result,
-                    });
-                }
-                HostAnswer::ValueSearched { generation, hits } => {
-                    deliveries.push(AdapterDelivery::ValueSearched { generation, hits });
-                }
-                HostAnswer::WorkflowRun {
-                    generation,
-                    results,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeWorkflowRun {
-                        generation,
-                        results,
-                    });
-                }
-                HostAnswer::TableReadPreview { epoch, result } => {
-                    deliveries.push(AdapterDelivery::TableReadPreview { epoch, result });
-                }
-                HostAnswer::TablePage { generation, page } => {
-                    deliveries.push(AdapterDelivery::NativeTablePage { generation, page });
-                }
-                HostAnswer::TableTransaction {
-                    generation,
-                    snapshot,
-                } => {
-                    deliveries.push(AdapterDelivery::NativeTableTransaction {
-                        generation,
-                        snapshot,
-                    });
-                }
+                Deliver(delivery) => deliveries.push(delivery),
                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                 HostAnswer::RetainedTableTimeDisplay { request, result } => {
                     let generation = request.owner.read_generation;
@@ -11667,47 +7220,6 @@ impl DesktopAdapter for LiveAdapter {
                         generation,
                         page,
                         proof,
-                    });
-                }
-                #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-                HostAnswer::RetainedTableTimeDisplayCommitted { ack, committed } => {
-                    deliveries
-                        .push(AdapterDelivery::NativeTableTimeDisplayCommitted { ack, committed });
-                }
-                HostAnswer::BoundTable {
-                    generation,
-                    target,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::BoundTable {
-                        generation,
-                        target,
-                        result,
-                    });
-                }
-                HostAnswer::ColumnStats { revision, result } => {
-                    deliveries.push(AdapterDelivery::ColumnStats { revision, result });
-                }
-                HostAnswer::QueryCompletionColumns {
-                    serial,
-                    target,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::QueryCompletionColumns {
-                        serial,
-                        target,
-                        result,
-                    });
-                }
-                HostAnswer::BoundStructure {
-                    generation,
-                    target,
-                    result,
-                } => {
-                    deliveries.push(AdapterDelivery::BoundStructure {
-                        generation,
-                        target,
-                        result,
                     });
                 }
                 HostAnswer::Structure {
@@ -11727,16 +7239,6 @@ impl DesktopAdapter for LiveAdapter {
                         table,
                         structure,
                     });
-                }
-                HostAnswer::DashboardScheduleUpdated => {
-                    deliveries.push(AdapterDelivery::NativeDashboardScheduleUpdated)
-                }
-                HostAnswer::DashboardNotification { title, body } => {
-                    deliveries.push(AdapterDelivery::NativeDashboardNotification { title, body })
-                }
-                HostAnswer::NativeDashboardQueryRefreshed { request, result } => {
-                    deliveries
-                        .push(AdapterDelivery::NativeDashboardQueryRefreshed { request, result });
                 }
                 #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
                 HostAnswer::NativeLegacyDashboardReportRan(answer) => {
@@ -11775,45 +7277,6 @@ impl DesktopAdapter for LiveAdapter {
                         bars,
                     });
                 }
-                HostAnswer::InboundRefs {
-                    generation,
-                    table,
-                    refs,
-                } => {
-                    deliveries.push(AdapterDelivery::InboundRefsRead {
-                        generation,
-                        table,
-                        refs,
-                    });
-                }
-                HostAnswer::CommitCount { generation, count } => {
-                    deliveries.push(AdapterDelivery::CommitCount { generation, count });
-                }
-                HostAnswer::CellPreviewRead { nonce, result } => {
-                    deliveries.push(AdapterDelivery::CellPreviewRead { nonce, result });
-                }
-                HostAnswer::QueryHistoryRead { generation, result } => {
-                    deliveries.push(AdapterDelivery::QueryHistoryRead { generation, result });
-                }
-                HostAnswer::ToolbarQueryHistorySearched { generation, result } => {
-                    deliveries
-                        .push(AdapterDelivery::ToolbarQueryHistorySearched { generation, result });
-                }
-                HostAnswer::ToolbarFavoritesRead { generation, result } => {
-                    deliveries.push(AdapterDelivery::ToolbarFavoritesRead { generation, result });
-                }
-                HostAnswer::ToolbarHistoryClear { epoch, result } => {
-                    deliveries.push(AdapterDelivery::ToolbarHistoryClear { epoch, result });
-                }
-                HostAnswer::GlobalQueryHistoryRead { epoch, result } => {
-                    deliveries.push(AdapterDelivery::GlobalQueryHistoryRead { epoch, result });
-                }
-                HostAnswer::QueryTerminal { generation } => {
-                    deliveries.push(AdapterDelivery::QueryTerminal { generation });
-                }
-                HostAnswer::QueryStopRejected { generation } => {
-                    deliveries.push(AdapterDelivery::QueryStopRejected { generation });
-                }
                 HostAnswer::QueryExplained { generation, result } => {
                     self.query_stops.remove(&generation);
                     deliveries.push(AdapterDelivery::QueryExplained { generation, result });
@@ -11849,1189 +7312,9 @@ impl DesktopAdapter for LiveAdapter {
                         native_block_reason,
                     });
                 }
-                HostAnswer::HistorySqlSaved { export_id, result } => {
-                    deliveries.push(AdapterDelivery::HistorySqlSaved { export_id, result });
-                }
-                HostAnswer::HistoryRowDeleted { request, result } => {
-                    deliveries.push(AdapterDelivery::HistoryRowDeleted { request, result })
-                }
-                HostAnswer::WorkflowCsvSaved { export_id, result } => {
-                    deliveries.push(AdapterDelivery::WorkflowCsvSaved { export_id, result });
-                }
-                HostAnswer::NativeQueryEditsCommitted { result_id, outcome } => {
-                    deliveries
-                        .push(AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome });
-                }
-                #[cfg(unix)]
-                HostAnswer::NativeTunnelProbeFinished { epoch, result } => {
-                    deliveries.push(AdapterDelivery::NativeTunnelProbeFinished { epoch, result });
-                }
-                HostAnswer::NativeChartSaved { owner, result } => {
-                    deliveries.push(AdapterDelivery::NativeChartSaved { owner, result });
-                }
-                HostAnswer::PublishedQueryArtifactSaved { result_id, result } => {
-                    deliveries
-                        .push(AdapterDelivery::PublishedQueryArtifactSaved { result_id, result });
-                }
-                HostAnswer::NativeQueryExportSaved { result_id, result } => {
-                    deliveries.push(AdapterDelivery::NativeQueryExportSaved { result_id, result });
-                }
             }
         }
         deliveries
-    }
-
-    #[cfg(unix)]
-    fn supports_native_mcp_stdio_edit(&self) -> bool {
-        true
-    }
-    #[cfg(unix)]
-    fn review_native_mcp_stdio(
-        &self,
-        id: &str,
-    ) -> Result<datazen_ui_api::NativeMcpStdioReview, datazen_ui_api::NativeMcpClientInventoryError>
-    {
-        crate::settings::mcp_stdio_edit::review(&self.data_dir, id)
-    }
-    #[cfg(unix)]
-    fn edit_native_mcp_stdio(
-        &mut self,
-        edit: datazen_ui_api::NativeMcpStdioEdit,
-    ) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
-        crate::settings::mcp_stdio_edit::apply(&self.data_dir, edit)
-    }
-
-    fn read_native_mcp_client_inventory(
-        &self,
-    ) -> Result<
-        datazen_ui_api::NativeMcpClientInventory,
-        datazen_ui_api::NativeMcpClientInventoryError,
-    > {
-        crate::settings::read_mcp_client_inventory(&self.data_dir)
-    }
-
-    fn read_native_mcp_client_configs(
-        &self,
-    ) -> Result<Vec<datazen_ui_api::McpServerConfig>, datazen_ui_api::NativeMcpClientInventoryError>
-    {
-        crate::settings::read_native_mcp_client_configs(&self.data_dir)
-    }
-
-    fn save_native_mcp_client_configs(
-        &mut self,
-        configs: Vec<datazen_ui_api::McpServerConfig>,
-    ) -> Result<(), datazen_ui_api::NativeMcpClientInventoryError> {
-        crate::settings::save_native_mcp_client_configs(&self.data_dir, configs)
-    }
-
-    #[cfg(target_os = "macos")]
-    fn supports_native_log_directory(&self) -> bool {
-        crate::logging::revealable_log_dir(&self.data_dir).is_some()
-    }
-
-    #[cfg(target_os = "macos")]
-    fn open_native_log_directory(&self) -> Result<(), String> {
-        let path = crate::logging::revealable_log_dir(&self.data_dir)
-            .ok_or_else(|| "The log directory is unavailable.".to_owned())?;
-        open::that_detached(path).map_err(|_| "Could not open the log directory.".to_owned())
-    }
-
-    fn read_native_logging_level(&self) -> Option<Result<datazen_ui_api::types::LogLevel, ()>> {
-        Some(
-            crate::settings::read_log_document(&self.data_dir)
-                .map(|document| crate::settings::log_level(&document)),
-        )
-    }
-
-    #[cfg(target_os = "macos")]
-    fn read_native_log_path(&self) -> Option<Result<datazen_ui_api::NativeLogPath, ()>> {
-        Some(
-            crate::settings::read_log_document(&self.data_dir).and_then(|document| {
-                let default = crate::logging::default_log_dir(&self.data_dir).ok_or(())?;
-                Ok(datazen_ui_api::NativeLogPath {
-                    configured: crate::settings::log_path(&document).to_owned(),
-                    default: default.to_string_lossy().into_owned(),
-                })
-            }),
-        )
-    }
-
-    #[cfg(target_os = "linux")]
-    fn read_native_startup_diagnostics(
-        &self,
-    ) -> Option<datazen_ui_api::NativeStartupDiagnosticsStatus> {
-        use datazen_ui_api::NativeStartupDiagnosticsStatus as Status;
-        Some(
-            self.startup_diagnostics
-                .as_ref()
-                .map_or(Status::Unavailable, StartupDiagnosticsPort::read),
-        )
-    }
-
-    #[cfg(target_os = "linux")]
-    fn set_native_startup_diagnostics(
-        &mut self,
-        token: &str,
-        enabled: bool,
-    ) -> datazen_ui_api::NativeStartupDiagnosticsWrite {
-        use datazen_ui_api::NativeStartupDiagnosticsWrite as Outcome;
-        self.startup_diagnostics
-            .as_mut()
-            .map_or(Outcome::Unavailable, |port| port.save(token, enabled))
-    }
-
-    #[cfg(target_os = "linux")]
-    fn invalidate_native_startup_diagnostics(&mut self) {
-        if let Some(port) = self.startup_diagnostics.as_mut() {
-            port.invalidate();
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn read_native_time_display_settings(&self) -> Option<time_display_dto::SettingsView> {
-        let authority = self.time_display.authority()?;
-        Some(match authority.cached_settings() {
-            Ok(enabled) => time_display_dto::SettingsView::Writable { enabled },
-            Err(_) => time_display_dto::SettingsView::Refused,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn refresh_native_time_display_settings(&mut self) -> Option<time_display_dto::SettingsView> {
-        self.time_display.observe();
-        self.read_native_time_display_settings()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn begin_native_time_display_settings_review(
-        &mut self,
-    ) -> Result<time_display_dto::SettingsReview, time_display_dto::SettingsWriteError> {
-        let authority = self
-            .time_display
-            .authority()
-            .ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
-        let review = authority
-            .begin_review()
-            .map_err(retained_time_display::settings_error)?;
-        Ok(time_display_dto::SettingsReview {
-            revision: time_display_dto::SettingsRevision::new(review.revision),
-            enabled: review.enabled,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn write_native_time_display_settings(
-        &mut self,
-        expected: time_display_dto::SettingsRevision,
-        enabled: bool,
-    ) -> Result<time_display_dto::SettingsSave, time_display_dto::SettingsWriteError> {
-        use crate::settings::time_display::authority::SaveOutcome;
-        let authority = self
-            .time_display
-            .authority()
-            .ok_or(time_display_dto::SettingsWriteError::Unsupported)?;
-        match authority
-            .save(expected.get(), enabled)
-            .map_err(retained_time_display::settings_error)?
-        {
-            SaveOutcome::Saved { enabled } => Ok(time_display_dto::SettingsSave::Saved { enabled }),
-            SaveOutcome::Unchanged { enabled } => {
-                Ok(time_display_dto::SettingsSave::Unchanged { enabled })
-            }
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
-    fn retire_native_time_display_settings_review(
-        &mut self,
-        expected: time_display_dto::SettingsRevision,
-    ) {
-        if let Some(authority) = self.time_display.authority() {
-            authority.retire_review(expected.get());
-        }
-    }
-
-    fn native_log_level(&self) -> Option<datazen_ui_api::types::LogLevel> {
-        let document = self.settings_document.lock().ok()?;
-        Some(crate::settings::log_level(&document))
-    }
-
-    fn set_native_log_level(
-        &mut self,
-        level: datazen_ui_api::types::LogLevel,
-    ) -> Result<(), String> {
-        const FAILURE: &str = "Could not save the native log level; the previous setting was kept.";
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let stored = repository
-            .update_strict(|object| {
-                object.insert("logLevel".to_owned(), serde_json::json!(level.as_str()));
-                Ok(())
-            })
-            .map_err(|_| FAILURE.to_owned())?;
-        *cache = stored;
-        Ok(())
-    }
-
-    #[cfg(target_os = "macos")]
-    fn set_native_log_path(&mut self, path: &str) -> Result<(), String> {
-        const FAILURE: &str = "Could not save the native log path; the previous setting was kept.";
-        if !path.is_empty() && crate::logging::custom_log_dir(path).is_none() {
-            return Err(FAILURE.to_owned());
-        }
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let stored = repository
-            .update_strict(|object| {
-                object.insert(
-                    "logPath".to_owned(),
-                    serde_json::Value::String(path.to_owned()),
-                );
-                Ok(())
-            })
-            .map_err(|_| FAILURE.to_owned())?;
-        *cache = stored;
-        Ok(())
-    }
-
-    fn migration_limitations_dismissed(
-        &self,
-        tool: datazen_ui_api::native_transfer::MigrationOperation,
-    ) -> bool {
-        crate::settings::migration_limitations_dismissed(&self.data_dir, tool)
-    }
-
-    fn dismiss_migration_limitations(
-        &mut self,
-        tool: datazen_ui_api::native_transfer::MigrationOperation,
-    ) {
-        crate::settings::dismiss_migration_limitations(&self.data_dir, tool);
-    }
-
-    fn native_driver_settings_contributions(
-        &self,
-    ) -> Vec<datazen_ui_api::NativeDriverSettingsContribution> {
-        self.driver_settings_contributions.clone()
-    }
-
-    fn read_native_driver_setting(
-        &self,
-        driver_id: &str,
-        setting_key: &str,
-    ) -> Result<Option<serde_json::Value>, String> {
-        native_driver_settings::read(
-            &self.driver_settings_contributions,
-            &self.settings_document,
-            driver_id,
-            setting_key,
-        )
-    }
-
-    fn write_native_driver_setting(
-        &mut self,
-        driver_id: &str,
-        setting_key: &str,
-        value: serde_json::Value,
-    ) -> Result<(), String> {
-        native_driver_settings::write(
-            &self.driver_settings_contributions,
-            &self.data_dir,
-            &self.settings_document,
-            driver_id,
-            setting_key,
-            value,
-        )
-    }
-
-    fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
-        // The cached document answers. Absent keys are simply absent settings.
-        let document = self.settings_document.lock().expect("the settings lock");
-        let mut settings = Vec::new();
-        if let Some(path) = document
-            .get("contextDir")
-            .and_then(serde_json::Value::as_str)
-        {
-            settings.push(datazen_ui_api::Setting::ContextDir {
-                path: path.to_owned(),
-            });
-        }
-        if let Some(points) = document
-            .get("editorFontSize")
-            .and_then(|value| value.as_u64())
-            .and_then(|value| u32::try_from(value).ok())
-        {
-            let entry = datazen_ui_api::Setting::EditorFontSize { points };
-            if entry.validate().is_ok() {
-                settings.push(entry);
-            }
-        }
-        if let Some(family) = document
-            .get("editorFontFamily")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::EditorFontFamily::from_css_family)
-        {
-            settings.push(datazen_ui_api::Setting::EditorFontFamily { family });
-        }
-        if let Some(policy) = document
-            .get("editorCompletionQuotePolicy")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::NativeEditorCompletionQuotePolicy::from_wire)
-        {
-            settings.push(datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy });
-        }
-        if let Some(enabled) = document
-            .get("editorCompletionIncludeTablePrefix")
-            .and_then(serde_json::Value::as_bool)
-        {
-            settings.push(datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled });
-        }
-        if let Some(theme) = document
-            .get("sqlSyntaxTheme")
-            .and_then(|value| value.as_str())
-            .and_then(datazen_ui_api::SqlSyntaxTheme::from_id)
-        {
-            settings.push(datazen_ui_api::Setting::SqlSyntaxTheme { theme });
-        }
-        let Some(ui) = document.get("ui").and_then(|ui| ui.as_object()) else {
-            return if settings.is_empty() {
-                Err("no ui settings yet".into())
-            } else {
-                Ok(settings)
-            };
-        };
-        if let Some(mode) = ui.get("themeMode").and_then(|value| value.as_str()) {
-            settings.push(datazen_ui_api::Setting::ThemeMode {
-                mode: mode.to_owned(),
-            });
-        }
-        if let Some(dark) = ui.get("themeDark").and_then(|value| value.as_bool()) {
-            settings.push(datazen_ui_api::Setting::Theme { dark });
-        }
-        if let Some(pack_id) = ui.get("themePackId") {
-            settings.push(datazen_ui_api::Setting::ThemePack {
-                pack_id: pack_id.as_str().map(str::to_owned),
-            });
-        }
-        if let Some(locale) = ui
-            .get("language")
-            .and_then(|value| value.as_str())
-            .and_then(datazen_ui_api::BuiltinLanguage::from_code)
-        {
-            settings.push(datazen_ui_api::Setting::BuiltinLanguage { locale });
-        }
-        if let Some(rows) = ui.get("tablePageSize").and_then(|value| value.as_u64()) {
-            settings.push(datazen_ui_api::Setting::TablePageSize { rows: rows as u32 });
-        }
-        if let Some(rows) = ui.get("queryMaxRows").and_then(|value| value.as_u64()) {
-            settings.push(datazen_ui_api::Setting::QueryMaxRows { rows: rows as u32 });
-        }
-        // Layout sizes (L1) live in their own sub-object; each entry is one
-        // region's persisted size in points.
-        if let Some(layout) = ui.get("layout").and_then(|layout| layout.as_object()) {
-            for (key, value) in layout {
-                if let Some(points) = value.as_u64() {
-                    settings.push(datazen_ui_api::Setting::Layout {
-                        key: key.clone(),
-                        value: points as u32,
-                    });
-                }
-            }
-        }
-        if settings.is_empty() {
-            // An empty answer would replace the memory port's list with
-            // "nothing set"; the honest fresh install reports nothing and
-            // lets the UI fall back only on error. An empty ui object is a
-            // real answer: nothing configured.
-            return Ok(Vec::new());
-        }
-        Ok(settings)
-    }
-
-    fn native_context_directory(&self) -> Result<String, String> {
-        let document = self
-            .settings_document
-            .lock()
-            .map_err(|_| "The settings cache is unavailable.")?;
-        let configured = document
-            .get("contextDir")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or_default();
-        let path = if configured.is_empty() {
-            self.data_dir.join("contexts")
-        } else {
-            std::path::PathBuf::from(configured)
-        };
-        Ok(path.to_string_lossy().into_owned())
-    }
-
-    fn open_native_context_directory(&self) -> Result<(), String> {
-        let path = self.native_context_directory()?;
-        std::fs::create_dir_all(&path)
-            .map_err(|_| "The context directory could not be opened.".to_owned())?;
-        open::that(&path).map_err(|_| "The context directory could not be opened.".to_owned())
-    }
-
-    fn write_ui_setting(&mut self, setting: datazen_ui_api::Setting) -> Result<(), String> {
-        // The same validation both ports run: the rules are the product's,
-        // not the store's (L1 shares them through the port).
-        setting.validate()?;
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "The settings cache is unavailable.")?;
-        let stored = repository
-            .update_strict(|object| {
-                if let datazen_ui_api::Setting::BuiltinLanguage { locale } = &setting {
-                    // One explicit choice replaces the active locale, not just
-                    // its fallback.
-                    let ui = object
-                        .entry("ui")
-                        .or_insert_with(|| serde_json::json!({}))
-                        .as_object_mut()
-                        .ok_or("The UI settings are invalid.")?;
-                    ui.insert("language".into(), serde_json::json!(locale.code()));
-                    ui.remove("nativeCustomLanguage");
-                    return Ok(());
-                }
-                match ui_write(&setting) {
-                    UiWrite::AppPreference(key, value) => {
-                        object.insert(key.into(), value);
-                    }
-                    UiWrite::Scalar(key, value) => {
-                        let ui = object
-                            .entry("ui")
-                            .or_insert_with(|| serde_json::json!({}))
-                            .as_object_mut()
-                            .ok_or("The UI settings are invalid.")?;
-                        ui.insert(key.into(), value);
-                    }
-                    UiWrite::Layout(key, points) => {
-                        let layout = object
-                            .entry("ui")
-                            .or_insert_with(|| serde_json::json!({}))
-                            .as_object_mut()
-                            .ok_or("The UI settings are invalid.")?
-                            .entry("layout")
-                            .or_insert_with(|| serde_json::json!({}))
-                            .as_object_mut()
-                            .ok_or("The UI layout settings are invalid.")?;
-                        layout.insert(key, serde_json::json!(points));
-                    }
-                }
-                Ok(())
-            })
-            .map_err(|_| "The preference could not be saved.")?;
-        *cache = stored;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if matches!(setting, datazen_ui_api::Setting::BuiltinLanguage { .. }) {
-            self.active_custom_language = None;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn workflow_format_shortcut(&self) -> Option<String> {
-        self.workflow_format.as_ref()?;
-        let settings = self.settings_document.try_lock().ok()?;
-        live_sql_format::effective_shortcut(&settings)
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn begin_workflow_format(
-        &mut self,
-        request: datazen_ui_api::native_sql_format::WorkflowFormatRequest,
-    ) -> Result<(), datazen_ui_api::native_sql_format::NativeSqlFormatError> {
-        self.workflow_format
-            .as_mut()
-            .ok_or(datazen_ui_api::native_sql_format::NativeSqlFormatError::Unavailable)?
-            .begin(request)
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn poll_workflow_format(
-        &mut self,
-        expected: datazen_ui_api::native_sql_format::WorkflowFormatGeneration,
-    ) -> Option<datazen_ui_api::native_sql_format::WorkflowFormatDelivery> {
-        self.workflow_format.as_mut()?.poll(expected)
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn cancel_workflow_format(
-        &mut self,
-        expected: datazen_ui_api::native_sql_format::WorkflowFormatGeneration,
-    ) {
-        if let Some(port) = self.workflow_format.as_mut() {
-            port.cancel(expected);
-        }
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn native_format_shortcut(&self) -> Option<String> {
-        self.native_sql_formatter.as_ref()?;
-        let settings = self.settings_document.lock().ok()?;
-        Some(live_sql_format::effective_shortcut(&settings).unwrap_or_default())
-    }
-
-    #[cfg(feature = "native-sql-formatter")]
-    fn write_native_format_shortcut(&mut self, binding: Option<&str>) -> Result<(), String> {
-        if self.native_sql_formatter.is_none() {
-            return Err("Local SQL formatter unavailable".into());
-        }
-        if binding.is_some_and(|s| s.is_empty() || s.len() > 64 || s.chars().any(char::is_control))
-        {
-            return Err("Invalid Format SQL shortcut".into());
-        }
-        self.save_scoped_shortcut("formatSql", binding)
-    }
-
-    fn native_new_query_shortcut(&self) -> Option<datazen_ui_api::NativeNewQueryShortcut> {
-        let binding = self
-            .native_keymap_settings()?
-            .binding(KeymapAction::NewQuery);
-        Some(datazen_ui_api::NativeNewQueryShortcut::from_wire(&binding).unwrap_or_default())
-    }
-
-    fn write_native_new_query_shortcut(
-        &mut self,
-        binding: datazen_ui_api::NativeNewQueryShortcut,
-    ) -> Result<(), String> {
-        self.save_scoped_shortcut("newQuery", Some(binding.wire()))
-    }
-
-    fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
-        let settings = self.settings_document.lock().ok()?;
-        let object = settings.as_object()?;
-        let preset = object
-            .get("keymapPreset")
-            .and_then(serde_json::Value::as_str)
-            .and_then(KeymapPreset::parse)
-            .unwrap_or_default();
-        let custom = object
-            .get("customKeymap")
-            .and_then(serde_json::Value::as_object)
-            .map(|entries| {
-                entries
-                    .iter()
-                    .filter_map(|(action, value)| {
-                        value
-                            .as_str()
-                            .map(|binding| (action.clone(), binding.to_owned()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(NativeKeymapSettings { preset, custom })
-    }
-
-    fn write_native_keymap_preset(&mut self, preset: KeymapPreset) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "keymapPreset",
-            serde_json::Value::String(preset.as_str().to_owned()),
-            "Could not save the editor keymap preset.",
-        )
-    }
-
-    fn write_native_keymap_override(
-        &mut self,
-        action: KeymapAction,
-        binding: Option<&str>,
-    ) -> Result<(), String> {
-        const FAILURE: &str = "Could not save the editor shortcut.";
-        if binding.is_some_and(|value| {
-            value.trim().is_empty() || value.len() > 64 || value.chars().any(char::is_control)
-        }) {
-            return Err("Invalid editor shortcut".to_owned());
-        }
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        let stored = repository
-            .update_strict(|object| {
-                let custom = object
-                    .entry("customKeymap")
-                    .or_insert_with(|| serde_json::json!({}))
-                    .as_object_mut()
-                    .ok_or(FAILURE)?;
-                if let Some(value) = binding {
-                    custom.insert(action.as_str().to_owned(), serde_json::json!(value));
-                } else {
-                    custom.remove(action.as_str());
-                }
-                Ok(())
-            })
-            .map_err(|_| FAILURE.to_owned())?;
-        *cache = stored;
-        Ok(())
-    }
-
-    fn native_execute_shortcut(&self) -> Option<datazen_ui_api::NativeExecuteShortcut> {
-        let binding = self
-            .native_keymap_settings()?
-            .binding(KeymapAction::Execute);
-        Some(datazen_ui_api::NativeExecuteShortcut::from_wire(&binding).unwrap_or_default())
-    }
-
-    fn write_native_execute_shortcut(
-        &mut self,
-        binding: datazen_ui_api::NativeExecuteShortcut,
-    ) -> Result<(), String> {
-        self.save_scoped_shortcut("execute", Some(binding.wire()))
-    }
-
-    fn can_reset_native_custom_shortcuts(&self) -> bool {
-        self.can_reset_owned_shortcuts()
-    }
-
-    fn reset_native_custom_shortcuts(&mut self) -> Result<(), String> {
-        self.reset_owned_shortcuts()
-    }
-
-    fn read_native_default_table_sort(&self) -> Result<datazen_ui_api::DefaultTableSort, String> {
-        let settings = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the default table sort.".to_owned())?;
-        Ok(effective_native_default_table_sort(&settings))
-    }
-
-    fn write_native_default_table_sort(
-        &mut self,
-        order: datazen_ui_api::DefaultTableSort,
-    ) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "defaultTableSort",
-            serde_json::json!(order.as_str()),
-            "Could not save the default table sort.",
-        )
-    }
-
-    fn read_native_select_limit(&self) -> Result<datazen_ui_api::NativeSelectLimit, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the SELECT result limit.".to_owned())?;
-        Ok(effective_native_select_limit(&cache))
-    }
-
-    fn write_native_select_limit(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "limitSelectResults",
-            serde_json::Value::Bool(enabled),
-            "Could not save the SELECT result limit.",
-        )
-    }
-
-    fn confirm_dangerous_execution(&self) -> Option<bool> {
-        crate::settings::FileSettingsRepository::open(&crate::settings::settings_path(
-            &self.data_dir,
-        ))
-        .read_confirm_dangerous_execution()
-    }
-
-    fn read_native_safe_mode(&self) -> Result<bool, String> {
-        self.settings_document
-            .lock()
-            .map(|settings| native_safe_mode(&settings))
-            .map_err(|_| "Could not read the Safe Mode setting.".into())
-    }
-
-    fn read_native_ai_strict_egress(&self) -> Result<bool, String> {
-        self.read_ai_strict_egress_preference()
-    }
-
-    fn write_native_ai_strict_egress(&mut self, enabled: bool) -> Result<(), String> {
-        self.write_ai_strict_egress_preference(enabled)
-    }
-
-    fn write_native_safe_mode(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "safeMode",
-            serde_json::Value::Bool(enabled),
-            "Could not save the Safe Mode setting.",
-        )
-    }
-
-    fn supports_native_binary_cell_write(&self) -> bool {
-        self.session.lock().ok().is_some_and(|session| {
-            session
-                .driver
-                .as_ref()
-                .is_some_and(|driver| driver.supports_binary_resource_writes())
-        })
-    }
-
-    fn read_native_binary_cell_file(&self, path: &std::path::Path) -> Result<Vec<u8>, String> {
-        binary_cell_file::read(path)
-    }
-
-    fn read_native_confirm_row_delete(&self) -> Result<bool, String> {
-        let settings = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the row delete confirmation setting.".to_owned())?;
-        Ok(settings
-            .get("confirmOnDelete")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true))
-    }
-
-    fn write_native_confirm_row_delete(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "confirmOnDelete",
-            serde_json::Value::Bool(enabled),
-            "Could not save the row delete confirmation setting.",
-        )
-    }
-
-    fn read_native_auto_commit(&self) -> Result<bool, String> {
-        self.settings_document
-            .lock()
-            .map(|settings| {
-                settings
-                    .get("autoCommit")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(true)
-            })
-            .map_err(|_| "Could not read the autocommit setting.".into())
-    }
-
-    fn write_native_auto_commit(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "autoCommit",
-            serde_json::Value::Bool(enabled),
-            "Could not save the autocommit setting.",
-        )
-    }
-
-    fn read_native_confirm_dangerous_execution(&self) -> Result<bool, String> {
-        self.settings_document
-            .lock()
-            .map(|settings| {
-                settings
-                    .get("confirmDangerousExecution")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(true)
-            })
-            .map_err(|_| "Could not read the dangerous SQL confirmation setting.".into())
-    }
-
-    fn write_native_confirm_dangerous_execution(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "confirmDangerousExecution",
-            serde_json::Value::Bool(enabled),
-            "Could not save the dangerous SQL confirmation setting.",
-        )
-    }
-
-    fn read_native_auto_chart_on_query(&self) -> Result<bool, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the automatic chart setting.".to_owned())?;
-        Ok(cache
-            .get("autoChartOnQuery")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false))
-    }
-
-    fn write_native_auto_chart_on_query(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "autoChartOnQuery",
-            serde_json::Value::Bool(enabled),
-            "Could not save the automatic chart setting.",
-        )
-    }
-
-    fn native_fk_prediction(&self) -> Option<datazen_ui_api::NativeFkPrediction> {
-        self.current_fk_prediction()
-    }
-
-    fn save_native_fk_prediction(
-        &mut self,
-        expected: datazen_ui_api::NativeFkPrediction,
-        enabled: bool,
-    ) -> Result<(), String> {
-        self.commit_fk_prediction(expected, enabled)
-    }
-
-    fn read_native_editor_soft_wrap(&self) -> Result<Option<bool>, String> {
-        self.read_editor_soft_wrap().map(|wrap| Some(wrap.0))
-    }
-
-    fn write_native_editor_soft_wrap(&mut self, enabled: bool) -> Result<(), String> {
-        self.write_editor_soft_wrap(EditorSoftWrap(enabled))
-    }
-
-    fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read alternating row backgrounds.".to_owned())?;
-        Ok(cache
-            .get("gridAlternatingRows")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(true))
-    }
-
-    fn write_native_grid_alternating_rows(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "gridAlternatingRows",
-            serde_json::Value::Bool(enabled),
-            "Could not save alternating row backgrounds.",
-        )
-    }
-
-    fn read_native_grid_density(&self) -> Result<datazen_ui_api::types::GridDensity, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the grid density setting.".to_owned())?;
-        Ok(cache
-            .get("gridDensity")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::types::GridDensity::from_wire)
-            .unwrap_or(datazen_ui_api::types::DEFAULT_GRID_DENSITY))
-    }
-
-    fn write_native_grid_density(
-        &mut self,
-        density: datazen_ui_api::types::GridDensity,
-    ) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "gridDensity",
-            serde_json::json!(density.as_str()),
-            "Could not save the grid density setting.",
-        )
-    }
-
-    fn read_native_new_profile_pool_default(&self) -> Result<Option<u32>, String> {
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let document = repository
-            .strict_document()
-            .map_err(|_| "Could not read the connection pool default.".to_owned())?;
-        Ok(Some(stored_pool_default(&document)?.unwrap_or(10)))
-    }
-
-    fn write_native_new_profile_pool_default(
-        &mut self,
-        expected: u32,
-        size: u32,
-    ) -> Result<(), String> {
-        const FAILURE: &str = "Could not save the connection pool default.";
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        let mut reason = FAILURE;
-        let stored = repository
-            .update_strict(|document| {
-                update_pool_default(document, expected, size).map_err(|error| {
-                    reason = error;
-                    error
-                })
-            })
-            .map_err(|_| reason.to_owned())?;
-        *cache = stored;
-        Ok(())
-    }
-
-    fn read_native_grid_row_numbers(&self) -> Result<bool, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the grid row numbers setting.".to_owned())?;
-        Ok(cache
-            .get("gridRowNumbers")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(datazen_ui_api::types::DEFAULT_GRID_ROW_NUMBERS))
-    }
-
-    fn write_native_grid_row_numbers(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "gridRowNumbers",
-            serde_json::Value::Bool(enabled),
-            "Could not save the grid row numbers setting.",
-        )
-    }
-
-    fn read_native_grid_auto_hide_scrollbar(&self) -> Result<bool, String> {
-        let cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the grid scrollbar setting.".to_owned())?;
-        Ok(cache
-            .get("gridAutoHideScrollbar")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(datazen_ui_api::types::DEFAULT_GRID_AUTO_HIDE_SCROLLBAR))
-    }
-
-    fn write_native_grid_auto_hide_scrollbar(&mut self, enabled: bool) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "gridAutoHideScrollbar",
-            serde_json::Value::Bool(enabled),
-            "Could not save the grid scrollbar setting.",
-        )
-    }
-
-    fn read_native_row_count_mode(&self) -> Result<datazen_ui_api::types::RowCountMode, String> {
-        let settings = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the row count mode.".to_owned())?;
-        Ok(effective_native_row_count_mode(&settings))
-    }
-
-    fn write_native_row_count_mode(
-        &mut self,
-        mode: datazen_ui_api::types::RowCountMode,
-    ) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "rowCountMode",
-            serde_json::json!(mode.as_str()),
-            "Could not save the row count mode.",
-        )
-    }
-
-    fn read_native_row_count_estimate_threshold(&self) -> Result<u64, String> {
-        let settings = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read the row count estimate threshold.".to_owned())?;
-        Ok(settings
-            .get("rowCountEstimateThreshold")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(datazen_ui_api::types::DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD))
-    }
-
-    fn write_native_row_count_estimate_threshold(&mut self, rows: u64) -> Result<(), String> {
-        self.save_data_browsing_preference(
-            "rowCountEstimateThreshold",
-            serde_json::Value::from(rows),
-            "Could not save the row count estimate threshold.",
-        )
-    }
-
-    fn read_native_value_presentation_settings(&self) -> Result<serde_json::Value, String> {
-        let settings = self
-            .settings_document
-            .lock()
-            .map_err(|_| "Could not read value-presentation settings.".to_owned())?;
-        match settings.get("valuePresentation") {
-            Some(value) if value.is_object() => Ok(value.clone()),
-            Some(_) => Err("Value-presentation settings are invalid.".to_owned()),
-            None => Ok(serde_json::json!({ "version": 1, "renderers": {} })),
-        }
-    }
-
-    fn update_native_value_presentation_settings(
-        &mut self,
-        update: datazen_ui_api::NativeValuePresentationUpdate,
-    ) -> Result<serde_json::Value, String> {
-        const FAILURE: &str = "Could not save value-presentation settings.";
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| FAILURE.to_owned())?;
-        if update.timestamp_renderer.is_none()
-            && update.rules.is_none()
-            && update.column_override.is_none()
-        {
-            return match cache.get("valuePresentation") {
-                Some(value) if value.is_object() => Ok(value.clone()),
-                Some(_) => Err("Value-presentation settings are invalid.".to_owned()),
-                None => Ok(serde_json::json!({ "version": 1, "renderers": {} })),
-            };
-        }
-        let saved = repository
-            .update_strict_if_changed(|document| {
-                value_presentation_settings::apply_update(document, &update)
-            })
-            .map_err(|_| FAILURE.to_owned())?;
-        let stored = saved
-            .get("valuePresentation")
-            .filter(|value| value.is_object())
-            .cloned()
-            .ok_or_else(|| FAILURE.to_owned())?;
-        *cache = saved;
-        Ok(stored)
-    }
-
-    fn read_workflow_step_result_order(
-        &self,
-    ) -> Result<datazen_ui_api::types::WorkflowStepResultOrder, String> {
-        let document = self.settings_document.lock().expect("the settings lock");
-        Ok(document
-            .get("workflowStepResultOrder")
-            .and_then(|value| value.as_str())
-            .and_then(datazen_ui_api::types::WorkflowStepResultOrder::from_wire)
-            .unwrap_or_default())
-    }
-
-    fn write_workflow_step_result_order(
-        &mut self,
-        order: datazen_ui_api::types::WorkflowStepResultOrder,
-    ) -> Result<(), String> {
-        let repository = crate::settings::FileSettingsRepository::open(
-            &crate::settings::settings_path(&self.data_dir),
-        );
-        let mut cache = self
-            .settings_document
-            .lock()
-            .map_err(|_| "the settings lock")?;
-        let stored = repository
-            .update_strict(|settings| {
-                settings.insert(
-                    "workflowStepResultOrder".into(),
-                    serde_json::json!(order.as_str()),
-                );
-                Ok(())
-            })
-            .map_err(|error| error.to_string())?;
-        *cache = stored;
-        Ok(())
-    }
-
-    fn table_ddl(&self, _table: &str) -> Result<String, String> {
-        // E3: the DDL read runs as part of the structure job (E1) — a
-        // remote DDL render is unbounded IO and never the frame loop's to
-        // wait for. The DDL view renders the job's cached answer; this
-        // synchronous path stays closed so no caller can block the loop
-        // by accident.
-        Err("the DDL read goes through the structure job — open the table and switch to the DDL view".into())
-    }
-
-    fn table_columns(&self, table: &str) -> Result<Vec<datazen_ui_api::ColumnSpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema
-            .columns
-            .iter()
-            .map(|column| datazen_ui_api::ColumnSpec {
-                name: column.name.clone(),
-                sql_type: column.data_type.clone(),
-                nullable: column.nullable,
-            })
-            .collect())
-    }
-
-    fn table_indexes(&self, table: &str) -> Result<Vec<datazen_ui_api::IndexSpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema.indexes.iter().map(index_spec).collect())
-    }
-
-    fn table_foreign_keys(
-        &self,
-        table: &str,
-    ) -> Result<Vec<datazen_ui_api::ForeignKeySpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema
-            .foreign_keys
-            .iter()
-            .map(|key| datazen_ui_api::ForeignKeySpec {
-                name: key.name.clone(),
-                columns: key.columns.clone(),
-                target_table: key.referenced_table.clone(),
-                target_columns: key.referenced_columns.clone(),
-            })
-            .collect())
-    }
-
-    fn start_export(
-        &mut self,
-        table: &str,
-        format: &str,
-        range: &str,
-        path: Option<&str>,
-    ) -> Result<u64, String> {
-        let connection = {
-            let session = self.session.lock().expect("the live session lock");
-            if !session.is_open() {
-                return Err("the live session is not open".into());
-            }
-            session.connection.clone().unwrap_or_default()
-        };
-        let config = self.plain_config(&connection)?;
-        Ok(self.host_jobs.spawn_export(
-            Arc::clone(&self.registry),
-            config,
-            table.to_owned(),
-            format.to_owned(),
-            range.to_owned(),
-            self.data_dir.join("exports"),
-            path.map(std::path::PathBuf::from),
-        ))
-    }
-
-    fn supports_native_backup(&self) -> bool {
-        true
-    }
-
-    fn native_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
-        self.session.lock().ok()?.backup_source()
-    }
-
-    fn start_native_backup(
-        &mut self,
-        expected: &datazen_ui_api::NativeBackupSource,
-        path: &Path,
-    ) -> Result<u64, String> {
-        if !path.is_absolute() {
-            return Err("Choose an absolute backup destination.".into());
-        }
-        if self.native_backup_source().as_ref() != Some(expected) {
-            return Err("The source connection changed. Choose the backup output again.".into());
-        }
-        let mut config = self.plain_config(&expected.connection_id)?;
-        if config.database_type != "sqlite" {
-            return Err("The selected connection does not support native SQLite backup.".into());
-        }
-        config.read_only = true;
-        // Hold the live generation check through dispatch. The immutable file
-        // identity is checked again on the worker's own read-only handle.
-        let session = self
-            .session
-            .lock()
-            .map_err(|_| "The live source is unavailable.")?;
-        if session.backup_source().as_ref() != Some(expected) {
-            return Err("The source connection changed. Choose the backup output again.".into());
-        }
-        let identity = session
-            .sqlite_backup_identity
-            .clone()
-            .ok_or("The SQLite file identity is unavailable.")?;
-        Ok(self.host_jobs.spawn_backup(
-            Arc::clone(&self.registry),
-            config,
-            "main".into(),
-            identity,
-            path.to_path_buf(),
-            false,
-            Default::default(),
-        ))
     }
 
     fn host_job_progress(&self, job: u64) -> Option<ProgressSnapshot> {
@@ -13041,2465 +7324,6 @@ impl DesktopAdapter for LiveAdapter {
     fn stop_host_job(&self, job: u64) -> Result<(), String> {
         self.host_jobs.stop(job)
     }
-
-    fn native_dashboard_board(
-        &self,
-    ) -> Result<Option<datazen_ui_api::NativeDashboardBoard>, String> {
-        self.dashboard_store.native_board()
-    }
-
-    fn create_first_native_dashboard(
-        &mut self,
-        name: &str,
-    ) -> Result<datazen_ui_api::NativeDashboardBoard, String> {
-        self.dashboard_store.create_first_board(name)
-    }
-
-    fn supports_native_dashboard_board_create(&self) -> bool {
-        self.dashboard_store.supports_native_board_creation()
-    }
-
-    fn create_native_dashboard_board(
-        &mut self,
-        request: datazen_ui_api::native_dashboard_board_create::Request,
-    ) -> Result<
-        datazen_ui_api::NativeDashboardBoard,
-        datazen_ui_api::native_dashboard_board_create::Error,
-    > {
-        self.dashboard_store.create_native_board(request)
-    }
-
-    fn legacy_native_dashboard_report_board(
-        &self,
-    ) -> Result<
-        Option<datazen_ui_api::NativeDashboardBoard>,
-        datazen_ui_api::native_dashboard_board_create::Error,
-    > {
-        self.dashboard_store
-            .legacy_native_report_board(self.workflows.store())
-    }
-
-    fn list_native_dashboard_boards(
-        &self,
-    ) -> Result<
-        Vec<datazen_ui_api::NativeDashboardBoard>,
-        datazen_ui_api::NativeDashboardCatalogError,
-    > {
-        self.dashboard_store.list_native_dashboard_boards()
-    }
-
-    fn supports_native_dashboard_board_rename(&self) -> bool {
-        self.dashboard_store.supports_native_board_rename()
-    }
-
-    fn rename_native_dashboard_board(
-        &mut self,
-        request: datazen_ui_api::native_dashboard_board_rename::Request,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_board_rename::Outcome,
-        datazen_ui_api::native_dashboard_board_rename::Error,
-    > {
-        self.dashboard_store.rename_native_board(request)
-    }
-
-    fn resolve_native_dashboard_board(
-        &self,
-        id: &str,
-    ) -> Result<
-        Option<datazen_ui_api::NativeDashboardBoard>,
-        datazen_ui_api::NativeDashboardCatalogError,
-    > {
-        self.dashboard_store.resolve_native_dashboard_board(id)
-    }
-
-    fn bind_native_workflow_dashboard(
-        &mut self,
-        target: datazen_ui_api::NativeWorkflowDashboardTarget,
-        workflow_id: &str,
-        run_id: &str,
-    ) -> Result<
-        datazen_ui_api::NativeWorkflowDashboardBinding,
-        datazen_ui_api::NativeWorkflowDashboardBindError,
-    > {
-        use datazen_ui_api::NativeWorkflowDashboardBindError as Error;
-        let retained = self
-            .workflow_history
-            .inspect_dashboard_capture(run_id, |record| {
-                record.workflow_id == workflow_id && record.result.success
-            })
-            .map_err(|_| Error::CaptureUnavailable)?;
-        if retained != Some(true) {
-            return Err(Error::CaptureUnavailable);
-        }
-        self.dashboard_store.bind_visible_workflow(
-            self.workflows.store(),
-            target,
-            workflow_id,
-            Some(run_id),
-        )
-    }
-
-    fn read_native_dashboard(
-        &self,
-        id: &str,
-    ) -> Result<
-        Option<datazen_ui_api::NativeDashboardReadback>,
-        datazen_ui_api::NativeDashboardCatalogError,
-    > {
-        self.dashboard_store
-            .read_native_dashboard(self.workflows.store(), id)
-    }
-
-    fn set_native_dashboard_layout(
-        &mut self,
-        request: datazen_ui_api::native_dashboard_layout::Request,
-    ) -> Result<(), datazen_ui_api::native_dashboard_layout::Error> {
-        self.dashboard_store.set_native_dashboard_layout(request)
-    }
-
-    fn supports_native_dashboard_delete(&self) -> bool {
-        true
-    }
-
-    fn prepare_native_dashboard_delete(
-        &self,
-        target: &datazen_ui_api::native_dashboard_delete::Target,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_delete::Review,
-        datazen_ui_api::native_dashboard_delete::Error,
-    > {
-        self.dashboard_store
-            .prepare_delete(&crate::dashboards::host_scope(), target)
-    }
-
-    fn confirm_native_dashboard_delete(
-        &mut self,
-        review: &datazen_ui_api::native_dashboard_delete::Review,
-    ) -> Result<(), datazen_ui_api::native_dashboard_delete::Error> {
-        self.dashboard_store
-            .confirm_delete(&crate::dashboards::host_scope(), review)
-    }
-
-    fn can_attach_native_query_dashboard(&self, source: &NativeQueryArtifact) -> bool {
-        self.query_dashboard.sql(source).is_some()
-    }
-
-    fn bind_native_query_dashboard(
-        &mut self,
-        target: datazen_ui_api::NativeWorkflowDashboardTarget,
-        source: &NativeQueryArtifact,
-        title: &str,
-        config: datazen_ui_api::ChartConfig,
-    ) -> Result<
-        datazen_ui_api::NativeWorkflowDashboardBinding,
-        datazen_ui_api::NativeWorkflowDashboardBindError,
-    > {
-        self.attach_query_dashboard(target, source, title, config)
-    }
-
-    fn update_native_dashboard_query_view(
-        &mut self,
-        request: datazen_ui_api::NativeDashboardQueryViewUpdate,
-    ) -> Result<
-        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
-        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
-    > {
-        use datazen_ui_api::{
-            NativeDashboardQueryChartConfigOutcome as Outcome,
-            NativeDashboardQueryChartConfigUpdateError as Error, NativeDashboardWidgetSource,
-        };
-        let board = self
-            .read_native_dashboard(&request.board_id)
-            .map_err(|_| Error::Unavailable)?
-            .ok_or(Error::Stale)?;
-        if !board.widgets.iter().any(|w| {
-            w.id == request.widget_id
-                && w.workflow_id == request.workflow_id
-                && w.source == NativeDashboardWidgetSource::RetainedQueryChart
-        }) {
-            return Err(Error::Stale);
-        }
-        let (source, _, revision, _) = self
-            .dashboard_store
-            .query_chart(&request.board_id, &request.widget_id, &request.workflow_id)
-            .map_err(|_| Error::Stale)?;
-        if revision.as_ref() != Some(&request.expected)
-            || !self.dashboard_store.query_view_is_current(
-                &request.board_id,
-                &request.widget_id,
-                &request.workflow_id,
-                &request.scope,
-                &request.expected,
-            )
-        {
-            return Err(Error::Stale);
-        }
-        // A display mutation is admitted from a genuine currently readable
-        // artifact, never from the short-lived paint cache or a query/session.
-        self.verify_retained_dashboard_view_artifact(&source)
-            .ok_or(Error::Unavailable)?;
-        let result = self
-            .dashboard_store
-            .update_retained_query_view(&request, &source)?;
-        if matches!(result, Outcome::Updated { .. }) {
-            self.query_dashboard.forget_chart(&request.widget_id);
-        }
-        Ok(result)
-    }
-
-    fn update_native_dashboard_query_chart_config(
-        &mut self,
-        request: datazen_ui_api::NativeDashboardQueryChartConfigUpdate,
-    ) -> Result<
-        datazen_ui_api::NativeDashboardQueryChartConfigOutcome,
-        datazen_ui_api::NativeDashboardQueryChartConfigUpdateError,
-    > {
-        let outcome = self.dashboard_store.update_query_chart_config(&request)?;
-        if matches!(
-            outcome,
-            datazen_ui_api::NativeDashboardQueryChartConfigOutcome::Updated { .. }
-        ) {
-            self.query_dashboard.forget_chart(&request.widget_id);
-        }
-        Ok(outcome)
-    }
-
-    fn native_dashboard_query_view_is_current(
-        &self,
-        board: &str,
-        widget: &str,
-        workflow: &str,
-        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision,
-    ) -> bool {
-        self.dashboard_store
-            .query_view_is_current(board, widget, workflow, scope, revision)
-    }
-
-    fn native_dashboard_query_view_state(
-        &self,
-        board: &str,
-        widget: &str,
-        workflow: &str,
-        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-        revision: &datazen_ui_api::NativeDashboardQueryChartConfigRevision,
-    ) -> datazen_ui_api::NativeDashboardQueryViewState {
-        use datazen_ui_api::{
-            NativeDashboardQueryRunStatus as Status, NativeDashboardQueryViewState as View,
-        };
-        let state = self
-            .dashboard_store
-            .query_view_state(board, widget, workflow, scope, revision);
-        if state == View::Unknown {
-            return state;
-        }
-        self.newer_scheduled_chart_run(board, widget, workflow, scope)
-            .map_or(state, |run| match run.summary.status {
-                Status::SqlError => View::SqlError,
-                Status::Timeout => View::Timeout,
-                Status::Succeeded if run.alert_fired => View::Alert,
-                Status::Succeeded => View::Ready,
-            })
-    }
-
-    fn native_dashboard_bar_alert_fired(&self, id: u64, generation: u32) -> bool {
-        self.query_dashboard.bar_alert(id, generation)
-    }
-
-    fn native_dashboard_query_run_scope(
-        &self,
-        board: &str,
-        widget: &str,
-        workflow: &str,
-    ) -> Option<datazen_ui_api::NativeDashboardQueryRunScope> {
-        self.dashboard_store
-            .query_run_scope(board, widget, workflow)
-            .or_else(|| {
-                let monitor = self.report_monitor.as_ref()?;
-                if monitor.runs(board, widget, workflow, 1).is_empty() {
-                    return None;
-                }
-                self.dashboard_store
-                    .scheduled_stock_scope(board, widget, workflow)
-            })
-    }
-    fn read_native_dashboard_query_run_index(
-        &self,
-        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-    ) -> Result<
-        Vec<datazen_ui_api::NativeDashboardQueryRunSummary>,
-        datazen_ui_api::NativeDashboardCaptureError,
-    > {
-        let scheduled = self.scheduled_runs_for_scope(scope);
-        let mut index = match self.dashboard_store.query_run_index(scope) {
-            Ok(index) => index,
-            Err(_) if scheduled.as_ref().is_some_and(|runs| !runs.is_empty()) => vec![],
-            Err(error) => return Err(error),
-        };
-        if let Some(run_list) = scheduled {
-            index.extend(run_list.into_iter().map(|run| run.summary));
-            index.sort_by(|a, b| b.observed_at_ms.cmp(&a.observed_at_ms));
-        }
-        Ok(index)
-    }
-    fn read_native_dashboard_query_run_detail(
-        &self,
-        scope: &datazen_ui_api::NativeDashboardQueryRunScope,
-        run: &str,
-    ) -> Result<
-        datazen_ui_api::NativeDashboardQueryRunDetail,
-        datazen_ui_api::NativeDashboardCaptureError,
-    > {
-        use crate::dashboards::DashboardQueryRunResult as Source;
-        use datazen_ui_api::NativeDashboardQueryRunDetail as Detail;
-        if let Some(scheduled) = self.scheduled_runs_for_scope(scope).and_then(|runs| {
-            runs.into_iter()
-                .find(|scheduled| scheduled.summary.run_id == run)
-        }) {
-            use datazen_ui_api::NativeDashboardQueryRunStatus as Status;
-            return Ok(match scheduled.summary.status {
-                Status::SqlError => Detail::SqlError,
-                Status::Timeout => Detail::Timeout,
-                Status::Succeeded => {
-                    let (board, widget, workflow) = self
-                        .dashboard_store
-                        .monitored_scope_target(scope)
-                        .ok_or(datazen_ui_api::NativeDashboardCaptureError::IdentityMismatch)?;
-                    match self.dashboard_store.query_chart(&board, &widget, &workflow) {
-                        Ok((_, current_config, _, preferred_display)) => Detail::Chartable {
-                            table: scheduled.table,
-                            current_config,
-                            preferred_display,
-                        },
-                        Err(_) => Detail::Table(scheduled.table),
-                    }
-                }
-            });
-        }
-        match self.dashboard_store.query_run_result(scope, run)? {
-            Source::SqlError => Ok(Detail::SqlError),
-            Source::Timeout => Ok(Detail::Timeout),
-            Source::Succeeded(source) => {
-                let table = self
-                    .sync_runtime
-                    .block_on(live_query_export::retained_table(
-                        &self.runtime,
-                        &source,
-                        1000,
-                    ))
-                    .map_err(query_dashboard::capture_error)?;
-                Ok(
-                    match self
-                        .dashboard_store
-                        .query_run_current_chart_config(scope, run, &source)?
-                    {
-                        Some((current_config, preferred_display)) => Detail::Chartable {
-                            table,
-                            current_config,
-                            preferred_display,
-                        },
-                        None => Detail::Table(table),
-                    },
-                )
-            }
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn supports_native_dashboard_report_create(&self) -> bool {
-        self.native_workflow_widget_owner().is_some()
-            && self
-                .startup_diagnostics
-                .as_ref()
-                .is_some_and(|diag| diag.profile.workflow_projection_store_revision().is_some())
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn prepare_native_dashboard_report(
-        &mut self,
-        board: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::PreparedReport,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen::workflow::domain::model::WorkflowVisibility;
-        use datazen_ui_api::native_dashboard_widget_edit::{
-            Error, LeaseId, PreparedReport, WorkflowChoice,
-        };
-        self.dashboard_manual_report = None;
-        let (owner, main) = self
-            .native_workflow_widget_owner()
-            .ok_or(Error::Unavailable)?;
-        let anchor = self
-            .startup_diagnostics
-            .as_ref()
-            .and_then(|d| d.profile.try_clone_current())
-            .ok_or(Error::Unavailable)?;
-        let profile = anchor
-            .workflow_projection_store_revision()
-            .ok_or(Error::Unavailable)?;
-        let scope = crate::dashboards::host_scope();
-        let lease = self.dashboard_store.prepare_manual_report(&scope, board)?;
-        let mut revisions = std::collections::HashMap::new();
-        let mut choices = Vec::new();
-        let records = self
-            .workflows
-            .store()
-            .list_workflows(&scope, WorkflowVisibility::User)
-            .map_err(|_| Error::Unavailable)?;
-        if records.len() > 128 {
-            return Err(Error::Refused);
-        }
-        for row in records {
-            let Some(revision) =
-                crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                    &anchor,
-                    &self.data_dir,
-                    &self.workflow_edit_store,
-                    &row.id,
-                    &owner.connection,
-                )
-            else {
-                continue;
-            };
-            if revisions.insert(row.id.clone(), revision).is_some() {
-                return Err(Error::Refused);
-            }
-            choices.push(WorkflowChoice {
-                id: row.id,
-                name: row.name,
-            });
-        }
-        if choices.is_empty() {
-            return Err(Error::Unavailable);
-        }
-        let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_manual_report = Some(NativeManualReportDraft {
-            id: id.clone(),
-            lease,
-            owner,
-            main,
-            profile,
-            revisions,
-        });
-        Ok(PreparedReport {
-            lease_id: id,
-            choices,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn commit_native_dashboard_report(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        workflow: &str,
-        title: &str,
-    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if !self
-            .dashboard_manual_report
-            .as_ref()
-            .is_some_and(|draft| draft.id == lease)
-        {
-            return Err(Error::Stale);
-        }
-        let NativeManualReportDraft {
-            lease,
-            owner,
-            main,
-            profile,
-            revisions,
-            ..
-        } = self.dashboard_manual_report.take().ok_or(Error::Stale)?;
-        let expected = revisions.get(workflow).ok_or(Error::Refused)?;
-        let anchor = self
-            .startup_diagnostics
-            .as_ref()
-            .and_then(|d| d.profile.try_clone_current())
-            .ok_or(Error::Unavailable)?;
-        let eligible = || {
-            self.native_workflow_widget_owner()
-                .is_some_and(|(o, m)| o == owner && m == main)
-                && anchor.workflow_projection_store_revision() == Some(profile)
-                && crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                    &anchor,
-                    &self.data_dir,
-                    &self.workflow_edit_store,
-                    workflow,
-                    &owner.connection,
-                )
-                .as_ref()
-                    == Some(expected)
-        };
-        if !eligible() {
-            return Err(Error::Stale);
-        }
-        self.dashboard_store.commit_manual_report(
-            &crate::dashboards::host_scope(),
-            lease,
-            workflow,
-            title,
-            eligible,
-        )
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn release_native_dashboard_report(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) {
-        if self
-            .dashboard_manual_report
-            .as_ref()
-            .is_some_and(|draft| draft.id == lease)
-        {
-            self.dashboard_manual_report = None;
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn supports_native_dashboard_pending_query(&self) -> bool {
-        self.supports_native_dashboard_report_create()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn prepare_native_dashboard_pending_query(
-        &mut self,
-        target: datazen_ui_api::native_dashboard_widget_edit::PendingTarget,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::PreparedPendingQuery,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId, PreparedPendingQuery};
-        self.dashboard_pending_query = None;
-        let (owner, main) = self
-            .native_workflow_widget_owner()
-            .ok_or(Error::Unavailable)?;
-        let profile = self
-            .startup_diagnostics
-            .as_ref()
-            .and_then(|d| d.profile.workflow_projection_store_revision())
-            .ok_or(Error::Unavailable)?;
-        let (lease, title, sql) = self.dashboard_store.prepare_pending_query(target)?;
-        if let Some((old_sql, binding)) = &lease.original {
-            if crate::dashboards::pending_query_report::projection_binding(
-                profile,
-                &main,
-                &owner.connection,
-                old_sql,
-            )
-            .as_ref()
-                != Some(binding)
-            {
-                return Err(Error::Stale);
-            }
-        }
-        let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_pending_query = Some(NativePendingQueryDraft {
-            id: id.clone(),
-            lease,
-            owner,
-            main,
-            profile,
-        });
-        Ok(PreparedPendingQuery {
-            lease_id: id,
-            title,
-            sql,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn commit_native_dashboard_pending_query(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title: &str,
-        sql: &str,
-    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::{validate_title, Error};
-        if !self
-            .dashboard_pending_query
-            .as_ref()
-            .is_some_and(|d| d.id == lease)
-        {
-            return Err(Error::Stale);
-        }
-        validate_title(title)?;
-        let draft = self.dashboard_pending_query.as_ref().ok_or(Error::Stale)?;
-        use crate::dashboards::pending_query_report::projection_binding;
-        let binding = projection_binding(draft.profile, &draft.main, &draft.owner.connection, sql)
-            .ok_or(Error::Refused)?;
-        let NativePendingQueryDraft {
-            lease,
-            owner,
-            main,
-            profile,
-            ..
-        } = self.dashboard_pending_query.take().ok_or(Error::Stale)?;
-        let original = lease.original.clone();
-        let eligible = || {
-            self.native_workflow_widget_owner()
-                .is_some_and(|(o, m)| o == owner && m == main)
-                && self
-                    .startup_diagnostics
-                    .as_ref()
-                    .and_then(|d| d.profile.workflow_projection_store_revision())
-                    == Some(profile)
-                && projection_binding(profile, &main, &owner.connection, sql).as_ref()
-                    == Some(&binding)
-                && original.as_ref().is_none_or(|(old, proof)| {
-                    projection_binding(profile, &main, &owner.connection, old).as_ref()
-                        == Some(proof)
-                })
-        };
-        if !eligible() {
-            return Err(Error::Stale);
-        }
-        self.dashboard_store.commit_pending_query(
-            lease,
-            &owner.connection,
-            &binding,
-            title,
-            sql,
-            eligible,
-        )
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn release_native_dashboard_pending_query(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) {
-        if self
-            .dashboard_pending_query
-            .as_ref()
-            .is_some_and(|draft| draft.id == lease)
-        {
-            self.dashboard_pending_query = None;
-        }
-    }
-
-    fn supports_native_dashboard_captured_query_add(&self) -> bool {
-        self.supports_native_dashboard_report_create()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn prepare_native_dashboard_captured_query_add(
-        &mut self,
-        board: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::PreparedReport,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::{
-            Error, LeaseId, PreparedReport, WorkflowChoice,
-        };
-        self.dashboard_captured_report = None;
-        let (owner, main) = self
-            .native_workflow_widget_owner()
-            .ok_or(Error::Unavailable)?;
-        let anchor = self
-            .startup_diagnostics
-            .as_ref()
-            .and_then(|d| d.profile.try_clone_current())
-            .ok_or(Error::Unavailable)?;
-        let profile = anchor
-            .workflow_projection_store_revision()
-            .ok_or(Error::Unavailable)?;
-        let lease = self
-            .dashboard_store
-            .prepare_manual_report(&crate::dashboards::host_scope(), board)?;
-        let mut sources = std::collections::HashMap::new();
-        let mut choices = Vec::new();
-        for source in self
-            .dashboard_store
-            .captured_add_sources(&lease)?
-            .into_iter()
-            .take(24)
-        {
-            let Some(workflow_revision) = self.captured_report_authority(&anchor, &owner, &source)
-            else {
-                continue;
-            };
-            let id = source.widget.clone();
-            choices.push(WorkflowChoice {
-                id: id.clone(),
-                name: format!("{} · {}", source.board_name, source.title),
-            });
-            sources.insert(id, (source, workflow_revision));
-        }
-        if choices.is_empty() {
-            return Err(Error::Unavailable);
-        }
-        let id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_captured_report = Some(NativeCapturedReportDraft {
-            id: id.clone(),
-            lease,
-            owner,
-            main,
-            profile,
-            sources,
-        });
-        Ok(PreparedReport {
-            lease_id: id,
-            choices,
-        })
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn commit_native_dashboard_captured_query_add(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        requested: &str,
-        title: &str,
-    ) -> Result<String, datazen_ui_api::native_dashboard_widget_edit::Error> {
-        use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if !self
-            .dashboard_captured_report
-            .as_ref()
-            .is_some_and(|d| d.id == lease)
-        {
-            return Err(Error::Stale);
-        }
-        let NativeCapturedReportDraft {
-            lease,
-            owner,
-            main,
-            profile,
-            sources,
-            ..
-        } = self.dashboard_captured_report.take().ok_or(Error::Stale)?;
-        let (source, revision) = sources.get(requested).ok_or(Error::Refused)?;
-        let anchor = self
-            .startup_diagnostics
-            .as_ref()
-            .and_then(|d| d.profile.try_clone_current())
-            .ok_or(Error::Stale)?;
-        let current = || {
-            self.native_workflow_widget_owner()
-                .is_some_and(|(o, m)| o == owner && m == main)
-                && anchor.workflow_projection_store_revision() == Some(profile)
-                && self
-                    .captured_report_authority(&anchor, &owner, source)
-                    .as_ref()
-                    == Some(revision)
-        };
-        if !current() {
-            return Err(Error::Stale);
-        }
-        self.dashboard_store
-            .commit_captured_query_add(lease, source, title, current)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-    fn release_native_dashboard_captured_query_add(
-        &mut self,
-        lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) {
-        if self
-            .dashboard_captured_report
-            .as_ref()
-            .is_some_and(|d| d.id == lease)
-        {
-            self.dashboard_captured_report = None;
-        }
-    }
-
-    fn read_native_dashboard_editor_details(
-        &self,
-        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
-    ) -> Option<datazen_ui_api::native_dashboard_widget_edit::EditorDetails> {
-        use datazen_ui_api::native_dashboard_widget_edit::{EditorDetails, EditorSource};
-        let scope = crate::dashboards::host_scope();
-        let row = dashboard_rules::DashboardRepository::widget_row(
-            self.dashboard_store.as_ref(),
-            &scope,
-            &target.widget_id,
-        )
-        .ok()?;
-        if row.dashboard_id != target.board_id || row.workflow_id != target.workflow_id {
-            return None;
-        }
-        let revision = crate::dashboards::report_edit::editor_revision(&row)?;
-        let widget = dashboard_rules::widget_from_record(&row).ok()?;
-        let recipe = futures_executor::block_on(self.workflows.get(&scope, &widget.workflow_id))?;
-        let source = if recipe.visibility
-            == datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden
-        {
-            EditorSource::Sql(crate::dashboards::report_edit::source(&recipe)?)
-        } else {
-            EditorSource::Workflow { name: recipe.name }
-        };
-        let refresh_mode = match widget.refresh.mode {
-            datazen::dashboard::domain::types::RefreshMode::Manual => {
-                datazen_ui_api::dashboard_types::RefreshMode::Manual
-            }
-            datazen::dashboard::domain::types::RefreshMode::OnOpen => {
-                datazen_ui_api::dashboard_types::RefreshMode::OnOpen
-            }
-            datazen::dashboard::domain::types::RefreshMode::Interval => {
-                datazen_ui_api::dashboard_types::RefreshMode::Interval
-            }
-        };
-        let view_mode = match widget.view_mode {
-            ViewMode::Chart => datazen_ui_api::dashboard_types::ViewMode::Chart,
-            ViewMode::Table => datazen_ui_api::dashboard_types::ViewMode::Table,
-        };
-        let chart_config = widget.chart_config.as_ref().and_then(|config| {
-            serde_json::to_value(config)
-                .ok()
-                .and_then(|value| serde_json::from_value(value).ok())
-        });
-        Some(EditorDetails {
-            revision,
-            source,
-            view_mode,
-            chart_config,
-            enabled: widget.enabled,
-            refresh: datazen_ui_api::dashboard_types::RefreshPolicy {
-                mode: refresh_mode,
-                refresh_sec: widget.refresh.refresh_sec,
-            },
-            alert: widget.alert.as_ref().and_then(|rule| {
-                serde_json::to_value(rule)
-                    .ok()
-                    .and_then(|value| serde_json::from_value(value).ok())
-            }),
-        })
-    }
-
-    fn native_dashboard_schedule_grant(
-        &self,
-        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
-    ) -> Result<
-        Option<datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant>,
-        datazen_ui_api::native_dashboard_widget_edit::ScheduleError,
-    > {
-        self.report_schedule_grant(target)
-    }
-
-    fn authorize_native_dashboard_schedule(
-        &mut self,
-        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
-        revision: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant,
-        datazen_ui_api::native_dashboard_widget_edit::ScheduleError,
-    > {
-        self.authorize_report_schedule(target, revision)
-    }
-
-    fn revoke_native_dashboard_schedule(
-        &mut self,
-        target: &datazen_ui_api::native_dashboard_widget_edit::Target,
-    ) -> Result<(), datazen_ui_api::native_dashboard_widget_edit::ScheduleError> {
-        self.revoke_report_schedule(target)
-    }
-
-    fn latest_native_dashboard_scheduled_run(
-        &self,
-        board: &str,
-        widget: &str,
-        workflow: &str,
-    ) -> Option<datazen_ui_api::native_dashboard_widget_edit::ScheduledRun> {
-        let run = self
-            .report_monitor
-            .as_ref()?
-            .runs(board, widget, workflow, 1)
-            .into_iter()
-            .next()?;
-        let latest = report_monitor::execution::project(run)?;
-        if self
-            .query_dashboard
-            .bar_observed_at(crate::dashboards::widget_ui_id(widget))
-            .is_some_and(|time| time > latest.summary.observed_at_ms)
-        {
-            return None;
-        }
-        Some(latest)
-    }
-
-    fn native_dashboard_on_open_reports(&self, board: &str) -> Vec<String> {
-        self.dashboard_store.reports_to_refresh_on_open(board)
-    }
-
-    fn native_dashboard_editor_databases(
-        &self,
-        connection: &str,
-    ) -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions> {
-        use datazen_ui_api::native_dashboard_sql_add::DatabaseOptions;
-        let profile = self.plain_config(connection).ok()?;
-        live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)?;
-        if let Ok(live) = self.session.lock() {
-            if live.connection.as_deref() == Some(connection)
-                && !live.dashboard_databases.is_empty()
-            {
-                return Some(live.report_database_options());
-            }
-        }
-        let default = if self
-            .file_connection_engines
-            .contains(&profile.database_type)
-        {
-            // The SQL file driver exposes its selected file as the main database.
-            Some("main".to_owned())
-        } else {
-            profile.database.filter(|name| !name.trim().is_empty())
-        };
-        Some(DatabaseOptions {
-            names: default.iter().cloned().collect(),
-            default,
-        })
-    }
-
-    fn commit_native_dashboard_report_edit(
-        &mut self,
-        request: datazen_ui_api::native_dashboard_widget_edit::EditReport,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::EditedReport,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::{Error, Source};
-        if !self
-            .dashboard_widget_title
-            .as_ref()
-            .is_some_and(|(lease, _)| lease == &request.lease)
-        {
-            return Err(Error::Stale);
-        }
-        let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
-        let lease = match lease {
-            DashboardTitleLease::Existing(lease) => lease,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            DashboardTitleLease::Legacy(_) => return Err(Error::Unsupported),
-        };
-        let next_recipe = if request.sql == request.original_sql {
-            None
-        } else {
-            let old = request.original_sql.as_ref().ok_or(Error::Refused)?;
-            let input = request.sql.as_ref().ok_or(Error::Refused)?;
-            if input.sql.trim().is_empty()
-                || input.sql.len() > 128 * 1024
-                || input.sql.contains('\0')
-            {
-                return Err(Error::Refused);
-            }
-            let profile = self
-                .plain_config(&input.connection_id)
-                .map_err(|_| Error::Refused)?;
-            let catalog = self
-                .native_dashboard_editor_databases(&input.connection_id)
-                .ok_or(Error::Refused)?;
-            let database = input.database.clone().or(catalog.default);
-            if database.as_ref().is_none_or(|database| {
-                !catalog.names.contains(database)
-                    && (old.connection_id != input.connection_id
-                        || old.database.as_ref() != Some(database))
-            }) {
-                return Err(Error::Refused);
-            }
-            if matches!(lease.target.source, Source::QueryChart { .. })
-                && !live_sqlite_script::ScriptDialect::linked_driver(&profile.database_type)
-                    .is_some_and(|dialect| dialect.is_single_read_select(&input.sql))
-            {
-                return Err(Error::Refused);
-            }
-            let mut definition = datazen::dashboard::application::create::hidden_sql_workflow(
-                &format!("dash-wf-{}", uuid::Uuid::new_v4()),
-                request.title.trim(),
-                &input.connection_id,
-                &input.sql,
-            );
-            definition.database = database;
-            let refresh_binding = query_dashboard::refresh_binding(
-                &profile,
-                definition.database.as_deref(),
-                &input.sql,
-            );
-            Some(crate::dashboards::report_edit::RecipeEdit {
-                definition,
-                refresh_binding,
-            })
-        };
-        let widget = lease.target.widget_id.clone();
-        let result = self.dashboard_store.update_edited_report(
-            lease,
-            request,
-            &self.workflow_edit_store,
-            next_recipe,
-        )?;
-        self.query_dashboard.forget_chart(&widget);
-        if let Some(monitor) = &self.report_monitor {
-            monitor.reload();
-        }
-        Ok(result)
-    }
-
-    fn supports_native_dashboard_widget_title_edit(&self) -> bool {
-        true
-    }
-
-    fn prepare_native_dashboard_widget_title(
-        &mut self,
-        target: datazen_ui_api::native_dashboard_widget_edit::Target,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::Prepared,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::{LeaseId, Prepared};
-        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection { ticket } =
-            &target.source
-        {
-            if self
-                .native_dashboard_workflow_widget_scope(
-                    &datazen_ui_api::native_dashboard_workflow_widget::Target {
-                        board: target.board_id.clone(),
-                        widget: target.widget_id.clone(),
-                        workflow: target.workflow_id.clone(),
-                    },
-                )
-                .as_ref()
-                != Some(ticket)
-            {
-                return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Stale);
-            }
-        }
-        if matches!(
-            &target.source,
-            datazen_ui_api::native_dashboard_widget_edit::Source::SavedSqlReport
-        ) {
-            let definition = futures_executor::block_on(
-                self.workflows
-                    .get(&crate::dashboards::host_scope(), &target.workflow_id),
-            );
-            if !definition
-                .as_ref()
-                .is_some_and(crate::dashboards::stock_sql_add::is_generated_sql_definition)
-            {
-                return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Refused);
-            }
-        }
-        self.dashboard_widget_title = None;
-        let (lease, title) = if matches!(
-            &target.source,
-            datazen_ui_api::native_dashboard_widget_edit::Source::LegacyReport
-        ) {
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            {
-                let generation = self
-                    .legacy_title_generation
-                    .checked_add(1)
-                    .ok_or(datazen_ui_api::native_dashboard_widget_edit::Error::Unavailable)?;
-                self.legacy_title_generation = generation;
-                let (lease, title) =
-                    legacy_dashboard_report::prepare_title(self, target, generation)?;
-                (DashboardTitleLease::Legacy(lease), title)
-            }
-            #[cfg(not(all(target_os = "linux", feature = "native-legacy-dashboard-report")))]
-            return Err(datazen_ui_api::native_dashboard_widget_edit::Error::Unsupported);
-        } else {
-            let (lease, title) = self
-                .dashboard_store
-                .prepare_widget_title(&crate::dashboards::host_scope(), target)?;
-            (DashboardTitleLease::Existing(lease), title)
-        };
-        let lease_id = LeaseId::from_host_id(uuid::Uuid::new_v4().to_string());
-        self.dashboard_widget_title = Some((lease_id.clone(), lease));
-        Ok(Prepared { lease_id, title })
-    }
-
-    fn commit_native_dashboard_widget_title(
-        &mut self,
-        lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        new_title: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::Outcome,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::{validate_title, Error};
-        if !self
-            .dashboard_widget_title
-            .as_ref()
-            .is_some_and(|(id, _)| *id == lease_id)
-        {
-            return Err(Error::Stale);
-        }
-        validate_title(new_title)?;
-        let (_, lease) = self.dashboard_widget_title.take().ok_or(Error::Stale)?;
-        let lease = match lease {
-            DashboardTitleLease::Existing(lease) => lease,
-            #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
-            DashboardTitleLease::Legacy(lease) => return lease.commit(self, new_title),
-        };
-        if let datazen_ui_api::native_dashboard_widget_edit::Source::Projection { ticket } =
-            &lease.target.source
-        {
-            #[cfg(not(all(target_os = "linux", feature = "native-workflow-widget-run")))]
-            {
-                let _ = ticket;
-                return Err(Error::Unsupported);
-            }
-            #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
-            {
-                let workflow = lease.target.workflow_id.clone();
-                let target = datazen_ui_api::native_dashboard_workflow_widget::Target {
-                    board: lease.target.board_id.clone(),
-                    widget: lease.target.widget_id.clone(),
-                    workflow: workflow.clone(),
-                };
-                let (owner, main) = self.native_workflow_widget_owner().ok_or(Error::Stale)?;
-                let anchor = self
-                    .startup_diagnostics
-                    .as_ref()
-                    .and_then(|d| d.profile.try_clone_current())
-                    .ok_or(Error::Stale)?;
-                let profile = anchor
-                    .workflow_projection_store_revision()
-                    .ok_or(Error::Stale)?;
-                let revision =
-                    crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                        &anchor,
-                        &self.data_dir,
-                        &self.workflow_edit_store,
-                        &workflow,
-                        &owner.connection,
-                    )
-                    .ok_or(Error::Stale)?;
-                if self.native_dashboard_workflow_widget_scope(&target) != Some(*ticket) {
-                    return Err(Error::Stale);
-                }
-                // This callback runs in the locked publisher and cannot call
-                // the dashboard store recursively. Its exact raw document was
-                // already compared there; only re-read external authority.
-                let eligible = || {
-                    self.native_workflow_widget_owner()
-                        .is_some_and(|(o, m)| o == owner && m == main)
-                        && anchor.workflow_projection_store_revision() == Some(profile)
-                        && crate::dashboards::workflow_widget_history::manual_report_source_revision(
-                            &anchor,
-                            &self.data_dir,
-                            &self.workflow_edit_store,
-                            &workflow,
-                            &owner.connection,
-                        ) == Some(revision)
-                };
-                if !eligible() {
-                    return Err(Error::Stale);
-                }
-                return self.dashboard_store.commit_widget_title_checked(
-                    &crate::dashboards::host_scope(),
-                    lease,
-                    new_title,
-                    eligible,
-                );
-            }
-        }
-        self.dashboard_store
-            .commit_widget_title(&crate::dashboards::host_scope(), lease, new_title)
-    }
-
-    fn release_native_dashboard_widget_title(
-        &mut self,
-        lease_id: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) {
-        if self
-            .dashboard_widget_title
-            .as_ref()
-            .is_some_and(|(id, _)| *id == lease_id)
-        {
-            self.dashboard_widget_title = None;
-        }
-    }
-
-    fn read_native_dashboard_query_chart(
-        &self,
-        board_id: &str,
-        widget_id: &str,
-        workflow_id: &str,
-    ) -> Result<
-        Arc<datazen_ui_api::NativeDashboardQueryChart>,
-        datazen_ui_api::NativeDashboardCaptureError,
-    > {
-        if let Some(scope) = self
-            .dashboard_store
-            .query_run_scope(board_id, widget_id, workflow_id)
-        {
-            if let Some(run) = self
-                .newer_scheduled_chart_run(board_id, widget_id, workflow_id, &scope)
-                .filter(|run| {
-                    run.summary.status == datazen_ui_api::NativeDashboardQueryRunStatus::Succeeded
-                })
-            {
-                let (_, config, config_revision, preferred_display) = self
-                    .dashboard_store
-                    .query_chart(board_id, widget_id, workflow_id)?;
-                return Ok(Arc::new(datazen_ui_api::NativeDashboardQueryChart {
-                    preferred_display,
-                    config,
-                    table: run.table,
-                    config_revision,
-                }));
-            }
-        }
-        self.dashboard_query_chart(board_id, widget_id, workflow_id)
-    }
-
-    fn read_native_dashboard_capture(
-        &self,
-        board_id: &str,
-        widget_id: &str,
-        workflow_id: &str,
-        run_id: &str,
-    ) -> Result<
-        datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable,
-        datazen_ui_api::NativeDashboardCaptureError,
-    > {
-        use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
-        use datazen_ui_api::NativeDashboardCaptureError as Error;
-        if !self
-            .dashboard_store
-            .has_exact_capture(board_id, widget_id, workflow_id, run_id)
-            .map_err(|_| Error::Unavailable)?
-        {
-            return Err(Error::IdentityMismatch);
-        }
-        self.workflow_history
-            .inspect_dashboard_capture(run_id, |capture| {
-                if capture.workflow_id != workflow_id || !capture.result.success {
-                    return Err(Error::IdentityMismatch);
-                }
-                NativeWorkflowDashboardTable::from_completed_output(
-                    true,
-                    &capture.result.final_output,
-                )
-                .map_err(|_| Error::NotTabular)
-            })
-            .map_err(|_| Error::Unavailable)?
-            .ok_or(Error::NoLongerRetained)?
-    }
-
-    fn supports_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
-        cfg!(all(
-            target_os = "linux",
-            feature = "native-basic-dashboard-drawer"
-        )) && board == crate::dashboards::DEFAULT_DASHBOARD_ID
-    }
-
-    fn supports_selected_native_basic_dashboard_sql_draft(&self, board: &str) -> bool {
-        cfg!(all(
-            target_os = "linux",
-            feature = "native-basic-dashboard-drawer"
-        )) && board != crate::dashboards::DEFAULT_DASHBOARD_ID
-            && self
-                .dashboard_store
-                .resolve_native_dashboard_board(board)
-                .is_ok_and(|found| found.is_some_and(|found| found.id == board))
-    }
-
-    fn save_native_basic_dashboard_sql_draft(
-        &mut self,
-        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        title: &str,
-        query: &str,
-    ) -> Result<u64, String> {
-        #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
-        {
-            return self.commit_basic_dashboard_sql_draft(lease, title, query);
-        }
-        #[cfg(not(all(target_os = "linux", feature = "native-basic-dashboard-drawer")))]
-        {
-            let _ = (lease, title, query);
-            Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
-        }
-    }
-
-    fn prepare_native_basic_dashboard_sql_draft(
-        &mut self,
-        board_id: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        datazen_ui_api::native_dashboard_widget_edit::Error,
-    > {
-        use datazen_ui_api::native_dashboard_widget_edit::Error;
-        if self.basic_dashboard_sql_preflight.is_some() {
-            return Err(Error::Refused);
-        }
-        #[cfg(all(target_os = "linux", feature = "native-basic-dashboard-drawer"))]
-        if board_id != crate::dashboards::DEFAULT_DASHBOARD_ID {
-            return self.prepare_selected_basic_dashboard_sql_draft(board_id);
-        }
-        let board = self
-            .dashboard_store
-            .stock_add_lease(board_id)
-            .map_err(|_| Error::Unavailable)?;
-        self.prepare_basic_dashboard_sql_draft_for_lease(board)
-    }
-
-    fn native_basic_dashboard_sql_databases(
-        &self,
-        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) -> Option<datazen_ui_api::native_dashboard_sql_add::DatabaseOptions> {
-        self.basic_dashboard_sql_preflight
-            .as_ref()
-            .filter(|draft| &draft.lease == lease)
-            .map(|draft| draft.databases.clone())
-    }
-
-    fn select_native_basic_dashboard_sql_database(
-        &mut self,
-        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-        database: &str,
-    ) -> bool {
-        let Some(draft) = self.basic_dashboard_sql_preflight.as_mut().filter(|draft| {
-            &draft.lease == lease && draft.databases.names.iter().any(|name| name == database)
-        }) else {
-            return false;
-        };
-        draft.databases.default = Some(database.to_owned());
-        true
-    }
-
-    fn native_basic_dashboard_sql_draft_current(
-        &self,
-        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) -> bool {
-        let Some(draft) = self
-            .basic_dashboard_sql_preflight
-            .as_ref()
-            .filter(|draft| &draft.lease == lease)
-        else {
-            return false;
-        };
-        let Ok(live) = self.session.lock() else {
-            return false;
-        };
-        let owner = QueuedSqlAdmission::snapshot(&live);
-        let Some(namespace) = draft.databases.default.as_ref() else {
-            return false;
-        };
-        let current_namespace = live
-            .dashboard_databases
-            .contains(namespace)
-            .then_some(namespace.as_str());
-        same_basic_dashboard_sql_source(
-            &draft.session,
-            namespace,
-            draft.profile_revision,
-            owner.as_ref(),
-            current_namespace,
-            self.profiles.revision_of(&draft.session.connection),
-        ) && self.dashboard_store.stock_add_board(&draft.board).is_ok()
-    }
-
-    fn cancel_native_basic_dashboard_sql_draft(
-        &mut self,
-        lease: &datazen_ui_api::native_dashboard_widget_edit::LeaseId,
-    ) {
-        if self
-            .basic_dashboard_sql_preflight
-            .as_ref()
-            .is_some_and(|draft| &draft.lease == lease)
-        {
-            self.basic_dashboard_sql_preflight = None;
-        }
-    }
-
-    fn native_dashboard_report_session_open(&self) -> bool {
-        self.session
-            .lock()
-            .expect("the live session lock")
-            .is_open()
-    }
-
-    fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
-        // N13: the dashboard rows through the domain rules; a fresh install
-        // has no dashboard row yet and answers no widgets.
-        let scope = crate::dashboards::host_scope();
-        match dashboard_rules::get_dashboard(
-            &scope,
-            self.dashboard_store.as_ref(),
-            crate::dashboards::DEFAULT_DASHBOARD_ID,
-        ) {
-            Ok(dashboard) => Ok(dashboard
-                .widgets
-                .iter()
-                .map(|widget| DashboardWidget {
-                    id: crate::dashboards::widget_ui_id(&widget.id),
-                    title: widget.title.clone(),
-                    // The UI's kind names the chart the widget renders.
-                    kind: match widget.view_mode {
-                        ViewMode::Chart => "bar",
-                        ViewMode::Table => "table",
-                    }
-                    .into(),
-                })
-                .collect()),
-            Err(DashboardRepositoryError::NotFound(_)) => Ok(Vec::new()),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    fn supports_native_dashboard_sql_add(&self) -> bool {
-        true
-    }
-
-    fn prepare_native_dashboard_sql_add(
-        &mut self,
-        board_id: &str,
-    ) -> Result<
-        datazen_ui_api::native_dashboard_sql_add::Prepared,
-        datazen_ui_api::native_dashboard_sql_add::Error,
-    > {
-        self.prepare_stock_add(board_id)
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "native-workflow-widget-run",
-        feature = "native-legacy-dashboard-report"
-    ))]
-    fn preview_native_dashboard_sql_add_columns(
-        &self,
-        lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId,
-        database: &str,
-        sql: &str,
-    ) -> Result<Vec<String>, datazen_ui_api::native_dashboard_sql_add::Error> {
-        self.preview_stock_add_columns(lease, database, sql)
-    }
-
-    fn save_native_dashboard_sql_add(
-        &mut self,
-        request: datazen_ui_api::native_dashboard_sql_add::Request,
-    ) -> Result<String, datazen_ui_api::native_dashboard_sql_add::Error> {
-        self.save_stock_add(request)
-    }
-
-    fn release_native_dashboard_sql_add(
-        &mut self,
-        lease: &datazen_ui_api::native_dashboard_sql_add::LeaseId,
-    ) {
-        if self
-            .dashboard_sql_add_draft
-            .as_ref()
-            .is_some_and(|draft| &draft.id == lease)
-        {
-            self.dashboard_sql_add_draft = None;
-        }
-    }
-
-    fn save_dashboard_widget(&mut self, title: &str, query: &str) -> Result<u64, String> {
-        if title.trim().is_empty() {
-            return Err("a widget needs a title".into());
-        }
-        // A native report has no database input. Only persist a source
-        // namespace established independently when this SQL lease opened.
-        // Keep that same lease locked through this synchronous local store
-        // operation, so reconnect cannot install a successor before save.
-        let session = self
-            .session
-            .lock()
-            .map_err(|_| "The SQL connection is unavailable.")?;
-        let owner = QueuedSqlAdmission::snapshot(&session)
-            .filter(|owner| !owner.connection.trim().is_empty())
-            .ok_or("connect a database first — a widget carries its query's connection")?;
-        let database = session
-            .database
-            .as_ref()
-            .filter(|db| session.dashboard_save_database_verified && !db.trim().is_empty())
-            .cloned();
-        let host = crate::dashboards::HostWidgets::new(
-            Arc::clone(&self.workflows),
-            Arc::clone(&self.dashboard_store),
-        )
-        .with_report_database(database);
-        // The widget use case decides everything: the hidden workflow, the
-        // layout, the refresh policy; the two files land through it.
-        let result = futures_executor::block_on(create_widget_from_sql(
-            &crate::dashboards::host_scope(),
-            &host,
-            crate::dashboards::DEFAULT_DASHBOARD_ID,
-            &owner.connection,
-            query,
-            Some(title.trim().to_owned()),
-            crate::dashboards::form_view_mode(),
-            None,
-        ))
-        .map_err(|error| error.to_string())?;
-        drop(session);
-        Ok(crate::dashboards::widget_ui_id(&result.widget.id))
-    }
-
-    fn widget_bars(&self, _id: u64) -> Result<Vec<(String, u32)>, String> {
-        // E2: the widget's query runs as a job over the live session — a
-        // query is unbounded IO and never the frame loop's to wait for.
-        // The chart renders the cached answer the delivery fills; this
-        // synchronous path stays closed so no caller can block the loop
-        // by accident.
-        Err(
-            "the widget's data goes through the bars job — the chart renders its cached answer"
-                .into(),
-        )
-    }
-
-    fn table_inbound_references(&self, _table: &str) -> Result<Vec<InboundRef>, String> {
-        // E3: the inbound scan runs as a job over the live session — the
-        // walk of the whole catalog is unbounded IO and never the frame
-        // loop's to wait for. The references button sends the job and the
-        // list renders its delivery; this synchronous path stays closed.
-        Err("the inbound scan goes through the inbound job — the references button runs it".into())
-    }
-
-    #[cfg(unix)]
-    fn supports_native_legacy_snippets(&self) -> bool {
-        true
-    }
-
-    #[cfg(unix)]
-    fn begin_native_legacy_snippets(
-        &mut self,
-        owner: datazen_ui_api::native_legacy_snippets::Owner,
-        request: datazen_ui_api::native_legacy_snippets::Request,
-    ) -> Result<(), datazen_ui_api::native_legacy_snippets::Error> {
-        use datazen_ui_api::native_legacy_snippets::Error;
-        if self.legacy_snippet_reply.is_some() {
-            return Err(Error::Busy);
-        }
-        request.validate()?;
-        let (reply, receive) = std::sync::mpsc::channel();
-        self.jobs
-            .try_lock()
-            .map_err(|error| match error {
-                std::sync::TryLockError::WouldBlock => Error::Busy,
-                std::sync::TryLockError::Poisoned(_) => Error::Unavailable,
-            })?
-            .send(HostJob::LegacySnippets(request, reply))
-            .map_err(|_| Error::Unavailable)?;
-        self.legacy_snippet_reply = Some((owner, receive));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn poll_native_legacy_snippets(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_legacy_snippets::Delivery> {
-        use datazen_ui_api::native_legacy_snippets::{Delivery, Error};
-        use std::sync::mpsc::TryRecvError;
-        let (_, receive) = self.legacy_snippet_reply.as_ref()?;
-        let result = match receive.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
-        };
-        let (owner, _) = self.legacy_snippet_reply.take()?;
-        Some(Delivery { owner, result })
-    }
-
-    fn snippets(&self) -> Result<Vec<Snippet>, String> {
-        // T3: the snippets' file store — the same vocabulary the memory
-        // port serves in the demo process.
-        Ok(self.snippets.list())
-    }
-
-    fn save_snippet(&mut self, name: &str, sql: &str) -> Result<(), String> {
-        self.snippets.save(name, sql)
-    }
-
-    fn update_snippet(&mut self, name: &str, sql: &str) -> Result<(), String> {
-        self.snippets.update(name, sql)
-    }
-
-    fn delete_snippet(&mut self, name: &str) -> Result<(), String> {
-        self.snippets.delete(name)
-    }
-
-    fn supports_native_toolbar_favorites(&self) -> bool {
-        cfg!(target_os = "linux")
-    }
-
-    fn native_toolbar_favorites_owner(&self) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
-        #[cfg(target_os = "linux")]
-        {
-            toolbar_favorites_owner(&self.session)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            None
-        }
-    }
-
-    fn favorites(&self) -> Result<Vec<FavoriteSpec>, String> {
-        // T6: the favorites root is the store.
-        Ok(self.favorites.list())
-    }
-
-    fn favorites_root(&self) -> Option<String> {
-        Some(self.favorites.root().display().to_string())
-    }
-
-    fn save_favorite(
-        &mut self,
-        connection: &str,
-        title: &str,
-        sql: &str,
-    ) -> Result<String, String> {
-        self.favorites.add(connection, title, sql)
-    }
-
-    fn rename_favorite(&mut self, id: &str, title: &str) -> Result<(), String> {
-        self.favorites.rename(id, title)
-    }
-
-    fn delete_favorite(&mut self, id: &str) -> Result<(), String> {
-        self.favorites.delete(id)
-    }
-
-    fn parse_connections_import(
-        &mut self,
-        path: &str,
-        password: &str,
-    ) -> Result<ImportPreview, String> {
-        // T7: the host is the side with filesystem rights; the file's bytes
-        // never cross the adapter boundary, the preview and its handle do.
-        // The password serves the encrypted formats; an empty one is the
-        // shared layer's None.
-        let bytes = std::fs::read(path).map_err(|error| format!("read {}: {error}", path))?;
-        let password = password.trim();
-        let parsed = datazen::connection_import::parse_import_file(
-            std::path::Path::new(path),
-            &bytes,
-            (!password.is_empty()).then_some(password),
-        )
-        .map_err(|error| error.to_string())?;
-        let format = datazen::connection_import::format_label(parsed.format).to_owned();
-        let connections: Vec<ImportedConnectionSpec> = parsed
-            .connections
-            .iter()
-            .map(|config| ImportedConnectionSpec {
-                name: config.name.clone(),
-                engine: config.database_type.to_string(),
-                address: config
-                    .host
-                    .clone()
-                    .map(|host| match config.port {
-                        Some(port) => format!("{host}:{port}"),
-                        None => host,
-                    })
-                    .or_else(|| config.database.clone())
-                    .unwrap_or_default(),
-            })
-            .collect();
-        let handle = self
-            .import_next_handle
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.import_stash
-            .lock()
-            .expect("the import stash lock")
-            .insert(handle, parsed.connections);
-        Ok(ImportPreview {
-            handle,
-            format,
-            connections,
-            skipped: parsed.skipped,
-        })
-    }
-
-    fn confirm_import(&mut self, handle: u64) -> Result<u32, String> {
-        // T7: names already in the store are skipped — an import twice never
-        // duplicates.
-        let configs = self
-            .import_stash
-            .lock()
-            .expect("the import stash lock")
-            .remove(&handle)
-            .ok_or_else(|| format!("no parsed import {handle}"))?;
-        let scope = crate::host_connection_scope();
-        // The dedup needs names only; the two repository calls are
-        // memory-speed (the store's file is loaded), so the blocking poll
-        // needs no runtime of its own (E3).
-        let existing: std::collections::HashSet<String> =
-            futures_executor::block_on(self.service.list_plain(&scope))
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(|config| config.name)
-                .collect();
-        let mut landed = 0u32;
-        for config in configs {
-            if existing.contains(&config.name) {
-                continue;
-            }
-            futures_executor::block_on(self.service.save(&scope, config))
-                .map_err(|error| error.to_string())?;
-            landed += 1;
-        }
-        Ok(landed)
-    }
-
-    fn open_native_workflow_edit(
-        &self,
-        id: &str,
-    ) -> Result<
-        datazen_ui_api::native_workflow_edit::Document,
-        datazen_ui_api::native_workflow_edit::Error,
-    > {
-        self.workflow_edit_store.native_edit_open(id)
-    }
-
-    fn preview_native_workflow_edit(
-        &self,
-        id: &str,
-        revision: &str,
-        input: datazen_ui_api::native_workflow_edit::Input,
-    ) -> Result<
-        datazen_ui_api::native_workflow_edit::Document,
-        datazen_ui_api::native_workflow_edit::Error,
-    > {
-        self.workflow_edit_store
-            .native_edit_preview(id, revision, input)
-    }
-
-    fn save_native_workflow_edit(
-        &mut self,
-        id: &str,
-        revision: &str,
-        input: datazen_ui_api::native_workflow_edit::Input,
-    ) -> Result<(), datazen_ui_api::native_workflow_edit::Error> {
-        self.workflow_edit_store
-            .native_edit_save(id, revision, input)
-    }
-
-    fn preview_native_workflow_create(
-        &self,
-        input: datazen_ui_api::native_workflow_edit::CreateInput,
-    ) -> Result<
-        datazen_ui_api::native_workflow_edit::Document,
-        datazen_ui_api::native_workflow_edit::Error,
-    > {
-        crate::dashboards::FileWorkflowStore::native_create_preview(input)
-    }
-
-    fn create_native_workflow(
-        &mut self,
-        input: datazen_ui_api::native_workflow_edit::CreateInput,
-    ) -> Result<(), datazen_ui_api::native_workflow_edit::Error> {
-        self.workflow_edit_store.native_create(input)
-    }
-
-    fn native_workflow_list(&self) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
-        let scope = crate::dashboards::host_scope();
-        let mut definitions = futures_executor::block_on(self.workflows.list_definitions(&scope));
-        definitions.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(definitions
-            .into_iter()
-            .map(|flow| datazen_ui_api::WorkflowListItem {
-                id: flow.id,
-                name: flow.name,
-                description: flow.description,
-                scheduled: flow.schedule.map(|schedule| schedule.enabled),
-                variables: flow
-                    .variables
-                    .into_iter()
-                    .map(|variable| datazen_ui_api::WorkflowVariable {
-                        name: variable.name,
-                        r#type: variable.var_type,
-                        description: variable.description,
-                        required: variable.required,
-                        default: variable.default,
-                    })
-                    .collect(),
-            })
-            .collect())
-    }
-
-    fn list_native_workflow_history(
-        &self,
-    ) -> Result<Vec<datazen_ui_api::WorkflowRunListItem>, String> {
-        self.workflow_history.list()
-    }
-
-    fn get_native_workflow_history(
-        &self,
-        id: &str,
-    ) -> Result<Option<datazen_ui_api::WorkflowRunRecord>, String> {
-        self.workflow_history.get(id)
-    }
-
-    fn supports_native_workflow_history_clear(&self) -> bool {
-        true
-    }
-
-    #[cfg(target_os = "linux")]
-    fn native_mcp_launch_permission(&self) -> datazen_ui_api::NativeMcpLaunchPermission {
-        if crate::default_connections_path().parent() != Some(self.data_dir.as_path()) {
-            return datazen_ui_api::NativeMcpLaunchPermission::Unavailable;
-        }
-        crate::native_mcp_consent::status()
-    }
-
-    #[cfg(target_os = "linux")]
-    fn change_native_mcp_launch_permission(
-        &mut self,
-        expected: datazen_ui_api::NativeMcpLaunchPermission,
-        enable: bool,
-    ) -> bool {
-        use datazen_ui_api::NativeMcpLaunchPermission as P;
-        matches!(
-            (expected, enable),
-            (P::Disabled, true) | (P::Enabled, false)
-        ) && crate::default_connections_path().parent() == Some(self.data_dir.as_path())
-            && crate::native_mcp_consent::configure_change(enable).is_ok()
-    }
-
-    fn supports_native_mcp_stdio(&self) -> bool {
-        cfg!(target_os = "linux")
-    }
-
-    fn supports_native_mcp_server_settings(&self) -> bool {
-        cfg!(target_os = "macos")
-    }
-
-    fn read_native_mcp_server_settings(
-        &self,
-    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
-        native_mcp_admin::read(self)
-    }
-
-    fn write_native_mcp_server_settings(
-        &mut self,
-        settings: datazen_ui_api::NativeMcpServerSettings,
-    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
-        native_mcp_admin::write(self, settings)
-    }
-
-    fn set_native_mcp_server_http_enabled(
-        &mut self,
-        enabled: bool,
-        port: u16,
-    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
-        native_mcp_admin::set_enabled(self, enabled, port)
-    }
-
-    fn regenerate_native_mcp_server_token(
-        &mut self,
-    ) -> Result<datazen_ui_api::NativeMcpServerSnapshot, String> {
-        native_mcp_admin::regenerate_token(self)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn supports_ai_context_session_directory(&self) -> bool {
-        self.startup_diagnostics
-            .as_ref()
-            .is_some_and(|p| p.profile.is_current())
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn stage_ai_context_session_directory(
-        &mut self,
-        generation: u64,
-        path: std::path::PathBuf,
-    ) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return false;
-        };
-        let owner = crate::native_ai_context_open::Owner {
-            window: generation,
-            profile_revision: generation,
-        };
-        port.profile.is_current() && port.context_open.stage_directory(owner, path)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn approve_ai_context_session_directory(&mut self, generation: u64) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return false;
-        };
-        let owner = crate::native_ai_context_open::Owner {
-            window: generation,
-            profile_revision: generation,
-        };
-        port.profile.is_current() && port.context_open.approve_directory(owner)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
-    fn supports_ai_context_durable_directory(&self) -> bool {
-        self.supports_ai_context_session_directory()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
-    fn save_ai_context_durable_directory(&mut self, generation: u64) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return false;
-        };
-        let owner = crate::native_ai_context_open::Owner {
-            window: generation,
-            profile_revision: generation,
-        };
-        port.context_open.save_directory(&port.profile, owner)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-durable"))]
-    fn revoke_ai_context_durable_directory(&mut self) -> bool {
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return false;
-        };
-        port.context_open.revoke_directory(&port.profile)
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn supports_ai_context_open(&self) -> bool {
-        self.startup_diagnostics.is_some()
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn begin_ai_context_open(
-        &mut self,
-        generation: u64,
-    ) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
-        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return Refused;
-        };
-        let owner = crate::native_ai_context_open::Owner {
-            window: generation,
-            profile_revision: generation,
-        };
-        if port
-            .context_open
-            .begin(&port.profile, owner, String::new())
-            .is_ok()
-        {
-            Pending
-        } else {
-            Refused
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn poll_ai_context_open(
-        &mut self,
-        generation: u64,
-    ) -> datazen_ui_api::native_ai_profiles::ContextOpenStatus {
-        use crate::native_ai_context_portal::Outcome;
-        use datazen_ui_api::native_ai_profiles::ContextOpenStatus::*;
-        let Some(port) = self.startup_diagnostics.as_mut() else {
-            return Refused;
-        };
-        let owner = crate::native_ai_context_open::Owner {
-            window: generation,
-            profile_revision: generation,
-        };
-        if !port.context_open.owned_by(owner) {
-            return Refused;
-        }
-        match port.context_open.poll(&port.profile, owner) {
-            Some(Outcome::Accepted) => Accepted,
-            Some(Outcome::Cancelled) => Cancelled,
-            Some(_) => Refused,
-            None if port.context_open.owned_by(owner) => Pending,
-            None => Refused,
-        }
-    }
-
-    #[cfg(all(target_os = "linux", feature = "native-ai-context-portal"))]
-    fn retire_ai_context_open(&mut self, generation: u64) {
-        if let Some(port) = self.startup_diagnostics.as_mut() {
-            let owner = crate::native_ai_context_open::Owner {
-                window: generation,
-                profile_revision: generation,
-            };
-            if port.context_open.owned_by(owner) {
-                port.context_open.retire();
-            }
-            port.context_open.retire_directories(owner);
-        }
-    }
-
-    fn supports_local_model_actions(&self) -> bool {
-        cfg!(all(
-            target_os = "linux",
-            feature = "native-ai-local-model-actions"
-        ))
-    }
-
-    fn begin_local_model_action(
-        &mut self,
-        action: datazen_ui_api::native_ai_profiles::LocalModelAction,
-    ) -> Option<datazen_ui_api::native_ai_profiles::LocalModelDelivery> {
-        if !self.supports_local_model_actions() {
-            return None;
-        }
-        crate::ai_profiles::begin_local_model_action(action)
-    }
-
-    fn supports_native_ai_profiles(&self) -> bool {
-        true
-    }
-
-    #[cfg(any(
-        all(target_os = "linux", feature = "native-settings-skill-inventory"),
-        target_os = "macos"
-    ))]
-    fn supports_native_skill_inventory(&self) -> bool {
-        true
-    }
-
-    #[cfg(any(
-        all(target_os = "linux", feature = "native-settings-skill-inventory"),
-        target_os = "macos"
-    ))]
-    fn begin_native_skill_inventory(
-        &self,
-        settings: datazen_ui_api::AiSkillsSettings,
-    ) -> Option<std::sync::mpsc::Receiver<Result<Vec<datazen_ui_api::AiSkillSummary>, ()>>> {
-        crate::settings::skill_inventory::begin(settings)
-    }
-
-    fn read_native_ai_profiles(&self) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
-        self.ai_profiles.profiles()
-    }
-
-    fn edit_native_ai_profiles(
-        &mut self,
-        edit: datazen_ui_api::native_ai_profiles::NativeAiProfileEdit,
-    ) -> datazen_ui_api::native_ai_profiles::NativeAiProfiles {
-        self.ai_profiles.edit(edit)
-    }
-
-    fn supports_native_ai_memory_management(&self) -> bool {
-        true
-    }
-
-    fn create_native_ai_memory(
-        &mut self,
-        input: datazen_ui_api::AiMemoryCreateInput,
-    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
-        self.ai_memories
-            .create(input)
-            .map_err(|_| "Could not save the local AI memory.".to_owned())
-    }
-
-    fn read_native_ai_memories(
-        &self,
-        params: &datazen_ui_api::AiMemoryListParams,
-    ) -> Result<datazen_ui_api::AiMemoryPage, String> {
-        self.ai_memories
-            .list(params)
-            .map_err(|_| "Could not read local AI memories.".to_owned())
-    }
-
-    fn read_native_ai_org_memories(
-        &self,
-        limit: u64,
-        _offset: u64,
-    ) -> Result<datazen_ui_api::AiMemoryPage, String> {
-        Ok(datazen_ui_api::AiMemoryPage {
-            entries: Vec::new(),
-            total: 0,
-            limit: limit.clamp(1, 200),
-            offset: 0,
-        })
-    }
-
-    fn read_native_ai_memory_stats(&self) -> Result<datazen_ui_api::AiMemoryStats, String> {
-        self.ai_memories
-            .stats()
-            .map_err(|_| "Could not read local AI memory statistics.".to_owned())
-    }
-
-    fn update_native_ai_memory(
-        &mut self,
-        id: &str,
-        patch: datazen_ui_api::AiMemoryUpdateInput,
-    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
-        self.ai_memories
-            .update(id, patch)
-            .map_err(|_| "Could not update the local AI memory.".to_owned())
-    }
-
-    fn confirm_native_ai_memory(
-        &mut self,
-        id: &str,
-    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
-        self.ai_memories
-            .confirm(id)
-            .map_err(|_| "Could not confirm the local AI memory.".to_owned())
-    }
-
-    fn reject_native_ai_memory(
-        &mut self,
-        id: &str,
-    ) -> Result<datazen_ui_api::AiMemoryEntry, String> {
-        self.ai_memories
-            .reject(id)
-            .map_err(|_| "Could not reject the local AI memory.".to_owned())
-    }
-
-    fn delete_native_ai_memory(&mut self, id: &str) -> Result<bool, String> {
-        self.ai_memories
-            .delete(id)
-            .map_err(|_| "Could not delete the local AI memory.".to_owned())
-    }
-
-    fn export_native_ai_memories(
-        &self,
-        format: &str,
-        status: Option<datazen_ui_api::AiMemoryStatus>,
-    ) -> Result<String, String> {
-        self.ai_memories
-            .export(format, status)
-            .map_err(|_| "Could not export local AI memories.".to_owned())
-    }
-
-    fn save_native_ai_memory_export(
-        &mut self,
-        path: std::path::PathBuf,
-        contents: String,
-    ) -> Result<(), String> {
-        self.ai_memories
-            .save_export(&path, &contents)
-            .map_err(|_| "Could not save the local AI memory export.".to_owned())
-    }
-
-    fn read_native_ai_tool_bridge_settings(
-        &self,
-    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
-        native_ai_workflow_tool_settings::read(self)
-    }
-
-    fn supports_native_ai_tool_bridge(&self) -> bool {
-        true
-    }
-
-    fn set_native_ai_workflow_tool(
-        &mut self,
-        workflow_id: &str,
-        enabled: bool,
-    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
-        native_ai_workflow_tool_settings::set(self, workflow_id, enabled)
-    }
-
-    fn set_native_ai_plugin_tool(
-        &mut self,
-        plugin_id: &str,
-        enabled: bool,
-    ) -> Result<datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings, String> {
-        native_ai_workflow_tool_settings::set_plugin(self, plugin_id, enabled)
-    }
-
-    fn check_native_ai_workflow_history(&self, connection_id: &str) -> Result<(), String> {
-        let live = self.session.lock().is_ok_and(|session| {
-            session.is_open() && session.connection.as_deref() == Some(connection_id)
-        });
-        if live
-            && self
-                .ai_profiles
-                .profiles()
-                .is_ok_and(|settings| !settings.profiles.is_empty())
-        {
-            return Ok(());
-        }
-        Err("Open a live connection and configure a model to use this history.".into())
-    }
-
-    fn clear_native_workflow_history(&mut self) -> Result<(), String> {
-        self.workflow_history.clear()
-    }
-
-    #[cfg(unix)]
-    fn supports_native_query_retention(&self) -> bool {
-        // This adapter always constructs the Unix repository and actor. An
-        // unreadable history or a failed actor is a typed error, not fallback.
-        true
-    }
-
-    #[cfg(unix)]
-    fn begin_native_query_retention(
-        &mut self,
-        owner: datazen_ui_api::native_query_retention::Owner,
-        request: datazen_ui_api::native_query_retention::Request,
-    ) -> Result<(), datazen_ui_api::native_query_retention::Error> {
-        use datazen_ui_api::native_query_retention::{Error, Request, Surface};
-        if !self.supports_native_query_retention()
-            || (owner.surface == Surface::GlobalHistory
-                && !self.supports_global_query_history_clear())
-        {
-            return Err(Error::Unsupported);
-        }
-        let cancel_pending_review = matches!(&request, Request::Cancel { nonce: None });
-        match &self.query_retention_reply {
-            Some((live, true, _)) if owner == *live && cancel_pending_review => {}
-            Some(_) => return Err(Error::Busy),
-            None if cancel_pending_review => return Err(Error::Stale),
-            None => {}
-        }
-        let review = matches!(&request, Request::Review { .. });
-        let (send, receive) = std::sync::mpsc::channel();
-        enqueue_query_retention(&self.jobs, owner, request, send)?;
-        self.query_retention_reply = Some((owner, review, receive));
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    fn supports_global_query_history_clear(&self) -> bool {
-        self.supports_global_query_history()
-    }
-
-    #[cfg(unix)]
-    fn poll_native_query_retention(
-        &mut self,
-        surface: datazen_ui_api::native_query_retention::Surface,
-    ) -> Option<datazen_ui_api::native_query_retention::Delivery> {
-        use datazen_ui_api::native_query_retention::{Delivery, Error};
-        use std::sync::mpsc::TryRecvError;
-        let (owner, _, receive) = self.query_retention_reply.as_ref()?;
-        if owner.surface != surface {
-            return None;
-        }
-        let result = match receive.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
-        };
-        let owner = *owner;
-        self.query_retention_reply = None;
-        Some(Delivery { owner, result })
-    }
-
-    #[cfg(target_os = "linux")]
-    fn supports_native_combined_retention(&self) -> bool {
-        // This LiveAdapter always constructs both local stores and the
-        // Combined worker on Linux. The worker checks both stores at review;
-        // a startup storage/runtime failure remains typed Unavailable.
-        true
-    }
-
-    #[cfg(target_os = "linux")]
-    fn begin_native_combined_retention(
-        &mut self,
-        owner: datazen_ui_api::native_combined_retention::Owner,
-        request: datazen_ui_api::native_combined_retention::Request,
-    ) -> Result<(), datazen_ui_api::native_combined_retention::Error> {
-        use datazen_ui_api::native_combined_retention::{Error, Request};
-        if !self.supports_native_combined_retention() {
-            return Err(Error::Unsupported);
-        }
-        let cancel_pending_review = matches!(&request, Request::Cancel { nonce: None });
-        match &self.combined_retention_reply {
-            Some((live, true, _)) if owner == *live && cancel_pending_review => {}
-            Some(_) => return Err(Error::Busy),
-            None if cancel_pending_review => return Err(Error::Stale),
-            None => {}
-        }
-        let review = matches!(&request, Request::Review { .. });
-        let (send, receive) = std::sync::mpsc::channel();
-        enqueue_combined_retention(&self.jobs, owner, request, send)?;
-        self.combined_retention_reply = Some((owner, review, receive));
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    fn poll_native_combined_retention(
-        &mut self,
-    ) -> Option<datazen_ui_api::native_combined_retention::Delivery> {
-        use datazen_ui_api::native_combined_retention::{Delivery, Error};
-        use std::sync::mpsc::TryRecvError;
-        let (owner, _, receive) = self.combined_retention_reply.as_ref()?;
-        let result = match receive.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err(Error::Unavailable),
-        };
-        let owner = *owner;
-        self.combined_retention_reply = None;
-        Some(Delivery { owner, result })
-    }
-
-    fn supports_native_workflow_retention(&self) -> bool {
-        true
-    }
-
-    fn retain_native_workflow_history_before(&mut self, cutoff: &str) -> Result<usize, String> {
-        self.workflow_history.retain_before(cutoff)
-    }
-
-    fn workflows(&self) -> Result<Vec<Workflow>, String> {
-        // N13: the registry use case's user-visible definitions — the
-        // dashboard's hidden workflows stay out of the user list.
-        let scope = crate::dashboards::host_scope();
-        let mut definitions = futures_executor::block_on(self.workflows.list_definitions(&scope));
-        definitions.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(definitions
-            .into_iter()
-            .map(|definition| Workflow {
-                name: definition.name,
-                steps: definition
-                    .steps
-                    .iter()
-                    .map(crate::dashboards::step_text)
-                    .collect(),
-            })
-            .collect())
-    }
-
-    fn save_workflow(&mut self, name: &str, steps: &[String]) -> Result<(), String> {
-        // N13: the registry use case; the UI's steps are SQL statements,
-        // each one a query step of the definition.
-        let name = name.trim();
-        if name.is_empty() {
-            return Err("a workflow needs a name".into());
-        }
-        let scope = crate::dashboards::host_scope();
-        let existing = futures_executor::block_on(self.workflows.list_definitions(&scope));
-        let id = match existing.iter().find(|definition| definition.name == name) {
-            Some(definition) => definition.id.clone(),
-            None => crate::dashboards::workflow_id_for(
-                name,
-                &existing
-                    .iter()
-                    .map(|definition| definition.id.clone())
-                    .collect::<Vec<_>>(),
-            ),
-        };
-        let definition = WorkflowDefinition {
-            database: None,
-            id,
-            name: name.to_owned(),
-            description: "Saved in the native UI".into(),
-            version: None,
-            author: None,
-            variables: Vec::new(),
-            connection: None,
-            steps: steps
-                .iter()
-                .enumerate()
-                .map(|(index, sql)| WorkflowStep::Query {
-                    id: format!("s{}", index + 1),
-                    sql: sql.clone(),
-                    connection: None,
-                    database: None,
-                    timeout_secs: Some(60),
-                    on_error: None,
-                })
-                .collect(),
-            blocks: Vec::new(),
-            output: None,
-            timeout_secs: Some(60),
-            error_handling: None,
-            schedule: None,
-            visibility: WorkflowVisibility::User,
-        };
-        futures_executor::block_on(self.workflows.save(&scope, &definition))
-    }
-
-    fn delete_visible_workflow(&mut self, name: &str) -> Result<(), String> {
-        let scope = crate::dashboards::host_scope();
-        // This native list projects a display name as the row id. Resolve it
-        // against current *user-visible* records, and refuse ambiguity rather
-        // than guessing or including a dashboard-owned hidden definition.
-        let definitions = futures_executor::block_on(self.workflows.list_definitions(&scope));
-        let mut matches = definitions.iter().filter(|entry| entry.name == name);
-        let selected = matches
-            .next()
-            .ok_or("The selected workflow is no longer available.")?;
-        if matches.next().is_some() {
-            return Err("Several workflows have that name; nothing was deleted.".into());
-        }
-        self.delete_visible_workflow_by_id(&selected.id)
-    }
-
-    fn delete_visible_workflow_by_id(&mut self, id: &str) -> Result<(), String> {
-        let scope = crate::dashboards::host_scope();
-        use datazen::workflow::domain::model::WorkflowVisibility;
-        let store = self.workflows.store();
-        let mut matches = store
-            .list_workflows(&scope, WorkflowVisibility::User)?
-            .into_iter()
-            .filter(|record| record.id == id);
-        let workflow = matches
-            .next()
-            .ok_or("The selected workflow is no longer available.")?;
-        if matches.next().is_some()
-            || store
-                .list_workflows(&scope, WorkflowVisibility::DashboardHidden)?
-                .iter()
-                .any(|record| record.id == id)
-        {
-            return Err("Several workflow records have that ID; nothing was deleted.".into());
-        }
-        let refs = dashboard_rules::find_workflow_refs(
-            &scope,
-            self.dashboard_store.as_ref(),
-            &workflow.id,
-        )
-        .map_err(|_| "Dashboard references could not be checked; nothing was deleted.")?;
-        if let Some(reference) = refs.first() {
-            return Err(format!(
-                "This workflow is referenced by widget '{}' in dashboard '{}'. Remove the dashboard reference before deleting it.",
-                reference.widget_title, reference.dashboard_name,
-            ));
-        }
-        self.workflow_edit_store
-            .delete_observed_workflow(&workflow)
-            .map_err(|error| match error {
-                datazen_ui_api::native_workflow_edit::Error::Changed => {
-                    "The workflow store changed. Reopen it before deleting the workflow.".into()
-                }
-                _ => "The selected workflow could not be deleted.".into(),
-            })
-    }
-
-    fn run_workflow(&mut self, name: &str) -> Result<Vec<WorkflowStepResult>, String> {
-        if self.sql_close.is_some() || self.connected_delete_closing {
-            return Err("The SQL connection is disconnecting.".into());
-        }
-        // N13: every query step runs through the execution use case — the
-        // same path the editor's statements take. A step of another kind
-        // reports itself as not wired; a step's failure does not stop the
-        // steps that follow (the results list is the report).
-        //
-        // E3: the UI's workflow run goes through the job channel
-        // (`RunWorkflow`), so this synchronous form is the direct-call
-        // fallback only — unreachable from the UI — and the one reason
-        // `sync_runtime` still exists.
-        let scope = crate::dashboards::host_scope();
-        let definition = futures_executor::block_on(self.workflows.list_definitions(&scope))
-            .into_iter()
-            .find(|definition| definition.name == name)
-            .ok_or_else(|| format!("no workflow {name}"))?;
-        let mut results = Vec::new();
-        for step in &definition.steps {
-            match step {
-                WorkflowStep::Query { sql, .. } => {
-                    let result = self.sync_runtime.block_on(run_query(
-                        &self.runtime,
-                        &self.backend,
-                        &self.profiles,
-                        &self.session,
-                        sql,
-                        None,
-                    ));
-                    results.push(match result {
-                        Ok(page) => WorkflowStepResult {
-                            step: sql.clone(),
-                            ok: true,
-                            summary: format!("ok: {} rows", page.total_rows),
-                        },
-                        Err(error) => WorkflowStepResult {
-                            step: sql.clone(),
-                            ok: false,
-                            summary: error,
-                        },
-                    });
-                }
-                other => results.push(WorkflowStepResult {
-                    step: crate::dashboards::step_text(other),
-                    ok: false,
-                    summary: "this step kind is not wired in the native host yet".into(),
-                }),
-            }
-        }
-        Ok(results)
-    }
 }
 
 #[cfg(test)]
@@ -15507,6 +7331,11 @@ mod tests {
     use super::*;
     use crate::store::test_support::sqlite_config;
     use crate::store::FileConnectionRepository;
+    use datazen_ui_api::ports::{
+        ApplicationPort, BackupPort, ConnectionPort, DashboardEditorPort, DashboardPort,
+        ExportPort, LocalizationPort, PreferencesPort, QueryPort, SchemaPort, SqlWorkspacePort,
+        WorkflowPort,
+    };
     use datazen_ui_api::DesktopAdapter;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -15719,7 +7548,7 @@ mod tests {
                 .execute(&handle, "CREATE UNIQUE INDEX idx_orders_note ON orders(note)")
                 .await
                 .expect("the unique index is created");
-            driver.disconnect(handle).await.expect("the fixture database is closed");
+            crate::store::test_support::finish_sqlite_fixture(driver.as_ref(), handle).await;
         });
     }
 
@@ -15752,7 +7581,7 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
-                let driver = datazen_driver_sqlite::factory().create();
+                let driver = datazen_driver_bundle::file::driver();
                 let cfg = sqlite_config("seed", Some(db.to_string_lossy().into_owned()));
                 let h = driver.connect(&cfg).await.unwrap();
                 driver
@@ -16462,14 +8291,17 @@ mod tests {
     }
 
     mod query_tool_metadata_tests {
+        use datazen_ui_api::ports::QueryPort;
         include!("live/query_tool_metadata_tests.rs");
     }
 
     mod create_table_tests {
+        use datazen_ui_api::ports::{QueryPort, SchemaPort};
         include!("live/create_table_tests.rs");
     }
 
     mod index_change_tests {
+        use datazen_ui_api::ports::{PreferencesPort, SchemaPort};
         include!("live/index_change_tests.rs");
     }
 
@@ -16533,7 +8365,7 @@ mod tests {
             .build()
             .unwrap();
         fixture_write.block_on(async {
-            let driver = datazen_driver_sqlite::factory().create();
+            let driver = datazen_driver_bundle::file::driver();
             let config = sqlite_config("fixture", Some(database.to_string_lossy().into_owned()));
             let handle = driver.connect(&config).await.unwrap();
             driver
@@ -18065,14 +9897,17 @@ steps:
             }
         }
         fn dashboard(rt: &mut Runtime<AppState>) {
-            wait(rt, |r| r.find("rail-dashboards").is_some(), "rail");
-            let (x, y) = rt.find("rail-dashboards").unwrap();
-            rt.pointer_move(x, y);
-            rt.frame(1.0 / 60.0);
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            for _ in 0..6 {
+            // Saved reports use manual refresh by default.
+            for key in ["rail-dashboards", "widget-refresh"] {
+                wait(rt, |r| r.find(key).is_some(), key);
+                let (x, y) = rt.find(key).unwrap();
+                rt.pointer_move(x, y);
                 rt.frame(1.0 / 60.0);
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                for _ in 0..6 {
+                    rt.frame(1.0 / 60.0);
+                }
             }
         }
         fn shows(r: &Runtime<AppState>, key: &str, text: &str) -> bool {
@@ -18116,41 +9951,47 @@ steps:
             let mut setup = make();
             open(&mut setup, 1, "profile-A");
             let a = setup.save_dashboard_widget("Same title", sql).unwrap();
+            let current = setup.save_dashboard_widget("Saved source", sql).unwrap();
             let unbound = setup.save_dashboard_widget("Unbound", sql).unwrap();
             open(&mut setup, 2, "profile-B");
             let b = setup.save_dashboard_widget("Same title", sql).unwrap();
             let board = setup.native_dashboard_board().unwrap().unwrap();
-            let report = setup
+            let reports = setup
                 .read_native_dashboard(&board.id)
                 .unwrap()
                 .unwrap()
-                .widgets
-                .into_iter()
-                .find(|widget| {
-                    widget.source
-                        == datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart {
-                            native_id: unbound,
-                        }
-                })
-                .unwrap();
+                .widgets;
             drop(setup);
-            // Create only a synthetic historical record, without silently
-            // adding a binding or altering the normal Save implementation.
+            // Historical reports stored a connection without a database. Current
+            // reports have both and refresh their saved target independently.
             let workflows = dir.join("workflows.json");
             let mut records: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(&workflows).unwrap()).unwrap();
-            let row = records
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .find(|r| r["id"] == report.workflow_id)
-                .unwrap();
-            let mut spec: serde_yaml::Value =
-                serde_yaml::from_str(row["definitionYaml"].as_str().unwrap()).unwrap();
-            spec.as_mapping_mut()
-                .unwrap()
-                .remove(serde_yaml::Value::String("connection".into()));
-            row["definitionYaml"] = serde_yaml::to_string(&spec).unwrap().into();
+            for native_id in [a, b, unbound] {
+                let report = reports
+                    .iter()
+                    .find(|widget| {
+                        widget.source
+                            == datazen_ui_api::NativeDashboardWidgetSource::LegacyDefaultChart {
+                                native_id,
+                            }
+                    })
+                    .unwrap();
+                let row = records
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|r| r["id"] == report.workflow_id)
+                    .unwrap();
+                let mut spec: serde_yaml::Value =
+                    serde_yaml::from_str(row["definitionYaml"].as_str().unwrap()).unwrap();
+                let fields = spec.as_mapping_mut().unwrap();
+                fields.remove(serde_yaml::Value::String("database".into()));
+                if native_id == unbound {
+                    fields.remove(serde_yaml::Value::String("connection".into()));
+                }
+                row["definitionYaml"] = serde_yaml::to_string(&spec).unwrap().into();
+            }
             let workflow_bytes = serde_json::to_vec(&records).unwrap();
             std::fs::write(&workflows, &workflow_bytes).unwrap();
             let dashboard_bytes = std::fs::read(dir.join("dashboards.json")).unwrap();
@@ -18173,6 +10014,7 @@ steps:
             let a_notice = format!("widget-chart-notice-{a}");
             let b_notice = format!("widget-chart-notice-{b}");
             let unbound_notice = format!("widget-chart-notice-{unbound}");
+            let current_chart = format!("widget-chart-{current}");
             let a_chart = format!("widget-chart-{a}");
             let b_chart = format!("widget-chart-{b}");
             rt.state.open_connection("profile-B");
@@ -18185,7 +10027,8 @@ steps:
             wait(
                 &mut rt,
                 |r| {
-                    shows(r, &a_notice, wrong)
+                    shows(r, &current_chart, "A-only 23")
+                        && shows(r, &a_notice, wrong)
                         && shows(r, &unbound_notice, missing)
                         && r.find(&b_chart).is_some()
                 },
@@ -18206,7 +10049,8 @@ steps:
             wait(
                 &mut rt,
                 |r| {
-                    shows(r, &b_notice, wrong)
+                    shows(r, &current_chart, "A-only 23")
+                        && shows(r, &b_notice, wrong)
                         && shows(r, &unbound_notice, missing)
                         && r.find(&a_chart).is_some()
                 },
@@ -18362,6 +10206,7 @@ steps:
             NativeSqlFormatContext, NativeSqlFormatDelivery, NativeSqlFormatError,
             NativeSqlFormatLanguage, NativeSqlFormatRequest, NATIVE_SQL_FORMAT_MAX_INPUT_BYTES,
         };
+        use datazen_ui_api::ports::{PreferencesPort, QueryPort};
 
         fn request(
             ctx: &NativeSqlFormatContext,
@@ -19901,13 +11746,12 @@ steps:
                     history_sql: None,
                     stop,
                     script: false,
-                    target: Some(target.clone()),
-                    owner: Some(ScopedQueryOwner {
+                    scope: Some(ScopedQuery {
+                        target: target.clone(),
                         session_generation,
                         editor_tab: None,
-                        query_block_attachment: None,
+                        attachment: None,
                     }),
-                    default_query_block: None,
                     configured_limit: None,
                 })
                 .unwrap();
@@ -19946,9 +11790,7 @@ steps:
                     history_sql: None,
                     stop: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                     script,
-                    target: None,
-                    owner: None,
-                    default_query_block: None,
+                    scope: None,
                     configured_limit: None,
                 })
                 .unwrap();
@@ -20161,27 +12003,27 @@ steps:
         );
         {
             let live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
-            assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+            assert_eq!(live.read_native_editor_soft_wrap().unwrap(), Some(true));
             assert!(!path.exists(), "a fresh read must not seed settings");
         }
 
         let old = br#"{"editorSoftWrap":"invalid","ui":{"language":"en","tablePageSize":50}}"#;
         std::fs::write(&path, old).unwrap();
         let mut live = LiveAdapter::with_data_dir(repo.clone(), profile.path());
-        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+        assert_eq!(live.read_native_editor_soft_wrap().unwrap(), Some(true));
         assert_eq!(std::fs::read(&path).unwrap(), old);
 
         let peer = br#"{"editorSoftWrap":"invalid","ui":{"language":"en","tablePageSize":100},"peer":{"keep":7}}"#;
         std::fs::write(&path, peer).unwrap();
         let temp = path.with_extension("json.tmp");
         std::fs::create_dir(&temp).unwrap();
-        assert!(live.write_editor_soft_wrap(EditorSoftWrap(false)).is_err());
-        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(true));
+        assert!(live.write_native_editor_soft_wrap(false).is_err());
+        assert_eq!(live.read_native_editor_soft_wrap().unwrap(), Some(true));
         assert_eq!(std::fs::read(&path).unwrap(), peer);
         std::fs::remove_dir(&temp).unwrap();
 
-        live.write_editor_soft_wrap(EditorSoftWrap(false)).unwrap();
-        assert_eq!(live.read_editor_soft_wrap().unwrap(), EditorSoftWrap(false));
+        live.write_native_editor_soft_wrap(false).unwrap();
+        assert_eq!(live.read_native_editor_soft_wrap().unwrap(), Some(false));
         let saved = std::fs::read(&path).unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&saved).unwrap(),
@@ -20190,8 +12032,8 @@ steps:
         drop(live);
         let restarted = LiveAdapter::with_data_dir(repo, profile.path());
         assert_eq!(
-            restarted.read_editor_soft_wrap().unwrap(),
-            EditorSoftWrap(false)
+            restarted.read_native_editor_soft_wrap().unwrap(),
+            Some(false)
         );
         assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
@@ -21306,13 +13148,10 @@ steps:
 
     #[test]
     fn a_form_connection_lands_sealed_in_the_store() {
-        // The sandbox has no OS keychain — the file backend the T10 tests
-        // use serves the sealing the same way.
-        std::env::set_var("DATAZEN_NATIVE_KEYRING", "file");
         let dir = temp_dir("form-save");
         let store_path = dir.join("connections.json");
         let mut adapter = LiveAdapter::with_data_dir(
-            Arc::new(FileConnectionRepository::open(&store_path).unwrap()),
+            Arc::new(crate::store::test_support::file_store(&store_path)),
             &dir,
         );
         let draft = ConnectionDraft {
@@ -21348,11 +13187,10 @@ steps:
 
     #[test]
     fn a_form_connection_refuses_what_the_host_does_not_link() {
-        std::env::set_var("DATAZEN_NATIVE_KEYRING", "file");
         let dir = temp_dir("form-refuse");
         let store_path = dir.join("connections.json");
         let mut adapter = LiveAdapter::with_data_dir(
-            Arc::new(FileConnectionRepository::open(&store_path).unwrap()),
+            Arc::new(crate::store::test_support::file_store(&store_path)),
             &dir,
         );
         // An engine outside the registry's admission is refused before

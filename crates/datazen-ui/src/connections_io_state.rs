@@ -1,24 +1,12 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
-use crate::constants::*;
-use crate::data_grid::DataGrid;
-use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::types::{Section, TableView, Tool};
-use crate::views::{next_connection, workflow_yaml};
-use crate::{icons, splitter};
+use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
+use crate::state_def::{AppState, KvDraft, ProbeState};
+use datazen_ui_api::native_kv::WORKBENCH_ENGINE;
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    DesktopAdapter, ProgressSnapshot, TabKind, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
-use rune::tok::{self, type_};
-use rune::{
-    col, oklch, row, text, text_input, App, AppSpec, Color, Cx, El, FileDialogOptions,
-    FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
-};
+use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 /// Dialog-local drafts of non-secret fields. Passwords never enter this cache
 /// or cross from one engine to another.
@@ -98,10 +86,7 @@ impl AppState {
             && !self.connection_is_open(id)
             && !crate::views::navigator_saved_delete::in_flight(self)
             && self.desktop.supports_connection_rename()
-            && self
-                .desktop_connections
-                .as_ref()
-                .is_some_and(|rows| rows.iter().filter(|row| row.id == id).count() == 1)
+            && self.unique_desktop_profile(id).is_some()
     }
 
     pub(crate) fn start_connection_rename(&mut self, id: &str) {
@@ -142,10 +127,7 @@ impl AppState {
         if self.active != crate::Section::Connections
             || self.connect_loading.is_some()
             || self.connection_is_open(&id)
-            || !self
-                .desktop_connections
-                .as_ref()
-                .is_some_and(|rows| rows.iter().filter(|row| row.id == id).count() == 1)
+            || self.unique_desktop_profile(&id).is_none()
         {
             self.cancel_connection_rename();
             return;
@@ -185,10 +167,7 @@ impl AppState {
             && self.connect_loading.is_none()
             && !crate::views::navigator_saved_delete::in_flight(self)
             && self.desktop.supports_connection_edit()
-            && self
-                .desktop_connections
-                .as_ref()
-                .is_some_and(|rows| rows.iter().filter(|row| row.id == id).count() == 1)
+            && self.unique_desktop_profile(id).is_some()
     }
 
     pub(crate) fn open_saved_connection_edit(&mut self, id: String, origin: String, tx: &mut Tx) {
@@ -261,14 +240,7 @@ impl AppState {
         }
         self.connection_driver_query = TextEdit::new("");
         self.invalidate_connection_probe();
-        self.redis_probe_pending = false;
-        self.redis_probe_result = None;
-        self.redis_form_options = Default::default();
-        self.redis_form_master = TextEdit::new("");
-        self.redis_form_nodes = TextEdit::new("");
-        self.redis_form_ca = TextEdit::new("");
-        self.redis_form_cert = TextEdit::new("");
-        self.redis_form_key = TextEdit::new("");
+        self.kv_draft = KvDraft::default();
         // A new open is a new body for the dialog base, so its scroll viewport
         // starts at the top (`Dialog::open_epoch`).
         self.connection_dialog_epoch = self.connection_dialog_epoch.wrapping_add(1);
@@ -280,9 +252,9 @@ impl AppState {
         self.connection_password = TextEdit::new(String::new());
         self.connection_database = TextEdit::new(String::new());
         self.connection_form_snapshots.clear();
-        if let Some(port) = self.desktop.default_connection_port("postgresql") {
-            self.connection_engine = TextEdit::new("postgresql");
-            self.connection_address = TextEdit::new(format!("127.0.0.1:{port}"));
+        if let Some(port) = self.desktop.default_connection_port(DEFAULT_ENGINE) {
+            self.connection_engine = TextEdit::new(DEFAULT_ENGINE);
+            self.connection_address = TextEdit::new(format!("{LOOPBACK}:{port}"));
         }
         self.connection_ssh_enabled = false;
         self.connection_ssh_host = TextEdit::new(String::new());
@@ -292,6 +264,7 @@ impl AppState {
 
     pub fn close_connection_dialog(&mut self) {
         self.connection_dialog_open = false;
+        self.kv_draft = KvDraft::default();
         self.connection_ssh_preset = Default::default();
         if let Some(edit) = self.connection_edit.take() {
             self.desktop
@@ -344,7 +317,7 @@ impl AppState {
                 address: self
                     .desktop
                     .default_connection_port(engine)
-                    .map(|port| format!("127.0.0.1:{port}"))
+                    .map(|port| format!("{LOOPBACK}:{port}"))
                     .unwrap_or_default(),
                 database: String::new(),
                 username: String::new(),
@@ -359,7 +332,6 @@ impl AppState {
     }
 
     fn switch_saved_connection_engine(&mut self, engine: &str) {
-        use crate::components::connection::use_connection_form::db_meta;
         use datazen_ui_api::SslMode;
 
         let Some(edit) = self.connection_edit.as_mut() else {
@@ -370,7 +342,7 @@ impl AppState {
         let host = if file {
             ""
         } else {
-            meta.map_or("127.0.0.1", |meta| meta.default_host)
+            meta.map_or(LOOPBACK, |meta| meta.default_host)
         };
         let port = self
             .desktop
@@ -394,14 +366,7 @@ impl AppState {
         if file || meta.is_some_and(|meta| !meta.supports_ssh) {
             self.connection_ssh_enabled = false;
         }
-        self.redis_probe_pending = false;
-        self.redis_probe_result = None;
-        self.redis_form_options = Default::default();
-        self.redis_form_master = TextEdit::new("");
-        self.redis_form_nodes = TextEdit::new("");
-        self.redis_form_ca = TextEdit::new("");
-        self.redis_form_cert = TextEdit::new("");
-        self.redis_form_key = TextEdit::new("");
+        self.kv_draft = KvDraft::default();
     }
 
     fn connection_form_draft(&self, engine: String) -> datazen_ui_api::ConnectionDraft {
@@ -415,39 +380,30 @@ impl AppState {
         }
     }
 
-    fn redis_connection_form_options(&self) -> datazen_ui_api::native_kv::RedisConnectionOptions {
-        let mut options = self.redis_form_options.clone();
-        options.sentinel_master = self.redis_form_master.text.clone();
-        options.nodes = self.redis_form_nodes.text.clone();
-        options.tls_ca = self.redis_form_ca.text.clone();
-        options.tls_cert = self.redis_form_cert.text.clone();
-        options.tls_key = self.redis_form_key.text.clone();
-        options
-    }
-
     pub(crate) fn test_connection_form(&mut self) {
         if !self.connection_dialog_open {
             return;
         }
         let engine = self.connection_engine.text.trim().to_owned();
-        if engine == "redis" {
+        if engine == WORKBENCH_ENGINE {
             self.test_redis_connection_form();
             return;
         }
-        if self.connection_probe_pending {
+        if self.connection_probe == ProbeState::Pending {
             return;
         }
         self.invalidate_connection_probe();
         if self.connection_ssh_enabled {
-            self.connection_probe_result =
-                Some(Err(datazen_ui_api::ConnectionProbeError::TunnelUnavailable));
+            self.connection_probe =
+                ProbeState::Finished(Err(datazen_ui_api::ConnectionProbeError::TunnelUnavailable));
             return;
         }
         let draft = self.connection_form_draft(engine);
         let result = if self.connection_ssh_preset.needs_preset() {
             let Some(tunnel) = self.connection_ssh_preset.inline_draft(String::new()) else {
-                self.connection_probe_result =
-                    Some(Err(datazen_ui_api::ConnectionProbeError::TunnelUnavailable));
+                self.connection_probe = ProbeState::Finished(Err(
+                    datazen_ui_api::ConnectionProbeError::TunnelUnavailable,
+                ));
                 return;
             };
             let edited = self.connection_edit.as_ref().map(|edit| {
@@ -482,45 +438,34 @@ impl AppState {
             self.desktop
                 .begin_connection_probe(self.connection_probe_id, &draft)
         };
-        match result {
-            Ok(()) => self.connection_probe_pending = true,
-            Err(error) => self.connection_probe_result = Some(Err(error)),
-        }
+        self.connection_probe = ProbeState::submitted(result);
     }
 
     pub(crate) fn invalidate_connection_probe(&mut self) {
         self.connection_probe_id = self.connection_probe_id.wrapping_add(1);
-        self.connection_probe_pending = false;
-        self.connection_probe_result = None;
+        self.connection_probe = ProbeState::Idle;
     }
 
     fn test_redis_connection_form(&mut self) {
         if !self.connection_dialog_open
-            || self.redis_probe_pending
-            || self.connection_engine.text.trim() != "redis"
+            || self.kv_draft.probe == ProbeState::Pending
+            || self.connection_engine.text.trim() != WORKBENCH_ENGINE
         {
             return;
         }
-        let mut draft = self.connection_form_draft("redis".into());
+        let mut draft = self.connection_form_draft(WORKBENCH_ENGINE.into());
         let port = self.connection_port.text.trim();
         if self.connection_edit.is_some() && !port.is_empty() {
             // The dedicated Redis draft probe still accepts a combined endpoint.
             draft.address.push(':');
             draft.address.push_str(port);
         }
-        let options = self.redis_connection_form_options();
-        self.redis_probe_result = None;
-        match self
+        let options = self.kv_draft.options();
+        let result = self
             .desktop
-            .begin_redis_probe(self.connection_dialog_epoch, &draft, &options)
-        {
-            Ok(()) => self.redis_probe_pending = true,
-            Err(_) => {
-                self.redis_probe_result = Some(Err(
-                    "Unable to test Redis. Check the address, topology and TLS fields.".into(),
-                ))
-            }
-        }
+            .begin_kv_probe(self.connection_dialog_epoch, &draft, &options)
+            .map_err(|_| datazen_ui_api::native_kv::KvProbeError::DraftRejected);
+        self.kv_draft.probe = ProbeState::submitted(result);
     }
 
     pub fn save_connection_form(&mut self) {
@@ -592,9 +537,9 @@ impl AppState {
         } else if let Some(preset) = self.connection_ssh_preset.selected_id() {
             self.desktop
                 .save_connection_with_tunnel_preset(&draft, preset)
-        } else if draft.engine == "redis" && engines.iter().any(|e| e == "redis") {
-            let options = self.redis_connection_form_options();
-            self.desktop.save_redis_connection(&draft, &options)
+        } else if draft.engine == WORKBENCH_ENGINE && engines.iter().any(|e| e == &draft.engine) {
+            let options = self.kv_draft.options();
+            self.desktop.save_kv_connection(&draft, &options)
         } else {
             self.desktop.save_connection(&draft)
         };

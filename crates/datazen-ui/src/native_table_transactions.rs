@@ -26,8 +26,8 @@ impl AppState {
                 && !(operation == Operation::Refresh && self.table_read_error.is_some()))
             || !self
                 .tabs
-                .selected()
-                .is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Table && tab.title == table)
+                .selected_table()
+                .is_some_and(|tab| tab.title == table)
         {
             return;
         }
@@ -111,12 +111,7 @@ impl AppState {
     }
 
     fn request_selected_table_transaction(&mut self, operation: Operation) {
-        let Some(table) = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == datazen_ui_api::TabKind::Table)
-            .map(|tab| tab.title.clone())
-        else {
+        let Some(table) = self.tabs.selected_table().map(|tab| tab.title.clone()) else {
             return;
         };
         self.request_native_table_transaction(&table, operation);

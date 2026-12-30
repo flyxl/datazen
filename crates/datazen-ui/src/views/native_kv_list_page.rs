@@ -1,5 +1,6 @@
 //! List-only browsing for the selected key. Later pages are never edit inputs.
 use super::{collection_preview, control, AppState, KvWorkbench};
+use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{
     KvCollectionPreview, KvListPage, KvRead, KvReadKind, KvReply, KV_LIST_PAGE_SIZE,
 };
@@ -170,14 +171,12 @@ pub(super) fn view(
     };
     let kit = crate::ui::kit::kit(dark);
     let mut body = col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(4.0)
         .child(collection_preview::view(preview, dark))
         .child(
             row()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .gap(6.0)
                 .center_y()
                 .flex_wrap()

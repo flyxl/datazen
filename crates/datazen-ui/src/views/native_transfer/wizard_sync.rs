@@ -1,3 +1,5 @@
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
 use datazen_ui_api::DataSyncExecutionOutcome;
 mod compare;
 mod dialogs;
@@ -8,7 +10,7 @@ pub(super) use dialogs::mount_dialogs;
 use datazen_ui_api::native_data_sync::Operation;
 use datazen_ui_api::native_migration_profiles::{SyncConflictPolicy, SyncOptions};
 use rune::{col, row, text, tok::Family, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -16,7 +18,7 @@ use crate::{
     ui::{kit::kit, select::Select, theme::colors, toggle::Checkbox},
 };
 
-use super::{wizard::card, wizard_chrome::nav_button};
+use super::wizard_chrome::{card, nav_button};
 
 pub(super) fn setup(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let options = &state.native_transfer.profiles.sync_options;
@@ -146,9 +148,7 @@ pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
             .preview
             .as_ref()
             .is_some_and(|review| review.apply_unavailable.is_none());
-    row()
-        .key("data-sync-preview-actions")
-        .w_full()
+    layout::full_row("data-sync-preview-actions")
         .min_h(60.0)
         .px(24.0)
         .gap(12.0)
@@ -191,37 +191,30 @@ pub(super) fn action_bar(state: &AppState, dark: bool) -> El {
 pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> El {
     let form = &state.native_transfer.formal_sync;
     let c = colors(dark);
-    let mut panel = col()
-        .key("data-sync-sql-preview")
-        .w_full()
-        .gap(12.0)
-        .children(form.busy().then(|| {
-            label(
-                t(if form.cancel_requested {
-                    "sync.cancellingExecution"
-                } else if form.recomparing() {
-                    "sync.recomparing"
-                } else if form.applying() {
-                    "sync.executing"
-                } else {
-                    "common.loading"
-                }),
-                dark,
-            )
-            .role("status")
-        }));
+    let mut panel = layout::stack("data-sync-sql-preview", 12.0).children(form.busy().then(|| {
+        label(
+            t(if form.cancel_requested {
+                "sync.cancellingExecution"
+            } else if form.recomparing() {
+                "sync.recomparing"
+            } else if form.applying() {
+                "sync.executing"
+            } else {
+                "common.loading"
+            }),
+            dark,
+        )
+        .role("status")
+    }));
     if let Some(preview) = &form.preview {
         let filter = form.sql_filter;
         let shows = |sql: &&String| matches_preview_filter(sql, filter);
         let copy_key = "data-sync-copy-sql";
-        let copy = Button::new(t("common.copy"))
+        let copy = crate::ui::button::regular(t("common.copy"), ButtonVariant::Outline)
             .icon(&crate::icons::ICON_COPY)
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Regular)
             .disabled(!preview.statements.iter().any(|sql| shows(&sql)))
             .on_press_tx(copy_preview_sql)
-            .build(kit(dark))
-            .key(copy_key)
+            .build_keyed(kit(dark), copy_key)
             .h(30.0);
         let copy = crate::ui::dialog::focused_enter(copy, copy_key.to_owned(), copy_preview_sql);
         let actions = row()
@@ -235,18 +228,18 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                     .into_iter()
                     .enumerate()
                     .map(|(index, (operation, caption))| {
-                        Button::new(t(caption).to_uppercase())
-                            .variant(if filter == operation {
+                        crate::ui::button::regular(
+                            t(caption).to_uppercase(),
+                            if filter == operation {
                                 ButtonVariant::Neutral
                             } else {
                                 ButtonVariant::GhostMuted
-                            })
-                            .control_size(ControlSize::Regular)
-                            .on_press(move |s: &mut AppState| {
-                                s.native_transfer.formal_sync.sql_filter = operation
-                            })
-                            .build(kit(dark))
-                            .key(format!("data-sync-sql-filter-{index}"))
+                            },
+                        )
+                        .on_press(move |s: &mut AppState| {
+                            s.native_transfer.formal_sync.sql_filter = operation
+                        })
+                        .build_keyed(kit(dark), format!("data-sync-sql-filter-{index}"))
                     }),
             )
             .child(row().grow(1.0))
@@ -259,9 +252,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                 (!form.busy()).then_some(|s: &mut AppState, _: &mut Tx| s.preview_formal_sync()),
             ))
             .child(copy);
-        let statements = col()
-            .key("data-sync-sql-preview-content")
-            .w_full()
+        let statements = layout::full_column("data-sync-sql-preview-content")
             .padding(12.0)
             .gap(6.0)
             .children(preview.statements.iter().filter(shows).map(|statement| {
@@ -270,9 +261,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                     .color(c.fg)
                     .wrap()
             }));
-        let scroll = col()
-            .key("data-sync-sql-preview-scroll")
-            .w_full()
+        let scroll = layout::full_column("data-sync-sql-preview-scroll")
             .h((height - 376.0).max(104.0))
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
@@ -286,7 +275,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
                     .border_layout()
                     .radius(8.0)
                     .child(actions)
-                    .child(crate::data_grid::scrollbars::vertical_panel::<AppState>(
+                    .child(crate::ui::scrollbars::vertical_panel::<AppState>(
                         scroll,
                         "data-sync-sql-preview-scroll",
                         "data-sync-sql-preview-content",
@@ -330,7 +319,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
         data_sync::{
             DataSyncJobDetailsVm, DataSyncJobStatusPanel, DataSyncJobStatusPanelVm, DurableJobView,
         },
-        JobCounter, JobProgress, JobState,
+        JobCounter, JobProgress,
     };
     let native = &state.native_transfer;
     if native.tool != super::NativeTool::SyncPreview {
@@ -346,21 +335,19 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
         .iter()
         .filter(|job| job.state.is_active())
         .chain(&native.sync_jobs)
-        .filter_map(|receipt| {
-            Some(DataSyncJobDetailsVm {
-                job: DurableJobView {
-                    job_id: receipt.id.clone(),
-                    kind: receipt.kind.clone(),
-                    state: JobState::from_str(receipt.state.as_str())?,
-                    cancel_requested: receipt.cancel_requested,
-                    progress: JobProgress {
-                        committed: Some(JobCounter::Text(receipt.committed.to_string())),
-                        ..Default::default()
-                    },
+        .map(|receipt| DataSyncJobDetailsVm {
+            job: DurableJobView {
+                job_id: receipt.id.clone(),
+                kind: receipt.kind.clone(),
+                state: receipt.state,
+                cancel_requested: receipt.cancel_requested,
+                progress: JobProgress {
+                    committed: Some(JobCounter::Text(receipt.committed.to_string())),
+                    ..Default::default()
                 },
-                recovery_verdict: None,
-                domain_counters: Vec::new(),
-            })
+            },
+            recovery_verdict: None,
+            domain_counters: Vec::new(),
         })
         .collect();
     Some(
@@ -552,7 +539,7 @@ fn count(key: &str, value: impl ToString) -> String {
 
 fn label(message: impl Into<String>, dark: bool) -> El {
     text(message.into())
-        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+        .font(crate::ui::typography::SMALL)
         .color(colors(dark).fg_muted)
         .wrap()
 }

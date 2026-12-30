@@ -1,4 +1,5 @@
 //! Shared native graph canvas: view model, geometry and gestures, with no SQL or database policy.
+use crate::ui::typography::styled_text;
 use rune::{canvas, col, row, text, tok::type_, Color, El, Phase, Shape, Tx};
 use std::{
     collections::{HashMap, HashSet},
@@ -1065,10 +1066,8 @@ pub fn render_decorated_graph<S: 'static>(
             };
             chip_bounds.push(bounds);
             let title = if let Some(tone) = static_tone {
-                text(label.to_owned())
+                styled_text(label.to_owned(), static_font, tone)
                     .key(format!("{prefix}-relation-caption-{}", edge.id))
-                    .font(static_font)
-                    .color(tone)
             } else {
                 text(label.to_owned())
                     .w(w - 8.0)
@@ -1102,14 +1101,13 @@ pub fn render_decorated_graph<S: 'static>(
                         GraphAction::SelectEdge { edge: id.clone() },
                     )
                 };
-                chip = crate::ui::dialog::focused_enter(
+                chip = crate::ui::dialog::on_activate(
                     chip.key(key.clone())
                         .role("button")
                         .label(label.to_owned())
                         .help(label.to_owned())
                         .focusable(true)
-                        .focus_ring(2.0, 1.0, palette.accent)
-                        .on_press_tx(select.clone()),
+                        .focus_ring(2.0, 1.0, palette.accent),
                     key,
                     select,
                 );
@@ -1203,28 +1201,22 @@ pub fn render_decorated_graph<S: 'static>(
                     },
                 )
             };
-            let button = row()
-                .key(key.clone())
-                .role("button")
-                .label(format!("{} · {}", label, n.title))
+            let button = crate::ui::button::action(key.clone(), format!("{} · {}", label, n.title))
                 .help(label.clone())
-                .focusable(true)
                 .checked(expanded)
                 .size(18.0, m.header - 6.0)
                 .center()
                 .focus_ring(2.0, 1.0, palette.accent)
-                .child(
-                    text(if expanded { "⌄" } else { "›" })
-                        .font(type_::LABEL)
-                        .color(palette.muted),
-                )
+                .child(styled_text(
+                    if expanded { "⌄" } else { "›" },
+                    type_::LABEL,
+                    palette.muted,
+                ))
                 .on_press_tx(toggle.clone());
             header = header.child(crate::ui::dialog::focused_enter(button, key, toggle));
         }
-        let title = text(n.title.clone())
+        let title = styled_text(n.title.clone(), type_::TITLE, head_ink)
             .key(format!("{prefix}-title-{id}"))
-            .font(type_::TITLE)
-            .color(head_ink)
             .grow(1.0)
             .truncate();
         header = if has_accessory {
@@ -1251,11 +1243,11 @@ pub fn render_decorated_graph<S: 'static>(
             });
         }
         if decor.column_count {
-            header = header.child(
-                text(n.columns.len().to_string())
-                    .font(type_::LABEL)
-                    .color(palette.muted),
-            );
+            header = header.child(styled_text(
+                n.columns.len().to_string(),
+                type_::LABEL,
+                palette.muted,
+            ));
         }
         if let Some(accessory) = accessory {
             header = header.child(
@@ -1270,22 +1262,21 @@ pub fn render_decorated_graph<S: 'static>(
             let h = port.event.clone();
             let id = id.clone();
             header = header.child(
-                row()
-                    .key(format!("{prefix}-remove-{id}"))
-                    .role("button")
-                    .label(format!("Remove {}", n.title))
-                    .focusable(true)
-                    .px(4.0)
-                    .child(text("×").color(palette.muted))
-                    .on_press_tx(move |s, tx| {
-                        emit(
-                            &h,
-                            s,
-                            tx,
-                            owner,
-                            GraphAction::RemoveNode { node: id.clone() },
-                        )
-                    }),
+                crate::ui::button::action(
+                    format!("{prefix}-remove-{id}"),
+                    format!("Remove {}", n.title),
+                )
+                .px(4.0)
+                .child(text("×").color(palette.muted))
+                .on_press_tx(move |s, tx| {
+                    emit(
+                        &h,
+                        s,
+                        tx,
+                        owner,
+                        GraphAction::RemoveNode { node: id.clone() },
+                    )
+                }),
             );
         }
         let mut card = col()
@@ -1334,10 +1325,8 @@ pub fn render_decorated_graph<S: 'static>(
             };
             card = card.child(
                 row().px(8.0).h(m.row).child(
-                    text(summary.clone())
-                        .key(format!("{prefix}-{status}-{id}"))
-                        .font(type_::LABEL)
-                        .color(palette.muted),
+                    styled_text(summary.clone(), type_::LABEL, palette.muted)
+                        .key(format!("{prefix}-{status}-{id}")),
                 ),
             );
         } else {
@@ -1360,10 +1349,12 @@ pub fn render_decorated_graph<S: 'static>(
                                 .radius(3.0)
                                 .fill(badge.color.alpha(0.16))
                                 .child(
-                                    text(badge.label)
-                                        .key(format!("{prefix}-badge-{id}-{i}-{}", badge.label))
-                                        .font(rune::tok::TextStyle::new(9.0, 700.0))
-                                        .color(badge.color),
+                                    styled_text(
+                                        badge.label,
+                                        rune::tok::TextStyle::new(9.0, 700.0),
+                                        badge.color,
+                                    )
+                                    .key(format!("{prefix}-badge-{id}-{i}-{}", badge.label)),
                                 ),
                         );
                     }
@@ -1391,20 +1382,14 @@ pub fn render_decorated_graph<S: 'static>(
                     );
                 }
                 cell = cell.child(
-                    text(c.label.clone())
+                    styled_text(c.label.clone(), type_::LABEL, palette.text)
                         .key(format!("{prefix}-col-{id}-{i}"))
-                        .font(type_::LABEL)
-                        .color(palette.text)
                         .grow(1.0)
                         .truncate(),
                 );
                 if let Some(kind) = &c.kind {
-                    cell = cell.child(
-                        text(kind.clone())
-                            .font(type_::LABEL)
-                            .color(palette.muted)
-                            .truncate(),
-                    );
+                    cell = cell
+                        .child(styled_text(kind.clone(), type_::LABEL, palette.muted).truncate());
                 }
                 if c.linkable {
                     let h = port.event.clone();
@@ -1415,54 +1400,53 @@ pub fn render_decorated_graph<S: 'static>(
                     let from = anchor.clone();
                     let available = available.clone();
                     cell = cell.child(
-                        row()
-                            .key(format!("{prefix}-anchor-{id}-{i}"))
-                            .role("button")
-                            .label(format!("Link {}.{}", n.title, c.label))
-                            .checked(armed)
-                            .focusable(true)
-                            .size(22.0, m.row)
-                            .center()
-                            .child(text(if armed { "●" } else { "○" }).color(palette.accent))
-                            .on_drawn_layout_tx(move |s, rect, tx| {
-                                emit(
-                                    &paint,
-                                    s,
-                                    tx,
-                                    owner,
-                                    GraphAction::MeasureAnchor {
-                                        anchor: a.clone(),
-                                        rect,
-                                    },
-                                );
-                                tx.live_only();
-                            })
-                            .on_drag(move |s, d, tx| {
-                                emit(
-                                    &drag,
-                                    s,
-                                    tx,
-                                    owner,
-                                    GraphAction::DragAnchor {
-                                        from: from.clone(),
-                                        phase: phase(d),
-                                        point: d.window_point(),
-                                        distance: d.dx.hypot(d.dy),
-                                        available: available.clone(),
-                                    },
-                                )
-                            })
-                            .on_press_tx(move |s, tx| {
-                                emit(
-                                    &h,
-                                    s,
-                                    tx,
-                                    owner,
-                                    GraphAction::ActivateAnchor {
-                                        anchor: anchor.clone(),
-                                    },
-                                )
-                            }),
+                        crate::ui::button::action(
+                            format!("{prefix}-anchor-{id}-{i}"),
+                            format!("Link {}.{}", n.title, c.label),
+                        )
+                        .checked(armed)
+                        .size(22.0, m.row)
+                        .center()
+                        .child(text(if armed { "●" } else { "○" }).color(palette.accent))
+                        .on_drawn_layout_tx(move |s, rect, tx| {
+                            emit(
+                                &paint,
+                                s,
+                                tx,
+                                owner,
+                                GraphAction::MeasureAnchor {
+                                    anchor: a.clone(),
+                                    rect,
+                                },
+                            );
+                            tx.live_only();
+                        })
+                        .on_drag(move |s, d, tx| {
+                            emit(
+                                &drag,
+                                s,
+                                tx,
+                                owner,
+                                GraphAction::DragAnchor {
+                                    from: from.clone(),
+                                    phase: phase(d),
+                                    point: d.window_point(),
+                                    distance: d.dx.hypot(d.dy),
+                                    available: available.clone(),
+                                },
+                            )
+                        })
+                        .on_press_tx(move |s, tx| {
+                            emit(
+                                &h,
+                                s,
+                                tx,
+                                owner,
+                                GraphAction::ActivateAnchor {
+                                    anchor: anchor.clone(),
+                                },
+                            )
+                        }),
                     );
                 }
                 card = card.child(cell);
@@ -1583,9 +1567,7 @@ pub fn render_decorated_graph<S: 'static>(
     let measure = port.event.clone();
     let wheel = port.event.clone();
     let pinch = port.event.clone();
-    let root = col()
-        .key(format!("{prefix}-canvas"))
-        .w_full()
+    let root = crate::ui::layout::full_column(format!("{prefix}-canvas"))
         .h_full()
         .clip_soft(0.0)
         .fill(palette.background)

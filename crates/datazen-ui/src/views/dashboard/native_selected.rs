@@ -1,21 +1,27 @@
 //! Exact board readback, separate from the singleton hidden-SQL bar flow.
 //! Entering this route or clicking a board must never execute a workflow.
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::sync::Arc;
 
 mod board_create;
+use super::native_overlay;
 pub(in crate::views) use board_create::new_board_action;
 use board_create::NewBoardNotice;
 
 use datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable;
 use datazen_ui_api::{
     native_dashboard_workflow_widget::ProjectionDisplay, NativeDashboardBoard,
-    NativeDashboardCaptureError, NativeDashboardQueryChart, NativeDashboardQueryChartConfigOutcome,
+    NativeDashboardQueryChart, NativeDashboardQueryChartConfigOutcome,
     NativeDashboardQueryChartConfigRevision, NativeDashboardQueryChartConfigUpdate,
     NativeDashboardQueryChartConfigUpdateError, NativeDashboardQueryRunScope,
     NativeDashboardQueryViewUpdate, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
 use rune::{col, row, text, tok, El, Mods, ScrollPos, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 
@@ -34,6 +40,10 @@ pub(crate) struct Selection {
     expand_serial: u64,
     new_board_notice: Option<NewBoardNotice>,
 }
+
+mod board;
+mod tile;
+use tile::tile;
 
 impl Selection {
     pub(super) fn admits_workflow_widget(&self) -> bool {
@@ -127,7 +137,6 @@ struct RetainedExpansion {
     opener_ring: bool,
     config: RetainedChartControls,
     query_owner: Option<QueryViewOwner>,
-    table_owner: Option<QueryViewOwner>,
 }
 
 #[derive(Clone, Default)]
@@ -247,14 +256,7 @@ impl AppState {
         if !self.uses_exact_dashboard_route() {
             return false;
         }
-        let active = self.native_dashboard_selection.board.clone().or_else(|| {
-            self.desktop
-                .list_native_dashboard_boards()
-                .ok()?
-                .into_iter()
-                .next()
-                .map(|entry| entry.id)
-        });
+        let active = self.preferred_dashboard_id();
         active.as_deref() == Some(board)
             && self
                 .desktop
@@ -293,14 +295,7 @@ impl AppState {
         {
             return;
         }
-        let board = self.native_dashboard_selection.board.clone().or_else(|| {
-            self.desktop
-                .list_native_dashboard_boards()
-                .ok()?
-                .into_iter()
-                .next()
-                .map(|board| board.id)
-        });
+        let board = self.preferred_dashboard_id();
         let Some(board) = board else {
             return;
         };
@@ -395,26 +390,13 @@ impl AppState {
         }
         // Mirror the actual page's list admission as well as exact readback;
         // a list failure hides the entire board even if an old ID still resolves.
-        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
-            return false;
-        };
-        let current = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|board| board.id.as_str()));
-        if current != Some(request.board.as_str()) || !boards.iter().any(|b| b.id == request.board)
-        {
-            return false;
-        }
-        let Ok(Some(readback)) = self.desktop.read_native_dashboard(&request.board) else {
-            return false;
-        };
-        readback.board.id == request.board
-            && readback
-                .widgets
-                .iter()
-                .any(|widget| request.matches_widget(&readback.board.id, widget))
+        self.listed_dashboard(&request.board)
+            .is_some_and(|readback| {
+                readback
+                    .widgets
+                    .iter()
+                    .any(|widget| request.matches_widget(&readback.board.id, widget))
+            })
     }
 
     // No new wake source. This cheap early return is the entire cost when
@@ -519,14 +501,7 @@ impl AppState {
         {
             return;
         }
-        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
-            return;
-        };
-        let active = state
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|b| b.id.as_str()));
-        if active != Some(owner.board.as_str()) || !owner.current(self, revision) {
+        if !self.dashboard_selected(&owner.board) || !owner.current(self, revision) {
             return;
         }
         let result =
@@ -579,33 +554,11 @@ impl AppState {
         {
             return View::Unknown;
         }
-        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
-            return View::Unknown;
-        };
-        let current = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|board| board.id.as_str()));
-        if current != Some(retained.board.as_str())
-            || boards
-                .iter()
-                .filter(|board| board.id == retained.board)
-                .count()
-                != 1
-        {
-            return View::Unknown;
-        }
-        let Ok(Some(report)) = self.desktop.read_native_dashboard(&retained.board) else {
-            return View::Unknown;
-        };
-        if report.board.id != retained.board
-            || report
-                .widgets
-                .iter()
-                .filter(|widget| retained.matches_tile(&report.board.id, widget))
-                .count()
-                != 1
+        if self
+            .owned_dashboard_widget(&retained.board, |widget| {
+                retained.matches_tile(&retained.board, widget)
+            })
+            .is_none()
         {
             return View::Unknown;
         }
@@ -766,14 +719,7 @@ impl AppState {
         {
             return;
         }
-        let current = self.native_dashboard_selection.board.clone().or_else(|| {
-            self.desktop
-                .list_native_dashboard_boards()
-                .ok()?
-                .into_iter()
-                .next()
-                .map(|entry| entry.id)
-        });
+        let current = self.preferred_dashboard_id();
         if current.as_deref() != Some(board) {
             return;
         }
@@ -817,12 +763,7 @@ pub(in crate::views) fn page(
     body_overlays: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
-    let mut page = col()
-        .key("dashboards-page")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(k.c.page);
+    let mut page = crate::ui::layout::pane("dashboards-page").fill(k.c.page);
     let boards = match state.desktop.list_native_dashboard_boards() {
         Ok(boards) => boards,
         Err(_) => {
@@ -834,17 +775,12 @@ pub(in crate::views) fn page(
             ))
         }
     };
-    let selected_id = state
-        .native_dashboard_selection
-        .board
-        .as_deref()
-        .or_else(|| boards.first().map(|board| board.id.as_str()));
+    let selected_id = state.native_dashboard_selection.selected_id(&boards);
     let scroll = std::rc::Rc::new(std::cell::Cell::new(ScrollPos::default()));
     let watch = scroll.clone();
     let mut tabs = row()
         .key(TAB_STRIP)
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .shrink()
         .scroll_x()
         .on_scroll_offset(move |position| watch.set(position))
@@ -882,25 +818,16 @@ pub(in crate::views) fn page(
             let id = id.clone();
             move |state: &mut AppState| state.activate_elected_dashboard_tab(&id)
         };
-        let mut button = row()
-            .key(key.clone())
-            .role("button")
-            .label(board.name.clone())
+        let mut button = crate::ui::button::action(key.clone(), board.name.clone())
             .h(32.0)
             .max_w(160.0)
             .shrink()
             .px(12.0)
             .center_y()
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus)
             .on_press(activate)
-            .child(
-                text(board.name.clone())
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
+            .child(typography::strong_caption(k, board.name.clone()).truncate());
         if selected {
             button = button.fill(k.c.page).child(
                 row()
@@ -919,9 +846,7 @@ pub(in crate::views) fn page(
     let new_action = new_board_action(state, k, &boards);
     page = page
         .child(
-            row()
-                .key("dashboard-exact-tab-row")
-                .w_full()
+            crate::ui::layout::full_row("dashboard-exact-tab-row")
                 .h(33.0)
                 .shrink()
                 .center_y()
@@ -999,11 +924,7 @@ pub(in crate::views) fn page(
         ));
     let mut retained_ready = None;
     let mut expanded_has_terminal = false;
-    let mut report = col()
-        .key("dashboard-exact-selected")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut report = crate::ui::layout::pane("dashboard-exact-selected")
         .gap(12.0)
         .padding(16.0)
         .scroll(ScrollSpec {
@@ -1026,20 +947,18 @@ pub(in crate::views) fn page(
                 let selected = board.clone();
                 let activate =
                     move |s: &mut AppState, _tx: &mut Tx| s.open_selected_basic_report(&selected);
-                let button = Button::new(t("dashboard.newWidget"))
-                    .variant(ButtonVariant::Ghost)
-                    .on_press_tx(activate.clone())
-                    .disabled(state.dashboard_report_open)
-                    .build(k)
-                    .key(BASIC_REPORT_ADD);
+                let button =
+                    crate::ui::button::regular(t("dashboard.newWidget"), ButtonVariant::Ghost)
+                        .disabled(state.dashboard_report_open);
                 col()
                     .w_full()
                     .min_h(180.0)
                     .center()
                     .border(1.0, k.c.border_base)
-                    .child(crate::ui::dialog::focused_enter(
+                    .child(crate::ui::button::activated(
                         button,
-                        BASIC_REPORT_ADD.into(),
+                        k,
+                        BASIC_REPORT_ADD,
                         activate,
                     ))
             })
@@ -1066,9 +985,9 @@ pub(in crate::views) fn page(
         } else {
             super::native_widget_layout::GRID_COLUMNS as usize
         };
-        let mut grid = col().key(GRID).w_full().min_w(0.0).gap(GAP);
+        let mut grid = crate::ui::layout::flexible_column(GRID).gap(GAP);
         for indices in super::native_widget_layout::grid_rows(&readback.widgets, columns) {
-            let mut grid_row = row().w_full().min_w(0.0).gap(GAP);
+            let mut grid_row = row().fit_width().gap(GAP);
             for index in indices {
                 let widget = &readback.widgets[index];
                 let width =
@@ -1169,6 +1088,8 @@ fn expanded_chart(
     k: &Kit,
 ) -> El {
     let serial = chart.serial;
+    let collapse =
+        move |state: &mut AppState, tx: &mut Tx| state.collapse_exact_dashboard_chart(serial, tx);
     let label = t("dashboard.collapse");
     let body = if state
         .widget_bars
@@ -1176,62 +1097,34 @@ fn expanded_chart(
         .and_then(|cache| cache.bars.as_ref())
         .is_some_and(Vec::is_empty)
     {
-        text(t("dashboard.emptyResult"))
-            .font(k.ty.body)
-            .color(k.c.text_muted)
+        k.muted_text(t("dashboard.emptyResult"), k.ty.body)
     } else {
         super::super::dashboards_workflows::bar_chart_sized(state, chart.native_id, theme, 400.0)
     };
-    col()
-        .key(format!("dashboard-exact-chart-expanded-{serial}"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .fill(k.c.page)
-        .role("dialog")
-        .label(title.to_owned())
-        .modal_tx(false, move |s: &mut AppState, tx| {
-            s.collapse_exact_dashboard_chart(serial, tx)
-        })
-        .child(
-            row()
-                .w_full()
-                .shrink()
-                .gap(8.0)
-                .px(16.0)
-                .py(8.0)
-                .center_y()
-                .justify_between()
-                .border(1.0, k.c.border_base)
-                .child(
-                    text(title.to_owned())
-                        .font(k.ty.body)
-                        .color(k.c.text_base)
-                        .truncate(),
-                )
-                .child(
-                    Button::new(label)
-                        .variant(ButtonVariant::Ghost)
-                        .on_press_tx(move |s: &mut AppState, tx| {
-                            s.collapse_exact_dashboard_chart(serial, tx)
-                        })
-                        .build(k)
-                        .key(CHART_COLLAPSE),
-                ),
-        )
-        .child(
-            col()
-                .key("dashboard-exact-chart-expanded-content")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .padding(16.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(body),
-        )
+    native_overlay::expansion(
+        k,
+        format!("dashboard-exact-chart-expanded-{serial}"),
+        title,
+        collapse,
+    )
+    .child(
+        native_overlay::header(k)
+            .justify_between()
+            .child(k.base_text(title.to_owned(), k.ty.body).truncate())
+            .child(
+                crate::ui::button::regular(label, ButtonVariant::Ghost)
+                    .on_press_tx(collapse)
+                    .build_keyed(k, CHART_COLLAPSE),
+            ),
+    )
+    .child(
+        crate::ui::layout::pane("dashboard-exact-chart-expanded-content")
+            .padding(16.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(body),
+    )
 }
 
 fn expanded_retained(
@@ -1245,14 +1138,11 @@ fn expanded_retained(
     let collapse = move |state: &mut AppState, tx: &mut Tx| {
         state.collapse_retained_dashboard_widget(serial, tx)
     };
-    let button = Button::new(t("dashboard.collapse"))
-        .variant(ButtonVariant::Ghost)
-        .on_press_tx(collapse)
-        .build(k)
-        .key(RETAINED_COLLAPSE);
     let rendered = match (&open.body, current) {
         (RetainedBody::Table(data), true) => captured_table(data, k),
-        (RetainedBody::QueryChart(chart), true) if open.table_owner.is_some() => {
+        (RetainedBody::QueryChart(chart), true)
+            if chart.preferred_display == ProjectionDisplay::Table =>
+        {
             query_view_table(&chart.table, true, k)
         }
         (RetainedBody::QueryChart(chart), true) => expanded_query_chart(open, chart, dark, k),
@@ -1266,12 +1156,8 @@ fn expanded_retained(
             true,
         ),
     };
-    let content = col()
-        .key("dashboard-exact-retained-expanded-content")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0);
+    let content =
+        crate::ui::layout::full_column("dashboard-exact-retained-expanded-content").flex_pane();
     // The captured Query Chart/Table already own their interior spacing.
     // Keep the old margins for standalone Workflow tables and error notices.
     let content = if current && matches!(&open.body, RetainedBody::QueryChart(_)) {
@@ -1279,41 +1165,19 @@ fn expanded_retained(
     } else {
         content.padding(16.0)
     };
-    col()
-        .key(format!("dashboard-exact-retained-expanded-{serial}"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .min_h(0.0)
-        .fill(k.c.page)
-        .role("dialog")
-        .label(title.to_owned())
-        .modal_tx(false, collapse)
-        .child(
-            row()
-                .w_full()
-                .shrink()
-                .gap(8.0)
-                .px(16.0)
-                .py(8.0)
-                .center_y()
-                .justify_between()
-                .border(1.0, k.c.border_base)
-                .child(
-                    text(title.to_owned())
-                        .font(k.ty.body)
-                        .color(k.c.text_base)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                )
-                .child(crate::ui::dialog::focused_enter(
-                    button,
-                    RETAINED_COLLAPSE.into(),
-                    collapse,
-                )),
-        )
-        .child(content.child(rendered))
+    native_overlay::expansion(
+        k,
+        format!("dashboard-exact-retained-expanded-{serial}"),
+        title,
+        collapse,
+    )
+    .child(native_overlay::collapse_header(
+        k,
+        title,
+        RETAINED_COLLAPSE,
+        collapse,
+    ))
+    .child(content.child(rendered))
 }
 
 fn expanded_query_chart(
@@ -1329,18 +1193,12 @@ fn expanded_query_chart(
     let model = render_vm(&chart.config);
     let canvas = col()
         .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+        .flex_pane()
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
         .child(mount_retained(chart, dark, None));
-    let layout = row()
-        .key("dashboard-exact-chart-config-layout")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0);
+    let layout = crate::ui::layout::full_row("dashboard-exact-chart-config-layout").flex_height();
     let Some(revision) = chart.config_revision.as_ref() else {
         return layout.child(canvas);
     };
@@ -1414,436 +1272,8 @@ fn expanded_query_chart(
         .min_h(0.0)
         .gap(4.0)
         .children(feedback)
-        .child(col().w_full().grow(1.0).min_h(0.0).children(axis));
+        .child(col().w_full().flex_height().children(axis));
     layout.child(panel).child(canvas).children(layer)
-}
-
-fn tile(
-    state: &AppState,
-    selected: &NativeDashboardBoard,
-    widget: &NativeDashboardWidgetIdentity,
-    theme: tok::Theme,
-    dark: bool,
-    k: &Kit,
-) -> (El, Option<RetainedBody>, bool) {
-    let board = selected.id.as_str();
-    let mut tile = col()
-        .key(format!("dashboard-exact-widget-{}", widget.id))
-        .w_full()
-        .gap(6.0)
-        .padding(8.0)
-        .radius(k.radius.md)
-        .fill(k.c.bg_base)
-        .border(1.0, k.c.border_base);
-    let pending_title_min = if widget.source == NativeDashboardWidgetSource::PendingQueryReport {
-        56.0
-    } else {
-        0.0
-    };
-    let retained_card = widget.source == NativeDashboardWidgetSource::RetainedQueryChart;
-    let mut header = row()
-        .key(format!("dashboard-exact-widget-header-{}", widget.id))
-        .w_full()
-        .center_y()
-        .gap(4.0)
-        .min_h(24.0)
-        .child(
-            text(widget.title.clone())
-                .key(format!("dashboard-exact-widget-title-{}", widget.id))
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(pending_title_min)
-                .truncate(),
-        );
-    if retained_card {
-        tile = tile.padding(0.0);
-        header = header
-            .px(8.0)
-            .py(6.0)
-            .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
-    }
-    let table = (widget.source == NativeDashboardWidgetSource::SavedWorkflowTable)
-        .then(|| {
-            widget.captured_run_id.as_deref().map(|run_id| {
-                state.desktop.read_native_dashboard_capture(
-                    board,
-                    &widget.id,
-                    &widget.workflow_id,
-                    run_id,
-                )
-            })
-        })
-        .flatten();
-    let chart = (widget.source == NativeDashboardWidgetSource::RetainedQueryChart).then(|| {
-        state
-            .desktop
-            .read_native_dashboard_query_chart(board, &widget.id, &widget.workflow_id)
-    });
-    let (table_error, chart_error, retained) = match (table, chart) {
-        (Some(Ok(table)), _) => (None, None, Some(RetainedBody::Table(Arc::new(table)))),
-        (_, Some(Ok(chart))) => (None, None, Some(RetainedBody::QueryChart(chart))),
-        (table, chart) => (
-            table.and_then(Result::err),
-            chart.and_then(Result::err),
-            None,
-        ),
-    };
-    let query = match &retained {
-        Some(RetainedBody::QueryChart(chart)) => Some(chart),
-        _ => None,
-    };
-    let query_view = query.and_then(|chart| {
-        Some((
-            QueryViewOwner::for_widget(state, board, widget)?,
-            chart.config_revision.as_ref()?,
-        ))
-    });
-    let table_selected =
-        query.is_some_and(|chart| chart.preferred_display == ProjectionDisplay::Table);
-    let view_notice = state
-        .native_dashboard_selection
-        .retained_view_notice
-        .as_ref()
-        .and_then(|(saved, notice)| {
-            query_view
-                .as_ref()
-                .filter(|(owner, _)| owner == saved)
-                .map(|_| *notice)
-        });
-    use datazen_ui_api::NativeDashboardQueryViewState as View;
-    // Replace the former per-card validity read. The same verified snapshot
-    // supplies the latest terminal; no history index scan or SQL on render.
-    let presentation = query_view
-        .as_ref()
-        .map_or(View::Unknown, |(owner, revision)| {
-            owner.view_state(state, revision)
-        });
-    let query_view_valid = matches!(presentation, View::Ready | View::Alert);
-    if presentation == View::Alert {
-        header = header.child(super::super::dashboards_workflows::report_alert_badge(
-            k.c.text_base,
-        ));
-    }
-    let visible_capture = query.is_none() || query_view_valid;
-    let selected_table = table_selected && query_view_valid;
-    header = header.children(
-        query_view
-            .as_ref()
-            .filter(|_| query_view_valid)
-            .map(|(owner, revision)| query_view_switch(owner, revision, selected_table, k)),
-    );
-    if retained_card {
-        header = header
-            .child(super::query_refresh::button(state, board, widget, dark, k))
-            .child(super::native_query_history::button(board, widget, k));
-    }
-    let workflow_target = datazen_ui_api::native_dashboard_workflow_widget::Target {
-        board: board.to_owned(),
-        widget: widget.id.clone(),
-        workflow: widget.workflow_id.clone(),
-    };
-    let has_active_projection = widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
-        && super::native_workflow_widget::has_current_output(state, &workflow_target);
-    if let Some(body) = &retained {
-        if visible_capture
-            && !has_active_projection
-            && (!table_selected || selected_table)
-            && !state.native_dashboard_selection.query_refresh.has_pending()
-        {
-            let request = RetainedExpansion {
-                board: board.to_owned(),
-                widget: widget.clone(),
-                body: body.clone(),
-                serial: state.native_dashboard_selection.expand_serial,
-                opener_ring: false,
-                config: RetainedChartControls::default(),
-                query_owner: query_view.as_ref().map(|(owner, _)| owner.clone()),
-                table_owner: query_view
-                    .as_ref()
-                    .filter(|_| selected_table)
-                    .map(|(owner, _)| owner.clone()),
-            };
-            let key = request.opener();
-            let invoke = move |state: &mut AppState, tx: &mut Tx| {
-                state.expand_retained_dashboard_widget(request.clone(), tx);
-            };
-            let button = super::chart_widget_tile::header_icon(
-                k,
-                &key,
-                t("dashboard.expand"),
-                &crate::icons::ICON_MAXIMIZE_2,
-            )
-            .on_press_tx(invoke.clone());
-            header = header.child(crate::ui::dialog::focused_enter(button, key, invoke));
-        }
-    }
-    use datazen_ui_api::native_dashboard_widget_edit::Source;
-    let title_source = match retained.as_ref() {
-        Some(RetainedBody::QueryChart(chart)) => chart
-            .config_revision
-            .clone()
-            .map(|expected| Source::QueryChart { expected }),
-        Some(RetainedBody::Table(_)) => widget
-            .captured_run_id
-            .clone()
-            .map(|run_id| Source::WorkflowTable { run_id }),
-        None if widget.source == NativeDashboardWidgetSource::SavedWorkflowTable
-            && widget.captured_run_id.is_none() =>
-        {
-            state
-                .desktop
-                .native_dashboard_workflow_widget_scope(&workflow_target)
-                .map(|ticket| Source::Projection { ticket })
-        }
-        None if matches!(
-            widget.source,
-            NativeDashboardWidgetSource::LegacyDefaultChart { .. }
-        ) && !state.desktop.supports_native_legacy_dashboard_report()
-            && state.desktop.supports_native_dashboard_sql_add() =>
-        {
-            Some(Source::SavedSqlReport)
-        }
-        None => None,
-    };
-    header = header.children(
-        title_source
-            .and_then(|source| super::native_widget_edit::button(state, board, widget, source, k)),
-    );
-    if let Some(status) = view_notice {
-        tile = tile.child(notice(
-            k,
-            "dashboard-retained-display-notice",
-            status.message(),
-            true,
-        ));
-    }
-    let mut pending_body = None;
-    if widget.source == NativeDashboardWidgetSource::PendingQueryReport {
-        // Other source layouts are unaffected. The pending report title
-        // shares one wrapping header with the exact qualified controls.
-        header = header.flex_wrap();
-        if let Some((actions, body)) =
-            super::native_workflow_widget::pending_chrome(state, &workflow_target, dark, k)
-        {
-            header = header.children(actions);
-            pending_body = Some(body);
-        }
-        if state.desktop.supports_native_dashboard_pending_query() {
-            header = header.child(super::native_widget_edit::pending_button(
-                board,
-                Some(&widget.id),
-                k,
-            ));
-        }
-    }
-    tile = tile.child(header.children(super::native_delete::action(
-        state,
-        k,
-        selected,
-        Some(widget),
-    )));
-    match widget.source {
-        NativeDashboardWidgetSource::SavedWorkflowTable => {
-            let in_scope =
-                super::native_workflow_widget::visible(state, &workflow_target, false, dark, k);
-            tile = tile.children(in_scope);
-            if has_active_projection {
-                // The verified current run is the active content, rather
-                // than a second result appended to an old creation capture.
-            } else if let Some(RetainedBody::Table(data)) = &retained {
-                tile = tile.child(captured_table(data, k));
-            } else {
-                let (key, message, error) = match table_error {
-                    _ if widget.captured_run_id.is_none() => (
-                        "dashboard-exact-output-not-run",
-                        "dashboard.nativeWorkflowNotRun",
-                        false,
-                    ),
-                    Some(NativeDashboardCaptureError::NoLongerRetained) => (
-                        "dashboard-exact-output-no-longer-retained",
-                        "dashboard.nativeWorkflowCaptureRemoved",
-                        false,
-                    ),
-                    Some(NativeDashboardCaptureError::NotTabular) => (
-                        "dashboard-exact-output-error",
-                        "dashboard.nativeWorkflowOutputError",
-                        true,
-                    ),
-                    _ => (
-                        "dashboard-exact-capture-read-error",
-                        "dashboard.nativeWorkflowCaptureError",
-                        true,
-                    ),
-                };
-                tile = tile.child(notice(k, key, message, error));
-            }
-        }
-        NativeDashboardWidgetSource::RetainedQueryChart => {
-            let chart = if matches!(presentation, View::SqlError | View::Timeout) {
-                let (key, msg) = if presentation == View::SqlError {
-                    ("dashboard-query-latest-sql-error", "dashboard.runError")
-                } else {
-                    ("dashboard-query-latest-timeout", "dashboard.runTimeout")
-                };
-                notice(k, &format!("{key}-{}", widget.id), msg, true)
-            } else if query.is_some() && !query_view_valid {
-                notice(
-                    k,
-                    "dashboard-exact-query-table-stale",
-                    "dashboard.nativeAttachStaleQuery",
-                    true,
-                )
-            } else if selected_table {
-                query_view_table(
-                    &query
-                        .expect("an exact presentation has its retained result")
-                        .table,
-                    false,
-                    k,
-                )
-            } else if let Some(RetainedBody::QueryChart(chart)) = &retained {
-                super::query_result_chart::mount_inline(chart, dark)
-            } else {
-                let (key, message, error) = match chart_error {
-                    Some(NativeDashboardCaptureError::NoLongerRetained) => (
-                        "dashboard-exact-query-result-expired",
-                        "dashboard.nativeQueryCaptureRemoved",
-                        false,
-                    ),
-                    Some(NativeDashboardCaptureError::PermissionDenied) => (
-                        "dashboard-exact-query-result-denied",
-                        "dashboard.nativeQueryRefreshDenied",
-                        true,
-                    ),
-                    _ => (
-                        "dashboard-exact-query-result-error",
-                        "dashboard.nativeAttachStaleQuery",
-                        true,
-                    ),
-                };
-                notice(k, key, message, error)
-            };
-            // The operation result can fail to authenticate/read/connect after
-            // an earlier persisted SQL terminal. It has no run ID, so cannot
-            // safely be deduplicated against that terminal.
-            tile = tile.children(super::query_refresh::failure(state, &widget.id, k));
-            tile = tile.child(chart);
-        }
-        NativeDashboardWidgetSource::LegacyDefaultChart { native_id } => {
-            if state.desktop.supports_native_legacy_dashboard_report() {
-                let (action, body) =
-                    super::native_legacy_report::view(state, board, widget, native_id, k);
-                return (tile.child(action).child(body), retained, false);
-            }
-            // Preserve the old bars if already cached. An explicit request
-            // only touches this exact legacy hidden-SQL widget; route entry
-            // and Workflow attachment never issue any such request.
-            let refresh_board = board.to_owned();
-            let widget_id = widget.id.clone();
-            let mut actions = row()
-                .key(format!("dashboard-exact-chart-actions-{native_id}"))
-                .gap(8.0)
-                .child(
-                    Button::new(t("dashboard.refreshWidget"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |state: &mut AppState| {
-                            state.refresh_exact_legacy_chart(&refresh_board, &widget_id, native_id)
-                        })
-                        .build(k)
-                        .key(format!("dashboard-exact-chart-refresh-{native_id}")),
-                );
-            if let Some(generation) = ready_generation(state, native_id) {
-                let request = ExpandedChart {
-                    board: board.to_owned(),
-                    widget: widget.id.clone(),
-                    workflow: widget.workflow_id.clone(),
-                    native_id,
-                    generation,
-                    serial: state.native_dashboard_selection.expand_serial,
-                    opener_ring: false,
-                };
-                actions = actions.child(
-                    Button::new(t("dashboard.expand"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press_tx(move |s: &mut AppState, tx| {
-                            s.expand_exact_dashboard_chart(request.clone(), tx)
-                        })
-                        .build(k)
-                        .key(format!("dashboard-exact-chart-expand-{native_id}")),
-                );
-            }
-            if state
-                .desktop
-                .native_dashboard_query_run_scope(board, &widget.id, &widget.workflow_id)
-                .is_some()
-            {
-                actions = actions.child(super::native_query_history::button(board, widget, k));
-            }
-            let chart = super::super::dashboards_workflows::scheduled_report_chart(
-                state, board, widget, native_id, theme, k,
-            )
-            .unwrap_or_else(|| {
-                super::super::dashboards_workflows::bar_chart(state, native_id, theme)
-            });
-            tile = tile.child(actions).child(chart);
-        }
-        NativeDashboardWidgetSource::PendingQueryReport => {
-            // Keep this report's grid slot when its connection no longer
-            // qualifies. The live body and its controls stay absent until
-            // the original read-only source returns.
-            if let Some(body) = pending_body {
-                tile = tile.child(body);
-            } else {
-                tile = tile.child(
-                    col()
-                        .key("dashboard-pending-query-source-status")
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .px(8.0)
-                        .center()
-                        .child(
-                            notice(
-                                k,
-                                "dashboard-pending-query-source-required",
-                                "dashboard.pendingQuerySourceRequired",
-                                false,
-                            )
-                            .align(rune::Align::Center),
-                        ),
-                );
-            }
-        }
-        NativeDashboardWidgetSource::IdleSqlTable | NativeDashboardWidgetSource::IdleSqlChart => {
-            // The stock Save path supplies only a recipe, never a run or
-            // artifact lease. Do not offer execution or an empty result grid.
-            tile = tile.child(super::native_integer_tile::body(
-                state, board, widget, dark, k,
-            ));
-        }
-        NativeDashboardWidgetSource::MissingWorkflow => {
-            tile = tile.child(notice(
-                k,
-                "dashboard-exact-workflow-missing",
-                "dashboard.nativeWorkflowMissing",
-                true,
-            ));
-        }
-        NativeDashboardWidgetSource::UnsupportedWidget => {
-            tile = tile.child(notice(
-                k,
-                "dashboard-exact-widget-unsupported",
-                "dashboard.nativeWorkflowUnsupported",
-                true,
-            ));
-        }
-    }
-    (
-        tile,
-        if visible_capture { retained } else { None },
-        matches!(presentation, View::SqlError | View::Timeout),
-    )
 }
 
 fn notice(k: &Kit, key: &str, message: &str, error: bool) -> El {
@@ -1873,8 +1303,7 @@ fn query_view_switch(
         .role("group")
         .items_center()
         .shrink()
-        .radius(k.radius.sm)
-        .border(1.0, k.c.border_base)
+        .outlined(k, k.radius.sm)
         .children([false, true].into_iter().map(|table| {
             let key = query_view_key(&owner.widget, table);
             let owner = owner.clone();
@@ -1887,21 +1316,17 @@ fn query_view_switch(
             } else {
                 "dashboard.tileChart"
             });
-            let button = super::chart_widget_tile::view_segment(k, &key, label, selected == table)
-                .on_press_tx(activate.clone());
-            crate::ui::dialog::focused_enter(button, key, activate)
+            let button = super::chart_widget_tile::view_segment(k, &key, label, selected == table);
+            crate::ui::dialog::on_activate(button, key, activate)
         }))
 }
 
 fn query_view_table(data: &NativeWorkflowDashboardTable, expanded: bool, k: &Kit) -> El {
     // Same authorized table, and same grid builder as retained History.
     // Bound the inline result; expanded presentation may still scroll it.
-    let area = col()
-        .key("dashboard-query-retained-table")
-        .w_full()
-        .min_w(0.0);
+    let area = crate::ui::layout::flexible_column("dashboard-query-retained-table");
     let area = if expanded {
-        area.grow(1.0).min_h(0.0)
+        area.flex_height()
     } else {
         area.h(248.0)
     };
@@ -1916,16 +1341,12 @@ fn query_view_table(data: &NativeWorkflowDashboardTable, expanded: bool, k: &Kit
 }
 
 fn captured_table(data: &NativeWorkflowDashboardTable, k: &Kit) -> El {
-    let content = col()
-        .key("dashboard-exact-workflow-table")
-        .w_full()
-        .gap(4.0)
-        .child(notice(
-            k,
-            "dashboard-exact-output-captured",
-            "dashboard.nativeWorkflowCaptured",
-            false,
-        ));
+    let content = crate::ui::layout::stack("dashboard-exact-workflow-table", 4.0).child(notice(
+        k,
+        "dashboard-exact-output-captured",
+        "dashboard.nativeWorkflowCaptured",
+        false,
+    ));
     captured_grid(
         data,
         k,
@@ -1940,10 +1361,7 @@ pub(super) fn query_history_table(data: &NativeWorkflowDashboardTable, k: &Kit) 
     captured_grid(
         data,
         k,
-        col()
-            .key("dashboard-query-history-table")
-            .w_full()
-            .min_w(0.0),
+        crate::ui::layout::flexible_column("dashboard-query-history-table"),
         "dashboard.emptyResult",
         true,
         Some("dashboard-history-grid-viewport"),
@@ -1984,11 +1402,7 @@ pub(super) fn integer_table(data: &super::native_integer_tile::DisplayTable, k: 
         &data.rows,
         false,
         k,
-        col()
-            .key("dashboard-integer-table")
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0),
+        crate::ui::layout::flexible_stack("dashboard-integer-table", 4.0),
         "dashboard.nativeWorkflowNoRows",
         false,
         None,
@@ -2007,7 +1421,7 @@ fn captured_cells<'a>(
 ) -> El {
     let populated = !rows.is_empty();
     if populated {
-        content = content.grow(1.0).min_h(0.0);
+        content = content.flex_height();
     }
     let width = (columns.len() as f32 * 128.0 - 8.0).max(0.0) + if numbered { 48.0 } else { 0.0 };
     // Fullscreen and archived history share this presentation; ordinary tables,
@@ -2033,12 +1447,10 @@ fn captured_cells<'a>(
     }
     if numbered {
         headers = headers.child(
-            text("#")
+            k.muted_text("#", k.ty.text_xsmall)
                 .role("columnheader")
                 .w(40.0)
-                .px(8.0)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+                .px(8.0),
         );
     }
     for (index, (name, kind)) in columns.enumerate() {
@@ -2046,18 +1458,8 @@ fn captured_cells<'a>(
             col()
                 .key(format!("dashboard-exact-column-{index}"))
                 .w(120.0)
-                .child(
-                    text(name.to_owned())
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_base)
-                        .truncate(),
-                )
-                .child(
-                    text(kind.to_owned())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .truncate(),
-                ),
+                .child(typography::strong_caption(k, name.to_owned()).truncate())
+                .child(typography::caption(k, kind.to_owned()).truncate()),
         );
     }
     grid = grid.child(headers);
@@ -2070,13 +1472,11 @@ fn captured_cells<'a>(
             .gap(8.0);
         if numbered {
             cells = cells.child(
-                text((index + 1).to_string())
+                k.muted_text((index + 1).to_string(), k.ty.text_xsmall)
                     .role("rowheader")
                     .key(format!("dashboard-query-retained-row-number-{index}"))
                     .w(40.0)
-                    .px(8.0)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .px(8.0),
             );
         }
         for (ordinal, value) in values.iter().enumerate() {
@@ -2086,20 +1486,18 @@ fn captured_cells<'a>(
                 value => value.to_string(),
             };
             cells = cells.child(
-                text(value)
+                k.base_text(value, k.ty.text_xsmall)
                     .key(format!("dashboard-exact-cell-{index}-{ordinal}"))
                     .w(120.0)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
                     .selectable(true)
                     .truncate(),
             );
         }
         grid = grid.child(cells);
     }
-    let viewport = col().key(viewport_key).w_full().min_w(0.0);
+    let viewport = crate::ui::layout::flexible_column(viewport_key);
     content = content.child(if populated {
-        viewport.grow(1.0).min_h(0.0).scroll_xy().child(grid)
+        viewport.flex_height().scroll_xy().child(grid)
     } else {
         viewport.scroll_x().child(grid)
     });
@@ -2138,7 +1536,6 @@ mod retained_expansion_tests {
             opener_ring: false,
             config: RetainedChartControls::default(),
             query_owner: None,
-            table_owner: None,
             body: RetainedBody::Table(Arc::new(NativeWorkflowDashboardTable {
                 columns: Vec::new(),
                 rows: Vec::new(),

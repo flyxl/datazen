@@ -1,4 +1,7 @@
 //! Real Settings row over a disposable Native profile, no renderer doubles.
+#[path = "support/viewport.rs"]
+mod viewport;
+
 use std::{fs, path::Path, sync::Arc};
 
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
@@ -38,6 +41,7 @@ fn settings(data: &Path) -> Runtime<AppState> {
     press(&mut rt, "rail-settings");
     press(&mut rt, "settings-nav-editor");
     assert_eq!(rt.state.settings_section(), "editor");
+    viewport::reveal(&mut rt, SWITCH);
     rt
 }
 

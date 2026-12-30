@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
+use rune::{col, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
@@ -24,7 +24,6 @@ use crate::ui::label::Label;
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// The subset of `ConnectionFormState` this component reads.
-#[allow(dead_code)] // contract mirror; remove when the shared form-state port lands.
 #[derive(Clone, Copy)]
 pub struct StandardFieldsValue<'a> {
     pub host: &'a TextEdit,
@@ -39,7 +38,6 @@ pub struct StandardFieldsValue<'a> {
 }
 
 /// Builder for the ported field group.
-#[allow(dead_code)] // consumer: ConnectionFormBody (this wave).
 pub struct StandardConnectionFields<'a, S: 'static> {
     value: StandardFieldsValue<'a>,
     host: Option<EditFn<S>>,
@@ -53,7 +51,6 @@ pub struct StandardConnectionFields<'a, S: 'static> {
     onboarding_width: Option<f32>,
 }
 
-#[allow(dead_code)] // consumer: ConnectionFormBody (this wave).
 impl<'a, S: 'static> StandardConnectionFields<'a, S> {
     pub fn new(
         value: StandardFieldsValue<'a>,
@@ -77,15 +74,10 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         }
     }
 
-    pub(crate) fn onboarding_width(mut self, width: Option<f32>) -> Self {
-        self.onboarding_width = width;
-        self
-    }
-
-    /// React's `databaseField` prop.
-    pub fn database_field(mut self, field: Option<El>) -> Self {
-        self.database_field = field;
-        self
+    crate::ui::setters! {
+        pub(crate) onboarding_width: Option<f32>;
+        /// React's `databaseField` prop.
+        pub database_field: Option<El>;
     }
 
     pub fn host_placeholder(mut self, value: &str) -> Self {
@@ -162,10 +154,8 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
         block = block.child(input.build(dark));
         if invalid {
             block = block.child(
-                text(error)
+                crate::ui::typography::error_caption(k, error)
                     .key(format!("{key}-error"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .min_w(0.0)
                     .wrap(),
             );

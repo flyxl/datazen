@@ -1,7 +1,9 @@
 //! Inline renaming for the real native Dashboard toolbar.
+use crate::ui::button::KeyedButton;
+use crate::ui::typography;
 use datazen_ui_api::{native_dashboard_board_rename as host, NativeDashboardBoard};
 use rune::{row, text, El, Key, Mods, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{
     i18n::t,
@@ -56,18 +58,9 @@ impl AppState {
             return self.desktop.native_dashboard_board().ok().flatten();
         }
         let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        let selected = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|board| board.id.as_str()))?;
-        let mut same_id = boards.iter().filter(|board| board.id == selected);
-        let expected = same_id.next()?;
-        if same_id.next().is_some() {
-            return None;
-        }
+        let expected = self.native_dashboard_selection.unique_board(&boards)?;
         self.desktop
-            .read_native_dashboard(selected)
+            .read_native_dashboard(&expected.id)
             .ok()
             .flatten()
             .filter(|readback| &readback.board == expected)
@@ -180,17 +173,16 @@ pub(in crate::views) fn title(
         let epoch = rename.epoch;
         let field = TextField::new(INPUT, &draft.name)
             .label(label)
-            .height(28.0)
             .width(192.0)
             .shrink()
-            .on_edit(|state: &mut AppState| {
-                &mut state
-                    .native_dashboard_selection
-                    .rename
+            .on_edit(move |s: &mut AppState| {
+                let rename = &mut s.native_dashboard_selection.rename;
+                rename
                     .draft
                     .as_mut()
-                    .expect("mounted Dashboard rename field owns its draft")
-                    .name
+                    .filter(|_| rename.epoch == epoch)
+                    .map(|d| &mut d.name)
+                    .unwrap_or(&mut s.detached_input)
             })
             .on_key(move |state: &mut AppState, event, tx| {
                 // TextField routes this callback only from the focused
@@ -215,14 +207,12 @@ pub(in crate::views) fn title(
         let can_save = !name.is_empty()
             && name.len() <= host::MAX_NAME_BYTES
             && draft.name.preedit().is_none();
-        let save = Button::new(t("common.save"))
-            .variant(ButtonVariant::Ghost)
+        let save = crate::ui::button::regular(t("common.save"), ButtonVariant::Ghost)
             .disabled(!can_save)
             .on_press_tx(move |state: &mut AppState, tx| {
                 state.save_native_dashboard_rename(epoch, false, tx);
             })
-            .build(k)
-            .key(SAVE);
+            .build_keyed(k, SAVE);
         let save = if can_save {
             focused_enter(save, SAVE.into(), move |state: &mut AppState, tx| {
                 state.save_native_dashboard_rename(epoch, false, tx);
@@ -230,13 +220,11 @@ pub(in crate::views) fn title(
         } else {
             save
         };
-        let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
+        let cancel = crate::ui::button::regular(t("common.cancel"), ButtonVariant::Ghost)
             .on_press_tx(move |state: &mut AppState, tx| {
                 state.end_native_dashboard_rename(epoch, false, tx)
             })
-            .build(k)
-            .key(CANCEL);
+            .build_keyed(k, CANCEL);
         return title.child(field).child(save).child(focused_enter(
             cancel,
             CANCEL.into(),
@@ -248,25 +236,16 @@ pub(in crate::views) fn title(
         let activate = move |state: &mut AppState, tx: &mut Tx| {
             state.begin_native_dashboard_rename(&expected, tx)
         };
-        let button = row()
-            .key(OPENER)
+        let button = crate::ui::button::action(OPENER, format!("{label}: {}", board.name))
             .min_w(0.0)
             .h(28.0)
             .px(6.0)
             .gap(6.0)
             .center_y()
-            .focusable(true)
             .focus_ring(2.0, -1.0, k.c.border_focus)
-            .role("button")
             .radius(crate::ui::BUTTON_RADIUS)
-            .label(format!("{label}: {}", board.name))
             .hover(k.c.surface_raised)
-            .child(
-                text(board.name.clone())
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base)
-                    .truncate(),
-            )
+            .child(typography::strong_caption(k, board.name.clone()).truncate())
             .child(
                 rune::icon(&ICON_PENCIL, 12.0)
                     .color(k.c.text_muted)
@@ -275,12 +254,7 @@ pub(in crate::views) fn title(
             .on_press_tx(activate.clone());
         title = title.child(focused_enter(button, OPENER.into(), activate));
     } else {
-        title = title.child(
-            text(board.name.clone())
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_base)
-                .truncate(),
-        );
+        title = title.child(typography::strong_caption(k, board.name.clone()).truncate());
     }
     title
 }

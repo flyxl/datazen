@@ -1,7 +1,7 @@
 //! Bind asynchronous file reads to the worksheet that received the drop.
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
-use datazen_ui_api::{NativeQueryDatabase, NativeQueryToolTarget, TabKind};
+use datazen_ui_api::{NativeQueryDatabase, NativeQueryToolTarget};
 use rune::Tx;
 
 use crate::{state_def::AppState, types::Section};
@@ -36,10 +36,7 @@ fn owner(state: &AppState) -> Option<Owner> {
     {
         return None;
     }
-    let tab = state
-        .tabs
-        .selected()
-        .filter(|tab| tab.kind == TabKind::Query)?;
+    let tab = state.tabs.selected_query()?;
     Some(Owner {
         tab: tab.id,
         revision: state.sql.revision(),
@@ -67,13 +64,10 @@ pub(crate) fn can_retry(state: &AppState) -> bool {
         && state.query_loading.is_none()
         && owner(state).as_ref() == Some(&proof.owner)
         && (proof.script || state.sql.selection() == &proof.selection)
-        && state
-            .selected_query_result
-            .and_then(|id| state.query_result_tabs.iter().find(|tab| tab.id == id))
-            .is_some_and(|tab| {
-                tab.generation == Some(proof.generation)
-                    && tab.error_key == Some("query.nativeStatementRejected")
-            })
+        && state.selected_result().is_some_and(|tab| {
+            tab.generation == Some(proof.generation)
+                && tab.error_key == Some("query.nativeStatementRejected")
+        })
 }
 
 pub(crate) fn open_retry(state: &mut AppState) {

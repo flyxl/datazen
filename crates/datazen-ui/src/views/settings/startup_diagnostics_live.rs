@@ -1,15 +1,17 @@
 //! Optional Linux startup recorder consent. Neither rendering nor a read saves consent.
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
 use std::rc::Rc;
 
 use datazen_ui_api::{
     NativeStartupDiagnosticsStatus as Status, NativeStartupDiagnosticsWrite as Write,
 };
 use rune::{
-    col, row, text,
-    tok::{self, type_},
+    row,
+    tok::{self},
     El, Key, Mods,
 };
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use super::settings_ui::{toggle_row, ToggleRow};
 use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
@@ -110,15 +112,13 @@ pub(super) fn view(
     let revision = panel.revision;
     let k = kit(dark);
     let prose = |key: &str, message: &str| {
-        text(t(message).to_owned())
+        typography::secondary_label(theme, t(message).to_owned())
             .key(key.to_owned())
-            .font(type_::LABEL)
-            .color(theme.text_secondary)
             .w_full()
             .wrap()
     };
     let label = t("settings.startupDiagnosticFiles");
-    let mut body = col().key(PANEL).w_full().gap(8.0).pt(12.0);
+    let mut body = crate::ui::layout::stack(PANEL, 8.0).pt(12.0);
     if let Some((token, enabled)) = panel.action() {
         let token = token.to_owned();
         let keyboard_token = token.clone();
@@ -154,10 +154,8 @@ pub(super) fn view(
         // No switch whose disabled/unchecked visual could pretend a failed
         // read verified "Off" or that a read-only route can revoke consent.
         body = body.child(
-            text(label.to_owned())
+            typography::label(theme, label.to_owned())
                 .key("settings-startup-diagnostics-title")
-                .font(type_::LABEL)
-                .color(theme.text)
                 .wrap(),
         );
     }
@@ -204,25 +202,25 @@ pub(super) fn view(
     }
 
     if panel.action().is_none() {
-        let refresh = Button::new(t("settings.startupDiagnosticCheckAgain"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .build(&k)
-            .key(CHECK)
-            .focusable(true)
-            .on_press(move |state: &mut AppState| check_again(state, revision))
-            .on_key(move |state: &mut AppState, event, tx| {
-                if event.key != Key::Enter
-                    || event.mods != Mods::default()
-                    || tx.focused() != Some(CHECK)
-                {
-                    return false;
-                }
-                if !tx.key_repeat() {
-                    check_again(state, revision);
-                }
-                true
-            });
+        let refresh = button::regular(
+            t("settings.startupDiagnosticCheckAgain"),
+            ButtonVariant::Ghost,
+        )
+        .build_keyed(&k, CHECK)
+        .focusable(true)
+        .on_press(move |state: &mut AppState| check_again(state, revision))
+        .on_key(move |state: &mut AppState, event, tx| {
+            if event.key != Key::Enter
+                || event.mods != Mods::default()
+                || tx.focused() != Some(CHECK)
+            {
+                return false;
+            }
+            if !tx.key_repeat() {
+                check_again(state, revision);
+            }
+            true
+        });
         body = body.child(row().w_full().child(refresh));
     }
 
@@ -264,26 +262,9 @@ mod tests {
         }
     }
 
-    impl DesktopAdapter for Spy {
-        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-            Ok(Vec::new())
-        }
+    datazen_ui_api::default_desktop_ports!(Spy, except ApplicationPort);
 
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err("not used".into())
-        }
-
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err("not used".into())
-        }
-
+    impl datazen_ui_api::ports::ApplicationPort for Spy {
         fn read_native_logging_level(&self) -> Option<Result<LogLevel, ()>> {
             self.logging
         }
@@ -301,7 +282,32 @@ mod tests {
         fn invalidate_native_startup_diagnostics(&mut self) {
             self.invalidated.set(self.invalidated.get() + 1);
         }
+    }
 
+    impl datazen_ui_api::ports::ConnectionPort for Spy {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Spy {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".into())
+        }
+    }
+
+    impl DesktopAdapter for Spy {
         fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
             std::mem::take(&mut *self.deliveries.borrow_mut())
         }

@@ -13,6 +13,8 @@
 //! drafts and apply the patches. Per-item allow annotations carry that removal
 //! stage until then.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
 use rune_kit::SortDir;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -21,6 +23,7 @@ use rune::{col, icon, row, text, El, TextEdit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_LAYOUT, ICON_TRASH};
+use crate::ui::bind_action as emit;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
@@ -39,7 +42,6 @@ const REMOVE_WIDTH: f32 = 30.0;
 const DISABLED_KEY: &str = "structEditor.capDisabled";
 
 /// React `mode: 'create' | 'alter'`.
-#[allow(dead_code)] // VM mirror; consumed by the capability gates and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditorMode {
     #[default]
@@ -48,7 +50,6 @@ pub enum EditorMode {
 }
 
 /// One `StructureCapabilityFlag` the table gates on.
-#[allow(dead_code)] // VM mirror; consumed by cap_enabled and tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Capability {
     CreateTable,
@@ -65,7 +66,6 @@ pub enum Capability {
 }
 
 /// React `StructureCapabilities` reduced to the flags this table reads.
-#[allow(dead_code)] // VM surface; supplied by the driver capability feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StructureCapabilities {
     pub create_table: bool,
@@ -82,7 +82,6 @@ pub struct StructureCapabilities {
 }
 
 /// React `capEnabled(caps, control)`.
-#[allow(dead_code)] // pure helper; consumed by the gates and tests.
 pub fn cap_enabled(caps: Option<&StructureCapabilities>, control: Capability) -> bool {
     let Some(caps) = caps else { return false };
     match control {
@@ -101,13 +100,11 @@ pub fn cap_enabled(caps: Option<&StructureCapabilities>, control: Capability) ->
 }
 
 /// React `controlDisabledKey` (always `structEditor.capDisabled`).
-#[allow(dead_code)] // pure helper; consumed by disabled tooltips and tests.
 pub fn control_disabled_key() -> &'static str {
     DISABLED_KEY
 }
 
 /// One editable cell's field, for the host's `TextEdit` accessor.
-#[allow(dead_code)] // host seam; removed with the structure host wiring.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnField {
     Name,
@@ -117,7 +114,6 @@ pub enum ColumnField {
 }
 
 /// One staged patch, mirroring React's `Partial<StructureColumnDraft>` writes.
-#[allow(dead_code)] // host port; removed with the structure host wiring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnPatch {
     Name(String),
@@ -130,7 +126,6 @@ pub enum ColumnPatch {
 }
 
 /// One `StructureColumnDraft` row.
-#[allow(dead_code)] // VM mirror; supplied by the structure editor host.
 #[derive(Clone, Debug, Default)]
 pub struct ColumnDraft {
     pub id: String,
@@ -144,7 +139,6 @@ pub struct ColumnDraft {
 }
 
 /// React `StructureEditorUiConfig` subset this table reads.
-#[allow(dead_code)] // VM surface; supplied by the driver metadata.
 #[derive(Clone, Debug, Default)]
 pub struct UiConfig {
     pub show_comment: bool,
@@ -153,7 +147,6 @@ pub struct UiConfig {
 }
 
 /// Full view snapshot for one table.
-#[allow(dead_code)] // VM surface; owned by the structure editor host.
 #[derive(Clone, Debug, Default)]
 pub struct StructureColumnTableVm {
     pub mode: EditorMode,
@@ -192,7 +185,6 @@ impl StructureColumnTableVm {
     }
 
     /// React's rendered row order after the host-owned sort.
-    #[allow(dead_code)] // pure helper; consumed by the table and tests.
     pub fn row_order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.columns.len()).collect();
         if let Some((column, dir)) = self.sort {
@@ -217,7 +209,6 @@ impl StructureColumnTableVm {
 }
 
 /// Every intent the table emits.
-#[allow(dead_code)] // host port; removed with the structure host wiring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureColumnAction {
     Update { id: String, patch: ColumnPatch },
@@ -232,20 +223,7 @@ pub enum StructureColumnAction {
 pub(super) type ActionFn<S> = Rc<dyn Fn(&mut S, StructureColumnAction) + 'static>;
 pub(super) type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str, ColumnField) -> &'b mut TextEdit>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: StructureColumnAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Build the table into one column.
-#[allow(dead_code)] // consumer: the structure editor host (not landed).
 pub fn build<S: 'static>(
     vm: &StructureColumnTableVm,
     edits: Option<EditFn<S>>,
@@ -274,9 +252,7 @@ pub fn build<S: 'static>(
     let min_width: f32 = headers.iter().map(|(_, width)| *width).sum();
     let viewport_width = rune::memo::layout_size(ROOT).map_or(min_width, |[width, _]| width);
     let field_extra = (viewport_width - min_width).max(0.0) / if show_comment { 4.0 } else { 3.0 };
-    let mut head = row()
-        .key("structure-column-head")
-        .w_full()
+    let mut head = layout::full_row("structure-column-head")
         .h(36.0)
         .center_y()
         .fill(k.c.layer_02)
@@ -312,7 +288,7 @@ pub fn build<S: 'static>(
         head = head.child(cell);
     }
 
-    let mut body = col().key("structure-column-body").w_full().min_w(0.0);
+    let mut body = layout::flexible_column("structure-column-body");
     for original in vm.row_order() {
         let Some(column) = vm.columns.get(original) else {
             continue;
@@ -330,7 +306,7 @@ pub fn build<S: 'static>(
         ));
     }
 
-    col().key(ROOT).w_full().min_w(0.0).scroll_x().child(
+    layout::flexible_column(ROOT).scroll_x().child(
         col()
             .key("structure-column-grid")
             .w(viewport_width.max(min_width))
@@ -354,9 +330,7 @@ fn column_row<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let id = column.id.clone();
-    let mut row_el = row()
-        .key(format!("structure-column-row-{}", column.id))
-        .w_full()
+    let mut row_el = layout::full_row(format!("structure-column-row-{}", column.id))
         .h(40.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
@@ -526,11 +500,11 @@ fn column_row<S: 'static>(
         }
     }
     row_el.child(
-        row().w(REMOVE_WIDTH).min_w(REMOVE_WIDTH).center().child(
-            remove
-                .build(k)
-                .key(format!("structure-column-remove-{}", column.id)),
-        ),
+        row()
+            .w(REMOVE_WIDTH)
+            .min_w(REMOVE_WIDTH)
+            .center()
+            .child(remove.build_keyed(k, format!("structure-column-remove-{}", column.id))),
     )
 }
 
@@ -570,7 +544,6 @@ fn text_field<S: 'static>(
     let palette = crate::ui::theme::colors(dark);
     let mut input = TextField::new(&key, edit)
         .grow()
-        .height(28.0)
         .label(t(label))
         .pad_x(12.0)
         .radius(8.0)

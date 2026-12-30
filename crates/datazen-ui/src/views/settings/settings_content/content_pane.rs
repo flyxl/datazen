@@ -20,10 +20,7 @@ pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec
         (Some(viewport_height), Some(body_height)) => body_height > viewport_height,
         _ => false,
     };
-    let viewport = col()
-        .key(VIEWPORT)
-        .grow(1.0)
-        .min_w(0.0)
+    let viewport = crate::ui::layout::split_column(VIEWPORT)
         .min_h(0.0)
         .h_full()
         .items_center()
@@ -35,9 +32,7 @@ pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec
         // Rune's scroll extent ends at its last content box. Reserve the
         // actual bottom padding in that box so it remains visible at the end.
         .child(
-            col()
-                .key(body_key)
-                .w_full()
+            crate::ui::layout::full_column(body_key)
                 .max_w(BODY_MAX_WIDTH)
                 .py(PADDING_Y)
                 .child(body),
@@ -84,7 +79,7 @@ mod settings_content_overflow_tests {
                     .child(settings_content_pane(
                         kit(state.dark),
                         section,
-                        col().key("fixture-body").w_full().h(height),
+                        crate::ui::layout::full_column("fixture-body").h(height),
                         Vec::new(),
                     )),
             )

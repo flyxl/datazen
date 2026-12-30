@@ -21,8 +21,10 @@
 
 use std::rc::Rc;
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
 use rune::tok::{self, type_};
-use rune::{col, icon, row, text, El, Tx};
+use rune::{col, icon, row, El, Tx};
 
 use crate::i18n::t;
 use crate::icons::{
@@ -40,7 +42,6 @@ pub const TOOLBAR_GAP: f32 = 8.0;
 pub const TOOLBAR_HORIZONTAL_PADDING: f32 = 32.0;
 
 /// React `estimateExpandedToolbarWidth`.
-#[allow(dead_code)] // contract helper; consumed by the audit tests and the host view
 pub fn estimate_expanded_toolbar_width(
     expanded_button_count: usize,
     fixed_extra_width: f32,
@@ -53,7 +54,6 @@ pub fn estimate_expanded_toolbar_width(
 }
 
 /// React `contentToolbarExpandedMinWidth` — the exact left-button arithmetic.
-#[allow(dead_code)] // contract helper; consumed by the audit tests and the host view
 pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
     let mut left_buttons = 0usize;
     if vm.show_new_query {
@@ -82,7 +82,6 @@ pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
 
 /// The state relay of an active KV panel. Only the selected key matters: an
 /// absent or blank key means the AI button must not be offered.
-#[allow(dead_code)] // VM surface; wired by the KV view track
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KvPanelState {
     pub selected_key: Option<String>,
@@ -90,7 +89,6 @@ pub struct KvPanelState {
 
 impl KvPanelState {
     /// React `hasKvAiFacts({ selectedKey })` — a blank key is no fact.
-    #[allow(dead_code)] // VM surface; consumed by show_ai_chat and the tests
     pub fn has_ai_facts(&self) -> bool {
         self.selected_key
             .as_deref()
@@ -99,7 +97,6 @@ impl KvPanelState {
 }
 
 /// React `ContentToolbarProps` as a cloneable value.
-#[allow(dead_code)] // VM surface; built by chrome::content_toolbar and the tests
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentToolbarVm {
     pub show_new_query: bool,
@@ -134,7 +131,6 @@ pub struct ContentToolbarVm {
 
 impl ContentToolbarVm {
     /// React `showAiChat`: no relay (relational) or a KV panel with a key.
-    #[allow(dead_code)] // VM surface; consumed by build and the tests
     pub fn show_ai_chat(&self) -> bool {
         self.kv_panel
             .as_ref()
@@ -145,45 +141,27 @@ impl ContentToolbarVm {
 type Action<S> = Rc<dyn Fn(&mut S)>;
 type ActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
-#[allow(dead_code)] // callback bundle; wired by chrome::content_toolbar
-struct Actions<S> {
-    new_query: Option<Action<S>>,
-    create_table: Option<Action<S>>,
-    er_diagram: Option<Action<S>>,
-    objects: Option<Action<S>>,
-    privileges: Option<Action<S>>,
-    batch_export: Option<ActionTx<S>>,
-    docs: Option<Action<S>>,
-    ai_chat: Option<Action<S>>,
-    detail: Option<Action<S>>,
-    detail_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-}
-
-impl<S> Default for Actions<S> {
-    fn default() -> Self {
-        Self {
-            new_query: None,
-            create_table: None,
-            er_diagram: None,
-            objects: None,
-            privileges: None,
-            batch_export: None,
-            docs: None,
-            ai_chat: None,
-            detail: None,
-            detail_tx: None,
-        }
+crate::defaults::state_with_defaults! {
+    struct Actions<S> {
+        new_query: Option<Action<S>>,
+        create_table: Option<Action<S>>,
+        er_diagram: Option<Action<S>>,
+        objects: Option<Action<S>>,
+        privileges: Option<Action<S>>,
+        batch_export: Option<ActionTx<S>>,
+        docs: Option<Action<S>>,
+        ai_chat: Option<Action<S>>,
+        detail: Option<Action<S>>,
+        detail_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     }
 }
 
 /// Builder for the ported toolbar.
-#[allow(dead_code)] // reusable component; mounted by chrome::content_toolbar
 pub struct ContentToolbar<'a, S: 'static> {
     vm: &'a ContentToolbarVm,
     actions: Actions<S>,
 }
 
-#[allow(dead_code)] // reusable component; mounted by chrome::content_toolbar
 impl<'a, S: 'static> ContentToolbar<'a, S> {
     pub fn new(vm: &'a ContentToolbarVm) -> Self {
         Self {
@@ -275,10 +253,8 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
 
         if !vm.title.is_empty() {
             bar = bar.child(
-                text(&vm.title)
-                    .key("content-toolbar-title")
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary),
+                crate::ui::typography::secondary_label(theme, &vm.title)
+                    .key("content-toolbar-title"),
             );
         }
 
@@ -287,8 +263,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
                 row()
                     .key("conn-toolbar-kv-context-bar")
                     .label("kv-context-bar")
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .h(TOOLBAR_HEIGHT),
             );
         }
@@ -391,7 +366,7 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
         }
 
         if !vm.has_context_bar {
-            bar = bar.child(row().grow(1.0).min_w(0.0));
+            bar = bar.child(row().flex_width());
         }
 
         if vm.show_docs {
@@ -485,11 +460,7 @@ fn button<S: 'static>(
     paint: Option<ButtonPaint>,
     action: &Option<Action<S>>,
 ) -> El {
-    let mut el = row()
-        .key(key)
-        .role("button")
-        .label(aria)
-        .focusable(true)
+    let mut el = crate::ui::button::action(key, aria)
         .h(32.0)
         .px(if paint.is_some() && compact {
             6.0
@@ -518,11 +489,11 @@ fn button<S: 'static>(
         el = el.hover(theme.hover);
     }
     if !compact {
-        el = el.child(
-            text(label)
-                .font(type_::LABEL)
-                .color(paint.map_or(theme.text, |p| p.foreground)),
-        );
+        el = el.child(styled_text(
+            label,
+            type_::LABEL,
+            paint.map_or(theme.text, |p| p.foreground),
+        ));
     }
     if let Some(legacy) = legacy_key {
         el = el.child(

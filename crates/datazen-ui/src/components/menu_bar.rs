@@ -389,11 +389,18 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         }
     }
 
-    /// A bar button was pressed while its menu was closed: open it (the
-    /// host writes the open-menu id).
-    pub fn on_open(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_open = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// A bar button was pressed while its menu was closed: open it (the
+        /// host writes the open-menu id).
+        on_open(&mut S, &str);
+        /// The open menu closed (Escape / outside press / a selection).
+        on_close(&mut S);
+        /// Hover over a closed bar button while a menu is open: switch to the
+        /// hovered menu (React's `onHover`).
+        on_hover(&mut S, &str);
+        /// Left/Right over the bar buttons (React's `navigateMenu`): the host
+        /// writes the next id (the wrapper's focus group moves the focus).
+        on_navigate(&mut S, &str, bool);
     }
 
     /// A parent row controls its nested popup; activating it is not a leaf action.
@@ -420,30 +427,9 @@ impl<'a, S: 'static> MenuBar<'a, S> {
         self
     }
 
-    /// The open menu closed (Escape / outside press / a selection).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// Hover over a closed bar button while a menu is open: switch to the
-    /// hovered menu (React's `onHover`).
-    pub fn on_hover(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_hover = Some(Rc::new(f));
-        self
-    }
-
-    /// Left/Right over the bar buttons (React's `navigateMenu`): the host
-    /// writes the next id (the wrapper's focus group moves the focus).
-    pub fn on_navigate(mut self, f: impl Fn(&mut S, &str, bool) + 'static) -> Self {
-        self.on_navigate = Some(Rc::new(f));
-        self
-    }
-
-    /// Limit the popup's modal input scope to the page content host.
-    pub fn modal_scope(mut self, host: impl Into<String>) -> Self {
-        self.modal_scope = Some(host.into());
-        self
+    crate::ui::setters! {
+        /// Limit the popup's modal input scope to the page content host.
+        pub modal_scope: impl Into<String> => Into::into => Some;
     }
 
     /// Builds the bar. The open menu's dropdown renders into `layer`
@@ -584,7 +570,7 @@ impl<'a, S: 'static> MenuBar<'a, S> {
                         .filter(|candidate| candidate.id.as_str() != active_id.as_str())
                         .map(|candidate| candidate.id.clone())
                         .collect();
-                    dropdown = dropdown.on_scrim_pointer_move(move |s, pointer, tx| {
+                    dropdown = dropdown.on_scrim_pointer_move(move |_, pointer, tx| {
                         for id in &hover_targets {
                             let id = id.clone();
                             let hover = hover.clone();

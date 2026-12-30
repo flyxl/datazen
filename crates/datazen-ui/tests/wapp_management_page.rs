@@ -25,11 +25,29 @@ struct WappCapabilityAdapter {
     supports_list: bool,
 }
 
-impl DesktopAdapter for WappCapabilityAdapter {
+datazen_ui_api::default_desktop_ports!(WappCapabilityAdapter, except ExtensionPort);
+
+impl datazen_ui_api::ports::ConnectionPort for WappCapabilityAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::ExtensionPort for WappCapabilityAdapter {
+    fn supports_wapp_management(&self) -> bool {
+        true
+    }
+
+    fn supports_wapp_list(&self) -> bool {
+        self.supports_list
+    }
+
+    fn supports_wapp_pages(&self) -> bool {
+        true
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for WappCapabilityAdapter {
     fn read_table_page(
         &mut self,
         _table: &str,
@@ -48,19 +66,9 @@ impl DesktopAdapter for WappCapabilityAdapter {
     ) -> Result<u32, String> {
         Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
     }
-
-    fn supports_wapp_management(&self) -> bool {
-        true
-    }
-
-    fn supports_wapp_list(&self) -> bool {
-        self.supports_list
-    }
-
-    fn supports_wapp_pages(&self) -> bool {
-        true
-    }
 }
+
+impl DesktopAdapter for WappCapabilityAdapter {}
 
 struct WappPageSurfaceFixture;
 

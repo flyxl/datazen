@@ -14,8 +14,7 @@
 //! | part | key |
 //! |---|---|
 //! | panel（`ui::Dialog` 底座） | `column-presentation-dialog` |
-//! | body（Dialog 底座的滚动视口，`body_max_height` 448；body 流内
-//!   的保存/取消行超出时需先滚到底再点） | `column-presentation-dialog-body` |
+//! | 可滚动的表单和预览 | `column-presentation-dialog-body` |
 //! | 未启用总开关提示 | `column-presentation-not-enabled`（文本为 `-text`） |
 //! | 显式开启按钮 | `column-presentation-enable` |
 //! | 开启失败行（React 无 testId，新增） | `column-presentation-enable-error` |
@@ -48,25 +47,26 @@
 //!   它落在 Dialog 的 scrim/panel 之前（被遮住）。这里先推入本地
 //!   `select_layer`，在 `Dialog::build` 之后再 `extend` 到外层，
 //!   listbox 始终在 modal 之上。
-//! * **保存/取消按钮在 body 流内、左对齐**：React 把它们放在 body
-//!   末尾的 `flex` 行里，不是 Dialog 的 footer 槽；用底座 footer
-//!   会右对齐，所以这里作为 body 的最后一个孩子。
+//! * 保存和取消固定在页脚，切换到时间模式后也无需滚动。
 //! * **`is_known_time_zone` 缺省恒假**：S1 的接线口，宿主应传平台
 //!   检查；不传时 IANA 名一律判未知（fail-closed），保存会被就地
 //!   拦住而不是放行一个无法验证的时区。
 
 // The production consumer is the DataTable wiring task; until then the view
 // is exercised by `tests/column_presentation_dialog_s2.rs` only.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Key, KeyEvent, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{col, row, El, Key, KeyEvent, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use super::column_presentation_dialog::{
     ColumnPresentationDraft, InterpretationChoice, PresentationMode, SourceTimeZoneChoice,
-    TimeZoneKindChoice, TimestampOutputFormat, ValuePresentationSnapshot,
+    TimeZoneKindChoice, ValuePresentationSnapshot,
 };
 use super::column_presentation_dialog_state::{
     ColumnPresentationDialogState, ColumnPresentationDraftPatch, ColumnPresentationSelect,
@@ -79,7 +79,6 @@ use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
-use crate::ui::select::Select;
 use crate::ui::toggle::{RadioGroup, RadioItem};
 
 /// Body cap: the scrolling region's max height (the T012 body cap — React
@@ -90,40 +89,7 @@ const BODY_MIN_WIDTH: f32 = 320.0;
 /// IANA 名输入与 Select 的行高（React `INPUT_CLASS` 的 `h-9`）。
 const FIELD_HEIGHT: f32 = 36.0;
 
-/// S1 选择类型 → Select 的 `values` 用字符串（与 `from_str` 的接受集一致）。
-fn interpretation_value(choice: InterpretationChoice) -> &'static str {
-    match choice {
-        InterpretationChoice::Native => "native",
-        InterpretationChoice::UnixSeconds => "unix-seconds",
-        InterpretationChoice::UnixMilliseconds => "unix-milliseconds",
-        InterpretationChoice::Text => "text",
-    }
-}
-
-fn format_value(format: TimestampOutputFormat) -> &'static str {
-    match format {
-        TimestampOutputFormat::Iso => "iso",
-        TimestampOutputFormat::IsoTz => "iso-tz",
-        TimestampOutputFormat::Locale => "locale",
-    }
-}
-
-fn time_zone_kind_value(kind: TimeZoneKindChoice) -> &'static str {
-    match kind {
-        TimeZoneKindChoice::Local => "local",
-        TimeZoneKindChoice::Utc => "utc",
-        TimeZoneKindChoice::Iana => "iana",
-    }
-}
-
-fn source_time_zone_value(kind: SourceTimeZoneChoice) -> &'static str {
-    match kind {
-        SourceTimeZoneChoice::None => "none",
-        SourceTimeZoneChoice::Local => "local",
-        SourceTimeZoneChoice::Utc => "utc",
-        SourceTimeZoneChoice::Iana => "iana",
-    }
-}
+use crate::components::presentation_choices::select;
 
 /// The column-presentation dialog panel.
 pub struct ColumnPresentationDialog<'a, S: 'static> {
@@ -147,33 +113,20 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         }
     }
 
-    /// The snapshot the dialog derives from (host-owned, passed per frame).
-    pub fn snapshot(mut self, snapshot: &'a ValuePresentationSnapshot) -> Self {
-        self.snapshot = Some(snapshot);
-        self
-    }
-
-    /// The registry the dialog reads the contribution from (host-owned,
-    /// passed per frame; a fresh one each render is what makes the T11
-    /// missing notice appear/disappear while the panel is open).
-    pub fn registry(mut self, registry: &'a ValuePresentationRegistry) -> Self {
-        self.registry = Some(registry);
-        self
-    }
-
-    /// The timestamp engine's `present` (T253/T209/T274 wiring); `None`
-    /// means `ready` previews fall back to `plan-error` (see the plan
-    /// module header).
-    pub fn presenter(mut self, presenter: TimestampPresenter) -> Self {
-        self.presenter = Some(presenter);
-        self
-    }
-
-    /// The platform's IANA known-name check (S1's seam); defaults to
-    /// fail-closed (`|_| false`).
-    pub fn is_known_time_zone(mut self, check: Rc<dyn Fn(&str) -> bool>) -> Self {
-        self.is_known_time_zone = check;
-        self
+    crate::ui::setters! {
+        /// The snapshot the dialog derives from (host-owned, passed per frame).
+        pub snapshot: &'a ValuePresentationSnapshot => Some;
+        /// The registry the dialog reads the contribution from (host-owned,
+        /// passed per frame; a fresh one each render is what makes the T11
+        /// missing notice appear/disappear while the panel is open).
+        pub registry: &'a ValuePresentationRegistry => Some;
+        /// The timestamp engine's `present` (T253/T209/T274 wiring); `None`
+        /// means `ready` previews fall back to `plan-error` (see the plan
+        /// module header).
+        pub presenter: TimestampPresenter => Some;
+        /// The platform's IANA known-name check (S1's seam); defaults to
+        /// fail-closed (`|_| false`).
+        pub is_known_time_zone: Rc<dyn Fn(&str) -> bool>;
     }
 
     /// The state accessor every button and field drives, e.g.
@@ -230,14 +183,15 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             ));
         }
         body = body.child(
-            text(format!(
-                "{}: {}",
-                t("columnPresentation.effectiveSource"),
-                state.effective_source_label(&plan)
-            ))
-            .key("column-presentation-effective-source")
-            .font(k.ty.text_small)
-            .color(k.c.text_muted),
+            typography::secondary(
+                k,
+                format!(
+                    "{}: {}",
+                    t("columnPresentation.effectiveSource"),
+                    state.effective_source_label(&plan)
+                ),
+            )
+            .key("column-presentation-effective-source"),
         );
         body = body.child(self.mode_group(k, host, &draft));
         if draft.mode == PresentationMode::Custom {
@@ -259,7 +213,6 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                 body = body.child(banner);
             }
         }
-        body = body.child(self.actions_row(dark, host));
 
         let title = format!(
             "{} — {}",
@@ -274,6 +227,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .body_max_height(BODY_MAX_HEIGHT)
             .on_close(move |state: &mut S| close_host(state).close())
             .child(body)
+            .footer(self.actions_row(dark, host))
             .build(k, layer);
         layer.extend(select_layer);
     }
@@ -291,12 +245,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .border(1.0, k.c.border_muted)
             .px(12.0)
             .py(8.0)
-            .child(
-                text(message.to_owned())
-                    .key(format!("{key}-text"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::secondary(k, message.to_owned()).key(format!("{key}-text")))
     }
 
     /// The not-enabled notice with its explicit enable button
@@ -314,13 +263,13 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         let state = self.state;
         let options = state.default_enable_options(snapshot);
         let enable_host = Rc::clone(host);
-        let mut enable = Button::new(t("columnPresentation.enable").to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
-            .help(t("columnPresentation.enable").to_string())
-            .disabled(state.enabling())
-            .build(k)
-            .key("column-presentation-enable");
+        let mut enable = button::regular(
+            t("columnPresentation.enable").to_string(),
+            ButtonVariant::Contrast,
+        )
+        .help(t("columnPresentation.enable").to_string())
+        .disabled(state.enabling())
+        .build_keyed(k, "column-presentation-enable");
         enable = enable.on_press(move |state: &mut S| {
             enable_host(state).enable_time_display_with(options.clone());
         });
@@ -335,19 +284,15 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .px(12.0)
             .py(8.0)
             .child(
-                text(t("columnPresentation.notEnabled").to_string())
-                    .key("column-presentation-not-enabled-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
+                typography::secondary(k, t("columnPresentation.notEnabled").to_string())
+                    .key("column-presentation-not-enabled-text"),
             )
             .child(enable);
         if let Some(enable_error) = state.enable_error() {
             block = block.child(
-                text(enable_error.to_string())
+                k.error_text(enable_error.to_string(), k.ty.text_xsmall)
                     .key("column-presentation-enable-error")
-                    .role("alert")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg),
+                    .role("alert"),
             );
         }
         block
@@ -394,176 +339,92 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         draft: &ColumnPresentationDraft,
         select_layer: &mut Vec<El>,
     ) -> El {
+        use ColumnPresentationDialogState as State;
+        use ColumnPresentationSelect as Field;
+
         let k = kit(dark);
         let state = self.state;
-        let mut form = col().w_full().gap(12.0);
-
-        let interpretation_labels = [
-            t("settings.valuePresentation.preview.source.native"),
-            t("settings.valuePresentation.preview.source.unix-seconds"),
-            t("settings.valuePresentation.preview.source.unix-milliseconds"),
-            t("settings.valuePresentation.preview.source.text"),
-        ];
-        let interpretation_values = ["native", "unix-seconds", "unix-milliseconds", "text"];
-        form = form.child(self.select_field(
-            k,
-            host,
-            select_layer,
-            "column-presentation-interpretation",
-            t("settings.valuePresentation.rules.editor.interpretation"),
-            &interpretation_labels,
-            &interpretation_values,
-            interpretation_value(draft.interpretation),
-            ColumnPresentationSelect::Interpretation,
-        ));
-
-        let format_labels = [
-            t("settings.valuePresentation.format.iso"),
-            t("settings.valuePresentation.format.iso-tz"),
-            t("settings.valuePresentation.format.locale"),
-        ];
-        let format_values = ["iso", "iso-tz", "locale"];
-        form = form.child(self.select_field(
-            k,
-            host,
-            select_layer,
-            "column-presentation-format",
-            t("settings.valuePresentation.format"),
-            &format_labels,
-            &format_values,
-            format_value(draft.format),
-            ColumnPresentationSelect::Format,
-        ));
-
-        let tz_labels = [
-            t("settings.valuePresentation.timeZone.local"),
-            t("settings.valuePresentation.timeZone.utc"),
-            t("settings.valuePresentation.timeZone.iana"),
-        ];
-        let tz_values = ["local", "utc", "iana"];
-        form = form.child(self.select_field(
-            k,
-            host,
-            select_layer,
-            "column-presentation-display-timezone",
-            t("settings.valuePresentation.displayTimeZone"),
-            &tz_labels,
-            &tz_values,
-            time_zone_kind_value(draft.display_time_zone_kind),
-            ColumnPresentationSelect::DisplayTimeZone,
-        ));
-
-        if draft.display_time_zone_kind == TimeZoneKindChoice::Iana {
-            let edit_host = Rc::clone(host);
-            let field = TextField::new(
-                "column-presentation-display-iana-name",
-                state.display_iana_name_edit_ref(),
-            )
-            .height(FIELD_HEIGHT)
-            .placeholder(DISPLAY_IANA_PLACEHOLDER.to_string())
-            .on_edit(move |state: &mut S| edit_host(state).display_iana_name_edit())
-            .build(dark);
-            form = form.child(
-                col()
-                    .w_full()
-                    .gap(4.0)
-                    .child(
-                        text(t("settings.valuePresentation.ianaName").to_string())
-                            .key("column-presentation-display-iana-name-label")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    )
-                    .child(field),
-            );
-        }
-
-        if state.show_source_time_zone() {
-            let source_tz_labels = [
-                t("settings.valuePresentation.rules.editor.sourceTimeZone.none"),
-                t("settings.valuePresentation.timeZone.local"),
-                t("settings.valuePresentation.timeZone.utc"),
-                t("settings.valuePresentation.timeZone.iana"),
-            ];
-            let source_tz_values = ["none", "local", "utc", "iana"];
-            form = form.child(self.select_field(
-                k,
-                host,
-                select_layer,
-                "column-presentation-source-timezone",
-                t("columnPresentation.sourceTimeZone"),
-                &source_tz_labels,
-                &source_tz_values,
-                source_time_zone_value(draft.source_time_zone_kind),
-                ColumnPresentationSelect::SourceTimeZone,
-            ));
-            if draft.source_time_zone_kind == SourceTimeZoneChoice::Iana {
-                let edit_host = Rc::clone(host);
-                let field = TextField::new(
-                    "column-presentation-source-iana-name",
-                    state.source_iana_name_edit_ref(),
-                )
+        let labelled = |key: &str, label: &str, field: El| {
+            col()
+                .w_full()
+                .gap(4.0)
+                .child(typography::caption(k, label.to_owned()).key(format!("{key}-label")))
+                .child(field)
+        };
+        let mut menu = |slot| {
+            let (key, label) = match slot {
+                Field::Interpretation => (
+                    "column-presentation-interpretation",
+                    t("settings.valuePresentation.rules.editor.interpretation"),
+                ),
+                Field::Format => (
+                    "column-presentation-format",
+                    t("settings.valuePresentation.format"),
+                ),
+                Field::DisplayTimeZone => (
+                    "column-presentation-display-timezone",
+                    t("settings.valuePresentation.displayTimeZone"),
+                ),
+                Field::SourceTimeZone => (
+                    "column-presentation-source-timezone",
+                    t("columnPresentation.sourceTimeZone"),
+                ),
+            };
+            let picker = match slot {
+                Field::Interpretation => select(key, draft.interpretation),
+                Field::Format => select(key, draft.format),
+                Field::DisplayTimeZone => select(key, draft.display_time_zone_kind),
+                Field::SourceTimeZone => select(key, draft.source_time_zone_kind),
+            };
+            let toggle = Rc::clone(host);
+            let close = Rc::clone(host);
+            let choose = Rc::clone(host);
+            let field = picker
+                .label(label)
+                .open(state.is_select_open(slot))
+                .on_toggle(move |s: &mut S| toggle(s).toggle_select(slot))
+                .on_close(move |s: &mut S| close(s).set_select_open(slot, false))
+                .on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
+                    choose(s).choose_select(slot, value)
+                })
+                .build(k, select_layer);
+            labelled(key, label, field)
+        };
+        let zone_name = |key: &str,
+                         read: fn(&State) -> &rune::TextEdit,
+                         edit: fn(&mut State) -> &mut rune::TextEdit| {
+            let owner = Rc::clone(host);
+            let field = TextField::new(key, read(state))
                 .height(FIELD_HEIGHT)
-                .placeholder(DISPLAY_IANA_PLACEHOLDER.to_string())
-                .on_edit(move |state: &mut S| edit_host(state).source_iana_name_edit())
+                .placeholder(DISPLAY_IANA_PLACEHOLDER.to_owned())
+                .on_edit(move |s: &mut S| edit(owner(s)))
                 .build(dark);
-                form = form.child(
-                    col()
-                        .w_full()
-                        .gap(4.0)
-                        .child(
-                            text(t("settings.valuePresentation.ianaName").to_string())
-                                .key("column-presentation-source-iana-name-label")
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_muted),
-                        )
-                        .child(field),
-                );
+            labelled(key, t("settings.valuePresentation.ianaName"), field)
+        };
+        let mut form = col()
+            .w_full()
+            .gap(12.0)
+            .child(menu(Field::Interpretation))
+            .child(menu(Field::Format))
+            .child(menu(Field::DisplayTimeZone));
+        if draft.display_time_zone_kind == TimeZoneKindChoice::Iana {
+            form = form.child(zone_name(
+                "column-presentation-display-iana-name",
+                State::display_iana_name_edit_ref,
+                State::display_iana_name_edit,
+            ));
+        }
+        if state.show_source_time_zone() {
+            form = form.child(menu(Field::SourceTimeZone));
+            if draft.source_time_zone_kind == SourceTimeZoneChoice::Iana {
+                form = form.child(zone_name(
+                    "column-presentation-source-iana-name",
+                    State::source_iana_name_edit_ref,
+                    State::source_iana_name_edit,
+                ));
             }
         }
         form
-    }
-
-    /// One labelled Select: the visible label above the field, the kit
-    /// field itself (labels shown, values answered), open state from the
-    /// dialog state, listbox into `select_layer`.
-    #[allow(clippy::too_many_arguments)]
-    fn select_field(
-        &self,
-        k: &Kit,
-        host: &Rc<dyn Fn(&mut S) -> &mut ColumnPresentationDialogState>,
-        select_layer: &mut Vec<El>,
-        key: &str,
-        label: &str,
-        labels: &[&str],
-        values: &[&str],
-        current: &str,
-        which: ColumnPresentationSelect,
-    ) -> El {
-        let state = self.state;
-        let toggle_host = Rc::clone(host);
-        let close_host = Rc::clone(host);
-        let choose_host = Rc::clone(host);
-        let field = Select::new(key, labels)
-            .values(values)
-            .current(Some(current))
-            .label(label.to_string())
-            .open(state.is_select_open(which))
-            .on_toggle(move |state: &mut S| toggle_host(state).toggle_select(which))
-            .on_close(move |state: &mut S| close_host(state).set_select_open(which, false))
-            .on_choose(move |state: &mut S, value: &str, _tx: &mut Tx| {
-                choose_host(state).choose_select(which, value);
-            })
-            .build(k, select_layer);
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(
-                text(label.to_string())
-                    .key(format!("{key}-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
-            .child(field)
     }
 
     /// The preview box: the original value, the Unix seconds /
@@ -581,17 +442,11 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .w_full()
             .gap(8.0)
             .items_center()
-            .child(
-                text(t("columnPresentation.original").to_string())
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text(state.sample_text())
-                    .key("column-presentation-original")
-                    .font(k.ty.mono)
-                    .color(k.c.text_base),
-            );
+            .child(typography::secondary(
+                k,
+                t("columnPresentation.original").to_string(),
+            ))
+            .child(typography::code(k, state.sample_text()).key("column-presentation-original"));
         if draft.mode == PresentationMode::Custom {
             let badge = match draft.interpretation {
                 InterpretationChoice::UnixSeconds => {
@@ -604,17 +459,12 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             };
             if let Some(badge) = badge {
                 head = head.child(
-                    text(badge.to_string())
-                        .key("column-presentation-preview-unix-badge")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_accent),
+                    typography::accent_caption(k, badge.to_string())
+                        .key("column-presentation-preview-unix-badge"),
                 );
             }
         }
-        let mut block = col()
-            .key("column-presentation-preview")
-            .w_full()
-            .gap(6.0)
+        let mut block = crate::ui::layout::stack("column-presentation-preview", 6.0)
             .radius(k.radius.md)
             .fill(k.c.bg_deep)
             .border(1.0, k.c.border_muted)
@@ -623,10 +473,8 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .child(head);
         let result = self.preview_result_text(k, preview, has_sample);
         block = block.child(
-            text(result.text)
-                .key("column-presentation-preview-result")
-                .font(k.ty.mono)
-                .color(result.color),
+            styled_text(result.text, k.ty.mono, result.color)
+                .key("column-presentation-preview-result"),
         );
         block
     }
@@ -677,7 +525,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         }
     }
 
-    /// The Save / Cancel row (body flow, left aligned — see the module docs).
+    /// Keep the buttons together in the fixed footer.
     fn actions_row(
         &self,
         dark: bool,
@@ -687,24 +535,21 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         let state = self.state;
         let save_host = Rc::clone(host);
         let known = Rc::clone(&self.is_known_time_zone);
-        let mut save = Button::new(t("columnPresentation.save").to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Regular)
-            .help(t("columnPresentation.save").to_string())
-            .disabled(state.save_disabled() || state.saving())
-            .build(k)
-            .key("column-presentation-save");
+        let mut save = button::regular(
+            t("columnPresentation.save").to_string(),
+            ButtonVariant::Contrast,
+        )
+        .help(t("columnPresentation.save").to_string())
+        .disabled(state.save_disabled() || state.saving())
+        .build_keyed(k, "column-presentation-save");
         save = save.on_press(move |state: &mut S| {
             let known = Rc::clone(&known);
             save_host(state).save(&*known);
         });
         let cancel_host = Rc::clone(host);
-        let mut cancel = Button::new(t("common.cancel").to_string())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+        let mut cancel = button::regular(t("common.cancel").to_string(), ButtonVariant::Ghost)
             .help(t("common.cancel").to_string())
-            .build(k)
-            .key("column-presentation-cancel");
+            .build_keyed(k, "column-presentation-cancel");
         cancel = cancel.on_press(move |state: &mut S| cancel_host(state).close());
         // Enter on a focused button activates it (the admin dialog's
         // `on_key` shape); the Save press reuses the same handler.

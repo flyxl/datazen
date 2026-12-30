@@ -106,6 +106,21 @@ pub trait DatabaseDriver: Send + Sync {
         sql_text::quote_ident(self, name)
     }
 
+    /// Catalog reads and statement framing require explicit support.
+    fn query_editor(&self) -> Option<&'static crate::query_editor::QueryEditor> {
+        None
+    }
+
+    /// Render a single statement to clear a table. Both names are unquoted.
+    /// Drivers without TRUNCATE provide their own equivalent here.
+    fn truncate_table_sql(&self, schema: &str, table: &str) -> String {
+        format!(
+            "TRUNCATE TABLE {}.{}",
+            self.quote_ident(schema),
+            self.quote_ident(table)
+        )
+    }
+
     fn skip_count_query(&self) -> bool {
         false
     }
@@ -205,6 +220,12 @@ pub trait DatabaseDriver: Send + Sync {
     /// statement the host builds is sound for its grammar.
     fn supports_raw_where_filter(&self) -> bool {
         false
+    }
+
+    /// Opt in to the restricted predicate preview with the engine's grammar.
+    /// Raw filtering alone does not guarantee a compatible preview parser.
+    fn raw_where_preview_dialect(&self) -> Option<&'static dyn sqlparser::dialect::Dialect> {
+        None
     }
 
     /// Render a dialect-specific filter operator.

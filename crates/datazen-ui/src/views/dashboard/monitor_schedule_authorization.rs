@@ -76,9 +76,11 @@
 //! above. Nothing else is dropped: the section's border, padding, gap and
 //! text sizes are Tailwind's values verbatim.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
+use rune::{row, text, El, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -105,7 +107,6 @@ fn type_xs() -> TextStyle {
 /// The slice of React's `MonitorScheduleGrantSummary` the card reads (the
 /// host converts the wire type; `id` / `workflowRevision` / the scope lists
 /// are the drawer's and the backend's business).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MonitorGrantVm {
     /// RFC3339 from the backend; unparseable text counts as expired
@@ -118,7 +119,6 @@ pub struct MonitorGrantVm {
 
 /// The card's three `useState` values plus the fetch token, kept in the
 /// owning state `S`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, Default)]
 pub struct MonitorScheduleAuthorizationState {
     pub grant: Option<MonitorGrantVm>,
@@ -133,7 +133,6 @@ pub struct MonitorScheduleAuthorizationState {
     pub widget_id: String,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl MonitorScheduleAuthorizationState {
     /// React's dep-array check: `[dashboardId, widgetId]` changed (or this
     /// is the mount — the empty default never matches a real pair).
@@ -236,7 +235,6 @@ type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
 /// Builder for the card, generic over the app state `S` that owns the state
 /// slice (the ported-dialog pattern of T018/T069).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub struct MonitorScheduleAuthorization<'a, S: 'static> {
     state: &'a MonitorScheduleAuthorizationState,
     /// React's `dirty` prop: unsaved edits add the save-first line and
@@ -248,7 +246,6 @@ pub struct MonitorScheduleAuthorization<'a, S: 'static> {
     on_revoke: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
     /// `now_ms` is the render-time `Date.now()` (the host's clock; the
     /// authorized derivation reads it, exactly as React re-evaluates the
@@ -263,27 +260,21 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
         }
     }
 
-    /// React's `dirty` prop.
-    pub fn dirty(mut self, dirty: bool) -> Self {
-        self.dirty = dirty;
-        self
+    crate::ui::setters! {
+        /// React's `dirty` prop.
+        pub dirty: bool;
     }
 
-    /// The authorize button's press — React's `change(false)`. The host
-    /// applies `begin_change` and dispatches `authorizeMonitorSchedule`; the
-    /// answer lands through `change_resolved_with_grant` /
-    /// `change_failed`.
-    pub fn on_authorize(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_authorize = Some(Rc::new(f));
-        self
-    }
-
-    /// The revoke button's press — React's `change(true)`. The host applies
-    /// `begin_change` and dispatches `revokeMonitorSchedule`; the answer
-    /// lands through `change_resolved_revoked` / `change_failed`.
-    pub fn on_revoke(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_revoke = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The authorize button's press — React's `change(false)`. The host
+        /// applies `begin_change` and dispatches `authorizeMonitorSchedule`; the
+        /// answer lands through `change_resolved_with_grant` /
+        /// `change_failed`.
+        on_authorize(&mut S);
+        /// The revoke button's press — React's `change(true)`. The host applies
+        /// `begin_change` and dispatches `revokeMonitorSchedule`; the answer
+        /// lands through `change_resolved_revoked` / `change_failed`.
+        on_revoke(&mut S);
     }
 
     /// Builds the `<section>`. It always paints: React's parent gates the
@@ -291,10 +282,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
     /// concern, not the card's.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        let mut section = col()
-            .key("monitor-schedule-authorization")
-            .w_full()
-            .gap(GAP) // React space-y-2
+        let mut section = crate::ui::layout::stack("monitor-schedule-authorization", GAP) // React space-y-2
             .radius(k.radius.md) // rounded-md
             .border(1.0, k.c.border_base) // border border-edge
             .padding(PAD) // p-3
@@ -305,42 +293,34 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
                     .color(k.c.text_base), // text-fg
             )
             .child(
-                text(t("dashboard.scheduleAuthorizationHint"))
+                k.muted_text(t("dashboard.scheduleAuthorizationHint"), type_xs())
                     .key("monitor-schedule-hint")
                     .w_full()
-                    .wrap()
-                    .font(type_xs())
-                    .color(k.c.text_muted), // text-fg-muted
+                    .wrap(), // text-fg-muted
             )
             .child(
-                text(self.state.status_line(self.now_ms))
+                k.muted_text(self.state.status_line(self.now_ms), type_xs())
                     .key("monitor-schedule-status")
                     .w_full()
-                    .wrap()
-                    .font(type_xs())
-                    .color(k.c.text_muted), // text-fg-muted
+                    .wrap(), // text-fg-muted
             );
         // React `{dirty && …}`: the line exists only while dirty.
         if self.dirty {
             section = section.child(
-                text(t("dashboard.scheduleSaveFirst"))
+                k.muted_text(t("dashboard.scheduleSaveFirst"), type_xs())
                     .key("monitor-schedule-save-first")
                     .w_full()
-                    .wrap()
-                    .font(type_xs())
-                    .color(k.c.text_muted), // text-fg-muted
+                    .wrap(), // text-fg-muted
             );
         }
         // React `{error && …}`: the alert exists only with an error.
         if let Some(error) = &self.state.error {
             section = section.child(
-                text(error.clone())
+                k.error_text(error.clone(), type_xs())
                     .key("monitor-schedule-error")
                     .w_full()
                     .wrap()
-                    .role("alert")
-                    .font(type_xs())
-                    .color(k.c.danger.fg), // React text-red-400
+                    .role("alert"), // React text-red-400
             );
         }
         section.child(self.actions(&k))
@@ -369,7 +349,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
                 button = button.on_press(move |s: &mut S| authorize(s));
             }
         }
-        button.build(k).key("monitor-schedule-authorize")
+        button.build_keyed(k, "monitor-schedule-authorize")
     }
 
     /// The revoke button: `variant="ghost" size="sm"`, disabled by
@@ -383,9 +363,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             .as_ref()
             .map_or(true, |grant| grant.revoked);
         let disabled = self.state.busy || no_grant_or_revoked;
-        let mut button = Button::new(t("dashboard.scheduleRevoke"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large) // React size="sm" (h-7)
+        let mut button = button::large(t("dashboard.scheduleRevoke"), ButtonVariant::Ghost) // React size="sm" (h-7)
             .disabled(disabled);
         if !disabled {
             if let Some(revoke) = &self.on_revoke {
@@ -393,6 +371,6 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
                 button = button.on_press(move |s: &mut S| revoke(s));
             }
         }
-        button.build(k).key("monitor-schedule-revoke")
+        button.build_keyed(k, "monitor-schedule-revoke")
     }
 }

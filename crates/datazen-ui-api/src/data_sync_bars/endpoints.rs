@@ -13,20 +13,12 @@ pub const PATH_DIRECT_KEY: &str = "sync.pathDirect";
 pub const PATH_IR_KEY: &str = "sync.pathIr";
 pub const USE_TRANSFER_HINT_KEY: &str = "sync.useTransferHint";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SyncPairingPath {
-    Direct,
-    Ir,
-    Unsupported,
-}
-
-impl SyncPairingPath {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SyncPairingPath::Direct => "direct",
-            SyncPairingPath::Ir => "ir",
-            SyncPairingPath::Unsupported => "unsupported",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SyncPairingPath {
+        Direct => "direct",
+        Ir => "ir",
+        Unsupported => "unsupported",
     }
 }
 
@@ -44,18 +36,11 @@ pub struct ActionNote {
     pub text: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndpointsLayout {
-    Bar,
-    Grid,
-}
-
-impl EndpointsLayout {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            EndpointsLayout::Bar => "bar",
-            EndpointsLayout::Grid => "grid",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum EndpointsLayout {
+        Bar => "bar",
+        Grid => "grid",
     }
 }
 

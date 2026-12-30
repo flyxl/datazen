@@ -641,3 +641,28 @@ fn the_full_area_stays_inside_both_window_sizes() {
         }
     }
 }
+
+#[test]
+fn send_and_stop_activate_once_by_keyboard_and_ignore_unrelated_keys() {
+    for key in [Key::Text(" ".into()), Key::Enter] {
+        let mut p = probe();
+        p.area.set_input("  submit once  ");
+        let mut rt = runtime(p, 960.0, 640.0);
+        focus_by_tab(&mut rt, "ai-input-submit");
+        press(&mut rt, Key::Right);
+        assert!(rt.state.submitted.is_empty());
+        press(&mut rt, key.clone());
+        assert_eq!(rt.state.submitted, ["submit once"]);
+        assert_eq!(rt.state.stops, 0);
+
+        let mut p = probe();
+        p.area.set_streaming(true);
+        let mut rt = runtime(p, 960.0, 640.0);
+        focus_by_tab(&mut rt, "ai-input-stop");
+        press(&mut rt, Key::Left);
+        assert_eq!(rt.state.stops, 0);
+        press(&mut rt, key);
+        assert_eq!(rt.state.stops, 1);
+        assert!(rt.state.submitted.is_empty());
+    }
+}

@@ -19,13 +19,14 @@
 //! formatted by the caller (React's `t(key, { count })`), exactly as the
 //! i18n table's contract says.
 
-use rune::{col, icon, row, text, El, TextStyle};
+use rune::{col, icon, row, El, TextStyle};
 
 use crate::commands::schema_diff::rollback_completeness_counts;
 use crate::commands::schema_diff::wire::SchemaDiffPlanVm;
 use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_X};
 use crate::ui::kit::kit;
+use crate::ui::typography::styled_text;
 
 /// The rollback status line (React's `PlanRollbackStatus`): `None` when
 /// the plan has no statements.
@@ -73,12 +74,8 @@ pub(super) fn plan_rollback_status(plan: &SchemaDiffPlanVm, dark: bool) -> Optio
         line = line.role("alert");
     }
     Some(
-        line.child(icon_el).child(
-            text(label)
-                .key("schema-diff-rollback-status-text")
-                .font(type_sm())
-                .color(color),
-        ),
+        line.child(icon_el)
+            .child(styled_text(label, type_sm(), color).key("schema-diff-rollback-status-text")),
     )
 }
 

@@ -130,6 +130,7 @@
 
 use std::rc::Rc;
 
+use crate::ui::layout;
 use rune::{col, El, ScrollSpec};
 
 use super::onboarding_layout::WIZARD_FOOTER_HEIGHT;
@@ -298,123 +299,60 @@ impl<S: 'static> OnboardingWizard<S> {
 
     // ---- feed-ins (the later tasks' outputs) --------------------------------
 
-    /// `state.step` — the current screen.
-    pub fn step(mut self, step: Step) -> Self {
-        self.step = step;
-        self
-    }
-
-    /// `state.entry` — which screen step 1 renders.
-    pub fn entry(mut self, entry: Entry) -> Self {
-        self.entry = entry;
-        self
-    }
-
-    /// `canContinueFromStepOne(state)` — the T323 helper's output, fed in
-    /// by the host that owns the state machine.
-    pub fn can_continue(mut self, can_continue: bool) -> Self {
-        self.can_continue = can_continue;
-        self
-    }
-
-    /// `state.connectionName` — the connection created in step 1 (the
-    /// sample directive's connection).
-    pub fn connection_name(mut self, name: impl Into<String>) -> Self {
-        self.connection_name = Some(name.into());
-        self
-    }
-
-    /// `aiDraft.hasCredentials` — the AI draft seam (T148).
-    pub fn has_credentials(mut self, has_credentials: bool) -> Self {
-        self.has_credentials = has_credentials;
-        self
-    }
-
-    /// `aiDraft.savingState` — the footer's busy flag (T148).
-    pub fn busy(mut self, busy: bool) -> Self {
-        self.busy = busy;
-        self
+    crate::ui::setters! {
+        /// `state.step` — the current screen.
+        pub step: Step;
+        /// `state.entry` — which screen step 1 renders.
+        pub entry: Entry;
+        /// `canContinueFromStepOne(state)` — the T323 helper's output, fed in
+        /// by the host that owns the state machine.
+        pub can_continue: bool;
+        /// `aiDraft.hasCredentials` — the AI draft seam (T148).
+        pub has_credentials: bool;
+        /// `aiDraft.savingState` — the footer's busy flag (T148).
+        pub busy: bool;
+        /// `state.connectionName` — the connection created in step 1 (the
+        /// sample directive's connection).
+        pub connection_name: impl Into<String> => Into::into => Some;
     }
 
     // ---- host-fed slots (the children's ports) ------------------------------
 
-    /// The S0 `WelcomeStep` slot (T247 fills it).
-    pub fn welcome(mut self, el: El) -> Self {
-        self.welcome = Some(el);
-        self
-    }
-
-    /// The S1 manual `ManualConnectionStep` slot (T203 fills it).
-    pub fn manual(mut self, el: El) -> Self {
-        self.manual = Some(el);
-        self
-    }
-
-    /// The S1 import `ImportStep` slot (T177 fills it).
-    pub fn import(mut self, el: El) -> Self {
-        self.import = Some(el);
-        self
-    }
-
-    /// The S1 sample `SampleStep` slot (T226 fills it).
-    pub fn sample(mut self, el: El) -> Self {
-        self.sample = Some(el);
-        self
-    }
-
-    /// The S2 `AiProviderStep` slot (T148 fills it).
-    pub fn ai(mut self, el: El) -> Self {
-        self.ai = Some(el);
-        self
-    }
-
-    /// The S3 `DoneStep` slot (T177 fills it).
-    pub fn done(mut self, el: El) -> Self {
-        self.done = Some(el);
-        self
-    }
-
-    /// The `WizardFooter` slot (T247 fills it); the seat mounts it at every
-    /// step except S3.
-    pub fn footer(mut self, el: El) -> Self {
-        self.footer = Some(el);
-        self
+    crate::ui::setters! {
+        /// The S0 `WelcomeStep` slot (T247 fills it).
+        pub welcome: El => Some;
+        /// The S1 manual `ManualConnectionStep` slot (T203 fills it).
+        pub manual: El => Some;
+        /// The S1 import `ImportStep` slot (T177 fills it).
+        pub import: El => Some;
+        /// The S1 sample `SampleStep` slot (T226 fills it).
+        pub sample: El => Some;
+        /// The S2 `AiProviderStep` slot (T148 fills it).
+        pub ai: El => Some;
+        /// The S3 `DoneStep` slot (T177 fills it).
+        pub done: El => Some;
+        /// The `WizardFooter` slot (T247 fills it); the seat mounts it at every
+        /// step except S3.
+        pub footer: El => Some;
     }
 
     // ---- action slots (the host's dispatch wiring) --------------------------
 
-    /// Footer `onSkip` → the host's `SKIP` dispatch (T323).
-    pub fn on_skip(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_skip = Some(Rc::new(f));
-        self
-    }
-
-    /// Footer `onBack` → the host's `BACK` dispatch (T323).
-    pub fn on_back(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_back = Some(Rc::new(f));
-        self
-    }
-
-    /// Footer `onContinue` → the host's `CONTINUE` dispatch (T323).
-    pub fn on_continue(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_continue = Some(Rc::new(f));
-        self
-    }
-
-    /// Footer `onFinish` → the host's `handleFinish` (see
-    /// [`Self::finish_path`]).
-    pub fn on_finish(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_finish = Some(Rc::new(f));
-        self
-    }
-
-    /// `DoneStep`'s `onOpen` → the host's `handleOpen`: stash
-    /// [`Self::post_onboarding_sample`], persist the completed onboarding
-    /// settings (T268's payload), then fire the window's completion action
-    /// (T072's `completion_action()`).
-    pub fn on_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Footer `onSkip` → the host's `SKIP` dispatch (T323).
+        on_skip(&mut S);
+        /// Footer `onBack` → the host's `BACK` dispatch (T323).
+        on_back(&mut S);
+        /// Footer `onContinue` → the host's `CONTINUE` dispatch (T323).
+        on_continue(&mut S);
+        /// Footer `onFinish` → the host's `handleFinish` (see
+        /// [`Self::finish_path`]).
+        on_finish(&mut S);
+        /// `DoneStep`'s `onOpen` → the host's `handleOpen`: stash
+        /// [`Self::post_onboarding_sample`], persist the completed onboarding
+        /// settings (T268's payload), then fire the window's completion action
+        /// (T072's `completion_action()`).
+        on_open(&mut S);
     }
 
     // ---- the wiring the shell computes --------------------------------------
@@ -549,21 +487,14 @@ impl<S: 'static> OnboardingWizard<S> {
             }) // overflow-y-auto
             .child(step_seat);
 
-        let mut body = col()
-            .key("onboarding-wizard-body")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(content);
+        let mut body = layout::pane("onboarding-wizard-body").child(content);
 
         // The global footer — every step except S3. The seat reserves the
         // shared chrome height so the sidebar's version row and the step
         // indicator keep ending on the same bottom line (T287's one rule)
         // before the footer port (T247) fills it.
         if step != Step::S3 {
-            let mut footer_seat = col()
-                .key("onboarding-wizard-footer")
-                .w_full()
+            let mut footer_seat = layout::full_column("onboarding-wizard-footer")
                 .shrink()
                 .h(WIZARD_FOOTER_HEIGHT);
             if let Some(footer) = footer {
@@ -579,7 +510,7 @@ impl<S: 'static> OnboardingWizard<S> {
 /// One step's keyed seat: the host-fed step `El` (its task's port) mounted
 /// inside, or an empty mount that paints nothing until that task lands.
 fn seat(key: &'static str, fed: Option<El>) -> El {
-    let mut mount = col().key(key).w_full();
+    let mut mount = layout::full_column(key);
     if let Some(el) = fed {
         mount = mount.child(el);
     }

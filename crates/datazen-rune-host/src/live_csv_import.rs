@@ -1,12 +1,12 @@
-//! Preview and execute imports against a verified SQLite file and table.
+//! Preview and execute imports against a verified database file and table.
 #[path = "live_csv_import/formats.rs"]
 mod formats;
 
 use std::{collections::HashSet, io::Read as _, path::Path};
 
 use datazen::connection::application::ConnectionService;
-use datazen_driver_api::{ConnectionConfig, Value};
-use datazen_driver_sqlite::{CsvImportTarget, ImportExecution, ImportFailure, SqliteDriver};
+use datazen_driver_api::Value;
+use datazen_driver_bundle::file::{CsvImport, ImportExecution, ImportFailure, NAME as ENGINE};
 use datazen_ui_api::{
     detect_import_format,
     native_csv_import::{CsvImportChoice, CsvImportReview, ImportWrite},
@@ -26,8 +26,7 @@ const PREVIEW_ROWS: usize = 100;
 
 struct Prepared {
     review: CsvImportReview,
-    target: CsvImportTarget,
-    config: ConnectionConfig,
+    import: CsvImport,
     parsed: ImportParseResult,
 }
 
@@ -49,7 +48,6 @@ pub(super) async fn append(
     if current.review != approved {
         return Err("The source file or target table changed. Preview the import again.".into());
     }
-    let table = &approved.choice.table;
     if let Some(write) = write.filter(|_| opened_identity.is_some()) {
         return append_table(current, write).await;
     }
@@ -57,14 +55,7 @@ pub(super) async fn append(
         return Err("The reviewed table import is missing its mapping.".into());
     }
     let rows = project(&current.parsed, approved.columns.iter());
-    let committed_rows = SqliteDriver::append_reviewed_csv(
-        &current.config,
-        table,
-        &current.target,
-        &approved.columns,
-        &rows,
-    )
-    .await?;
+    let committed_rows = current.import.append(&approved.columns, &rows).await?;
     Ok(ImportRunResult {
         status: ImportFinalStatus::Completed,
         committed_rows,
@@ -84,7 +75,7 @@ async fn append_table(current: Prepared, write: ImportWrite) -> Result<ImportRun
             .any(|item| matches!(item, ImportDiagnostic::DuplicateColumn { .. }))
         || write.pairs.iter().any(|pair| {
             !current.parsed.columns.contains(&pair.source)
-                || !current.target.columns.contains(&pair.target)
+                || !current.import.target().columns.contains(&pair.target)
                 || !sources.insert(&pair.source)
                 || !targets.insert(&pair.target)
         })
@@ -97,27 +88,26 @@ async fn append_table(current: Prepared, write: ImportWrite) -> Result<ImportRun
         .iter()
         .map(|pair| pair.target.clone())
         .collect::<Vec<_>>();
-    let outcome = SqliteDriver::import_reviewed_rows(
-        &current.config,
-        &current.review.choice.table,
-        &current.target,
-        &columns,
-        &rows,
-        ImportExecution {
-            transaction: write.commit == ImportCommitMode::Transaction,
-            skip_errors: write.on_error == ImportErrorStrategy::Skip,
-        },
-        || write.control.cancelled(),
-        |processed_rows, outcome| {
-            write.control.report(ImportProgress {
-                status: ImportProgressStatus::Running,
-                processed_rows,
-                committed_rows: outcome.committed,
-                failed_rows: outcome.failed.len(),
-            })
-        },
-    )
-    .await?;
+    let outcome = current
+        .import
+        .execute(
+            &columns,
+            &rows,
+            ImportExecution {
+                transaction: write.commit == ImportCommitMode::Transaction,
+                skip_errors: write.on_error == ImportErrorStrategy::Skip,
+            },
+            || write.control.cancelled(),
+            |processed_rows, outcome| {
+                write.control.report(ImportProgress {
+                    status: ImportProgressStatus::Running,
+                    processed_rows,
+                    committed_rows: outcome.committed,
+                    failed_rows: outcome.failed.len(),
+                })
+            },
+        )
+        .await?;
     let csv = detect_import_format(&current.review.file_name) == Some(ImportFormat::Csv);
     let failure = |item: ImportFailure| ImportRowFailure {
         row_index: item.row,
@@ -230,9 +220,13 @@ async fn prepare(
             ImportFormat::Xlsx => return Err("The selected file format is not supported.".into()),
         }
     };
-    let target = SqliteDriver::inspect_csv_import_target(&config, &choice.table).await?;
+    let target_name = config.name.clone();
+    let import = CsvImport::inspect(config, &choice.table).await?;
+    let target = import.target();
     if opened_identity.is_some_and(|identity| identity != target.identity) {
-        return Err("The SQLite file changed. Reopen the connection before importing.".into());
+        return Err(format!(
+            "The {ENGINE} file changed. Reopen the connection before importing."
+        ));
     }
     if legacy
         && parsed
@@ -248,7 +242,7 @@ async fn prepare(
         &target.columns,
         &target.column_types,
     ))
-    .map_err(|_| "Could not prepare the SQLite target review.")?;
+    .map_err(|_| format!("Could not prepare the {ENGINE} target review."))?;
     let preview_rows = parsed
         .rows
         .iter()
@@ -264,7 +258,7 @@ async fn prepare(
     let review = CsvImportReview {
         choice,
         file_name,
-        target_name: config.name.clone(),
+        target_name,
         columns: parsed.columns.clone(),
         target_columns: target
             .columns
@@ -282,8 +276,7 @@ async fn prepare(
     };
     Ok(Prepared {
         review,
-        target,
-        config,
+        import,
         parsed,
     })
 }

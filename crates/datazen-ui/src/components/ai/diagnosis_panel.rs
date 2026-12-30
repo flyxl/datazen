@@ -76,13 +76,16 @@
 
 // The production consumer is the query-workspace wiring task; until then
 // the component tests are the only callers.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use datazen_ui_api::{DiagnosisResult, QueryActionBuildResult, QueryDiagnosisContext};
-use rune::{col, row, text, El, ScrollSpec};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use rune::{row, text, El, ScrollSpec};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN_TO_LINE, ICON_SETTINGS, ICON_STETHOSCOPE, ICON_X};
@@ -166,11 +169,27 @@ impl Default for DiagnosisPanelState {
 pub struct DiagnosisPanel<'a, S: 'static> {
     state: &'a DiagnosisPanelState,
     context: &'a QueryActionBuildResult<QueryDiagnosisContext>,
-    on_diagnose: Option<Rc<dyn Fn(&mut S, DiagnoseRequest)>>,
-    on_apply_sql: Option<Rc<dyn Fn(&mut S, &str)>>,
-    clear_diagnosis: Option<Rc<dyn Fn(&mut S)>>,
-    on_close: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_settings: Option<Rc<dyn Fn(&mut S)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for DiagnosisPanel<'_, S> {
+        /// React's `diagnoseError` — the host action behind the manual button
+        /// and the mount effect.
+        on_diagnose(&mut S, DiagnoseRequest);
+        /// React's `onApplySql` prop.
+        on_apply_sql(&mut S, &str);
+        /// React's `clearDiagnosis` store action — `handleApply` and
+        /// `handleClose` both invoke it before closing.
+        clear_diagnosis(&mut S);
+        /// React's `onClose` prop.
+        on_close(&mut S);
+        /// `openSettingsWindow('ai')` — the unconfigured notice's configure
+        /// button. A window open is the host's job, so the wiring task passes
+        /// the opener exactly as the AiChatPanel shell does for its own
+        /// unconfigured button.
+        on_open_settings(&mut S);
+    }
 }
 
 impl<'a, S: 'static> DiagnosisPanel<'a, S> {
@@ -181,47 +200,8 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         Self {
             state,
             context,
-            on_diagnose: None,
-            on_apply_sql: None,
-            clear_diagnosis: None,
-            on_close: None,
-            on_open_settings: None,
+            callbacks: Default::default(),
         }
-    }
-
-    /// React's `diagnoseError` — the host action behind the manual button
-    /// and the mount effect.
-    pub fn on_diagnose(mut self, f: impl Fn(&mut S, DiagnoseRequest) + 'static) -> Self {
-        self.on_diagnose = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onApplySql` prop.
-    pub fn on_apply_sql(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_apply_sql = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `clearDiagnosis` store action — `handleApply` and
-    /// `handleClose` both invoke it before closing.
-    pub fn clear_diagnosis(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.clear_diagnosis = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onClose` prop.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// `openSettingsWindow('ai')` — the unconfigured notice's configure
-    /// button. A window open is the host's job, so the wiring task passes
-    /// the opener exactly as the AiChatPanel shell does for its own
-    /// unconfigured button.
-    pub fn on_open_settings(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_settings = Some(Rc::new(f));
-        self
     }
 
     /// The panel. React's early return picks the branch: the unconfigured
@@ -244,24 +224,21 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         // primary button with the 10pt settings glyph. The kit has no
         // 10pt row, so the button renders at its smallest control size —
         // the mapping the shell's `h-7` → small precedent follows.
-        let mut settings = Button::new(t("settings.ai.goToConfigure").to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
-            .icon(&ICON_SETTINGS)
-            .help(t("settings.ai.goToConfigure"))
-            .build(&k)
-            .key("diagnosis-panel-unconfigured-settings");
-        if let Some(open) = &self.on_open_settings {
+        let mut settings = button::small(
+            t("settings.ai.goToConfigure").to_string(),
+            ButtonVariant::Contrast,
+        )
+        .icon(&ICON_SETTINGS)
+        .help(t("settings.ai.goToConfigure"))
+        .build_keyed(&k, "diagnosis-panel-unconfigured-settings");
+        if let Some(open) = &self.callbacks.on_open_settings {
             let open = Rc::clone(open);
             settings = settings.on_press(move |s: &mut S| open(s));
         }
 
         // React's notice row: `flex items-center gap-2 text-xs
         // text-fg-muted` — stethoscope, the line, the button.
-        let notice = row()
-            .key("diagnosis-panel-unconfigured-row")
-            .items_center()
-            .gap(8.0)
+        let notice = layout::control_group("diagnosis-panel-unconfigured-row", 8.0)
             .child(
                 rune::icon(&ICON_STETHOSCOPE, 14.0)
                     .key("diagnosis-panel-unconfigured-icon")
@@ -269,16 +246,12 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
                     .a11y_hidden(),
             )
             .child(
-                text(t("common.aiNotConfigured"))
-                    .key("diagnosis-panel-unconfigured-text")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("common.aiNotConfigured"))
+                    .key("diagnosis-panel-unconfigured-text"),
             )
             .child(settings);
 
-        col()
-            .key("diagnosis-panel-unconfigured")
-            .w_full()
+        layout::full_column("diagnosis-panel-unconfigured")
             .items_stretch()
             // React: `border-t border-edge bg-surface-alt px-4 py-3`.
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
@@ -286,9 +259,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
             .px(16.0)
             .py(12.0)
             .child(
-                row()
-                    .key("diagnosis-panel-unconfigured-bar")
-                    .w_full()
+                layout::full_row("diagnosis-panel-unconfigured-bar")
                     .items_center()
                     .justify_between()
                     .child(notice)
@@ -304,10 +275,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
 
         // The header's left: `flex items-center gap-2` — the accent
         // stethoscope and the medium title.
-        let title = row()
-            .key("diagnosis-panel-title")
-            .items_center()
-            .gap(8.0)
+        let title = layout::control_group("diagnosis-panel-title", 8.0)
             .child(
                 rune::icon(&ICON_STETHOSCOPE, 14.0)
                     .key("diagnosis-panel-title-icon")
@@ -315,27 +283,20 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
                     .a11y_hidden(),
             )
             .child(
-                text(t("diagnosis.title"))
-                    .key("diagnosis-panel-title-text")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base),
+                typography::strong_caption(k, t("diagnosis.title"))
+                    .key("diagnosis-panel-title-text"),
             );
 
         // The header's right: `flex items-center gap-1.5` — the manual
         // diagnose button (only when idle: `!diagnosis && !isDiagnosing`)
         // and the close control.
-        let mut actions = row()
-            .key("diagnosis-panel-header-actions")
-            .items_center()
-            .gap(6.0);
+        let mut actions = layout::control_group("diagnosis-panel-header-actions", 6.0);
         if self.state.diagnosis.is_none() && !self.state.is_diagnosing {
             actions = actions.child(self.diagnose_button(&k));
         }
         actions = actions.child(self.close_control(&k, "diagnosis-panel-close"));
 
-        let header = row()
-            .key("diagnosis-panel-header")
-            .w_full()
+        let header = layout::full_row("diagnosis-panel-header")
             .items_center()
             .justify_between()
             // React: `border-b border-edge px-3 py-1.5`.
@@ -345,9 +306,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
             .child(title)
             .child(actions);
 
-        col()
-            .key("diagnosis-panel")
-            .w_full()
+        layout::full_column("diagnosis-panel")
             .items_stretch()
             // React: `border-t border-accent/20 bg-accent/5`.
             .border_sides([1.0, 0.0, 0.0, 0.0], k.alpha(k.c.bg_accent, 0.2))
@@ -361,15 +320,13 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
     /// `handleDiagnose` — an invalid context renders it inert (the gate
     /// refuses before the host action runs).
     fn diagnose_button(&self, k: &rune_kit::Kit) -> El {
-        let mut button = Button::new(t("diagnosis.diagnose").to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
-            .icon(&ICON_STETHOSCOPE)
-            .help(t("diagnosis.diagnose"))
-            .build(k)
-            .key("diagnosis-panel-diagnose");
+        let mut button =
+            button::small(t("diagnosis.diagnose").to_string(), ButtonVariant::Contrast)
+                .icon(&ICON_STETHOSCOPE)
+                .help(t("diagnosis.diagnose"))
+                .build_keyed(k, "diagnosis-panel-diagnose");
         if let (Some(on_diagnose), Some(request)) =
-            (&self.on_diagnose, diagnose_request(self.context))
+            (&self.callbacks.on_diagnose, diagnose_request(self.context))
         {
             let on_diagnose = Rc::clone(on_diagnose);
             button = button.on_press(move |s: &mut S| on_diagnose(s, request.clone()));
@@ -385,10 +342,9 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .label(t("common.close"))
-            .build(k)
-            .key(key);
-        let clear = self.clear_diagnosis.clone();
-        let close = self.on_close.clone();
+            .build_keyed(k, key);
+        let clear = self.callbacks.clear_diagnosis.clone();
+        let close = self.callbacks.on_close.clone();
         button = button.on_press(move |s: &mut S| {
             if let Some(clear) = &clear {
                 clear(s);
@@ -405,9 +361,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
     /// result, and the idle prompt (the fourth renders only when the
     /// other three are all clear).
     fn body(&self, k: &rune_kit::Kit) -> El {
-        let mut body = col()
-            .key("diagnosis-panel-body")
-            .w_full()
+        let mut body = layout::full_column("diagnosis-panel-body")
             .max_h(BODY_MAX_HEIGHT)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -419,10 +373,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         // `isDiagnosing`: the spinner row.
         if self.state.is_diagnosing {
             body = body.child(
-                row()
-                    .key("diagnosis-panel-diagnosing")
-                    .items_center()
-                    .gap(8.0)
+                layout::control_group("diagnosis-panel-diagnosing", 8.0)
                     .py(12.0)
                     .child(
                         Spinner::new("diagnosis-panel-diagnosing-spinner")
@@ -432,10 +383,8 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
                             .build(k.dark),
                     )
                     .child(
-                        text(t("diagnosis.diagnosing"))
-                            .key("diagnosis-panel-diagnosing-text")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        typography::caption(k, t("diagnosis.diagnosing"))
+                            .key("diagnosis-panel-diagnosing-text"),
                     ),
             );
         }
@@ -443,11 +392,9 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         // `diagnosisError`: the red card.
         if let Some(error) = &self.state.diagnosis_error {
             body = body.child(
-                text(error.clone())
+                k.error_text(error.clone(), k.ty.text_xsmall)
                     .key("diagnosis-panel-error")
                     .w_full()
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap()
                     .px(12.0)
                     .py(8.0)
@@ -468,11 +415,9 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
             && self.state.diagnosis_error.is_none()
         {
             body = body.child(
-                text(t("diagnosis.diagnose"))
+                k.muted_text(t("diagnosis.diagnose"), k.ty.text_xsmall)
                     .key("diagnosis-panel-idle")
-                    .py(8.0)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .py(8.0),
             );
         }
         body
@@ -482,9 +427,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
     /// changes list (only when non-empty), and the suggested SQL with the
     /// apply button (only when a suggestion exists).
     fn result(&self, k: &rune_kit::Kit, diagnosis: &DiagnosisResult) -> El {
-        let mut sections = col()
-            .key("diagnosis-panel-result")
-            .w_full()
+        let mut sections = layout::full_column("diagnosis-panel-result")
             .items_stretch()
             .gap(8.0);
 
@@ -496,28 +439,22 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
                 t("diagnosis.explanation"),
             ))
             .child(
-                text(diagnosis.explanation.clone())
+                k.muted_text(diagnosis.explanation.clone(), k.ty.text_xsmall)
                     .key("diagnosis-panel-explanation-text")
                     .w_full()
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
 
         // The changes (React: `diagnosis.changes.length > 0`).
         if !diagnosis.changes.is_empty() {
-            let mut list = col()
-                .key("diagnosis-panel-changes-list")
-                .w_full()
+            let mut list = layout::full_column("diagnosis-panel-changes-list")
                 .items_stretch()
                 .pl(12.0);
             for (index, change) in diagnosis.changes.iter().enumerate() {
                 list = list.child(
-                    text(change.clone())
+                    k.muted_text(change.clone(), k.ty.text_xsmall)
                         .key(format!("diagnosis-panel-change-{index}"))
                         .w_full()
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
                         .wrap(),
                 );
             }
@@ -567,16 +504,16 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
     /// compound React always runs when the suggestion exists.
     fn apply_button(&self, k: &rune_kit::Kit, sql: &str) -> El {
         let sql = sql.to_string();
-        let mut button = Button::new(t("diagnosis.applySuggested").to_string())
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
-            .icon(&ICON_ARROW_DOWN_TO_LINE)
-            .help(t("diagnosis.applySuggested"))
-            .build(k)
-            .key("diagnosis-panel-apply");
-        let apply = self.on_apply_sql.clone();
-        let clear = self.clear_diagnosis.clone();
-        let close = self.on_close.clone();
+        let mut button = button::small(
+            t("diagnosis.applySuggested").to_string(),
+            ButtonVariant::Contrast,
+        )
+        .icon(&ICON_ARROW_DOWN_TO_LINE)
+        .help(t("diagnosis.applySuggested"))
+        .build_keyed(k, "diagnosis-panel-apply");
+        let apply = self.callbacks.on_apply_sql.clone();
+        let clear = self.callbacks.clear_diagnosis.clone();
+        let close = self.callbacks.on_close.clone();
         button = button.on_press(move |s: &mut S| {
             if let Some(apply) = &apply {
                 apply(s, &sql);
@@ -597,10 +534,8 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
 /// text-transform, so the uppercase is baked in (`display_label`'s
 /// precedent in `ai_code_block_state.rs`).
 fn section_label(k: &rune_kit::Kit, key: &'static str, label: &str) -> El {
-    text(label.to_uppercase())
+    k.muted_text(label.to_uppercase(), k.ty.small_medium)
         .key(key)
         .w_full()
         .mb(4.0)
-        .font(k.ty.small_medium)
-        .color(k.c.text_muted)
 }

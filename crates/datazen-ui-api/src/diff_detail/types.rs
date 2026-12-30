@@ -8,22 +8,13 @@ pub const DIFF_DETAIL_DOM_GAP: [&str; 4] = [
     "pagination Button onClick",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataSyncOperation {
-    Insert,
-    Update,
-    Delete,
-    Unchanged,
-}
-
-impl DataSyncOperation {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            DataSyncOperation::Insert => "INSERT",
-            DataSyncOperation::Update => "UPDATE",
-            DataSyncOperation::Delete => "DELETE",
-            DataSyncOperation::Unchanged => "UNCHANGED",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DataSyncOperation {
+        Insert => "INSERT",
+        Update => "UPDATE",
+        Delete => "DELETE",
+        Unchanged => "UNCHANGED",
     }
 }
 

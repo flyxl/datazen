@@ -313,6 +313,19 @@ mod tests {
     use crate::mock_driver::{MockDriver, MockDriverOptions};
 
     #[test]
+    fn truncate_qualifies_and_quotes_each_identifier() {
+        let driver = MockDriver::new("example", MockDriverOptions::default());
+        assert_eq!(
+            driver.truncate_table_sql("public", "orders"),
+            "TRUNCATE TABLE \"public\".\"orders\""
+        );
+        assert_eq!(
+            driver.truncate_table_sql("tenant.name", "a\"b"),
+            "TRUNCATE TABLE \"tenant.name\".\"a\"\"b\""
+        );
+    }
+
+    #[test]
     fn literal_formatters_do_not_reinterpret_backslashes() {
         let text = "quote' slash\\ trailing\\\n雪 $datazen$";
         let value = Some(Value::String(text.to_string()));

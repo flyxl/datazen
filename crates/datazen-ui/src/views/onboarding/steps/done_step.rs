@@ -88,8 +88,8 @@
 // The onboarding wizard host (T114's `-step-s3` seat) is the production
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
 use rune::{col, icon, rich, row, text, Align, El, Shadow, Span, TextStyle};
@@ -188,42 +188,24 @@ impl<S: 'static> DoneStep<S> {
         }
     }
 
-    /// `state.entry`.
-    pub fn entry(mut self, entry: Entry) -> Self {
-        self.entry = entry;
-        self
+    crate::ui::setters! {
+        /// `state.entry`.
+        pub entry: Entry;
+        /// `state.aiConfigured`.
+        pub ai_configured: bool;
+        /// `state.importResult` (`None` is React's undefined).
+        pub import_result: ImportSummary => Some;
+        /// `state.connectionName` (`None` is React's undefined).
+        pub connection_name: impl Into<String> => Into::into => Some;
+        /// `state.aiLabel` (`None` is React's `null`).
+        pub ai_label: impl Into<String> => Into::into => Some;
     }
 
-    /// `state.importResult` (`None` is React's undefined).
-    pub fn import_result(mut self, result: ImportSummary) -> Self {
-        self.import_result = Some(result);
-        self
-    }
-
-    /// `state.connectionName` (`None` is React's undefined).
-    pub fn connection_name(mut self, name: impl Into<String>) -> Self {
-        self.connection_name = Some(name.into());
-        self
-    }
-
-    /// `state.aiLabel` (`None` is React's `null`).
-    pub fn ai_label(mut self, label: impl Into<String>) -> Self {
-        self.ai_label = Some(label.into());
-        self
-    }
-
-    /// `state.aiConfigured`.
-    pub fn ai_configured(mut self, configured: bool) -> Self {
-        self.ai_configured = configured;
-        self
-    }
-
-    /// `onOpen` → the host's `handleOpen`: stash the sample directive
-    /// (T114's `post_onboarding_sample()`), persist the completed
-    /// onboarding settings, then fire the window's completion action.
-    pub fn on_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// `onOpen` → the host's `handleOpen`: stash the sample directive
+        /// (T114's `post_onboarding_sample()`), persist the completed
+        /// onboarding settings, then fire the window's completion action.
+        on_open(&mut S);
     }
 
     /// Paint the step. `dark` drives the kit tokens.
@@ -327,9 +309,7 @@ impl<S: 'static> DoneStep<S> {
             // The summary card: `w-full max-w-[480px] overflow-hidden
             // rounded-xl border border-edge bg-surface`.
             .child(
-                col()
-                    .key("onboarding-step-s3-summary")
-                    .w_full()
+                crate::ui::layout::full_column("onboarding-step-s3-summary")
                     .max_w(SUMMARY_MAX_W) // max-w-[480px]
                     .radius(k.radius.lg) // rounded-xl
                     .clip_rounded(k.radius.lg) // overflow-hidden
@@ -375,10 +355,10 @@ impl<S: 'static> DoneStep<S> {
         if let Some(on_open) = self.on_open {
             open = open.on_press(move |s: &mut S| on_open(s));
         }
-        root.child(
-            open.build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
-                .key("onboard-open-datazen"),
-        ) // React data-testid, verbatim
+        root.child(open.build_keyed(
+            &crate::views::onboarding::onboarding_layout::primary_kit(k),
+            "onboard-open-datazen",
+        )) // React data-testid, verbatim
     }
 }
 

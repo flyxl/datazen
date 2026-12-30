@@ -12,7 +12,7 @@
  * as a test failure that says nothing about the guard.
  */
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
@@ -64,7 +64,7 @@ function fixture(
   /** Edge kinds by `from->to`; anything unlisted is a normal dependency. */
   kinds: Record<string, 'normal' | 'build' | 'dev'> = {},
   root = REPO_ROOT,
-): object {
+) {
   const all = [
     ...members.map((m) => ({ name: m.name, dir: m.dir as string | null })),
     ...external.map((e) => ({ name: e.name, dir: null })),
@@ -363,6 +363,26 @@ describe('checkPlatformCrateBoundaries', () => {
     },
   );
 
+  it('checks resolved Rune dependencies from the nested workspace', () => {
+    const graph = fixture(CORE, { ...clean, 'datazen-ui': ['rune'], rune: ['datazen'] });
+    const result = run({
+      ...graph,
+      workspace_members: graph.workspace_members.filter((id) => !id.includes('vendor/rune/')),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.violations.join('\n')).toMatch(/F-15.*rune .*→ datazen /);
+  });
+
+  it.each([
+    ['datazen-ui-api', 'datazen-ui'],
+    ['datazen-ui-api', 'rune'],
+    ['rune', 'datazen-ui-api'],
+    ['rune', 'datazen-ui'],
+  ])('F-15 rejects a reverse dependency from %s to %s', (from, to) => {
+    const result = run(fixture(CORE, { ...clean, [from]: [to] }));
+    expect(result.violations).toContainEqual(expect.stringContaining(`F-15  ${from} (`));
+  });
+
   it('checks vendored Rune members and keeps the shared SQL crate a leaf', () => {
     const result = run(
       fixture(CORE, {
@@ -373,6 +393,42 @@ describe('checkPlatformCrateBoundaries', () => {
     );
     expect(result.violations.join('\n')).toMatch(/F-15.*opencode.*datazen-rune-host/);
     expect(result.violations.join('\n')).toMatch(/F-16.*datazen-sql.*datazen-driver-api/);
+  });
+
+  it('keeps raw key-value command dispatch behind the provider API', () => {
+    const src = join(REPO_ROOT, 'crates/datazen-rune-host/src');
+    const modules = readdirSync(src).filter((file) => /^native_kv(?:_\w+)?\.rs$/.test(file));
+    expect(modules).toContain('native_kv.rs');
+    for (const file of modules) {
+      const source = readFileSync(join(src, file), 'utf8');
+      expect(source, file).not.toMatch(/\.\s*execute_command\s*\(/);
+      const production = source.split(/#\[cfg\(test\)\]\s*mod tests\s*\{/)[0];
+      expect(production, file).not.toMatch(/"redis-pubsub(?:-message)?"/);
+      expect(production, file).not.toMatch(/"(?:NOPERM|NOAUTH)\b/i);
+      expect(production, file).not.toMatch(
+        /"(?:redis_version|redis_mode|arch_bits|mem_fragmentation_ratio(?:_old|_new)?|durationUs|clientAddr)"/,
+      );
+      expect(production, file).not.toMatch(/DriverError::QueryFailed\(\w+\)\s+if\s+\w+\s*==/);
+    }
+  });
+
+  it('F-18 allows bundled factories and rejects direct Rune driver dependencies', () => {
+    const members = [...CORE, { name: 'datazen-driver-bundle', dir: 'crates/drivers/bundle' }];
+    const edges = {
+      ...clean,
+      'datazen-rune-host': ['datazen-driver-api', 'datazen-driver-bundle'],
+      'datazen-driver-bundle': ['datazen-driver-redis'],
+    };
+    expect(run(fixture(members, edges)).violations).toEqual([]);
+    const direct = fixture(members, { ...edges, 'datazen-rune-host': ['datazen-driver-redis'] });
+    const pattern = /F-18.*datazen-rune-host.*datazen-driver-redis/;
+    expect(run(direct).violations.join('\n')).toMatch(pattern);
+    const dormant = fixture(members, edges);
+    const host = dormant.packages.find((p) => p.name === 'datazen-rune-host');
+    Object.assign(host ?? {}, {
+      dependencies: [{ name: 'datazen-driver-redis', optional: true, rename: 'hidden' }],
+    });
+    expect(run(dormant).violations.join('\n')).toMatch(pattern);
   });
 
   it('allows the Native host to use the formatter and checks both SQL leaves', () => {

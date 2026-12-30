@@ -3,13 +3,17 @@
 //! the clear-history control. Grouping and filtering are pure ports of
 //! `historyGroups.ts`; commands go through the shared host port.
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use crate::i18n::t;
 use crate::icons::ICON_TRASH;
 use crate::support::formatters::format_last_connected;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use rune::{col, row, text, El};
 
 use super::{
@@ -19,11 +23,9 @@ use super::{
 };
 
 /// React `HISTORY_UNKNOWN_DB_KEY`.
-#[allow(dead_code)] // grouping constant; remove when the shared helper lands.
 pub const UNKNOWN_DB_KEY: &str = "__unknown_db__";
 
 /// React `QueryHistoryGroup`.
-#[allow(dead_code)] // grouping VM; remove when the shared helper lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryGroup {
     pub key: String,
@@ -32,7 +34,6 @@ pub struct HistoryGroup {
 }
 
 /// React `groupQueryHistory`, ordered by each group's newest entry.
-#[allow(dead_code)] // pure helper; remove when the shared helper lands.
 pub fn group_history(entries: &[HistoryEntryVm], unknown_label: &str) -> Vec<HistoryGroup> {
     let mut groups: Vec<HistoryGroup> = Vec::new();
     for entry in entries {
@@ -70,7 +71,6 @@ pub fn group_history(entries: &[HistoryEntryVm], unknown_label: &str) -> Vec<His
 }
 
 /// React `findGroupForDatabase`.
-#[allow(dead_code)] // pure helper; remove when the shared helper lands.
 pub fn find_group<'a>(
     groups: &'a [HistoryGroup],
     database: Option<&str>,
@@ -83,7 +83,6 @@ pub fn find_group<'a>(
 }
 
 /// Build the history aside into `layer`.
-#[allow(dead_code)] // panel builder; remove when the query host wires the sidebar.
 pub fn build<S: 'static>(
     vm: &SidebarSectionVm,
     on_action: &Option<QuerySidebarActionFn<S>>,
@@ -106,21 +105,11 @@ pub fn build<S: 'static>(
         }),
         dark,
     );
-    let mut header = row()
-        .key("query-history-header")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    let mut header = layout::flexible_aligned_row("query-history-header", 8.0)
         .justify_between()
         .px(12.0)
         .py(8.0)
-        .child(
-            text(t("query.historyTitle"))
-                .key("query-history-title")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        .child(typography::caption(k, t("query.historyTitle")).key("query-history-title"));
     if !vm.history.is_empty() {
         header = header.child(clear);
         if let Some(callback) = on_action.clone() {
@@ -143,11 +132,10 @@ pub fn build<S: 'static>(
         aside = aside.child(scope_row(vm, on_action, dark));
         if vm.scope_fallback(&groups) {
             aside = aside.child(
-                row().key(FALLBACK_KEY).w_full().px(12.0).py(6.0).child(
-                    text(t("query.historyScopeFallbackHint"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                ),
+                layout::full_row(FALLBACK_KEY)
+                    .px(12.0)
+                    .py(6.0)
+                    .child(typography::caption(k, t("query.historyScopeFallbackHint"))),
             );
         }
     }
@@ -164,23 +152,13 @@ pub fn build<S: 'static>(
         if vm.history_scope == HistoryScope::Current {
             if let Some(group) = find_group(&groups, vm.selected_database.as_deref()) {
                 aside = aside.child(
-                    row()
-                        .key("history-current-db")
-                        .w_full()
+                    layout::full_row("history-current-db")
                         .gap(4.0)
                         .px(12.0)
                         .py(6.0)
-                        .child(
-                            text(t("query.database"))
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_muted),
-                        )
-                        .child(text(":").font(k.ty.text_xsmall).color(k.c.text_muted))
-                        .child(
-                            text(group.label.clone())
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_base),
-                        ),
+                        .child(typography::caption(k, t("query.database")))
+                        .child(typography::caption(k, ":"))
+                        .child(typography::compact(k, group.label.clone())),
                 );
             }
         }
@@ -188,16 +166,12 @@ pub fn build<S: 'static>(
             if let Some(label) = section.label.as_deref() {
                 let label_text = format!("{label} ({})", section.items.len());
                 aside = aside.child(
-                    row()
-                        .key(format!("history-group-{section_at}"))
-                        .w_full()
+                    layout::full_row(format!("history-group-{section_at}"))
                         .px(12.0)
                         .py(4.0)
                         .child(
-                            text(label_text)
-                                .key(format!("history-group-text-{section_at}"))
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_muted),
+                            typography::caption(k, label_text)
+                                .key(format!("history-group-text-{section_at}")),
                         )
                         .child(row().key(GROUP_LABEL_KEY).size(0.0, 0.0).a11y_hidden()),
                 );
@@ -212,12 +186,10 @@ pub fn build<S: 'static>(
 
 fn center_text(key: &str, message: &str, dark: bool) -> El {
     let k = kit(dark);
-    row().key(key).w_full().px(12.0).py(16.0).child(
-        text(message.to_owned())
-            .key(format!("{key}-text"))
-            .font(k.ty.text_small)
-            .color(k.c.text_muted),
-    )
+    layout::full_row(key)
+        .px(12.0)
+        .py(16.0)
+        .child(typography::secondary(k, message.to_owned()).key(format!("{key}-text")))
 }
 
 pub(crate) fn search_row<S: 'static>(
@@ -231,9 +203,7 @@ pub(crate) fn search_row<S: 'static>(
         .height(30.0)
         .grow()
         .pad_x(8.0)
-        .radius(4.0)
-        .fill(k.c.page)
-        .border(1.0, k.c.border_base)
+        .framed(k, 4.0, k.c.page)
         .text_style(k.ty.text_small)
         .placeholder(t("query.searchHistory"));
     if let Some(edit) = search_edit {
@@ -242,10 +212,7 @@ pub(crate) fn search_row<S: 'static>(
         field = field.disabled(true);
     }
     let _ = on_action; // search text is owned by the host's TextEdit accessor
-    row()
-        .key("query-history-search-row")
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_row("query-history-search-row")
         .gap(8.0)
         .px(8.0)
         .py(6.0)
@@ -261,16 +228,12 @@ pub(crate) fn scope_row<S: 'static>(
     let k = kit(dark);
     let current = vm.history_scope == HistoryScope::Current;
     let make = |key: &str, label: &str, active: bool, scope: HistoryScope| {
-        let mut button = row()
-            .key(key.to_owned())
+        let mut button = crate::ui::button::action(key.to_owned(), label.to_owned())
             .h(20.0)
             .shrink()
             .center_y()
             .px(8.0)
             .radius(crate::ui::BUTTON_RADIUS)
-            .role("button")
-            .label(label.to_owned())
-            .focusable(true)
             .checked(active)
             .child(
                 text(label.to_owned())
@@ -293,10 +256,7 @@ pub(crate) fn scope_row<S: 'static>(
         }
         button
     };
-    row()
-        .key("query-history-scope-row")
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_row("query-history-scope-row")
         .flex_wrap()
         .gap(4.0)
         .px(8.0)
@@ -367,8 +327,7 @@ pub(crate) fn history_entry_content(
 ) -> El {
     let k = kit(dark);
     col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(4.0)
         .px(12.0)
         .py(8.0)
@@ -379,14 +338,10 @@ pub(crate) fn history_entry_content(
                 .font(rune::TextStyle::new(12.0, 400.0).mono().lh(16.0))
                 .color(k.c.text_weak)
                 .truncate()
-                .w_full()
-                .min_w(0.0),
+                .fit_width(),
         )
         .child(
-            row()
-                .key(format!("history-meta-{section_at}-{item_at}"))
-                .w_full()
-                .min_w(0.0)
+            layout::flexible_row(format!("history-meta-{section_at}-{item_at}"))
                 .flex_wrap()
                 .gap(8.0)
                 .center_y()
@@ -405,10 +360,8 @@ pub(crate) fn history_entry_content(
                     }),
                 )
                 .children(metadata.iter().enumerate().map(|(part, value)| {
-                    text(value.clone())
+                    k.muted_text(value.clone(), rune::TextStyle::new(11.0, 400.0).lh(16.0))
                         .key(format!("history-time-{section_at}-{item_at}-{part}"))
-                        .font(rune::TextStyle::new(11.0, 400.0).lh(16.0))
-                        .color(k.c.text_muted)
                         .min_w(0.0)
                         .wrap()
                 })),

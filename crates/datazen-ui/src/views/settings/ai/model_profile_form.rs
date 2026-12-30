@@ -103,10 +103,11 @@
 // `ModelProfileDialog` (T065) and the first-run journey's AI step are the
 // production consumers; until they land this crate's tests are the only
 // callers.
-#![allow(dead_code)]
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
 use rune::{col, el, row, text, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use datazen_ui_api::{
     AiDataEgressLevel, AiProviderType, AiToolPermissionPolicy, ModelInfo, ProviderListItem,
@@ -283,10 +284,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         if draft.show_high_risk_modal {
             self.high_risk_dialog(dark, layer);
         }
-        col()
-            .key(self.key)
-            .w_full()
-            .gap(16.0)
+        layout::stack(self.key, 16.0)
             .child(tabs)
             .child(body)
             .child(actions)
@@ -315,9 +313,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         // buttons row and a full-width hairline under it (a w_full border
         // CHILD of the row would push the row past its container — the
         // onboarding inline variant caught it escaping the window).
-        col()
-            .key(format!("{}-tabs", self.key))
-            .w_full()
+        layout::full_column(format!("{}-tabs", self.key))
             .child(row().w_full().child(basic).child(safety))
             .child(
                 el().key(format!("{}-tabs-border", self.key))
@@ -344,14 +340,11 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         };
         let label_text = label.to_owned();
         let on_set_tab = self.slots.on_set_tab;
-        let button = Button::new(label.to_owned())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+        let button = button::regular(label.to_owned(), ButtonVariant::Ghost)
             .icon(icon)
             .label_with(move |font, _ink| text(label_text.clone()).font(font).color(ink))
             .on_press(move |s: &mut S| (on_set_tab)(s, tab))
-            .build(k)
-            .key(format!("{}-tab-{name}", self.key));
+            .build_keyed(k, format!("{}-tab-{name}", self.key));
         // The active tab's 2pt accent underline (React's `border-b-2`).
         col()
             .key(format!("{}-tab-{name}-group", self.key))
@@ -399,21 +392,16 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let on_validate = self.slots.on_validate;
         let validate_group =
             (on_validate.is_some() || self.show_disabled_catalog_actions).then(|| {
-                let mut validate = Button::new(validate_label)
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Large)
+                let mut validate = button::large(validate_label, ButtonVariant::Neutral)
                     .disabled(validating || on_validate.is_none());
                 if let Some(on_validate) = on_validate.filter(|_| !validating) {
                     validate = validate.on_press(move |state: &mut S| (on_validate)(state));
                 }
-                let validate = validate.build(k).key("ai-profile-validate");
+                let validate = validate.build_keyed(k, "ai-profile-validate");
                 // React's validated state prefixes the emerald check glyph (the
                 // glyph rides beside the button — see the deltas above).
                 if validate_ok && !validating {
-                    row()
-                        .key("ai-profile-validate-group")
-                        .gap(4.0)
-                        .center_y()
+                    layout::control_group("ai-profile-validate-group", 4.0)
                         .child(
                             rune::icon(&ICON_CIRCLE_CHECK, 14.0)
                                 .key("ai-profile-validate-check")
@@ -427,53 +415,41 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
         let mut buttons = None;
         if self.variant == FormVariant::Dialog {
-            let mut cancel = Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large);
+            let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
             let on_cancel = self.slots.on_cancel;
             cancel = cancel.on_press(move |state: &mut S| (on_cancel)(state));
-            let mut save = Button::new(if draft.saving {
-                t("settings.ai.saving")
-            } else {
-                t("common.save")
-            })
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Large)
+            let mut save = button::large(
+                if draft.saving {
+                    t("settings.ai.saving")
+                } else {
+                    t("common.save")
+                },
+                ButtonVariant::Submit,
+            )
             .disabled(draft.saving);
             if !draft.saving {
                 let on_save = self.slots.on_save;
                 save = save.on_press(move |state: &mut S| (on_save)(state));
             }
             buttons = Some(
-                row()
-                    .key(format!("{}-actions-buttons", self.key))
-                    .gap(8.0)
-                    .center_y()
-                    .child(cancel.build(k).key("ai-profile-cancel"))
-                    .child(save.build(k).key("ai-profile-save")),
+                layout::control_group(format!("{}-actions-buttons", self.key), 8.0)
+                    .child(cancel.build_keyed(k, "ai-profile-cancel"))
+                    .child(save.build_keyed(k, "ai-profile-save")),
             );
         }
 
         // React: `mt-4 flex items-center gap-3 border-t border-edge pt-4`,
         // `justify-between` only in the dialog variant.
         let content = match buttons {
-            Some(buttons) => row()
-                .key(format!("{}-actions-row", self.key))
-                .w_full()
+            Some(buttons) => layout::full_row(format!("{}-actions-row", self.key))
                 .justify_between()
                 .center_y()
                 .children(validate_group)
                 .child(buttons),
-            None => row()
-                .key(format!("{}-actions-row", self.key))
-                .w_full()
-                .gap(12.0)
-                .center_y()
+            None => layout::aligned_row(format!("{}-actions-row", self.key), 12.0)
                 .children(validate_group),
         };
-        col()
-            .key(format!("{}-actions", self.key))
-            .w_full()
+        layout::full_column(format!("{}-actions", self.key))
             .mt(16.0)
             .gap(16.0)
             // The `border-t` divider (no single-side borders in Rune).
@@ -516,13 +492,9 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                     .wrap(),
             );
 
-        let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
+        let cancel = button::small(t("common.cancel"), ButtonVariant::Neutral)
             .on_press(move |state: &mut S| (on_cancel)(state));
-        let confirm = Button::new(t("common.confirm"))
-            .variant(ButtonVariant::Danger)
-            .control_size(ControlSize::Small)
+        let confirm = button::small(t("common.confirm"), ButtonVariant::Danger)
             .on_press(move |state: &mut S| (on_confirm)(state));
 
         let dialog = Dialog::new(
@@ -533,28 +505,21 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         .width(448.0) // React's max-w-md
         .fit()
         .child(
-            col()
-                .key("ai-profile-high-risk-body")
-                .w_full()
-                .gap(16.0)
+            layout::stack("ai-profile-high-risk-body", 16.0)
                 .child(warning)
                 .child(
-                    row()
-                        .key("ai-profile-high-risk-buttons")
-                        .w_full()
+                    layout::full_row("ai-profile-high-risk-buttons")
                         .gap(8.0)
                         .justify_end()
                         .child(
                             cancel
-                                .build(&k)
-                                .key("ai-profile-high-risk-cancel")
+                                .build_keyed(&k, "ai-profile-high-risk-cancel")
                                 .h(28.0)
                                 .px(8.0),
                         )
                         .child(
                             confirm
-                                .build(&k)
-                                .key("ai-profile-confirm-risk")
+                                .build_keyed(&k, "ai-profile-confirm-risk")
                                 .h(28.0)
                                 .px(8.0),
                         ),

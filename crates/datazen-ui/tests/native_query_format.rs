@@ -3,8 +3,7 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 use datazen_ui::{app_key, app_poll, test_support::*};
 use datazen_ui_api::native_sql_format::{
     options_from_settings, NativeSqlFormatContext, NativeSqlFormatDelivery, NativeSqlFormatError,
-    NativeSqlFormatLanguage, NativeSqlFormatRequest,
-    NATIVE_SQL_FORMAT_MAX_OUTPUT_BYTES,
+    NativeSqlFormatLanguage, NativeSqlFormatRequest, NATIVE_SQL_FORMAT_MAX_OUTPUT_BYTES,
 };
 use rune::{Ime, Key, KeyEvent, Mods};
 use serde_json::json;
@@ -21,21 +20,27 @@ struct Wire {
 
 struct Adapter(Rc<RefCell<Wire>>);
 
-impl DesktopAdapter for Adapter {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> { Ok(Vec::new()) }
-    fn read_table_page(
-        &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> { Err(DESKTOP_NOT_IMPLEMENTED.to_owned()) }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+datazen_ui_api::default_desktop_ports!(Adapter, except QueryPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Adapter {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
     }
+}
+
+impl datazen_ui_api::ports::QueryPort for Adapter {
     fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
         self.0.borrow().picker.clone()
     }
+
     fn native_sql_format_context(&self) -> Option<NativeSqlFormatContext> {
         self.0.borrow().context.clone()
     }
-    fn begin_native_sql_format(&mut self, request: NativeSqlFormatRequest) -> Result<(), NativeSqlFormatError> {
+
+    fn begin_native_sql_format(
+        &mut self,
+        request: NativeSqlFormatRequest,
+    ) -> Result<(), NativeSqlFormatError> {
         let mut wire = self.0.borrow_mut();
         if let Some(error) = wire.begin_error {
             return Err(error);
@@ -43,29 +48,57 @@ impl DesktopAdapter for Adapter {
         wire.requests.push(request);
         Ok(())
     }
+
     fn poll_native_sql_format(&mut self) -> Option<NativeSqlFormatDelivery> {
         self.0.borrow_mut().replies.pop_front()
     }
+
     fn cancel_native_sql_format(&mut self, generation: u64) {
         self.0.borrow_mut().cancelled.push(generation);
     }
 }
 
-fn mounted(doc: &str, settings: serde_json::Value, shortcut: &str)
-    -> (Runtime<AppState>, Rc<RefCell<Wire>>, u32)
-{
+impl datazen_ui_api::ports::TablePort for Adapter {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err(DESKTOP_NOT_IMPLEMENTED.to_owned())
+    }
+}
+
+impl DesktopAdapter for Adapter {}
+
+fn mounted(
+    doc: &str,
+    settings: serde_json::Value,
+    shortcut: &str,
+) -> (Runtime<AppState>, Rc<RefCell<Wire>>, u32) {
     let mut rt = runtime();
     let target = NativeQueryDatabase {
-        connection_id: "local".into(), database: "main".into(),
+        connection_id: "local".into(),
+        database: "main".into(),
     };
     let wire = Rc::new(RefCell::new(Wire {
         context: Some(NativeSqlFormatContext {
-            session_generation: 7, default_target: target.clone(),
+            session_generation: 7,
+            default_target: target.clone(),
             language: NativeSqlFormatLanguage::Sqlite,
             options: options_from_settings(&settings).unwrap(),
             shortcut: Some(shortcut.to_owned()),
         }),
-        picker: Some(QueryDatabaseContext { current: target, choices: vec!["main".into(), "other".into()] }),
+        picker: Some(QueryDatabaseContext {
+            current: target,
+            choices: vec!["main".into(), "other".into()],
+        }),
         ..Default::default()
     }));
     rt.on_key = Some(app_key);
@@ -93,25 +126,42 @@ fn key(rt: &mut Runtime<AppState>, key: Key, mods: Mods) {
 }
 
 fn primary() -> Mods {
-    Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), logo: cfg!(target_os = "macos"),
-           ..Mods::default() }
+    Mods {
+        cmd: true,
+        ctrl: !cfg!(target_os = "macos"),
+        logo: cfg!(target_os = "macos"),
+        ..Mods::default()
+    }
 }
 
 fn stock_format(rt: &mut Runtime<AppState>) {
-    key(rt, Key::Command('f'), Mods { shift: true, ..primary() });
+    key(
+        rt,
+        Key::Command('f'),
+        Mods {
+            shift: true,
+            ..primary()
+        },
+    );
 }
 
 fn reply(wire: &Rc<RefCell<Wire>>, generation: u64, result: Result<String, NativeSqlFormatError>) {
-    wire.borrow_mut().replies.push_back(NativeSqlFormatDelivery { generation, result });
+    wire.borrow_mut()
+        .replies
+        .push_back(NativeSqlFormatDelivery { generation, result });
 }
 
 #[test]
 fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     let before = "select 1;\r\n    select 'q;z', lower('M') where true and false;\r\nselect 3;";
-    let (mut rt, wire, _) = mounted(before, json!({"sqlFormatOptions": {
-        "indentStyle": "4spaces", "keywordCase": "lower",
-        "breakBeforeBooleanOperators": false, "linesBetweenQueries": 2,
-    }}), "Mod-Shift-f");
+    let (mut rt, wire, _) = mounted(
+        before,
+        json!({"sqlFormatOptions": {
+            "indentStyle": "4spaces", "keywordCase": "lower",
+            "breakBeforeBooleanOperators": false, "linesBetweenQueries": 2,
+        }}),
+        "Mod-Shift-f",
+    );
     tap(&mut rt, "sql-editor-scroll");
     let from = before.find("select 'q").unwrap();
     let to = before.rfind("\r\n").unwrap();
@@ -121,7 +171,9 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     tap(&mut rt, "sql-format");
     let generation = {
         let wire = wire.borrow();
-        let [job] = wire.requests.as_slice() else { panic!("exactly one accepted toolbar job") };
+        let [job] = wire.requests.as_slice() else {
+            panic!("exactly one accepted toolbar job")
+        };
         assert_eq!(job.sql, &before[from..to]);
         assert_eq!(job.session_generation, 7);
         assert_eq!(job.target.database, "main");
@@ -136,13 +188,21 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     assert_eq!(rt.state.sql.selection(), &selection);
     // Actual formatter oracle text, with the engine replaced only in the
     // mounted test. No filesystem, DB or side process implements this test port.
-    reply(&wire, generation, Ok("select\n    'q;z',\n    lower('M')\nwhere\n    true and\n    false;".to_owned()));
+    reply(
+        &wire,
+        generation,
+        Ok("select\n    'q;z',\n    lower('M')\nwhere\n    true and\n    false;".to_owned()),
+    );
     rt.frame(1.0 / 25.0);
     let expected = "select 1;\r\n    select\n        'q;z',\n        lower('M')\n    where\n        true and\n        false;\r\nselect 3;";
     assert_eq!(rt.state.sql.doc(), expected);
-    assert_eq!(rt.state.sql.selection().main(), sql_editor::Sel {
-        anchor: from, head: expected.rfind("\r\n").unwrap(),
-    });
+    assert_eq!(
+        rt.state.sql.selection().main(),
+        sql_editor::Sel {
+            anchor: from,
+            head: expected.rfind("\r\n").unwrap(),
+        }
+    );
     assert_eq!(rt.state.sql.undo_stack.len(), 1);
     key(&mut rt, Key::Command('z'), primary());
     assert_eq!(rt.state.sql.doc(), before);
@@ -157,12 +217,29 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
     let (mut rt, wire, a) = mounted(before, json!({}), "Mod-Alt-F8");
     tap(&mut rt, "sql-editor-scroll");
     rt.state.sql.set_main_caret(before.rfind("2").unwrap());
-    let custom = |rt: &mut Runtime<AppState>| key(rt, Key::Function(8), Mods { alt: true, ..primary() });
+    let custom = |rt: &mut Runtime<AppState>| {
+        key(
+            rt,
+            Key::Function(8),
+            Mods {
+                alt: true,
+                ..primary()
+            },
+        )
+    };
     stock_format(&mut rt);
-    assert!(wire.borrow().requests.is_empty(), "custom binding replaces stock");
+    assert!(
+        wire.borrow().requests.is_empty(),
+        "custom binding replaces stock"
+    );
     custom(&mut rt);
     custom(&mut rt);
-    let generations = wire.borrow().requests.iter().map(|job| job.generation).collect::<Vec<_>>();
+    let generations = wire
+        .borrow()
+        .requests
+        .iter()
+        .map(|job| job.generation)
+        .collect::<Vec<_>>();
     assert_eq!(generations.len(), 2);
     assert_eq!(wire.borrow().cancelled, [generations[0]]);
     reply(&wire, generations[0], Ok("MUST NOT APPLY".to_owned()));
@@ -183,7 +260,11 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
     assert_eq!(rt.state.sql.doc(), "");
     assert!(rt.state.select_tab(a));
     rt.frame(0.0);
-    assert_eq!(rt.state.sql.doc(), formatted, "no late editing of a parked draft");
+    assert_eq!(
+        rt.state.sql.doc(),
+        formatted,
+        "no late editing of a parked draft"
+    );
     assert!(rt.state.query_result_tabs.is_empty());
 }
 
@@ -207,7 +288,12 @@ fn native_query_format_refuses_ime_substitution_setting_and_scope_changes() {
 
     stock_format(&mut rt);
     let old = wire.borrow().requests.last().unwrap().generation;
-    wire.borrow_mut().context.as_mut().unwrap().options.lines_between_queries = 3;
+    wire.borrow_mut()
+        .context
+        .as_mut()
+        .unwrap()
+        .options
+        .lines_between_queries = 3;
     reply(&wire, old, Ok("STALE SETTING".to_owned()));
     rt.frame(1.0 / 25.0);
     assert!(wire.borrow().cancelled.contains(&old));
@@ -241,12 +327,19 @@ fn native_query_format_unsupported_docks_noop_and_output_limit_do_not_edit() {
     let (mut rt, wire, _) = mounted(source, json!({}), "Mod-Shift-f");
     tap(&mut rt, "sql-find-open");
     stock_format(&mut rt);
-    assert!(wire.borrow().requests.is_empty(), "focused search cannot format the editor");
+    assert!(
+        wire.borrow().requests.is_empty(),
+        "focused search cannot format the editor"
+    );
     assert_eq!(rt.state.sql.doc(), source);
 
     tap(&mut rt, "sql-editor-scroll");
-    for response in [Ok(source.to_owned()), Err(NativeSqlFormatError::Rejected),
-                     Ok(" ".to_owned()), Ok("x".repeat(NATIVE_SQL_FORMAT_MAX_OUTPUT_BYTES + 1))] {
+    for response in [
+        Ok(source.to_owned()),
+        Err(NativeSqlFormatError::Rejected),
+        Ok(" ".to_owned()),
+        Ok("x".repeat(NATIVE_SQL_FORMAT_MAX_OUTPUT_BYTES + 1)),
+    ] {
         stock_format(&mut rt);
         let live = wire.borrow().requests.last().unwrap().generation;
         reply(&wire, live, response);
@@ -257,7 +350,10 @@ fn native_query_format_unsupported_docks_noop_and_output_limit_do_not_edit() {
     let accepted = wire.borrow().requests.len();
     wire.borrow_mut().context = None;
     tap(&mut rt, "sql-format");
-    assert_eq!(rt.state.query_notice.as_deref(), Some("Format is not available in this host"));
+    assert_eq!(
+        rt.state.query_notice.as_deref(),
+        Some("Format is not available in this host")
+    );
     assert_eq!(wire.borrow().requests.len(), accepted);
 }
 
@@ -288,7 +384,10 @@ fn native_query_format_keeps_a_saved_close_tab_chord_in_the_focused_editor() {
 
         key(&mut rt, Key::Command('w'), primary());
 
-        assert_eq!(rt.state.tabs.selected().map(|selected| selected.id), Some(tab));
+        assert_eq!(
+            rt.state.tabs.selected().map(|selected| selected.id),
+            Some(tab)
+        );
         assert_eq!(rt.state.sql.doc(), source);
         let state = wire.borrow();
         if source.is_empty() {
@@ -308,8 +407,14 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
     rt.state.sql.set_main_selection(8, 0);
     let select = rt.state.sql.selection().clone();
     for (error, notice) in [
-        (NativeSqlFormatError::Limit, "This SQL is too large to format."),
-        (NativeSqlFormatError::Unavailable, "The local SQL formatter is unavailable."),
+        (
+            NativeSqlFormatError::Limit,
+            "This SQL is too large to format.",
+        ),
+        (
+            NativeSqlFormatError::Unavailable,
+            "The local SQL formatter is unavailable.",
+        ),
     ] {
         wire.borrow_mut().begin_error = None;
         stock_format(&mut rt);

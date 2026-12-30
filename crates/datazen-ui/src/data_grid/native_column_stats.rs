@@ -1,7 +1,6 @@
 //! Own the column statistics dialog by its live table tab and exact read.
-use datazen_ui_api::{
-    native_column_stats::NativeColumnStats, AdapterJob, NativeStructureTarget, TabKind,
-};
+use crate::support::catalog::TableMatch;
+use datazen_ui_api::{native_column_stats::NativeColumnStats, AdapterJob, NativeStructureTarget};
 use rune::{El, Tx};
 
 use super::freeze::{column_header_lease, HeaderLease};
@@ -39,28 +38,11 @@ pub(super) fn table_target(state: &AppState) -> Option<NativeStructureTarget> {
         }
         bound.clone()
     } else {
-        let tab = state.tabs.selected()?;
-        if tab.kind != TabKind::Table || state.grid.table_label() != tab.title {
+        let tab = state.tabs.selected_table()?;
+        if state.grid.table_label() != tab.title {
             return None;
         }
-        let mut locations = state
-            .desktop_catalog
-            .as_ref()?
-            .databases
-            .iter()
-            .flat_map(|db| db.schemas.iter().map(move |schema| (db, schema)))
-            .filter(|(_, schema)| schema.tables.contains(&tab.title));
-        let (db, schema) = locations.next()?;
-        if locations.next().is_some() {
-            return None;
-        }
-        NativeStructureTarget {
-            connection: state.desktop_connection.clone()?,
-            session: state.navigator_value_search_session_generation?,
-            database: db.name.clone(),
-            schema: schema.name.clone(),
-            table: tab.title.clone(),
-        }
+        state.catalog_table_target(&tab.title, TableMatch::OneSchema)?
     };
     Some(target)
 }

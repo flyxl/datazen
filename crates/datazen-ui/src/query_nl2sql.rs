@@ -125,13 +125,7 @@ fn flatten_context_entries(entries: &[datazen_ui_api::ContextEntry], into: &mut 
 
 fn database_dialect(state: &AppState, connection_id: &str) -> String {
     state
-        .desktop_connections
-        .as_ref()
-        .and_then(|connections| {
-            connections
-                .iter()
-                .find(|connection| connection.id == connection_id)
-        })
+        .desktop_profile(connection_id)
         .map(|connection| connection.engine.clone())
         .unwrap_or_else(|| "sql".to_owned())
 }

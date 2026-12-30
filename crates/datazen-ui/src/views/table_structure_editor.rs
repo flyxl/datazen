@@ -25,11 +25,15 @@
 mod columns;
 mod indexes;
 
+use crate::ui::bind_action as emit;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El, ScrollSpec, TextEdit};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::structure_editor::control_hints::cap_enabled;
@@ -60,7 +64,6 @@ pub const PLAN_KEY: &str = "plan-preview";
 pub const PLAN_CLOSE_KEY: &str = "plan-close";
 
 /// React `mode: 'create' | 'alter'`.
-#[allow(dead_code)] // VM mirror; remove when the host owns the editor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditorMode {
     #[default]
@@ -69,7 +72,6 @@ pub enum EditorMode {
 }
 
 /// Host-owned projection of the props plus the `useState` values.
-#[allow(dead_code)] // VM surface; remove when the host wires the editor.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StructureEditorVm {
     pub mode: EditorMode,
@@ -100,7 +102,6 @@ pub struct StructureEditorVm {
     pub table_name_edit: TextEdit,
 }
 
-#[allow(dead_code)] // pure helpers; remove with the host.
 impl StructureEditorVm {
     /// React `resolveUiConfig(...)`: null unless the config exists and is not
     /// explicitly disabled (`enabled === false`).
@@ -197,7 +198,6 @@ impl StructureEditorVm {
 }
 
 /// Every interaction the editor emits.
-#[allow(dead_code)] // host port; remove when the host wires the editor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureEditorAction {
     Back,
@@ -216,25 +216,11 @@ pub enum StructureEditorAction {
     ConfirmApply(bool),
 }
 
-#[allow(dead_code)] // host port; remove when the host wires the editor.
 pub type StructureEditorActionFn<S> = Rc<dyn Fn(&mut S, StructureEditorAction) + 'static>;
-
-fn emit<S: 'static>(
-    on_action: &Option<StructureEditorActionFn<S>>,
-    action: StructureEditorAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
 
 pub type StructureEditorAccess<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut StructureEditorVm>;
 
 /// Build the editor into `layer`.
-#[allow(dead_code)] // view entry; remove when the host wires the editor.
 pub fn build<S: 'static>(
     vm: &StructureEditorVm,
     on_action: &Option<StructureEditorActionFn<S>>,
@@ -245,19 +231,16 @@ pub fn build<S: 'static>(
     let k = kit(dark);
     if !vm.supported() {
         layer.push(
-            col().key(UNSUPPORTED_KEY).w_full().h_full().center().child(
-                text(t("structEditor.notSupported"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            ),
+            layout::full_column(UNSUPPORTED_KEY)
+                .h_full()
+                .center()
+                .child(typography::secondary(k, t("structEditor.notSupported"))),
         );
         return;
     }
     if vm.loading {
         layer.push(
-            col()
-                .key(LOADING_KEY)
-                .w_full()
+            layout::full_column(LOADING_KEY)
                 .h_full()
                 .center()
                 .gap(8.0)
@@ -266,25 +249,17 @@ pub fn build<S: 'static>(
                         .size(SpinnerSize::Lg)
                         .build(dark),
                 )
-                .child(
-                    text(t("common.loadingTableStructure"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
+                .child(typography::secondary(k, t("common.loadingTableStructure"))),
         );
         return;
     }
 
-    let mut root = col().key(ROOT_KEY).w_full().h_full().min_h(0.0).min_w(0.0);
+    let mut root = layout::full_column(ROOT_KEY).h_full().min_h(0.0).min_w(0.0);
 
     let palette = crate::ui::theme::colors(dark);
 
     // ── Toolbar ───────────────────────────────────────────────────────
-    let mut toolbar = row()
-        .key("struct-editor-toolbar")
-        .w_full()
-        .gap(16.0)
-        .center_y()
+    let mut toolbar = layout::aligned_row("struct-editor-toolbar", 16.0)
         .px(16.0)
         .py(12.0)
         .fill(palette.surface_alt)
@@ -300,12 +275,7 @@ pub fn build<S: 'static>(
             dark,
         ));
     }
-    toolbar = toolbar.child(
-        text(vm.title())
-            .key(TITLE_KEY)
-            .font(k.ty.ui_medium)
-            .color(k.c.text_base),
-    );
+    toolbar = toolbar.child(k.base_text(vm.title(), k.ty.ui_medium).key(TITLE_KEY));
     if let Some(database) = vm.database.as_deref() {
         toolbar = toolbar.child(
             text(database.to_owned())
@@ -400,46 +370,30 @@ pub fn build<S: 'static>(
                 });
         }
         root = root.child(
-            row()
-                .key("struct-editor-name-row")
-                .w_full()
-                .gap(12.0)
-                .center_y()
+            layout::aligned_row("struct-editor-name-row", 12.0)
                 .px(16.0)
                 .py(12.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], palette.edge)
-                .child(
-                    text(t("structEditor.tableName"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                )
+                .child(typography::secondary(k, t("structEditor.tableName")))
                 .child(name_field.build(dark)),
         );
     }
 
     // ── Draft areas (column table + add control, index section) ───────
     root = root.child(
-        col()
-            .key("struct-editor-drafts")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        layout::pane("struct-editor-drafts")
             .min_w(0.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
             .child(
-                row()
-                    .key(COLUMN_TABLE_KEY)
-                    .w_full()
+                layout::full_row(COLUMN_TABLE_KEY)
                     .min_h(0.0)
                     .min_w(0.0)
                     .child(columns::build(vm, edit.clone(), on_action.clone(), dark)),
             )
             .child(
-                row()
-                    .key("struct-editor-add-column-row")
-                    .w_full()
+                layout::full_row("struct-editor-add-column-row")
                     .px(16.0)
                     .py(12.0)
                     .child(toolbar_button::<S>(
@@ -457,23 +411,15 @@ pub fn build<S: 'static>(
                     )),
             )
             .child(
-                col()
-                    .key("struct-editor-index-section")
-                    .w_full()
+                layout::full_column("struct-editor-index-section")
                     .px(16.0)
                     .py(8.0)
                     .child(
-                        row()
-                            .key("struct-editor-index-header")
-                            .w_full()
+                        layout::full_row("struct-editor-index-header")
                             .center_y()
                             .justify_between()
                             .py(8.0)
-                            .child(
-                                text(t("structEditor.indexes"))
-                                    .font(k.ty.text_small)
-                                    .color(k.c.text_muted),
-                            )
+                            .child(typography::secondary(k, t("structEditor.indexes")))
                             .child(toolbar_button::<S>(
                                 ADD_INDEX_KEY,
                                 t("structEditor.addIndex").to_owned(),
@@ -489,9 +435,7 @@ pub fn build<S: 'static>(
                             )),
                     )
                     .child(
-                        row()
-                            .key("structure-index-table")
-                            .w_full()
+                        layout::full_row("structure-index-table")
                             .min_h(0.0)
                             .min_w(0.0)
                             .child(indexes::build(vm, edit, dark)),
@@ -501,11 +445,9 @@ pub fn build<S: 'static>(
 
     if !vm.error.is_empty() {
         root = root.child(
-            row().key(ERROR_KEY).w_full().px(16.0).py(8.0).child(
-                text(vm.error.clone())
+            layout::full_row(ERROR_KEY).px(16.0).py(8.0).child(
+                k.error_text(vm.error.clone(), k.ty.text_small)
                     .key("struct-editor-error-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.danger.fg)
                     .wrap_anywhere()
                     .min_w(0.0),
             ),
@@ -559,18 +501,19 @@ fn toolbar_button<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut button = Button::new(label.clone())
-        .variant(if action == StructureEditorAction::Execute {
+    let mut button = crate::ui::button::small(
+        label.clone(),
+        if action == StructureEditorAction::Execute {
             ButtonVariant::Submit
         } else {
             ButtonVariant::Outline
-        })
-        .control_size(ControlSize::Small)
-        .disabled(disabled)
-        .build(k)
-        .h(32.0)
-        .key(key.to_owned())
-        .label(label.clone());
+        },
+    )
+    .disabled(disabled)
+    .build(k)
+    .h(32.0)
+    .key(key.to_owned())
+    .label(label.clone());
     if let Some(help) = help {
         button = button.help(help);
     }

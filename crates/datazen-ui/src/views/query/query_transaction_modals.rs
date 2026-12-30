@@ -19,10 +19,11 @@
 //! to the editor's real pinned runtime session. Favorite save remains owned by
 //! its existing host.
 
+use crate::ui::button;
 use std::rc::Rc;
 
 use rune::{TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 
@@ -38,7 +39,6 @@ pub use favorite::{
 pub use unclosed::{BODY_KEY, CANCEL_KEY, CONFIRM_KEY, UNCLOSED_KEY};
 
 /// React `QueryTransactionModalsProps` as a cloneable VM.
-#[allow(dead_code)] // VM mirror; remove when the query-panel host wires the modals.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryTransactionModalsVm {
     pub tx_unclosed_open: bool,
@@ -48,7 +48,6 @@ pub struct QueryTransactionModalsVm {
 }
 
 /// React `FavoriteNameDialogProps` as a cloneable VM.
-#[allow(dead_code)] // VM mirror; remove when the query-panel host wires the dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FavoriteNameDialogVm {
     pub open: bool,
@@ -67,7 +66,6 @@ impl Default for FavoriteNameDialogVm {
 }
 
 /// Every callback the three modals ask the host to perform.
-#[allow(dead_code)] // host port; remove when the query-panel host wires the modals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryTransactionModalAction {
     ConfirmUnclosed,
@@ -80,28 +78,18 @@ pub enum QueryTransactionModalAction {
 
 pub(crate) type LiveAction<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction, &mut Tx)>;
 
-#[allow(dead_code)] // host port; remove when the query-panel host wires the modals.
 pub type ModalActionFn<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction) + 'static>;
 
-/// The injected host port: actions plus the favorite-name text accessor the
-/// dialog needs for editing and Enter-to-save.
-#[allow(dead_code)] // host port; remove when the query-panel host wires the modals.
-pub struct QueryTransactionHostPort<S> {
-    pub on_action: Option<ModalActionFn<S>>,
-    pub favorite_name_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-}
-
-impl<S> Default for QueryTransactionHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_action: None,
-            favorite_name_edit: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// The injected host port: actions plus the favorite-name text accessor the
+    /// dialog needs for editing and Enter-to-save.
+    pub struct QueryTransactionHostPort<S> {
+        pub on_action: Option<ModalActionFn<S>>,
+        pub favorite_name_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     }
 }
 
 impl<S: 'static> QueryTransactionHostPort<S> {
-    #[allow(dead_code)] // host port; remove when the query-panel host wires the modals.
     pub fn emit(&self, state: &mut S, action: QueryTransactionModalAction) {
         if let Some(on_action) = &self.on_action {
             on_action(state, action);
@@ -136,9 +124,7 @@ fn footer_button<S: 'static>(
 ) -> rune::El {
     let label_text = t(label).to_owned();
     let visual_label = label_text.clone();
-    let button = Button::new(label_text)
-        .variant(variant)
-        .control_size(ControlSize::ExtraLarge)
+    let button = button::extra_large(label_text, variant)
         .disabled(disabled)
         .on_press(emit(host, action))
         .label_with(move |_, ink| {
@@ -158,7 +144,6 @@ fn footer_button<S: 'static>(
 }
 
 /// Push the open dialogs into `layer`, in React's render order.
-#[allow(dead_code)] // view entry; remove when the query-panel host wires the modals.
 pub fn build<S: 'static>(
     vm: &QueryTransactionModalsVm,
     favorite: Option<&FavoriteNameDialogVm>,
@@ -194,7 +179,6 @@ pub(crate) fn build_live<S: 'static>(
 
 /// The favorite dialog's Enter-to-save guard: React only saves when the title
 /// has a non-whitespace value.
-#[allow(dead_code)] // pure helper; remove with the favorite dialog.
 pub fn can_save_favorite(name: &str) -> bool {
     !name.trim().is_empty()
 }

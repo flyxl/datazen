@@ -2,118 +2,8 @@
 #[path = "common/mounted_settings.rs"]
 mod mounted_settings;
 
-use datazen_ui::views::data_cleanup_section::{
-    CleanupMessage, CleanupRunDecision, DataCleanupSectionState, HistoryPurgeScope, RetentionMode,
-    RETENTION_PRESETS,
-};
 use datazen_ui_api::native_combined_retention::{Choice, Error, Nonce, Request};
-use mounted_settings::{has, mount, press, replace, text_of};
-
-// ---- the pure state machine ---------------------------------------------------
-
-#[test]
-fn the_scope_collapse_follows_the_react_rule() {
-    let mut state = DataCleanupSectionState::new();
-    // Both (the default): all.
-    assert_eq!(state.resolve_scope(), Some(HistoryPurgeScope::All));
-    state.scope_workflow = false;
-    assert_eq!(state.resolve_scope(), Some(HistoryPurgeScope::Query));
-    state.scope_workflow = true;
-    state.scope_query = false;
-    assert_eq!(state.resolve_scope(), Some(HistoryPurgeScope::Workflow));
-    state.scope_workflow = false;
-    assert_eq!(state.resolve_scope(), None, "no scope checked");
-}
-
-#[test]
-fn custom_days_parse_clamps_and_default() {
-    let mut state = DataCleanupSectionState::new();
-    assert_eq!(state.preset_days, 30, "the preset default is 30");
-    state.set_custom_days("60");
-    assert_eq!(state.retention_mode, RetentionMode::Custom);
-    assert_eq!(state.custom_days_value(), 60);
-    // Unparsable reads 1 (`Number(...) || 1`).
-    state.set_custom_days("");
-    assert_eq!(state.custom_days_value(), 1);
-    state.set_custom_days("abc");
-    assert_eq!(state.custom_days_value(), 1);
-    // Zero reads 1 too.
-    state.set_custom_days("0");
-    assert_eq!(state.custom_days_value(), 1);
-    // The 1..=365 clamp.
-    state.set_custom_days("9999");
-    assert_eq!(state.custom_days_value(), 365);
-    state.set_custom_days("-4");
-    assert_eq!(state.custom_days_value(), 1);
-    // The default field starts at the preset default.
-    assert_eq!(DataCleanupSectionState::new().custom_days_value(), 30);
-}
-
-#[test]
-fn the_presets_and_modes_flip() {
-    let mut state = DataCleanupSectionState::new();
-    assert_eq!(RETENTION_PRESETS, [7, 30, 90]);
-    state.select_preset(7);
-    assert_eq!(state.retention_mode, RetentionMode::Preset);
-    assert_eq!(state.preset_days, 7);
-    state.select_clear_all();
-    assert_eq!(state.retention_mode, RetentionMode::ClearAll);
-    state.focus_custom();
-    assert_eq!(state.retention_mode, RetentionMode::Custom);
-}
-
-#[test]
-fn begin_run_decides_the_purge_bag() {
-    // Preset: the preset days.
-    let mut state = DataCleanupSectionState::new();
-    state.select_preset(30);
-    let CleanupRunDecision::Confirm {
-        scope, retain_days, ..
-    } = state.begin_run()
-    else {
-        panic!("a scoped run confirms");
-    };
-    assert_eq!(scope, HistoryPurgeScope::All);
-    assert_eq!(retain_days, Some(30));
-
-    // Clear all: null retainDays.
-    let mut state = DataCleanupSectionState::new();
-    state.select_clear_all();
-    let CleanupRunDecision::Confirm { retain_days, .. } = state.begin_run() else {
-        panic!();
-    };
-    assert_eq!(retain_days, None);
-
-    // Custom: the clamped value.
-    let mut state = DataCleanupSectionState::new();
-    state.set_custom_days("120");
-    let CleanupRunDecision::Confirm { retain_days, .. } = state.begin_run() else {
-        panic!();
-    };
-    assert_eq!(retain_days, Some(120));
-
-    // No scope: the noScope error, nothing armed.
-    let mut state = DataCleanupSectionState::new();
-    state.scope_query = false;
-    state.scope_workflow = false;
-    assert_eq!(state.begin_run(), CleanupRunDecision::NoScope);
-    assert!(matches!(state.message, Some(CleanupMessage::Error { .. })));
-}
-
-#[test]
-fn the_result_messages_and_busy_cycle() {
-    let mut state = DataCleanupSectionState::new();
-    state.begin_purge();
-    assert!(state.busy);
-    assert!(state.message.is_none());
-    state.note_purge_result(Some(5));
-    assert!(!state.busy, "finally clears busy");
-    assert_eq!(state.message, Some(CleanupMessage::Success { count: 5 }));
-    state.begin_purge();
-    state.note_purge_result(None);
-    assert!(!state.busy);
-    assert!(matches!(state.message, Some(CleanupMessage::Error { .. })));
-}
+use mounted_settings::{has, mount, press, replace, settle, text_of};
 
 // Native host starts with neither scope selected. Interact with the real
 // checkboxes to move through query-only to the combined review route.
@@ -267,4 +157,97 @@ fn invalid_custom_retention_never_silently_widens_the_deletion() {
             choice: Choice::Days(120)
         }]
     );
+}
+
+#[test]
+fn query_cleanup_ignores_wrong_owners_and_requires_the_reviewed_count() {
+    use datazen_ui_api::native_query_retention::{Delivery, Outcome, Owner};
+    let (mut rt, probe) = mount("behavior", vec![]);
+    press(&mut rt, "data-cleanup-scope-query");
+    press(&mut rt, "data-cleanup-query-clear-all");
+    press(&mut rt, "data-cleanup-query-review");
+    let (owner, request) = probe.borrow().query_requests[0].clone();
+    assert_eq!(
+        request,
+        Request::Review {
+            choice: Choice::ClearAll
+        }
+    );
+    let nonce = Nonce::from_host_bytes([9; 16]);
+    let reply = Outcome::Reviewed {
+        nonce: Some(nonce.clone()),
+        cutoff_utc: None,
+        count: 7,
+    };
+    probe.borrow_mut().query_reply = Some(Delivery {
+        owner: Owner {
+            operation_serial: owner.operation_serial + 1,
+            ..owner
+        },
+        result: Ok(reply.clone()),
+    });
+    settle(&mut rt);
+    assert!(!has(&rt, "data-cleanup-query-confirm"));
+    probe.borrow_mut().query_reply = Some(Delivery {
+        owner,
+        result: Ok(reply),
+    });
+    settle(&mut rt);
+    assert!(has(&rt, "data-cleanup-query-confirm"));
+    press(&mut rt, "data-cleanup-query-accept");
+    assert_eq!(
+        probe.borrow().query_requests[1],
+        (owner, Request::Confirm { nonce })
+    );
+    probe.borrow_mut().query_reply = Some(Delivery {
+        owner,
+        result: Ok(Outcome::Committed { count: 6 }),
+    });
+    settle(&mut rt);
+    assert_eq!(
+        text_of(&rt, "data-cleanup-query-status"),
+        datazen_ui::i18n::t("settings.nativeQueryRetention.unavailable")
+    );
+    assert_eq!(probe.borrow().query_requests.len(), 2);
+    assert!(probe.borrow().cleanup_requests.is_empty());
+}
+
+#[test]
+fn query_cancel_retries_one_busy_admission_and_only_retries_again_on_request() {
+    use datazen_ui_api::native_query_retention::{Delivery, Outcome};
+    let (mut rt, probe) = mount("behavior", vec![]);
+    press(&mut rt, "data-cleanup-scope-query");
+    press(&mut rt, "data-cleanup-query-clear-all");
+    press(&mut rt, "data-cleanup-query-review");
+    let owner = probe.borrow().query_requests[0].0;
+    let nonce = Nonce::from_host_bytes([11; 16]);
+    probe.borrow_mut().query_reply = Some(Delivery {
+        owner,
+        result: Ok(Outcome::Reviewed {
+            nonce: Some(nonce.clone()),
+            cutoff_utc: None,
+            count: 2,
+        }),
+    });
+    settle(&mut rt);
+    probe.borrow_mut().reject_cancels = true;
+    press(&mut rt, "data-cleanup-query-cancel");
+    assert!(!has(&rt, "data-cleanup-query-confirm"));
+    let expected = (owner, Request::Cancel { nonce: Some(nonce) });
+    assert_eq!(
+        &probe.borrow().query_requests[1..],
+        &[expected.clone(), expected.clone()]
+    );
+    probe.borrow_mut().reject_cancels = false;
+    press(&mut rt, "data-cleanup-query-retry-cancel");
+    assert_eq!(probe.borrow().query_requests[3], expected);
+    probe.borrow_mut().query_reply = Some(Delivery {
+        owner,
+        result: Err(Error::Stale),
+    });
+    settle(&mut rt);
+    assert_eq!(probe.borrow().query_requests.len(), 4);
+    assert!(!has(&rt, "data-cleanup-query-retry-cancel"));
+    press(&mut rt, "data-cleanup-scope-workflow");
+    assert!(has(&rt, "data-cleanup-both-section"));
 }

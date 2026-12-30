@@ -124,6 +124,7 @@ impl NativeConnectionFolders for FileFolderPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_ui_api::ports::ConnectionPort;
     #[test]
     fn production_constructor_exposes_only_one_shot_scoped_folder_drafts() {
         use datazen_ui_api::DesktopAdapter;

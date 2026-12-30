@@ -1,14 +1,13 @@
 //! Icon buttons for the workspace sidebar.
 
-use crate::state_def::AppState;
 use rune::{row, tok, El, Icon};
 
-pub fn nav_toolbar_button(
+pub fn nav_toolbar_button<S: 'static>(
     key: &str,
     icon: &'static Icon,
     label: &str,
     theme: tok::Theme,
-    on_press: impl Fn(&mut AppState) + 'static,
+    on_press: impl Fn(&mut S) + 'static,
 ) -> El {
     row()
         .key(key.to_owned())

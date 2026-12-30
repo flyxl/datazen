@@ -55,71 +55,41 @@ pub fn aria_level_of(row: &NavigatorRow) -> usize {
 /// React `navigatorRowAria` — the ARIA for one row, or `None` for the two
 /// decoration variants (they stay out of the tree structure entirely).
 pub fn navigator_row_aria(row: &NavigatorRow) -> Option<VirtualTreeItemAria> {
-    match row {
-        NavigatorRow::Section { expanded, .. } | NavigatorRow::Group { expanded, .. } => {
-            // The roots: there is no parent rung above them, so they announce
-            // at `TREE_TOP_LEVEL` exactly as they always did.
-            Some(VirtualTreeItemAria {
-                role: "treeitem",
-                level: TREE_TOP_LEVEL,
-                expanded: Some(*expanded),
-            })
-        }
-        NavigatorRow::Connection { .. } => {
-            // The one place where "is a branch" and "announces a disclosure"
-            // are allowed to disagree — see [`connection_expanded_state`].
-            Some(VirtualTreeItemAria {
-                role: "treeitem",
-                level: aria_level_of(row),
-                expanded: connection_expanded_state(row),
-            })
-        }
-        NavigatorRow::Db { expanded, .. }
-        | NavigatorRow::Schema { expanded, .. }
-        | NavigatorRow::Category { expanded, .. }
-        | NavigatorRow::NamespaceNode { expanded, .. } => {
-            Some(branch_aria(row, aria_level_of(row), *expanded))
-        }
-        NavigatorRow::Table { .. }
-        | NavigatorRow::Object { .. }
-        | NavigatorRow::KvDb { .. }
-        | NavigatorRow::DbLoading { .. }
-        | NavigatorRow::DbError { .. } => Some(VirtualTreeItemAria {
-            role: "treeitem",
-            level: aria_level_of(row),
-            expanded: None,
-        }),
-        NavigatorRow::EmptyGroup { .. } | NavigatorRow::NoConnections { .. } => None,
+    if is_decoration(row) {
+        return None;
     }
-}
-
-/// React `branchAria` — announce `aria-expanded` only on a row that can
-/// actually own a child list.
-///
-/// This exists because the two functions in the React file were answering the
-/// same question two different ways: `navigatorRowAria` wrote `aria-expanded`
-/// for every `namespace-node` it saw, while `isNavigatorBranch` — which the
-/// shell uses to decide the same thing for navigation — read `isLeaf`. A
-/// namespace leaf therefore announced itself as a collapsed disclosure of a
-/// list it does not have, which is precisely the lie rule 2 above exists to
-/// prevent.
-///
-/// Deriving the announcement from [`is_navigator_branch`] rather than from a
-/// second copy of the leaf test makes the disagreement unrepresentable. Every
-/// variant that can be a branch or a leaf routes through here, so a future
-/// one is correct by construction instead of by a fourth spelling of the rule.
-fn branch_aria(row: &NavigatorRow, level: usize, expanded: bool) -> VirtualTreeItemAria {
-    if !is_navigator_branch(row) {
-        return VirtualTreeItemAria {
-            role: "treeitem",
-            level,
-            expanded: None,
-        };
-    }
-    VirtualTreeItemAria {
+    let level = match row {
+        NavigatorRow::Section { .. } | NavigatorRow::Group { .. } => TREE_TOP_LEVEL,
+        _ => aria_level_of(row),
+    };
+    Some(VirtualTreeItemAria {
         role: "treeitem",
         level,
-        expanded: Some(expanded),
+        expanded: aria_expanded(row),
+    })
+}
+
+pub fn is_decoration(row: &NavigatorRow) -> bool {
+    matches!(
+        row,
+        NavigatorRow::EmptyGroup { .. } | NavigatorRow::NoConnections { .. }
+    )
+}
+
+pub fn aria_expanded(row: &NavigatorRow) -> Option<bool> {
+    match row {
+        NavigatorRow::Connection { .. } => connection_expanded_state(row),
+        NavigatorRow::Section { expanded, .. }
+        | NavigatorRow::Group { expanded, .. }
+        | NavigatorRow::Db { expanded, .. }
+        | NavigatorRow::Schema { expanded, .. }
+        | NavigatorRow::Category { expanded, .. }
+        | NavigatorRow::NamespaceNode {
+            expanded,
+            is_leaf: false,
+            ..
+        } => Some(*expanded),
+        _ => None,
     }
 }
 
@@ -157,4 +127,18 @@ pub fn is_navigator_branch(row: &NavigatorRow) -> bool {
         NavigatorRow::NamespaceNode { is_leaf, .. } => !is_leaf,
         _ => false,
     }
+}
+
+/// Nominal indentation in the React tree. Rune paints using depth_padding.
+pub fn indent_of(row: &NavigatorRow) -> f32 {
+    row.depth() as f32 * 12.0
+}
+
+/// Search shifts the announced level and keeps the paint depth.
+pub fn searched(row: &NavigatorRow) -> NavigatorRow {
+    let mut next = row.clone();
+    if !is_decoration(row) && row.depth() >= super::utils::CONNECTION_CHILD_DEPTH {
+        next.set_level_depth(row.level_depth().saturating_sub(1));
+    }
+    next
 }

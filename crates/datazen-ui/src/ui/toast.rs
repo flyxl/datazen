@@ -40,7 +40,6 @@
 //! against real call sites when those land (no speculative expansion).
 
 // The views that call this land in later migration tasks; tests are the main callers today.
-#![allow(dead_code)]
 
 use rune::{El, Icon, Tx};
 use rune_kit::toast_stack::{ToastEffect, ToastEvent, ToastStack};
@@ -79,16 +78,11 @@ impl Toast {
         self
     }
 
-    /// A 16 point icon in the theme's base icon colour.
-    pub fn icon(mut self, icon: &'static Icon) -> Toast {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Any 16 point leading element (coloured icons, a loader). Confirm at first real call site.
-    pub fn lead(mut self, element: El) -> Toast {
-        self.lead = Some(element);
-        self
+    crate::ui::setters! {
+        /// A 16 point icon in the theme's base icon colour.
+        pub icon: &'static Icon => Some;
+        /// Any 16 point leading element (coloured icons, a loader). Confirm at first real call site.
+        pub lead: El => Some;
     }
 
     /// Shows the close button and runs `f` when it is pressed.
@@ -164,21 +158,15 @@ impl ToastRegion {
     }
 }
 
-/// Stateful toast host: owns a [`ToastStack`], steps it, and renders from its entries.
-///
-/// The host does not spawn timers. Feed clock-driven `tick(now)` (or `step(Tick)`) and honor
-/// [`ToastEffect::WakeAt`] by scheduling a wake at the given time; on [`ToastEffect::Closed`]
-/// invoke the toast's close callback exactly once.
-#[derive(Clone, Debug)]
-pub struct ToastHost<O> {
-    stack: ToastStack<O>,
-}
-
-impl<O> Default for ToastHost<O> {
-    fn default() -> Self {
-        ToastHost {
-            stack: ToastStack::default(),
-        }
+crate::defaults::state_with_defaults! {
+    /// Stateful toast host: owns a [`ToastStack`], steps it, and renders from its entries.
+    ///
+    /// The host does not spawn timers. Feed clock-driven `tick(now)` (or `step(Tick)`) and honor
+    /// [`ToastEffect::WakeAt`] by scheduling a wake at the given time; on [`ToastEffect::Closed`]
+    /// invoke the toast's close callback exactly once.
+    #[derive(Clone, Debug)]
+    pub struct ToastHost<O> {
+        stack: ToastStack<O>,
     }
 }
 

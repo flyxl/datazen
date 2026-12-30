@@ -44,13 +44,15 @@
 //! (Rune has no async await here), everything else is the React
 //! file's verbatim.
 
+use crate::ui::button;
+use crate::ui::kit::KitBorder;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use datazen_ui_api::SavedTunnelKind;
-use rune::{col, row, text, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use datazen_ui_api::{types::SavedTunnelSummary, SavedTunnelKind};
+use rune::{col, row, El, TextEdit, TextStyle};
+use rune_kit::{ButtonVariant, Kit};
 
-use crate::commands::tunnel::SavedTunnelSummary;
 use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
@@ -76,35 +78,23 @@ fn is_valid_port(value: &str) -> bool {
     }
 }
 
-/// The dialog's state.
-#[derive(Clone, PartialEq)]
-pub struct TunnelTestDialogState {
-    pub open: bool,
-    /// The tunnel under test (`None` = closed / none).
-    pub tunnel: Option<SavedTunnelSummary>,
-    /// The target host input (defaults to `127.0.0.1`).
-    pub host: TextEdit,
-    /// The target port input (blank until typed).
-    pub port: TextEdit,
-    /// The probe in flight.
-    pub running: bool,
-    /// The probe's answer: elapsed milliseconds.
-    pub elapsed_ms: Option<u64>,
-    /// The probe's failure sentence (already the display text).
-    pub error: Option<String>,
-}
-
-impl Default for TunnelTestDialogState {
-    fn default() -> Self {
-        Self {
-            open: false,
-            tunnel: None,
-            host: TextEdit::new(DEFAULT_TARGET_HOST.to_owned()),
-            port: TextEdit::default(),
-            running: false,
-            elapsed_ms: None,
-            error: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// The dialog's state.
+    #[derive(Clone, PartialEq)]
+    pub struct TunnelTestDialogState {
+        pub open: bool,
+        /// The tunnel under test (`None` = closed / none).
+        pub tunnel: Option<SavedTunnelSummary>,
+        /// The target host input (defaults to `127.0.0.1`).
+        pub host: TextEdit = TextEdit::new(DEFAULT_TARGET_HOST.to_owned()),
+        /// The target port input (blank until typed).
+        pub port: TextEdit,
+        /// The probe in flight.
+        pub running: bool,
+        /// The probe's answer: elapsed milliseconds.
+        pub elapsed_ms: Option<u64>,
+        /// The probe's failure sentence (already the display text).
+        pub error: Option<String>,
     }
 }
 
@@ -261,18 +251,13 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         }
     }
 
-    /// `onClose` (a no-op while the probe runs — the dialog's
-    /// dismissal rule).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// `onRun(id, host, port)`: the host runs the probe and answers
-    /// through the note methods.
-    pub fn on_run(mut self, f: impl Fn(&mut S, &str, &str, u16) + 'static) -> Self {
-        self.on_run = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// `onClose` (a no-op while the probe runs — the dialog's
+        /// dismissal rule).
+        on_close(&mut S);
+        /// `onRun(id, host, port)`: the host runs the probe and answers
+        /// through the note methods.
+        on_run(&mut S, &str, &str, u16);
     }
 
     /// The dialog (nothing when closed).
@@ -309,11 +294,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         let mut body = col().key("tunnel-test-body").w_full().gap(12.0); // space-y-3
 
         let mut grid = row().key("tunnel-test-grid").w_full().gap(12.0);
-        let mut host_block = col()
-            .key("tunnel-test-host-block")
-            .w_full()
-            .min_w(0.0)
-            .gap(6.0);
+        let mut host_block = crate::ui::layout::flexible_stack("tunnel-test-host-block", 6.0);
         host_block = host_block.child(
             Label::new(
                 "tunnel-test-host-label",
@@ -328,9 +309,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
                 .height(40.0)
                 .w_full()
                 .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
-                .radius(8.0)
+                .framed(k, 8.0, k.c.surface_base)
                 .pad_x(12.0)
                 .placeholder(DEFAULT_TARGET_HOST)
                 .label(t("settings.tunnels.test.targetHost"))
@@ -339,11 +318,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         }
         grid = grid.child(host_block.grow(1.0));
 
-        let mut port_block = col()
-            .key("tunnel-test-port-block")
-            .w_full()
-            .min_w(0.0)
-            .gap(6.0);
+        let mut port_block = crate::ui::layout::flexible_stack("tunnel-test-port-block", 6.0);
         port_block = port_block.child(
             Label::new(
                 "tunnel-test-port-label",
@@ -358,9 +333,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
                 .height(40.0)
                 .w_full()
                 .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
-                .radius(8.0)
+                .framed(k, 8.0, k.c.surface_base)
                 .pad_x(12.0)
                 .placeholder("5432")
                 .label(t("settings.tunnels.test.targetPort"))
@@ -371,28 +344,25 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         body = body.child(grid);
 
         body = body.child(
-            text(t(state.scope_key()).to_owned())
+            k.muted_text(t(state.scope_key()).to_owned(), TEXT_11.lh(16.5))
                 .key("tunnel-test-scope")
-                .font(TEXT_11.lh(16.5))
-                .color(k.c.text_muted)
                 .wrap(),
         );
         body = body.child(
-            text(t("settings.tunnels.test.scope.general").to_owned())
-                .key("tunnel-test-scope-general")
-                .font(TEXT_11.lh(16.5))
-                .color(k.c.text_muted)
-                .wrap(),
+            k.muted_text(
+                t("settings.tunnels.test.scope.general").to_owned(),
+                TEXT_11.lh(16.5),
+            )
+            .key("tunnel-test-scope-general")
+            .wrap(),
         );
 
         if let Some(line) = state.success_line() {
             // React `role="status"`, `text-green-500`.
             body = body.child(
-                text(line)
+                k.success_text(line, TEXT_XS)
                     .key("tunnel-test-success")
-                    .role("status")
-                    .font(TEXT_XS)
-                    .color(k.c.success.fg),
+                    .role("status"),
             );
         }
         if let Some(error) = &state.error {
@@ -408,10 +378,8 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         }
         if let Some(key) = state.target_hint() {
             body = body.child(
-                text(t(key).to_owned())
+                k.muted_text(t(key).to_owned(), TEXT_11.lh(16.5))
                     .key("tunnel-test-target-hint")
-                    .font(TEXT_11.lh(16.5))
-                    .color(k.c.text_muted)
                     .wrap(),
             );
         }
@@ -421,9 +389,7 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         let running = state.running;
         let close_handler = self.on_close;
         let close_press = close_handler.clone();
-        let close = Button::new(t("common.close"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Large)
+        let close = button::large(t("common.close"), ButtonVariant::Outline)
             .disabled(running)
             .on_press(move |s: &mut S| {
                 if let Some(on_close) = close_press.as_ref().filter(|_| !running) {
@@ -452,13 +418,14 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
             }
         };
         let run_press = request_probe.clone();
-        let run = Button::new(if running {
-            t("settings.tunnels.test.running")
-        } else {
-            t("settings.tunnels.test.run")
-        })
-        .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::Large)
+        let run = button::large(
+            if running {
+                t("settings.tunnels.test.running")
+            } else {
+                t("settings.tunnels.test.run")
+            },
+            ButtonVariant::Submit,
+        )
         .disabled(state.invalid() || running)
         .on_press(run_press)
         .build(k)

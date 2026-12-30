@@ -48,8 +48,11 @@
 //!
 //! `path` is `root` for the document root, then `.<name>` for object members and
 //! `[i]` for array items (for example `root.a[0]`).
-#![allow(dead_code)]
 
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::{collections::BTreeSet, rc::Rc};
 
 use rune::{col, row, text, El};
@@ -69,29 +72,16 @@ pub enum JsonDisplayMode {
 }
 
 impl JsonDisplayMode {
-    const ALL: [JsonDisplayMode; 4] = [
-        JsonDisplayMode::Tree,
-        JsonDisplayMode::Raw,
-        JsonDisplayMode::Pretty,
-        JsonDisplayMode::Minify,
-    ];
-
-    fn id(self) -> &'static str {
-        match self {
-            JsonDisplayMode::Tree => "tree",
-            JsonDisplayMode::Raw => "raw",
-            JsonDisplayMode::Pretty => "pretty",
-            JsonDisplayMode::Minify => "minify",
+    crate::ui::choice_labels! {
+        fn id;
+        fn label;
+        {
+            Tree => ("tree", "Tree"),
+            Raw => ("raw", "Raw"),
+            Pretty => ("pretty", "Pretty"),
+            Minify => ("minify", "Minify"),
         }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            JsonDisplayMode::Tree => "Tree",
-            JsonDisplayMode::Raw => "Raw",
-            JsonDisplayMode::Pretty => "Pretty",
-            JsonDisplayMode::Minify => "Minify",
-        }
+        const ALL: [JsonDisplayMode; 4];
     }
 }
 
@@ -131,14 +121,9 @@ impl JsonViewer {
         }
     }
 
-    pub fn mode(mut self, mode: JsonDisplayMode) -> Self {
-        self.mode = mode;
-        self
-    }
-
-    pub fn open_depth(mut self, depth: usize) -> Self {
-        self.open_depth = depth;
-        self
+    crate::ui::setters! {
+        pub mode: JsonDisplayMode;
+        pub open_depth: usize;
     }
 
     /// Paths whose open state is flipped from the default (`depth < open_depth`).
@@ -156,9 +141,8 @@ impl JsonViewer {
         self
     }
 
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    crate::ui::setters! {
+        pub height: f32 => Some;
     }
 
     /// Called when a mode button is pressed.
@@ -212,11 +196,7 @@ impl JsonViewer {
         };
 
         let modes_bar = self.build_modes_bar(k, &available_modes, active_mode);
-        let mut root = col()
-            .key(self.key.clone())
-            .w_full()
-            .gap(8.0)
-            .child(modes_bar);
+        let mut root = layout::stack(self.key.clone(), 8.0).child(modes_bar);
         if self.grow {
             root = root.grow(1.0).min_h(0.0);
         }
@@ -227,11 +207,12 @@ impl JsonViewer {
         if let Some(err) = parse_error {
             // Unparseable (including empty/whitespace-only): restrict to raw mode,
             // show parse error, and keep original text visible as raw content.
-            let invalid = text(format!("{} · {err}", i18n::t("jsonViewer.invalid")))
-                .key(format!("{}-parse-error", self.key))
-                .font(k.ty.text_xsmall)
-                .color(k.c.warning.fg)
-                .wrap_anywhere();
+            let invalid = typography::warning_caption(
+                k,
+                format!("{} · {err}", i18n::t("jsonViewer.invalid")),
+            )
+            .key(format!("{}-parse-error", self.key))
+            .wrap_anywhere();
             let body = self.build_text_body(k, &self.text);
             return root.child(invalid).child(body);
         }
@@ -262,28 +243,24 @@ impl JsonViewer {
             .gap(2.0)
             .padding(2.0)
             .self_start()
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
+            .outlined(k, k.radius.md)
             .items_start();
         for mode in modes {
             let selected = *mode == active;
-            let mut btn = row()
-                .key(format!("{}-mode-{}", self.key, mode.id()))
-                .focusable(true)
-                .role("button")
-                .label(mode.label())
-                .px(8.0)
-                .py(2.0)
-                .radius(k.radius.sm)
-                .child(
-                    text(mode.label())
-                        .font(k.ty.text_xsmall)
-                        .color(if selected {
-                            k.c.text_accent
-                        } else {
-                            k.c.text_muted
-                        }),
-                );
+            let mut btn =
+                crate::ui::button::action(format!("{}-mode-{}", self.key, mode.id()), mode.label())
+                    .px(8.0)
+                    .py(2.0)
+                    .radius(k.radius.sm)
+                    .child(
+                        text(mode.label())
+                            .font(k.ty.text_xsmall)
+                            .color(if selected {
+                                k.c.text_accent
+                            } else {
+                                k.c.text_muted
+                            }),
+                    );
             if selected {
                 btn = btn.fill(k.alpha(k.c.bg_accent, 0.15));
             } else {
@@ -298,17 +275,13 @@ impl JsonViewer {
     }
 
     fn scroll_body(&self, k: &Kit, suffix: &str) -> El {
-        let body = col()
-            .key(format!("{}-{suffix}", self.key))
-            .w_full()
+        let body = layout::full_column(format!("{}-{suffix}", self.key))
             .min_h(0.0)
             .max_h(360.0)
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
-            .radius(k.radius.md)
+            .framed(k, k.radius.md, k.c.layer_01)
             .padding(8.0);
         if self.grow || self.height.is_some() {
             body.grow(1.0)
@@ -319,9 +292,7 @@ impl JsonViewer {
 
     fn build_text_body(&self, k: &Kit, content: &str) -> El {
         self.scroll_body(k, "text").child(
-            text(content.to_owned())
-                .font(k.ty.mono)
-                .color(k.c.text_base)
+            typography::code(k, content.to_owned())
                 .selectable(self.validated_value.is_none())
                 .wrap_anywhere(),
         )
@@ -356,28 +327,22 @@ impl JsonViewer {
         let mut head = row().w_full().items_start().gap(4.0);
         if is_branch {
             let marker = if expanded { "▾" } else { "▸" };
-            let mut toggle = row()
-                .key(format!("{}-toggle-{}", self.key, path))
-                .focusable(true)
-                .role("button")
-                .label(if expanded { "Collapse" } else { "Expand" })
-                .px(2.0)
-                .child(text(marker).font(k.ty.text_xsmall).color(k.c.text_muted));
+            let mut toggle = crate::ui::button::action(
+                format!("{}-toggle-{}", self.key, path),
+                if expanded { "Collapse" } else { "Expand" },
+            )
+            .px(2.0)
+            .child(typography::caption(k, marker));
             if let Some(bind) = &self.on_toggle {
                 toggle = bind(toggle, path.to_owned());
             }
             head = head.child(toggle);
         } else {
-            head = head.child(
-                text("·")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .px(2.0),
-            );
+            head = head.child(typography::caption(k, "·").px(2.0));
         }
 
         if let Some(n) = name {
-            head = head.child(text(format!("{n}:")).font(k.ty.mono).color(k.c.text_base));
+            head = head.child(typography::code(k, format!("{n}:")));
         }
 
         if is_branch {
@@ -388,19 +353,15 @@ impl JsonViewer {
             };
             let summary = child_summary(value);
             let preview = if expanded { close_ch } else { open_ch };
-            head = head.child(text(preview).font(k.ty.mono).color(k.c.text_muted));
+            head = head.child(typography::muted_code(k, preview));
             if let Some(s) = summary {
-                head = head.child(text(s).font(k.ty.text_xsmall).color(k.c.text_muted));
+                head = head.child(typography::caption(k, s));
             }
         } else {
             head = head.child(scalar_text(k, value));
         }
 
-        let mut node = col()
-            .key(format!("{}-node-{}", self.key, path))
-            .w_full()
-            .gap(2.0)
-            .child(head);
+        let mut node = layout::stack(format!("{}-node-{}", self.key, path), 2.0).child(head);
 
         if expanded {
             let mut children = col().w_full().gap(2.0).pl(16.0);
@@ -479,13 +440,11 @@ fn child_summary(value: &Value) -> Option<String> {
 
 fn scalar_text(k: &Kit, value: &Value) -> El {
     match value {
-        Value::Null => text("null").font(k.ty.mono).color(k.c.text_muted),
-        Value::Bool(b) => text(b.to_string()).font(k.ty.mono).color(k.c.text_accent),
-        Value::Number(n) => text(n.to_string()).font(k.ty.mono).color(k.c.text_base),
-        Value::String(s) => text(format!("\"{s}\""))
-            .font(k.ty.mono)
-            .color(k.c.success.fg),
-        _ => text(value.to_string()).font(k.ty.mono).color(k.c.text_base),
+        Value::Null => typography::muted_code(k, "null"),
+        Value::Bool(b) => k.accent_text(b.to_string(), k.ty.mono),
+        Value::Number(n) => typography::code(k, n.to_string()),
+        Value::String(s) => k.success_text(format!("\"{s}\""), k.ty.mono),
+        _ => typography::code(k, value.to_string()),
     }
 }
 

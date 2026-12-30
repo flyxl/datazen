@@ -789,10 +789,10 @@ describe('host/platform datazen feature alignment (real manifests)', () => {
 
     const expected = new Set(
       Object.keys(datazenFeatures).filter(
-        (f) => f !== 'default' && f !== 'webdriver' && f !== 'sqlite-retained-main',
+        (f) => f !== 'default' && f !== 'webdriver' && f !== 'retained-table-page',
       ),
     );
-    // sqlite-retained-main is an opt-in for the Rune Native host and is not in
+    // retained-table-page is an opt-in for the Rune Native host and is not in
     // the Tauri desktop host's shared compile closure. All other non-default
     // features must stay aligned so CI can compile datazen once.
     // Sorted for a readable diff; set equality is the claim.

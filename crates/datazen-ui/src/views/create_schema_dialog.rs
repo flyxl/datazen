@@ -26,7 +26,6 @@ use crate::views::create_database_dialog::{
 };
 
 /// The exact wrapper values from React `CreateSchemaDialog`.
-#[allow(dead_code)] // wrapper config; remove when the admin component lands.
 pub const SPEC: AdminCreateSpec = AdminCreateSpec {
     key: "content-view-create-schema-dialog",
     title_key: "common.createSchema",
@@ -37,7 +36,6 @@ pub const SPEC: AdminCreateSpec = AdminCreateSpec {
 
 /// Render the create-schema dialog. `open` is applied by the caller: React's
 /// `Dialog` mounts nothing while closed.
-#[allow(dead_code)] // consumer: content_view_dialogs slot (wired by T266).
 pub fn build_schema<S: 'static>(
     state: &AdminCreateState,
     state_edit: impl Fn(&mut S) -> &mut AdminCreateState + 'static,
@@ -49,7 +47,6 @@ pub fn build_schema<S: 'static>(
 }
 
 /// Snapshot variant for the T223 dialog slot (no host form state there).
-#[allow(dead_code)] // consumer: content_view_dialogs slot; remove when the host wires real form state.
 pub fn build_schema_snapshot<S: 'static>(
     state: &AdminCreateState,
     context: Option<&str>,

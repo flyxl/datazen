@@ -13,17 +13,15 @@
 //! already exist in the zh-CN pack, so no new key was invented.
 
 use crate::i18n::t;
-use crate::structure_editor::{StatementRisk, StructureChangeMode, StructureChangePlan};
+use crate::structure_editor::{StructureChangeMode, StructureChangePlan};
 
 /// Row estimate at or above this threshold triggers an online DDL warning.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub const LARGE_TABLE_ROW_THRESHOLD: u64 = 100_000;
 
 /// Port of `planHasRiskyAlter(plan)`: any statement with a destructive or
 /// rewrite risk. Additive-only plans stay false.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub fn plan_has_risky_alter(plan: &StructureChangePlan) -> bool {
     plan.statements
         .iter()
@@ -33,7 +31,6 @@ pub fn plan_has_risky_alter(plan: &StructureChangePlan) -> bool {
 /// Port of `isLargeTableEstimate(rows)`: `null`/`undefined` (both `None` here)
 /// are false; the threshold is inclusive.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub fn is_large_table_estimate(rows: Option<u64>) -> bool {
     rows.is_some_and(|rows| rows >= LARGE_TABLE_ROW_THRESHOLD)
 }
@@ -41,7 +38,6 @@ pub fn is_large_table_estimate(rows: Option<u64>) -> bool {
 /// Port of `shouldConfirmAlterApply(args)`: mode must be `alter`, then either a
 /// risky statement or a large row estimate confirms.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub fn should_confirm_alter_apply(
     mode: StructureChangeMode,
     plan: &StructureChangePlan,
@@ -60,7 +56,6 @@ pub fn should_confirm_alter_apply(
 /// `rewrite`), which is what `StatementRisk::as_str()` returns. `t()` fills in
 /// the zh-CN text and the placeholders are replaced with the exact values.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 pub fn build_alter_apply_warning_message(
     plan: &StructureChangePlan,
     estimated_rows: Option<u64>,

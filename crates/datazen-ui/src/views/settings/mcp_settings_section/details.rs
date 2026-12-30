@@ -1,4 +1,8 @@
 use super::*;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The Cursor/Claude agent config snippet card.
@@ -6,14 +10,10 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let state = self.state;
         let snippet = build_mcp_agent_snippet(state.agent_target, &self.app_executable_path);
 
-        let mut card = col()
-            .key("mcp-agent-snippet")
-            .w_full()
+        let mut card = layout::full_column("mcp-agent-snippet")
             .padding(12.0)
             .gap(8.0)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base);
+            .framed(k, k.radius.md, k.c.surface_base);
 
         let mut head = row().key("mcp-agent-head").gap(8.0).center_y();
         for target in [McpAgentTarget::Cursor, McpAgentTarget::Claude] {
@@ -22,23 +22,21 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 McpAgentTarget::Cursor => t("mcp.config.cursor"),
                 McpAgentTarget::Claude => t("mcp.config.claude"),
             };
-            let mut tab = Button::new(label)
-                .variant(if selected {
+            let mut tab = button::small(
+                label,
+                if selected {
                     ButtonVariant::Submit
                 } else {
                     ButtonVariant::Ghost
-                })
-                .control_size(ControlSize::Small);
+                },
+            );
             if !selected {
-                if let Some(f) = &self.on_set_agent_target {
+                if let Some(f) = &self.callbacks.on_set_agent_target {
                     let f = Rc::clone(f);
                     tab = tab.on_press(move |s: &mut S| f(s, target));
                 }
             }
-            head = head.child(
-                tab.build(k)
-                    .key(format!("mcp-agent-tab-{}", target_key(target))),
-            );
+            head = head.child(tab.build_keyed(k, format!("mcp-agent-tab-{}", target_key(target))));
         }
         let tab_label = match state.agent_target {
             McpAgentTarget::Cursor => t("mcp.config.cursor"),
@@ -52,32 +50,31 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             )
             .build(k, layer),
         );
-        let mut copy = Button::new(if state.copied(now) {
-            t("mcp.config.copied")
-        } else {
-            t("mcp.config.copy")
-        })
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small);
-        if let Some(f) = &self.on_copy_snippet {
+        let mut copy = button::small(
+            if state.copied(now) {
+                t("mcp.config.copied")
+            } else {
+                t("mcp.config.copy")
+            },
+            ButtonVariant::Ghost,
+        );
+        if let Some(f) = &self.callbacks.on_copy_snippet {
             let f = Rc::clone(f);
             copy = copy.on_press(move |s: &mut S| f(s));
         }
-        head = head.child(copy.build(k).key("mcp-agent-copy"));
+        head = head.child(copy.build_keyed(k, "mcp-agent-copy"));
         card = card.child(head);
 
         let i18n = UseI18n::new();
         card = card.child(
-            text(i18n.t_with_params("mcp.config.pathHint", &[("path", snippet.config_path_hint)]))
-                .key("mcp-agent-path")
-                .font(TEXT_XS)
-                .color(k.c.text_muted),
+            k.muted_text(
+                i18n.t_with_params("mcp.config.pathHint", &[("path", snippet.config_path_hint)]),
+                TEXT_XS,
+            )
+            .key("mcp-agent-path"),
         );
         card = card.child(
-            text(snippet.json.clone())
-                .key("mcp-agent-json")
-                .font(k.ty.mono)
-                .color(k.c.text_muted),
+            crate::ui::typography::muted_code(k, snippet.json.clone()).key("mcp-agent-json"),
         );
         card
     }
@@ -86,22 +83,13 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
     pub(super) fn tools_block(&self, k: &Kit, layer: &mut Vec<El>, now: f64) -> El {
         let state = self.state;
 
-        let mut block = col().key("mcp-tools").w_full().gap(8.0);
+        let mut block = layout::stack("mcp-tools", 8.0);
 
-        let mut head = row()
-            .key("mcp-tools-title")
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .justify_between();
+        let mut head = layout::aligned_row("mcp-tools-title", 8.0).justify_between();
         let title = row()
             .gap(4.0)
             .center_y()
-            .child(
-                text(t("mcp.tools"))
-                    .font(TEXT_SM_MEDIUM)
-                    .color(k.c.text_base),
-            )
+            .child(k.base_text(t("mcp.tools"), TEXT_SM_MEDIUM))
             .child(
                 SettingHint::new(
                     "mcp-tools-hint".to_owned(),
@@ -115,58 +103,49 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 .build(k, layer),
             );
         let mut actions = row().gap(8.0).center_y();
-        let mut enable_all = Button::new(t("mcp.tools.enableAll"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small);
-        if let Some(f) = &self.on_enable_all {
+        let mut enable_all = button::small(t("mcp.tools.enableAll"), ButtonVariant::Ghost);
+        if let Some(f) = &self.callbacks.on_enable_all {
             let f = Rc::clone(f);
             enable_all = enable_all.on_press(move |s: &mut S| f(s));
         }
-        let mut disable_all = Button::new(t("mcp.tools.disableAll"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small);
-        if let Some(f) = &self.on_disable_all {
+        let mut disable_all = button::small(t("mcp.tools.disableAll"), ButtonVariant::Ghost);
+        if let Some(f) = &self.callbacks.on_disable_all {
             let f = Rc::clone(f);
             disable_all = disable_all.on_press(move |s: &mut S| f(s));
         }
         actions = actions
-            .child(enable_all.build(k).key("mcp-tools-enable-all"))
-            .child(text("|").font(TEXT_XS).color(k.c.text_muted))
-            .child(disable_all.build(k).key("mcp-tools-disable-all"));
+            .child(enable_all.build_keyed(k, "mcp-tools-enable-all"))
+            .child(k.muted_text("|", TEXT_XS))
+            .child(disable_all.build_keyed(k, "mcp-tools-disable-all"));
         head = head.child(title).child(actions);
         block = block.child(head);
 
-        let mut list = col().key("mcp-tools-list").w_full().gap(4.0);
+        let mut list = layout::stack("mcp-tools-list", 4.0);
         for tool in &state.all_tools {
             let enabled = !state.disabled_tools.iter().any(|n| n == tool);
             let mut switch = Switch::new(format!("mcp-tool-{tool}"), enabled)
                 .label(tool.clone())
                 .hide_label();
-            if let Some(f) = &self.on_toggle_tool {
+            if let Some(f) = &self.callbacks.on_toggle_tool {
                 let f = Rc::clone(f);
                 let tool = tool.clone();
                 switch = switch.on_toggle(move |s: &mut S| f(s, tool.clone()));
             }
             list = list.child(
-                row()
-                    .key(format!("mcp-tool-row-{tool}"))
-                    .w_full()
+                layout::full_row(format!("mcp-tool-row-{tool}"))
                     .px(12.0)
                     .py(8.0)
                     .gap(8.0)
                     .center_y()
                     .justify_between()
-                    .radius(k.radius.md)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.surface_base)
-                    .child(
-                        text(tool.clone())
-                            .font(TextStyle {
-                                size: 14.0,
-                                ..k.ty.mono
-                            })
-                            .color(k.c.text_base),
-                    )
+                    .framed(k, k.radius.md, k.c.surface_base)
+                    .child(k.base_text(
+                        tool.clone(),
+                        TextStyle {
+                            size: 14.0,
+                            ..k.ty.mono
+                        },
+                    ))
                     .child(switch.build(k)),
             );
         }
@@ -182,10 +161,8 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let mut footer = row().key("mcp-tools-footer").gap(12.0).center_y();
         if !state.draft_override && state.tools_saved(now) {
             footer = footer.child(
-                text(t("mcp.saved"))
-                    .key("mcp-tools-saved")
-                    .font(TEXT_XS)
-                    .color(k.c.success.fg),
+                k.success_text(t("mcp.saved"), TEXT_XS)
+                    .key("mcp-tools-saved"),
             );
         }
         if !state.draft_override {
@@ -194,11 +171,11 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 .control_size(ControlSize::Regular);
             if !state.all_tools.is_empty() && !state.tools_dirty() {
                 save = save.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.on_save_tools {
+            } else if let Some(f) = &self.callbacks.on_save_tools {
                 let f = Rc::clone(f);
                 save = save.on_press(move |s: &mut S| f(s));
             }
-            footer = footer.child(save.build(k).key("mcp-tools-save"));
+            footer = footer.child(save.build_keyed(k, "mcp-tools-save"));
         }
         footer
     }
@@ -209,49 +186,32 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let _ = k;
         let _ = layer;
 
-        let mut block = col().key("mcp-audit").w_full().gap(8.0);
+        let mut block = layout::stack("mcp-audit", 8.0);
 
-        let mut head = row()
-            .key("mcp-audit-head")
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .justify_between();
+        let mut head = layout::aligned_row("mcp-audit-head", 12.0).justify_between();
         head = head.child(
             col()
                 .key("mcp-audit-head-meta")
                 .gap(2.0)
-                .child(
-                    text(t("mcp.audit.title"))
-                        .font(TEXT_SM_MEDIUM)
-                        .color(k.c.text_base),
-                )
-                .child(
-                    text(t("mcp.audit.description"))
-                        .font(TEXT_XS)
-                        .color(k.c.text_muted),
-                ),
+                .child(k.base_text(t("mcp.audit.title"), TEXT_SM_MEDIUM))
+                .child(k.muted_text(t("mcp.audit.description"), TEXT_XS)),
         );
-        let mut refresh = Button::new(t("mcp.audit.refresh"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small);
+        let mut refresh = button::small(t("mcp.audit.refresh"), ButtonVariant::Ghost);
         if state.audit_loading {
             refresh = refresh.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.on_refresh_audit {
+        } else if let Some(f) = &self.callbacks.on_refresh_audit {
             let f = Rc::clone(f);
             refresh = refresh.on_press(move |s: &mut S| f(s));
         }
-        head = head.child(refresh.build(k).key("mcp-audit-refresh"));
+        head = head.child(refresh.build_keyed(k, "mcp-audit-refresh"));
         block = block.child(head);
 
         if let Some(message) = &state.audit_error {
             block = block.child(error_line(k, "mcp-audit-error", message));
         } else if state.audit_rows.is_empty() && !state.audit_loading {
             block = block.child(
-                text(t("mcp.audit.empty"))
-                    .key("mcp-audit-empty")
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted),
+                k.muted_text(t("mcp.audit.empty"), TEXT_XS)
+                    .key("mcp-audit-empty"),
             );
         }
 

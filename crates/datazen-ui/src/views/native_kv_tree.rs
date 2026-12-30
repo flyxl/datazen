@@ -1,11 +1,9 @@
 //! Prefix folders over the keys loaded by the cursor-based Redis scan.
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::collections::BTreeMap;
 
-use rune::{
-    col, row, text,
-    tok::{type_, Theme},
-    El,
-};
+use rune::{row, tok::Theme, El};
 
 use super::{control, AppState, KvWorkbench};
 
@@ -51,19 +49,13 @@ fn key_button(state: &KvWorkbench, index: usize, depth: usize, theme: Theme) -> 
             .center_y()
             .radius(4.0)
             .fill(theme.control_off)
-            .child(text(value).font(type_::LABEL).color(theme.text))
+            .child(typography::label(theme, value))
     };
     let key_type = (!item.key_type.is_empty())
         .then(|| badge(format!("native-kv-key-type-{index}"), item.key_type.clone()));
     let ttl = ttl_badge(item.ttl).map(|value| badge(format!("native-kv-key-ttl-{index}"), value));
-    row()
-        .key(format!("native-kv-key-{index}"))
-        .role("button")
-        .label(item.key.clone())
-        .help(item.key.clone())
-        .focusable(true)
-        .w_full()
-        .min_w(0.0)
+    crate::ui::button::hinted_action(format!("native-kv-key-{index}"), item.key.clone())
+        .fit_width()
         .h(26.0)
         .px(6.0)
         .center_y()
@@ -79,11 +71,8 @@ fn key_button(state: &KvWorkbench, index: usize, depth: usize, theme: Theme) -> 
         .child(row().w((depth * 8) as f32).h(1.0))
         .children(key_type)
         .child(
-            text(item.key.clone())
-                .font(type_::LABEL)
-                .color(theme.text)
-                .grow(1.0)
-                .min_w(0.0)
+            typography::label(theme, item.key.clone())
+                .flex_width()
                 .truncate(),
         )
         .children(ttl)
@@ -136,7 +125,7 @@ fn append(
 }
 
 pub(super) fn key_list(state: &KvWorkbench, theme: Theme) -> El {
-    let out = col().key("native-kv-keys").w_full().min_w(0.0).gap(2.0);
+    let out = crate::ui::layout::flexible_stack("native-kv-keys", 2.0);
     if state.tree_mode {
         let mut folders = Folder::default();
         for (i, item) in state.keys.iter().enumerate() {

@@ -1,74 +1,18 @@
-//! The recordset editor — T023-S3.
+//! Source range fields in the transfer wizard.
 //!
-//! Ported from `RecordsetEditor` in
-//! `packages/frontend/src/windows/data-transfer/ColumnMappingEditor.tsx`
-//! (React lines 195–440): the enable switch, the single-bound editor
-//! (order column + start/end bounds + limit), and the multi-primary-key
-//! tuple editor. The editor shell (T023-S2) mounts this in the
-//! `data-transfer-recordset` slot it left empty.
+//! Use [`RecordsetEditor::build_inner`] when embedding the editor. It returns
+//! the fields and the order dropdown separately so the wizard can mount both
+//! under one kit root. Standalone callers use [`RecordsetEditor::build`].
 //!
-//! ## Key convention
-//!
-//! React `data-testid` becomes the element key, verbatim:
-//!
-//! | part | key |
-//! |---|---|
-//! | root | `data-transfer-recordset` |
-//! | header row | `data-transfer-recordset-header` (internal) |
-//! | enable checkbox | `data-transfer-recordset-enable` |
-//! | disabled hint | `data-transfer-recordset-empty` (internal) |
-//! | editor body | `data-transfer-recordset-editor` |
-//! | tuple editor | `data-transfer-recordset-tuple-editor` |
-//! | tuple order line | `data-transfer-recordset-tuple-order` (internal) |
-//! | tuple collation hint | `data-transfer-recordset-tuple-collation-hint` |
-//! | tuple bound box | `data-transfer-recordset-tuple-{start,end}-box` (internal) |
-//! | tuple cell input | `data-transfer-recordset-tuple-{start,end}-{index}` |
-//! | tuple inclusive | `data-transfer-recordset-tuple-{start,end}-inclusive` |
-//! | order select (trigger key) | `data-transfer-recordset-order-trigger` |
-//! | order error | `data-transfer-recordset-order-error` |
-//! | single bound input | `data-transfer-recordset-{start,end}` |
-//! | single inclusive | `data-transfer-recordset-{start,end}-inclusive` |
-//! | limit input | `data-transfer-recordset-limit` |
-//!
-//! ## Mounting
-//!
-//! Like the S1 row, [`RecordsetEditor::build_inner`] returns the editor
-//! element plus the overlay layer its order select's listbox needs, and
-//! [`RecordsetEditor::build`] is `build_inner` plus the kit root — the
-//! shell calls `build_inner` once and roots the whole editor once, so
-//! the `data-transfer-recordset-order` listbox never nests a second
-//! `kit-root` inside the editor.
-//!
-//! ## Documented deviations from React
-//!
-//! * **Text commits on submit, not per keystroke** (inherited from S1):
-//!   every bound / limit input commits its `TextEdit` buffer on submit
-//!   (Enter), like the row inputs. React commits on every keystroke.
-//! * **No `sm:grid-cols-2`.** React lays the two bound boxes side by
-//!   side only at the `sm` breakpoint and stacks them below it; Rune
-//!   rows do not wrap or reflow, so the two boxes always sit side by
-//!   side. The gate's 960pt minimum still fits both.
-//! * **Limit is stored as `f64`.** React stores `Number(value)` —
-//!   including `NaN` for a non-numeric edit — so the model keeps the
-//!   same type; [`parse_limit`] mirrors the conversion exactly.
-//! * **The order select closes on choose.** React's `Select` closes
-//!   its own listbox; the kit select leaves closing to the app (see
-//!   S2), so the builder closes it from the `on_choose` handler, and
-//!   the shell writes the close back to the host-owned open flag.
-//! * **Disabled is inert in the handler, not only in the DOM.** Every
-//!   commit closure returns early when `disabled`, mirroring React's
-//!   `commit()` — the kit controls are additionally built disabled.
-//! * **Unwired renders read-only.** Like the shell, a builder without
-//!   edit buffers shows the model values as plain text under the
-//!   inputs' keys instead of focusable fields; no callback exists to
-//!   drive, so nothing can commit. (A `TextField` without `on_edit`
-//!   cannot take focus, so there is no read-only field to build.)
+//! Text edits commit on Enter. An unbound field displays its stored value,
+//! and disabled controls reject commits even if an event reaches a handler.
+//! Scalar and composite bounds use the same host-owned text buffers as sync.
+//! Transfer drops whitespace-only bounds when committing a patch.
 
-// The production consumer is the editor shell (T023-S2); until then the
-// component tests are the only callers, so the dead-code lint is silenced
-// here rather than in a crate-wide allow.
-#![allow(dead_code)]
-
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
@@ -76,144 +20,20 @@ use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
 use super::column_mapping_row::TargetOption;
 use crate::i18n::t;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-/// React `TransferRecordsetBound` (`commands/transfer.ts:48-52`).
-///
-/// `inclusive` is optional in TypeScript; here it is a plain bool that
-/// defaults to `true`, the value React substitutes with `?? true`
-/// everywhere it reads the bound.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TransferRecordsetBound {
-    pub value: String,
-    pub inclusive: bool,
-}
+pub use crate::components::migration::recordset::{
+    default_order, enable_recordset, format_limit, BoundName, RecordsetHost, TransferRecordset,
+    TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
+};
 
-impl Default for TransferRecordsetBound {
-    fn default() -> Self {
-        Self {
-            value: String::new(),
-            inclusive: true,
-        }
-    }
-}
-
-/// React `TransferRecordsetTupleBound` (`commands/transfer.ts:70-73`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct TransferRecordsetTupleBound {
-    pub values: Vec<String>,
-    pub inclusive: bool,
-}
-
-impl Default for TransferRecordsetTupleBound {
-    fn default() -> Self {
-        Self {
-            values: Vec::new(),
-            inclusive: true,
-        }
-    }
-}
-
-/// React `TransferRecordsetTupleRange` (`commands/transfer.ts:64-68`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TransferRecordsetTupleRange {
-    pub columns: Vec<String>,
-    pub start: Option<TransferRecordsetTupleBound>,
-    pub end: Option<TransferRecordsetTupleBound>,
-}
-
-/// React `TransferRecordset` (`commands/transfer.ts:54-62`).
-///
-/// `limit` is `f64` because React stores `Number(value)` — including
-/// `NaN` for a non-numeric edit (see [`parse_limit`]).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TransferRecordset {
-    pub order_by: Option<String>,
-    pub start: Option<TransferRecordsetBound>,
-    pub end: Option<TransferRecordsetBound>,
-    pub tuple_range: Option<TransferRecordsetTupleRange>,
-    pub limit: Option<f64>,
-}
-
-/// Which end of a range a patch addresses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BoundName {
-    Start,
-    End,
-}
-
-/// React `Partial<TransferRecordsetBound>` as the bound editors report it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RecordsetBoundPatch {
-    pub value: Option<String>,
-    pub inclusive: Option<bool>,
-}
-
-/// React `Partial<TransferRecordsetTupleBound>` as the tuple editors
-/// report it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RecordsetTupleBoundPatch {
-    pub values: Option<Vec<String>>,
-    pub inclusive: Option<bool>,
-}
-
-/// React `Partial<TransferRecordset>` as the editor reports it.
-///
-/// Each field is `Option<Option<T>>` because React distinguishes
-/// "leave it" (`None`) from "clear it" (`Some(None)`, e.g. choosing the
-/// empty order option writes `orderBy: undefined`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct RecordsetPatch {
-    pub order_by: Option<Option<String>>,
-    pub start: Option<Option<TransferRecordsetBound>>,
-    pub end: Option<Option<TransferRecordsetBound>>,
-    pub tuple_range: Option<Option<TransferRecordsetTupleRange>>,
-    pub limit: Option<Option<f64>>,
-}
-
-impl RecordsetPatch {
-    /// Apply the patch to a recordset, exactly as React's `update`
-    /// spreads `{ ...(recordset ?? {}), ...patch }` over it.
-    pub fn apply_to(&self, recordset: &mut TransferRecordset) {
-        if let Some(order_by) = &self.order_by {
-            recordset.order_by = order_by.clone();
-        }
-        if let Some(start) = &self.start {
-            recordset.start = start.clone();
-        }
-        if let Some(end) = &self.end {
-            recordset.end = end.clone();
-        }
-        if let Some(tuple_range) = &self.tuple_range {
-            recordset.tuple_range = tuple_range.clone();
-        }
-        if let Some(limit) = &self.limit {
-            recordset.limit = *limit;
-        }
-    }
-}
-
-/// React `defaultOrder` (line 213): the single primary key, if the table
-/// has exactly one; otherwise there is no automatic order.
-pub fn default_order(primary_keys: &[String]) -> Option<String> {
-    if primary_keys.len() == 1 {
-        primary_keys.first().cloned()
-    } else {
-        None
-    }
-}
-
-/// React `orderBy` (line 216): the stored order, the single-PK default,
-/// or `''` when neither exists.
-pub fn effective_order(recordset: &TransferRecordset, primary_keys: &[String]) -> String {
-    recordset
-        .order_by
-        .clone()
-        .or_else(|| default_order(primary_keys))
-        .unwrap_or_default()
-}
+mod changes;
+pub use changes::{
+    apply_bound_update, apply_tuple_bound_update, effective_order, parse_limit,
+    RecordsetBoundPatch, RecordsetPatch, RecordsetTupleBoundPatch,
+};
 
 /// React `orderOptions` (lines 217–226): the empty "order required"
 /// option first, then one option per source column, labelled
@@ -235,150 +55,6 @@ pub fn order_options(
         options.push(TargetOption::new(column.clone(), label));
     }
     options
-}
-
-/// React's enable toggle (lines 287–297): a multi-key table starts in
-/// tuple mode with the key columns and no bounds; anything else starts
-/// with the single-PK default order (or no order when there is no
-/// single key).
-pub fn enable_recordset(primary_keys: &[String]) -> TransferRecordset {
-    if primary_keys.len() > 1 {
-        TransferRecordset {
-            tuple_range: Some(TransferRecordsetTupleRange {
-                columns: primary_keys.to_vec(),
-                start: None,
-                end: None,
-            }),
-            ..TransferRecordset::default()
-        }
-    } else {
-        TransferRecordset {
-            order_by: default_order(primary_keys),
-            ..TransferRecordset::default()
-        }
-    }
-}
-
-/// React `updateBound` (lines 233–246): merge the patch over the stored
-/// bound (defaulting to `{ value: '', inclusive: true }`), and drop the
-/// bound entirely when the merged value is blank.
-pub fn apply_bound_update(
-    recordset: &TransferRecordset,
-    name: BoundName,
-    patch: RecordsetBoundPatch,
-) -> TransferRecordset {
-    let current = match name {
-        BoundName::Start => &recordset.start,
-        BoundName::End => &recordset.end,
-    };
-    let mut next = current.clone().unwrap_or_default();
-    if let Some(value) = patch.value {
-        next.value = value;
-    }
-    if let Some(inclusive) = patch.inclusive {
-        next.inclusive = inclusive;
-    }
-    let mut out = recordset.clone();
-    let cleared = next.value.trim().is_empty();
-    match name {
-        BoundName::Start => out.start = if cleared { None } else { Some(next) },
-        BoundName::End => out.end = if cleared { None } else { Some(next) },
-    }
-    out
-}
-
-/// React `updateTupleBound` (lines 248–282): merge the patch over the
-/// stored tuple bound (defaulting to blank values for every key,
-/// `inclusive: true`).
-///
-/// * All-blank values drop the edited bound and keep the other one —
-///   the scalar `orderBy` / `start` / `end` are untouched.
-/// * Any non-blank value switches the recordset to tuple mode: the
-///   scalar order and bounds are cleared and the tuple range carries
-///   the edited bound plus the other bound, if it exists.
-pub fn apply_tuple_bound_update(
-    recordset: &TransferRecordset,
-    primary_keys: &[String],
-    name: BoundName,
-    patch: RecordsetTupleBoundPatch,
-) -> TransferRecordset {
-    let tuple = recordset
-        .tuple_range
-        .clone()
-        .unwrap_or(TransferRecordsetTupleRange {
-            columns: primary_keys.to_vec(),
-            start: None,
-            end: None,
-        });
-    let current = match name {
-        BoundName::Start => &tuple.start,
-        BoundName::End => &tuple.end,
-    };
-    let mut next = current.clone().unwrap_or(TransferRecordsetTupleBound {
-        values: primary_keys.iter().map(|_| String::new()).collect(),
-        inclusive: true,
-    });
-    if let Some(values) = patch.values {
-        next.values = values;
-    }
-    if let Some(inclusive) = patch.inclusive {
-        next.inclusive = inclusive;
-    }
-    let mut out = recordset.clone();
-    if next.values.iter().all(|value| value.trim().is_empty()) {
-        out.tuple_range = Some(TransferRecordsetTupleRange {
-            columns: primary_keys.to_vec(),
-            start: match name {
-                BoundName::Start => None,
-                BoundName::End => tuple.start.clone(),
-            },
-            end: match name {
-                BoundName::Start => tuple.end.clone(),
-                BoundName::End => None,
-            },
-        });
-    } else {
-        out.order_by = None;
-        out.start = None;
-        out.end = None;
-        out.tuple_range = Some(TransferRecordsetTupleRange {
-            columns: primary_keys.to_vec(),
-            start: match name {
-                BoundName::Start => Some(next.clone()),
-                BoundName::End => tuple.start.clone(),
-            },
-            end: match name {
-                BoundName::Start => tuple.end.clone(),
-                BoundName::End => Some(next),
-            },
-        });
-    }
-    out
-}
-
-/// React's limit commit (lines 417–421): a blank edit clears the limit,
-/// anything else is `Number(value)` — including `NaN` for a
-/// non-numeric edit.
-pub fn parse_limit(raw: &str) -> Option<f64> {
-    let value = raw.trim();
-    if value.is_empty() {
-        None
-    } else {
-        Some(value.parse::<f64>().unwrap_or(f64::NAN))
-    }
-}
-
-/// The limit buffer text for a stored limit: integers render without a
-/// fraction (`100`, not `100`), `NaN` renders as `NaN`, and no limit
-/// renders empty.
-pub fn format_limit(limit: Option<f64>) -> String {
-    match limit {
-        None => String::new(),
-        Some(value) if value.is_finite() && value.fract() == 0.0 => {
-            format!("{}", value as i64)
-        }
-        Some(value) => format!("{value}"),
-    }
 }
 
 /// The controlled state of the editor. Fields mirror
@@ -413,87 +89,6 @@ impl RecordsetEditorVm {
     }
 }
 
-/// The host-owned edit buffers for one recordset editor, mirroring
-/// `ColumnMappingRowHost`: the shell owns one and re-seeds it from the
-/// model whenever a patch lands (see [`RecordsetHost::resync`]).
-#[derive(Clone, Debug)]
-pub struct RecordsetHost {
-    pub order_open: bool,
-    pub start_edit: TextEdit,
-    pub end_edit: TextEdit,
-    pub tuple_start_edits: Vec<TextEdit>,
-    pub tuple_end_edits: Vec<TextEdit>,
-    pub limit_edit: TextEdit,
-}
-
-impl Default for RecordsetHost {
-    fn default() -> Self {
-        Self {
-            order_open: false,
-            start_edit: TextEdit::new(String::new()),
-            end_edit: TextEdit::new(String::new()),
-            tuple_start_edits: Vec::new(),
-            tuple_end_edits: Vec::new(),
-            limit_edit: TextEdit::new(String::new()),
-        }
-    }
-}
-
-impl RecordsetHost {
-    /// Re-seed every buffer from the model, mirroring React's controlled
-    /// inputs (which re-render from `table.recordset` after every
-    /// commit). The tuple buffers are re-sized to the primary keys, so a
-    /// table whose keys change cannot leave a stale buffer behind.
-    pub fn resync(&mut self, recordset: &Option<TransferRecordset>, primary_keys: &[String]) {
-        let bound_value = |name: BoundName| {
-            recordset
-                .as_ref()
-                .and_then(|recordset| match name {
-                    BoundName::Start => recordset.start.as_ref(),
-                    BoundName::End => recordset.end.as_ref(),
-                })
-                .map(|bound| bound.value.clone())
-                .unwrap_or_default()
-        };
-        self.start_edit.replace_text(bound_value(BoundName::Start));
-        self.end_edit.replace_text(bound_value(BoundName::End));
-        let tuple_values = |name: BoundName| -> Vec<String> {
-            let bound = recordset.as_ref().and_then(|recordset| {
-                recordset.tuple_range.as_ref().and_then(|range| match name {
-                    BoundName::Start => range.start.as_ref(),
-                    BoundName::End => range.end.as_ref(),
-                })
-            });
-            primary_keys
-                .iter()
-                .enumerate()
-                .map(|(index, _)| {
-                    bound
-                        .and_then(|bound| bound.values.get(index))
-                        .cloned()
-                        .unwrap_or_default()
-                })
-                .collect()
-        };
-        self.tuple_start_edits = tuple_values(BoundName::Start)
-            .into_iter()
-            .map(TextEdit::new)
-            .collect();
-        self.tuple_end_edits = tuple_values(BoundName::End)
-            .into_iter()
-            .map(TextEdit::new)
-            .collect();
-        self.limit_edit.replace_text(format_limit(
-            recordset.as_ref().and_then(|recordset| recordset.limit),
-        ));
-    }
-}
-
-type Change<S> = Rc<dyn Fn(&mut S, Option<TransferRecordset>)>;
-type EditFn<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut TextEdit>;
-type IndexedEditFn<S> = Rc<dyn Fn(&mut S, usize) -> &mut TextEdit>;
-type Action<S> = Rc<dyn Fn(&mut S)>;
-
 /// Builder for the recordset editor. `S` is the host state that owns
 /// the `TextEdit` buffers and the order select's open flag.
 pub struct RecordsetEditor<'a, S: 'static> {
@@ -504,14 +99,29 @@ pub struct RecordsetEditor<'a, S: 'static> {
     tuple_start_edits: Option<&'a [TextEdit]>,
     tuple_end_edits: Option<&'a [TextEdit]>,
     limit_edit: Option<&'a TextEdit>,
-    on_change: Option<Change<S>>,
-    on_start_edit: Option<EditFn<S>>,
-    on_end_edit: Option<EditFn<S>>,
-    on_tuple_start_edit: Option<IndexedEditFn<S>>,
-    on_tuple_end_edit: Option<IndexedEditFn<S>>,
-    on_limit_edit: Option<EditFn<S>>,
-    on_toggle_order: Option<Action<S>>,
-    on_close_order: Option<Action<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for RecordsetEditor<'_, S> {
+        /// React `onChange`: receives the next recordset, or `None` when
+        /// the enable toggle switches the recordset off.
+        on_change(&mut S, Option<TransferRecordset>);
+        /// Where the start-bound input writes its keystrokes.
+        on_start_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// Where the end-bound input writes its keystrokes.
+        on_end_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// Where the tuple start-bound cell `index` writes its keystrokes.
+        on_tuple_start_edit(&mut S, usize) -> &mut TextEdit;
+        /// Where the tuple end-bound cell `index` writes its keystrokes.
+        on_tuple_end_edit(&mut S, usize) -> &mut TextEdit;
+        /// Where the limit input writes its keystrokes.
+        on_limit_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// Route the order select's open/close to host state. Without it
+        /// the select builds but never opens (see `ui/select.rs`).
+        on_toggle_order(&mut S);
+        on_close_order(&mut S);
+    }
 }
 
 impl<'a, S: 'static> RecordsetEditor<'a, S> {
@@ -524,112 +134,24 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             tuple_start_edits: None,
             tuple_end_edits: None,
             limit_edit: None,
-            on_change: None,
-            on_start_edit: None,
-            on_end_edit: None,
-            on_tuple_start_edit: None,
-            on_tuple_end_edit: None,
-            on_limit_edit: None,
-            on_toggle_order: None,
-            on_close_order: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// React `onChange`: receives the next recordset, or `None` when
-    /// the enable toggle switches the recordset off.
-    pub fn on_change(mut self, f: impl Fn(&mut S, Option<TransferRecordset>) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-
-    /// The `TextEdit` the start-bound input displays, seeded from
-    /// `recordset.start.value`.
-    pub fn start_edit(mut self, edit: &'a TextEdit) -> Self {
-        self.start_edit = Some(edit);
-        self
-    }
-
-    /// The `TextEdit` the end-bound input displays.
-    pub fn end_edit(mut self, edit: &'a TextEdit) -> Self {
-        self.end_edit = Some(edit);
-        self
-    }
-
-    /// The per-key `TextEdit`s the tuple start-bound inputs display,
-    /// one per primary key, in key order.
-    pub fn tuple_start_edits(mut self, edits: &'a [TextEdit]) -> Self {
-        self.tuple_start_edits = Some(edits);
-        self
-    }
-
-    /// The per-key `TextEdit`s the tuple end-bound inputs display.
-    pub fn tuple_end_edits(mut self, edits: &'a [TextEdit]) -> Self {
-        self.tuple_end_edits = Some(edits);
-        self
-    }
-
-    /// The `TextEdit` the limit input displays, seeded from
-    /// `recordset.limit`.
-    pub fn limit_edit(mut self, edit: &'a TextEdit) -> Self {
-        self.limit_edit = Some(edit);
-        self
-    }
-
-    /// Where the start-bound input writes its keystrokes.
-    pub fn on_start_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_start_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Where the end-bound input writes its keystrokes.
-    pub fn on_end_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_end_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Where the tuple start-bound cell `index` writes its keystrokes.
-    pub fn on_tuple_start_edit(
-        mut self,
-        f: impl Fn(&mut S, usize) -> &mut TextEdit + 'static,
-    ) -> Self {
-        self.on_tuple_start_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Where the tuple end-bound cell `index` writes its keystrokes.
-    pub fn on_tuple_end_edit(
-        mut self,
-        f: impl Fn(&mut S, usize) -> &mut TextEdit + 'static,
-    ) -> Self {
-        self.on_tuple_end_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Where the limit input writes its keystrokes.
-    pub fn on_limit_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_limit_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Route the order select's open/close to host state. Without it
-    /// the select builds but never opens (see `ui/select.rs`).
-    pub fn on_toggle_order(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_order = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_close_order(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_order = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The `TextEdit` the start-bound input displays, seeded from
+        /// `recordset.start.value`.
+        pub start_edit: &'a TextEdit => Some;
+        /// The `TextEdit` the end-bound input displays.
+        pub end_edit: &'a TextEdit => Some;
+        /// The per-key `TextEdit`s the tuple start-bound inputs display,
+        /// one per primary key, in key order.
+        pub tuple_start_edits: &'a [TextEdit] => Some;
+        /// The per-key `TextEdit`s the tuple end-bound inputs display.
+        pub tuple_end_edits: &'a [TextEdit] => Some;
+        /// The `TextEdit` the limit input displays, seeded from
+        /// `recordset.limit`.
+        pub limit_edit: &'a TextEdit => Some;
     }
 
     /// The recordset editor on its own, exactly as the probes mount it.
@@ -640,7 +162,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
 
     /// The same editor without its kit root: the editor element plus
     /// the overlay layer (the order select's listbox) the caller must
-    /// mount alongside it. The editor shell (T023-S2) calls this once
+    /// mount alongside it. The wizard calls this once
     /// and roots the whole editor once.
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
@@ -651,34 +173,22 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
 
         // React root: `space-y-2 rounded-lg border border-edge
         // bg-surface-alt p-3`.
-        let mut root = col()
-            .key("data-transfer-recordset")
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0)
+        let mut root = layout::flexible_stack("data-transfer-recordset", 8.0)
             .px(12.0)
             .py(12.0)
-            .fill(k.c.surface_weak)
-            .border(1.0, k.c.border_base)
-            .radius(8.0);
+            .framed(k, 8.0, k.c.surface_weak);
         root = root.child(self.header_row(k, recordset.is_some()));
 
         match &recordset {
             None => {
                 root = root.child(
-                    text(t("transfer.mapping.noRecordset"))
+                    typography::caption(k, t("transfer.mapping.noRecordset"))
                         .key("data-transfer-recordset-empty")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
                         .wrap(),
                 );
             }
             Some(recordset) => {
-                let mut body = col()
-                    .key("data-transfer-recordset-editor")
-                    .w_full()
-                    .min_w(0.0)
-                    .gap(8.0);
+                let mut body = layout::flexible_stack("data-transfer-recordset-editor", 8.0);
                 if vm.is_tuple() {
                     body = body.child(self.tuple_editor(k, recordset));
                 } else {
@@ -698,25 +208,20 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         let vm = &self.vm;
         let disabled = vm.disabled;
         let primary_keys = vm.primary_keys.clone();
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let mut header = row()
             .key("data-transfer-recordset-header")
             .items_start()
             .gap(8.0)
-            .w_full()
-            .min_w(0.0);
-        let mut title_col = col().grow(1.0).min_w(0.0).gap(2.0);
-        title_col = title_col.child(
-            text(t("transfer.mapping.recordset"))
-                .font(k.ty.ui_medium)
-                .color(k.c.text_base),
-        );
-        title_col = title_col.child(
-            text(t("transfer.mapping.recordsetHint"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .wrap(),
-        );
+            .fit_width();
+        let mut title_col = col().flex_width().gap(2.0);
+        title_col = title_col.child(k.base_text(t("transfer.mapping.recordset"), k.ty.ui_medium));
+        title_col =
+            title_col.child(typography::caption(k, t("transfer.mapping.recordsetHint")).wrap());
         header = header.child(title_col);
         let mut checkbox =
             Checkbox::new("data-transfer-recordset-enable", enabled).disabled(disabled);
@@ -750,35 +255,27 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 start: None,
                 end: None,
             });
-        let mut editor = col()
-            .key("data-transfer-recordset-tuple-editor")
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0);
+        let mut editor = layout::flexible_stack("data-transfer-recordset-tuple-editor", 8.0);
         editor = editor.child(
-            text(format!(
-                "{}: {}",
-                t("transfer.mapping.recordsetOrder"),
-                vm.primary_keys.join(" → ")
-            ))
+            typography::caption(
+                k,
+                format!(
+                    "{}: {}",
+                    t("transfer.mapping.recordsetOrder"),
+                    vm.primary_keys.join(" → ")
+                ),
+            )
             .key("data-transfer-recordset-tuple-order")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
             .wrap(),
         );
         editor = editor.child(
-            text(t("transfer.mapping.recordsetTextCollationHint"))
+            typography::warning_caption(k, t("transfer.mapping.recordsetTextCollationHint"))
                 .key("data-transfer-recordset-tuple-collation-hint")
-                .font(k.ty.text_xsmall)
-                .color(k.c.warning.fg)
                 .wrap(),
         );
-        let mut bounds = row().w_full().min_w(0.0).gap(8.0);
+        let mut bounds = row().fit_width().gap(8.0);
         for name in [BoundName::Start, BoundName::End] {
-            let bound = match name {
-                BoundName::Start => tuple_range.start.clone(),
-                BoundName::End => tuple_range.end.clone(),
-            };
+            let bound = name.pick(&tuple_range.start, &tuple_range.end).clone();
             bounds = bounds.child(self.tuple_bound_box(k, recordset, name, bound));
         }
         editor = editor.child(bounds);
@@ -795,29 +292,22 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         bound: Option<TransferRecordsetTupleBound>,
     ) -> El {
         let vm = &self.vm;
-        let suffix = match name {
-            BoundName::Start => "start",
-            BoundName::End => "end",
-        };
-        let mut box_el = col()
-            .key(format!("data-transfer-recordset-tuple-{suffix}-box"))
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(4.0)
-            .px(8.0)
-            .py(8.0)
-            .border(1.0, k.c.border_base)
-            .radius(8.0);
-        box_el = box_el.child(
-            text(match name {
+        let suffix = name.pick("start", "end");
+        let mut box_el =
+            layout::split_column(format!("data-transfer-recordset-tuple-{suffix}-box"))
+                .gap(4.0)
+                .px(8.0)
+                .py(8.0)
+                .outlined(k, 8.0);
+        box_el = box_el.child(typography::caption(
+            k,
+            match name {
                 BoundName::Start => t("transfer.mapping.recordsetStart"),
                 BoundName::End => t("transfer.mapping.recordsetEnd"),
-            })
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
-        );
+            },
+        ));
         for (index, column) in vm.primary_keys.iter().enumerate() {
-            let mut cell = row().items_center().gap(8.0).w_full().min_w(0.0);
+            let mut cell = row().items_center().gap(8.0).fit_width();
             cell = cell.child(
                 text(column.clone())
                     .font(TextStyle {
@@ -861,53 +351,35 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         value: String,
     ) -> El {
         let vm = &self.vm;
-        let suffix = match name {
-            BoundName::Start => "start",
-            BoundName::End => "end",
-        };
+        let suffix = name.pick("start", "end");
         let key = format!("data-transfer-recordset-tuple-{suffix}-{index}");
-        let edits = match name {
-            BoundName::Start => self.tuple_start_edits,
-            BoundName::End => self.tuple_end_edits,
-        };
-        let Some(edit) = edits.and_then(|edits| edits.get(index)) else {
-            return col().grow(1.0).min_w(0.0).child(
-                text(value)
-                    .key(key)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
-        };
-        let edit_fn = match name {
-            BoundName::Start => self.on_tuple_start_edit.clone(),
-            BoundName::End => self.on_tuple_end_edit.clone(),
-        };
-        let Some(edit_fn) = edit_fn else {
-            return col().grow(1.0).min_w(0.0).child(
-                text(value)
-                    .key(key)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
+        let edits = name.pick(self.tuple_start_edits, self.tuple_end_edits);
+        let edit_fn = name
+            .pick(
+                &self.callbacks.on_tuple_start_edit,
+                &self.callbacks.on_tuple_end_edit,
+            )
+            .clone();
+        let (Some(edit), Some(edit_fn)) = (edits.and_then(|edits| edits.get(index)), edit_fn)
+        else {
+            return col()
+                .flex_width()
+                .child(typography::compact(k, value).key(key).truncate());
         };
         let disabled = vm.disabled;
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
         let primary_keys = vm.primary_keys.clone();
         let stored_values: Vec<String> = recordset
-            .tuple_range
-            .as_ref()
-            .and_then(|range| match name {
-                BoundName::Start => range.start.as_ref(),
-                BoundName::End => range.end.as_ref(),
-            })
+            .tuple_bound(name)
             .map(|bound| bound.values.clone())
             .unwrap_or_else(|| primary_keys.iter().map(|_| String::new()).collect());
         let mut field = TextField::new(key, edit)
             .text_style(k.ty.text_xsmall)
-            .height(28.0)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
         let edit_for_key = Rc::clone(&edit_fn);
@@ -935,7 +407,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 )),
             );
         });
-        col().grow(1.0).min_w(0.0).child(field.build(self.dark))
+        col().flex_width().child(field.build(self.dark))
     }
 
     /// React 370–413: the single-bound editor — the order select, the
@@ -947,19 +419,17 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         layer: &mut Vec<El>,
     ) -> El {
         let vm = &self.vm;
-        let mut editor = col().w_full().min_w(0.0).gap(8.0);
+        let mut editor = col().fit_width().gap(8.0);
         editor = editor.child(self.order_row(k, recordset, layer));
         let order_by = effective_order(recordset, &vm.primary_keys);
         if order_by.is_empty() {
             editor = editor.child(
-                text(t("transfer.mapping.recordsetOrderRequired"))
+                typography::warning_caption(k, t("transfer.mapping.recordsetOrderRequired"))
                     .key("data-transfer-recordset-order-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.warning.fg)
                     .wrap(),
             );
         }
-        let mut bounds = row().w_full().min_w(0.0).gap(8.0);
+        let mut bounds = row().fit_width().gap(8.0);
         for name in [BoundName::Start, BoundName::End] {
             bounds = bounds.child(self.single_bound_box(k, recordset, name));
         }
@@ -984,31 +454,34 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             &vm.source_column_types,
             &t("transfer.mapping.recordsetOrderRequired"),
         );
-        let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
-        let values: Vec<&str> = options.iter().map(|o| o.value.as_str()).collect();
-        let current_label = options
-            .iter()
-            .find(|o| o.value == order_by)
-            .map(|o| o.label.as_str());
-        let mut select = Select::new("data-transfer-recordset-order", &labels)
-            .values(&values)
-            .current(current_label)
-            .label(t("transfer.mapping.recordsetOrder"))
-            .disabled(disabled)
-            .open(vm.order_select_open)
-            .width(192.0);
+        let mut select = Select::from_pairs(
+            "data-transfer-recordset-order",
+            options.iter().map(|o| (&o.value, &o.label)),
+        )
+        .selected_or(&order_by, None)
+        .label(t("transfer.mapping.recordsetOrder"))
+        .disabled(disabled)
+        .open(vm.order_select_open)
+        .width(192.0);
         let toggle = self
+            .callbacks
             .on_toggle_order
             .clone()
             .unwrap_or_else(|| Rc::new(|_: &mut S| {}));
         select = select.on_toggle(move |s: &mut S| toggle(s));
         let close = self
+            .callbacks
             .on_close_order
             .clone()
             .unwrap_or_else(|| Rc::new(|_: &mut S| {}));
         select = select.on_close(move |s: &mut S| close(s));
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let close_on_choose = self
+            .callbacks
             .on_close_order
             .clone()
             .unwrap_or_else(|| Rc::new(|_: &mut S| {}));
@@ -1030,17 +503,8 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             change(s, Some(next));
             close_on_choose(s);
         });
-        let mut row_el = row()
-            .key("data-transfer-recordset-order-row")
-            .items_center()
-            .gap(8.0)
-            .w_full()
-            .min_w(0.0);
-        row_el = row_el.child(
-            text(t("transfer.mapping.recordsetOrder"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        let mut row_el = layout::flexible_aligned_row("data-transfer-recordset-order-row", 8.0);
+        row_el = row_el.child(typography::caption(k, t("transfer.mapping.recordsetOrder")));
         row_el = row_el.child(select.build(k, layer));
         row_el
     }
@@ -1053,24 +517,17 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         recordset: &TransferRecordset,
         name: BoundName,
     ) -> El {
-        let suffix = match name {
-            BoundName::Start => "start",
-            BoundName::End => "end",
-        };
-        let bound = match name {
-            BoundName::Start => recordset.start.clone(),
-            BoundName::End => recordset.end.clone(),
-        };
-        let mut box_el = col().grow(1.0).min_w(0.0).gap(4.0);
-        box_el = box_el.child(
-            text(match name {
+        let suffix = name.pick("start", "end");
+        let bound = name.pick(&recordset.start, &recordset.end).clone();
+        let mut box_el = col().flex_width().gap(4.0);
+        box_el = box_el.child(typography::caption(
+            k,
+            match name {
                 BoundName::Start => t("transfer.mapping.recordsetStart"),
                 BoundName::End => t("transfer.mapping.recordsetEnd"),
-            })
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
-        );
-        let mut input_row = row().items_center().gap(8.0).w_full().min_w(0.0);
+            },
+        ));
+        let mut input_row = row().items_center().gap(8.0).fit_width();
         input_row = input_row.child(self.single_bound_field(k, recordset, name));
         if let Some(bound) = &bound {
             input_row = input_row.child(self.inclusive_checkbox(
@@ -1094,46 +551,30 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         name: BoundName,
     ) -> El {
         let vm = &self.vm;
-        let suffix = match name {
-            BoundName::Start => "start",
-            BoundName::End => "end",
-        };
+        let suffix = name.pick("start", "end");
         let key = format!("data-transfer-recordset-{suffix}");
-        let value = match name {
-            BoundName::Start => recordset
-                .start
-                .as_ref()
-                .map(|bound| bound.value.clone())
-                .unwrap_or_default(),
-            BoundName::End => recordset
-                .end
-                .as_ref()
-                .map(|bound| bound.value.clone())
-                .unwrap_or_default(),
-        };
-        let edit = match name {
-            BoundName::Start => self.start_edit,
-            BoundName::End => self.end_edit,
-        };
-        let edit_fn = match name {
-            BoundName::Start => self.on_start_edit.clone(),
-            BoundName::End => self.on_end_edit.clone(),
-        };
+        let value = recordset
+            .bound(name)
+            .map(|bound| bound.value.clone())
+            .unwrap_or_default();
+        let edit = name.pick(self.start_edit, self.end_edit);
+        let edit_fn = name
+            .pick(&self.callbacks.on_start_edit, &self.callbacks.on_end_edit)
+            .clone();
         let (Some(edit), Some(edit_fn)) = (edit, edit_fn) else {
-            return col().grow(1.0).min_w(0.0).child(
-                text(value)
-                    .key(key)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
+            return col()
+                .flex_width()
+                .child(typography::compact(k, value).key(key).truncate());
         };
         let disabled = vm.disabled;
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
         let mut field = TextField::new(key, edit)
             .text_style(k.ty.text_xsmall)
-            .height(28.0)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
         let edit_for_key = Rc::clone(&edit_fn);
@@ -1155,7 +596,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 )),
             );
         });
-        col().grow(1.0).min_w(0.0).child(field.build(self.dark))
+        col().flex_width().child(field.build(self.dark))
     }
 
     /// The inclusive checkbox for one bound. It only renders once the
@@ -1173,7 +614,11 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     ) -> El {
         let vm = &self.vm;
         let disabled = vm.disabled;
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
         let primary_keys = vm.primary_keys.clone();
         let mut checkbox = Checkbox::new(key, checked)
@@ -1211,35 +656,28 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     fn limit_row(&self, k: &'static rune_kit::Kit, recordset: &TransferRecordset) -> El {
         let vm = &self.vm;
         let disabled = vm.disabled;
-        let mut row_el = row()
-            .key("data-transfer-recordset-limit-row")
-            .items_center()
-            .gap(8.0)
-            .w_full()
-            .min_w(0.0);
-        row_el = row_el.child(
-            text(t("transfer.mapping.recordsetLimit"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        let mut row_el = layout::flexible_aligned_row("data-transfer-recordset-limit-row", 8.0);
+        row_el = row_el.child(typography::caption(k, t("transfer.mapping.recordsetLimit")));
         let value = format_limit(recordset.limit);
-        let (Some(edit), Some(edit_fn)) = (self.limit_edit, self.on_limit_edit.clone()) else {
+        let (Some(edit), Some(edit_fn)) = (self.limit_edit, self.callbacks.on_limit_edit.clone())
+        else {
             row_el = row_el.child(
                 col().w(128.0).child(
-                    text(value)
+                    typography::compact(k, value)
                         .key("data-transfer-recordset-limit")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base)
                         .truncate(),
                 ),
             );
             return row_el;
         };
-        let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+        let change = self
+            .callbacks
+            .on_change
+            .clone()
+            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
         let mut field = TextField::new("data-transfer-recordset-limit", edit)
             .text_style(k.ty.text_xsmall)
-            .height(28.0)
             .disabled(disabled);
         let edit_for_key = Rc::clone(&edit_fn);
         field = field.on_edit(move |s: &mut S| edit_for_key(s));

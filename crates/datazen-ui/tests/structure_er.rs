@@ -100,6 +100,12 @@ fn the_er_page_draws_the_current_schema_and_collapses_wide_tables() {
         runtime.find("er-col-catalog-12").is_none(),
         "not every column is drawn"
     );
+    let (x, y) = runtime.find("er-collapse-catalog").expect("expand again");
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert!(runtime.find("er-collapsed-catalog").is_none());
+    assert!(runtime.find("er-col-catalog-12").is_some());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Table-scoped import using the production SQLite worker.
+//! Table-scoped import using the production file database worker.
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use datazen_ui_api::{
@@ -10,11 +10,11 @@ use rune::{El, FileDialogOptions, Key, Mods, Tx};
 use rune_kit::{Combobox, ComboboxEvent, ComboboxOption, ComboboxState};
 
 use super::import_dialog::{
-    self, CellValue, Delimiter, EmptyUnquotedAs, ImportAction, ImportDialogVm, ImportParseResult,
+    self, CellValue, EmptyUnquotedAs, ImportAction, ImportDialogVm, ImportParseResult,
     ImportRunResult, LoadedFile, OpenSelect, RunStatus, StopInfo, TableOption, TargetColumn,
     TargetColumnsState, WizardPhase, ROOT,
 };
-use crate::{i18n::t, types::Section, AppState};
+use crate::{data_grid::freeze, i18n::t, types::Section, ui::menu::Item, AppState};
 
 #[derive(Default)]
 pub(crate) struct TableImport {
@@ -39,24 +39,39 @@ pub(crate) fn active(state: &AppState) -> bool {
     state.table_csv_import.open.is_some()
 }
 
+fn grid_import_target(state: &AppState) -> Option<NativeStructureTarget> {
+    import_target(state, freeze::writable_table(state)?)
+}
+
+pub(crate) fn grid_item(state: &AppState, nonce: u64) -> Option<Item<AppState>> {
+    let target = grid_import_target(state)?;
+    Some(
+        Item::new(t("common.importData")).on_select_tx(move |state: &mut AppState, tx| {
+            if !freeze::menu_is_current(state, nonce)
+                || grid_import_target(state).as_ref() != Some(&target)
+            {
+                return;
+            }
+            state.table_freeze.dismiss();
+            open(state, target.clone(), "data-grid-scroll".into(), tx);
+        }),
+    )
+}
+
+fn import_target(state: &AppState, table: &str) -> Option<NativeStructureTarget> {
+    if state.active != Section::Workspace || state.connect_loading.is_some() {
+        return None;
+    }
+    let owner = state.navigator_objects.current(state)?;
+    if !owner.file_csv_import {
+        return None;
+    }
+    let target = super::navigator_object_structure::file_table_target(state, table, None)?;
+    (owner.connection == target.connection && owner.generation == target.session).then_some(target)
+}
+
 pub(crate) fn available(state: &AppState, target: &NativeStructureTarget) -> bool {
-    state.active == Section::Workspace
-        && state.connect_loading.is_none()
-        && target.database == "main"
-        && target.schema == "main"
-        && state.navigator_objects.current(state).is_some_and(|owner| {
-            owner.sqlite_csv_import
-                && owner.connection == target.connection
-                && owner.generation == target.session
-        })
-        && super::navigation::object_structure::sqlite_table_target(
-            state,
-            &target.database,
-            &target.schema,
-            &target.table,
-        )
-        .as_ref()
-            == Some(target)
+    import_target(state, &target.table).as_ref() == Some(target)
 }
 
 pub(crate) fn open(
@@ -69,26 +84,15 @@ pub(crate) fn open(
         return;
     }
     let ticket = state.next_csv_epoch();
-    let table_options = state
-        .desktop_catalog
-        .iter()
-        .flat_map(|catalog| &catalog.databases)
-        .filter(|db| db.name == target.database)
-        .flat_map(|db| &db.schemas)
-        .filter(|schema| schema.name == target.schema)
-        .flat_map(|schema| &schema.tables)
-        .filter(|table| {
-            super::navigation::object_structure::sqlite_table_target(
-                state,
-                &target.database,
-                &target.schema,
-                table,
-            )
-            .is_some()
+    let catalog = state.desktop_catalog.as_ref();
+    let table_options = catalog
+        .into_iter()
+        .flat_map(|catalog| {
+            super::navigator_object_structure::file_table_names(catalog, &target.database)
         })
         .map(|table| TableOption {
-            value: table.clone(),
-            label: table.clone(),
+            value: table.into(),
+            label: table.into(),
         })
         .collect();
     let vm = ImportDialogVm {
@@ -226,13 +230,7 @@ fn start_review(state: &mut AppState) {
         encoding: draft.vm.encoding.clone(),
         sheet: draft.vm.sheet_name.clone(),
         options: CsvParseOptions {
-            delimiter: match draft.vm.delimiter {
-                Delimiter::Auto => "auto",
-                Delimiter::Comma => ",",
-                Delimiter::Semicolon => ";",
-                Delimiter::Tab => "\t",
-            }
-            .into(),
+            delimiter: draft.vm.delimiter.value().into(),
             quote_char: draft.vm.quote_char.clone(),
             empty_unquoted_as: match draft.vm.empty_unquoted_as {
                 EmptyUnquotedAs::Null => ImportEmptyFieldPolicy::Null,
@@ -443,7 +441,7 @@ pub(crate) fn appended(
     draft.vm.result = Some(report);
     if succeeded
         && (state.selected_bound_table() == Some(&target)
-            || crate::data_grid::freeze::grid_import_target(state).as_ref() == Some(&target))
+            || grid_import_target(state).as_ref() == Some(&target))
     {
         let grid_has_edits = state.grid.dirty_cells() > 0
             || state.grid.is_editing()

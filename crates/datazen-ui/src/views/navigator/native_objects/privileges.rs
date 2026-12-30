@@ -5,7 +5,7 @@ use datazen_ui_api::{
     native_navigator_objects::{Attachment, Operation, Pending, Reply},
     TabKind,
 };
-use rune::{col, text, El, TextEdit, Tx};
+use rune::{El, TextEdit, Tx};
 
 use super::{begin, receive, WORKER_STOPPED};
 use crate::{

@@ -184,10 +184,21 @@ struct Jobs {
 
 struct Host(Rc<RefCell<Jobs>>);
 
-impl DesktopAdapter for Host {
+datazen_ui_api::default_desktop_ports!(Host, except SqlWorkspacePort);
+
+impl datazen_ui_api::ports::ConnectionPort for Host {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
+
+impl datazen_ui_api::ports::SqlWorkspacePort for Host {
+    fn supports_history_sql_export(&self) -> bool {
+        true
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Host {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -198,12 +209,13 @@ impl DesktopAdapter for Host {
     ) -> Result<TablePage, String> {
         Err("unused".into())
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("unused".into())
     }
-    fn supports_history_sql_export(&self) -> bool {
-        true
-    }
+}
+
+impl DesktopAdapter for Host {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         if matches!(job, AdapterJob::ReadTable { .. }) {
             return true;
@@ -218,6 +230,7 @@ impl DesktopAdapter for Host {
             false
         }
     }
+
     fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
         std::mem::take(&mut self.0.borrow_mut().receipts)
     }

@@ -1,7 +1,8 @@
-//! A deliberately narrow first-run import: one credential-free SQLite row from
+//! A deliberately narrow first-run import: one credential-free local database row from
 //! a connection export the kernel parser accepts (DataZen, TablePlus, DBX).
 //! No generic LiveAdapter import, and no client-config takeover: the file flow
 //! only, exactly like the verified first-run claims.
+use datazen_driver_bundle::file as local_db;
 use rustix::fs::{open, Mode, OFlags};
 use sha2::{Digest, Sha256};
 use std::{
@@ -11,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{ManualSqlite, SampleCompletion};
+use super::{ManualDatabaseFile, SampleCompletion};
 
 const LIMIT: u64 = 64 * 1024;
 fn rejected() -> io::Error {
@@ -94,7 +95,7 @@ pub struct ImportPreview {
 impl ImportPreview {
     /// Parse the export through the kernel's import parser (the same one
     /// React's file flow uses), then gate the result to the first-run scope:
-    /// exactly one connection, SQLite, an absolute local database path, and
+    /// exactly one bundled file connection, an absolute local database path, and
     /// no credentials, host, port, tunnel or driver options anywhere. The
     /// kernel parse replaces the old DBX-only envelope shape gate; the row
     /// gate plus the file-identity revision below remain the security
@@ -115,7 +116,7 @@ impl ImportPreview {
         };
         if !parsed.skipped.is_empty()
             || !parsed.groups.is_empty()
-            || allowed.database_type != "sqlite"
+            || !local_db::supports(&allowed.database_type)
             || allowed
                 .database
                 .as_deref()
@@ -160,15 +161,15 @@ impl ImportPreview {
     }
 
     /// Separate explicit Test of the exact previewed database path.
-    pub fn test(&self) -> io::Result<ManualSqlite> {
+    pub fn test(&self) -> io::Result<ManualDatabaseFile> {
         self.verify_export()?;
-        ManualSqlite::probe(&self.name, &self.database)
+        ManualDatabaseFile::probe(&self.name, &self.database)
     }
 
     /// The import submit's one-shot verification (the T346 `ImportAtPath`
     /// effect): parse-gate the export, then read-only test its database. The
     /// returned pair is the commit's proof.
-    pub fn verify(path: &Path, password: &str) -> io::Result<(ImportPreview, ManualSqlite)> {
+    pub fn verify(path: &Path, password: &str) -> io::Result<(ImportPreview, ManualDatabaseFile)> {
         let preview = Self::inspect(path, password)?;
         let verified = preview.test()?;
         Ok((preview, verified))
@@ -176,7 +177,7 @@ impl ImportPreview {
 
     pub fn publish(
         &self,
-        draft: &ManualSqlite,
+        draft: &ManualDatabaseFile,
         parent: &File,
         root: &Path,
         version: i32,
@@ -186,7 +187,7 @@ impl ImportPreview {
 
     pub fn publish_with_ai(
         &self,
-        draft: &ManualSqlite,
+        draft: &ManualDatabaseFile,
         parent: &File,
         root: &Path,
         version: i32,

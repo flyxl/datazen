@@ -1,6 +1,9 @@
 //! Data controls for a catalog view opened in the shared table grid.
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use crate::{i18n::t, ui::kit::kit, AppState};
-use rune::{row, text, El};
+use rune::{row, El};
 
 use super::view::label_style;
 
@@ -49,11 +52,7 @@ pub(super) fn ai_setup(state: &AppState, dark: bool) -> Option<El> {
     let k = kit(dark);
     let label = t("common.aiNotConfigured");
     let open = |state: &mut AppState, _: &mut rune::Tx| state.open_settings(Some("ai"));
-    let button = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .help(label)
+    let button = crate::ui::button::hinted_action(key, label)
         .h(28.0)
         .px(6.0)
         .radius(crate::ui::BUTTON_RADIUS)
@@ -63,13 +62,10 @@ pub(super) fn ai_setup(state: &AppState, dark: bool) -> Option<El> {
         .min_w(26.0)
         .max_w(250.0)
         .hover(k.c.surface_raised)
-        .focusable(true)
         .focus_ring(2.0, 1.0, k.c.border_focus)
         .child(rune::icon(&crate::icons::ICON_SPARKLES, 14.0).color(k.c.text_faint))
         .child(
-            text(label)
-                .font(rune::TextStyle::new(11.0, 400.0))
-                .color(k.c.text_faint)
+            k.faint_text(label, rune::TextStyle::new(11.0, 400.0))
                 .min_w(0.0)
                 .shrink()
                 .truncate(),
@@ -85,13 +81,9 @@ pub(super) fn selection(
     export: Option<El>,
     delete: Option<El>,
 ) -> El {
-    let grid = &state.grid;
     let k = kit(dark);
     let select_all = select_all_checkbox(state, dark);
-    let row = row()
-        .key("table-grid-selection-bar")
-        .w_full()
-        .min_w(0.0)
+    let row = crate::ui::layout::flexible_row("table-grid-selection-bar")
         .h(32.0)
         .px(8.0)
         .center_y()
@@ -113,9 +105,7 @@ pub(super) fn selection_summary(state: &AppState, dark: bool) -> Option<El> {
         let label = t("tableData.selectedCount")
             .replace("{selected}", &selected.to_string())
             .replace("{total}", &state.grid.rows.to_string());
-        text(label)
-            .font(label_style())
-            .color(kit(dark).c.text_faint)
+        styled_text(label, label_style(), kit(dark).c.text_faint)
     })
 }
 
@@ -139,8 +129,7 @@ pub(super) fn status(state: &AppState, dark: bool) -> Vec<El> {
         row()
             .key(key)
             .role("status")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .min_h(29.0)
             .px(12.0)
             .py(5.0)
@@ -153,17 +142,14 @@ pub(super) fn status(state: &AppState, dark: bool) -> Vec<El> {
     };
     if grid.view_read_only_tip_until.is_some() {
         let notice = |key, label| {
-            text(label)
+            k.warning_text(label, label_style())
                 .key(key)
-                .font(label_style())
-                .color(k.c.warning.fg)
                 .min_w(0.0)
                 .shrink()
                 .wrap()
         };
         let message = row()
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .gap(6.0)
             .items_start()
             .child(notice(
@@ -187,9 +173,7 @@ pub(super) fn status(state: &AppState, dark: bool) -> Vec<El> {
         banners.push(banner(
             "table-no-primary-key-tip",
             &crate::icons::ICON_INFO,
-            text(t("defaultSort.noPrimaryKey"))
-                .font(label_style())
-                .color(k.c.text_faint)
+            k.faint_text(t("defaultSort.noPrimaryKey"), label_style())
                 .truncate(),
             k.c.text_faint,
             k.c.layer_02,

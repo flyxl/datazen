@@ -72,19 +72,22 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use super::chat_actions::{activate, wire_button};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use rune::{row, text, Color, El, TextEdit};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 use serde_json::Value;
 
 use crate::i18n::t;
 use crate::icons::{ICON_SEND, ICON_X};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// React's `formatMcpToolDisplayName`: a qualified tool name `a/b/c…` shows
 /// from the third segment on; anything shorter shows as-is.
@@ -183,46 +186,20 @@ impl<S: 'static> AutoContextChip<S> {
             .control_size(ControlSize::Small)
             .label(remove_label.clone())
             .help(remove_label)
-            .build(k)
-            .key(format!("{}-remove", self.test_id));
+            .build_keyed(k, format!("{}-remove", self.test_id));
         if let Some(on_remove) = &self.on_remove {
-            let press_id = self.test_id.clone();
-            let key_id = self.test_id.clone();
-            let press = Rc::clone(on_remove);
-            let keyed = Rc::clone(on_remove);
-            // Kit buttons fire on Space; Return passes buttons by (see
-            // `FilterConditionChip::on_remove`), so Enter is wired explicitly
-            // to keep keyboard activation at parity with React's `<button>`.
-            remove = remove
-                .on_press(move |state: &mut S| press(state, &press_id))
-                .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        keyed(state, &key_id);
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let id = self.test_id.clone();
+            let on_remove = Rc::clone(on_remove);
+            remove = activate(remove, move |s, _| on_remove(s, &id));
         }
-        row()
-            .key(self.test_id)
-            .center_y()
-            .gap(2.0)
-            .radius(999.0)
+        crate::ui::layout::control_group(self.test_id, 2.0)
+            .framed(k, 999.0, k.c.layer_01)
             .pl(6.0)
             .pr(2.0)
             .py(2.0)
             .max_w(560.0)
             .min_w(0.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
-            .child(
-                text(label)
-                    .key("label")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .truncate(),
-            )
+            .child(typography::caption(k, label).key("label").truncate())
             .child(remove)
     }
 }
@@ -267,9 +244,8 @@ impl AiQuestion {
         self
     }
 
-    pub fn allow_multiple(mut self, allow_multiple: bool) -> Self {
-        self.allow_multiple = allow_multiple;
-        self
+    crate::ui::setters! {
+        pub allow_multiple: bool;
     }
 }
 
@@ -512,30 +488,18 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
         }
     }
 
-    /// Called with `(question id, option id, allow_multiple)` when an option
-    /// button is pressed; the caller drives
-    /// [`QuestionBlockState::toggle`].
-    pub fn on_toggle(mut self, f: impl Fn(&mut S, &str, &str, bool) + 'static) -> Self {
-        self.on_toggle = Some(Rc::new(f));
-        self
-    }
-
-    /// The per-question edit accessor for the custom-answer fields, e.g.
-    /// `|state, id| state.block.custom_edit(id)`; see
-    /// [`QuestionBlockState::custom_edit`].
-    pub fn on_custom_edit(
-        mut self,
-        f: impl for<'b, 'c> Fn(&'b mut S, &'c str) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_custom_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the submit button is pressed; the caller drives
-    /// [`QuestionBlockState::submit`] with the same questions.
-    pub fn on_submit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_submit = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Called with `(question id, option id, allow_multiple)` when an option
+        /// button is pressed; the caller drives
+        /// [`QuestionBlockState::toggle`].
+        on_toggle(&mut S, &str, &str, bool);
+        /// The per-question edit accessor for the custom-answer fields, e.g.
+        /// `|state, id| state.block.custom_edit(id)`; see
+        /// [`QuestionBlockState::custom_edit`].
+        on_custom_edit<'b, 'c>(&'b mut S, &'c str) -> &'b mut TextEdit;
+        /// Called when the submit button is pressed; the caller drives
+        /// [`QuestionBlockState::submit`] with the same questions.
+        on_submit(&mut S);
     }
 
     fn option_selected(&self, question: &AiQuestion, option_id: &str) -> bool {
@@ -552,33 +516,26 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
         // over successive frames (see the module docs) rather than
         // vanishing instantly.
         if self.state.submitted {
-            return col().key("question-block").w_full().min_w(0.0);
+            return crate::ui::layout::flexible_column("question-block");
         }
         let k = kit(dark);
         let accent = k.c.text_accent;
         let muted = k.c.text_muted;
 
-        let mut block = col()
-            .key("question-block")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0)
+        let mut block = crate::ui::layout::flexible_stack("question-block", 12.0)
             .padding(10.0)
             .border(1.0, k.alpha(accent, 0.20))
             .fill(k.alpha(k.c.bg_accent, 0.05))
             .radius(k.radius.md);
 
         for question in &self.questions {
-            let mut item = col()
-                .key(format!("question-block-item-{}", question.id))
-                .w_full()
-                .min_w(0.0)
-                .gap(6.0);
+            let mut item = crate::ui::layout::flexible_stack(
+                format!("question-block-item-{}", question.id),
+                6.0,
+            );
             item = item.child(
-                text(question.prompt.clone())
+                k.muted_text(question.prompt.clone(), k.ty.text_small_medium)
                     .key(format!("question-block-item-{}-prompt", question.id))
-                    .font(k.ty.text_small_medium)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
 
@@ -591,9 +548,7 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
                 for option in &question.options {
                     let selected = self.option_selected(question, &option.id);
                     let option_label = option.label.clone();
-                    let mut button = Button::new(option.label.clone())
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    let mut button = button::small(option.label.clone(), ButtonVariant::Ghost)
                         .label_with(move |font, _ink| {
                             text(option_label.clone()).font(font).color(if selected {
                                 accent
@@ -615,27 +570,12 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
                         })
                         .border(1.0, if selected { accent } else { k.c.border_base });
                     if let Some(on_toggle) = &self.on_toggle {
-                        let press_qid = question.id.clone();
-                        let press_oid = option.id.clone();
-                        let key_qid = question.id.clone();
-                        let key_oid = option.id.clone();
+                        let qid = question.id.clone();
+                        let oid = option.id.clone();
                         let allow_multiple = question.allow_multiple;
-                        let press = Rc::clone(on_toggle);
-                        let keyed = Rc::clone(on_toggle);
-                        // Kit buttons fire on Space; Enter is wired
-                        // explicitly, as on the chip's remove button.
-                        button = button
-                            .on_press(move |state: &mut S| {
-                                press(state, &press_qid, &press_oid, allow_multiple)
-                            })
-                            .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                                if event.key == Key::Enter {
-                                    keyed(state, &key_qid, &key_oid, allow_multiple);
-                                    true
-                                } else {
-                                    false
-                                }
-                            });
+                        let on_toggle = Rc::clone(on_toggle);
+                        button =
+                            activate(button, move |s, _| on_toggle(s, &qid, &oid, allow_multiple));
                     }
                     options = options.child(button);
                 }
@@ -650,7 +590,6 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
                 Some(edit) => {
                     let mut field =
                         TextField::new(format!("question-custom-input-{}", question.id), edit)
-                            .height(28.0)
                             .pad_x(8.0)
                             .placeholder(t("chat.questions.customAnswer"));
                     if let Some(accessor) = &self.on_custom_edit {
@@ -668,11 +607,10 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
                     .h(28.0)
                     .w_full()
                     .min_w(0.0)
-                    .child(
-                        text(t("chat.questions.customAnswer"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_faint),
-                    ),
+                    .child(typography::faint_caption(
+                        k,
+                        t("chat.questions.customAnswer"),
+                    )),
             };
             item = item.child(input);
             block = block.child(item);
@@ -680,27 +618,10 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
 
         // React's primary button is kit `Contrast` here, the variant the
         // dialog footers already use for their confirm action.
-        let mut submit = Button::new(t("chat.questions.submit"))
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Small)
+        let submit = button::small(t("chat.questions.submit"), ButtonVariant::Contrast)
             .icon(&ICON_SEND)
             .help(t("chat.questions.submit"))
-            .build(k)
-            .key("question-submit");
-        if let Some(on_submit) = &self.on_submit {
-            let press = Rc::clone(on_submit);
-            let keyed = Rc::clone(on_submit);
-            submit = submit.on_press(move |state: &mut S| press(state)).on_key(
-                move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        keyed(state);
-                        true
-                    } else {
-                        false
-                    }
-                },
-            );
-        }
-        block.child(submit)
+            .build_keyed(k, "question-submit");
+        block.child(wire_button(submit, &self.on_submit))
     }
 }

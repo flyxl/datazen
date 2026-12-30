@@ -1,3 +1,5 @@
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use rune::{col, icon, row, text, tok, El, Key, Mods};
 
 use crate::views::result_workspace::{live_chart, result_table_view, result_workspace};
@@ -77,11 +79,9 @@ pub(super) fn tabs(
                             kit.c.text_muted
                         }),
                 )
-                .children(detail.map(|detail| {
-                    text(detail)
-                        .font(rune::TextStyle::new(10.0, 400.0))
-                        .color(kit.c.text_muted)
-                }))
+                .children(
+                    detail.map(|detail| kit.muted_text(detail, rune::TextStyle::new(10.0, 400.0))),
+                )
                 .children(active.then(|| {
                     row()
                         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -132,9 +132,7 @@ pub(super) fn tabs(
         ));
     }
     Some(
-        row()
-            .key("query-result-tabs")
-            .w_full()
+        crate::ui::layout::full_row("query-result-tabs")
             .h(28.0)
             .shrink()
             .min_w(0.0)
@@ -200,13 +198,12 @@ pub(super) fn mount(
     };
     let content = col()
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .children(native_query_export::status(state, theme))
         .child(surface);
     let results = result_workspace::mount(
         view,
-        live_chart::available(grid),
+        crate::state_def::ChartState::available(grid),
         grid.total_rows() == 0,
         set_view,
         actions,
@@ -214,12 +211,7 @@ pub(super) fn mount(
         dark,
     );
     if let Some(export) = super::published_query_export::mount(state, dark) {
-        col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(export)
-            .child(results)
+        col().w_full().flex_height().child(export).child(results)
     } else {
         results
     }

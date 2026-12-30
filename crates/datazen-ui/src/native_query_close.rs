@@ -79,7 +79,7 @@ impl AppState {
     }
 
     pub(crate) fn can_request_context_close(&self, id: u32) -> bool {
-        let Some(tab) = self.tabs.tabs().iter().find(|tab| tab.id == id) else {
+        let Some(tab) = self.tabs.get(id) else {
             return false;
         };
         match tab.kind {
@@ -163,9 +163,7 @@ impl AppState {
         if self.running_close_request.is_none() && !query.close_after_stop {
             let title = self
                 .tabs
-                .tabs()
-                .iter()
-                .find(|tab| tab.id == id)
+                .get(id)
                 .map(|tab| tab.title.clone())
                 .unwrap_or_default();
             query.close_intent = Some(CloseIntent {
@@ -281,7 +279,7 @@ impl AppState {
         }
         if self.active == Section::Workspace
             && self.connect_loading.is_none()
-            && focus_owner.is_some_and(|id| !self.tabs.tabs().iter().any(|tab| tab.id == id))
+            && focus_owner.is_some_and(|id| !self.tabs.get(id).is_some())
         {
             let ring = tx.focus_visible();
             crate::views::focus_after_tab_close(self, tx, ring);
@@ -303,11 +301,7 @@ impl AppState {
                 .filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id));
         }
         if key == "result-data-grid-scroll" || crate::sql_editor::query_canvas_focused(tx) {
-            return self
-                .tabs
-                .selected()
-                .filter(|tab| tab.kind == TabKind::Query)
-                .map(|tab| tab.id);
+            return self.tabs.selected_query().map(|tab| tab.id);
         }
         None
     }
@@ -622,10 +616,21 @@ mod focus_tests {
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
     struct NeverStop;
-    impl DesktopAdapter for NeverStop {
+    datazen_ui_api::default_desktop_ports!(NeverStop, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for NeverStop {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for NeverStop {
+        fn request_native_query_stop(&mut self, generation: u32) -> bool {
+            panic!("declining the prompt must not cancel generation {generation}")
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for NeverStop {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -636,13 +641,13 @@ mod focus_tests {
         ) -> Result<TablePage, String> {
             panic!("declining close cannot read a table")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("declining close cannot write cells")
         }
-        fn request_native_query_stop(&mut self, generation: u32) -> bool {
-            panic!("declining the prompt must not cancel generation {generation}")
-        }
     }
+
+    impl DesktopAdapter for NeverStop {}
 
     #[test]
     fn mounted_running_tab_dismissals_restore_its_own_close_button_without_stopping() {

@@ -233,8 +233,10 @@ mod tests {
         // cannot suppress a proven favorite or authorize retargeting.
         let history = dir.path().join("query-history.json");
         std::fs::write(&history, b"{broken").unwrap();
-        let preview =
-            DesktopAdapter::native_connection_reference_preview(&adapter, "owner").unwrap();
+        let preview = datazen_ui_api::ports::ConnectionPort::native_connection_reference_preview(
+            &adapter, "owner",
+        )
+        .unwrap();
         assert_eq!(preview.coverage[&Source::History], Coverage::Unavailable);
         assert_eq!(preview.coverage[&Source::NamedView], Coverage::Unsupported);
         assert_eq!(preview.coverage[&Source::Favorite], Coverage::Inspected);

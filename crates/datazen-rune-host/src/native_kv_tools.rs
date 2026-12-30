@@ -1,22 +1,24 @@
-//! Typed Redis tool jobs and session-owned stream lifetimes.
+//! Typed key-value tool jobs and session-owned stream lifetimes.
 
+use super::ENGINE;
+use datazen_driver_bundle::key_value::{archive, console, inspection, replies, requests as kv};
 use std::{
     collections::VecDeque,
+    fs::File,
+    io::Write,
     sync::{Arc, Mutex, OnceLock},
 };
 
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverEvent, DriverEventSink};
 use datazen_ui_api::native_kv::{
-    KvConsoleResult, KvOverview, KvPubSubMessage, KvPubSubSnapshot, KvTool,
+    KvConsoleResult, KvOverview, KvOverviewMemory, KvPubSubMessage, KvPubSubSnapshot, KvTool,
 };
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 use super::{call, KvSessionState, LiveSession};
 
-#[path = "native_kv_archive.rs"]
-mod archive;
-#[path = "native_kv_overview.rs"]
-mod overview;
 #[path = "native_kv_overview_big_keys.rs"]
 mod overview_big_keys;
 
@@ -55,41 +57,26 @@ struct Messages(Mutex<Capture>);
 
 impl DriverEventSink for Messages {
     fn emit(&self, event: &DriverEvent) {
-        if event.name != "redis-pubsub-message" {
-            return;
-        }
-        let p = &event.payload;
-        let (Some(connection), Some(subscription), Some(timestamp_ms)) = (
-            p["connectionId"].as_str(),
-            p["subscriptionId"].as_str(),
-            p["ts"].as_u64(),
-        ) else {
+        let Some(incoming) = replies::message(event) else {
             return;
         };
         if let Ok(mut capture) = self.0.try_lock() {
             let Some(id) = capture.high_water.checked_add(1) else {
                 return;
             };
-            let limit = |key: &str| {
-                p[key]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(1024)
-                    .collect::<String>()
-            };
+            let limit = |text: &str| text.chars().take(1024).collect::<String>();
             if capture.events.len() == MAX_EVENTS {
                 capture.events.pop_front();
             }
             capture.high_water = id;
             capture.events.push_back(Captured {
-                connection: connection.into(),
-                subscription: subscription.into(),
+                connection: incoming.connection.into(),
+                subscription: incoming.subscription.into(),
                 message: KvPubSubMessage {
                     id,
-                    timestamp_ms,
-                    channel: limit("channel"),
-                    payload: limit("payload"),
+                    timestamp_ms: incoming.timestamp_ms,
+                    channel: limit(incoming.channel),
+                    payload: limit(incoming.payload),
                 },
             });
         }
@@ -103,7 +90,7 @@ pub(super) fn pubsub_snapshot_groups(
     let capture = messages()
         .0
         .lock()
-        .map_err(|_| "Redis messages are unavailable.")?;
+        .map_err(|_| format!("{ENGINE} messages are unavailable."))?;
     let rows = capture
         .events
         .iter()
@@ -122,11 +109,7 @@ fn messages() -> &'static Arc<Messages> {
     static SINK: OnceLock<Arc<Messages>> = OnceLock::new();
     SINK.get_or_init(|| {
         let sink = Arc::new(Messages::default());
-        for outlet in datazen_driver_api::iter_event_outlets() {
-            if outlet.outlet_id() == "redis-pubsub" {
-                outlet.install(sink.clone());
-            }
-        }
+        replies::install_messages(sink.clone());
         sink
     })
 }
@@ -135,7 +118,7 @@ fn target(
     live: &Arc<Mutex<LiveSession>>,
 ) -> Result<std::sync::MutexGuard<'_, LiveSession>, String> {
     live.lock()
-        .map_err(|_| "The Redis session is unavailable.".into())
+        .map_err(|_| format!("The {ENGINE} session is unavailable."))
 }
 
 pub(super) fn json_output(value: &Value) -> String {
@@ -148,73 +131,36 @@ pub(super) fn json_output(value: &Value) -> String {
     preview
 }
 
-fn read_console(command: &str) -> Result<&str, String> {
-    let command = command.trim();
-    if command.len() > 4096 || command.chars().any(char::is_control) {
-        return Err("Enter one Redis command, at most 4096 bytes.".into());
-    }
-    let verb = command
-        .split_ascii_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_uppercase();
-    // Unknown commands are denied, not assumed safe by a display classifier.
-    if !datazen_ui_api::native_kv::REDIS_CONSOLE_READ_COMMANDS.contains(&verb.as_str()) {
-        return Err(
-            "This console accepts read-only commands such as PING, GET, TYPE, TTL and HGET.".into(),
-        );
-    }
-    Ok(command)
-}
-
-fn console_batch(commands: &[String]) -> Result<String, String> {
-    if commands.is_empty() || commands.len() > CONSOLE_MAX_BATCH {
-        return Err("Queue one to eight read-only commands.".into());
-    }
-    let commands: Vec<_> = commands
-        .iter()
-        .map(|cmd| read_console(cmd))
-        .collect::<Result<_, _>>()?;
-    let batch = commands.join("\n");
-    if batch.len() > 8192 {
-        return Err("The queued commands exceed 8 KiB.".into());
-    }
-    Ok(batch)
-}
-
 const CONSOLE_RESULT_BYTES: usize = 2048;
-const CONSOLE_MAX_BATCH: usize = 8;
-const CONSOLE_INVALID_REPLY: &str = "Redis returned an invalid Console response.";
 
 fn console_results(data: &Value, expected: usize) -> Result<Vec<KvConsoleResult>, String> {
-    let rows = data["results"]
-        .as_array()
-        .filter(|rows| (1..=CONSOLE_MAX_BATCH).contains(&expected) && rows.len() == expected)
-        .ok_or(CONSOLE_INVALID_REPLY)?;
-    rows.iter()
-        .map(|row| match row["ok"].as_bool() {
-            Some(false) => Ok(KvConsoleResult::ReadFailed),
-            Some(true) => {
-                let value = row["value"].as_str().ok_or(CONSOLE_INVALID_REPLY)?;
-                let mut text = String::with_capacity(value.len().min(CONSOLE_RESULT_BYTES));
-                let mut truncated = false;
-                for ch in value.chars() {
-                    let ch = if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
-                        '\u{fffd}'
-                    } else {
-                        ch
+    Ok(console::results(data, expected)?
+        .into_iter()
+        .map(|row| {
+            let Some(value) = row else {
+                return KvConsoleResult::ReadFailed;
+            };
+            let mut text = String::with_capacity(value.len().min(CONSOLE_RESULT_BYTES));
+            for ch in value.chars() {
+                let ch = if ch.is_control() && !matches!(ch, '\n' | '\r' | '\t') {
+                    char::REPLACEMENT_CHARACTER
+                } else {
+                    ch
+                };
+                if text.len() + ch.len_utf8() > CONSOLE_RESULT_BYTES {
+                    return KvConsoleResult::Success {
+                        text,
+                        truncated: true,
                     };
-                    if text.len() + ch.len_utf8() > CONSOLE_RESULT_BYTES {
-                        truncated = true;
-                        break;
-                    }
-                    text.push(ch);
                 }
-                Ok(KvConsoleResult::Success { text, truncated })
+                text.push(ch);
             }
-            None => Err(CONSOLE_INVALID_REPLY.into()),
+            KvConsoleResult::Success {
+                text,
+                truncated: false,
+            }
         })
-        .collect()
+        .collect())
 }
 
 pub(super) async fn run_console(
@@ -223,25 +169,16 @@ pub(super) async fn run_console(
     db: u32,
     op: &KvTool,
 ) -> Result<Vec<KvConsoleResult>, String> {
-    let (commands, count) = match op {
-        KvTool::Console(text) => match read_console(text) {
-            Ok(command) => (command.to_owned(), 1),
-            Err(_) => return Ok(vec![KvConsoleResult::Rejected]),
-        },
-        KvTool::ConsoleBatch(commands) => match console_batch(commands) {
-            Ok(batch) => (batch, commands.len()),
-            Err(_) => return Ok(vec![KvConsoleResult::Rejected]),
-        },
+    let commands = match op {
+        KvTool::Console(text) => std::slice::from_ref(text),
+        KvTool::ConsoleBatch(commands) => commands.as_slice(),
         _ => return Err("Invalid Console request.".into()),
     };
-    let data = call(
-        driver,
-        handle,
-        "exec",
-        json!({"dbIndex": db, "commands": commands}),
-    )
-    .await?;
-    console_results(&data, count)
+    let Some(request) = console::request(db, commands) else {
+        return Ok(vec![KvConsoleResult::Rejected]);
+    };
+    let data = call(driver, handle, request).await?;
+    console_results(&data, commands.len())
 }
 
 pub(super) async fn stop_owned(
@@ -250,11 +187,11 @@ pub(super) async fn stop_owned(
     mut state: KvSessionState,
 ) {
     if let Some(task) = state.search.map(|s| s.into_task()) {
-        let _ = call(driver, handle, "scan_abort", json!({"taskId":task})).await;
+        let _ = call(driver, handle, kv::abort_scan(&task)).await;
     }
     let _ = state.pubsub_groups.stop_all(driver, handle).await;
     if let Some(id) = state.monitor {
-        let _ = call(driver, handle, "monitor_stop", json!({"monitorId": id})).await;
+        let _ = call(driver, handle, kv::monitor_stop(&id)).await;
     }
 }
 
@@ -264,7 +201,22 @@ pub(super) async fn run_overview(
     db: u32,
     cluster: bool,
 ) -> Result<KvOverview, String> {
-    overview::overview(driver, handle, db, cluster).await
+    let inspection::Overview {
+        mut summary,
+        memory,
+    } = inspection::overview(driver, handle, cluster).await?;
+    let (_, big_keys) = tokio::join!(
+        inspection::append_recent(&mut summary, driver, handle, cluster),
+        overview_big_keys::read(driver, handle, db)
+    );
+    Ok(KvOverview {
+        summary,
+        memory: KvOverviewMemory {
+            used_bytes: memory.used_bytes,
+            max_bytes: memory.max_bytes,
+        },
+        big_keys,
+    })
 }
 
 pub(super) async fn run(
@@ -276,62 +228,37 @@ pub(super) async fn run(
     cluster: bool,
     op: &KvTool,
 ) -> Result<String, String> {
-    let (command, args) = match op {
+    let request = match op {
         KvTool::Console(_) | KvTool::ConsoleBatch(_) => {
-            return Err("Redis Console requires the typed result route.".into());
+            return Err(format!("{ENGINE} Console requires the typed result route."));
         }
         KvTool::Overview => {
             return run_overview(driver, handle, db, cluster)
                 .await
                 .map(|report| report.summary);
         }
-        KvTool::MemorySample => ("memory_sample", json!({"dbIndex":db,"limit":32})),
-        KvTool::Info => ("info", json!({})),
-        KvTool::SlowLog => ("slowlog_get", json!({"count": 16})),
-        KvTool::ClusterNodes => ("cluster_nodes", json!({})),
-        KvTool::KeyProperties(key) => ("key_object_info", json!({"dbIndex":db,"key":key})),
+        KvTool::MemorySample => kv::memory_sample(db, 32),
+        KvTool::Info => kv::info(),
+        KvTool::SlowLog => kv::slow_log(16),
+        KvTool::ClusterNodes => kv::cluster_nodes(),
+        KvTool::KeyProperties(key) => kv::key_properties(db, key),
         KvTool::DecodeString { key, codec } => {
-            let frame = call(
-                driver,
-                handle,
-                "get_key_raw",
-                json!({"dbIndex":db,"key":key}),
-            )
-            .await?;
-            if frame["keyType"] != "string" || frame["truncated"] == true {
-                return Err("Decode requires a complete Redis String.".into());
-            }
-            let raw = frame["rawB64"]
-                .as_str()
-                .filter(|raw| raw.len() <= 5464)
-                .ok_or("Native decoding accepts raw values up to 4 KiB.")?;
-            ("decode_value", json!({"codec":codec.token(),"data":raw}))
+            let frame = call(driver, handle, kv::key_detail(db, key)).await?;
+            kv::decode(codec.token(), replies::decode_input(&frame)?)
         }
-        KvTool::StreamGroups(key) => ("xinfo_groups", json!({"dbIndex":db,"key":key})),
+        KvTool::StreamGroups(key) => kv::stream_groups(db, key),
         KvTool::StreamConsumers { key, group } => {
             require_stream_group(key, group)?;
-            (
-                "xinfo_consumers",
-                json!({"dbIndex":db,"key":key,"group":group}),
-            )
+            kv::stream_consumers(db, key, group)
         }
         KvTool::StreamPending { key, group } => {
             require_stream_group(key, group)?;
-            (
-                "xpending",
-                json!({"dbIndex":db,"key":key,"group":group,"count":32}),
-            )
+            kv::stream_pending(db, key, group)
         }
         KvTool::StreamCreateGroup { key, group } => {
             require_writable(writable, key)?;
             require_stream_group(key, group)?;
-            let result = call(
-                driver,
-                handle,
-                "xgroup_create",
-                json!({"dbIndex":db,"key":key,"group":group,"existingStreamOnly":true}),
-            )
-            .await?;
+            let result = call(driver, handle, kv::create_stream_group(db, key, group)).await?;
             return applied(
                 &result,
                 "Consumer group created from the first entry.",
@@ -351,37 +278,27 @@ pub(super) async fn run(
             }) {
                 return Err("Enter the exact pending ID (milliseconds-sequence).".into());
             }
-            let result = call(
-                driver,
-                handle,
-                "xack",
-                json!({"dbIndex":db,"key":key,"group":group,"ids":[entry]}),
-            )
-            .await?;
+            let result = call(driver, handle, kv::ack_stream_entry(db, key, group, entry)).await?;
             return if result.as_u64() == Some(1) {
                 Ok("Acknowledged one pending Stream entry.".into())
             } else {
-                Err("Redis did not acknowledge a pending entry for that ID.".into())
+                Err(format!(
+                    "{ENGINE} did not acknowledge a pending entry for that ID."
+                ))
             };
         }
         KvTool::SearchStart { .. } | KvTool::SearchNext | KvTool::SearchStop => {
-            return Err("Redis value search needs the owned search route.".into());
+            return Err(format!(
+                "{ENGINE} value search needs the owned search route."
+            ));
         }
 
         KvTool::MonitorStart => {
             if target(live)?.kv_state.monitor.is_some() {
                 return Err("Monitor is already running.".into());
             }
-            let response = call(
-                driver,
-                handle,
-                "monitor_start",
-                json!({"bufferSize": MAX_EVENTS}),
-            )
-            .await?;
-            let id = response["monitorId"]
-                .as_str()
-                .ok_or("Redis did not confirm monitor start.")?;
+            let response = call(driver, handle, kv::monitor_start(MAX_EVENTS)).await?;
+            let id = replies::monitor_id(&response)?;
             target(live)?.kv_state.monitor = Some(id.into());
             return Ok("Monitor started. Use Read monitor to refresh.".into());
         }
@@ -391,7 +308,7 @@ pub(super) async fn run(
                 .monitor
                 .clone()
                 .ok_or("Start monitoring first.")?;
-            ("monitor_get_buffer", json!({"monitorId": id}))
+            kv::monitor_buffer(&id)
         }
         KvTool::MonitorStop => {
             let id = target(live)?
@@ -399,34 +316,35 @@ pub(super) async fn run(
                 .monitor
                 .clone()
                 .ok_or("No monitor is running.")?;
-            call(driver, handle, "monitor_stop", json!({"monitorId": id})).await?;
+            call(driver, handle, kv::monitor_stop(&id)).await?;
             target(live)?.kv_state.monitor = None;
             return Ok("Monitor stopped.".into());
         }
         KvTool::Export { keys, path } => {
-            return archive::export(driver, handle, db, keys, path).await;
+            let bytes = archive::dump(driver, handle, db, keys).await?;
+            let mut file = File::create_new(path)
+                .map_err(|_| "Cannot create the archive. Choose a new writable file name.")?;
+            file.write_all(&bytes).map_err(|_| archive::WRITE_ERROR)?;
+            return Ok(format!("Exported {} keys to ZIP.", keys.len()));
         }
         KvTool::Import { path } => {
             if !writable {
-                return Err("This Redis connection is read only.".into());
+                return Err(super::read_only());
             }
-            return archive::import(driver, handle, db, path).await;
+            let file = File::open(path).map_err(|_| archive::OPEN_ERROR)?;
+            return archive::restore(driver, handle, db, file).await;
         }
         KvTool::CreateTypedKey { .. } => {
-            return Err("Typed key creation requires the active Redis database route.".into());
+            return Err(format!(
+                "Typed key creation requires the active {ENGINE} database route."
+            ));
         }
         KvTool::CreateString { key, value } => {
             require_writable(writable, key)?;
             if value.len() > 4096 {
                 return Err("String value is too large.".into());
             }
-            let data = call(
-                driver,
-                handle,
-                "set_string",
-                json!({"dbIndex":db,"key":key,"value":value,"createOnly":true}),
-            )
-            .await?;
+            let data = call(driver, handle, kv::create_string(db, key, value)).await?;
             return applied(
                 &data,
                 "Key created.",
@@ -442,13 +360,7 @@ pub(super) async fn run(
             if key == new_key {
                 return Err("Choose a different key name.".into());
             }
-            let data = call(
-                driver,
-                handle,
-                "rename",
-                json!({"dbIndex":db,"key":key,"newKey":new_key,"noOverwrite":true}),
-            )
-            .await?;
+            let data = call(driver, handle, kv::rename_key(db, key, new_key)).await?;
             return applied(&data, "Key renamed.", "The target key already exists.");
         }
         KvTool::DeleteMarked { keys, confirmation } => {
@@ -468,14 +380,7 @@ pub(super) async fn run(
             let (mut removed, mut retained) = (0, 0);
             for key in keys {
                 // One exact key per operation also works across Cluster slots.
-                match call(
-                    driver,
-                    handle,
-                    "delete_keys",
-                    json!({"dbIndex":db,"keys":[key]}),
-                )
-                .await
-                {
+                match call(driver, handle, kv::delete_key(db, key)).await {
                     Ok(data) if data.as_u64() == Some(1) => removed += 1,
                     Ok(data) if data.as_u64() == Some(0) => (),
                     _ => retained += 1,
@@ -490,34 +395,25 @@ pub(super) async fn run(
             if key != confirmation {
                 return Err("Type the exact selected key name to delete it.".into());
             }
-            let data = call(
-                driver,
-                handle,
-                "delete_keys",
-                json!({"dbIndex":db,"keys":[key]}),
-            )
-            .await?;
+            let data = call(driver, handle, kv::delete_key(db, key)).await?;
             return if data.as_u64() == Some(1) {
                 Ok("Key deleted.".into())
             } else {
-                Err("Redis did not delete the selected key.".into())
+                Err(format!("{ENGINE} did not delete the selected key."))
             };
         }
         KvTool::Publish { channel, message } => {
             if !writable {
-                return Err("This Redis connection is read only.".into());
+                return Err(super::read_only());
             }
             let channel = channel.trim();
             if channel.is_empty() || channel.len() > 256 || message.len() > 4096 {
                 return Err("Enter a channel and a message no larger than 4096 bytes.".into());
             }
-            (
-                "pubsub_publish",
-                json!({"channel": channel, "message": message}),
-            )
+            kv::publish(channel, message)
         }
     };
-    let data = call(driver, handle, command, args).await?;
+    let data = call(driver, handle, request).await?;
     Ok(json_output(&data))
 }
 
@@ -536,7 +432,7 @@ fn require_stream_group(key: &str, group: &str) -> Result<(), String> {
 
 fn require_writable(writable: bool, key: &str) -> Result<(), String> {
     if !writable {
-        return Err("This Redis connection is read only.".into());
+        return Err(super::read_only());
     }
     if key.is_empty() || key.len() > 1024 || key.chars().any(char::is_control) {
         return Err(
@@ -547,10 +443,10 @@ fn require_writable(writable: bool, key: &str) -> Result<(), String> {
 }
 
 fn applied(data: &Value, success: &str, conflict: &str) -> Result<String, String> {
-    match data["applied"].as_bool() {
+    match replies::applied(data) {
         Some(true) => Ok(success.into()),
         Some(false) => Err(conflict.into()),
-        None => Err("Redis did not confirm the operation.".into()),
+        None => Err(format!("{ENGINE} did not confirm the operation.")),
     }
 }
 
@@ -661,30 +557,5 @@ mod tests {
         assert!(console_results(&json!({"results": [{"ok": true}]}), 1).is_err());
         assert!(console_results(&json!({"results": [{"ok": "true", "value": "x"}]}), 1).is_err());
         assert!(console_results(&json!({"results": []}), 0).is_err());
-    }
-
-    #[test]
-    fn console_batches_are_validated_before_dispatch() {
-        assert_eq!(
-            console_batch(&["PING".into(), "GET k".into()]).unwrap(),
-            "PING\nGET k"
-        );
-        assert!(console_batch(&["PING".into(), "SET k value".into()]).is_err());
-        assert!(console_batch(&[]).is_err());
-        assert!(console_batch(&vec!["PING".into(); 9]).is_err());
-    }
-
-    #[test]
-    fn console_fails_closed_for_unknown_commands_and_multiple_lines() {
-        assert!(read_console("GET test").is_ok());
-        for text in [
-            "EVAL x",
-            "UNLINK test",
-            "FLUSHALL",
-            "GET key\nSET key value",
-            "",
-        ] {
-            assert!(read_console(text).is_err(), "{text}");
-        }
     }
 }

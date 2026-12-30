@@ -116,7 +116,6 @@
 // stays silenced here rather than in a crate-wide allow: the
 // T088/T169-owned surface (store seeders, on_run_code / on_new_query
 // pass-throughs) still has no production caller.
-#![allow(dead_code)]
 
 use super::ai_chat_header::{AiChatHeaderState, AiChatTab};
 use super::ai_chat_input_area_state::{AiChatInputAreaState, AiPendingDraft, ConflictResolution};

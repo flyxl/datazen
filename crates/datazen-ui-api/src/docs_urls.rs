@@ -1,34 +1,22 @@
 pub const DOCS_BASE_EN: &str = "https://flyxl.github.io/datazen/manual.html";
 pub const DOCS_BASE_ZH: &str = "https://flyxl.github.io/datazen/zh/manual.html";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DocsSectionId {
-    Overview,
-    Features,
-    Ai,
-    Context,
-    Workflows,
-    OpsDashboard,
-    DataSync,
-    DataTransfer,
-    SchemaDiff,
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DocsSectionId {
+        Overview => "overview",
+        Features => "features",
+        Ai => "ai",
+        Context => "context",
+        Workflows => "workflows",
+        OpsDashboard => "opsDashboard",
+        DataSync => "dataSync",
+        DataTransfer => "dataTransfer",
+        SchemaDiff => "schemaDiff",
+    }
 }
 
 impl DocsSectionId {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Overview => "overview",
-            Self::Features => "features",
-            Self::Ai => "ai",
-            Self::Context => "context",
-            Self::Workflows => "workflows",
-            Self::OpsDashboard => "opsDashboard",
-            Self::DataSync => "dataSync",
-            Self::DataTransfer => "dataTransfer",
-            Self::SchemaDiff => "schemaDiff",
-        }
-    }
-
     pub fn anchor(self) -> &'static str {
         match self {
             Self::Overview => "ui",

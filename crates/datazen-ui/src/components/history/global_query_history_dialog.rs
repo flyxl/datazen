@@ -40,10 +40,14 @@
 //! All colours, type and radii come from the kit palette; there are no raw
 //! colour literals here.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{col, icon, row, El, TextEdit, Tx};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::components::history::history_filter_bar::HistoryStatus;
 use crate::components::history::{
@@ -57,7 +61,6 @@ use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
 
 /// One paged row plus the connection id React uses for the display name.
-#[allow(dead_code)] // projection type; fields are read by host wiring/tests
 #[derive(Clone, Debug)]
 pub struct GlobalHistoryEntry {
     pub connection_id: String,
@@ -66,7 +69,6 @@ pub struct GlobalHistoryEntry {
 
 /// The paged result. `total` is the backend's honest count, so a short page is
 /// never presented as the whole list.
-#[allow(dead_code)] // projection type; fields are read by host wiring/tests
 #[derive(Clone, Debug)]
 pub struct HistoryPageVm {
     pub entries: Vec<GlobalHistoryEntry>,
@@ -87,63 +89,32 @@ impl Default for HistoryPageVm {
     }
 }
 
-/// Everything the dialog renders, kept in the app state `S` and projected here.
-#[allow(dead_code)] // projection type; fields are read by host wiring/tests
-#[derive(Clone, Debug)]
-pub struct GlobalHistoryVm {
-    pub open: bool,
-    /// Bumped on each open so Rune resets the body's scroll offset.
-    pub open_epoch: u64,
-    pub query: HistoryQueryState,
-    pub page: HistoryPageVm,
-    pub loading: bool,
-    pub error: Option<String>,
-    /// Deferred locale key for native async errors.
-    pub error_key: Option<&'static str>,
-    pub selected: Vec<String>,
-    /// The row whose copy feedback is currently visible.
-    pub copied_id: Option<String>,
-    pub notice: Option<String>,
-    pub exported_count: Option<usize>,
-    pub notice_key: Option<&'static str>,
-    pub confirm_clear: bool,
-    pub filter_open: HistoryFilterOpen,
-    pub connections: Vec<HistoryConnectionOption>,
-    /// Mirrors React's `canOpen = Boolean(onSelectQuery)`.
-    pub can_open: bool,
-}
-
-impl Default for GlobalHistoryVm {
-    fn default() -> Self {
-        Self {
-            open: false,
-            open_epoch: 0,
-            query: HistoryQueryState::default(),
-            page: HistoryPageVm::default(),
-            loading: false,
-            error: None,
-            error_key: None,
-            selected: Vec::new(),
-            copied_id: None,
-            notice: None,
-            exported_count: None,
-            notice_key: None,
-            confirm_clear: false,
-            filter_open: HistoryFilterOpen::None,
-            connections: Vec::new(),
-            can_open: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// Everything the dialog renders, kept in the app state `S` and projected here.
+    #[derive(Clone, Debug)]
+    pub struct GlobalHistoryVm {
+        pub open: bool,
+        /// Bumped on each open so Rune resets the body's scroll offset.
+        pub open_epoch: u64,
+        pub query: HistoryQueryState = HistoryQueryState::default(),
+        pub page: HistoryPageVm = HistoryPageVm::default(),
+        pub loading: bool,
+        pub error: Option<String>,
+        /// Deferred locale key for native async errors.
+        pub error_key: Option<&'static str>,
+        pub selected: Vec<String>,
+        /// The row whose copy feedback is currently visible.
+        pub copied_id: Option<String>,
+        pub notice: Option<String>,
+        pub exported_count: Option<usize>,
+        pub notice_key: Option<&'static str>,
+        pub confirm_clear: bool,
+        pub filter_open: HistoryFilterOpen = HistoryFilterOpen::None,
+        pub connections: Vec<HistoryConnectionOption>,
+        /// Mirrors React's `canOpen = Boolean(onSelectQuery)`.
+        pub can_open: bool,
     }
 }
-
-type CloseFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-type IdFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
-type QueryFn<S> = Rc<dyn Fn(&mut S, HistoryQueryState) + 'static>;
-type FilterOpenFn<S> = Rc<dyn Fn(&mut S, HistoryFilterOpen) + 'static>;
-type ActionFn<S> = Rc<dyn Fn(&mut S, HistoryEntryAction, String) + 'static>;
-type CopyFn<S> = Rc<dyn Fn(&mut S, String, &mut Tx) + 'static>;
-type PageFn<S> = Rc<dyn Fn(&mut S, usize) + 'static>;
-type SearchFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// Builder for the global query-history dialog, generic over the app state `S`
 /// so every callback can write the state that actually owns the dialog's VM.
@@ -151,51 +122,53 @@ pub struct GlobalQueryHistoryDialog<'a, S: 'static> {
     key: &'a str,
     vm: &'a GlobalHistoryVm,
     search_edit: &'a TextEdit,
-    close: Option<CloseFn<S>>,
     focused_enter_close: bool,
-    select_query: Option<IdFn<S>>,
-    query: Option<QueryFn<S>>,
-    filter_open: Option<FilterOpenFn<S>>,
-    toggle_select: Option<IdFn<S>>,
-    toggle_all: Option<CloseFn<S>>,
-    action: Option<ActionFn<S>>,
-    copy: Option<CopyFn<S>>,
     export: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     export_busy: bool,
-    clear: Option<CloseFn<S>>,
-    confirm_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
-    cancel_clear: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
-    dismiss_notice: Option<CloseFn<S>>,
-    page_change: Option<PageFn<S>>,
-    search_edit_fn: Option<SearchFn<S>>,
     read_only: bool,
     compact_connections_panel: bool,
+    callbacks: Callbacks<S>,
 }
 
-#[allow(dead_code)] // reusable API; wired by the query-history host/view track
+crate::ui::callback_group! {
+    Callbacks<S> for GlobalQueryHistoryDialog<'_, S> {
+        /// Header close, Escape and outside-press all run this handler.
+        on_close(&mut S);
+        /// React's `onSelectQuery`: the open action on a row. Its presence is also
+        /// what makes the card expose an Open control (via `vm.can_open`).
+        on_select_query(&mut S, String);
+        /// Any filter change arrives as a complete new [`HistoryQueryState`].
+        on_query(&mut S, HistoryQueryState);
+        on_filter_open(&mut S, HistoryFilterOpen);
+        on_toggle_select(&mut S, String);
+        /// Select-all / clear-selection toggle (the VM decides from `selected`).
+        on_toggle_all(&mut S);
+        /// Favorite / delete / open actions. Copy is forwarded for parity, but the
+        /// clipboard write and feedback wake belong to the card's `CopyButton`.
+        on_action(&mut S, HistoryEntryAction, String);
+        /// Recorded after the card has copied SQL; use it to set `vm.copied_id`.
+        on_copy(&mut S, String, &mut Tx);
+        /// Enter the clear-history confirmation.
+        on_clear(&mut S);
+        on_confirm_clear_tx(&mut S, &mut Tx);
+        on_cancel_clear_tx(&mut S, &mut Tx);
+        on_dismiss_notice(&mut S);
+        /// Request a different (zero-based) page; the host then reloads entries.
+        on_page_change(&mut S, usize);
+        on_search_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+    }
+}
+
 impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     pub fn new(key: &'a str, vm: &'a GlobalHistoryVm, search_edit: &'a TextEdit) -> Self {
         Self {
+            callbacks: Callbacks::default(),
             key,
             vm,
             search_edit,
-            close: None,
             focused_enter_close: false,
-            select_query: None,
-            query: None,
-            filter_open: None,
-            toggle_select: None,
-            toggle_all: None,
-            action: None,
-            copy: None,
             export: None,
             export_busy: false,
-            clear: None,
-            confirm_clear: None,
-            cancel_clear: None,
-            dismiss_notice: None,
-            page_change: None,
-            search_edit_fn: None,
             read_only: false,
             compact_connections_panel: false,
         }
@@ -220,54 +193,6 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self
     }
 
-    /// Header close, Escape and outside-press all run this handler.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.close = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onSelectQuery`: the open action on a row. Its presence is also
-    /// what makes the card expose an Open control (via `vm.can_open`).
-    pub fn on_select_query(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.select_query = Some(Rc::new(f));
-        self
-    }
-
-    /// Any filter change arrives as a complete new [`HistoryQueryState`].
-    pub fn on_query(mut self, f: impl Fn(&mut S, HistoryQueryState) + 'static) -> Self {
-        self.query = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_filter_open(mut self, f: impl Fn(&mut S, HistoryFilterOpen) + 'static) -> Self {
-        self.filter_open = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_toggle_select(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.toggle_select = Some(Rc::new(f));
-        self
-    }
-
-    /// Select-all / clear-selection toggle (the VM decides from `selected`).
-    pub fn on_toggle_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.toggle_all = Some(Rc::new(f));
-        self
-    }
-
-    /// Favorite / delete / open actions. Copy is forwarded for parity, but the
-    /// clipboard write and feedback wake belong to the card's `CopyButton`.
-    pub fn on_action(mut self, f: impl Fn(&mut S, HistoryEntryAction, String) + 'static) -> Self {
-        self.action = Some(Rc::new(f));
-        self
-    }
-
-    /// Recorded after the card has copied SQL; use it to set `vm.copied_id`.
-    pub fn on_copy(mut self, f: impl Fn(&mut S, String, &mut Tx) + 'static) -> Self {
-        self.copy = Some(Rc::new(f));
-        self
-    }
-
     pub fn on_export(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_export_tx(false, move |s, _| f(s))
     }
@@ -278,48 +203,13 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         self
     }
 
-    /// Enter the clear-history confirmation.
-    pub fn on_clear(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.clear = Some(Rc::new(f));
-        self
-    }
-
     /// The confirmed clear-history load/delete callback.
     pub fn on_confirm_clear(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_confirm_clear_tx(move |s, _| f(s))
     }
 
-    pub fn on_confirm_clear_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.confirm_clear = Some(Rc::new(f));
-        self
-    }
-
     pub fn on_cancel_clear(self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_cancel_clear_tx(move |s, _| f(s))
-    }
-
-    pub fn on_cancel_clear_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.cancel_clear = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_dismiss_notice(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.dismiss_notice = Some(Rc::new(f));
-        self
-    }
-
-    /// Request a different (zero-based) page; the host then reloads entries.
-    pub fn on_page_change(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.page_change = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_search_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.search_edit_fn = Some(Rc::new(f));
-        self
     }
 
     /// Paints the modal into `layer`. Dropdown overlays from the filter bar are
@@ -361,17 +251,17 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         }
         if !self.read_only || self.export.is_some() {
             dialog = dialog.child(self.selection_bar(dark));
-        } else if self.clear.is_some() || self.vm.confirm_clear {
+        } else if self.callbacks.on_clear.is_some() || self.vm.confirm_clear {
             dialog = dialog.child(row().w_full().justify_end().child(self.clear_controls(k)));
         }
         dialog = dialog.child(self.entry_list(dark));
-        if !self.read_only || self.page_change.is_some() {
+        if !self.read_only || self.callbacks.on_page_change.is_some() {
             dialog = dialog.footer(self.pagination(k));
         }
 
         // `Dialog` mounts nothing without a dismissal handler; fall back to a
         // no-op so a host that only wants a static preview still renders.
-        match self.close.clone() {
+        match self.callbacks.on_close.clone() {
             Some(close) if self.focused_enter_close => {
                 dialog = dialog.on_close_tx_with_focused_enter(move |s: &mut S, _| close(s));
             }
@@ -388,13 +278,13 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .connections(self.vm.connections.clone())
             .open(self.vm.filter_open);
 
-        if let Some(edit) = self.search_edit_fn.clone() {
+        if let Some(edit) = self.callbacks.on_search_edit.clone() {
             bar = bar.on_search_edit(move |s: &mut S| edit(s));
         }
 
         // Every filter change rewrites the whole query, mirroring React's
         // immutable `setQuery({ ...q, field })` updates.
-        if let Some(query) = self.query.clone() {
+        if let Some(query) = self.callbacks.on_query.clone() {
             // Each closure owns its own `Rc` clone so the shared callback can be
             // bound to every filter control.
             {
@@ -450,7 +340,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             bar = bar.on_reset(move |s: &mut S| query(s, HistoryQueryState::default()));
         }
 
-        if let Some(open) = self.filter_open.clone() {
+        if let Some(open) = self.callbacks.on_filter_open.clone() {
             let close = open.clone();
             bar = bar.on_toggle_open(move |s: &mut S, which| open(s, which));
             bar = bar.on_close(move |s: &mut S| close(s, HistoryFilterOpen::None));
@@ -471,9 +361,8 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .label(t("common.close"))
-            .build(k)
-            .key(format!("{key}-notice-dismiss"));
-        if let Some(handler) = self.dismiss_notice.clone() {
+            .build_keyed(k, format!("{key}-notice-dismiss"));
+        if let Some(handler) = self.callbacks.on_dismiss_notice.clone() {
             dismiss = dismiss.on_press(move |s: &mut S| handler(s));
         }
         row()
@@ -492,12 +381,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .fill(k.alpha(k.c.bg_accent, 0.1))
             .px(8.0)
             .py(4.0)
-            .child(
-                text(notice.to_owned())
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent)
-                    .min_w(0.0),
-            )
+            .child(typography::accent_caption(k, notice.to_owned()).min_w(0.0))
             .child(dismiss)
     }
 
@@ -505,14 +389,12 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         let label = t("query.historyShowingOf")
             .replace("{shown}", &shown.to_string())
             .replace("{total}", &total.to_string());
-        row()
-            .key(format!("{}-truncation", self.key))
-            .w_full()
+        layout::full_row(format!("{}-truncation", self.key))
             .radius(4.0)
             .fill(k.c.layer_01)
             .px(8.0)
             .py(4.0)
-            .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted))
+            .child(typography::caption(k, label))
     }
 
     fn selection_bar(&self, dark: bool) -> El {
@@ -524,10 +406,8 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .filter(|row| self.vm.selected.iter().any(|id| id == &row.entry.id))
             .count();
 
-        let mut select_all = Button::new(t("query.historySelectAll"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small);
-        if let Some(toggle) = self.toggle_all.clone() {
+        let mut select_all = button::small(t("query.historySelectAll"), ButtonVariant::Ghost);
+        if let Some(toggle) = self.callbacks.on_toggle_all.clone() {
             select_all = select_all.on_press(move |s: &mut S| toggle(s));
         }
 
@@ -536,26 +416,21 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         } else {
             t("query.historyExport").to_owned()
         };
-        let mut export = Button::new(export_label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut export = button::small(export_label, ButtonVariant::Ghost)
             .disabled(selected_count == 0 || self.export_busy)
             .help(t("query.historyExport"));
         if let Some(handler) = self.export.clone() {
             export = export.on_press_tx(move |s: &mut S, tx| handler(s, tx));
         }
 
-        row()
-            .key(format!("{key}-selection-bar"))
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row(format!("{key}-selection-bar"))
             .items_center()
             .gap(8.0)
-            .child(select_all.build(k).key(format!("{key}-select-all")))
-            .child(export.build(k).key(format!("{key}-export")))
+            .child(select_all.build_keyed(k, format!("{key}-select-all")))
+            .child(export.build_keyed(k, format!("{key}-export")))
             .child(
-                row().grow(1.0).min_w(0.0).justify_end().children(
-                    (!self.read_only || self.clear.is_some() || self.vm.confirm_clear)
+                row().flex_width().justify_end().children(
+                    (!self.read_only || self.callbacks.on_clear.is_some() || self.vm.confirm_clear)
                         .then(|| self.clear_controls(k)),
                 ),
             )
@@ -564,41 +439,30 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     fn clear_controls(&self, k: &Kit) -> El {
         let key = self.key;
         if self.vm.confirm_clear {
-            let mut confirm = Button::new(t("query.historyConfirm"))
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Small)
-                .disabled(self.confirm_clear.is_none());
-            if let Some(handler) = self.confirm_clear.clone() {
+            let mut confirm = button::small(t("query.historyConfirm"), ButtonVariant::Danger)
+                .disabled(self.callbacks.on_confirm_clear_tx.is_none());
+            if let Some(handler) = self.callbacks.on_confirm_clear_tx.clone() {
                 confirm = confirm.on_press_tx(move |s: &mut S, tx| handler(s, tx));
             }
-            let mut cancel = Button::new(t("query.historyCancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small);
-            if let Some(handler) = self.cancel_clear.clone() {
+            let mut cancel = button::small(t("query.historyCancel"), ButtonVariant::Ghost);
+            if let Some(handler) = self.callbacks.on_cancel_clear_tx.clone() {
                 cancel = cancel.on_press_tx(move |s: &mut S, tx| handler(s, tx));
             }
-            row()
-                .key(format!("{key}-clear-confirm-row"))
-                .items_center()
-                .gap(4.0)
+            layout::control_group(format!("{key}-clear-confirm-row"), 4.0)
                 .child(
-                    text(t("query.historyClearConfirm"))
-                        .key(format!("{key}-clear-confirm-text"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.danger.fg),
+                    typography::error_caption(k, t("query.historyClearConfirm"))
+                        .key(format!("{key}-clear-confirm-text")),
                 )
-                .child(confirm.build(k).key(format!("{key}-clear-confirm")))
-                .child(cancel.build(k).key(format!("{key}-clear-cancel")))
+                .child(confirm.build_keyed(k, format!("{key}-clear-confirm")))
+                .child(cancel.build_keyed(k, format!("{key}-clear-cancel")))
         } else {
-            let mut clear = Button::new(t("query.historyClear"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            let mut clear = button::small(t("query.historyClear"), ButtonVariant::Ghost)
                 .icon(&ICON_TRASH)
                 .help(t("query.historyClearTitle"));
-            if let Some(handler) = self.clear.clone() {
+            if let Some(handler) = self.callbacks.on_clear.clone() {
                 clear = clear.on_press(move |s: &mut S| handler(s));
             }
-            clear.build(k).key(format!("{key}-clear"))
+            clear.build_keyed(k, format!("{key}-clear"))
         }
     }
 
@@ -607,11 +471,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         let key = self.key;
         let visible = visible_entries(self.vm);
 
-        let mut list = col()
-            .key(format!("{key}-list"))
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0)
+        let mut list = layout::flexible_stack(format!("{key}-list"), 8.0)
             .max_h(360.0)
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
@@ -623,23 +483,17 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             } else {
                 error.to_owned()
             };
-            return col()
-                .key(format!("{key}-list"))
-                .w_full()
+            return layout::full_column(format!("{key}-list"))
                 .children(Banner::new(format!("{key}-error"), message).build(k));
         }
 
         if self.vm.loading && visible.is_empty() {
-            return col()
-                .key(format!("{key}-list"))
-                .w_full()
+            return layout::full_column(format!("{key}-list"))
                 .h(192.0)
                 .center()
                 .child(
-                    text(t("query.historyLoading"))
-                        .key(format!("{key}-loading"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
+                    typography::secondary(k, t("query.historyLoading"))
+                        .key(format!("{key}-loading")),
                 );
         }
 
@@ -650,9 +504,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             } else {
                 t("query.noHistoryMatch")
             };
-            return col()
-                .key(format!("{key}-list"))
-                .w_full()
+            return layout::full_column(format!("{key}-list"))
                 .h(192.0)
                 .center()
                 .child(
@@ -665,12 +517,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                                 .key(format!("{key}-empty-icon"))
                                 .color(k.c.text_faint),
                         )
-                        .child(
-                            text(message)
-                                .key(format!("{key}-empty-text"))
-                                .font(k.ty.text_small)
-                                .color(k.c.text_muted),
-                        ),
+                        .child(typography::secondary(k, message).key(format!("{key}-empty-text"))),
                 );
         }
 
@@ -684,15 +531,15 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             let mut card = HistoryEntryCard::<S>::new(row.entry.clone(), name)
                 .selected(self.vm.selected.iter().any(|selected| selected == &id))
                 .copied(self.vm.copied_id.as_deref() == Some(id.as_str()))
-                .can_open(self.vm.can_open || self.select_query.is_some());
+                .can_open(self.vm.can_open || self.callbacks.on_select_query.is_some());
             if self.read_only {
                 card = card.read_only();
             }
-            if let Some(toggle) = self.toggle_select.clone() {
+            if let Some(toggle) = self.callbacks.on_toggle_select.clone() {
                 card = card.on_toggle_select(move |s: &mut S, clicked| toggle(s, clicked));
             }
-            let forwarded_action = self.action.clone();
-            let open_action = self.select_query.clone();
+            let forwarded_action = self.callbacks.on_action.clone();
+            let open_action = self.callbacks.on_select_query.clone();
             if forwarded_action.is_some() || open_action.is_some() {
                 card = card.on_action(move |s: &mut S, action_kind, action_id| {
                     if action_kind == HistoryEntryAction::Open {
@@ -706,7 +553,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                     }
                 });
             }
-            if let Some(copy) = self.copy.clone() {
+            if let Some(copy) = self.callbacks.on_copy.clone() {
                 card = card.on_copy(move |s: &mut S, copied_id, tx| copy(s, copied_id, tx));
             }
             list = list.child(card.build(dark));
@@ -723,42 +570,32 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
         let current = page.page.min(total_pages.saturating_sub(1));
         let label = t("pagination.pageOnly").replace("{page}", &(current + 1).to_string());
 
-        let mut prev = Button::new(t("pagination.prev"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
+        let mut prev = button::small(t("pagination.prev"), ButtonVariant::Neutral)
             .icon(&ICON_CHEVRON_LEFT)
             .disabled(self.vm.loading || current == 0);
-        if let Some(change) = self.page_change.clone() {
+        if let Some(change) = self.callbacks.on_page_change.clone() {
             prev = prev.on_press(move |s: &mut S| change(s, current.saturating_sub(1)));
         }
-        let mut next = Button::new(t("pagination.next"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Small)
+        let mut next = button::small(t("pagination.next"), ButtonVariant::Neutral)
             .icon(&ICON_CHEVRON_RIGHT)
             .disabled(self.vm.loading || current + 1 >= total_pages);
-        if let Some(change) = self.page_change.clone() {
+        if let Some(change) = self.callbacks.on_page_change.clone() {
             next = next.on_press(move |s: &mut S| change(s, current + 1));
         }
 
         row()
             .key(format!("{key}-pagination"))
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .items_center()
             .justify_between()
             .gap(8.0)
-            .child(
-                text(label)
-                    .key(format!("{key}-page-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::caption(k, label).key(format!("{key}-page-label")))
             .child(
                 row()
                     .gap(8.0)
                     .center_y()
-                    .child(prev.build(k).key(format!("{key}-page-prev")))
-                    .child(next.build(k).key(format!("{key}-page-next"))),
+                    .child(prev.build_keyed(k, format!("{key}-page-prev")))
+                    .child(next.build_keyed(k, format!("{key}-page-next"))),
             )
     }
 }

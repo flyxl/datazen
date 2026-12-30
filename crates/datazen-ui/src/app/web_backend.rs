@@ -73,7 +73,9 @@ fn browser_error(value: JsValue) -> String {
         .unwrap_or_else(|| "The browser request failed.".into())
 }
 
-impl DesktopAdapter for WebAdapter {
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort);
+
+impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
         true
     }
@@ -92,7 +94,9 @@ impl DesktopAdapter for WebAdapter {
             .and_then(|opened| opened.as_bool())
             .unwrap_or(false)
     }
+}
 
+impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(self.connections.clone())
     }
@@ -115,7 +119,9 @@ impl DesktopAdapter for WebAdapter {
     fn release_workspace_session(&mut self) {
         self.enqueue("closeSession", String::new(), |_| None);
     }
+}
 
+impl datazen_ui_api::ports::TablePort for WebAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -130,14 +136,16 @@ impl DesktopAdapter for WebAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(UNAVAILABLE.into())
     }
+}
 
+impl DesktopAdapter for WebAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         match job {
             AdapterJob::OpenConnection { generation, id } => {
-                let is_key_value = self.connections.iter().any(|profile| {
-                    profile.id == id
-                        && datazen_ui_api::native_kv::native_kv_driver(&profile.engine).is_some()
-                });
+                let is_key_value = self
+                    .connections
+                    .iter()
+                    .any(|profile| profile.id == id && profile.uses_kv_workbench());
                 let id_arg = id.clone();
                 if is_key_value {
                     self.mailbox

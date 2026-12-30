@@ -1,12 +1,6 @@
 use std::collections::HashSet;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WidgetLayout {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
-}
+pub use crate::WidgetLayout;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Placement {

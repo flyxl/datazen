@@ -1,8 +1,12 @@
 //! The live Query editor's scoped, opt-in Find/Replace panel. This is
 //! independent of searching loaded result rows and of the plain YAML editor.
 
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_query_regex::Operation;
-use rune::{col, row, text, El, Key, KeyEvent, Mods, Tx};
+use rune::{row, El, Key, KeyEvent, Mods, Tx};
 
 use crate::{
     i18n::t,
@@ -167,22 +171,12 @@ fn replace_next(state: &mut AppState, tx: &mut Tx) {
 
 fn button(key: &str, label: &str, ink: rune::Color, dark: bool) -> El {
     let k = crate::ui::kit::kit(dark);
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
+    crate::ui::button::action(key, label)
         .h(22.0)
         .px(6.0)
         .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .fill(k.c.bg_base)
-        .border(1.0, k.c.border_base)
-        .child(
-            text(label.to_owned())
-                .font(rune::tok::type_::LABEL)
-                .color(ink),
-        )
+        .framed(k, crate::ui::BUTTON_RADIUS, k.c.bg_base)
+        .child(styled_text(label.to_owned(), rune::tok::type_::LABEL, ink))
 }
 
 fn field<'a>(
@@ -198,9 +192,7 @@ fn field<'a>(
         .text_style(editor_font())
         .label(label)
         .placeholder(label)
-        .radius(4.0)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.bg_base)
+        .framed(k, 4.0, k.c.bg_base)
 }
 
 pub(super) fn panel(
@@ -253,11 +245,9 @@ pub(super) fn panel(
         .regex_error
         .and_then(super::regex_find::status)
         .map(|message| {
-            text(t(message))
+            k.error_text(t(message), rune::tok::type_::LABEL)
                 .key("sql-find-regex-status")
                 .role("status")
-                .font(rune::tok::type_::LABEL)
-                .color(k.c.danger.fg)
         });
     // Pointer closures are built for one mounted draft. An old tree's action
     // must not start a new request against the newly mounted Query.
@@ -271,17 +261,14 @@ pub(super) fn panel(
     let current = owns(owner.clone());
     let replace_all = owns(owner.clone());
     let warning = editor.find_unsafe_range.then(|| {
-        text(t("query.nativeFind.unsafeUnicode"))
+        k.error_text(t("query.nativeFind.unsafeUnicode"), rune::tok::type_::LABEL)
             .key("sql-find-unsafe-unicode")
             .role("status")
-            .font(rune::tok::type_::LABEL)
-            .color(k.c.danger.fg)
     });
     // CodeMirror pins Close at the top right, last in keyboard order.
     // Reserve a separate lane so scrollable controls cannot pass under it.
     let close_label = t("resultFind.close");
-    let close_button = row()
-        .key("sql-find-close")
+    let close_button = crate::ui::button::hinted_action("sql-find-close", close_label)
         .pin(
             None,
             Some(INSET_Y + (ROW_H - CLOSE_SIZE) / 2.0),
@@ -292,16 +279,7 @@ pub(super) fn panel(
         .center()
         .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.surface_raised)
-        .role("button")
-        .label(close_label)
-        .help(close_label)
-        .focusable(true)
-        .child(
-            text("×")
-                .font(rune::tok::type_::LABEL)
-                .color(ink)
-                .a11y_hidden(),
-        )
+        .child(styled_text("×", rune::tok::type_::LABEL, ink).a11y_hidden())
         .on_press_tx(move |state: &mut AppState, tx| {
             if state.sql.find_open
                 && owner
@@ -311,9 +289,7 @@ pub(super) fn panel(
                 close(state, tx);
             }
         });
-    col()
-        .key("sql-find-bar")
-        .w_full()
+    crate::ui::layout::full_column("sql-find-bar")
         .h(52.0)
         .min_w(0.0)
         .gap(2.0)
@@ -325,83 +301,77 @@ pub(super) fn panel(
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .on_key(panel_key)
         .child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .h(ROW_H)
-                .pr(CLOSE_SIZE + INSET_X)
-                .child(
-                    row()
-                        .key("sql-find-conditions-scroll")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h(ROW_H)
-                        .gap(INSET_X)
-                        .center_y()
-                        .scroll_x()
-                        .child(
-                            field(
-                                FIND_INPUT,
-                                &editor.find_input,
-                                t("query.nativeFind.find"),
-                                dark,
-                            )
-                            .on_edit(|state: &mut AppState| &mut state.sql.find_input)
-                            .on_change(|state: &mut AppState, _| {
+            row().fit_width().h(ROW_H).pr(CLOSE_SIZE + INSET_X).child(
+                row()
+                    .key("sql-find-conditions-scroll")
+                    .flex_width()
+                    .h(ROW_H)
+                    .gap(INSET_X)
+                    .center_y()
+                    .scroll_x()
+                    .child(
+                        field(
+                            FIND_INPUT,
+                            &editor.find_input,
+                            t("query.nativeFind.find"),
+                            dark,
+                        )
+                        .on_edit(|state: &mut AppState| &mut state.sql.find_input)
+                        .on_change(|state: &mut AppState, _| {
+                            state.cancel_query_regex();
+                            state.sql.find_unsafe_range = false;
+                        })
+                        .on_key(find_key)
+                        .build(dark),
+                    )
+                    .child(
+                        button("sql-find-next", t("query.nativeFind.next"), ink, dark).on_press_tx(
+                            move |state: &mut AppState, tx| {
+                                if next(state) {
+                                    navigate(state, tx, true);
+                                }
+                            },
+                        ),
+                    )
+                    .child(
+                        button("sql-find-prev", t("query.nativeFind.previous"), ink, dark)
+                            .on_press_tx(move |state: &mut AppState, tx| {
+                                if prev(state) {
+                                    navigate(state, tx, false);
+                                }
+                            }),
+                    )
+                    .children(all)
+                    .child(
+                        Checkbox::new("sql-find-match-case", editor.find_match_case)
+                            .label(t("query.nativeFind.matchCase"))
+                            .on_toggle(|state: &mut AppState| {
                                 state.cancel_query_regex();
+                                state.sql.find_match_case = !state.sql.find_match_case;
                                 state.sql.find_unsafe_range = false;
                             })
-                            .on_key(find_key)
-                            .build(dark),
-                        )
-                        .child(
-                            button("sql-find-next", t("query.nativeFind.next"), ink, dark)
-                                .on_press_tx(move |state: &mut AppState, tx| {
-                                    if next(state) {
-                                        navigate(state, tx, true);
-                                    }
-                                }),
-                        )
-                        .child(
-                            button("sql-find-prev", t("query.nativeFind.previous"), ink, dark)
-                                .on_press_tx(move |state: &mut AppState, tx| {
-                                    if prev(state) {
-                                        navigate(state, tx, false);
-                                    }
-                                }),
-                        )
-                        .children(all)
-                        .child(
-                            Checkbox::new("sql-find-match-case", editor.find_match_case)
-                                .label(t("query.nativeFind.matchCase"))
-                                .on_toggle(|state: &mut AppState| {
-                                    state.cancel_query_regex();
-                                    state.sql.find_match_case = !state.sql.find_match_case;
-                                    state.sql.find_unsafe_range = false;
-                                })
-                                .build(k)
-                                .h(22.0),
-                        )
-                        .children(regex)
-                        .child(
-                            Checkbox::new("sql-find-whole-word", editor.find_whole_word)
-                                .label(t("query.nativeFind.wholeWord"))
-                                .on_toggle(|state: &mut AppState| {
-                                    state.cancel_query_regex();
-                                    state.sql.find_whole_word = !state.sql.find_whole_word;
-                                    state.sql.find_unsafe_range = false;
-                                })
-                                .build(k)
-                                .h(22.0),
-                        )
-                        .children(warning)
-                        .children(regex_status),
-                ),
+                            .build(k)
+                            .h(22.0),
+                    )
+                    .children(regex)
+                    .child(
+                        Checkbox::new("sql-find-whole-word", editor.find_whole_word)
+                            .label(t("query.nativeFind.wholeWord"))
+                            .on_toggle(|state: &mut AppState| {
+                                state.cancel_query_regex();
+                                state.sql.find_whole_word = !state.sql.find_whole_word;
+                                state.sql.find_unsafe_range = false;
+                            })
+                            .build(k)
+                            .h(22.0),
+                    )
+                    .children(warning)
+                    .children(regex_status),
+            ),
         )
         .child(
             row()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .h(22.0)
                 .gap(6.0)
                 .center_y()

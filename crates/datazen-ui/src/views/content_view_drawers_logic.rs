@@ -11,23 +11,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-/// React `DEFAULT_PANE_ID`. A panel's default pane is keyed by its bare id.
-pub const DEFAULT_PANE_ID: &str = "main";
-const PANE_SEPARATOR: &str = "::";
-
-/// React `paneKey(panelId, paneId)`.
-pub fn pane_key(panel_id: &str, pane_id: &str) -> String {
-    if pane_id == DEFAULT_PANE_ID {
-        panel_id.to_owned()
-    } else {
-        format!("{panel_id}{PANE_SEPARATOR}{pane_id}")
-    }
-}
-
-/// React `resolveFocusedPaneId`: `null` means the default pane.
-pub fn resolve_focused_pane_id(focused: Option<&str>) -> &str {
-    focused.unwrap_or(DEFAULT_PANE_ID)
-}
+pub use crate::pane_keys::{pane_key, resolve_focused_pane_id, DEFAULT_PANE_ID};
 
 /// A result column's name and driver type declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,10 +59,8 @@ impl QueryExec {
 /// Which panel kind is active — the drawer's derivations branch on this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKind {
-    #[allow(dead_code)]
     // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     Table,
-    #[allow(dead_code)]
     // consumer: panel-store wiring (not landed); remove when the real active panel feeds the drawer.
     View,
     Query,
@@ -87,7 +69,6 @@ pub enum PanelKind {
 }
 
 /// Why a result cannot be written back (`GridReadOnlyReason`).
-#[allow(dead_code)] // every variant is a backend wire case; consumer: the panel-store/verdict wiring (not landed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOnlyReason {
     UnknownOrigin,
@@ -136,7 +117,6 @@ impl ReadOnlyReason {
 /// Parse one reason from the backend's snake/camel wire word. Unknown words
 /// fall back to `unknownOrigin`, exactly the default the drawer uses while a
 /// verdict is still unresolved.
-#[allow(dead_code)] // consumer: the verdict host port (not landed); remove when the backend reason is fed in.
 pub fn parse_reason(raw: Option<&str>) -> Option<ReadOnlyReason> {
     let raw = raw?;
     let reason = match raw {
@@ -174,7 +154,6 @@ pub fn unjudged() -> ServerEditability {
 pub struct ServerEditability {
     pub writable: bool,
     pub identity_columns: Vec<String>,
-    #[allow(dead_code)]
     // consumer: the origin-channel column guard (not landed); remove when that channel opens.
     pub editable_columns: Vec<String>,
     pub reason: Option<ReadOnlyReason>,
@@ -405,7 +384,7 @@ pub fn resolve_active_exec<'a>(
     focused_pane: Option<&str>,
     panes: &'a HashMap<String, QueryExec>,
 ) -> Option<&'a QueryExec> {
-    let key = pane_key(panel_id, resolve_focused_pane_id(focused_pane));
+    let key = pane_key(panel_id, focused_pane);
     panes.get(&key)
 }
 

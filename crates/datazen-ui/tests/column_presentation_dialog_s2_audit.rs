@@ -67,7 +67,9 @@ fn known(name: &str) -> bool {
 
 fn unix_seconds_options() -> TimestampOptions {
     TimestampOptions {
-        interpretation: TimestampInterpretation::Unix(UnixUnit::Seconds),
+        interpretation: TimestampInterpretation::Unix {
+            unit: UnixUnit::Seconds,
+        },
         format: TimestampOutputFormat::Iso,
         display_time_zone: TimeZoneSpec::Utc,
         source_time_zone: None,
@@ -165,7 +167,13 @@ fn rule_created_unix_seconds() -> ValuePresentationRule {
 
 /// 记录每次 presenter 调用的桩：返回可识别的固定文本，不冒充时间引擎。
 struct Recorder {
-    calls: RefCell<Vec<(TimestampOptions, PresentationSemanticKind, PresentationValue)>>,
+    calls: RefCell<
+        Vec<(
+            TimestampOptions,
+            PresentationSemanticKind,
+            PresentationValue,
+        )>,
+    >,
 }
 
 impl Recorder {
@@ -176,11 +184,10 @@ impl Recorder {
                   kind: PresentationSemanticKind,
                   sample: &PresentationValue,
                   _env: &PresentationEnvironment| {
-                recorder.calls.borrow_mut().push((
-                    options.clone(),
-                    kind,
-                    sample.clone(),
-                ));
+                recorder
+                    .calls
+                    .borrow_mut()
+                    .push((options.clone(), kind, sample.clone()));
                 PresentationResult::Text {
                     text: format!("presented:{:?}", options.interpretation),
                     interpretation: Some("audit-stub".to_owned()),
@@ -207,7 +214,10 @@ fn cfg() -> ColumnPresentationDialogConfig {
     }
 }
 
-fn open_state(config: ColumnPresentationDialogConfig, snapshot: &ValuePresentationSnapshot) -> ColumnPresentationDialogState {
+fn open_state(
+    config: ColumnPresentationDialogConfig,
+    snapshot: &ValuePresentationSnapshot,
+) -> ColumnPresentationDialogState {
     let mut state = ColumnPresentationDialogState::new(config);
     state.open_dialog(snapshot);
     state
@@ -249,8 +259,8 @@ fn audit_renderer_id_feff_trailing_trims_like_js() {
         "rendererId": "datazen.timestamp\u{feff}",
         "options": global_json(),
     });
-    let validated = validate_column_presentation_override(&input)
-        .expect("FEFF-trimmed rendererId validates");
+    let validated =
+        validate_column_presentation_override(&input).expect("FEFF-trimmed rendererId validates");
     assert_eq!(
         validated,
         ColumnPresentationOverride::Custom {
@@ -330,16 +340,14 @@ fn audit_iana_feff_prefix_is_still_rejected() {
 fn audit_raw_override_beats_matching_rule() {
     let snapshot = snap(
         true,
-        vec![(override_key_for("created_at"), ColumnPresentationOverride::Raw)],
+        vec![(
+            override_key_for("created_at"),
+            ColumnPresentationOverride::Raw,
+        )],
         vec![rule_created_unix_seconds()],
     );
-    let plan = build_column_presentation_plan(
-        &col_created(),
-        Some(&src()),
-        &snapshot,
-        &registry(),
-        None,
-    );
+    let plan =
+        build_column_presentation_plan(&col_created(), Some(&src()), &snapshot, &registry(), None);
     assert_eq!(plan.status(), ColumnPresentationStatus::Raw);
     assert_eq!(
         plan.present(&json!("2026-01-15T14:30:00Z")),
@@ -355,7 +363,10 @@ fn audit_custom_override_bypasses_disabled_switch() {
     // 路由在同一快照下会被 disabled 拦住。
     let snapshot = snap(
         false,
-        vec![(override_key_for("created_at"), override_custom_unix_seconds())],
+        vec![(
+            override_key_for("created_at"),
+            override_custom_unix_seconds(),
+        )],
         Vec::new(),
     );
     let recorder = Rc::new(Recorder {
@@ -377,7 +388,9 @@ fn audit_custom_override_bypasses_disabled_switch() {
     assert_eq!(recorder.calls.borrow().len(), 1);
     assert_eq!(
         recorder.calls.borrow()[0].0.interpretation,
-        TimestampInterpretation::Unix(UnixUnit::Seconds)
+        TimestampInterpretation::Unix {
+            unit: UnixUnit::Seconds
+        }
     );
 }
 
@@ -387,11 +400,7 @@ fn audit_rule_beats_global_default_and_freezes() {
     let mut second = rule_created_unix_seconds();
     second.name = "second-rule".to_owned();
     second.options = native_shanghai_options();
-    let snapshot = snap(
-        true,
-        Vec::new(),
-        vec![rule_created_unix_seconds(), second],
-    );
+    let snapshot = snap(true, Vec::new(), vec![rule_created_unix_seconds(), second]);
     let recorder = Rc::new(Recorder {
         calls: RefCell::new(Vec::new()),
     });
@@ -418,13 +427,8 @@ fn audit_rule_beats_global_default_and_freezes() {
 fn audit_default_route_branches() {
     let reg = registry();
     // 非时间列 → default（不看开关与配置）。
-    let plan = build_column_presentation_plan(
-        &col_amount(),
-        Some(&src()),
-        &plain_snapshot(),
-        &reg,
-        None,
-    );
+    let plan =
+        build_column_presentation_plan(&col_amount(), Some(&src()), &plain_snapshot(), &reg, None);
     assert_eq!(plan.status(), ColumnPresentationStatus::Default);
     assert_eq!(
         plan.present(&json!(1705316400000i64)),
@@ -517,13 +521,20 @@ fn audit_nontimestamp_registered_override_is_error() {
 fn audit_snapshot_strip_removes_key_without_touching_original() {
     let snapshot = snap(
         true,
-        vec![(override_key_for("created_at"), override_custom_unix_seconds())],
+        vec![(
+            override_key_for("created_at"),
+            override_custom_unix_seconds(),
+        )],
         Vec::new(),
     );
     let stripped = snapshot_without_column_override(&snapshot, Some(&src()), "created_at");
-    assert!(!stripped.overrides.contains_key(&override_key_for("created_at")));
+    assert!(!stripped
+        .overrides
+        .contains_key(&override_key_for("created_at")));
     assert!(
-        snapshot.overrides.contains_key(&override_key_for("created_at")),
+        snapshot
+            .overrides
+            .contains_key(&override_key_for("created_at")),
         "original snapshot is untouched"
     );
     // 无来源列返回原快照的等价副本。
@@ -541,7 +552,10 @@ fn audit_preview_inherit_uses_stripped_snapshot_not_stored_override() {
     // inherit 预览必须走剥离后的计划（规则），不是仍存的覆盖。
     let snapshot = snap(
         true,
-        vec![(override_key_for("created_at"), override_custom_unix_seconds())],
+        vec![(
+            override_key_for("created_at"),
+            override_custom_unix_seconds(),
+        )],
         vec![{
             let mut rule = rule_created_unix_seconds();
             rule.options = native_shanghai_options();
@@ -872,7 +886,9 @@ fn audit_save_blocked_without_source_and_with_draft_problems() {
     state.save(&known);
     assert!(state.save_requests().is_empty());
     assert!(state.is_open());
-    assert!(state.error().is_some_and(|e| e.contains("displayTimeZone.name")));
+    assert!(state
+        .error()
+        .is_some_and(|e| e.contains("displayTimeZone.name")));
 }
 
 #[test]
@@ -954,7 +970,9 @@ fn audit_effective_source_label_interpolates_rule_name() {
         t("columnPresentation.source.rule").replace("{name}", "created-unix-seconds")
     );
     assert!(
-        state.effective_source_label(&plan).contains("created-unix-seconds"),
+        state
+            .effective_source_label(&plan)
+            .contains("created-unix-seconds"),
         "the rendered label must carry the rule name"
     );
     // custom 草稿 → 列覆盖标签，与计划无关。
@@ -1101,7 +1119,10 @@ fn audit_runtime(scene: AuditScene) -> Runtime<AuditScene> {
     runtime
 }
 
-fn audit_open_scene(config: ColumnPresentationDialogConfig, snapshot: ValuePresentationSnapshot) -> AuditScene {
+fn audit_open_scene(
+    config: ColumnPresentationDialogConfig,
+    snapshot: ValuePresentationSnapshot,
+) -> AuditScene {
     let mut state = ColumnPresentationDialogState::new(config);
     state.open_dialog(&snapshot);
     AuditScene {
@@ -1140,7 +1161,9 @@ fn audit_text<S>(runtime: &Runtime<S>, key: &str) -> String {
 }
 
 fn audit_click<S>(runtime: &mut Runtime<S>, key: &str) {
-    let (x, y) = runtime.find(key).unwrap_or_else(|| panic!("{key} is laid out"));
+    let (x, y) = runtime
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out"));
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);

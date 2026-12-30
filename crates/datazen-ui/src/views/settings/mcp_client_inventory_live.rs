@@ -1,26 +1,25 @@
 //! Real Native saved inventory only. Do not mount the full editor before its
 //! process/config controls have a corresponding host capability.
+use crate::ui::button::KeyedButton;
+use crate::ui::typography::styled_text;
 use datazen_ui_api::{NativeMcpClientInventoryError, NativeMcpRuntimeSupport};
 use rune::tok::{self, type_};
-use rune::{col, text, El};
+use rune::El;
 
 use crate::{i18n::t, AppState};
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    let editable = state.desktop.supports_native_mcp_stdio_edit();
+    // Only hosts without the full editor may use the legacy stdio editor.
+    let editable =
+        !state.native_mcp_client.available && state.desktop.supports_native_mcp_stdio_edit();
     let note = |key: &str, message: &str| {
-        text(t(message).to_owned())
+        styled_text(t(message).to_owned(), type_::LABEL, theme.text_secondary)
             .key(key.to_owned())
             .role("status")
-            .font(type_::LABEL)
-            .color(theme.text_secondary)
             .w_full()
             .wrap()
     };
-    let mut body = col()
-        .key("settings-section-mcpClient")
-        .w_full()
-        .gap(12.0)
+    let mut body = crate::ui::layout::stack("settings-section-mcpClient", 12.0)
         .child(super::section_title(t("settings.mcpClient.title"), theme));
     match state.native_mcp_inventory.as_ref() {
         Some(Ok(inventory)) => {
@@ -28,7 +27,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 NativeMcpRuntimeSupport::Unsupported => {
                     body = body.child(note(
                         "mcp-client-readonly-status",
-                        if editable {
+                        if state.native_mcp_client.available {
+                            "settings.nativeMcpClientPartialInventory"
+                        } else if editable {
                             "settings.nativeMcpStdioScope"
                         } else {
                             "settings.nativeMcpClientReadOnly"
@@ -48,10 +49,8 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             }
             for saved in &inventory.saved {
                 body = body.child(
-                    text(saved.display_name.clone())
+                    crate::ui::typography::label(theme, saved.display_name.clone())
                         .key(format!("mcp-client-inventory-row-{}", saved.id))
-                        .font(type_::LABEL)
-                        .color(theme.text)
                         .w_full()
                         .wrap(),
                 );
@@ -84,12 +83,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 if state.active == crate::types::Section::Settings
                     && state.settings_section() == "mcpClient"
                 {
-                    state.native_mcp_inventory =
-                        Some(state.desktop.read_native_mcp_client_inventory());
+                    super::mcp_client_live::enter(state);
                 }
             })
-            .build(crate::ui::kit::kit(dark))
-            .key("mcp-client-inventory-refresh");
+            .build_keyed(crate::ui::kit::kit(dark), "mcp-client-inventory-refresh");
         body = body.child(rune::row().child(refresh));
     }
     if editable {
@@ -109,23 +106,15 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     struct Fixture(Rc<Cell<bool>>);
-    impl DesktopAdapter for Fixture {
+    datazen_ui_api::default_desktop_ports!(Fixture, except McpPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err("not used".into())
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            Err("not used".into())
-        }
+    }
+
+    impl datazen_ui_api::ports::McpPort for Fixture {
         fn read_native_mcp_client_inventory(
             &self,
         ) -> Result<NativeMcpClientInventory, NativeMcpClientInventoryError> {
@@ -141,6 +130,25 @@ mod tests {
             })
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for Fixture {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err("not used".into())
+        }
+    }
+
+    impl DesktopAdapter for Fixture {}
 
     #[test]
     fn actual_settings_route_lists_saved_names_and_retires_on_failed_reload() {

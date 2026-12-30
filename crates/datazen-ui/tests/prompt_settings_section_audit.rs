@@ -12,8 +12,8 @@ use datazen_ui::commands::ai::wire::{PromptInfo, PromptScenario, PromptSource};
 use rune::{col, El, Env, Runtime, TextEdit};
 
 use datazen_ui::views::prompt_settings_section::{
-    PromptSettingsSection, PromptSettingsSectionState, PROMPT_ALL_DRIVERS, PROMPT_FEEDBACK_WINDOW,
-    PROMPT_PREVIEW_CUT, scenario_variables,
+    scenario_variables, PromptSettingsSection, PromptSettingsSectionState, PROMPT_ALL_DRIVERS,
+    PROMPT_FEEDBACK_WINDOW, PROMPT_PREVIEW_CUT,
 };
 
 fn info(scenario: PromptScenario, source: PromptSource, system: &str) -> PromptInfo {
@@ -98,13 +98,23 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
 }
 
 fn rt(scene: AuditState) -> Runtime<AuditState> {
-    let mut rt = Runtime::new(scene, view, (960.0, 1600.0), Env { system_dark: true, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        (960.0, 1600.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
-    rt.elements().into_iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn settle(rt: &mut Runtime<AuditState>) {
@@ -114,7 +124,9 @@ fn settle(rt: &mut Runtime<AuditState>) {
 }
 
 fn press(rt: &mut Runtime<AuditState>, key: &str) {
-    let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out and pressable"));
+    let point = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out and pressable"));
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
@@ -128,16 +140,28 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
 #[test]
 fn the_scenario_variables_table_is_verbatim() {
     use PromptScenario as P;
-    assert_eq!(scenario_variables(P::Nl2sql), ["db_type", "version", "schema", "recent"]);
+    assert_eq!(
+        scenario_variables(P::Nl2sql),
+        ["db_type", "version", "schema", "recent"]
+    );
     assert_eq!(scenario_variables(P::Diagnose), ["db_type", "schema"]);
     assert_eq!(scenario_variables(P::NlFilter), ["db_type", "columns"]);
-    assert_eq!(scenario_variables(P::SchemaDocSelectTables), ["db_type", "table_names"]);
+    assert_eq!(
+        scenario_variables(P::SchemaDocSelectTables),
+        ["db_type", "table_names"]
+    );
     assert_eq!(scenario_variables(P::SchemaDoc), ["db_type", "schema"]);
-    assert_eq!(scenario_variables(P::ConnectionDiagnose), Vec::<&str>::new());
+    assert_eq!(
+        scenario_variables(P::ConnectionDiagnose),
+        Vec::<&str>::new()
+    );
     assert_eq!(scenario_variables(P::QuerySummary), Vec::<&str>::new());
     assert_eq!(scenario_variables(P::ExplainAnalysis), ["db_type"]);
     assert_eq!(scenario_variables(P::Chat), Vec::<&str>::new());
-    assert_eq!(scenario_variables(P::WorkflowGenerate), ["db_type", "schema", "connections"]);
+    assert_eq!(
+        scenario_variables(P::WorkflowGenerate),
+        ["db_type", "schema", "connections"]
+    );
     assert_eq!(PROMPT_PREVIEW_CUT, 260);
     assert_eq!(PROMPT_FEEDBACK_WINDOW, 2.0);
     assert_eq!(PROMPT_ALL_DRIVERS, "*");
@@ -148,7 +172,10 @@ fn the_scenario_variables_table_is_verbatim() {
 fn the_list_request_maps_the_sentinel_to_null() {
     let state = PromptSettingsSectionState::new();
     assert_eq!(state.driver_type, "*");
-    assert_eq!(state.list_request().value["driverType"], serde_json::Value::Null);
+    assert_eq!(
+        state.list_request().value["driverType"],
+        serde_json::Value::Null
+    );
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("postgres");
     assert_eq!(state.list_request().value["driverType"], "postgres");
@@ -159,7 +186,11 @@ fn the_list_request_maps_the_sentinel_to_null() {
 fn the_save_builds_the_entry_and_arms_the_feedback() {
     let mut state = PromptSettingsSectionState::new();
     state.set_driver_type("mysql");
-    state.deliver_prompts(vec![info(PromptScenario::Nl2sql, PromptSource::Default, "base")]);
+    state.deliver_prompts(vec![info(
+        PromptScenario::Nl2sql,
+        PromptSource::Default,
+        "base",
+    )]);
     state.begin_edit(0);
     state.edit_system = TextEdit::new("my override".to_owned());
     let Some((entry, request)) = state.begin_save(100.0) else {
@@ -192,7 +223,10 @@ fn the_reset_gates_on_the_confirm() {
     assert!(state.begin_reset(1).is_none());
     assert!(!state.confirm.is_open(), "no dialog for a non-user source");
     // A user source opens the warning confirm.
-    assert!(state.begin_reset(0).is_none(), "the dialog opens, no request yet");
+    assert!(
+        state.begin_reset(0).is_none(),
+        "the dialog opens, no request yet"
+    );
     assert!(state.confirm.is_open());
     // A cancelled confirm removes nothing.
     assert!(state.resolve_reset(false, 100.0).is_none());
@@ -200,7 +234,9 @@ fn the_reset_gates_on_the_confirm() {
     assert_eq!(state.feedback(100.5), None, "no feedback on cancel");
     // A confirmed one proceeds with the removal + the resetDone line.
     assert!(state.begin_reset(0).is_none());
-    let request = state.resolve_reset(true, 200.0).expect("the removal proceeds");
+    let request = state
+        .resolve_reset(true, 200.0)
+        .expect("the removal proceeds");
     assert_eq!(request.value["driverType"], "postgres");
     assert_eq!(request.value["scenario"], "chat");
     assert_eq!(state.feedback(200.5), Some("settings.prompts.resetDone"));
@@ -225,9 +261,17 @@ fn the_load_answer_closes_the_edit() {
 fn mount_renders_the_cards_by_source() {
     let mut scene = AuditState::empty();
     scene.section.deliver_prompts(vec![
-        info(PromptScenario::Nl2sql, PromptSource::Default, "default text"),
+        info(
+            PromptScenario::Nl2sql,
+            PromptSource::Default,
+            "default text",
+        ),
         info(PromptScenario::Chat, PromptSource::User, "user text"),
-        info(PromptScenario::ExplainAnalysis, PromptSource::Driver, "driver text"),
+        info(
+            PromptScenario::ExplainAnalysis,
+            PromptSource::Driver,
+            "driver text",
+        ),
     ]);
     let rt = rt(scene);
     assert!(has(&rt, "prompt-settings-section"));
@@ -252,21 +296,36 @@ fn mount_renders_the_cards_by_source() {
 #[test]
 fn source_pills_are_localized_and_card_border_reserves_layout() {
     let rows = [
-        (PromptScenario::Nl2sql, PromptSource::Default, "nl2sql", "default"),
+        (
+            PromptScenario::Nl2sql,
+            PromptSource::Default,
+            "nl2sql",
+            "default",
+        ),
         (PromptScenario::Chat, PromptSource::User, "chat", "user"),
-        (PromptScenario::ExplainAnalysis, PromptSource::Driver, "explain_analysis", "driver"),
+        (
+            PromptScenario::ExplainAnalysis,
+            PromptSource::Driver,
+            "explain_analysis",
+            "driver",
+        ),
     ];
     for dark in [false, true] {
         let mut scene = AuditState::empty();
         scene.dark = dark;
-        scene.section.deliver_prompts(rows.iter().map(|&(scenario, source, _, _)| {
-            info(scenario, source, "preview line")
-        }).collect());
+        scene.section.deliver_prompts(
+            rows.iter()
+                .map(|&(scenario, source, _, _)| info(scenario, source, "preview line"))
+                .collect(),
+        );
         let rt = rt(scene);
         let elements = rt.elements();
-        let element = |key: &str| elements.iter()
-            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("missing {key}"));
+        let element = |key: &str| {
+            elements
+                .iter()
+                .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+        };
         let mut previous_bottom: Option<f32> = None;
         for &(_, _, scenario, source) in &rows {
             let base = format!("prompt-card-{scenario}");
@@ -281,10 +340,18 @@ fn source_pills_are_localized_and_card_border_reserves_layout() {
             let card = element(&base).rect;
             let head = element(&format!("{base}-head")).rect;
             let preview = element(&format!("{base}-preview-box")).rect;
-            assert!((head[0] - card[0] - 13.0).abs() <= 0.25, "{head:?} {card:?}");
-            assert!((head[1] - card[1] - 13.0).abs() <= 0.25, "{head:?} {card:?}");
-            assert!((card[1] + card[3] - preview[1] - preview[3] - 13.0).abs() <= 0.25,
-                "{preview:?} {card:?}");
+            assert!(
+                (head[0] - card[0] - 13.0).abs() <= 0.25,
+                "{head:?} {card:?}"
+            );
+            assert!(
+                (head[1] - card[1] - 13.0).abs() <= 0.25,
+                "{head:?} {card:?}"
+            );
+            assert!(
+                (card[1] + card[3] - preview[1] - preview[3] - 13.0).abs() <= 0.25,
+                "{preview:?} {card:?}"
+            );
             if let Some(previous_bottom) = previous_bottom {
                 assert!((card[1] - previous_bottom - 8.0).abs() <= 0.25, "{card:?}");
             }
@@ -297,7 +364,11 @@ fn source_pills_are_localized_and_card_border_reserves_layout() {
 #[test]
 fn the_edit_flow_renders_and_saves() {
     let mut scene = AuditState::empty();
-    scene.section.deliver_prompts(vec![info(PromptScenario::Nl2sql, PromptSource::Default, "base template")]);
+    scene.section.deliver_prompts(vec![info(
+        PromptScenario::Nl2sql,
+        PromptSource::Default,
+        "base template",
+    )]);
     let mut rt = rt(scene);
     assert!(!has(&rt, "prompt-card-nl2sql-form"));
     press(&mut rt, "prompt-card-nl2sql-edit");
@@ -305,7 +376,10 @@ fn the_edit_flow_renders_and_saves() {
     assert!(has(&rt, "prompt-edit-system"));
     assert!(has(&rt, "prompt-edit-save"));
     assert!(has(&rt, "prompt-edit-cancel"));
-    assert_eq!(rt.state.section.edit_system.text, "base template", "the seed");
+    assert_eq!(
+        rt.state.section.edit_system.text, "base template",
+        "the seed"
+    );
     press(&mut rt, "prompt-edit-save");
     assert_eq!(rt.state.saves, 1);
     assert!(!has(&rt, "prompt-card-nl2sql-form"), "the form closed");
@@ -315,14 +389,21 @@ fn the_edit_flow_renders_and_saves() {
 #[test]
 fn overflowing_preview_has_its_own_idle_thumb_and_fitting_preview_has_no_gutter() {
     fn rect(rt: &Runtime<AuditState>, key: &str) -> [f32; 4] {
-        rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("missing {key}")).rect
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .rect
     }
     for dark in [false, true] {
         let mut scene = AuditState::empty();
         scene.dark = dark;
         scene.section.deliver_prompts(vec![
-            info(PromptScenario::Nl2sql, PromptSource::Default, &"a line\n".repeat(18)),
+            info(
+                PromptScenario::Nl2sql,
+                PromptSource::Default,
+                &"a line\n".repeat(18),
+            ),
             info(PromptScenario::Chat, PromptSource::Default, "one line"),
         ]);
         let mut rt = rt(scene);
@@ -337,7 +418,10 @@ fn overflowing_preview_has_its_own_idle_thumb_and_fitting_preview_has_no_gutter(
         assert_eq!(start[2], outer[2] - 16.0 - 9.0);
         assert_eq!(thumb[2], 5.0);
         assert!(thumb[3] >= 20.0 && thumb[3] < outer[3] - 4.0);
-        assert_eq!(rect(&rt, "prompt-card-chat-preview-box-scrollbar")[2..], [0.0, 0.0]);
+        assert_eq!(
+            rect(&rt, "prompt-card-chat-preview-box-scrollbar")[2..],
+            [0.0, 0.0]
+        );
         assert_eq!(short[2], short_box[2] - 16.0);
         assert!(short_box[3] < 96.0);
 
@@ -350,14 +434,20 @@ fn overflowing_preview_has_its_own_idle_thumb_and_fitting_preview_has_no_gutter(
         rt.pointer_up(x, outer[1] + outer[3] - 1.0);
         settle(&mut rt);
         assert!(rect(&rt, "prompt-card-nl2sql-preview")[1] < start[1] - 20.0);
-        assert_eq!(rect(&rt, "prompt-card-chat-preview"), short, "only the touched preview moves");
+        assert_eq!(
+            rect(&rt, "prompt-card-chat-preview"),
+            short,
+            "only the touched preview moves"
+        );
     }
 }
 
 #[test]
 fn resizing_the_light_prompt_draft_keeps_focus_and_resets_for_the_next_edit() {
     fn one(rt: &Runtime<AuditState>, key: &str) -> rune::ElementInfo {
-        rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some(key))
             .unwrap_or_else(|| panic!("missing {key}"))
     }
     fn drag(rt: &mut Runtime<AuditState>, dy: f32) {
@@ -407,4 +497,32 @@ fn resizing_the_light_prompt_draft_keeps_focus_and_resets_for_the_next_edit() {
     assert_eq!(one(&rt, "prompt-edit-system-scroll").rect[3], 146.0);
     assert_eq!(rt.state.section.edit_system.text, "another draft");
     assert_eq!(rt.state.saves, 0);
+}
+
+#[test]
+fn preview_cuts_at_a_unicode_character_and_keeps_the_full_edit() {
+    let base = "数".repeat(PROMPT_PREVIEW_CUT - 1) + "😀";
+    for tail in ["", "余下的内容"] {
+        let system = base.clone() + tail;
+        let mut scene = AuditState::empty();
+        scene.section.deliver_prompts(vec![info(
+            PromptScenario::Nl2sql,
+            PromptSource::User,
+            &system,
+        )]);
+        let mut rt = rt(scene);
+        let preview = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("prompt-card-nl2sql-preview"))
+            .and_then(|e| e.text);
+        let expected = if tail.is_empty() {
+            base.clone()
+        } else {
+            base.clone() + "…"
+        };
+        assert_eq!(preview, Some(expected));
+        press(&mut rt, "prompt-card-nl2sql-edit");
+        assert_eq!(rt.state.section.edit_system.text, system);
+    }
 }

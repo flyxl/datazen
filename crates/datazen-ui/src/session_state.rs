@@ -1,24 +1,14 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
-use crate::constants::*;
-use crate::data_grid::DataGrid;
-use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::types::{Section, TableView, Tool};
-use crate::views::{next_connection, workflow_yaml};
-use crate::{icons, splitter};
+use crate::state_def::AppState;
+use crate::types::{Section, TableView};
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
+    AdapterJob, ConnectionProfile, DesktopAdapter, QueryApi, SettingsApi, TabKind, Tabs,
     WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
-use rune::tok::{self, type_};
-use rune::{
-    col, oklch, row, text, text_input, App, AppSpec, Color, Cx, El, FileDialogOptions,
-    FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
-};
+use rune::TextEdit;
+
+mod profiles;
 
 impl AppState {
     pub(crate) fn select_databases(&mut self) {
@@ -78,8 +68,7 @@ impl AppState {
         if self.active == Section::Settings {
             self.retire_native_startup_diagnostics();
             crate::views::native_time_display_live::retire(self);
-            self.retire_query_retention();
-            self.retire_combined_retention();
+            self.retire_settings_cleanup();
             self.settings_content.workflow_retention.retire();
             self.retire_native_snippet_add();
             self.retire_snippet_delete_confirmation();
@@ -158,19 +147,14 @@ impl AppState {
         self.retire_native_transfer_worker_error();
         self.navigator_saved_delete.retire_focus_origin();
         self.settings_return_section = Some(self.active);
-        self.set_settings_section(subsection.unwrap_or("general"));
         if self.active == Section::Workspace {
             self.retire_query_read_only_flight();
             self.cancel_query_editor_input();
         }
         self.retire_kv_database_picker();
+        // Direct entry and sidebar navigation must run the same section hooks.
         self.active = Section::Settings;
-        if self.settings_section() == "general" {
-            self.installed_language_packs =
-                Some(self.desktop.read_native_installed_language_packs());
-        }
-        #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
-        self.sync_general_locale_entry();
+        self.set_settings_section(subsection.unwrap_or("general"));
     }
 
     /// Reveal the previous mode without re-running the rail's explicit entry
@@ -222,11 +206,9 @@ impl AppState {
                             .filter(|_| self.native_kv.is_some()),
                     )
                     .filter(|id| {
-                        !connections.iter().any(|row| {
-                            &row.id == *id
-                                && datazen_ui_api::native_kv::native_kv_driver(&row.engine)
-                                    .is_some()
-                        })
+                        !connections
+                            .iter()
+                            .any(|row| &row.id == *id && row.uses_kv_workbench())
                     })
                     .cloned()
                     .collect();
@@ -427,22 +409,15 @@ impl AppState {
         }
     }
 
-    /// Connections visible to the UI: the desktop adapter's list when wired,
-    /// otherwise the memory port's demo list.
-    pub fn visible_connections(&self) -> Vec<ConnectionProfile> {
-        self.desktop_connections
-            .clone()
-            .unwrap_or_else(|| self.workspace.connections().to_vec())
-    }
     pub(crate) fn navigator_uses_native_sql_disconnect(&self) -> bool {
         self.desktop.supports_native_sql_close()
             && self.native_kv.is_none()
             && self.desktop_connection.as_ref().is_some_and(|id| {
                 self.desktop.native_sql_close_owner().is_some()
                     || self
-                        .visible_connections()
+                        .visible_profiles()
                         .iter()
-                        .any(|row| row.id == *id && row.engine.eq_ignore_ascii_case("sqlite"))
+                        .any(|row| row.id == *id && self.file_catalog(&row.engine).is_some())
             })
     }
 
@@ -636,13 +611,7 @@ impl AppState {
         self.desktop_connection = None;
         self.navigator_value_search_session_generation = None;
         self.query_history.reset_context();
-        self.structures.clear();
-        self.widget_bars.clear();
-        self.native_legacy_report_runs.retire();
-        self.inbound_refs = None;
-        self.inbound_loading = None;
-        self.fk_error = None;
-        self.fk_breadcrumbs.clear();
+        self.clear_catalog_views();
     }
     // Keep the full identity on the tab for scoped Navigator and ER reads.
     pub(crate) fn open_bound_table_tab(
@@ -740,7 +709,6 @@ impl AppState {
     ///
     /// The native tab strip asks through the generation-bound running
     /// query guard; other hosts can use the same dialog contract.
-    #[allow(dead_code)]
     pub fn ask_running_execution_close(
         &mut self,
         request: crate::views::RunningExecutionCloseRequest,

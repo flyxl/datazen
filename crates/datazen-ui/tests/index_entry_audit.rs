@@ -24,6 +24,7 @@
 //! family's ported members (`TablePage`, the read-page parameters) stay
 //! reachable through the api crate alone.
 
+use datazen_ui_api::ports::TablePort;
 use datazen_ui_api::{DesktopAdapter, UnimplementedAdapter, DESKTOP_NOT_IMPLEMENTED};
 use rune::App;
 

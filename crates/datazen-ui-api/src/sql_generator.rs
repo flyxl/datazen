@@ -1,22 +1,13 @@
 use crate::types::ColumnSchema;
 use crate::TableSchema;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GeneratedSqlType {
-    Select,
-    Insert,
-    Update,
-    Delete,
-}
-
-impl GeneratedSqlType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            GeneratedSqlType::Select => "select",
-            GeneratedSqlType::Insert => "insert",
-            GeneratedSqlType::Update => "update",
-            GeneratedSqlType::Delete => "delete",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum GeneratedSqlType {
+        Select => "select",
+        Insert => "insert",
+        Update => "update",
+        Delete => "delete",
     }
 }
 

@@ -9,6 +9,7 @@ pub mod cluster;
 pub mod live;
 pub mod parse;
 pub mod plan;
+pub mod profile;
 pub mod sentinel;
 pub mod standalone;
 pub mod tls;
@@ -84,6 +85,25 @@ mod tests {
             read_only: false,
             pinned: false,
         }
+    }
+
+    #[test]
+    fn interactive_routes_reject_unknown_topologies_and_nonzero_cluster_databases() {
+        let mut config = base_config();
+        assert!(profile::configured_route(&config).unwrap().standalone);
+        let options = |tag| Some(Map::from_iter([("topology".into(), tag)]));
+        for invalid in [json!("future"), json!(null), json!(2)] {
+            config.options = options(invalid);
+            assert!(profile::configured_route(&config).is_err());
+        }
+        config.options = options(json!("cluster"));
+        assert!(profile::configured_route(&config).unwrap().cluster);
+        config.database = Some("db3".into());
+        assert!(profile::configured_route(&config).is_err());
+        config.options = options(json!("sentinel"));
+        let route = profile::configured_route(&config).unwrap();
+        assert_eq!(route.database, 3);
+        assert!(!route.cluster && !route.standalone);
     }
 
     #[test]

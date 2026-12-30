@@ -54,7 +54,6 @@
 // The production consumer is the `modal_layer` mount in `views/modals.rs`
 // plus the `AppState::sync_ai_write_proposals` poll tick; the `aiCommands`
 // outbox drain still has no caller.
-#![allow(dead_code)]
 
 use std::collections::HashSet;
 

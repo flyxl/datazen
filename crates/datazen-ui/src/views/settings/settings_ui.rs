@@ -28,16 +28,75 @@
 //!
 //! The switch knob's CSS shadow is not yet implemented.
 
+use crate::ui::field::TextField;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, TextStyle};
+use rune::{col, row, Color, El, TextStyle};
 use rune_kit::Kit;
 
 use crate::ui::palette;
 use crate::views::settings::setting_hint::SettingHint;
 
+/// The scroll surface and the input can share a fill. Keep a visible
+/// boundary at rest and leave the focus ring to the kit.
+pub(super) fn input<'a>(
+    k: &Kit,
+    key: &str,
+    label: &str,
+    edit: &'a rune::TextEdit,
+) -> TextField<'a> {
+    TextField::new(key, edit)
+        .label(crate::i18n::t(label))
+        .height(36.0)
+        .outlined(k, 8.0)
+}
+
+pub(super) fn workflow_order_select(
+    current: datazen_ui_api::types::WorkflowStepResultOrder,
+) -> crate::ui::select::Select {
+    use crate::i18n::t;
+    use datazen_ui_api::types::WorkflowStepResultOrder::{Asc, Desc};
+    crate::ui::select::Select::from_pairs(
+        "settings-workflow-step-order",
+        [
+            (Desc.as_str(), t("settings.workflowStepOrder.desc")),
+            (Asc.as_str(), t("settings.workflowStepOrder.asc")),
+        ],
+    )
+    .selected(current.as_str())
+}
+
+pub(super) fn keymap_select(current: &str) -> crate::ui::select::Select {
+    use super::settings_content_state::KEYMAP_PRESET_OPTIONS;
+    crate::ui::select::Select::from_pairs(
+        "settings-keymap-preset",
+        KEYMAP_PRESET_OPTIONS.map(|(value, key)| (value, crate::i18n::t(key))),
+    )
+    .selected(current)
+}
+
+pub(super) fn quote_policy_select(
+    key: &str,
+    policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+) -> crate::ui::select::Select {
+    use crate::i18n::t;
+    use datazen_ui_api::NativeEditorCompletionQuotePolicy as Policy;
+    let choices = [
+        (
+            Policy::Unquoted.as_wire(),
+            t("settings.quotePolicy.unquoted"),
+        ),
+        (Policy::Both.as_wire(), t("settings.quotePolicy.both")),
+        (Policy::Always.as_wire(), t("settings.quotePolicy.always")),
+    ];
+    crate::ui::select::Select::from_pairs(key, choices).selected(policy.as_wire())
+}
+
 /// `text-sm leading-5` — 14/400 in a 20pt line box.
-const TEXT_SM: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
+const TEXT_SM: TextStyle = crate::ui::typography::BODY;
 /// `min-h-9` — minimum height of the label column.
 const LABEL_MIN_HEIGHT: f32 = 36.0;
 /// `w-40` — the label column.
@@ -51,6 +110,29 @@ const SWITCH_KNOB: f32 = 14.0;
 /// The knob's two x positions (`translate-x-[3px]` / `[18px]`).
 const SWITCH_KNOB_X: (f32, f32) = (3.0, 18.0);
 
+fn with_hint(
+    parent: El,
+    k: &Kit,
+    layer: &mut Vec<El>,
+    key: &str,
+    label: &str,
+    hint: Option<&str>,
+) -> El {
+    match hint {
+        Some(text) => {
+            parent.child(SettingHint::new(format!("{key}-hint"), label, text).build(k, layer))
+        }
+        None => parent,
+    }
+}
+
+pub(super) fn plain_title(k: &Kit, key: impl Into<String>, title: &str) -> El {
+    layout::aligned_row(key, 4.0).child(k.faint_text(
+        title.to_uppercase(),
+        TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65),
+    ))
+}
+
 /// `SectionTitle({ children, hint })`: the section heading with its
 /// optional "?" hint.
 pub fn section_title(
@@ -60,18 +142,31 @@ pub fn section_title(
     title: &str,
     hint: Option<&str>,
 ) -> El {
-    let mut heading = row().key(key.clone()).w_full().gap(4.0).center_y().child(
-        text(title.to_uppercase())
-            .font(TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65))
-            .color(k.c.text_faint),
-    );
-    if let Some(hint) = hint {
-        heading = heading.child(
-            SettingHint::new(format!("{key}-hint"), title.to_owned(), hint.to_owned())
-                .build(k, layer),
-        );
-    }
-    heading
+    with_hint(plain_title(k, &key, title), k, layer, &key, title, hint)
+}
+
+fn label_column(k: &Kit, key: &str, label: &str) -> El {
+    row()
+        .key(format!("{key}-label"))
+        .min_h(LABEL_MIN_HEIGHT)
+        .w(LABEL_COLUMN_WIDTH)
+        .gap(4.0)
+        .center_y()
+        .child(k.muted_text(label, TEXT_SM).min_w(0.0).shrink().wrap())
+}
+
+fn field_layout(key: &str, label: El, child: El) -> El {
+    row()
+        .key(key)
+        .gap(ROW_GAP)
+        .items_start()
+        .child(label)
+        .child(layout::split_column(format!("{key}-content")).child(child))
+}
+
+pub(super) fn plain_row(k: &Kit, key: impl AsRef<str>, label: &str, child: El) -> El {
+    let key = key.as_ref();
+    field_layout(key, label_column(k, key, label), child)
 }
 
 /// `SettingRow({ label, hint, children })`: the two-column row — the
@@ -85,38 +180,8 @@ pub fn setting_row(
     hint: Option<&str>,
     child: El,
 ) -> El {
-    let mut label_col = row()
-        .key(format!("{key}-label"))
-        .min_h(LABEL_MIN_HEIGHT)
-        .w(LABEL_COLUMN_WIDTH)
-        .gap(4.0)
-        .center_y()
-        .child(
-            text(label.to_owned())
-                .font(TEXT_SM)
-                .color(k.c.text_muted)
-                .min_w(0.0)
-                .shrink()
-                .wrap(),
-        );
-    if let Some(hint) = hint {
-        label_col = label_col.child(
-            SettingHint::new(format!("{key}-hint"), label.to_owned(), hint.to_owned())
-                .build(k, layer),
-        );
-    }
-    row()
-        .key(key.clone())
-        .gap(ROW_GAP)
-        .items_start()
-        .child(label_col)
-        .child(
-            col()
-                .key(format!("{key}-content"))
-                .min_w(0.0)
-                .grow(1.0)
-                .child(child),
-        )
+    let column = with_hint(label_column(k, &key, label), k, layer, &key, label, hint);
+    field_layout(&key, column, child)
 }
 
 /// `ToggleRow`'s switch payload.
@@ -141,21 +206,11 @@ pub fn toggle_row<S: 'static>(
     spec: ToggleRow<'_>,
     on_change: Rc<dyn Fn(&mut S, bool)>,
 ) -> El {
-    let mut label_col = row().gap(4.0).center_y().child(
-        text(spec.label.to_owned())
-            .font(TEXT_SM)
-            .color(k.c.text_muted),
-    ); // text-fg-secondary
-    if let Some(hint) = spec.hint {
-        label_col = label_col.child(
-            SettingHint::new(
-                format!("{}-hint", spec.key),
-                spec.label.to_owned(),
-                hint.to_owned(),
-            )
-            .build(k, layer),
-        );
-    }
+    let label = row()
+        .gap(4.0)
+        .center_y()
+        .child(k.muted_text(spec.label, TEXT_SM));
+    let label_col = with_hint(label, k, layer, &spec.key, spec.label, spec.hint);
 
     // The pill: accent when checked, the opaque edge fill when not,
     // half-opacity when disabled (`cursor-not-allowed opacity-50`).
@@ -198,12 +253,15 @@ pub fn toggle_row<S: 'static>(
         );
     if !spec.disabled {
         let checked = spec.checked;
-        switch = switch.on_press(move |s: &mut S| on_change(s, !checked));
+        let on_enter = Rc::clone(&on_change);
+        switch = crate::ui::dialog::focused_enter(
+            switch.on_press(move |s: &mut S| on_change(s, !checked)),
+            format!("{}-switch", spec.key),
+            move |s, _| on_enter(s, !checked),
+        );
     }
 
-    row()
-        .key(spec.key)
-        .w_full()
+    layout::full_row(spec.key)
         .gap(ROW_GAP)
         .justify_between()
         .center_y()
@@ -225,7 +283,7 @@ mod tests {
         assert_eq!(SWITCH_TRACK, (36.0, 20.0));
         assert_eq!(SWITCH_KNOB, 14.0);
         assert_eq!(SWITCH_KNOB_X, (3.0, 18.0));
-        assert_eq!(TEXT_SM, TextStyle::new(14.0, 400.0).lh(20.0));
+        assert_eq!(TEXT_SM, crate::ui::typography::BODY);
     }
 
     #[test]

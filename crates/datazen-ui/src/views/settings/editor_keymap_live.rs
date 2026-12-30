@@ -4,54 +4,31 @@
 //! the React SettingsContent port. This module only binds that migrated UI to
 //! the Native settings store and its six runtime actions.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use datazen_ui_api::{
     format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, KeymapAction,
-    KeymapPreset,
+    KeymapPreset, KEYMAP_ACTIONS,
 };
-use rune::{col, row, text, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, row, El, TextStyle};
+use rune_kit::{ButtonVariant, Kit};
 
 use super::{
-    editor_syntax_live::stock_select_trigger,
+    editor_syntax_live::{editor_select, stock_select_trigger},
     settings_content::{shortcut_card, shortcut_card_heading, shortcut_card_rows},
-    settings_content_state::{SettingsSelect, KEYMAP_ACTIONS, KEYMAP_PRESET_OPTIONS},
-    settings_ui::setting_row,
+    settings_content_state::SettingsSelect,
+    settings_ui::{keymap_select, plain_row},
 };
-use crate::{i18n::t, state_def::AppState, ui::field::TextField, ui::select::Select};
+use crate::{i18n::t, state_def::AppState, ui::field::TextField};
 
 const KEYMAP_INPUT_TEXT: TextStyle = TextStyle::new(11.0, 400.0).mono();
 const KEYMAP_CHIP_TEXT: TextStyle = TextStyle::new(10.0, 400.0).mono();
 
 pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Option<El> {
     let settings = state.desktop.native_keymap_settings()?;
-    let current_editor = |state: &AppState| {
-        state.active == crate::types::Section::Settings && state.settings_section() == "editor"
-    };
-    let preset_labels = KEYMAP_PRESET_OPTIONS.map(|(_, label_key)| t(label_key).to_owned());
-    let preset_values = KEYMAP_PRESET_OPTIONS.map(|(value, _)| value);
-    let preset_label = KEYMAP_PRESET_OPTIONS
-        .iter()
-        .find(|(value, _)| *value == settings.preset.as_str())
-        .map(|(_, label_key)| t(label_key))
-        .unwrap_or_else(|| t("settings.keymap.preset.default"));
-    let select = Select::new("settings-keymap-preset", &preset_labels)
-        .values(&preset_values)
-        .current(Some(preset_label))
-        .label(t("settings.keymap.preset"))
-        .open(state.settings_content.open_select == Some(SettingsSelect::KeymapPreset))
-        .on_toggle(move |state: &mut AppState| {
-            if current_editor(state) {
-                state
-                    .settings_content
-                    .toggle_select(SettingsSelect::KeymapPreset);
-            }
-        })
-        .on_close(|state: &mut AppState| {
-            if state.settings_content.open_select == Some(SettingsSelect::KeymapPreset) {
-                state.settings_content.close_select();
-            }
-        })
-        .on_choose(|state: &mut AppState, value: &str, _tx: &mut rune::Tx| {
+    let field = keymap_select(settings.preset.as_str()).label(t("settings.keymap.preset"));
+    let select = editor_select(state, SettingsSelect::KeymapPreset, field).on_choose(
+        |state: &mut AppState, value: &str, _tx: &mut rune::Tx| {
             if state.active != crate::types::Section::Settings
                 || state.settings_section() != "editor"
                 || state.settings_content.open_select != Some(SettingsSelect::KeymapPreset)
@@ -70,23 +47,20 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                     .settings_content
                     .sync_edits_from_mirror(cfg!(target_os = "macos"));
             }
-        });
+        },
+    );
     let select = stock_select_trigger(select, kit, overlays);
-    let preset = setting_row(
+    let preset = plain_row(
         kit,
-        overlays,
-        "settings-keymap-preset-row".to_owned(),
+        "settings-keymap-preset-row",
         t("settings.keymap.preset"),
-        None,
         select,
     );
 
     let mut heading = shortcut_card_heading(kit);
     if !settings.custom.is_empty() && state.desktop.can_reset_native_custom_shortcuts() {
         heading = heading.child(
-            Button::new(t("settings.keymap.resetCustom"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            button::small(t("settings.keymap.resetCustom"), ButtonVariant::Ghost)
                 .on_press(|state: &mut AppState| {
                     if state.active != crate::types::Section::Settings
                         || state.settings_section() != "editor"
@@ -102,14 +76,12 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                             .sync_edits_from_mirror(cfg!(target_os = "macos"));
                     }
                 })
-                .build(kit)
-                .key("settings-keymap-reset"),
+                .build_keyed(kit, "settings-keymap-reset"),
         );
     }
 
     let mut rows = shortcut_card_rows();
     for (action, label_key) in KEYMAP_ACTIONS {
-        let action = keymap_action(action);
         let current = get_action_shortcut(action, settings.preset.as_str(), &settings.custom);
         let display = format_shortcut_for_display(&current, cfg!(target_os = "macos"));
         let label = t(label_key);
@@ -117,7 +89,6 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
         let action_id = action.as_str();
         let field = TextField::new(format!("settings-keymap-input-{action_id}"), edit)
             .label(label)
-            .height(28.0)
             .width(128.0)
             .text_style(KEYMAP_INPUT_TEXT)
             .placeholder("e.g. Mod-Enter")
@@ -188,26 +159,20 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
             .fill(kit.c.surface_raised)
             .border(1.0, kit.c.border_muted)
             .center()
-            .child(text(display).font(KEYMAP_CHIP_TEXT).color(kit.c.text_muted));
+            .child(kit.muted_text(display, KEYMAP_CHIP_TEXT));
         rows = rows.child(
-            row()
-                .key(format!("settings-keymap-row-{action_id}"))
-                .w_full()
+            crate::ui::layout::full_row(format!("settings-keymap-row-{action_id}"))
                 .gap(16.0)
                 .justify_between()
                 .center_y()
+                .child(kit.muted_text(label, TextStyle::new(12.0, 400.0)))
                 .child(
-                    text(label)
-                        .font(TextStyle::new(12.0, 400.0))
-                        .color(kit.c.text_muted),
-                )
-                .child(
-                    row()
-                        .key(format!("settings-keymap-controls-{action_id}"))
-                        .gap(8.0)
-                        .center_y()
-                        .child(field)
-                        .child(chip),
+                    crate::ui::layout::control_group(
+                        format!("settings-keymap-controls-{action_id}"),
+                        8.0,
+                    )
+                    .child(field)
+                    .child(chip),
                 ),
         );
     }
@@ -221,27 +186,8 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
     )
 }
 
-fn keymap_action(action: &str) -> KeymapAction {
-    match action {
-        "execute" => KeymapAction::Execute,
-        "executeAll" => KeymapAction::ExecuteAll,
-        "newQuery" => KeymapAction::NewQuery,
-        "closeTab" => KeymapAction::CloseTab,
-        "saveQuery" => KeymapAction::SaveQuery,
-        "formatSql" => KeymapAction::FormatSql,
-        _ => KeymapAction::Execute,
-    }
-}
-
 fn action_default(action: KeymapAction) -> &'static str {
-    match action {
-        KeymapAction::Execute => "Mod-Enter",
-        KeymapAction::ExecuteAll => "Mod-Shift-Enter",
-        KeymapAction::NewQuery => "Mod-n",
-        KeymapAction::CloseTab => "Mod-w",
-        KeymapAction::SaveQuery => "Mod-s",
-        KeymapAction::FormatSql => "Mod-Shift-f",
-    }
+    action.preset_binding(KeymapPreset::Default.as_str())
 }
 
 #[cfg(test)]

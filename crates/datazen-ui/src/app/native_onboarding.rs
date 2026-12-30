@@ -12,6 +12,7 @@
 //! reports the profile name. The manual/import host wirings live in their
 //! sibling modules (`manual.rs` / `import.rs`) — their headers carry the
 //! seam contracts.
+use crate::ui::layout;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -36,7 +37,7 @@ use crate::{
 };
 use datazen_ui_api::{AiModelProfile, BuiltinLanguage, DesktopAdapter};
 use rune::TextEdit;
-use rune::{col, App, AppHandle, AppSpec, Cx, El, WindowSpec};
+use rune::{App, AppHandle, AppSpec, Cx, El, WindowSpec};
 
 mod import;
 mod local_models;
@@ -63,74 +64,43 @@ type Detect = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// same encrypted store Settings → AI edits (React's hook `onSave`).
 type AiSave = Box<dyn Fn(AiModelProfile) -> Result<(), ()>>;
 
-struct Journey {
-    state: WizardState,
-    save: Option<Save>,
-    show: Option<Show>,
-    seed_sample: Option<Box<dyn FnMut() -> Result<(String, Proof), ()>>>,
-    locale: Option<BuiltinLanguage>,
-    sample_proof: Option<Proof>,
-    sample_vm: SampleStepVm,
-    probe: Option<Probe>,
-    probe_epoch: u64,
-    // The S1 manual halves (T203/T103): the step VM, the persistent body VM,
-    // the per-type drafts (the hook's `typeSnapshots`) and the verified
-    // proof with its currency key (the name/path it attests).
-    manual_vm: ManualStepVm,
-    manual_form: FormBodyVm,
-    manual_snapshots: BTreeMap<String, manual::ManualSnapshot>,
-    manual_proof: Option<(Proof, String, String)>,
-    // The S1 import halves (T177/T346): the step VM (the picker's source),
-    // the wizard's `importSource` (the remount seed) and the machine draft.
-    import_vm: ImportStepVm,
-    import_initial: ImportSource,
-    import: import::ImportDraft,
-    detect: Option<Detect>,
-    // The S2 AI draft (T148's seat): the same machine Settings → AI edits,
-    // so the journey can never drift from the profile editor.
-    ai_draft: ModelProfileDraft,
-    ai_open: Option<ModelFormSelect>,
-    ai_catalog: local_models::Catalog,
-    ai_error: bool,
-    ai_save: Option<AiSave>,
-    // T306's pre-check state: the probes report into it and the welcome
-    // card's detected sub-line reads it.
-    detected: DetectedImportSource,
-    child: Option<AppHandle<Journey>>,
-    cancel: Option<Box<dyn Fn()>>,
-    error: bool,
-}
-
-impl Default for Journey {
-    fn default() -> Self {
-        Journey {
-            state: WizardState::initial(),
-            save: None,
-            show: None,
-            seed_sample: None,
-            locale: None,
-            sample_proof: None,
-            sample_vm: SampleStepVm::default(),
-            probe: None,
-            probe_epoch: 0,
-            manual_vm: Default::default(),
-            manual_form: manual::fresh_form(),
-            manual_snapshots: BTreeMap::new(),
-            manual_proof: None,
-            import_vm: Default::default(),
-            import_initial: ImportSource::File,
-            import: Default::default(),
-            detect: None,
-            ai_draft: ModelProfileDraft::default(),
-            ai_open: None,
-            ai_catalog: Default::default(),
-            ai_error: false,
-            ai_save: None,
-            detected: DetectedImportSource::default(),
-            child: None,
-            cancel: None,
-            error: false,
-        }
+crate::defaults::state_with_defaults! {
+    struct Journey {
+        state: WizardState = WizardState::initial(),
+        save: Option<Save>,
+        show: Option<Show>,
+        seed_sample: Option<Box<dyn FnMut() -> Result<(String, Proof), ()>>>,
+        locale: Option<BuiltinLanguage>,
+        sample_proof: Option<Proof>,
+        sample_vm: SampleStepVm = SampleStepVm::default(),
+        probe: Option<Probe>,
+        probe_epoch: u64,
+        // The S1 manual halves (T203/T103): the step VM, the persistent body VM,
+        // the per-type drafts (the hook's `typeSnapshots`) and the verified
+        // proof with its currency key (the name/path it attests).
+        manual_vm: ManualStepVm,
+        manual_form: FormBodyVm = manual::fresh_form(),
+        manual_snapshots: BTreeMap<String, manual::ManualSnapshot> = BTreeMap::new(),
+        manual_proof: Option<(Proof, String, String)>,
+        // The S1 import halves (T177/T346): the step VM (the picker's source),
+        // the wizard's `importSource` (the remount seed) and the machine draft.
+        import_vm: ImportStepVm,
+        import_initial: ImportSource = ImportSource::File,
+        import: import::ImportDraft,
+        detect: Option<Detect>,
+        // The S2 AI draft (T148's seat): the same machine Settings → AI edits,
+        // so the journey can never drift from the profile editor.
+        ai_draft: ModelProfileDraft = ModelProfileDraft::default(),
+        ai_open: Option<ModelFormSelect>,
+        ai_catalog: local_models::Catalog,
+        ai_error: bool,
+        ai_save: Option<AiSave>,
+        // T306's pre-check state: the probes report into it and the welcome
+        // card's detected sub-line reads it.
+        detected: DetectedImportSource = DetectedImportSource::default(),
+        child: Option<AppHandle<Journey>>,
+        cancel: Option<Box<dyn Fn()>>,
+        error: bool,
     }
 }
 
@@ -284,9 +254,7 @@ fn content(s: &Journey, dark: bool, width: f32, height: f32) -> El {
         .viewport_width(width)
         .wizard(wizard)
         .build(dark);
-    col()
-        .key("onboarding-root")
-        .w_full()
+    layout::full_column("onboarding-root")
         .h_full()
         .child(window)
         .children(layer)
@@ -406,11 +374,7 @@ fn done_step(s: &Journey, dark: bool) -> El {
         // no error slot; React surfaces the failure through the wizard's
         // open handler before S3 is reached).
         let k = crate::ui::kit::kit(dark);
-        return col()
-            .key("onboarding-done-with-error")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        return layout::pane("onboarding-done-with-error")
             .child(review)
             .child(
                 rune::text(t("onboarding.native.saveFailure").to_owned())
@@ -648,7 +612,7 @@ pub fn first_run(
                         #[cfg(target_os = "macos")]
                         crate::views::shell_menu::refresh_tools(&handle, s.desktop.as_ref());
                         if let Some(id) = sample {
-                            if s.visible_connections()
+                            if s.visible_profiles()
                                 .iter()
                                 .any(|profile| profile.id == id && profile.engine == "sqlite")
                             {

@@ -1,5 +1,8 @@
 //! Narrow Basic SQL drawer over the host's guarded save capability.
 use super::widget_editor_drawer::{drawer_panel, mount_drawer_shell};
+use crate::ui::button::KeyedButton;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use crate::{i18n::t, state_def::AppState, types::Section, ui::field::TextField};
 use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId};
 use rune::{col, row, text, El, ScrollSpec, TextEdit, Tx};
@@ -148,6 +151,19 @@ fn submit(state: &mut AppState, mounted: &LeaseId) {
     }
 }
 
+fn input(
+    lease: LeaseId,
+    field: fn(&mut Draft) -> &mut TextEdit,
+) -> impl Fn(&mut AppState) -> &mut TextEdit {
+    move |s| {
+        s.basic_dashboard_sql_draft
+            .as_mut()
+            .filter(|d| d.lease == lease)
+            .map(field)
+            .unwrap_or(&mut s.detached_input)
+    }
+}
+
 pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec<El>) {
     let Some(draft) = state
         .basic_dashboard_sql_draft
@@ -163,24 +179,12 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .border(1.0, k.c.border_strong)
         .fill(k.c.surface_weak)
         .radius(k.radius.md)
-        .on_edit(|s: &mut AppState| {
-            &mut s
-                .basic_dashboard_sql_draft
-                .as_mut()
-                .expect("mounted Basic draft")
-                .title
-        })
+        .on_edit(input(draft.lease.clone(), |d| &mut d.title))
         .build(dark);
     let sql = TextArea::new(&draft.sql)
         .rows(6)
         .placeholder("SELECT …")
-        .on_edit(|s: &mut AppState| {
-            &mut s
-                .basic_dashboard_sql_draft
-                .as_mut()
-                .expect("mounted Basic draft")
-                .sql
-        })
+        .on_edit(input(draft.lease.clone(), |d| &mut d.sql))
         .build(k)
         .key("dashboard-basic-draft-sql")
         .label(t("dashboard.sql"))
@@ -195,7 +199,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .px(16.0)
         .py(12.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(text(label).font(k.ty.body).color(k.c.text_base));
+        .child(k.base_text(label, k.ty.body));
     let mut body = col()
         .w_full()
         .grow(1.0)
@@ -205,11 +209,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(
-            text(t("dashboard.widgetTitle"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(typography::secondary(k, t("dashboard.widgetTitle")))
         .child(title)
         .children(draft.databases.as_ref().map(|options| {
             let toggle = draft.lease.clone();
@@ -258,11 +258,7 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
                 },
             )
         }))
-        .child(
-            text(t("dashboard.sql"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(typography::secondary(k, t("dashboard.sql")))
         .child(sql);
     if let Some(error) = &state.widget_error {
         body = body.child(
@@ -284,18 +280,15 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .padding(16.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .child(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
+            crate::ui::button::regular(t("common.cancel"), ButtonVariant::Ghost)
                 .on_press_tx(move |s, tx| cancel(s, &close, tx))
-                .build(k)
-                .key("dashboard-basic-draft-cancel"),
+                .build_keyed(k, "dashboard-basic-draft-cancel"),
         )
         .child(
             Button::new(t("common.save"))
                 .disabled(!draft.valid_inputs())
                 .on_press(move |s| submit(s, &save))
-                .build(k)
-                .key("dashboard-basic-draft-save"),
+                .build_keyed(k, "dashboard-basic-draft-save"),
         );
     let panel = drawer_panel(k, header, body, footer)
         .role("dialog")

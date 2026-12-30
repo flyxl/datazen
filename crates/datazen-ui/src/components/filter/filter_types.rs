@@ -1,13 +1,43 @@
-//! Port of `packages/frontend/src/components/filter/types.ts`.
-//!
-//! `FilterColumn` is the column the filter editor can filter on. Its `type` is
-//! the driver's type string (`int4`, `varchar(64)`, …) and decides which
-//! operators the column may be filtered with; `None` falls back to the text
-//! operators. This is the single definition: T056's local copy in
-//! `filter_condition_editor.rs` was removed when this module landed.
+//! Data shared by the condition editor, chips and table filters.
+
+pub use datazen_ui_api::FilterConnector;
+
+/// The value of a filter condition, shaped like the React operator's value
+/// control: none, one literal, a pair (`between`), or a token list (`in`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilterValue {
+    None,
+    Single(String),
+    Pair(String, String),
+    Tokens(Vec<String>),
+}
+
+/// A filter condition in the shape the chip renders. `operator` is the React
+/// operator id (`eq`, `between`, …); its label is `filter.<operator>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilterCondition {
+    pub column: String,
+    pub operator: &'static str,
+    pub value: FilterValue,
+    pub connector: Option<FilterConnector>,
+}
+
+impl FilterCondition {
+    pub fn new(column: impl Into<String>, operator: &'static str, value: FilterValue) -> Self {
+        FilterCondition {
+            column: column.into(),
+            operator,
+            value,
+            connector: None,
+        }
+    }
+
+    crate::ui::setters! {
+        pub connector: Option<FilterConnector>;
+    }
+}
 
 /// A column the filter editor can filter on.
-#[allow(dead_code)] // contract type; consumers are the filter tests and the editor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterColumn {
     pub name: String,
@@ -15,7 +45,6 @@ pub struct FilterColumn {
     pub data_type: Option<String>,
 }
 
-#[allow(dead_code)] // constructor used by the editor and tests.
 impl FilterColumn {
     pub fn new(name: impl Into<String>, data_type: Option<&str>) -> Self {
         FilterColumn {
@@ -24,7 +53,3 @@ impl FilterColumn {
         }
     }
 }
-
-// Leftover L1 (removal stage): when the filter panel view binds driver columns,
-// construct this type from the driver's `DataTypeMeta` instead of hand-building
-// it; drop the blanket allows above once that production caller lands.

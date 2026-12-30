@@ -34,16 +34,18 @@
 //! `language-pack-install-error`, `language-pack-install-back`,
 //! `language-pack-install-confirm`.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, row, El, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::kit;
 
 /// React `InstallStep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,17 +197,12 @@ fn control<S: 'static>(
     action: Option<Action<S>>,
 ) -> El {
     let label_text = label.to_owned();
-    let mut button = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Large)
+    let mut button = button::large(label, variant)
         .disabled(disabled)
         .label_with(move |_, ink| {
-            text(label_text)
-                .font(TextStyle::new(13.0, 600.0).lh(20.0))
-                .color(ink)
+            styled_text(label_text, TextStyle::new(13.0, 600.0).lh(20.0), ink)
         })
-        .build(k)
-        .key(key)
+        .build_keyed(k, key)
         .h(36.0)
         .px(18.0);
     if let Some(action) = action.filter(|_| !disabled) {
@@ -248,44 +245,22 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         self
     }
 
-    /// The dialog's close (`onClose`).
-    pub fn on_close(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_tx(move |state, _| f(state))
-    }
+    crate::ui::tx_callbacks! {
+        /// The dialog's close (`onClose`).
+        on_close()
+        pub(crate) on_close_tx;
 
-    pub(crate) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
+        /// The pick press (step 1's inspect).
+        on_pick()
+        pub(crate) on_pick_tx;
 
-    /// The pick press (step 1's inspect).
-    pub fn on_pick(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_pick_tx(move |state, _| f(state))
-    }
+        /// The back press (review → select).
+        on_back()
+        pub(crate) on_back_tx;
 
-    pub(crate) fn on_pick_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_pick = Some(Rc::new(f));
-        self
-    }
-
-    /// The back press (review → select).
-    pub fn on_back(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_back_tx(move |state, _| f(state))
-    }
-
-    pub(crate) fn on_back_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_back = Some(Rc::new(f));
-        self
-    }
-
-    /// The confirm press (the actual install).
-    pub fn on_install(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_install_tx(move |state, _| f(state))
-    }
-
-    pub(crate) fn on_install_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_install = Some(Rc::new(f));
-        self
+        /// The confirm press (the actual install).
+        on_install()
+        pub(crate) on_install_tx;
     }
 
     /// Build the dialog (nothing while closed).
@@ -293,10 +268,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         if !self.open {
             return;
         }
-        let mut appearance = kit(dark).clone();
-        appearance.c.bg_base = appearance.c.surface_weak;
-        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-        appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+        let appearance = crate::ui::kit::dialog_kit(dark);
         let k = &appearance;
         let state = self.state;
 
@@ -312,7 +284,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
         .footer_pad((21.0, 12.0))
         .footer_height(61.0)
         .description(t("settings.languagePacks.install.description"));
-        let caption = TextStyle::new(12.0, 400.0).lh(16.0);
+        let caption = crate::ui::typography::SMALL;
 
         // The body: the review step's manifest panel or the select
         // step's pick button + error.
@@ -321,19 +293,17 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             .as_ref()
             .filter(|_| state.step == InstallStep::Review)
         {
-            let mut review = col().key("language-pack-review").w_full().gap(12.0);
+            let mut review = crate::ui::layout::stack("language-pack-review", 12.0);
             review = review.child(
-                row()
-                    .key("language-pack-review-head")
-                    .gap(8.0)
-                    .center_y()
+                crate::ui::layout::control_group("language-pack-review-head", 8.0)
                     .flex_wrap()
                     .child(
-                        text(preview.manifest.label.clone())
-                            .key("language-pack-review-name")
-                            .font(TextStyle::new(14.0, 500.0).lh(20.0))
-                            .color(k.c.text_base)
-                            .wrap(),
+                        k.base_text(
+                            preview.manifest.label.clone(),
+                            crate::ui::typography::BODY_MEDIUM,
+                        )
+                        .key("language-pack-review-name")
+                        .wrap(),
                     )
                     .child(
                         Badge::new("language-pack-review-code", &preview.manifest.code).build(dark),
@@ -346,28 +316,27 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                         .build(dark),
                     )
                     .child(
-                        text(
+                        k.muted_text(
                             t("settings.languagePacks.install.messages")
                                 .replace("{count}", &preview.message_count.to_string()),
-                        )
-                        .font(caption)
-                        .color(k.c.text_muted),
+                            caption,
+                        ),
                     ),
             );
             if let Some(author) = &preview.manifest.author {
                 review = review.child(
-                    text(t("settings.languagePacks.install.author").replace("{author}", author))
-                        .font(caption)
-                        .color(k.c.text_muted)
-                        .wrap(),
+                    k.muted_text(
+                        t("settings.languagePacks.install.author").replace("{author}", author),
+                        caption,
+                    )
+                    .wrap(),
                 );
             }
             let mut domains = col().key("language-pack-review-domains").gap(6.0);
-            domains = domains.child(
-                text(t("settings.languagePacks.install.domains").to_owned())
-                    .font(TextStyle::new(12.0, 500.0).lh(16.0))
-                    .color(k.c.text_muted),
-            );
+            domains = domains.child(k.muted_text(
+                t("settings.languagePacks.install.domains").to_owned(),
+                crate::ui::typography::SMALL_MEDIUM,
+            ));
             let mut badges = row()
                 .key("language-pack-review-domain-list")
                 .gap(6.0)
@@ -384,9 +353,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             domains = domains.child(badges);
             review = review.child(domains);
             review = review.child(
-                text(state.package_label.clone())
-                    .font(caption)
-                    .color(k.c.text_muted)
+                k.muted_text(state.package_label.clone(), caption)
                     .wrap()
                     .key("language-pack-review-file"),
             );
@@ -409,7 +376,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                 select = select.child(
                     CopyableError::new("language-pack-install-error", error)
                         .copy_button(true)
-                        .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
+                        .text_style(crate::ui::typography::BODY)
                         .build::<S>(k),
                 );
             }

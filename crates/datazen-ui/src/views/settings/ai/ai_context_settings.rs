@@ -69,11 +69,13 @@
 //! here. Icons come from `icons.rs` (`ICON_PENCIL` is this port's registry
 //! addition, the lucide 0.487.0 pencil).
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 use std::time::Duration;
 
 use rune::{col, row, text, text_input, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_PENCIL, ICON_PLUS, ICON_TRASH};
@@ -82,34 +84,26 @@ use crate::ui::toggle::Checkbox;
 use crate::ui::tooltip::Tooltip;
 
 /// React `MAX_GLOBAL_BYTES`: 4 * 1024.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub const MAX_GLOBAL_BYTES: usize = 4 * 1024;
 /// React `MAX_TEMPLATE_BYTES`: 8 * 1024.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub const MAX_TEMPLATE_BYTES: usize = 8 * 1024;
 /// React `MAX_TOTAL_TEMPLATE_BYTES`: 16 * 1024.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub const MAX_TOTAL_TEMPLATE_BYTES: usize = 16 * 1024;
 /// React's saved-feedback timeout (`setTimeout(..., 2000)`), for the host's
 /// `tx.wake_after` and `saved_until` deadline.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub const SAVED_FEEDBACK: Duration = Duration::from_millis(2000);
 
 /// React `text-[9px]` (the default badge).
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 const TEXT_9: TextStyle = TextStyle::new(9.0, 400.0);
 /// React `text-[10px]` (a template row's sub-line).
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 /// React `text-[11px]` (counters, the error line, the over-limit hint).
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0)
     .family(rune::tok::Family::Named(
         "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
     ))
     .lh(16.0);
 /// React `text-xs` at default weight (the editor's content textarea).
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 const TEXT_12: TextStyle = TextStyle::new(12.0, 400.0)
     .family(rune::tok::Family::Named(
         "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
@@ -118,13 +112,11 @@ const TEXT_12: TextStyle = TextStyle::new(12.0, 400.0)
 
 /// React `byteLength`: `new TextEncoder().encode(value).length`. A Rust
 /// `str` is UTF-8, so its byte length is that count.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub fn byte_len(value: &str) -> usize {
     value.len()
 }
 
 /// React `parseTypes`: comma-separated input → trimmed, non-empty segments.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub fn parse_types(value: &str) -> Vec<String> {
     value
         .split(',')
@@ -139,7 +131,6 @@ pub fn parse_types(value: &str) -> Vec<String> {
 /// `datazen-ui` does not depend on that crate; the host wiring converts at
 /// its seam (the field names and serde casing line up one to one).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the settings AI section track
 pub struct PromptTemplateVm {
     pub id: String,
     pub name: String,
@@ -151,7 +142,6 @@ pub struct PromptTemplateVm {
 
 /// The editor's three rejections, translated at render exactly where React
 /// calls `setEditorError(t(...))`.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorError {
     /// `templateNameRequired`
@@ -162,7 +152,6 @@ pub enum EditorError {
     ContentTooLarge,
 }
 
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 impl EditorError {
     pub fn message(&self) -> String {
         match self {
@@ -177,7 +166,6 @@ impl EditorError {
 
 /// The open editor's draft: the template being edited (identity and flags)
 /// plus its three fields as `TextEdit`s the shell can focus.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 #[derive(Clone, Debug)]
 pub struct TemplateEditor {
     pub template: PromptTemplateVm,
@@ -186,7 +174,6 @@ pub struct TemplateEditor {
     pub content: TextEdit,
 }
 
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 impl TemplateEditor {
     /// React `newTemplate()`: blank fields, a fresh id (the caller supplies
     /// it; `crypto.randomUUID()` is a host concern), nothing default.
@@ -218,34 +205,21 @@ impl TemplateEditor {
     }
 }
 
-/// Every `useState` of the React component, kept in the owning state `S`.
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
-#[derive(Clone, Debug)]
-pub struct AiContextState {
-    pub instructions: TextEdit,
-    pub templates: Vec<PromptTemplateVm>,
-    pub editing: Option<TemplateEditor>,
-    pub editing_is_new: bool,
-    pub editor_error: Option<EditorError>,
-    /// When the "saved" label expires (`tx.clock() + 2.0`); `None` means no
-    /// save has landed. Read via [`Self::saved`].
-    pub saved_until: Option<f64>,
-}
-
-impl Default for AiContextState {
-    fn default() -> Self {
-        Self {
-            instructions: TextEdit::new(String::new()),
-            templates: Vec::new(),
-            editing: None,
-            editing_is_new: false,
-            editor_error: None,
-            saved_until: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// Every `useState` of the React component, kept in the owning state `S`.
+    #[derive(Clone, Debug)]
+    pub struct AiContextState {
+        pub instructions: TextEdit = TextEdit::new(String::new()),
+        pub templates: Vec<PromptTemplateVm>,
+        pub editing: Option<TemplateEditor>,
+        pub editing_is_new: bool,
+        pub editor_error: Option<EditorError>,
+        /// When the "saved" label expires (`tx.clock() + 2.0`); `None` means no
+        /// save has landed. Read via [`Self::saved`].
+        pub saved_until: Option<f64>,
     }
 }
 
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 impl AiContextState {
     /// Mount: the drafts start from the config prop's two fields.
     pub fn from_config(instructions: &str, templates: &[PromptTemplateVm]) -> Self {
@@ -372,49 +346,49 @@ impl AiContextState {
     }
 }
 
-type Act<S> = Rc<dyn Fn(&mut S) + 'static>;
 type IdAct<S> = Rc<dyn Fn(&mut S, String) + 'static>;
-type SaveAct<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 type Field<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// Builder for the AI context settings section, generic over the owning
 /// state `S` so every callback writes the state that holds the
 /// [`AiContextState`].
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
 pub struct AiContextSettings<'a, S: 'static> {
     key: &'a str,
     state: &'a AiContextState,
     saving: bool,
     /// Caller-computed from `state.saved(now)`; the view never reads a clock.
     saved: bool,
-    begin_create: Option<Act<S>>,
-    begin_edit: Option<IdAct<S>>,
-    remove_template: Option<IdAct<S>>,
-    apply_editor: Option<Act<S>>,
-    cancel_editor: Option<Act<S>>,
-    toggle_default: Option<Act<S>>,
-    save: Option<SaveAct<S>>,
     instructions_edit: Option<Field<S>>,
     editor_name: Option<Field<S>>,
     editor_types: Option<Field<S>>,
     editor_content: Option<Field<S>>,
+    callbacks: Callbacks<S>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the settings AI section track (T170)
+crate::ui::callback_group! {
+    Callbacks<S> for AiContextSettings<'_, S> {
+        /// "Add template": the host generates the new id (`crypto.randomUUID()`)
+        /// and applies `begin_create(id)`.
+        on_begin_create(&mut S);
+        on_begin_edit(&mut S, String);
+        on_remove_template(&mut S, String);
+        on_apply_editor(&mut S);
+        on_cancel_editor(&mut S);
+        on_toggle_default(&mut S);
+        /// The save press: check `save_payload`, persist, then record
+        /// `saved_until = tx.clock() + 2.0` and `tx.wake_after(SAVED_FEEDBACK)`.
+        on_save(&mut S, &mut Tx);
+    }
+}
+
 impl<'a, S: 'static> AiContextSettings<'a, S> {
     pub fn new(key: &'a str, state: &'a AiContextState) -> Self {
         Self {
+            callbacks: Callbacks::default(),
             key,
             state,
             saving: false,
             saved: false,
-            begin_create: None,
-            begin_edit: None,
-            remove_template: None,
-            apply_editor: None,
-            cancel_editor: None,
-            toggle_default: None,
-            save: None,
             instructions_edit: None,
             editor_name: None,
             editor_types: None,
@@ -422,55 +396,11 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         }
     }
 
-    /// The store's `saving` flag (disables the save button).
-    pub fn saving(mut self, saving: bool) -> Self {
-        self.saving = saving;
-        self
-    }
-
-    /// Whether the 2s saved deadline is still ahead (the save button's label).
-    pub fn saved(mut self, saved: bool) -> Self {
-        self.saved = saved;
-        self
-    }
-
-    /// "Add template": the host generates the new id (`crypto.randomUUID()`)
-    /// and applies `begin_create(id)`.
-    pub fn on_begin_create(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.begin_create = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_begin_edit(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.begin_edit = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_remove_template(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.remove_template = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_apply_editor(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.apply_editor = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_cancel_editor(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.cancel_editor = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_toggle_default(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.toggle_default = Some(Rc::new(f));
-        self
-    }
-
-    /// The save press: check `save_payload`, persist, then record
-    /// `saved_until = tx.clock() + 2.0` and `tx.wake_after(SAVED_FEEDBACK)`.
-    pub fn on_save(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.save = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The store's `saving` flag (disables the save button).
+        pub saving: bool;
+        /// Whether the 2s saved deadline is still ahead (the save button's label).
+        pub saved: bool;
     }
 
     /// The instructions textarea's `TextEdit` in `S`.
@@ -518,10 +448,7 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         let over_limit = state.over_limit();
 
         // --- Global instructions (React: space-y-2) ---
-        let instructions = col()
-            .key("ai-context-instructions")
-            .w_full()
-            .gap(8.0)
+        let instructions = crate::ui::layout::stack("ai-context-instructions", 8.0)
             .child(section_title(
                 &k,
                 layer,
@@ -550,18 +477,14 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
             );
 
         // --- Prompt templates (React: space-y-2) ---
-        let mut add = Button::new(t("settings.ai.addTemplate"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
-            .icon(&ICON_PLUS);
-        if let Some(begin_create) = &self.begin_create {
+        let mut add =
+            button::large(t("settings.ai.addTemplate"), ButtonVariant::Neutral).icon(&ICON_PLUS);
+        if let Some(begin_create) = &self.callbacks.on_begin_create {
             let begin_create = Rc::clone(begin_create);
             add = add.on_press(move |s: &mut S| begin_create(s));
         }
-        let mut templates = col().key("ai-context-templates").w_full().gap(8.0).child(
-            row()
-                .key("ai-context-templates-head")
-                .w_full()
+        let mut templates = crate::ui::layout::stack("ai-context-templates", 8.0).child(
+            crate::ui::layout::full_row("ai-context-templates-head")
                 .justify_between()
                 .center_y()
                 .child(section_title(
@@ -571,24 +494,22 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
                     t("settings.ai.templatesTitle"),
                     t("settings.ai.templatesHint"),
                 ))
-                .child(add.build(&k).key("ai-context-add-template")),
+                .child(add.build_keyed(&k, "ai-context-add-template")),
         );
         if state.templates.is_empty() {
             templates = templates.child(
-                text(t("settings.ai.templatesEmpty"))
-                    .key("ai-templates-empty")
-                    .font(TEXT_12)
-                    .color(k.c.text_muted),
+                k.muted_text(t("settings.ai.templatesEmpty"), TEXT_12)
+                    .key("ai-templates-empty"),
             );
         }
-        let mut list = col().key("ai-context-template-list").w_full().gap(6.0);
+        let mut list = crate::ui::layout::stack("ai-context-template-list", 6.0);
         for template in &state.templates {
             list = list.child(template_row(
                 self.key,
                 template,
                 &k,
-                &self.begin_edit,
-                &self.remove_template,
+                &self.callbacks.on_begin_edit,
+                &self.callbacks.on_remove_template,
             ));
         }
         if !state.templates.is_empty() {
@@ -616,33 +537,22 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
         } else {
             t("settings.ai.saveContext")
         };
-        let mut save = Button::new(save_label)
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Large)
-            .disabled(self.saving || over_limit);
-        if let Some(save_act) = &self.save {
+        let mut save =
+            button::large(save_label, ButtonVariant::Submit).disabled(self.saving || over_limit);
+        if let Some(save_act) = &self.callbacks.on_save {
             let save_act = Rc::clone(save_act);
             save = save.on_press_tx(move |s: &mut S, tx: &mut Tx| save_act(s, tx));
         }
-        let mut save_row = row()
-            .key("ai-context-save-row")
-            .w_full()
-            .gap(8.0)
-            .center_y()
+        let mut save_row = crate::ui::layout::aligned_row("ai-context-save-row", 8.0)
             .child(save.build(&k).min_h(32.0).key("ai-context-save"));
         if over_limit {
             save_row = save_row.child(
-                text(t("settings.ai.overLimitHint"))
-                    .key("ai-context-over-limit")
-                    .font(TEXT_11)
-                    .color(k.c.danger.fg),
+                k.error_text(t("settings.ai.overLimitHint"), TEXT_11)
+                    .key("ai-context-over-limit"),
             );
         }
 
-        let mut root = col()
-            .key(self.key)
-            .w_full()
-            .gap(20.0)
+        let mut root = crate::ui::layout::stack(self.key, 20.0)
             .child(instructions)
             .child(templates);
         if let Some(editor) = editor {

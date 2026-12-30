@@ -1,5 +1,7 @@
-use rune::{col, icon, row, text, ChromeInsets, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use rune::{icon, row, text, ChromeInsets, El, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{
     i18n::t,
@@ -9,7 +11,33 @@ use crate::{
     ui::{dialog::focused_enter, kit::kit, theme::colors},
 };
 
-use super::wizard::{prefix, step_name, steps, title};
+pub(super) fn card(dark: bool) -> El {
+    let c = colors(dark);
+    rune::col()
+        .w_full()
+        .min_w(0.0)
+        .gap(12.0)
+        .padding(16.0)
+        .radius(12.0)
+        .fill(c.surface_alt)
+        .border(1.0, c.edge)
+        .border_layout()
+}
+
+fn step_name(step: MigrationStep) -> &'static str {
+    use MigrationStep::*;
+    match step {
+        Endpoints => "endpoints",
+        Setup => "setup",
+        Objects => "objects",
+        Mapping => "mapping",
+        Compare => "compare",
+        Plan => "plan",
+        Deploy => "deploy",
+        Preview => "preview",
+        Result => "result",
+    }
+}
 
 pub(crate) const TITLEBAR_HEIGHT: f32 = 40.0;
 
@@ -26,9 +54,7 @@ pub(super) fn title_bar(
     if tool == NativeTool::SchemaDiff {
         let caption = t("docs.openSchemaDiffHelp");
         actions = actions.child(
-            Button::new(caption)
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Regular)
+            button::regular(caption, ButtonVariant::Outline)
                 .label_with(|_, ink| icon(&ICON_BOOK_OPEN, 12.0).color(ink))
                 .help(caption)
                 .on_press_tx(|state: &mut AppState, tx| {
@@ -38,22 +64,19 @@ pub(super) fn title_bar(
                     );
                     let _ = tx.open_url(&url);
                 })
-                .build(kit(dark))
-                .key("schema-diff-help")
+                .build_keyed(kit(dark), "schema-diff-help")
                 .size(24.0, 24.0)
                 .px(0.0),
         );
     }
-    let actions_key = format!("{}-window-actions", prefix(tool));
+    let actions_key = format!("{}-window-actions", tool.wizard().prefix);
     let actions_width = rune::memo::layout_with(&actions_key, |rect| rect[2]).unwrap_or(0.0);
     let leading = insets.leading + 12.0;
     let trailing = insets.trailing + 14.0;
     // Reserve equal space around the title while leaving the actions at the
     // trailing edge. Native traffic lights and history controls differ in width.
     let title_inset = leading.max(trailing + actions_width);
-    row()
-        .key(format!("{}-window-chrome", prefix(tool)))
-        .w_full()
+    crate::ui::layout::full_row(format!("{}-window-chrome", tool.wizard().prefix))
         .h(TITLEBAR_HEIGHT)
         .min_h(TITLEBAR_HEIGHT)
         .pl(title_inset)
@@ -63,8 +86,8 @@ pub(super) fn title_bar(
         .window_drag()
         .child(
             row().w(0.0).grow(1.0).min_w(0.0).justify_center().child(
-                text(title(tool))
-                    .key(format!("{}-window-title", prefix(tool)))
+                text(t(tool.wizard().title))
+                    .key(format!("{}-window-title", tool.wizard().prefix))
                     .font(TextStyle::new(12.0, 500.0).lh(18.0))
                     .color(c.titlebar_fg)
                     .truncate(),
@@ -76,13 +99,9 @@ pub(super) fn title_bar(
 
 pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> El {
     let c = colors(dark);
-    let names = steps(tool);
+    let names = tool.wizard().steps;
     let current_index = names.iter().position(|step| *step == current).unwrap_or(0);
-    let domain = match tool {
-        NativeTool::Transfer => "transfer",
-        NativeTool::SchemaDiff => "schemaDiff",
-        NativeTool::SyncPreview => "sync",
-    };
+    let domain = tool.wizard().domain;
     let chips = names.iter().enumerate().map(|(index, step)| {
         let name = step_name(*step);
         let active = index == current_index;
@@ -98,10 +117,7 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
             group = group.child(icon(&ICON_CHEVRON_RIGHT, 12.0).color(c.fg_muted));
         }
         group.child(
-            row()
-                .key(format!("{}-step-{name}", prefix(tool)))
-                .center_y()
-                .gap(6.0)
+            crate::ui::layout::control_group(format!("{}-step-{name}", tool.wizard().prefix), 6.0)
                 .px(8.0)
                 .py(2.0)
                 .child(
@@ -110,11 +126,11 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
                         .center()
                         .radius(10.0)
                         .fill(fill)
-                        .child(
-                            text((index + 1).to_string())
-                                .font(TextStyle::new(10.0, 600.0).lh(14.0))
-                                .color(number),
-                        ),
+                        .child(styled_text(
+                            (index + 1).to_string(),
+                            TextStyle::new(10.0, 600.0).lh(14.0),
+                            number,
+                        )),
                 )
                 .child(
                     text(t(&format!("{domain}.step.{name}")))
@@ -123,9 +139,7 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
                 ),
         )
     });
-    col()
-        .key(format!("{}-progress-band", prefix(tool)))
-        .w_full()
+    crate::ui::layout::full_column(format!("{}-progress-band", tool.wizard().prefix))
         .items_center()
         .px(24.0)
         .py(12.0)
@@ -171,16 +185,12 @@ pub(super) fn outline_button(
     dark: bool,
     action: Option<fn(&mut AppState, &mut Tx)>,
 ) -> El {
-    let button = Button::new(caption)
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(action.is_none());
+    let button = button::extra_large(caption, ButtonVariant::Outline).disabled(action.is_none());
     let element = match action {
         Some(action) => button.on_press_tx(action),
         None => button,
     }
-    .build(kit(dark))
-    .key(key)
+    .build_keyed(kit(dark), key)
     .h(36.0)
     .px(18.0);
     if let Some(action) = action {
@@ -213,14 +223,15 @@ fn wizard_button(
     dark: bool,
     action: Option<fn(&mut AppState, &mut Tx)>,
 ) -> El {
-    let mut button = Button::new(caption)
-        .variant(if primary.is_some() {
+    let mut button = button::extra_large(
+        caption,
+        if primary.is_some() {
             ButtonVariant::Neutral
         } else {
             ButtonVariant::GhostMuted
-        })
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(action.is_none());
+        },
+    )
+    .disabled(action.is_none());
     if let Some(glyph) = glyph {
         button = button.icon(glyph);
     }
@@ -238,10 +249,7 @@ fn wizard_button(
             .color(ink)
             .key(format!("{key}-icon"));
             let arrow = row().size(16.0, 20.0).center().child(arrow);
-            let caption = text(caption)
-                .font(font.lh(20.0))
-                .color(ink)
-                .key(format!("{key}-caption"));
+            let caption = styled_text(caption, font.lh(20.0), ink).key(format!("{key}-caption"));
             let label = row().h(20.0).center_y().gap(8.0);
             if forward {
                 label.child(caption).child(arrow)
@@ -255,8 +263,7 @@ fn wizard_button(
         Some(action) => button.on_press_tx(action),
         None => button,
     }
-    .build(button_kit)
-    .key(key)
+    .build_keyed(button_kit, key)
     .h(36.0)
     .px(16.0);
     if let Some(action) = action {

@@ -1,6 +1,7 @@
+use crate::ui::button::{self, KeyedButton};
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El, TextStyle, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -9,8 +10,8 @@ use crate::{
 };
 
 use super::super::{
-    wizard, wizard_chrome::nav_button, wizard_sql_file, wizard_transfer_dialogs,
-    wizard_transfer_source, worker_error,
+    wizard_chrome::{self, nav_button},
+    wizard_sql_file, wizard_transfer_dialogs, wizard_transfer_source, worker_error,
 };
 use super::{caption, mono, muted};
 
@@ -21,7 +22,7 @@ pub(in crate::views::native_transfer) fn preview(
 ) -> El {
     let draft = &state.native_transfer;
     let form = &draft.sql_file;
-    let mut contents = col().key("data-transfer-preview").w_full().gap(12.0);
+    let mut contents = crate::ui::layout::stack("data-transfer-preview", 12.0);
     if form.reviewing || draft.reviewing.is_some() {
         return contents.child(muted(t("common.loading"), dark).role("status"));
     }
@@ -83,16 +84,16 @@ fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>
                 .enumerate()
                 .map(|(index, statement)| {
                     let ddl = statement.clone();
-                    wizard::card(dark)
+                    wizard_chrome::card(dark)
                         .key(format!("data-transfer-ddl-preview-{index}"))
                         .padding(12.0)
                         .child(
                             row().w_full().center_y().justify_end().child(focused_enter(
-                                Button::new(t("common.copyDdl"))
-                                    .variant(ButtonVariant::Ghost)
-                                    .control_size(ControlSize::Small)
-                                    .build(kit(dark))
-                                    .key(format!("data-transfer-copy-ddl-{index}"))
+                                button::small(t("common.copyDdl"), ButtonVariant::Ghost)
+                                    .build_keyed(
+                                        kit(dark),
+                                        format!("data-transfer-copy-ddl-{index}"),
+                                    )
                                     .on_press_tx({
                                         let ddl = ddl.clone();
                                         move |_: &mut AppState, tx: &mut Tx| tx.copy(ddl.clone())
@@ -127,7 +128,7 @@ fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>
 }
 
 fn preview_error(message: &str, file: bool, dark: bool) -> El {
-    wizard::card(dark)
+    wizard_chrome::card(dark)
         .key("data-transfer-preview-error")
         .py(32.0)
         .items_center()
@@ -159,13 +160,13 @@ fn preview_error(message: &str, file: bool, dark: bool) -> El {
                     None,
                     false,
                     dark,
-                    Some(wizard::go_back),
+                    Some(super::super::wizard_navigation::go_back),
                 )),
         )
 }
 
 fn write_summary(scope: &str, write_mode: &str, rows: Option<u64>, dark: bool) -> El {
-    wizard::card(dark)
+    wizard_chrome::card(dark)
         .padding(12.0)
         .gap(0.0)
         .child(caption(format!("{scope} ({write_mode})"), dark))
@@ -187,7 +188,7 @@ pub(in crate::views::native_transfer) fn result(
     let draft = &state.native_transfer;
     let file = &draft.sql_file;
     let c = colors(dark);
-    let mut contents = wizard::card(dark)
+    let mut contents = wizard_chrome::card(dark)
         .key("data-transfer-result")
         .padding(24.0)
         .gap(12.0);

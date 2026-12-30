@@ -1,6 +1,7 @@
 //! Native host for the transferred two-step Create User dialog.
 
-use std::{rc::Rc, sync::mpsc::TryRecvError, time::Duration};
+use crate::worker_reply;
+use std::rc::Rc;
 
 use datazen_ui_api::{
     native_navigator_objects::{Attachment, Operation, Pending, Reply},
@@ -14,31 +15,17 @@ use crate::{
     views::create_user_dialog::{CreateUserAction, CreateUserState},
 };
 
-pub(crate) struct NativeCreateUser {
-    pub(crate) dialog: CreateUserState,
-    active: bool,
-    target: Option<NativeQueryToolTarget>,
-    attachment: Option<Attachment>,
-    definition: Option<datazen_ui_api::native_admin_create::DefinitionReply>,
-    create_result: Option<datazen_ui_api::native_admin_create::ExecuteReply>,
-    create_username: Option<String>,
-    grant_result: Option<Pending>,
-    return_focus: Option<(String, bool)>,
-}
-
-impl Default for NativeCreateUser {
-    fn default() -> Self {
-        Self {
-            dialog: CreateUserState::default(),
-            active: false,
-            target: None,
-            attachment: None,
-            definition: None,
-            create_result: None,
-            create_username: None,
-            grant_result: None,
-            return_focus: None,
-        }
+crate::defaults::state_with_defaults! {
+    pub(crate) struct NativeCreateUser {
+        pub(crate) dialog: CreateUserState = CreateUserState::default(),
+        active: bool,
+        target: Option<NativeQueryToolTarget>,
+        attachment: Option<Attachment>,
+        definition: Option<datazen_ui_api::native_admin_create::DefinitionReply>,
+        create_result: Option<datazen_ui_api::native_admin_create::ExecuteReply>,
+        create_username: Option<String>,
+        grant_result: Option<Pending>,
+        return_focus: Option<(String, bool)>,
     }
 }
 
@@ -132,6 +119,8 @@ pub(crate) fn open(
 fn close(state: &mut AppState) {
     let flow = &mut state.native_create_user;
     flow.active = false;
+    // A late definition is no longer useful. Keep issued writes until their replies arrive.
+    flow.definition = None;
     flow.dialog.reset();
 }
 
@@ -260,92 +249,43 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         }
     }
 
-    if let Some(receiver) = &flow.definition {
-        match receiver.try_recv() {
-            Ok(Ok(definition)) => {
-                flow.dialog.show_grant_step = !flow.dialog.privileges.is_empty()
-                    || definition
-                        .fields
-                        .iter()
-                        .any(|field| field.name == "database");
-                flow.dialog.show_grant_option = definition.fields.iter().any(|field| {
-                    field.name == "grantOption" && field.schema_type.as_deref() == Some("boolean")
-                });
-                flow.definition = None;
-                dirty = true;
-            }
-            Ok(Err(_)) | Err(TryRecvError::Disconnected) => {
-                flow.dialog.show_grant_step = !flow.dialog.privileges.is_empty();
-                flow.definition = None;
-                dirty = true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(30)),
+    if let Some(result) = worker_reply::database(&mut flow.definition, tx) {
+        flow.dialog.show_grant_step = !flow.dialog.privileges.is_empty();
+        if let Ok(definition) = result {
+            flow.dialog.show_grant_step |= definition
+                .fields
+                .iter()
+                .any(|field| field.name == "database");
+            flow.dialog.show_grant_option = definition.fields.iter().any(|field| {
+                field.name == "grantOption" && field.schema_type.as_deref() == Some("boolean")
+            });
         }
+        dirty = true;
     }
 
-    if let Some(receiver) = &flow.create_result {
-        match receiver.try_recv() {
-            Ok(result) => {
-                let username = flow.create_username.take().unwrap_or_default();
-                flow.create_result = None;
-                if flow.active {
-                    flow.dialog.apply_create(result, &username);
-                }
-                dirty = true;
-            }
-            Err(TryRecvError::Disconnected) => {
-                let username = flow.create_username.take().unwrap_or_default();
-                flow.create_result = None;
-                if flow.active {
-                    flow.dialog.apply_create(
-                        Err("The database operation worker stopped.".into()),
-                        &username,
-                    );
-                }
-                dirty = true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(30)),
+    if let Some(result) = worker_reply::database(&mut flow.create_result, tx) {
+        let username = flow.create_username.take().unwrap_or_default();
+        if flow.active {
+            flow.dialog.apply_create(result, &username);
         }
+        dirty = true;
     }
 
-    if let Some(receiver) = &flow.grant_result {
-        match receiver.try_recv() {
-            Ok(Ok(Reply::PrivilegesGranted)) => {
-                flow.grant_result = None;
-                if flow.active {
-                    let actions = flow.dialog.apply_grant(Ok(()));
-                    if actions.contains(&CreateUserAction::Close) {
-                        flow.active = false;
-                    }
-                }
-                dirty = true;
+    if let Some(result) = worker_reply::database(&mut flow.grant_result, tx) {
+        if flow.active {
+            let outcome = result.and_then(|reply| match reply {
+                Reply::PrivilegesGranted => Ok(()),
+                _ => Err("The privilege operation returned an unexpected result.".into()),
+            });
+            if flow
+                .dialog
+                .apply_grant(outcome)
+                .contains(&CreateUserAction::Close)
+            {
+                flow.active = false;
             }
-            Ok(Ok(_)) => {
-                flow.grant_result = None;
-                if flow.active {
-                    flow.dialog.apply_grant(Err(
-                        "The privilege operation returned an unexpected result.".into(),
-                    ));
-                }
-                dirty = true;
-            }
-            Ok(Err(message)) => {
-                flow.grant_result = None;
-                if flow.active {
-                    flow.dialog.apply_grant(Err(message));
-                }
-                dirty = true;
-            }
-            Err(TryRecvError::Disconnected) => {
-                flow.grant_result = None;
-                if flow.active {
-                    flow.dialog
-                        .apply_grant(Err("The database operation worker stopped.".into()));
-                }
-                dirty = true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(30)),
         }
+        dirty = true;
     }
 
     if !flow.active
@@ -353,7 +293,8 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         && flow.create_result.is_none()
         && flow.grant_result.is_none()
     {
-        dirty |= flow.target.take().is_some() || flow.attachment.take().is_some();
+        dirty |= flow.target.take().is_some();
+        dirty |= flow.attachment.take().is_some();
         if let Some((key, ring)) = flow.return_focus.take() {
             tx.focus_when_shown(key, ring);
             dirty = true;
@@ -379,4 +320,31 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         layer,
         None,
     );
+}
+
+#[cfg(test)]
+mod closed_dialog_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn closing_user_dialog_discards_the_definition_but_keeps_pending_writes() {
+        let mut state = AppState::default();
+        let (definition, pending) = mpsc::channel();
+        let (reply, write) = mpsc::channel();
+        let flow = &mut state.native_create_user;
+        flow.active = true;
+        flow.definition = Some(pending);
+        flow.create_result = Some(write);
+        flow.create_username = Some("guest".into());
+        close(&mut state);
+        assert!(definition.send(Err("late definition".into())).is_err());
+        assert!(state.native_create_user.create_result.is_some());
+        assert!(!poll(&mut state, &mut Tx::default()));
+        reply.send(Ok(())).unwrap();
+        assert!(poll(&mut state, &mut Tx::default()));
+        assert!(state.native_create_user.create_result.is_none());
+        assert!(state.native_create_user.create_username.is_none());
+        assert!(!poll(&mut state, &mut Tx::default()));
+    }
 }

@@ -1,6 +1,8 @@
 //! One close decision at a time. No tab in a batch is removed before the
 //! last decision, so Cancel preserves the whole workspace.
 use super::*;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use crate::{i18n::t, native_query_close::CloseTarget};
 use datazen_ui_api::AdapterJob;
 use rune::{El, FileDialogOptions};
@@ -13,8 +15,10 @@ pub(super) struct Unsaved {
     epoch: u64,
 }
 
+#[derive(Default)]
 struct Request {
-    target: CloseTarget,
+    /// A direct Save has no close target. It never opens the discard prompt.
+    target: Option<CloseTarget>,
     return_focus: Option<String>,
     discarded: HashMap<u32, String>,
     tab: u32,
@@ -22,7 +26,6 @@ struct Request {
     saving: Option<u64>,
     failed: bool,
     file_path: Option<std::path::PathBuf>,
-    standalone: bool,
 }
 
 impl AppState {
@@ -73,15 +76,9 @@ impl AppState {
             return true;
         }
         let mut request = Request {
-            target,
+            target: Some(target),
             return_focus,
-            discarded: HashMap::new(),
-            tab: 0,
-            sql: String::new(),
-            saving: None,
-            failed: false,
-            file_path: None,
-            standalone: false,
+            ..Default::default()
         };
         if !self.next_unsaved(&mut request) {
             return false;
@@ -92,9 +89,12 @@ impl AppState {
     }
 
     fn next_unsaved(&mut self, request: &mut Request) -> bool {
+        let Some(target) = &request.target else {
+            return false;
+        };
         let Some(tab) = self.tabs.tabs().iter().find(|tab| {
             tab.kind == TabKind::Query
-                && match &request.target {
+                && match target {
                     CloseTarget::Window => true,
                     CloseTarget::Tabs(ids) => ids.contains(&tab.id),
                 }
@@ -118,8 +118,9 @@ impl AppState {
             return;
         }
         match request.target {
-            CloseTarget::Window => tx.close_window(),
-            CloseTarget::Tabs(ids) => {
+            None => self.query_file_notice("hub.fileSaved"),
+            Some(CloseTarget::Window) => tx.close_window(),
+            Some(CloseTarget::Tabs(ids)) => {
                 if ids.iter().any(|id| self.native_query_running_in(*id)) {
                     return;
                 }
@@ -133,15 +134,22 @@ impl AppState {
         }
     }
 
+    // Export results can arrive outside the render language scope.
+    fn query_file_notice(&mut self, key: &'static str) {
+        self.query_action_notice(crate::i18n::with_language(self.builtin_language(), || {
+            t(key)
+        }));
+    }
+
     pub(crate) fn finish_query_file_save(&mut self, id: u64, success: bool, tx: &mut Tx) {
         let close = &mut self.query_editor_tabs.unsaved;
         let Some(pending) = close.pending.as_mut().filter(|r| r.saving == Some(id)) else {
             return;
         };
         pending.saving = None;
-        if !success && pending.standalone {
+        if !success && pending.target.is_none() {
             close.pending = None;
-            self.query_action_notice(t("query.close.failed"));
+            self.query_file_notice("query.close.failed");
             return;
         }
         if !success {
@@ -157,11 +165,7 @@ impl AppState {
         if let Some(path) = request.file_path.take() {
             self.hub.record_file(request.tab, path);
         }
-        if request.standalone {
-            self.query_action_notice(t("hub.saved"));
-        } else {
-            self.continue_close(request, tx);
-        }
+        self.continue_close(request, tx);
     }
 
     pub(crate) fn save_query_file(&mut self, tx: &mut Tx) {
@@ -179,15 +183,9 @@ impl AppState {
             return;
         };
         self.query_editor_tabs.unsaved.pending = Some(Request {
-            target: CloseTarget::Tabs(Vec::new()),
-            return_focus: None,
-            discarded: HashMap::new(),
             tab,
             sql: self.sql.doc().to_owned(),
-            saving: None,
-            failed: false,
-            file_path: None,
-            standalone: true,
+            ..Default::default()
         });
         self.save_before_close(tx);
     }
@@ -218,15 +216,18 @@ impl AppState {
                 return;
             };
             match answer {
-                Ok(None) if request.standalone => state.query_editor_tabs.unsaved.pending = None,
+                Ok(None) if request.target.is_none() => {
+                    state.query_editor_tabs.unsaved.pending = None
+                }
                 Ok(None) => request.saving = None,
                 Err(_) => state.finish_query_file_save(id, false, tx),
                 Ok(Some(destination)) => {
-                    request.file_path = Some(if destination.extension().is_none() {
+                    let path = if destination.extension().is_none() {
                         destination.with_extension("sql")
                     } else {
                         destination.clone()
-                    });
+                    };
+                    let path = request.file_path.insert(path);
                     if state.desktop.supports_history_sql_export() {
                         if state.desktop.begin_job(AdapterJob::SaveHistorySql {
                             export_id: id,
@@ -239,7 +240,7 @@ impl AppState {
                     } else {
                         let ok = state.workspace.session().is_some()
                             && state.desktop_connection.is_none()
-                            && save_demo_sql(&destination, &request.sql).is_ok();
+                            && save_demo_sql(path, &request.sql).is_ok();
                         state.finish_query_file_save(id, ok, tx);
                     }
                 }
@@ -250,18 +251,13 @@ impl AppState {
 
 // The in-memory demo has no job worker. Like the live SQL exporter it may
 // only create a new file at the destination chosen by the user.
-fn save_demo_sql(path: &Path, sql: &str) -> std::io::Result<()> {
+fn save_demo_sql(destination: &Path, sql: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let destination = if path.extension().is_some() {
-        path.to_owned()
-    } else {
-        path.with_extension("sql")
-    };
     let mut options = std::fs::OpenOptions::new();
     options.create_new(true).write(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&destination)?;
+    let mut file = options.open(destination)?;
     let result = file.write_all(sql.as_bytes()).and_then(|_| file.sync_all());
     if result.is_err() {
         drop(file);
@@ -279,17 +275,16 @@ enum Action {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     use crate::ui::{
-        dialog::{focused_enter, Dialog},
+        dialog::{on_activate, Dialog},
         kit::kit,
     };
-    use rune::text;
-    use rune_kit::{Button, ButtonVariant, ControlSize};
+    use rune_kit::ButtonVariant;
 
     let close = &state.query_editor_tabs.unsaved;
     let Some(request) = &close.pending else {
         return;
     };
-    if request.standalone {
+    if request.target.is_none() {
         return;
     }
     let Some((index, tab)) = state
@@ -341,14 +336,10 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let busy = request.saving.is_some();
     let button = |key: &'static str, label, variant, action| {
         let handler = answer(action);
-        let control = Button::new(t(label))
-            .variant(variant)
-            .control_size(ControlSize::Large)
+        let control = button::large(t(label), variant)
             .disabled(busy)
-            .build(k)
-            .key(key)
-            .on_press_tx(handler.clone());
-        focused_enter(control, key.to_owned(), handler)
+            .build_keyed(k, key);
+        on_activate(control, key.to_owned(), handler)
     };
     let prompt = t("query.close.message")
         .replace("{index}", &(index + 1).to_string())
@@ -358,19 +349,11 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .open_epoch(epoch)
         .width(460.0)
         .fit()
-        .child(
-            text(prompt)
-                .font(k.ty.body)
-                .color(k.c.text_muted)
-                .wrap()
-                .w_full(),
-        );
+        .child(k.muted_text(prompt, k.ty.body).wrap().w_full());
     if request.failed {
         dialog = dialog.child(
-            text(t("query.close.failed"))
+            k.error_text(t("query.close.failed"), k.ty.body)
                 .key("unsaved-query-error")
-                .font(k.ty.body)
-                .color(k.c.danger.fg)
                 .wrap()
                 .w_full(),
         );
@@ -422,6 +405,20 @@ mod tests {
     }
 
     #[test]
+    fn file_saved_notice_is_distinct_from_the_favorites_tab() {
+        use datazen_ui_api::BuiltinLanguage::{English, SimplifiedChinese};
+        for (language, tab, notice) in [
+            (SimplifiedChinese, "收藏", "SQL 文件已保存"),
+            (English, "Saved", "SQL file saved"),
+        ] {
+            crate::i18n::with_language(language, || {
+                assert_eq!(t("hub.saved"), tab);
+                assert_eq!(t("hub.fileSaved"), notice);
+            });
+        }
+    }
+
+    #[test]
     fn closing_a_window_checks_parked_documents() {
         let mut state = AppState::default();
         let parked = state.open_query_tab("same").unwrap();
@@ -432,7 +429,7 @@ mod tests {
             rune::CloseResponse::Defer
         );
         let request = state.query_editor_tabs.unsaved.pending.as_ref().unwrap();
-        assert!(matches!(request.target, CloseTarget::Window));
+        assert!(matches!(request.target, Some(CloseTarget::Window)));
         assert_eq!(request.tab, parked);
         assert_eq!(request.sql, "SELECT 1");
     }

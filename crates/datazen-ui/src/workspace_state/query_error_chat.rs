@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use datazen_ui_api::{build_native_query_error_chat_prompt, TabKind};
+use datazen_ui_api::build_native_query_error_chat_prompt;
 
 use crate::{components::ai::AiPendingDraft, i18n::t, types::Section, AppState};
 
@@ -34,8 +34,8 @@ impl AppState {
         let editor_tab = result.owner_editor_tab?;
         if !self
             .tabs
-            .selected()
-            .is_some_and(|tab| tab.kind == TabKind::Query && tab.id == editor_tab)
+            .selected_query()
+            .is_some_and(|tab| tab.id == editor_tab)
         {
             return None;
         }
@@ -48,11 +48,7 @@ impl AppState {
         {
             return None;
         }
-        let profile = self
-            .desktop_connections
-            .as_ref()?
-            .iter()
-            .find(|profile| profile.id == target.connection_id)?;
+        let profile = self.desktop_profile(&target.connection_id)?;
         let error = result
             .error_message
             .as_deref()

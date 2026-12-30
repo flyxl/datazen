@@ -8,7 +8,9 @@ use rune::{El, FileDialogOptions, Tx};
 
 use crate::views::settings::{
     memory_section::MemorySection,
-    memory_section_state::{MemoryExportFormat, MemorySelect},
+    memory_section_state::{
+        MemoryExportFormat, MEMORY_CLOUD_POLICIES, MEMORY_KINDS, MEMORY_PAGE_LIMIT, MEMORY_STATUSES,
+    },
 };
 use crate::{i18n::t, AppState};
 
@@ -17,37 +19,19 @@ fn active(state: &AppState) -> bool {
 }
 
 fn status(value: &str) -> Option<AiMemoryStatus> {
-    match value {
-        "candidate" => Some(AiMemoryStatus::Candidate),
-        "active" => Some(AiMemoryStatus::Active),
-        "rejected" => Some(AiMemoryStatus::Rejected),
-        "archived" => Some(AiMemoryStatus::Archived),
-        "stale" => Some(AiMemoryStatus::Stale),
-        _ => None,
-    }
+    MEMORY_STATUSES
+        .into_iter()
+        .find(|status| status.as_str() == value)
 }
 
 fn kind(value: &str) -> Option<AiMemoryKind> {
-    match value {
-        "preference" => Some(AiMemoryKind::Preference),
-        "glossary" => Some(AiMemoryKind::Glossary),
-        "relationship" => Some(AiMemoryKind::Relationship),
-        "pattern" => Some(AiMemoryKind::Pattern),
-        "correction" => Some(AiMemoryKind::Correction),
-        "environment" => Some(AiMemoryKind::Environment),
-        "negative" => Some(AiMemoryKind::Negative),
-        "schema_note" => Some(AiMemoryKind::SchemaNote),
-        _ => None,
-    }
+    MEMORY_KINDS.into_iter().find(|kind| kind.as_str() == value)
 }
 
 fn cloud_policy(value: &str) -> Option<AiMemoryCloudPolicy> {
-    match value {
-        "normal_only" => Some(AiMemoryCloudPolicy::NormalOnly),
-        "allow_internal" => Some(AiMemoryCloudPolicy::AllowInternal),
-        "disable_cloud" => Some(AiMemoryCloudPolicy::DisableCloud),
-        _ => None,
-    }
+    MEMORY_CLOUD_POLICIES
+        .into_iter()
+        .find(|policy| policy.as_str() == value)
 }
 
 fn reload(state: &mut AppState) {
@@ -63,16 +47,18 @@ fn reload(state: &mut AppState) {
             connection_id: (!memory.connection_filter.is_empty())
                 .then(|| memory.connection_filter.clone()),
             query: (!search.is_empty()).then(|| search.to_owned()),
-            limit: Some(200),
+            limit: Some(MEMORY_PAGE_LIMIT),
             ..AiMemoryListParams::default()
         }
     };
     let page = state.desktop.read_native_ai_memories(&params);
     let stats = state.desktop.read_native_ai_memory_stats().ok();
-    let org = state.desktop.read_native_ai_org_memories(200, 0).ok();
+    let org = state
+        .desktop
+        .read_native_ai_org_memories(MEMORY_PAGE_LIMIT, 0)
+        .ok();
     let memory = &mut state.native_ai_profiles.memory;
-    memory.loading = true;
-    memory.error = None;
+    memory.begin_load();
     memory.load_deadline = None;
     match page {
         Ok(page) => memory.apply_loaded(page.entries, params.query.is_some()),
@@ -261,7 +247,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .collect::<Vec<_>>();
         delete(s, &ids);
     })
-    .on_merge_selected(|s| merge_selected(s))
+    .on_merge_selected(merge_selected)
     .on_confirm_entry(|s, id| confirm(s, &id))
     .on_reject_entry(|s, id| reject(s, &id))
     .on_mark_reviewed(|s, id| {
@@ -334,45 +320,21 @@ fn merge_selected(state: &mut AppState) {
     if !active(state) {
         return;
     }
-    let chosen = state
-        .native_ai_profiles
-        .memory
-        .selected_candidates()
-        .into_iter()
-        .cloned()
-        .collect::<Vec<_>>();
-    if chosen.len() < 2 {
+    let Some(merged) = state.native_ai_profiles.memory.merged_selection(0.0) else {
         return;
-    }
-    let mut contents = Vec::<String>::new();
-    for entry in &chosen {
-        let content = entry.content.trim();
-        if !content.is_empty() && !contents.iter().any(|existing| existing == content) {
-            contents.push(content.to_owned());
-        }
-    }
+    };
+    let ids = merged.ids;
     let patch = AiMemoryUpdateInput {
-        content: Some(contents.join("\n\n")),
-        confidence: Some(
-            chosen
-                .iter()
-                .map(|entry| entry.confidence)
-                .fold(0.0, f64::max),
-        ),
+        content: Some(merged.content),
+        confidence: Some(merged.confidence),
         status: Some(AiMemoryStatus::Active),
         ..AiMemoryUpdateInput::default()
     };
-    if let Err(error) = state.desktop.update_native_ai_memory(&chosen[0].id, patch) {
+    if let Err(error) = state.desktop.update_native_ai_memory(&ids[0], patch) {
         state.native_ai_profiles.memory.error = Some(error);
         return;
     }
-    delete(
-        state,
-        &chosen[1..]
-            .iter()
-            .map(|entry| entry.id.clone())
-            .collect::<Vec<_>>(),
-    );
+    delete(state, &ids[1..]);
     state.native_ai_profiles.memory.selected.clear();
     reload(state);
 }
@@ -433,5 +395,53 @@ mod tests {
             Some(AiMemoryCloudPolicy::DisableCloud)
         );
         assert_eq!(cloud_policy("unknown"), None);
+    }
+
+    #[test]
+    fn all_filter_options_round_trip_without_accepting_case_variants() {
+        for option in MEMORY_STATUSES {
+            assert_eq!(status(option.as_str()), Some(option));
+        }
+        for option in MEMORY_KINDS {
+            assert_eq!(kind(option.as_str()), Some(option));
+        }
+        for option in MEMORY_CLOUD_POLICIES {
+            assert_eq!(cloud_policy(option.as_str()), Some(option));
+        }
+        assert_eq!(status("ACTIVE"), None);
+        assert_eq!(kind("Schema_Note"), None);
+        assert_eq!(cloud_policy(" disable_cloud"), None);
+    }
+
+    #[test]
+    fn merging_keeps_visible_order_skips_blank_or_duplicate_content_and_respects_the_floor() {
+        let mut state = crate::views::settings::memory_section_state::MemorySectionState::default();
+        let entry = |id: &str, content: &str, confidence: f64| {
+            serde_json::from_value::<datazen_ui_api::AiMemoryEntry>(serde_json::json!({
+                "id": id, "scopeType": "user", "scopeId": "owner", "kind": "preference",
+                "subject": id, "content": content, "source": "explicit", "confidence": confidence,
+                "sensitivity": "normal", "status": "candidate", "pinned": false, "useCount": 0,
+                "createdAt": "", "updatedAt": ""
+            }))
+            .expect("valid memory row")
+        };
+        state.entries = vec![
+            entry("z", " First ", -0.8),
+            entry("a", "  ", -0.7),
+            entry("b", "First", -0.6),
+            entry("c", "Next", -0.9),
+        ];
+        state.toggle_selected("z");
+        assert!(state.merged_selection(0.0).is_none());
+        state.toggle_all();
+        let merged = state.merged_selection(0.0).expect("at least two entries");
+        assert_eq!(merged.subject, "z");
+        assert_eq!(merged.ids, ["z", "a", "b", "c"]);
+        assert_eq!(merged.content, "First\n\nNext");
+        assert_eq!(merged.confidence, 0.0);
+        assert_eq!(
+            state.merged_selection(f64::MIN).map(|m| m.confidence),
+            Some(-0.6)
+        );
     }
 }

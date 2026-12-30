@@ -1,6 +1,7 @@
 //! Shared rendering and host job submission for native chart image exports.
+use crate::ui::typography::KitText;
 use datazen_ui_api::{AdapterJob, NativeChartExportOwner};
-use rune::{text, El, FileDialogOptions};
+use rune::{El, FileDialogOptions};
 use std::path::PathBuf;
 
 use super::{
@@ -10,7 +11,7 @@ use super::{
     renderers::NativeChartRenderers,
     transform::transform_data,
 };
-use crate::AppState;
+use std::rc::Rc;
 
 #[derive(Debug)]
 pub(crate) enum ChartExportStatus {
@@ -21,12 +22,18 @@ pub(crate) enum ChartExportStatus {
 }
 
 impl ChartExportStatus {
+    pub(crate) fn prepared(image: &Option<String>) -> Self {
+        if image.is_some() {
+            Self::ChoosingFile
+        } else {
+            Self::Failed("The chart could not be prepared for export.".into())
+        }
+    }
+
     pub(crate) fn busy(&self) -> bool {
         matches!(self, Self::ChoosingFile | Self::Saving)
     }
-}
 
-impl ChartExportStatus {
     pub(crate) fn message(&self) -> Option<(&'static str, String)> {
         Some(match self {
             ChartExportStatus::ChoosingFile => return None,
@@ -46,40 +53,47 @@ impl ChartExportStatus {
         let (key, message) = self.message()?;
         let kit = crate::ui::kit::kit(dark);
         Some(
-            text(message)
-                .font(kit.ty.text_xsmall)
-                .color(kit.c.text_muted)
+            kit.muted_text(message, kit.ty.text_xsmall)
                 .role("status")
                 .key(key),
         )
     }
 }
 
-pub(crate) fn prepare(
+/// Bind the export action to the rendered data, without cloning every cell on each frame.
+pub(crate) fn snapshot(
     renderers: &NativeChartRenderers,
-    result: &StatementResult,
+    result: &Rc<StatementResult>,
     config: &ChartConfig,
     split: bool,
+    expanded: bool,
     dark: bool,
-    size: [f32; 2],
-) -> Option<String> {
-    let transform = transform_data(result, config);
-    let render = render_config(config, &transform.series_keys);
-    let configs = if split {
-        config
-            .y_axes
-            .iter()
-            .map(|key| ChartConfig {
-                y_axes: vec![key.clone()],
-                ..render.clone()
-            })
-            .collect()
-    } else {
-        vec![render]
-    };
-    renderers
-        .export_svg(&configs, &transform.data, dark, size)
-        .filter(|svg| svg.len() <= 16 * 1024 * 1024)
+) -> impl Fn() -> Option<String> + 'static {
+    use super::chart_view::{AREA_KEY, OVERLAY_AREA_KEY};
+    let size = rune::memo::layout_size(if expanded { OVERLAY_AREA_KEY } else { AREA_KEY });
+    let renderers = renderers.clone();
+    let result = Rc::clone(result);
+    let config = config.clone();
+    move || {
+        let size = size?;
+        let transform = transform_data(&result, &config);
+        let render = render_config(&config, &transform.series_keys);
+        let configs = if split && !expanded {
+            config
+                .y_axes
+                .iter()
+                .map(|key| ChartConfig {
+                    y_axes: vec![key.clone()],
+                    ..render.clone()
+                })
+                .collect()
+        } else {
+            vec![render]
+        };
+        renderers
+            .export_svg(&configs, &transform.data, dark, size)
+            .filter(|svg| svg.len() <= 16 * 1024 * 1024)
+    }
 }
 
 pub(crate) fn save_destination(format: ExportFormat) -> FileDialogOptions {
@@ -101,7 +115,7 @@ pub(crate) fn save_destination(format: ExportFormat) -> FileDialogOptions {
 }
 
 pub(crate) fn settle(
-    state: &mut AppState,
+    desktop: &mut dyn datazen_ui_api::DesktopAdapter,
     owner: NativeChartExportOwner,
     format: ExportFormat,
     svg: String,
@@ -109,7 +123,7 @@ pub(crate) fn settle(
 ) -> Option<ChartExportStatus> {
     match destination {
         Ok(Some(destination)) => {
-            let started = state.desktop.begin_job(AdapterJob::SaveNativeChart {
+            let started = desktop.begin_job(AdapterJob::SaveNativeChart {
                 owner,
                 png: format == ExportFormat::Png,
                 svg,

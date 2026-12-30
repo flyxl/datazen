@@ -7,13 +7,14 @@ use std::{
 };
 
 use datazen_ui_api::{
-    NativeKvAllMatchOrigin as AllOrigin, NativeKvAllSearchAction as AllAction,
+    NativeKvAllMatchOrigin as Origin, NativeKvAllSearchAction as AllAction,
     NativeKvAllSearchDelivery as AllDelivery, NativeKvAllSearchReply as AllReply,
     NativeKvAllSearchRequest as AllRequest, NativeKvAllSearchTarget as AllTarget,
-    NativeKvStringSearchAction as Action, NativeKvStringSearchBatch as Batch,
-    NativeKvStringSearchDelivery as Delivery, NativeKvStringSearchError as Error,
-    NativeKvStringSearchOutcome as Outcome, NativeKvStringSearchOwner as Owner,
-    NativeKvStringSearchReply as Reply, NativeKvStringSearchRequest as Request,
+    NativeKvSearchDelivery, NativeKvSearchRequest, NativeKvStringSearchAction as Action,
+    NativeKvStringSearchBatch as Batch, NativeKvStringSearchDelivery as Delivery,
+    NativeKvStringSearchError as Error, NativeKvStringSearchOutcome as Outcome,
+    NativeKvStringSearchOwner as Owner, NativeKvStringSearchReply as Reply,
+    NativeKvStringSearchRequest as Request,
 };
 use rune::{
     col, row, text,
@@ -47,12 +48,6 @@ enum Mode {
     All,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Origin {
-    Key,
-    StringValue,
-}
-
 struct Hit {
     key: String,
     origin: Origin,
@@ -69,15 +64,6 @@ enum Pending {
 enum Receipt {
     Value(Delivery),
     All(AllDelivery),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Operation {
-    Attach,
-    Start,
-    Next,
-    Cancel,
-    Retire,
 }
 
 #[derive(Default)]
@@ -280,9 +266,8 @@ impl Search {
         self.error = None;
     }
 
-    fn failed_operation(&mut self, operation: Operation, error: Error) {
+    fn failed_operation(&mut self, starting: bool, error: Error) {
         match error {
-            _ if operation == Operation::Attach => self.attached = false,
             Error::Stale => {
                 // Only an exact echoed operation calls this reducer. An
                 // already terminal/busy-retired lease cannot be reused.
@@ -291,7 +276,7 @@ impl Search {
                 self.phase = Phase::Failed;
                 self.error = Some(Error::Stale);
             }
-            error @ (Error::Busy | Error::Invalid) if operation == Operation::Start => {
+            error @ (Error::Busy | Error::Invalid) if starting => {
                 // Rejected before admission; we acquired no lease to cancel.
                 self.lease = None;
                 self.phase = Phase::Failed;
@@ -308,13 +293,6 @@ impl Search {
     }
 
     fn complete(&mut self, action: Action, result: Result<Reply, Error>) {
-        let operation = match &action {
-            Action::Attach => Operation::Attach,
-            Action::Start { .. } => Operation::Start,
-            Action::Next { .. } => Operation::Next,
-            Action::Cancel { .. } => Operation::Cancel,
-            Action::Retire => Operation::Retire,
-        };
         match (action, result) {
             (Action::Attach, Ok(Reply::Attached)) => {
                 self.attached = true;
@@ -327,17 +305,15 @@ impl Search {
             (Action::Next { lease }, Ok(Reply::Batch(batch))) => {
                 self.accept_batch(Some(lease), batch)
             }
-            (_, Err(error)) => self.failed_operation(operation, error),
+            (Action::Attach, Err(_)) => self.attached = false,
+            (action, Err(error)) => {
+                self.failed_operation(matches!(action, Action::Start { .. }), error)
+            }
             _ => self.require_reconnect(Error::Invalid),
         }
     }
 
     fn complete_all(&mut self, action: AllAction, result: Result<AllReply, Error>) {
-        let operation = match &action {
-            AllAction::Start { .. } => Operation::Start,
-            AllAction::Next { .. } => Operation::Next,
-            AllAction::Cancel { .. } => Operation::Cancel,
-        };
         match (action, result) {
             (AllAction::Cancel { .. }, Ok(AllReply::Cancelled)) => self.completed_cancel(),
             (
@@ -353,20 +329,16 @@ impl Search {
                     batch.lease,
                     batch.outcome,
                     Some(batch.scanned_keys),
-                    batch.hits.into_iter().map(|hit| {
-                        let origin = match hit.origin {
-                            AllOrigin::Key => Origin::Key,
-                            AllOrigin::StringValue => Origin::StringValue,
-                        };
-                        Hit {
-                            key: hit.key,
-                            origin,
-                            preview: Some(hit.preview),
-                        }
+                    batch.hits.into_iter().map(|hit| Hit {
+                        key: hit.key,
+                        origin: hit.origin,
+                        preview: Some(hit.preview),
                     }),
                 );
             }
-            (_, Err(error)) => self.failed_operation(operation, error),
+            (action, Err(error)) => {
+                self.failed_operation(matches!(action, AllAction::Start { .. }), error)
+            }
             _ => self.require_reconnect(Error::Invalid),
         }
     }
@@ -427,13 +399,28 @@ fn mounted_owner(state: &AppState) -> Option<Owner> {
     .then_some(owner)
 }
 
-fn request(vm: &mut KvWorkbench, owner: Owner, action: Action) -> Option<Request> {
+fn request<A>(vm: &mut KvWorkbench, owner: Owner, action: A) -> Option<NativeKvSearchRequest<A>> {
     vm.sequence = vm.sequence.checked_add(1)?;
-    Some(Request {
+    Some(NativeKvSearchRequest {
         owner,
         request_id: vm.sequence,
         action,
     })
+}
+
+// Poll the two independently typed mailboxes identically. A closed channel
+// still reports the exact operation, so it cannot settle a newer scan.
+fn receive<A: Clone, R>(
+    expected: &NativeKvSearchRequest<A>,
+    receiver: &Receiver<NativeKvSearchDelivery<A, R>>,
+) -> Result<NativeKvSearchDelivery<A, R>, TryRecvError> {
+    match receiver.try_recv() {
+        Err(TryRecvError::Disconnected) => Ok(NativeKvSearchDelivery {
+            request: expected.clone(),
+            result: Err(Error::Unavailable),
+        }),
+        value => value,
+    }
 }
 
 fn send(state: &mut AppState, message: Request) {
@@ -441,21 +428,15 @@ fn send(state: &mut AppState, message: Request) {
     let Some(vm) = state.native_kv.as_mut() else {
         return;
     };
-    vm.string_search.pending = receiver.map(|receiver| Pending::Value(message.clone(), receiver));
-    if vm.string_search.pending.is_none() {
-        vm.string_search
-            .complete(message.action, Err(Error::Unavailable));
-        vm.string_search_reconnect |= vm.string_search.reconnect;
-    }
-}
-
-fn request_all(vm: &mut KvWorkbench, owner: Owner, action: AllAction) -> Option<AllRequest> {
-    vm.sequence = vm.sequence.checked_add(1)?;
-    Some(AllRequest {
-        owner,
-        request_id: vm.sequence,
-        action,
-    })
+    vm.string_search.pending = match receiver {
+        Some(rx) => Some(Pending::Value(message, rx)),
+        None => {
+            vm.string_search
+                .complete(message.action, Err(Error::Unavailable));
+            vm.string_search_reconnect |= vm.string_search.reconnect;
+            None
+        }
+    };
 }
 
 fn send_all(state: &mut AppState, message: AllRequest) {
@@ -463,12 +444,15 @@ fn send_all(state: &mut AppState, message: AllRequest) {
     let Some(vm) = state.native_kv.as_mut() else {
         return;
     };
-    vm.string_search.pending = receiver.map(|receiver| Pending::All(message.clone(), receiver));
-    if vm.string_search.pending.is_none() {
-        vm.string_search
-            .complete_all(message.action, Err(Error::Unavailable));
-        vm.string_search_reconnect |= vm.string_search.reconnect;
-    }
+    vm.string_search.pending = match receiver {
+        Some(rx) => Some(Pending::All(message, rx)),
+        None => {
+            vm.string_search
+                .complete_all(message.action, Err(Error::Unavailable));
+            vm.string_search_reconnect |= vm.string_search.reconnect;
+            None
+        }
+    };
 }
 
 pub(super) fn retire(state: &mut AppState) {
@@ -527,30 +511,8 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         return rebound;
     };
     let received = match pending {
-        Pending::Value(expected, receiver) => {
-            receiver.try_recv().map(Receipt::Value).or_else(|error| {
-                if error == TryRecvError::Disconnected {
-                    Ok(Receipt::Value(Delivery {
-                        request: expected.clone(),
-                        result: Err(Error::Unavailable),
-                    }))
-                } else {
-                    Err(error)
-                }
-            })
-        }
-        Pending::All(expected, receiver) => {
-            receiver.try_recv().map(Receipt::All).or_else(|error| {
-                if error == TryRecvError::Disconnected {
-                    Ok(Receipt::All(AllDelivery {
-                        request: expected.clone(),
-                        result: Err(Error::Unavailable),
-                    }))
-                } else {
-                    Err(error)
-                }
-            })
-        }
+        Pending::Value(expected, rx) => receive(expected, rx).map(Receipt::Value),
+        Pending::All(expected, rx) => receive(expected, rx).map(Receipt::All),
     };
     let Ok(receipt) = received else {
         tx.wake_after(Duration::from_millis(30));
@@ -596,7 +558,9 @@ fn show_mode(state: &mut AppState, tx: &mut Tx, owner: &Owner, mode: Mode) {
     if !current(state, owner) {
         return;
     }
-    let vm = state.native_kv.as_mut().expect("owned workbench");
+    let Some(vm) = state.native_kv.as_mut() else {
+        return;
+    };
     let search = &mut vm.string_search;
     if mode == Mode::All && !search.all_supported {
         return;
@@ -624,7 +588,9 @@ fn start(state: &mut AppState, owner: &Owner, mode: Mode, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let vm = state.native_kv.as_mut().expect("owned workbench");
+    let Some(vm) = state.native_kv.as_mut() else {
+        return;
+    };
     let search = &vm.string_search;
     let query = search.draft().text.trim().to_owned();
     if search.mode != mode
@@ -642,7 +608,7 @@ fn start(state: &mut AppState, owner: &Owner, mode: Mode, run: u64) {
     search.clear_results();
     search.phase = Phase::Loading;
     if search.mode == Mode::All {
-        if let Some(message) = request_all(vm, owner.clone(), AllAction::Start { query }) {
+        if let Some(message) = request(vm, owner.clone(), AllAction::Start { query }) {
             send_all(state, message);
         }
     } else if let Some(message) = request(vm, owner.clone(), Action::Start { query }) {
@@ -654,7 +620,9 @@ fn next(state: &mut AppState, owner: &Owner, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let vm = state.native_kv.as_mut().expect("owned workbench");
+    let Some(vm) = state.native_kv.as_mut() else {
+        return;
+    };
     let search = &mut vm.string_search;
     if search.mode == Mode::Key
         || search.run != run
@@ -671,7 +639,7 @@ fn next(state: &mut AppState, owner: &Owner, run: u64) {
     search.phase = Phase::Loading;
     search.error = None;
     if search.mode == Mode::All {
-        if let Some(message) = request_all(vm, owner.clone(), AllAction::Next { lease }) {
+        if let Some(message) = request(vm, owner.clone(), AllAction::Next { lease }) {
             send_all(state, message);
         }
     } else if let Some(message) = request(vm, owner.clone(), Action::Next { lease }) {
@@ -683,7 +651,9 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
     if !current(state, owner) {
         return;
     }
-    let vm = state.native_kv.as_mut().expect("owned workbench");
+    let Some(vm) = state.native_kv.as_mut() else {
+        return;
+    };
     let search = &mut vm.string_search;
     if search.mode == Mode::Key || search.run != run || !search.stop_available() {
         return;
@@ -704,7 +674,7 @@ fn stop(state: &mut AppState, owner: &Owner, run: u64) {
     // Replace the active scan receiver so a late batch cannot paint after
     // Stop. All's pending Start is cancelled with its original request ID.
     if let Some(target) = all_target {
-        if let Some(message) = request_all(vm, owner.clone(), AllAction::Cancel { target }) {
+        if let Some(message) = request(vm, owner.clone(), AllAction::Cancel { target }) {
             send_all(state, message);
         }
     } else if let Some(message) = request(vm, owner.clone(), Action::Cancel { lease }) {
@@ -817,834 +787,9 @@ fn all_heading(search: &Search) -> Option<AllHeading> {
     })
 }
 
-fn all_header(heading: AllHeading, dark: bool, actions: Option<El>) -> El {
-    let k = crate::ui::kit::kit(dark);
-    let facts = heading.facts.map(|(scanned, shown)| {
-        row()
-            .key("native-kv-search-all-facts")
-            .gap(8.0)
-            .center_y()
-            .child(
-                text(format!("{scanned} scanned"))
-                    .key("native-kv-search-all-scanned")
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text(format!("{shown} hits shown"))
-                    .key("native-kv-search-all-shown")
-                    .font(type_::LABEL)
-                    .color(k.c.text_muted),
-            )
-    });
-    let status = row()
-        .role("status")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .children(facts)
-        .child(
-            text(heading.status)
-                .key("native-kv-value-status")
-                .min_w(0.0)
-                .shrink()
-                .font(type_::LABEL)
-                .color(k.c.text_base)
-                .wrap(),
-        )
-        .children(heading.query_too_long.then(|| {
-            text(ALL_QUERY_TOO_LONG)
-                .key("native-kv-search-all-query-length")
-                .min_w(0.0)
-                .font(type_::LABEL)
-                .color(k.c.warning.fg)
-                .wrap()
-        }));
-    col()
-        .key("native-kv-search-all-header")
-        .w_full()
-        .min_w(0.0)
-        .px(8.0)
-        .py(4.0)
-        .gap(3.0)
-        .fill(k.c.layer_01)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(status)
-        .children(actions)
-}
-
-fn all_result(
-    key_id: &str,
-    idx: usize,
-    hit: &Hit,
-    label: String,
-    origin_label: &str,
-    aria: String,
-    theme: tok::Theme,
-    dark: bool,
-) -> El {
-    let k = crate::ui::kit::kit(dark);
-    let ink = match hit.origin {
-        Origin::Key => k.c.text_accent,
-        Origin::StringValue => k.c.success.fg,
-    };
-    let preview = preview_line(hit.preview.as_deref().unwrap_or_default());
-    col()
-        .key(key_id)
-        .w_full()
-        .min_w(0.0)
-        .h(54.0)
-        .px(12.0)
-        .py(6.0)
-        .gap(2.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .hover(k.c.surface_raised)
-        .role("button")
-        .focusable(true)
-        .label(aria)
-        .child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .gap(5.0)
-                .center_y()
-                .child(
-                    text(label)
-                        .font(k.ty.mono)
-                        .color(theme.text)
-                        .min_w(0.0)
-                        .grow(1.0)
-                        .shrink()
-                        .truncate(),
-                )
-                .child(
-                    row()
-                        .key(format!("native-kv-search-origin-chip-{idx}"))
-                        .px(5.0)
-                        .h(17.0)
-                        .center_y()
-                        .radius(4.0)
-                        .fill(k.alpha(ink, 0.12))
-                        .child(
-                            text(origin_label.to_owned())
-                                .key(format!("native-kv-search-origin-{idx}"))
-                                .font(k.ty.text_xsmall)
-                                .color(ink),
-                        ),
-                ),
-        )
-        .child(
-            text(preview)
-                .key(format!("native-kv-search-preview-{idx}"))
-                .w_full()
-                .min_w(0.0)
-                .font(k.ty.mono)
-                .color(theme.text_secondary)
-                .truncate(),
-        )
-}
-
-pub(super) fn left_view(
-    vm: &KvWorkbench,
-    theme: tok::Theme,
-    dark: bool,
-    console: bool,
-    key_view: El,
-    key_toggle: El,
-) -> El {
-    let search = &vm.string_search;
-    let Some(owner) =
-        pane_owner(vm).filter(|owner| search.attached && search.owner.as_ref() == Some(owner))
-    else {
-        return col()
-            .h_full()
-            .min_h(0.0)
-            .gap(4.0)
-            .child(row().child(key_toggle))
-            .child(key_view.min_h(0.0).grow(1.0));
-    };
-    let mut controls = row()
-        .key("native-kv-search-modes")
-        .w_full()
-        .min_w(0.0)
-        .min_h(if search.mode == Mode::Key { 28.0 } else { 40.0 })
-        .center_y()
-        .gap(4.0)
-        .flex_wrap();
-    for (key, label, mode) in [
-        ("native-kv-search-mode-key", "Key", Mode::Key),
-        ("native-kv-search-mode-value", "String Value", Mode::Value),
-        ("native-kv-search-mode-all", "All", Mode::All),
-    ] {
-        if mode == Mode::All && !search.all_supported {
-            continue;
-        }
-        let owner = owner.clone();
-        controls = controls.child(
-            control(key, label, theme)
-                .focus_selected(search.mode == mode)
-                .on_press_tx(move |s: &mut AppState, tx| show_mode(s, tx, &owner, mode)),
-        );
-    }
-    let base = col()
-        .key("native-kv-search-pane")
-        .w(if console { 248.0 } else { 310.0 })
-        .h_full()
-        .min_h(0.0)
-        .gap(4.0);
-    if search.mode == Mode::Key {
-        let refresh = row()
-            .key("native-kv-key-refresh")
-            .w(28.0)
-            .h(28.0)
-            .center()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .fill(theme.control_off)
-            .label("Refresh keys")
-            .help("Refresh keys")
-            .role("button")
-            .focusable(true)
-            .child(rune::icon(&crate::icons::ICON_REFRESH, 14.0).color(theme.text));
-        let refresh = if vm.can_refresh_keys() {
-            refresh.on_press(move |state: &mut AppState| {
-                if mounted_owner(state).as_ref() != Some(&owner) {
-                    return;
-                }
-                let request = state.native_kv.as_mut().and_then(|vm| {
-                    (vm.string_search.mode == Mode::Key)
-                        .then(|| vm.refresh_keys())
-                        .flatten()
-                });
-                if let Some(request) = request {
-                    state.dispatch_kv(request);
-                }
-            })
-        } else {
-            refresh.disabled(true).focusable(false)
-        };
-        return base
-            .child(controls.child(key_toggle).child(refresh))
-            .child(key_view.min_h(0.0).shrink().grow(1.0))
-            .children(super::loaded_marks::refresh_hint(vm, dark));
-    }
-    let keydown_owner = owner.clone();
-    let edit_owner = owner.clone();
-    let run = search.run;
-    let mode = search.mode;
-    let (label, placeholder) = if mode == Mode::All {
-        ("Search key names and String values", "Literal substring")
-    } else {
-        ("Search String values", "Value substring")
-    };
-    let field = TextField::new(QUERY, search.draft())
-        .height(28.0)
-        .label(label)
-        .placeholder(placeholder)
-        .on_edit(move |s: &mut AppState| {
-            if current(s, &edit_owner)
-                && s.native_kv
-                    .as_ref()
-                    .is_some_and(|vm| vm.string_search.mode == mode)
-            {
-                s.native_kv
-                    .as_mut()
-                    .expect("owned workbench")
-                    .string_search
-                    .draft_mut()
-            } else {
-                &mut s.native_kv_unused_input
-            }
-        })
-        .on_key(move |s: &mut AppState, ev, tx| {
-            if ev.mods != Mods::default()
-                || !matches!(ev.key, Key::Enter | Key::Escape)
-                || !current(s, &keydown_owner)
-                || !s.native_kv.as_ref().is_some_and(|vm| {
-                    vm.string_search.mode == mode
-                        && vm.string_search.run == run
-                        && !vm.string_search.draft().is_composing()
-                })
-            {
-                return false;
-            }
-            if tx.key_repeat() {
-                return true;
-            }
-            if s.native_kv.as_mut().is_some_and(|vm| {
-                vm.string_search
-                    .clear_completed_all_from_query(&keydown_owner, mode, run, &ev.key)
-            }) {
-                return true;
-            }
-            if ev.key == Key::Enter {
-                start(s, &keydown_owner, mode, run);
-            } else if s
-                .native_kv
-                .as_ref()
-                .is_some_and(|vm| vm.string_search.stop_available())
-            {
-                stop(s, &keydown_owner, run);
-            } else if let Some(vm) = s.native_kv.as_mut() {
-                if vm.string_search.pending.is_none() {
-                    vm.string_search.draft_mut().clear();
-                }
-            }
-            true
-        })
-        .build(dark)
-        .grow(1.0)
-        .min_w(0.0);
-    let field = if mode == Mode::All {
-        field.description(ALL_SCOPE).help(ALL_SCOPE)
-    } else {
-        field
-    };
-    let start_owner = owner.clone();
-    let can_start = search.can_start();
-    let start_button = control("native-kv-value-start", "Search", theme);
-    let start_button = if can_start {
-        start_button.on_press(move |s: &mut AppState| start(s, &start_owner, mode, run))
-    } else {
-        start_button.disabled(true).focusable(false)
-    };
-    let search_row = row()
-        .key("native-kv-value-search-row")
-        .w_full()
-        .min_w(0.0)
-        .center_y()
-        .gap(4.0)
-        .child(field)
-        .child(start_button);
-    let mut actions = row().gap(4.0).flex_wrap();
-    let has_continue = search.phase == Phase::Partial && !search.local_limit;
-    let has_stop = search.stop_available();
-    if has_continue {
-        let owner = owner.clone();
-        actions = actions.child(
-            control("native-kv-value-next", "Continue", theme)
-                .on_press(move |s: &mut AppState| next(s, &owner, run)),
-        );
-    }
-    if has_stop {
-        let owner = owner.clone();
-        actions = actions.child(
-            control("native-kv-value-stop", "Stop", theme)
-                .on_press(move |s: &mut AppState| stop(s, &owner, run)),
-        );
-    }
-    let mut results = col()
-        .gap(if mode == Mode::All { 0.0 } else { 4.0 })
-        .w_full();
-    for (idx, hit) in search.hits.iter().enumerate() {
-        let owner = owner.clone();
-        let key = hit.key.clone();
-        let mut label = String::new();
-        if key.is_empty() {
-            label.push_str(r#""""#);
-        } else {
-            for ch in key.chars().take(128) {
-                if ch.is_control() {
-                    label.extend(ch.escape_default());
-                } else {
-                    label.push(ch);
-                }
-            }
-        }
-        let key_id = format!("native-kv-value-hit-{idx}");
-        let origin = hit.origin;
-        let origin_label = match origin {
-            Origin::Key => "Key",
-            Origin::StringValue => "String value",
-        };
-        let aria = if mode == Mode::All {
-            format!("{label} ({origin_label})")
-        } else {
-            label.clone()
-        };
-        let item = if mode == Mode::All {
-            all_result(&key_id, idx, hit, label, origin_label, aria, theme, dark)
-        } else {
-            row()
-                .key(&key_id)
-                .w_full()
-                .min_w(0.0)
-                .h(28.0)
-                .px(8.0)
-                .center_y()
-                .fill(theme.control_off)
-                .radius(6.0)
-                .role("button")
-                .focusable(true)
-                .label(aria)
-                .child(text(label).color(theme.text).min_w(0.0).truncate())
-        };
-        results = results.child(
-            item.on_press(move |s: &mut AppState| open_hit(s, &owner, mode, run, &key, origin)),
-        );
-    }
-    let panel = base.key("native-kv-list").child(controls).child(search_row);
-    let panel = if let Some(heading) = all_heading(search) {
-        panel.child(all_header(
-            heading,
-            dark,
-            (has_continue || has_stop).then_some(actions),
-        ))
-    } else {
-        panel
-            .child(
-                text(if search.draft().text.trim().len() > 256 {
-                    "Enter at most 256 bytes."
-                } else {
-                    "String values only. The scan and per-value sample are bounded."
-                })
-                .font(type_::LABEL)
-                .color(theme.text_secondary)
-                .wrap(),
-            )
-            .child(
-                text(status(search))
-                    .key("native-kv-value-status")
-                    .color(theme.text)
-                    .wrap(),
-            )
-            .child(actions)
-    };
-    panel.child(
-        col()
-            .key("native-kv-value-results")
-            .grow(1.0)
-            .min_h(0.0)
-            .w_full()
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(results),
-    )
-}
-
+#[path = "native_kv_string_search/presentation.rs"]
+mod presentation;
+pub(super) use presentation::left_view;
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use datazen_ui_api::{
-        NativeKvAllSearchBatch as AllBatch, NativeKvAllSearchHit as AllHit,
-        NativeKvStringSearchHit as StringHit,
-    };
-
-    fn batch(lease: u64, outcome: Outcome, keys: &[&str]) -> Batch {
-        Batch {
-            lease,
-            scanned_keys: keys.len() as u64,
-            outcome,
-            hits: keys
-                .iter()
-                .map(|key| StringHit {
-                    key: (*key).into(),
-                    preview: String::new(),
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn completed_all_query_clear_resets_presentation_only() {
-        let owner = Owner {
-            connection_id: "synthetic".into(),
-            session_generation: 1,
-            db_index: 2,
-            pane_id: "pane".into(),
-            view_epoch: 7,
-        };
-        for (key, query) in [(Key::Escape, "sample"), (Key::Enter, "  ")] {
-            let mut search = Search {
-                owner: Some(owner.clone()),
-                attached: true,
-                all_supported: true,
-                mode: Mode::All,
-                run: 3,
-                draft: TextEdit::new("value draft"),
-                all_draft: TextEdit::new(query),
-                ..Search::default()
-            };
-            search.accept_hits(
-                None,
-                4,
-                Outcome::Complete,
-                Some(1),
-                [Hit {
-                    key: "sample".into(),
-                    origin: Origin::Key,
-                    preview: Some("sample".into()),
-                }]
-                .into_iter(),
-            );
-
-            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 2, &key));
-            assert!(!search.clear_completed_all_from_query(
-                &Owner {
-                    view_epoch: 6,
-                    ..owner.clone()
-                },
-                Mode::All,
-                3,
-                &key
-            ));
-            search.reconnect = true;
-            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
-            search.reconnect = false;
-            search.phase = Phase::Partial;
-            search.lease = Some(4);
-            assert!(!search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
-            assert!(search.stop_available());
-            search.phase = Phase::Complete;
-            search.lease = None;
-
-            assert!(search.clear_completed_all_from_query(&owner, Mode::All, 3, &key));
-            assert!(search.phase == Phase::Unopened);
-            assert!(
-                search.hits.is_empty() && search.seen.is_empty() && search.all_scanned.is_none()
-            );
-            assert!(search.pending.is_none() && search.lease.is_none());
-            assert_eq!(search.draft.text, "value draft");
-            assert!(search.all_draft.text.trim().is_empty());
-            assert_eq!(search.mode, Mode::All);
-            assert_eq!(search.run, 3);
-        }
-    }
-
-    #[test]
-    fn typed_batch_deduplicates_and_empty_partial_is_not_complete() {
-        let mut search = Search::default();
-        search.accept_batch(None, batch(4, Outcome::More, &[]));
-        assert_eq!(search.lease, Some(4));
-        assert!(status(&search).contains("Continue"));
-        search.accept_batch(Some(4), batch(4, Outcome::More, &["one", "one"]));
-        search.accept_batch(Some(4), batch(4, Outcome::Limit, &["one", "two"]));
-        assert_eq!(
-            search
-                .hits
-                .iter()
-                .map(|hit| hit.key.as_str())
-                .collect::<Vec<_>>(),
-            ["one", "two"]
-        );
-        assert!(search.lease.is_none());
-        assert!(status(&search).contains("partial"));
-    }
-
-    #[test]
-    fn terminal_next_or_cancel_stale_releases_exact_lease_but_not_unverified_receipt() {
-        for action in [Action::Next { lease: 4 }, Action::Cancel { lease: Some(4) }] {
-            let mut search = Search {
-                attached: true,
-                draft: TextEdit::new("sample"),
-                ..Search::default()
-            };
-            search.accept_batch(None, batch(4, Outcome::More, &["mine"]));
-            assert!(search.stop_available());
-            search.complete(action, Err(Error::Stale));
-            assert!(search.hits.is_empty());
-            assert!(search.lease.is_none() && !search.stop_available());
-            assert!(search.pending.is_none() && search.can_start());
-        }
-        let mut search = Search {
-            attached: true,
-            draft: TextEdit::new("sample"),
-            ..Search::default()
-        };
-        search.accept_batch(None, batch(4, Outcome::More, &["mine"]));
-        search.accept_batch(Some(4), batch(5, Outcome::Complete, &["other"]));
-        assert!(
-            search.hits.is_empty() && !search.seen.contains(&(Origin::StringValue, "other".into()))
-        );
-        assert!(search.reconnect && !search.can_start() && !search.stop_available());
-    }
-
-    #[test]
-    fn confirmed_next_failure_can_retry_but_busy_or_quarantine_never_stops_an_unverified_lease() {
-        let mut search = Search {
-            attached: true,
-            draft: TextEdit::new("sample"),
-            ..Search::default()
-        };
-        search.complete(
-            Action::Start {
-                query: "sample".into(),
-            },
-            Err(Error::Busy),
-        );
-        assert!(status(&search).starts_with("Another"));
-        assert!(!search.stop_available() && search.can_start());
-        search.accept_batch(None, batch(4, Outcome::More, &["mine"]));
-        search.complete(
-            Action::Next { lease: 4 },
-            Err(Error::Failed("confirmed cleanup".into())),
-        );
-        assert!(search.lease.is_none() && search.pending.is_none());
-        assert!(!search.stop_available() && search.can_start());
-        search.complete(
-            Action::Start { query: "x".into() },
-            Err(Error::PermissionDenied),
-        );
-        assert!(status(&search).contains("not allowed") && search.can_start());
-        search.complete(
-            Action::Start { query: "x".into() },
-            Err(Error::Quarantined {
-                permission_denied: true,
-            }),
-        );
-        assert!(status(&search).contains("not allowed") && status(&search).contains("Reconnect"));
-        assert!(!search.stop_available() && !search.can_start());
-    }
-
-    #[test]
-    fn cancel_replaces_pending_operation_and_old_echo_cannot_unlock_the_field() {
-        use std::sync::mpsc;
-        let owner = Owner {
-            connection_id: "synthetic".into(),
-            session_generation: 1,
-            db_index: 0,
-            pane_id: "pane".into(),
-            view_epoch: 2,
-        };
-        let old = Request {
-            owner: owner.clone(),
-            request_id: 3,
-            action: Action::Next { lease: 4 },
-        };
-        let stop = Request {
-            owner,
-            request_id: 4,
-            action: Action::Cancel { lease: Some(4) },
-        };
-        let (_tx, receiver) = mpsc::channel();
-        let mut search = Search {
-            attached: true,
-            draft: TextEdit::new("sample"),
-            lease: Some(4),
-            pending: Some(Pending::Value(stop.clone(), receiver)),
-            phase: Phase::Stopping,
-            ..Search::default()
-        };
-        assert!(!search.accept_delivery(Receipt::Value(Delivery {
-            request: old,
-            result: Ok(Reply::Batch(batch(4, Outcome::Complete, &["late"]))),
-        })));
-        assert!(search.pending.is_some() && !search.can_start() && !search.stop_available());
-        assert!(search.hits.is_empty());
-        assert!(search.accept_delivery(Receipt::Value(Delivery {
-            request: stop.clone(),
-            result: Err(Error::Stale)
-        })));
-        assert!(search.pending.is_none() && search.can_start() && !search.stop_available());
-        assert!(!search.accept_delivery(Receipt::Value(Delivery {
-            request: stop,
-            result: Ok(Reply::Cancelled)
-        })));
-    }
-
-    #[test]
-    fn all_uses_typed_origin_and_exact_key_for_stable_dedup_under_retention_cap() {
-        let hit = |key: &str, origin| AllHit {
-            key: key.into(),
-            origin,
-            preview: String::new(),
-        };
-        let mut search = Search {
-            mode: Mode::All,
-            ..Search::default()
-        };
-        search.complete_all(
-            AllAction::Start {
-                query: "sample".into(),
-            },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 8,
-                scanned_keys: 2,
-                outcome: Outcome::More,
-                hits: vec![
-                    hit("same", AllOrigin::Key),
-                    hit("same", AllOrigin::StringValue),
-                ],
-            })),
-        );
-        let mut hits = vec![
-            hit("same", AllOrigin::StringValue),
-            hit("same", AllOrigin::Key),
-        ];
-        hits.extend((0..MAX_HITS).map(|i| hit(&format!("other-{i}"), AllOrigin::Key)));
-        search.complete_all(
-            AllAction::Next { lease: 8 },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 8,
-                scanned_keys: MAX_HITS as u64 + 2,
-                outcome: Outcome::Complete,
-                hits,
-            })),
-        );
-        assert_eq!(search.hits.len(), MAX_HITS);
-        assert_eq!(search.hits[0].key, "same");
-        assert_eq!(search.hits[0].origin, Origin::Key);
-        assert_eq!(search.hits[1].key, "same");
-        assert_eq!(search.hits[1].origin, Origin::StringValue);
-        assert!(search.local_limit && status(&search).contains("partial"));
-        assert!(search.lease.is_none());
-    }
-
-    #[test]
-    fn mode_switch_waits_for_exact_all_pending_start_cancel() {
-        use std::sync::mpsc;
-        let owner = Owner {
-            connection_id: "synthetic".into(),
-            session_generation: 5,
-            db_index: 0,
-            pane_id: "db0".into(),
-            view_epoch: 6,
-        };
-        let opening = AllRequest {
-            owner: owner.clone(),
-            request_id: 7,
-            action: AllAction::Start {
-                query: "sample".into(),
-            },
-        };
-        let (_tx, receiver) = mpsc::channel();
-        let mut search = Search {
-            attached: true,
-            all_supported: true,
-            mode: Mode::All,
-            phase: Phase::Loading,
-            waiting_mode: Some((Mode::Value, true)),
-            pending: Some(Pending::All(opening.clone(), receiver)),
-            ..Search::default()
-        };
-        assert!(search.settle_mode().is_none() && !search.can_start());
-        let target = search
-            .all_cancel_target()
-            .expect("pending request ID is our target");
-        assert!(matches!(target, AllTarget::PendingStart { request_id: 7 }));
-        let cancel = AllRequest {
-            owner,
-            request_id: 8,
-            action: AllAction::Cancel { target },
-        };
-        let (_tx, receiver) = mpsc::channel();
-        search.pending = Some(Pending::All(cancel.clone(), receiver));
-        search.phase = Phase::Stopping;
-        assert!(!search.accept_delivery(Receipt::All(AllDelivery {
-            request: opening,
-            result: Err(Error::Stale),
-        })));
-        assert!(search.settle_mode().is_none());
-        assert!(search.accept_delivery(Receipt::All(AllDelivery {
-            request: cancel,
-            result: Ok(AllReply::Cancelled),
-        })));
-        assert_eq!(search.settle_mode(), Some((Mode::Value, true)));
-        assert_eq!(search.mode, Mode::Value);
-        assert!(search.hits.is_empty() && search.pending.is_none());
-    }
-
-    #[test]
-    fn all_presentation_uses_only_accepted_cumulative_stats_and_exact_previews() {
-        let hit = |key: &str, origin, preview: &str| AllHit {
-            key: key.into(),
-            origin,
-            preview: preview.into(),
-        };
-        let mut search = Search {
-            mode: Mode::All,
-            ..Search::default()
-        };
-        assert_eq!(search.all_scanned, None);
-        search.complete_all(
-            AllAction::Start {
-                query: "sample".into(),
-            },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 5,
-                scanned_keys: 0,
-                outcome: Outcome::More,
-                hits: vec![],
-            })),
-        );
-        assert_eq!(search.all_scanned, Some(0));
-        search.complete_all(
-            AllAction::Next { lease: 5 },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 5,
-                scanned_keys: 4,
-                outcome: Outcome::More,
-                hits: vec![
-                    hit("same", AllOrigin::Key, "same"),
-                    hit("same", AllOrigin::StringValue, "preview 界\n"),
-                ],
-            })),
-        );
-        search.complete_all(
-            AllAction::Next { lease: 5 },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 5,
-                scanned_keys: 9,
-                outcome: Outcome::Limit,
-                hits: vec![hit(
-                    "same",
-                    AllOrigin::StringValue,
-                    "duplicate cannot overwrite",
-                )],
-            })),
-        );
-        assert_eq!(search.all_scanned, Some(9));
-        assert_eq!(search.hits.len(), 2);
-        assert_eq!(search.hits[0].preview.as_deref(), Some("same"));
-        assert_eq!(search.hits[1].preview.as_deref(), Some("preview 界\n"));
-        assert_eq!(preview_line("preview 界\n"), r"preview 界\n");
-        assert!(status(&search).contains("partial"));
-        search.apply_mode(Mode::Value);
-        assert_eq!(search.all_scanned, None);
-        assert!(search.hits.is_empty());
-        search.accept_batch(None, batch(7, Outcome::Complete, &["value-key"]));
-        assert_eq!(search.all_scanned, None);
-        assert!(search.hits[0].preview.is_none());
-    }
-
-    #[test]
-    fn all_header_preserves_idle_scope_and_shows_only_accepted_facts_and_real_status() {
-        let mut search = Search {
-            mode: Mode::All,
-            ..Search::default()
-        };
-        let heading = all_heading(&search).unwrap();
-        assert_eq!(heading.status, ALL_SCOPE);
-        assert_eq!(heading.facts, None);
-        assert!(!heading.query_too_long);
-        search.complete_all(
-            AllAction::Start {
-                query: "sample".into(),
-            },
-            Ok(AllReply::Batch(AllBatch {
-                lease: 3,
-                scanned_keys: 0,
-                outcome: Outcome::More,
-                hits: vec![],
-            })),
-        );
-        let heading = all_heading(&search).unwrap();
-        assert_eq!(heading.facts, Some((0, 0)));
-        assert!(heading.status.contains("Continue"));
-        search.all_draft = TextEdit::new("界".repeat(100));
-        assert!(all_heading(&search).unwrap().query_too_long);
-        search.complete_all(
-            AllAction::Cancel {
-                target: AllTarget::Lease(3),
-            },
-            Ok(AllReply::Cancelled),
-        );
-        let heading = all_heading(&search).unwrap();
-        assert_eq!(heading.facts, Some((0, 0)));
-        assert!(heading.status.contains("stopped"));
-        search.apply_mode(Mode::Value);
-        assert!(all_heading(&search).is_none());
-    }
-}
+#[path = "native_kv_string_search/tests.rs"]
+mod tests;

@@ -17,11 +17,11 @@
 //! `content-view-create-user-dialog`; each with `-body`, `-context`, `-cancel`,
 //! `-confirm`, plus React's `sql-file-execute` / `sql-file-status`.
 
+use crate::ui::button::{self, KeyedButton};
 use std::rc::Rc;
 
-use rune::tok::type_;
-use rune::{row, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, TextEdit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
@@ -42,7 +42,6 @@ use crate::views::import_dialog::{
 };
 
 /// React's export capability union (mirrors `lib/exportCapability.ts`).
-#[allow(dead_code)] // VM surface; removed when the child dialog port lands
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExportCapability {
     None,
@@ -52,7 +51,6 @@ pub enum ExportCapability {
 }
 
 /// React `ConnectionContext` fields the dialogs actually read.
-#[allow(dead_code)] // VM surface; removed when the child dialog port lands
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DialogConnectionCtx {
     pub db_session_id: String,
@@ -62,7 +60,6 @@ pub struct DialogConnectionCtx {
 }
 
 /// React `ContentViewDialogsProps` as a cloneable value.
-#[allow(dead_code)] // VM surface; removed when the child dialog port lands
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DialogsVm {
     pub conn_ctx: Option<DialogConnectionCtx>,
@@ -91,7 +88,6 @@ pub struct DialogsVm {
 /// The callbacks React hands to the child dialogs, flattened into one enum a
 /// host can dispatch. The `onCreated` variants stand for the post-success side
 /// effects (schema reload / privileges panel refresh).
-#[allow(dead_code)] // VM surface; removed when the child dialog port lands
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DialogAction {
     CloseExport,
@@ -113,7 +109,6 @@ pub enum DialogAction {
 
 /// Compose every open dialog into `layer` (a closed React `Dialog` mounts
 /// nothing, so the open gate is applied here too).
-#[allow(dead_code)] // reusable component; mounted by views::content_view
 pub fn build<S: 'static>(
     vm: &DialogsVm,
     dark: bool,
@@ -126,7 +121,6 @@ pub fn build<S: 'static>(
 /// Same host with an optional real ExportDialog snapshot. The standalone
 /// `build` keeps T223's structural shell; a host that owns the export form can
 /// compose the real dialog here.
-#[allow(dead_code)] // composition entry point; remove when the host owns the export form.
 pub fn build_with_export<S: 'static>(
     vm: &DialogsVm,
     dark: bool,
@@ -141,7 +135,6 @@ pub fn build_with_export<S: 'static>(
 /// import shell stays in [`build`]; a host that owns the import VM composes the
 /// real port here. Its actions map onto T223's existing callback surface so
 /// callers keep their contract.
-#[allow(dead_code)] // composition entry point; remove when the host owns the import wizard.
 pub fn build_with_import<S: 'static>(
     vm: &DialogsVm,
     dark: bool,
@@ -206,9 +199,7 @@ fn build_with_options<S: 'static>(
                 on_action,
                 &body,
                 None,
-                Button::new(t("export.export"))
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::ExtraLarge)
+                button::extra_large(t("export.export"), ButtonVariant::Contrast)
                     .on_press(close(on_action, DialogAction::CloseExport))
                     .build(k),
                 dark,
@@ -231,9 +222,7 @@ fn build_with_options<S: 'static>(
             on_action,
             &body,
             None,
-            Button::new(t("export.export"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("export.export"), ButtonVariant::Contrast)
                 .on_press(close(on_action, DialogAction::CloseBatchExport))
                 .build(k),
             dark,
@@ -300,9 +289,7 @@ fn build_with_options<S: 'static>(
                 on_action,
                 &body,
                 Some("import-summary"),
-                Button::new(t("import.import"))
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::ExtraLarge)
+                button::extra_large(t("import.import"), ButtonVariant::Contrast)
                     .on_press(close(on_action, import_action))
                     .build(k),
                 dark,
@@ -434,22 +421,17 @@ fn shell<S: 'static>(
         .width(480.0)
         .body_max_height(280.0)
         .child(
-            row().key(format!("{key}-body")).w_full().min_w(0.0).child(
-                text(context.to_owned())
+            crate::ui::layout::flexible_row(format!("{key}-body")).child(
+                crate::ui::typography::secondary_label(theme, context.to_owned())
                     .key(text_key)
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary)
                     .wrap()
                     .min_w(0.0),
             ),
         )
         .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
                 .on_press(close(on_action, close_action(key)))
-                .build(k)
-                .key(format!("{key}-cancel")),
+                .build_keyed(k, format!("{key}-cancel")),
         )
         .footer(confirm.key(format!("{key}-confirm")));
     dialog = dialog.on_close(close(on_action, close_action(key)));

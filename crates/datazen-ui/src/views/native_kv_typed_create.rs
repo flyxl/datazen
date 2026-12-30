@@ -1,6 +1,8 @@
 //! Explicit create-only review for one initial Redis value.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
 use crate::ui::dialog::Dialog;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_kv::{KvCreateKeyOutcome, KvCreateKeyValue, KvReadKind, KvReply};
 use rune::{
     col, row, text,
@@ -240,11 +242,7 @@ fn action(
     theme: Theme,
     handler: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
-    crate::ui::dialog::focused_enter(
-        control(key, label, theme).on_press_tx(handler.clone()),
-        key.into(),
-        handler,
-    )
+    crate::ui::dialog::on_activate(control(key, label, theme), key.into(), handler)
 }
 
 fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
@@ -256,7 +254,7 @@ fn editable_part(s: &mut AppState, part: u8) -> &mut TextEdit {
             1 => &mut d.primary,
             _ => &mut d.secondary,
         })
-        .unwrap_or(&mut s.native_kv_unused_input)
+        .unwrap_or(&mut s.detached_input)
 }
 
 fn confirmation(key: &str, initial: &Initial, db: u32) -> String {
@@ -321,15 +319,11 @@ pub(super) fn launcher(vm: &KvWorkbench, theme: Theme) -> Option<El> {
 /// Keep the existing per-kind tools shortcuts; both entry points open the same modal.
 pub(super) fn tools_entry(vm: &KvWorkbench, theme: Theme) -> Option<El> {
     route(vm)?;
-    let mut root = col()
-        .key("native-kv-typed-create")
-        .w_full()
-        .min_w(0.0)
-        .gap(5.0);
+    let mut root = crate::ui::layout::flexible_stack("native-kv-typed-create", 5.0);
     if vm.tools.request.is_some() {
         return Some(root);
     }
-    let mut buttons = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
+    let mut buttons = row().fit_width().gap(6.0).flex_wrap();
     for (key, label, kind) in [
         ("native-kv-create-hash", "Create Hash", Kind::Hash),
         ("native-kv-create-list", "Create List", Kind::List),
@@ -347,8 +341,7 @@ pub(super) fn status(vm: &KvWorkbench, theme: Theme) -> Option<El> {
     vm.typed_create.notice.map(|notice| {
         text(notice)
             .key("native-kv-typed-create-status")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .color(theme.text)
             .wrap()
     })
@@ -409,16 +402,14 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
     .on_close_tx_with_focused_enter(close);
     if let Some((key, initial)) = &draft.reviewed {
         return Some(
-            base.child(
-                text(format!("Review {} creation", draft.kind.label()))
-                    .font(type_::LABEL)
-                    .color(kit.c.text_base),
-            )
+            base.child(kit.base_text(
+                format!("Review {} creation", draft.kind.label()),
+                type_::LABEL,
+            ))
             .child(
                 text(confirmation(key, initial, draft.db))
                     .key("native-kv-typed-create-summary")
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .color(kit.c.text_base)
                     .wrap_anywhere(),
             )
@@ -468,7 +459,7 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
             )),
         );
     }
-    let mut kinds = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
+    let mut kinds = row().fit_width().gap(6.0).flex_wrap();
     for (key, kind) in [
         ("native-kv-typed-kind-string", Kind::String),
         ("native-kv-typed-kind-hash", Kind::Hash),
@@ -502,14 +493,11 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
             (kit.c.surface_weak, kit.c.text_muted)
         };
         col()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(3.0)
             .child(
-                text(label)
+                kit.base_text(label, type_::LABEL)
                     .key(format!("{key}-label"))
-                    .font(type_::LABEL)
-                    .color(kit.c.text_base)
                     .wrap(),
             )
             .child(
@@ -527,14 +515,11 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
             )
     };
     let mut body = col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(8.0)
         .child(
-            text("Type")
-                .key("native-kv-typed-create-type-label")
-                .font(type_::LABEL)
-                .color(kit.c.text_base),
+            kit.base_text("Type", type_::LABEL)
+                .key("native-kv-typed-create-type-label"),
         )
         .child(kinds)
         .child(field(
@@ -606,7 +591,7 @@ mod tests {
 
     #[test]
     fn only_the_matching_modal_string_ack_is_consumed_and_unknown_is_honest() {
-        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        let mut vm = KvWorkbench::new("fixture".into(), 2);
         vm.lease_confirmed = true;
         vm.writable = true;
         vm.overview_visible = false;
@@ -646,7 +631,7 @@ mod tests {
 
     #[test]
     fn overview_launcher_requires_exact_acknowledged_current_tab() {
-        let mut vm = KvWorkbench::new(super::super::NativeKvDriver::Redis, "fixture".into(), 2);
+        let mut vm = KvWorkbench::new("fixture".into(), 2);
         vm.lease_confirmed = true;
         vm.writable = true;
         vm.pane.db_index = Some(2);

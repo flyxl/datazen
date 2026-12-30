@@ -1,7 +1,10 @@
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::collections::HashSet;
 
-use rune::{col, row, text, tok::Family, El, TextStyle, Transition, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, row, tok::Family, El, Transition, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -49,7 +52,7 @@ pub(super) fn view(
         .height(if sync { 32.0 } else { HEIGHT })
         .pad_x(10.0)
         .radius(9.0)
-        .text_style(TextStyle::new(12.0, 400.0).lh(16.0).family(Family::Mono))
+        .text_style(crate::ui::typography::SMALL.family(Family::Mono))
         .fill(c.surface_inset)
         .border(1.0, c.edge)
         .placeholder(label("namePlaceholder"))
@@ -118,11 +121,7 @@ pub(super) fn view(
             .h(HEIGHT)
             .radius(9.0)
     };
-    let field_label = |caption| {
-        text(caption)
-            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-            .color(c.fg_muted)
-    };
+    let field_label = |caption| styled_text(caption, crate::ui::typography::SMALL, c.fg_muted);
     let name = col()
         .w(0.0)
         .min_w(0.0)
@@ -174,10 +173,7 @@ pub(super) fn view(
         .w(100.0)
         .transition(Transition::none())
     });
-    let controls = col()
-        .key(format!("{prefix}-profile-controls"))
-        .w_full()
-        .gap(8.0)
+    let controls = crate::ui::layout::stack(format!("{prefix}-profile-controls"), 8.0)
         .padding(12.0)
         .radius(12.0)
         .fill(c.surface_alt)
@@ -205,11 +201,9 @@ pub(super) fn view(
         })
         .or_else(|| form.busy().then(|| t("common.loading").to_owned()));
     controls.children(message.map(|message| {
-        text(message)
+        styled_text(message, k.ty.text_small, c.fg_muted)
             .key(format!("{prefix}-profile-status"))
             .role("status")
-            .font(k.ty.text_small)
-            .color(c.fg_muted)
             .wrap()
     }))
 }
@@ -231,12 +225,7 @@ pub(super) fn mount_error(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     Dialog::new("migration-profile-error-dialog", t("common.error"))
         .open(true)
         .fit()
-        .child(
-            text(error)
-                .font(k.ty.text_small)
-                .color(k.c.danger.fg)
-                .wrap(),
-        )
+        .child(k.error_text(error, k.ty.text_small).wrap())
         .footer(super::wizard_chrome::nav_button(
             "migration-profile-error-ok",
             t("common.ok"),
@@ -264,14 +253,11 @@ fn profile_button(
     } else {
         kit(dark)
     };
-    let mut button = Button::new(title)
-        .variant(variant)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(action.is_none());
+    let mut button = button::extra_large(title, variant).disabled(action.is_none());
     if let Some(action) = action {
         button = button.on_press_tx(action);
     }
-    let element = button.build(k).key(key.clone()).h(height).px(8.0);
+    let element = button.build_keyed(k, key.clone()).h(height).px(8.0);
     if let Some(action) = action {
         focused_enter(element, key, action)
     } else {

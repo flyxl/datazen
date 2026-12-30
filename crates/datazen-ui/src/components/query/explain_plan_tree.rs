@@ -42,24 +42,25 @@
 //! Detail lines are keyed by index, not by `detail.key`, so two details with
 //! the same key cannot collide into duplicate element keys.
 
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::{collections::HashSet, rc::Rc};
 
-use rune::{col, el, icon, row, text, Color, El, Key, KeyEvent, ScrollSpec, TextStyle};
+use rune::{col, el, icon, text, Color, El, Key, KeyEvent, ScrollSpec, TextStyle};
 use rune_kit::Kit;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::code_palette;
 
 /// Node ids explicitly toggled away from their depth default. Empty means
 /// every node uses `depth < 2`.
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub type ExpandOverrides = HashSet<String>;
 
 /// One `ExplainPlanNode` view model (React `types.ExplainPlanNode`).
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub struct ExplainPlanNode {
     pub id: String,
     pub label: String,
@@ -71,7 +72,6 @@ pub struct ExplainPlanNode {
 }
 
 /// React's `useState(depth < 2)` default.
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub fn default_expanded(depth: u32) -> bool {
     depth < 2
 }
@@ -79,13 +79,11 @@ pub fn default_expanded(depth: u32) -> bool {
 /// Whether a node is expanded: its lazy depth default, flipped when the id is
 /// present in the override set. A node with no children is never rendered as
 /// expandable, but the answer is still well-defined for tests and callers.
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub fn is_node_expanded(overrides: &ExpandOverrides, id: &str, depth: u32) -> bool {
     default_expanded(depth) ^ overrides.contains(id)
 }
 
 /// Flip one node's expansion in `S` without seeding the whole tree.
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub fn toggle_node(overrides: &mut ExpandOverrides, id: impl Into<String>) {
     let id = id.into();
     if !overrides.remove(&id) {
@@ -97,7 +95,6 @@ type ToggleFn<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// The explain plan tree. `read_overrides` and `toggle` locate the expansion
 /// state in the app's `S`; no expansion state is stored on this struct.
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 pub struct ExplainPlanTree<S: 'static> {
     key: String,
     plan_tree: Option<ExplainPlanNode>,
@@ -106,7 +103,6 @@ pub struct ExplainPlanTree<S: 'static> {
     scroll_in_parent: bool,
 }
 
-#[allow(dead_code)] // reusable component; wired by the Explain view track
 impl<S: 'static> ExplainPlanTree<S> {
     pub fn new(
         plan_tree: Option<ExplainPlanNode>,
@@ -122,11 +118,10 @@ impl<S: 'static> ExplainPlanTree<S> {
         }
     }
 
-    /// Override the key prefix (two trees can then share one state slot safely
-    /// only if their node ids differ; ids are otherwise the identity).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two trees can then share one state slot safely
+        /// only if their node ids differ; ids are otherwise the identity).
+        pub key: impl Into<String> => Into::into;
     }
 
     /// Let a bounded outer output pane own the vertical scroll.
@@ -176,9 +171,7 @@ impl<S: 'static> ExplainPlanTree<S> {
             .w_full()
             .min_w(0.0)
             .padding(8.0)
-            .radius(k.radius.sm)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
+            .framed(k, k.radius.sm, k.c.layer_01)
             .child(render_node(&root, 0, &ctx));
         let rows = if self.scroll_in_parent {
             rows.key(format!("{}-rows", self.key))
@@ -190,12 +183,7 @@ impl<S: 'static> ExplainPlanTree<S> {
                 })
         };
 
-        col()
-            .key(self.key)
-            .w_full()
-            .gap(6.0)
-            .child(title)
-            .child(rows)
+        layout::stack(self.key, 6.0).child(title).child(rows)
     }
 }
 
@@ -238,25 +226,19 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
     };
 
     // Header: label + optional cost/rows badges.
-    let mut header = row()
-        .key(format!("{base}-header"))
-        .w_full()
+    let mut header = layout::full_row(format!("{base}-header"))
         .flex_wrap()
         .items_center()
         .gap(6.0)
         .child(
-            text(node.label.clone())
+            crate::ui::typography::strong_caption(k, node.label.clone())
                 .key(format!("{base}-label"))
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_base)
                 .shrink(),
         );
     if let Some(cost) = node.cost {
         header = header.child(
-            text(format!("cost {cost:.2}"))
+            k.accent_text(format!("cost {cost:.2}"), ctx.badge_font)
                 .key(format!("{base}-cost"))
-                .font(ctx.badge_font)
-                .color(k.c.text_accent)
                 .fill(k.alpha(k.c.bg_accent, 0.10))
                 .radius(4.0)
                 .px(6.0)
@@ -265,10 +247,8 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
     }
     if let Some(rows) = node.rows {
         header = header.child(
-            text(format!("rows {rows}"))
+            styled_text(format!("rows {rows}"), ctx.badge_font, ctx.purple)
                 .key(format!("{base}-rows"))
-                .font(ctx.badge_font)
-                .color(ctx.purple)
                 .fill(ctx.purple_fill)
                 .radius(4.0)
                 .px(6.0)
@@ -277,37 +257,25 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
     }
 
     // Body: header followed by at most six `key: value` detail lines.
-    let mut body = col()
-        .key(format!("{base}-body"))
-        .min_w(0.0)
-        .grow(1.0)
+    let mut body = layout::split_column(format!("{base}-body"))
         .gap(2.0)
         .child(header);
     if !node.details.is_empty() {
-        let mut details = col()
-            .key(format!("{base}-details"))
-            .w_full()
-            .min_w(0.0)
+        let mut details = layout::flexible_column(format!("{base}-details"))
             .mt(2.0)
             .gap(2.0);
         for (i, (detail_key, detail_value)) in node.details.iter().take(6).enumerate() {
-            let line = row()
-                .key(format!("{base}-detail-{i}"))
-                .w_full()
+            let line = layout::full_row(format!("{base}-detail-{i}"))
                 .items_start()
                 .gap(4.0)
                 .child(
-                    text(format!("{detail_key}: "))
+                    k.muted_text(format!("{detail_key}: "), ctx.detail_font)
                         .key(format!("{base}-detail-{i}-key"))
-                        .font(ctx.detail_font)
-                        .color(k.c.text_muted)
                         .shrink(),
                 )
                 .child(
-                    text(detail_value.clone())
+                    k.faint_text(detail_value.clone(), ctx.detail_font)
                         .key(format!("{base}-detail-{i}-value"))
-                        .font(ctx.detail_font)
-                        .color(k.c.text_faint)
                         .wrap()
                         .min_w(0.0)
                         .grow(1.0),
@@ -318,9 +286,7 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
     }
 
     // Only a branch is clickable/focusable; a leaf row is inert as a toggle.
-    let mut row_el = row()
-        .key(format!("{base}-row"))
-        .w_full()
+    let mut row_el = layout::full_row(format!("{base}-row"))
         .items_start()
         .gap(4.0)
         .pl(depth as f32 * 12.0)
@@ -353,9 +319,9 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
 
     // The wrapper is a column: React's `<div className="selectable">` stacks
     // the row above its children. `el()` would default to a horizontal layout.
-    let mut wrapper = col().key(base.clone()).w_full().child(row_el);
+    let mut wrapper = layout::full_column(base.clone()).child(row_el);
     if expanded {
-        let mut children = col().key(format!("{base}-children")).w_full();
+        let mut children = layout::full_column(format!("{base}-children"));
         for child in &node.children {
             children = children.child(render_node(child, depth + 1, ctx));
         }

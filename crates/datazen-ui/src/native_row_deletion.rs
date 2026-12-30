@@ -1,7 +1,8 @@
 //! Confirmation and staging for a row selected in the live table grid.
+use crate::ui::typography::styled_text;
 use crate::{i18n::t, ui::confirm_dialog::ConfirmDialog, AppState};
 use datazen_ui_api::RowEdit;
-use rune::{row, text, Color, El, TextStyle, Tx};
+use rune::{Color, El, TextStyle, Tx};
 
 const ACTION: &str = "table-delete-row";
 const DIALOG: &str = "table-delete-row-confirm";
@@ -156,16 +157,12 @@ pub(crate) fn button(state: &AppState, ink: Color) -> Option<El> {
         }
         t("dataTable.deleteRow")
     };
-    let button = row()
-        .key(ACTION)
-        .role("button")
+    let button = crate::ui::button::action(ACTION, label)
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(label)
-        .focusable(true)
         .h(24.0)
         .px(8.0)
         .center_y()
-        .child(text(label).font(TextStyle::new(12.0, 400.0)).color(ink))
+        .child(styled_text(label, TextStyle::new(12.0, 400.0), ink))
         .on_press_tx(AppState::toggle_row_deletion);
     Some(crate::ui::dialog::focused_enter(
         button,

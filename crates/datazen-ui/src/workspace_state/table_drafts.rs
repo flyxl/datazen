@@ -1,7 +1,11 @@
 //! Transfer ownership of dirty pages between the mounted grid and their tabs.
 //! Clean pages still use the normal read path on selection.
-use super::*;
+use crate::data_grid::DataGrid;
+use crate::state_def::AppState;
+use datazen_ui_api::WorkspaceApi;
+use datazen_ui_api::{ColumnFilter, NativeTablePage, TabKind};
 use datazen_ui_api::{FilterCondition, FilterConnector, NativeStructureTarget};
+use rune::TextEdit;
 use std::collections::HashMap;
 
 #[derive(PartialEq)]
@@ -55,11 +59,7 @@ impl TableDrafts {
 
 impl AppState {
     fn table_draft_owner(&self, id: u32) -> Option<Owner> {
-        let tab = self
-            .tabs
-            .tabs()
-            .iter()
-            .find(|t| t.id == id && t.kind == TabKind::Table)?;
+        let tab = self.tabs.get(id).filter(|t| t.kind == TabKind::Table)?;
         Some(Owner {
             tab: tab.id,
             connection: self

@@ -178,50 +178,30 @@ pub struct SessionHandle {
     pub runtime_epoch: Id,
 }
 
-/// React `TransactionState` — `'none' | 'active' | 'aborted' |
-/// 'unknown' | 'unsupported'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TransactionState {
-    None,
-    Active,
-    Aborted,
-    Unknown,
-    Unsupported,
-}
-
-impl TransactionState {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Active => "active",
-            Self::Aborted => "aborted",
-            Self::Unknown => "unknown",
-            Self::Unsupported => "unsupported",
-        }
+wire_enum! {
+    /// React `TransactionState` — `'none' | 'active' | 'aborted' |
+    /// 'unknown' | 'unsupported'`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum TransactionState {
+        None => "none",
+        Active => "active",
+        Aborted => "aborted",
+        Unknown => "unknown",
+        Unsupported => "unsupported",
     }
 }
 
-/// React `SessionContext.confidence`'s inline union `'confirmed' |
-/// 'partial' | 'unknown'` — how certainly the driver observed the context.
-/// React declares it inline with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SessionContextConfidence {
-    Confirmed,
-    Partial,
-    Unknown,
-}
-
-impl SessionContextConfidence {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Confirmed => "confirmed",
-            Self::Partial => "partial",
-            Self::Unknown => "unknown",
-        }
+wire_enum! {
+    /// React `SessionContext.confidence`'s inline union `'confirmed' |
+    /// 'partial' | 'unknown'` — how certainly the driver observed the context.
+    /// React declares it inline with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum SessionContextConfidence {
+        Confirmed => "confirmed",
+        Partial => "partial",
+        Unknown => "unknown",
     }
 }
 
@@ -316,24 +296,16 @@ pub struct RuntimeResultBinding {
     pub execution_id: Id,
 }
 
-/// React `StatementResultSource.writableMapping`'s inline union
-/// `'verified' | 'readOnly'` — the confirmed strength of a writable
-/// mapping. `ReadOnly` is an honest downgrade, not a failure. React
-/// declares it inline with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WritableMapping {
-    Verified,
-    ReadOnly,
-}
-
-impl WritableMapping {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Verified => "verified",
-            Self::ReadOnly => "readOnly",
-        }
+wire_enum! {
+    /// React `StatementResultSource.writableMapping`'s inline union
+    /// `'verified' | 'readOnly'` — the confirmed strength of a writable
+    /// mapping. `ReadOnly` is an honest downgrade, not a failure. React
+    /// declares it inline with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum WritableMapping {
+        Verified => "verified",
+        ReadOnly => "readOnly",
     }
 }
 
@@ -351,23 +323,14 @@ pub struct StatementResultSource {
 
 // ── The jobs leg (`types/jobs.ts`) ────────────────────────────────────────
 
-/// React `ResultCompleteness` — `'pending' | 'complete' | 'truncated'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ResultCompleteness {
-    Pending,
-    Complete,
-    Truncated,
-}
-
-impl ResultCompleteness {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Complete => "complete",
-            Self::Truncated => "truncated",
-        }
+wire_enum! {
+    /// React `ResultCompleteness` — `'pending' | 'complete' | 'truncated'`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ResultCompleteness {
+        Pending => "pending",
+        Complete => "complete",
+        Truncated => "truncated",
     }
 }
 

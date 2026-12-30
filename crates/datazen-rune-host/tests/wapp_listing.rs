@@ -6,6 +6,7 @@
 use datazen::workspace_apps::{manager::WappManager, summary::WappSummary as OriginalSummary};
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{app_poll, i18n::t, start_shared_app_state, view, AppState, Section};
+use datazen_ui_api::ports::ExtensionPort;
 use datazen_ui_api::{types::wapp::WappSummary, DesktopAdapter, WappListError};
 use rune::{Env, Runtime};
 use serde_json::json;
@@ -205,9 +206,12 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     );
     let toggle = "extension-card-test.workspace-toggle";
     assert!(visible(&rt, toggle).unwrap().focusable);
+    // The file marker changes before the worker reply re-enables the card.
+    let toggle_ready =
+        |rt: &Runtime<AppState>| visible(rt, toggle).is_some_and(|node| node.focusable);
     press(&mut rt, toggle);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while enabled.join(".enabled").exists() {
+    while enabled.join(".enabled").exists() || !toggle_ready(&rt) {
         assert!(Instant::now() < deadline, "disable action did not finish");
         std::thread::sleep(Duration::from_millis(5));
         rt.frame(1.0 / 60.0);
@@ -215,7 +219,7 @@ fn stock_registry_uses_original_validated_rows_and_retains_last_good_on_corrupti
     assert!(!rt.state.wapps[0].enabled);
     press(&mut rt, toggle);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !enabled.join(".enabled").exists() {
+    while !enabled.join(".enabled").exists() || !toggle_ready(&rt) {
         assert!(Instant::now() < deadline, "enable action did not finish");
         std::thread::sleep(Duration::from_millis(5));
         rt.frame(1.0 / 60.0);

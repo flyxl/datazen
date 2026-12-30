@@ -1,13 +1,7 @@
-//! The `windows/dashboard` subtree ports (AddToDashboardDialog is its first;
-//! the drawers / DashboardPanel land with their own tasks).
+//! Dashboard creation, selection, report editing and run history.
 
 pub mod add_to_dashboard_dialog;
-// T069: the chart widget tile (header switches, the eight body states, the
-// expand overlay with the axis-configurator seam).
 pub mod chart_widget_tile;
-// T112: the dashboards page body (the board tab strip, the toolbar, the
-// widget grid of tiles, the run-history drawer mount, the delete
-// confirmations; the editor drawer is the T201 seam).
 pub mod dashboard_panel;
 // T146: the scheduled-refresh authorization card (grant load, the
 // authorized-until status line, the authorize/revoke guards).
@@ -27,6 +21,7 @@ pub(crate) mod native_attach;
 pub(super) mod native_delete;
 mod native_integer_tile;
 pub(crate) mod native_legacy_report;
+mod native_overlay;
 mod native_projection_axes;
 mod native_projection_series;
 pub(super) mod native_query_history;

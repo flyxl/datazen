@@ -60,12 +60,12 @@
 //! | item (React `workspace-nav-item` + `data-page-key={page.key}`) | `workspace-nav-item-<page.key>` |
 //! | item icon / title / description | `-icon` (the T017 port's key), `-title`, `-desc` |
 
-#![allow(dead_code)] // reusable port; wired by the workspace host tracks
-
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextCase, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
+use rune::{col, text, El, ScrollSpec, TextCase, TextStyle};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -137,30 +137,17 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         }
     }
 
-    /// The `width` prop (pixels) for the resizable sidebar; without it the
-    /// rail keeps its fixed `w-[180px]`.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
-    }
-
-    /// The `onOpenExtensions` prop — the empty-state button's host slot.
-    pub fn on_open_extensions(mut self, slot: OpenExtensionsSlot<S>) -> Self {
-        self.on_open_extensions = Some(slot);
-        self
-    }
-
-    /// The per-item host slot the press routes through (React's
-    /// `openWappPage`). Hosts without page execution display disabled items.
-    pub fn on_open_page(mut self, slot: OpenWappPageSlot<S>) -> Self {
-        self.on_open_page = Some(slot);
-        self
-    }
-
-    /// The items' icon picture wire (the T017 port's `WappIconImages`).
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
+    crate::ui::setters! {
+        /// The `width` prop (pixels) for the resizable sidebar; without it the
+        /// rail keeps its fixed `w-[180px]`.
+        pub width: f32 => Some;
+        /// The `onOpenExtensions` prop — the empty-state button's host slot.
+        pub on_open_extensions: OpenExtensionsSlot<S> => Some;
+        /// The per-item host slot the press routes through (React's
+        /// `openWappPage`). Hosts without page execution display disabled items.
+        pub on_open_page: OpenWappPageSlot<S> => Some;
+        /// The items' icon picture wire (the T017 port's `WappIconImages`).
+        pub images: WappIconImages => Some;
     }
 
     /// Build the rail at the given theme.
@@ -208,11 +195,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
     /// justify-center gap-3 px-3 pb-6 text-center` — the guidance over the
     /// optional jump-to-extensions button.
     fn empty_state(&self, k: &'static rune_kit::Kit) -> El {
-        let mut empty = col()
-            .key("workspace-navigator-empty")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        let mut empty = crate::ui::layout::pane("workspace-navigator-empty")
             .center()
             .gap(12.0) // gap-3
             .px(12.0) // px-3
@@ -235,12 +218,9 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
             // onClick={onOpenExtensions}>` — secondary (transparent + edge
             // border + fg text) is the kit's Outline skin (the T022/T067
             // mapping) and sm (h-7 = 28pt) is the kit's Large height.
-            let button = Button::new(t("workspace.openExtensions"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Large)
+            let button = button::large(t("workspace.openExtensions"), ButtonVariant::Outline)
                 .on_press(move |state: &mut S| slot(state))
-                .build(k)
-                .key("workspace-open-extensions")
+                .build_keyed(k, "workspace-open-extensions")
                 .shrink();
             empty = empty.child(button);
         }
@@ -303,17 +283,13 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         // truthiness check, so an empty string renders nothing either.
         if let Some(description) = page.description.as_deref().filter(|d| !d.is_empty()) {
             lines = lines.child(
-                text(description.to_owned())
+                k.muted_text(description.to_owned(), TextStyle::new(10.0, 400.0))
                     .key(format!("{item_key}-desc"))
-                    .font(TextStyle::new(10.0, 400.0))
-                    .color(k.c.text_muted)
                     .truncate(),
             );
         }
 
-        let mut item = row()
-            .key(item_key)
-            .w_full()
+        let mut item = crate::ui::layout::full_row(item_key)
             .items_start()
             .gap(8.0) // gap-2
             .radius(k.radius.md) // rounded-md

@@ -4,10 +4,13 @@
 //! Its owner applies each typed edit to the identity/revision used to build
 //! the view. A picker is transient and must be cleared on scope/overlay loss.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{col, row, El, ScrollSpec, Tx};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::{
     i18n::t,
@@ -133,8 +136,7 @@ pub(super) fn editor<S: 'static>(
     );
 
     let mut ys = col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(4.0)
         .child(caption(t("chart.yAxis"), k));
     for (at, y) in view.y_axes.iter().enumerate() {
@@ -165,11 +167,10 @@ pub(super) fn editor<S: 'static>(
             layers,
         );
         let mut controls = row()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(4.0)
             .center_y()
-            .child(col().grow(1.0).min_w(0.0).child(select));
+            .child(col().flex_width().child(select));
         if view.y_axes.len() > 1 {
             controls = controls.child(remove(
                 key(&format!("remove-y-{at}")),
@@ -215,17 +216,12 @@ pub(super) fn editor<S: 'static>(
                     .px(12.0)
                     .center_y()
                     .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-                    .child(
-                        text(t("chart.configPanel"))
-                            .font(k.ty.text_xsmall_medium)
-                            .color(k.c.text_base),
-                    ),
+                    .child(typography::strong_caption(k, t("chart.configPanel"))),
             )
             .child(
                 col()
                     .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
+                    .flex_height()
                     .gap(12.0)
                     .padding(12.0)
                     .scroll(ScrollSpec {
@@ -244,10 +240,7 @@ pub(super) fn editor<S: 'static>(
 }
 
 fn caption(label: &str, k: &Kit) -> El {
-    text(label.to_owned())
-        .font(k.ty.text_xsmall)
-        .color(k.c.text_muted)
-        .truncate()
+    typography::caption(k, label.to_owned()).truncate()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -308,13 +301,12 @@ fn remove<S: 'static>(
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular);
     if disabled {
-        return button.disabled(true).build(k).key(key).min_w(24.0);
+        return button.disabled(true).build_keyed(k, key).min_w(24.0);
     }
     let (cb, pointer_intent) = (edit.clone(), intent.clone());
     let button = button
         .on_press_tx(move |s: &mut S, tx| cb(s, tx, pointer_intent.clone()))
-        .build(k)
-        .key(key.clone())
+        .build_keyed(k, key.clone())
         .min_w(24.0);
     let cb = edit.clone();
     focused_enter(button, key, move |s: &mut S, tx| cb(s, tx, intent.clone()))
@@ -329,18 +321,14 @@ fn action<S: 'static>(
     edit: &Edit<S>,
     k: &Kit,
 ) -> El {
-    let button = Button::new(title)
-        .icon(icon)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small);
+    let button = crate::ui::button::small(title, ButtonVariant::Ghost).icon(icon);
     if disabled {
-        return button.disabled(true).build(k).key(key);
+        return button.disabled(true).build_keyed(k, key);
     }
     let (cb, pointer_intent) = (edit.clone(), intent.clone());
     let button = button
         .on_press_tx(move |s: &mut S, tx| cb(s, tx, pointer_intent.clone()))
-        .build(k)
-        .key(key.clone());
+        .build_keyed(k, key.clone());
     let cb = edit.clone();
     focused_enter(button, key, move |s, tx| cb(s, tx, intent.clone()))
 }

@@ -7,6 +7,7 @@
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::jobs::CancelToken;
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, Value};
+use datazen_driver_bundle::file::backup;
 use datazen_ui_api::ProgressSnapshot;
 
 mod server_backup;
@@ -24,7 +25,7 @@ struct JobOutput {
     path: PathBuf,
     body: String,
     compress: bool,
-    sqlite_backup_source: Option<String>,
+    backup_source: Option<String>,
 }
 
 struct StagedOutput {
@@ -71,17 +72,13 @@ impl FileJob {
         if self.snapshot().status != "running" {
             return Ok(());
         }
-        let source = output.sqlite_backup_source.as_deref();
+        let source = output.backup_source.as_deref();
         let staged = stage_output(&output.path, &output.body, source, output.compress)
             .map_err(|e| e.to_string())?;
         self.publish(staged, source)
     }
 
-    fn publish(
-        &self,
-        staged: StagedOutput,
-        sqlite_backup_source: Option<&str>,
-    ) -> Result<(), String> {
+    fn publish(&self, staged: StagedOutput, backup_source: Option<&str>) -> Result<(), String> {
         // Only publication and the terminal state share the lock with Stop.
         // A stopped job drops its temporary file and leaves the destination intact.
         let mut snapshot = self.snapshot();
@@ -98,7 +95,7 @@ impl FileJob {
                 // Existing-output backup keeps the normal overwrite semantics
                 // for a distinct file. Recheck the actual resolved destination
                 // before publication, after the potentially slow staging.
-                verify_sqlite_backup_destination(&destination, sqlite_backup_source)
+                backup::verify_destination(&destination, backup_source)
                     .map_err(|e| e.to_string())?;
                 file.persist(&destination)
                     .map_err(|e| e.error.to_string())?;
@@ -115,33 +112,13 @@ impl FileJob {
     }
 }
 
-fn verify_sqlite_backup_destination(path: &Path, source: Option<&str>) -> io::Result<()> {
-    if let Some(source) = source {
-        // A replacement may be a non-regular file; never try to open a pipe
-        // or device merely to compare its identity.
-        if !std::fs::metadata(path)?.is_file() {
-            return Err(io::Error::other("Choose a writable file for this job."));
-        }
-        let destination =
-            datazen_driver_sqlite::sqlite_existing_file_identity(path).map_err(|_| {
-                io::Error::other("Could not verify the existing SQLite backup output file.")
-            })?;
-        if destination == source {
-            return Err(io::Error::other(
-                "Choose a backup file different from the SQLite source database.",
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn stage_output(
     path: &Path,
     body: &str,
-    sqlite_backup_source: Option<&str>,
+    backup_source: Option<&str>,
     compress: bool,
 ) -> io::Result<StagedOutput> {
-    let (destination, permissions) = backup_destination(path, sqlite_backup_source)?;
+    let (destination, permissions) = backup_destination(path, backup_source)?;
     let parent = destination
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -156,7 +133,7 @@ fn stage_output(
     } else {
         file.write_all(body.as_bytes())?;
     }
-    let create_only = sqlite_backup_source.is_some() && permissions.is_none();
+    let create_only = backup_source.is_some() && permissions.is_none();
     if let Some(permissions) = permissions {
         file.as_file().set_permissions(permissions)?;
     }
@@ -170,7 +147,7 @@ fn stage_output(
 
 fn backup_destination(
     path: &Path,
-    sqlite_backup_source: Option<&str>,
+    backup_source: Option<&str>,
 ) -> io::Result<(PathBuf, Option<std::fs::Permissions>)> {
     // A save to an existing link still targets its file. Check write access
     // before staging: rename alone only requires access to the directory.
@@ -182,7 +159,7 @@ fn backup_destination(
             if !metadata.is_file() || metadata.permissions().readonly() {
                 return Err(io::Error::other("Choose a writable file for this job."));
             }
-            verify_sqlite_backup_destination(&destination, sqlite_backup_source)?;
+            backup::verify_destination(&destination, backup_source)?;
             std::fs::OpenOptions::new().write(true).open(&destination)?;
             Some(metadata.permissions())
         }
@@ -375,7 +352,7 @@ impl HostJobs {
                     let table = table.replace(['/', '\\'], "-");
                     dir.join(format!("export-{table}-{}.{format}", chrono::Utc::now().format("%Y%m%d-%H%M%S")))
                 });
-                Ok(JobOutput { path, body, compress: false, sqlite_backup_source: None })
+                Ok(JobOutput { path, body, compress: false, backup_source: None })
             },
         )
     }
@@ -383,13 +360,16 @@ impl HostJobs {
     pub fn spawn_backup(
         &self,
         registry: Arc<DriverRegistry>,
-        config: ConnectionConfig,
+        mut config: ConnectionConfig,
         database: String,
         expected_identity: String,
         path: PathBuf,
         compress: bool,
         options: datazen_driver_api::BackupDumpOptions,
     ) -> u64 {
+        // Both entry points reopen the source. Even a writable profile must
+        // leave the database and its journal mode untouched during a dump.
+        config.read_only = true;
         let first_log = format!("backup {}", config.name);
         self.spawn(
             registry,
@@ -398,16 +378,9 @@ impl HostJobs {
             first_log,
             async move |driver, handle, job| {
                 job.progress(30, "connected".into())?;
-                let identity = driver
-                    .physical_database_identity(handle, &database)
-                    .await
-                    .ok()
-                    .flatten()
-                    .ok_or("Could not verify the SQLite backup source file.")?;
+                let identity = backup::source_identity(driver, handle, &database).await?;
                 if identity != expected_identity {
-                    return Err(
-                        "The SQLite backup source file changed. Pick the output again.".into(),
-                    );
+                    return Err(backup::SOURCE_CHANGED.into());
                 }
                 let dump = driver
                     .dump_database_with_progress(handle, &database, &options, &mut |progress| {
@@ -419,7 +392,7 @@ impl HostJobs {
                     path,
                     body: dump,
                     compress,
-                    sqlite_backup_source: Some(identity),
+                    backup_source: Some(identity),
                 })
             },
         )
@@ -515,7 +488,7 @@ mod tests {
             path: path.to_owned(),
             body: body.to_owned(),
             compress: false,
-            sqlite_backup_source: None,
+            backup_source: None,
         }
     }
 
@@ -548,7 +521,7 @@ mod tests {
         let source = dir.path().join("live.db");
         let chosen = dir.path().join("new.sql");
         std::fs::write(&source, "source file identity fixture").unwrap();
-        let identity = datazen_driver_sqlite::sqlite_existing_file_identity(&source).unwrap();
+        let identity = datazen_driver_bundle::file::identity(&source).unwrap();
         let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::write(&chosen, "an intervening file").unwrap();
 
@@ -566,7 +539,7 @@ mod tests {
         let chosen = dir.path().join("old.sql");
         std::fs::write(&source, "source file identity fixture").unwrap();
         std::fs::write(&chosen, "a previous dump").unwrap();
-        let identity = datazen_driver_sqlite::sqlite_existing_file_identity(&source).unwrap();
+        let identity = datazen_driver_bundle::file::identity(&source).unwrap();
         let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::remove_file(&chosen).unwrap();
         std::fs::hard_link(&source, &chosen).unwrap();

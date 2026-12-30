@@ -90,14 +90,14 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
     // `every_key_the_ui_asks_for_exists` catches a typo in a call site, but not
     // a revert: hard-coding the label again removes the call and the scan stays
     // green (verified by mutation while auditing commit cb8e3f2b0). Pin the
-    // keys in the two files this track converted.
+    // keys to the live entry points and dialogs that display them.
     let connections = concat!(
         include_str!("../src/views/connections.rs"),
         include_str!("../src/components/connection/connection_import_fields.rs")
     );
     let modals = concat!(
         include_str!("../src/views/modals.rs"),
-        include_str!("../src/components/connection/new_connection_dialog.rs"),
+        include_str!("../src/views/navigator/navigator_toolbar.rs"),
         include_str!("../src/components/connection/connection_share_dialog.rs")
     );
     let files: [(&str, &str, &[&str]); 2] = [
@@ -173,19 +173,49 @@ fn the_connection_form_renders_translated_labels() {
 
 #[test]
 fn the_settings_and_navigation_views_still_ask_for_their_keys() {
+    use datazen_ui::settings_state::{SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS};
+
+    // Test the compiled navigation catalog so changes to its declaration
+    // syntax cannot hide missing keys or a section bound to the wrong label.
+    assert_eq!(
+        SETTINGS_SECTIONS.map(|s| (s.id, s.label_key, s.group)),
+        [
+            ("general", "settings.general", "app"),
+            ("appearance", "settings.appearance", "app"),
+            ("dataBrowsing", "settings.dataBrowsing", "app"),
+            ("editor", "settings.editor", "app"),
+            ("behavior", "settings.behavior", "app"),
+            ("logging", "settings.logging", "app"),
+            ("ai", "common.aiAssistant", "integration"),
+            ("prompts", "settings.prompts", "integration"),
+            ("mcpServer", "settings.mcp.title", "integration"),
+            ("mcpClient", "settings.mcpClient.title", "integration"),
+            ("tunnels", "settings.tunnels.title", "integration"),
+            ("extensions", "settings.extensions.title", "integration"),
+        ]
+    );
+    assert_eq!(
+        SETTINGS_NAV_GROUPS,
+        [
+            ("app", "settings.nav.group.app"),
+            ("integration", "settings.nav.group.integration"),
+        ]
+    );
     // Pin the call sites, not just the table: reverting a label to its English
     // literal removes the `t(...)` call and the key scan stays green. The
     // settings nav reads its labels from `SETTINGS_SECTIONS`, so pin the keys
     // there and the two calls that resolve them.
     let settings = concat!(
         include_str!("../src/views/settings.rs"),
+        include_str!("../src/views/query_favorites.rs"),
+        include_str!("../src/views/transfer_forms.rs"),
         include_str!("../src/views/settings/settings_content.rs"),
-        include_str!("../src/views/settings/data_browsing_live.rs")
+        include_str!("../src/views/settings/data_browsing_live.rs"),
+        include_str!("../src/views/settings/data_browsing_live/row_limits.rs")
     );
-    let settings_state = include_str!("../src/settings_state.rs");
     let types = include_str!("../src/types.rs");
     let navigation = include_str!("../src/views/navigator/navigator_toolbar.rs");
-    let files: [(&str, &str, &[&str]); 4] = [
+    let files: [(&str, &str, &[&str]); 3] = [
         (
             "views/settings.rs",
             settings,
@@ -198,26 +228,6 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
                 "t(\"common.save\")",
                 "t(\"common.delete\")",
                 "t(\"backup.startBackup\")",
-            ],
-        ),
-        (
-            "settings_state.rs",
-            settings_state,
-            &[
-                "label_key: \"settings.general\"",
-                "label_key: \"settings.appearance\"",
-                "label_key: \"settings.dataBrowsing\"",
-                "label_key: \"settings.editor\"",
-                "label_key: \"settings.behavior\"",
-                "label_key: \"settings.logging\"",
-                "label_key: \"common.aiAssistant\"",
-                "label_key: \"settings.prompts\"",
-                "label_key: \"settings.mcp.title\"",
-                "label_key: \"settings.mcpClient.title\"",
-                "label_key: \"settings.tunnels.title\"",
-                "label_key: \"settings.extensions.title\"",
-                "\"settings.nav.group.app\"",
-                "\"settings.nav.group.integration\"",
             ],
         ),
         (

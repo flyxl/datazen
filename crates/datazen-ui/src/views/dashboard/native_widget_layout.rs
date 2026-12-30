@@ -1,7 +1,9 @@
+use crate::ui::button::KeyedButton;
+use crate::ui::typography;
 use datazen_ui_api::native_dashboard_layout::{self, Placement, Request, WidgetLayout};
 use datazen_ui_api::NativeDashboardWidgetIdentity;
-use rune::{row, text, El, Key, KeyEvent, Phase, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune::{El, Key, KeyEvent, Phase, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState};
 
@@ -153,24 +155,19 @@ pub(in crate::views) fn controls(
     index: usize,
     k: &Kit,
 ) -> El {
-    let mut controls = row()
-        .key(format!("dashboard-layout-controls-{}", widget.id))
-        .w_full()
-        .items_center()
-        .gap(4.0);
+    let mut controls =
+        crate::ui::layout::aligned_row(format!("dashboard-layout-controls-{}", widget.id), 4.0);
 
     if index > 0 {
         let board = board_id.to_owned();
         let snapshot = widgets.to_vec();
         let id = widget.id.clone();
         controls = controls.child(
-            Button::new("↑")
-                .variant(ButtonVariant::Ghost)
+            crate::ui::button::regular("↑", ButtonVariant::Ghost)
                 .on_press(move |state: &mut AppState| {
                     move_action(state, &board, &snapshot, &id, -1)
                 })
-                .build(k)
-                .key(format!("dashboard-layout-up-{}", widget.id))
+                .build_keyed(k, format!("dashboard-layout-up-{}", widget.id))
                 .label(t("dashboard.moveUp"))
                 .help(t("dashboard.moveUp")),
         );
@@ -180,11 +177,9 @@ pub(in crate::views) fn controls(
         let snapshot = widgets.to_vec();
         let id = widget.id.clone();
         controls = controls.child(
-            Button::new("↓")
-                .variant(ButtonVariant::Ghost)
+            crate::ui::button::regular("↓", ButtonVariant::Ghost)
                 .on_press(move |state: &mut AppState| move_action(state, &board, &snapshot, &id, 1))
-                .build(k)
-                .key(format!("dashboard-layout-down-{}", widget.id))
+                .build_keyed(k, format!("dashboard-layout-down-{}", widget.id))
                 .label(t("dashboard.moveDown"))
                 .help(t("dashboard.moveDown")),
         );
@@ -194,28 +189,26 @@ pub(in crate::views) fn controls(
     let snapshot = widgets.to_vec();
     let id = widget.id.clone();
     controls = controls.child(
-        row()
-            .key(format!("dashboard-layout-drag-{}", widget.id))
-            .role("button")
-            .label(t("dashboard.moveWidget"))
-            .help(t("dashboard.moveWidget"))
-            .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
-            .px(6.0)
-            .py(3.0)
-            .border(1.0, k.c.border_base)
-            .on_drag(
-                move |state: &mut AppState, drag: &mut rune::Drag, _tx: &mut Tx| {
-                    if drag.phase != Phase::Up || drag.cancelled() {
-                        return;
-                    }
-                    let offset = (drag.dy / DRAG_WIDGET_STEP).round() as i32;
-                    if offset != 0 {
-                        move_action(state, &board, &snapshot, &id, offset);
-                    }
-                },
-            )
-            .child(text("⠿").font(k.ty.text_xsmall).color(k.c.text_muted)),
+        crate::ui::button::hinted_action(
+            format!("dashboard-layout-drag-{}", widget.id),
+            t("dashboard.moveWidget"),
+        )
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .px(6.0)
+        .py(3.0)
+        .border(1.0, k.c.border_base)
+        .on_drag(
+            move |state: &mut AppState, drag: &mut rune::Drag, _tx: &mut Tx| {
+                if drag.phase != Phase::Up || drag.cancelled() {
+                    return;
+                }
+                let offset = (drag.dy / DRAG_WIDGET_STEP).round() as i32;
+                if offset != 0 {
+                    move_action(state, &board, &snapshot, &id, offset);
+                }
+            },
+        )
+        .child(typography::caption(k, "⠿")),
     );
 
     let board = board_id.to_owned();
@@ -225,52 +218,50 @@ pub(in crate::views) fn controls(
     let keyboard_snapshot = widgets.to_vec();
     let keyboard_id = widget.id.clone();
     controls.child(
-        row()
-            .key(format!("dashboard-layout-resize-{}", widget.id))
-            .role("button")
-            .label(t("dashboard.resizeWidget"))
-            .help(t("dashboard.resizeWidget"))
-            .focusable(true)
-            .focus_ring(2.0, 2.0, k.c.border_focus)
-            .px(6.0)
-            .py(3.0)
-            .border(1.0, k.c.border_base)
-            .on_key(
-                move |state: &mut AppState, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.mods != rune::Mods::default() {
-                        return false;
-                    }
-                    let (width_delta, height_delta) = match event.key {
-                        Key::Left => (-2, 0),
-                        Key::Right => (2, 0),
-                        Key::Up => (0, -1),
-                        Key::Down => (0, 1),
-                        _ => return false,
-                    };
-                    resize_action(
-                        state,
-                        &keyboard_board,
-                        &keyboard_snapshot,
-                        &keyboard_id,
-                        width_delta,
-                        height_delta,
-                    );
-                    true
-                },
-            )
-            .on_drag(
-                move |state: &mut AppState, drag: &mut rune::Drag, _tx: &mut Tx| {
-                    if drag.phase != Phase::Up || drag.cancelled() {
-                        return;
-                    }
-                    let width_delta = (drag.dx / RESIZE_UNIT).round() as i32 * 2;
-                    let height_delta = (drag.dy / RESIZE_UNIT).round() as i32;
-                    if width_delta != 0 || height_delta != 0 {
-                        resize_action(state, &board, &snapshot, &id, width_delta, height_delta);
-                    }
-                },
-            )
-            .child(text("↘").font(k.ty.text_xsmall).color(k.c.text_muted)),
+        crate::ui::button::hinted_action(
+            format!("dashboard-layout-resize-{}", widget.id),
+            t("dashboard.resizeWidget"),
+        )
+        .focus_ring(2.0, 2.0, k.c.border_focus)
+        .px(6.0)
+        .py(3.0)
+        .border(1.0, k.c.border_base)
+        .on_key(
+            move |state: &mut AppState, event: &KeyEvent, _tx: &mut Tx| {
+                if event.mods != rune::Mods::default() {
+                    return false;
+                }
+                let (width_delta, height_delta) = match event.key {
+                    Key::Left => (-2, 0),
+                    Key::Right => (2, 0),
+                    Key::Up => (0, -1),
+                    Key::Down => (0, 1),
+                    _ => return false,
+                };
+                resize_action(
+                    state,
+                    &keyboard_board,
+                    &keyboard_snapshot,
+                    &keyboard_id,
+                    width_delta,
+                    height_delta,
+                );
+                true
+            },
+        )
+        .on_drag(
+            move |state: &mut AppState, drag: &mut rune::Drag, _tx: &mut Tx| {
+                if drag.phase != Phase::Up || drag.cancelled() {
+                    return;
+                }
+                let width_delta = (drag.dx / RESIZE_UNIT).round() as i32 * 2;
+                let height_delta = (drag.dy / RESIZE_UNIT).round() as i32;
+                if width_delta != 0 || height_delta != 0 {
+                    resize_action(state, &board, &snapshot, &id, width_delta, height_delta);
+                }
+            },
+        )
+        .child(typography::caption(k, "↘")),
     )
 }
 

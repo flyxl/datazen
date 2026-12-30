@@ -15,9 +15,20 @@ use crate::{
 };
 
 use super::{
+    page_model::{WorkflowEditorMode, WorkflowPanel},
     workflow_form::{WorkflowDraft, WorkflowQueryStepOwner, WorkflowStepDraft},
-    workflow_page::owns_visual_query_step_keys,
 };
+
+pub(super) fn owns_visual_query_step_keys(state: &AppState) -> bool {
+    state.active == crate::Section::Workflows
+        && state.workflow_editor_mode == WorkflowEditorMode::Visual
+        && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(_)))
+        && state.workflow_confirm_request.is_none()
+        && state.workflow_context_menu.is_none()
+        && !state.workflow_add_dashboard.dialog.open
+        && !state.connection_dialog_open
+        && !state.import_dialog_open
+}
 
 const POLL_DELAY: Duration = Duration::from_millis(25);
 const DRAFT_LIMIT: usize = 1024 * 1024;

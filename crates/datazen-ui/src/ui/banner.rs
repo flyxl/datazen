@@ -42,9 +42,8 @@
 //!
 //! The dismiss control is focusable, labelled with the caller-supplied label,
 //! and runs its handler on press via `El::on_press`.
-#![allow(dead_code)]
 
-use rune::{col, icon, row, text, El};
+use rune::{col, icon, row, El};
 use rune_kit::Kit;
 
 /// How much chrome the banner carries.
@@ -90,9 +89,8 @@ impl Banner {
         }
     }
 
-    pub fn variant(mut self, variant: BannerVariant) -> Self {
-        self.variant = variant;
-        self
+    crate::ui::setters! {
+        pub variant: BannerVariant;
     }
 
     /// Carried for parity; does not materially change layout.
@@ -101,10 +99,9 @@ impl Banner {
         self
     }
 
-    /// Leading content placed before the message.
-    pub fn icon(mut self, icon: El) -> Self {
-        self.icon = Some(icon);
-        self
+    crate::ui::setters! {
+        /// Leading content placed before the message.
+        pub icon: El => Some;
     }
 
     /// A dismiss control. The label is required for accessibility.
@@ -125,10 +122,8 @@ impl Banner {
 
         let is_row = self.icon.is_some() || self.dismiss.is_some();
 
-        let text_el = text(self.message.clone())
+        let text_el = crate::ui::typography::error_caption(k, self.message.clone())
             .key(format!("{}-text", self.key))
-            .font(k.ty.text_xsmall)
-            .color(k.c.danger.fg)
             .selectable(true)
             .wrap_anywhere();
         let text_el = if is_row {

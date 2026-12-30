@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use datazen_ui_api::{
     native_sql_format::{NativeSqlFormatContext, NativeSqlFormatError, NativeSqlFormatRequest},
-    NativeQueryDatabase, TabKind,
+    NativeQueryDatabase,
 };
 use rune::{Chord, KeyEvent, Tx};
 
@@ -186,10 +186,7 @@ impl AppState {
 
     fn format_is_current(&self, pending: &Pending, tx: &Tx) -> bool {
         self.owns_query_document_shortcut(tx)
-            && self
-                .tabs
-                .selected()
-                .is_some_and(|tab| tab.kind == TabKind::Query)
+            && self.tabs.selected_query().is_some()
             && pending.owner.owns_current_query(self)
             && self.query_generation == pending.query_generation
             && self.sql.owns_native_format(&pending.draft)

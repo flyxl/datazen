@@ -38,7 +38,9 @@
 //!   still hardcodes "Close" instead of `common.close`; that is a base gap,
 //!   tracked outside this widget.
 
-use rune::{col, row, text, Align, El, TextStyle, Tx};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{row, Align, El, TextStyle, Tx};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -215,9 +217,7 @@ impl<'a> ColumnStatsDialog<'a> {
     /// The spinner and its label, on one muted row (React's `py-6` block).
     fn loading_row(&self, dark: bool) -> El {
         let key = self.key;
-        row()
-            .key(format!("{key}-status"))
-            .w_full()
+        layout::full_row(format!("{key}-status"))
             .py(24.0)
             .items_center()
             .child(
@@ -248,23 +248,19 @@ impl<'a> ColumnStatsDialog<'a> {
             // React renders no row at all for a missing aggregate object, and
             // zh-CN has no `columnStats.empty` string: the empty container is
             // the whole state, with no invented English line inside it.
-            return col().key(format!("{key}-empty")).w_full().min_w(288.0);
+            return layout::full_column(format!("{key}-empty")).min_w(288.0);
         };
 
         let rows = stats_rows(stats);
-        let mut block = col()
-            .key(format!("{key}-stats"))
-            .w_full()
+        let mut block = layout::full_column(format!("{key}-stats"))
             .min_w(288.0)
             .children(rows.iter().enumerate().map(|(index, (label, value))| {
                 self.stat_row(k, index, label, value, index + 1 == rows.len())
             }));
         if !stats.supports_avg {
             block = block.child(
-                text(t("columnStats.avgUnsupported"))
+                crate::ui::typography::faint_caption(k, t("columnStats.avgUnsupported"))
                     .key(format!("{key}-avg-note"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint)
                     .pt(8.0),
             );
         }
@@ -286,35 +282,33 @@ impl<'a> ColumnStatsDialog<'a> {
             .justify_between()
             .py(6.0)
             .child(
-                text(label.to_owned())
-                    .key(format!("{key}-cell-{index}-label"))
-                    .role("term")
-                    .font(
-                        TextStyle {
-                            size: 14.0,
-                            ..k.ty.text_small
-                        }
-                        .lh(20.0),
-                    )
-                    .color(k.c.text_faint),
+                k.faint_text(
+                    label.to_owned(),
+                    TextStyle {
+                        size: 14.0,
+                        ..k.ty.text_small
+                    }
+                    .lh(20.0),
+                )
+                .key(format!("{key}-cell-{index}-label"))
+                .role("term"),
             )
             .child(
-                text(value.to_owned())
-                    .key(format!("{key}-cell-{index}-value"))
-                    .role("definition")
-                    .font(
-                        TextStyle {
-                            size: 14.0,
-                            ..k.ty.mono
-                        }
-                        .lh(20.0),
-                    )
-                    .color(k.c.text_base)
-                    .align(Align::End)
-                    .shrink()
-                    .max_w(384.0)
-                    .truncate()
-                    .help_when_truncated(value.to_owned()),
+                k.base_text(
+                    value.to_owned(),
+                    TextStyle {
+                        size: 14.0,
+                        ..k.ty.mono
+                    }
+                    .lh(20.0),
+                )
+                .key(format!("{key}-cell-{index}-value"))
+                .role("definition")
+                .align(Align::End)
+                .shrink()
+                .max_w(384.0)
+                .truncate()
+                .help_when_truncated(value.to_owned()),
             );
         if !last {
             // React's `border-b border-edge/60` on every row but the last.

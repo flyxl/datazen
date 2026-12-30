@@ -147,7 +147,6 @@ fn highlight_tokens(src: &str, palette: SyntaxPalette, names: Option<(Color, Col
 }
 
 // keep KEYWORDS referenced to avoid unused warning pattern in some builds? not needed.
-#[allow(dead_code)]
 fn _keywords_len() -> usize {
     KEYWORDS.len()
 }

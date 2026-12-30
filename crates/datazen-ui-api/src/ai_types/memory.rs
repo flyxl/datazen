@@ -14,24 +14,15 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// React `AiMemoryCloudPolicy = 'normal_only' | 'allow_internal' |
-/// 'disable_cloud'` — which memories may leave the machine.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemoryCloudPolicy {
-    NormalOnly,
-    AllowInternal,
-    DisableCloud,
-}
-
-impl AiMemoryCloudPolicy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NormalOnly => "normal_only",
-            Self::AllowInternal => "allow_internal",
-            Self::DisableCloud => "disable_cloud",
-        }
+wire_enum! {
+    /// React `AiMemoryCloudPolicy = 'normal_only' | 'allow_internal' |
+    /// 'disable_cloud'` — which memories may leave the machine.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemoryCloudPolicy {
+        NormalOnly => "normal_only",
+        AllowInternal => "allow_internal",
+        DisableCloud => "disable_cloud",
     }
 }
 
@@ -78,135 +69,98 @@ pub struct AiMemoryReference {
     pub score: f64,
 }
 
-/// React `AiMemoryScopeKind` — the scope column an entry is keyed to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemoryScopeKind {
-    Org,
-    Organization,
-    User,
-    Connection,
-    Database,
-    Schema,
-    Table,
-    Column,
-}
-
-impl AiMemoryScopeKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Org => "org",
-            Self::Organization => "organization",
-            Self::User => "user",
-            Self::Connection => "connection",
-            Self::Database => "database",
-            Self::Schema => "schema",
-            Self::Table => "table",
-            Self::Column => "column",
+impl AiMemoryReference {
+    pub fn new(
+        reference: impl Into<String>,
+        id: impl Into<String>,
+        subject: impl Into<String>,
+        kind: impl Into<String>,
+        scope: impl Into<String>,
+    ) -> Self {
+        Self {
+            reference: reference.into(),
+            id: id.into(),
+            subject: subject.into(),
+            kind: kind.into(),
+            scope: scope.into(),
+            score: 0.0,
         }
+    }
+
+    pub fn score(mut self, score: f64) -> Self {
+        self.score = score;
+        self
     }
 }
 
-/// React `AiMemoryKind` — what the entry remembers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemoryKind {
-    Preference,
-    Glossary,
-    Relationship,
-    Pattern,
-    Correction,
-    Environment,
-    Negative,
-    SchemaNote,
-}
-
-impl AiMemoryKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Preference => "preference",
-            Self::Glossary => "glossary",
-            Self::Relationship => "relationship",
-            Self::Pattern => "pattern",
-            Self::Correction => "correction",
-            Self::Environment => "environment",
-            Self::Negative => "negative",
-            Self::SchemaNote => "schema_note",
-        }
+wire_enum! {
+    /// React `AiMemoryScopeKind` — the scope column an entry is keyed to.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemoryScopeKind {
+        Org => "org",
+        Organization => "organization",
+        User => "user",
+        Connection => "connection",
+        Database => "database",
+        Schema => "schema",
+        Table => "table",
+        Column => "column",
     }
 }
 
-/// React `AiMemoryStatus` — the entry lifecycle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemoryStatus {
-    Candidate,
-    Active,
-    Rejected,
-    Archived,
-    Stale,
-}
-
-impl AiMemoryStatus {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Candidate => "candidate",
-            Self::Active => "active",
-            Self::Rejected => "rejected",
-            Self::Archived => "archived",
-            Self::Stale => "stale",
-        }
+wire_enum! {
+    /// React `AiMemoryKind` — what the entry remembers.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemoryKind {
+        Preference => "preference",
+        Glossary => "glossary",
+        Relationship => "relationship",
+        Pattern => "pattern",
+        Correction => "correction",
+        Environment => "environment",
+        Negative => "negative",
+        SchemaNote => "schema_note",
     }
 }
 
-/// React `AiMemorySensitivity` — who may see the entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemorySensitivity {
-    Normal,
-    Internal,
-    Secret,
-}
-
-impl AiMemorySensitivity {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Normal => "normal",
-            Self::Internal => "internal",
-            Self::Secret => "secret",
-        }
+wire_enum! {
+    /// React `AiMemoryStatus` — the entry lifecycle.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemoryStatus {
+        Candidate => "candidate",
+        Active => "active",
+        Rejected => "rejected",
+        Archived => "archived",
+        Stale => "stale",
     }
 }
 
-/// React `AiMemorySource` — how the entry came to be.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AiMemorySource {
-    Explicit,
-    Correction,
-    Usage,
-    Feedback,
-    SchemaNote,
-    Import,
-    Org,
+wire_enum! {
+    /// React `AiMemorySensitivity` — who may see the entry.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemorySensitivity {
+        Normal => "normal",
+        Internal => "internal",
+        Secret => "secret",
+    }
 }
 
-impl AiMemorySource {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Explicit => "explicit",
-            Self::Correction => "correction",
-            Self::Usage => "usage",
-            Self::Feedback => "feedback",
-            Self::SchemaNote => "schema_note",
-            Self::Import => "import",
-            Self::Org => "org",
-        }
+wire_enum! {
+    /// React `AiMemorySource` — how the entry came to be.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AiMemorySource {
+        Explicit => "explicit",
+        Correction => "correction",
+        Usage => "usage",
+        Feedback => "feedback",
+        SchemaNote => "schema_note",
+        Import => "import",
+        Org => "org",
     }
 }
 

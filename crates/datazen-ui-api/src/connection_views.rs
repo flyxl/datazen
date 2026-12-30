@@ -51,27 +51,15 @@ pub struct ConnectionOpenTarget {
     pub database_type: String,
 }
 
-/// The SQL action a table context menu asks the host to open:
-/// React's `'openData' | 'select' | 'insert' | 'update' | 'ddl'` literals.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableSqlActionKind {
-    OpenData,
-    Select,
-    Insert,
-    Update,
-    Ddl,
-}
-
-impl TableSqlActionKind {
-    /// The literal React (and its tests) knows this action by.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OpenData => "openData",
-            Self::Select => "select",
-            Self::Insert => "insert",
-            Self::Update => "update",
-            Self::Ddl => "ddl",
-        }
+wire_enum! {
+    /// SQL actions available from a table's context menu.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TableSqlActionKind {
+        OpenData => "openData",
+        Select => "select",
+        Insert => "insert",
+        Update => "update",
+        Ddl => "ddl",
     }
 }
 

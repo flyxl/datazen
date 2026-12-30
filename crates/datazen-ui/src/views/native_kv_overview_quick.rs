@@ -1,5 +1,6 @@
 //! Overview shortcuts open existing database views, without submitting any tool operation.
 use super::{tools, AppState, KvWorkbench};
+use crate::ui::layout::Flexible;
 use rune::{col, row, text, tok, El};
 
 pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option<El> {
@@ -11,7 +12,7 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option
         .chain(state.databases.iter().copied())
         .find(|db| (!state.cluster || *db == 0) && state.databases.contains(db))?;
     let (owner, generation) = state.tab_owner();
-    let mut actions = row().w_full().min_w(0.0).gap(6.0).flex_wrap();
+    let mut actions = row().fit_width().gap(6.0).flex_wrap();
     for (key, label, icon, section, focus) in [
         (
             "native-kv-overview-browse",
@@ -41,9 +42,8 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option
                 tx.focus(focus, tx.by_keys());
             }
         };
-        actions = actions.child(crate::ui::dialog::focused_enter(
-            super::super::overview_action::button(key, label, icon, theme, dark)
-                .on_press_tx(open.clone()),
+        actions = actions.child(crate::ui::dialog::on_activate(
+            super::super::overview_action::button(key, label, icon, theme, dark),
             key.to_owned(),
             open,
         ));
@@ -60,22 +60,20 @@ pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> Option
         }
     };
     let import_export_key = "native-kv-overview-import-export";
-    actions = actions.child(crate::ui::dialog::focused_enter(
+    actions = actions.child(crate::ui::dialog::on_activate(
         super::super::overview_action::button(
             import_export_key,
             "Import / Export",
             &crate::icons::ICON_DOWNLOAD,
             theme,
             dark,
-        )
-        .on_press_tx(open_import_export.clone()),
+        ),
         import_export_key.to_owned(),
         open_import_export,
     ));
     Some(
         col()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .gap(6.0)
             .padding(10.0)
             .border_sides(

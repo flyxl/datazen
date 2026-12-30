@@ -67,20 +67,12 @@ pub(super) fn parse_pending(sql: &str) -> Option<Projection<'_>> {
         }
         additional.push(name);
     }
-    if column.eq_ignore_ascii_case("rowid")
-        || column.eq_ignore_ascii_case("_rowid_")
-        || column.eq_ignore_ascii_case("oid")
-        || !keyword(tokens.next(), "FROM")
-    {
+    if !keyword(tokens.next(), "FROM") {
         return None;
     }
     let (schema, table) = tokens.next()?.split_once('.')?;
     let table = quoted_ident(table)?;
-    if !schema.eq_ignore_ascii_case("main")
-        || table
-            .as_bytes()
-            .get(..7)
-            .is_some_and(|p| p.eq_ignore_ascii_case(b"sqlite_"))
+    if !datazen_driver_bundle::file::supports_ordered_projection(schema, table, column)
         || !keyword(tokens.next(), "ORDER")
         || !keyword(tokens.next(), "BY")
         || quoted_ident(tokens.next()?)? != column

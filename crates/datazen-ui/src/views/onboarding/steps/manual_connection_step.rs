@@ -129,6 +129,7 @@
 // machine seam).
 #![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -329,43 +330,15 @@ pub fn filter_db_types_by_query<'a>(
         .collect()
 }
 
-/// The `DB_REGISTRY` stand-in: the 22 db types of the drivers shipped in
-/// this repo, with their `meta.ts` labels, in registry-iteration (driver
-/// crate) order — the sort applies the popularity order, as in React.
-/// Removal stage: when the `lib/databaseTypes.ts` port lands, derive this
-/// from the ported registry instead.
-const DB_REGISTRY_STANDIN: [(&str, &str); 22] = [
-    ("postgresql", "PostgreSQL"),
-    ("questdb", "QuestDB"),
-    ("cloudberry", "Cloudberry"),
-    ("mysql", "MySQL"),
-    ("mariadb", "MariaDB"),
-    ("doris", "Doris"),
-    ("starrocks", "StarRocks"),
-    ("manticore", "ManticoreSearch"),
-    ("ob_oracle", "OceanBase (Oracle)"),
-    ("sqlite", "SQLite"),
-    ("redis", "Redis"),
-    ("mongodb", "MongoDB"),
-    ("sqlserver", "SQL Server"),
-    ("clickhouse", "ClickHouse"),
-    ("duckdb", "DuckDB"),
-    ("elasticsearch", "Elasticsearch"),
-    ("hbase", "HBase"),
-    ("influxdb", "InfluxDB"),
-    ("rqlite", "RQLite"),
-    ("turso", "Turso / libSQL"),
-    ("vector", "Vector DB"),
-    ("victoriametrics", "VictoriaMetrics"),
-];
-
-/// React's module-scope `ALL_DB_TYPES`: the registry's `(value, label)`
-/// pairs, popularity-sorted once at module load. Computed once here (the
-/// sort is the React module's own init work, not per-render).
+/// Keep popularity order while excluding ids with no registered UI metadata.
 pub fn all_db_types() -> &'static [(&'static str, &'static str)] {
     static SORTED: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
-    SORTED
-        .get_or_init(|| sort_db_types_by_popularity(DB_REGISTRY_STANDIN.iter().copied().collect()))
+    SORTED.get_or_init(|| {
+        DB_TYPE_POPULARITY_ORDER
+            .into_iter()
+            .filter_map(|id| crate::database_types::registered_label(id).map(|label| (id, label)))
+            .collect()
+    })
 }
 
 /// The subtitle's `dangerouslySetInnerHTML` handling: strip the one
@@ -430,57 +403,29 @@ impl<S: 'static> ManualConnectionStep<S> {
         }
     }
 
-    pub(crate) fn available_width(mut self, width: f32) -> Self {
-        self.available_width = Some(width);
-        self
+    crate::ui::setters! {
+        pub(crate) available_width: f32 => Some;
     }
 
-    /// The step-local VM accessor (`driverQuery`'s edits land in `S`).
-    pub fn on_step(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut ManualStepVm + 'static,
-    ) -> Self {
-        self.on_step = Some(Rc::new(f));
-        self
-    }
-
-    /// The form machine's VM accessor — the T103 `on_vm` seam, forwarded.
-    pub fn on_form_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut FormBodyVm + 'static,
-    ) -> Self {
-        self.on_form_vm = Some(Rc::new(f));
-        self
-    }
-
-    /// The form machine's action port — the T103 `on_action` seam,
-    /// forwarded (and shared with the driver sidebar's buttons).
-    pub fn on_action(mut self, f: impl Fn(&mut S, FormAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
-    }
-
-    /// The file-variant path/ADB presses — the T193 seam, forwarded to the
-    /// composed body's `FileConnectionFields`.
-    pub fn on_file_fields(mut self, f: impl Fn(&mut S, FileFieldsAction) + 'static) -> Self {
-        self.on_file_fields = Some(Rc::new(f));
-        self
-    }
-
-    /// The footer's Test button → React `handleTest` (the host wraps the
-    /// form's `onTest`; the outcome reports back through the VM's
-    /// `test_succeeded` / `test_failed`).
-    pub fn on_test(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_test = Some(Rc::new(f));
-        self
-    }
-
-    /// The footer's Save button → `form.onSave()` (whose completion runs
-    /// the host's `onAfterSave` → the wizard's `onSaved` dispatch, with
-    /// the saved name from the form machine — React's `nameRef.current`).
-    pub fn on_save(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_save = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The step-local VM accessor (`driverQuery`'s edits land in `S`).
+        on_step<'b>(&'b mut S) -> &'b mut ManualStepVm;
+        /// The form machine's VM accessor — the T103 `on_vm` seam, forwarded.
+        on_form_vm<'b>(&'b mut S) -> &'b mut FormBodyVm;
+        /// The form machine's action port — the T103 `on_action` seam,
+        /// forwarded (and shared with the driver sidebar's buttons).
+        on_action(&mut S, FormAction);
+        /// The file-variant path/ADB presses — the T193 seam, forwarded to the
+        /// composed body's `FileConnectionFields`.
+        on_file_fields(&mut S, FileFieldsAction);
+        /// The footer's Test button → React `handleTest` (the host wraps the
+        /// form's `onTest`; the outcome reports back through the VM's
+        /// `test_succeeded` / `test_failed`).
+        on_test(&mut S);
+        /// The footer's Save button → `form.onSave()` (whose completion runs
+        /// the host's `onAfterSave` → the wizard's `onSaved` dispatch, with
+        /// the saved name from the form machine — React's `nameRef.current`).
+        on_save(&mut S);
     }
 
     /// Paint the step. `dark` drives the kit tokens; `layer` receives the
@@ -634,9 +579,7 @@ impl<S: 'static> ManualConnectionStep<S> {
             // rounded-xl border border-edge` (the NewConnectionDialog
             // layout: sidebar left, form right).
             .child(
-                row()
-                    .key("onboarding-step-s1-manual-frame")
-                    .w_full()
+                crate::ui::layout::full_row("onboarding-step-s1-manual-frame")
                     .grow(1.0) // flex-1
                     .min_h(0.0) // min-h-0
                     .radius(k.radius.lg) // rounded-xl
@@ -802,14 +745,13 @@ fn footer<S: 'static>(
         .min_w(0.0)
         .wrap()
         .color(result_color);
-    let test = test.build(k).key("onboard-test-connection").w(test_width);
-    let save = save
-        .build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
-        .key("onboard-s1-save");
+    let test = test.build_keyed(k, "onboard-test-connection").w(test_width);
+    let save = save.build_keyed(
+        &crate::views::onboarding::onboarding_layout::primary_kit(k),
+        "onboard-s1-save",
+    );
     let actions = row().w_full().gap(12.0).center_y().child(test);
-    let footer = col()
-        .key("onboarding-step-s1-manual-footer")
-        .w_full()
+    let footer = crate::ui::layout::full_column("onboarding-step-s1-manual-footer")
         .shrink()
         .gap(4.0)
         .px(padding)

@@ -6,6 +6,20 @@ use std::sync::mpsc::Receiver;
 
 use crate::{NativeStructureTarget, ObjectKind, TableSchema};
 
+/// Registry facts used to offer navigator actions. Neither variant proves
+/// ownership of a live session or authorizes a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorProfile<'a> {
+    Sql,
+    File(FileCatalog<'a>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileCatalog<'a> {
+    pub engine: &'a str,
+    pub name: &'static str,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
     pub connection: String,
@@ -19,7 +33,7 @@ pub struct Attachment {
     pub database_counts: bool,
     pub relation_reads: bool,
     pub batch_export: bool,
-    pub sqlite_csv_import: bool,
+    pub file_csv_import: bool,
     pub server_status: bool,
     pub process_list: bool,
     pub terminate_process: bool,

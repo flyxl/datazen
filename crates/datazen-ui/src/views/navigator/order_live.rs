@@ -1,9 +1,10 @@
 //! Mounted connection drag and pin actions. Drawn rects follow the scroll
 //! viewport, while the shared drag machine decides the intended move.
 
-use super::navigator_tree_row::RowKind;
+use super::navigator_tree_row::DropMarker;
 use super::types::NavigatorRow;
 use super::use_connection_drag::{ConnectionDragMachine, DragConnectionSnapshot, DragEffect};
+use crate::ui::typography::styled_text;
 use crate::{types::Section, AppState};
 use datazen_ui_api::native_connection_folders::{
     NativeFolderOutcome, NativeFolderView, NativeNavigatorEdit, NativeNavigatorEntry,
@@ -277,7 +278,7 @@ fn contains([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
 
 fn gesture(state: &AppState, id: &str, targets: Rc<Targets>) -> Option<Gesture> {
     let inventory = state.native_folders.view.clone()?;
-    let profiles = state.visible_connections();
+    let profiles = state.visible_profiles();
     let by_id: std::collections::HashMap<_, _> =
         profiles.iter().map(|p| (p.id.as_str(), p)).collect();
     let ordered = inventory.navigator.as_ref()?;
@@ -335,49 +336,39 @@ pub(super) fn suppresses_press(state: &mut AppState, id: &str) -> bool {
     state.navigator_order_drag.suppress_press.take().as_deref() == Some(id)
 }
 
-pub(super) fn mark_row(state: &AppState, kind: &mut RowKind) {
+pub(super) fn drop_marker(state: &AppState, row: &NavigatorRow) -> DropMarker {
     let machine = &state.navigator_order_drag.machine;
-    match kind {
-        RowKind::Connection {
-            id,
-            section_group,
-            drop_before,
-            drop_after,
-            ..
+    match row {
+        NavigatorRow::Connection {
+            id, section_group, ..
         } => {
-            let section = section_group.as_deref().unwrap_or_default();
-            if section == PINNED_GROUP_KEY || section == RECENT_GROUP_KEY {
-                return;
+            let section = section_group.as_str();
+            if matches!(section, PINNED_GROUP_KEY | RECENT_GROUP_KEY) {
+                return DropMarker::None;
             }
             if let Some(target) = machine.drop_target().filter(|target| {
                 target.id == *id
                     && (!state.navigator_filter.text.trim().is_empty()
                         || target.target_group.as_deref().unwrap_or_default() == section)
             }) {
-                *drop_before = target.before;
-                *drop_after = !target.before;
+                return if target.before {
+                    DropMarker::Before
+                } else {
+                    DropMarker::After
+                };
             }
         }
-        RowKind::Group {
-            group_name,
-            drop_target,
-            ..
-        } => {
-            *drop_target = machine
-                .group_drop_target()
-                .is_some_and(|target| !target.empty && target.group_name == *group_name);
-        }
-        RowKind::EmptyGroup {
-            group_name,
-            drop_target,
-            ..
-        } => {
-            *drop_target = machine.group_drop_target().is_some_and(|target| {
-                target.empty && target.group_name == group_name.as_deref().unwrap_or_default()
-            });
+        NavigatorRow::Group { group_name, .. } | NavigatorRow::EmptyGroup { group_name, .. }
+            if machine.group_drop_target().is_some_and(|target| {
+                target.empty == matches!(row, NavigatorRow::EmptyGroup { .. })
+                    && target.group_name == *group_name
+            }) =>
+        {
+            return DropMarker::Group
         }
         _ => {}
     }
+    DropMarker::None
 }
 
 pub(crate) fn ghost(state: &AppState, dark: bool) -> Option<El> {
@@ -400,10 +391,10 @@ pub(crate) fn ghost(state: &AppState, dark: bool) -> Option<El> {
             .fill(c.surface_raised)
             .border(1.0, c.edge)
             .a11y_hidden()
-            .child(
-                rune::text(ghost.label.clone())
-                    .font(rune::TextStyle::new(ghost.font_size, 500.0))
-                    .color(c.fg),
-            ),
+            .child(styled_text(
+                ghost.label.clone(),
+                rune::TextStyle::new(ghost.font_size, 500.0),
+                c.fg,
+            )),
     )
 }

@@ -1,6 +1,5 @@
 //! Staged deletions owned by the original rows of the loaded table page.
 use super::DataGrid;
-use crate::components::data_table::data_table_vm::delete_row_indices;
 use datazen_ui_api::RowEdit;
 use std::collections::HashSet;
 
@@ -71,7 +70,7 @@ impl DataGrid {
             None
         };
         let mut identities = HashSet::new();
-        let mut candidates = Vec::new();
+        let mut candidates = Vec::with_capacity(delete_row_count(covered.as_ref(), selected.len()));
         for index in delete_row_indices(covered.as_ref(), &selected) {
             let row = index as u32;
             if self.has_staged_row_deletion(row) {
@@ -111,5 +110,45 @@ impl DataGrid {
 
     pub(crate) fn has_staged_row_deletion(&self, row: u32) -> bool {
         self.deleted_rows.contains_key(&row)
+    }
+}
+
+// A cell range already supplies its order. Explicit row selections are a set.
+fn delete_row_indices(
+    covered: Option<&Vec<usize>>,
+    selected_rows: &std::collections::HashSet<usize>,
+) -> Vec<usize> {
+    match covered {
+        Some(rows) => rows.clone(),
+        None => {
+            let mut rows: Vec<usize> = selected_rows.iter().copied().collect();
+            rows.sort_unstable();
+            rows
+        }
+    }
+}
+
+fn delete_row_count(covered: Option<&Vec<usize>>, selected_rows_len: usize) -> usize {
+    match covered {
+        Some(rows) => rows.len(),
+        None => selected_rows_len,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+    #[test]
+    fn delete_indices_prefer_covered_then_sorted_row_set() {
+        let covered = vec![4, 2];
+        let mut rows: HashSet<usize> = [9, 1, 5].into_iter().collect();
+        assert_eq!(delete_row_indices(Some(&covered), &rows), vec![4, 2]);
+        assert_eq!(delete_row_count(Some(&covered), rows.len()), 2);
+        let none: Option<&Vec<usize>> = None;
+        assert_eq!(delete_row_indices(none, &rows), vec![1, 5, 9]);
+        assert_eq!(delete_row_count(none, rows.len()), 3);
+        rows.clear();
+        assert_eq!(delete_row_indices(None, &rows), Vec::<usize>::new());
     }
 }

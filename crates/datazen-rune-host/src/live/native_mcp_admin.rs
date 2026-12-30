@@ -254,6 +254,7 @@ pub(super) fn regenerate_token(
 mod tests {
     use super::*;
     use crate::store::FileConnectionRepository;
+    use datazen_ui_api::ports::McpPort;
     use datazen_ui_api::DesktopAdapter;
     use std::path::PathBuf;
     use std::sync::Arc;

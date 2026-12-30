@@ -120,12 +120,15 @@
 // The production consumer is the transfer `Section` wiring (not yet
 // ported); until then the component tests are the only callers, so the
 // dead-code lint is silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextEdit, TextStyle, Tx};
+use rune::{row, El, ScrollSpec, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::column_mapping_row::{
@@ -344,19 +347,14 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         self
     }
 
-    /// React `onChange`: receives the table patch for every commit the
-    /// shell makes (target-table submit, toggle, auto-match, clear,
-    /// and each row's patch, re-expressed as a full `columnMappings`).
-    pub fn on_change(mut self, f: impl Fn(&mut S, ColumnMappingTablePatch) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onTargetTableBlur`. Rune has no focus-loss hook, so this
-    /// fires from the target-table submit instead (see the module docs).
-    pub fn on_target_table_blur(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_target_table_blur = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React `onChange`: receives the table patch for every commit the
+        /// shell makes (target-table submit, toggle, auto-match, clear,
+        /// and each row's patch, re-expressed as a full `columnMappings`).
+        on_change(&mut S, ColumnMappingTablePatch);
+        /// React `onTargetTableBlur`. Rune has no focus-loss hook, so this
+        /// fires from the target-table submit instead (see the module docs).
+        on_target_table_blur(&mut S);
     }
 
     /// The native insert-only worker takes neither a draft table name nor
@@ -384,9 +382,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let editor = self.editor.clone();
 
         // React root: `flex min-h-0 flex-1 flex-col gap-3`.
-        let mut root = col()
-            .key("data-transfer-column-editor")
-            .w_full()
+        let mut root = crate::ui::layout::full_column("data-transfer-column-editor")
             .h_full()
             .min_w(0.0)
             .min_h(0.0)
@@ -401,10 +397,8 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             let warning = t("transfer.mapping.unmappedTargetWarning")
                 .replace("{columns}", &unmapped_targets.join(", "));
             root = root.child(
-                text(warning)
+                crate::ui::typography::warning_caption(k, warning)
                     .key("data-transfer-unmapped-target-warning")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.warning.fg)
                     .wrap(),
             );
         }
@@ -412,12 +406,8 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         // React table: `min-h-0 flex-1 overflow-auto rounded-lg border
         // border-edge bg-surface`. The header lives above the rows'
         // scroll container (sticky by construction, see the module docs).
-        let mut table_el = col()
-            .key("data-transfer-column-table")
-            .w_full()
-            .min_w(0.0)
-            .grow(1.0)
-            .min_h(0.0)
+        let mut table_el = crate::ui::layout::flexible_column("data-transfer-column-table")
+            .flex_height()
             .fill(k.c.surface_base)
             .border(1.0, k.c.border_base);
         table_el = table_el.child(self.header_row(k, show_types));
@@ -434,7 +424,9 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let (recordset_el, recordset_layer) = self.recordset_section(dark, &change, &editor);
         layer.extend(recordset_layer);
         root = root.child(recordset_el);
-        root = root.child(col().key("data-transfer-source-filter").w_full().min_w(0.0));
+        root = root.child(crate::ui::layout::flexible_column(
+            "data-transfer-source-filter",
+        ));
 
         root
     }
@@ -458,23 +450,15 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             .key("data-transfer-column-top")
             .items_end()
             .gap(12.0)
-            .w_full()
-            .min_w(0.0);
+            .fit_width();
 
         // `flex min-w-[12rem] flex-1 flex-col gap-1 text-sm`. The
         // `min-w-[12rem]` (192pt) is deliberately not set: `El::min_w`
         // is set semantics, so a 192 here would be dead — the
         // `.min_w(0.0)` below overwrites it.
-        let mut label_col = col()
-            .key("data-transfer-target-table-label")
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(4.0);
-        label_col = label_col.child(
-            text(t("transfer.mapping.targetTable"))
-                .font(k.ty.ui)
-                .color(k.c.text_muted),
-        );
+        let mut label_col =
+            crate::ui::layout::split_column("data-transfer-target-table-label").gap(4.0);
+        label_col = label_col.child(k.muted_text(t("transfer.mapping.targetTable"), k.ty.ui));
         label_col =
             label_col.child(self.target_table_field(k, dark, change, editor, target_table_invalid));
         top = top.child(label_col);
@@ -537,10 +521,9 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             // so there is no read-only field to build). This is a designed
             // path, not a programmer error, so there is no debug assertion
             // here — unlike the row's missing-edit fallback.
-            return text(state.table.target_table.clone())
+            return k
+                .base_text(state.table.target_table.clone(), k.ty.ui)
                 .key("data-transfer-target-table-input")
-                .font(k.ty.ui)
-                .color(k.c.text_base)
                 .truncate();
         };
         let mut field =
@@ -589,8 +572,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let mut actions = row()
             .key("data-transfer-column-actions")
             .gap(8.0)
-            .w_full()
-            .min_w(0.0);
+            .fit_width();
 
         // `handleAutoMatch`: the target pool is the source columns while
         // creating a new table, the target columns otherwise.
@@ -605,9 +587,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let auto_match_label = t("transfer.mapping.autoMatch");
         let mut auto_match = Button::new(auto_match_label)
             .label_with(move |_, ink| {
-                text(auto_match_label)
-                    .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                    .color(ink)
+                styled_text(auto_match_label, crate::ui::typography::SMALL_SEMIBOLD, ink)
             })
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
@@ -628,16 +608,18 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 },
             );
         });
-        actions = actions.child(auto_match.build(k).key("data-transfer-auto-match").px(8.5));
+        actions = actions.child(
+            auto_match
+                .build_keyed(k, "data-transfer-auto-match")
+                .px(8.5),
+        );
 
         let mappings = mappings.to_vec();
         let clear_change = Rc::clone(change);
         let clear_label = t("transfer.mapping.clearUnmapped");
         let mut clear = Button::new(clear_label)
             .label_with(move |_, ink| {
-                text(clear_label)
-                    .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                    .color(ink)
+                styled_text(clear_label, crate::ui::typography::SMALL_SEMIBOLD, ink)
             })
             .variant(ButtonVariant::Ghost)
             .control_size(ControlSize::Small)
@@ -654,7 +636,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 },
             );
         });
-        actions = actions.child(clear.build(k).key("data-transfer-clear-unmapped").px(8.5));
+        actions = actions.child(clear.build_keyed(k, "data-transfer-clear-unmapped").px(8.5));
 
         actions
     }
@@ -664,14 +646,10 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
     /// uppercase tracking-wider text-fg-muted`, `px-3 py-1.5`, on the
     /// `bg-surface-alt` strip with a bottom border.
     fn header_row(&self, k: &'static rune_kit::Kit, show_types: bool) -> El {
-        let mut header = row()
-            .key("data-transfer-column-header")
-            .items_center()
-            .gap(12.0)
+        let mut header = crate::ui::layout::control_group("data-transfer-column-header", 12.0)
             .px(12.0)
             .py(6.0)
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .fill(k.c.surface_weak)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
         header = header.child(header_cell(
@@ -720,12 +698,8 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
     ) -> El {
         let state = self.state;
         let mappings = state.mappings();
-        let mut list = col()
-            .key("data-transfer-column-rows")
-            .w_full()
-            .min_w(0.0)
-            .grow(1.0)
-            .min_h(0.0)
+        let mut list = crate::ui::layout::flexible_column("data-transfer-column-rows")
+            .flex_height()
             .scroll(ScrollSpec {
                 stick_bottom: false,
             });
@@ -891,13 +865,12 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
 /// `Some(w)` for the fixed `w-28` / `w-36` cells, `None` for the `flex-1`
 /// source / target cells.
 fn header_cell(label: String, width: Option<f32>, k: &rune_kit::Kit) -> El {
-    let mut cell = text(label)
-        .font(TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.55))
-        .color(k.c.text_muted)
+    let mut cell = k
+        .muted_text(label, TextStyle::new(11.0, 600.0).lh(16.0).tracking(0.55))
         .truncate();
     match width {
         Some(w) => cell = cell.w(w),
-        None => cell = cell.grow(1.0).min_w(0.0),
+        None => cell = cell.flex_width(),
     }
     cell
 }

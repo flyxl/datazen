@@ -1,15 +1,13 @@
-use rune::{text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{El, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{
     i18n::t,
     state_def::AppState,
-    ui::{
-        copyable::CopyableError,
-        dialog::{focused_enter, Dialog},
-        kit::kit,
-        theme::colors,
-    },
+    ui::{copyable::CopyableError, dialog::Dialog, kit::kit, theme::colors},
 };
 
 pub(in crate::views::native_transfer) fn mount_dialogs(
@@ -160,17 +158,15 @@ pub(super) fn dialog_kit(dark: bool) -> Kit {
     k.c.bg_base = palette.surface_alt;
     k.c.bg_icon_button_contrast = palette.accent;
     k.c.submit_highlight = rune::Color::TRANSPARENT;
-    k.ty.ui_medium = TextStyle::new(14.0, 600.0).lh(20.0);
-    k.ty.text_small = TextStyle::new(14.0, 400.0).lh(20.0);
+    k.ty.ui_medium = crate::ui::typography::BODY_SEMIBOLD;
+    k.ty.text_small = crate::ui::typography::BODY;
     k
 }
 
 pub(super) fn body_text(message: impl Into<String>, k: &Kit) -> El {
-    text(message.into())
+    k.muted_text(message.into(), k.ty.text_small)
         .w_full()
         .min_w(0.0)
-        .font(k.ty.text_small)
-        .color(k.c.text_muted)
         .wrap_anywhere()
 }
 
@@ -188,18 +184,7 @@ pub(super) fn action(
     k: &Kit,
     on_press: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
-    let button = Button::new(caption)
-        .variant(variant)
-        .control_size(ControlSize::ExtraLarge)
-        .label_with(move |_, ink| {
-            text(caption)
-                .font(TextStyle::new(13.0, 600.0).lh(18.0))
-                .color(ink)
-        })
-        .on_press_tx(on_press.clone())
-        .build(k)
-        .key(key)
-        .h(36.0)
-        .px(18.0);
-    focused_enter(button, key.to_owned(), on_press)
+    let button = button::extra_large(caption, variant)
+        .label_with(move |_, ink| styled_text(caption, TextStyle::new(13.0, 600.0).lh(18.0), ink));
+    button::activated(button, k, key, on_press).h(36.0).px(18.0)
 }

@@ -1,8 +1,10 @@
 //! The real Dashboard's two destructive confirmations.
 
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_dashboard_delete::{Error, Review, Target, Widget};
 use datazen_ui_api::{NativeDashboardBoard, NativeDashboardWidgetIdentity};
-use rune::{icon, row, text, El, TextStyle, Tx};
+use rune::{icon, El, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::{
@@ -56,14 +58,7 @@ impl AppState {
         {
             return;
         }
-        let current = self.native_dashboard_selection.board.clone().or_else(|| {
-            self.desktop
-                .list_native_dashboard_boards()
-                .ok()?
-                .into_iter()
-                .next()
-                .map(|board| board.id)
-        });
+        let current = self.preferred_dashboard_id();
         if current.as_deref() != Some(target.board.id.as_str()) {
             self.native_dashboard_selection.deletion.notice = Some(Error::Changed);
             return;
@@ -167,16 +162,11 @@ pub(in crate::views) fn action(
             state.open_native_dashboard_delete(&target, &key, tx)
         }
     };
-    let button = row()
-        .key(key.clone())
-        .role("button")
-        .label(title)
-        .help(title)
+    let button = crate::ui::button::hinted_action(key.clone(), title)
         .size(size, size)
         .shrink()
         .center()
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus)
         .hover(k.c.hover)
         .child(
@@ -185,7 +175,7 @@ pub(in crate::views) fn action(
                 .color(k.c.danger.fg)
                 .a11y_hidden(),
         );
-    Some(focused_enter(button.on_press_tx(press.clone()), key, press))
+    Some(crate::ui::dialog::on_activate(button, key, press))
 }
 
 pub(in crate::views) fn notice(state: &AppState, k: &Kit) -> Option<El> {
@@ -236,8 +226,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         move |s: &mut AppState, tx: &mut Tx| s.confirm_native_dashboard_delete(serial, tx);
     let cancel_key = format!("{key}-cancel");
     let cancel_button = footer_button(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::GhostMuted)
+        crate::ui::button::regular(t("common.cancel"), ButtonVariant::GhostMuted)
             .on_press_tx(cancel),
         "common.cancel",
         &k,
@@ -248,8 +237,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     danger.c.hover = k.alpha(k.c.danger.fg, 0.9);
     danger.c.pressed = k.alpha(k.c.danger.fg, 0.85);
     let confirm_button = footer_button(
-        Button::new(t("common.delete"))
-            .variant(ButtonVariant::Danger)
+        crate::ui::button::regular(t("common.delete"), ButtonVariant::Danger)
             .disabled(prompt.error.is_some_and(|error| error != Error::SaveFailed))
             .on_press_tx(confirm),
         "common.delete",
@@ -266,12 +254,10 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         .footer_pad((21.0, 12.0))
         .footer_height(58.0)
         .child(
-            text(t(body))
+            k.muted_text(t(body), crate::ui::typography::BODY)
                 .key(format!("{key}-text"))
                 .w_full()
-                .wrap()
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_muted),
+                .wrap(),
         );
     if let Some(error) = prompt.error {
         dialog = dialog.child(error_text("dashboard-delete-error", error, &k).mt(8.0));
@@ -291,11 +277,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
 fn footer_button(button: Button, label: &'static str, k: &Kit) -> El {
     button
         .control_size(ControlSize::Large)
-        .label_with(move |_, ink| {
-            text(t(label))
-                .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                .color(ink)
-        })
+        .label_with(move |_, ink| styled_text(t(label), crate::ui::typography::SMALL_SEMIBOLD, ink))
         .build(k)
         .h(32.0)
         .px(12.0)
@@ -308,11 +290,9 @@ fn error_text(key: &str, error: Error, k: &Kit) -> El {
         Error::Unavailable => "dashboard.nativeCatalogError",
         Error::SaveFailed => "dashboard.nativeDeleteSaveFailed",
     };
-    text(t(message))
+    k.error_text(t(message), k.ty.text_xsmall)
         .key(key)
         .role("alert")
         .w_full()
-        .font(k.ty.text_xsmall)
-        .color(k.c.danger.fg)
         .wrap()
 }

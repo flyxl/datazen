@@ -28,23 +28,23 @@
 // The filter panel view (T024) is the production consumer; until it lands the
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use crate::ui::button;
 use rune::{row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
 
-/// The connector in effect for one row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FilterConnector {
-    And,
-    Or,
+use super::filter_types::FilterConnector;
+
+/// Display text follows the active UI locale, independently of wire values.
+pub trait FilterConnectorLabel {
+    fn label(self) -> &'static str;
 }
 
-impl FilterConnector {
-    pub fn label(self) -> &'static str {
+impl FilterConnectorLabel for FilterConnector {
+    fn label(self) -> &'static str {
         match self {
             FilterConnector::And => t("filter.and"),
             FilterConnector::Or => t("filter.or"),
@@ -83,21 +83,12 @@ impl FilterConnectorToggle {
         }
     }
 
-    /// Whether the row carries its own connector (React `explicit`).
-    pub fn explicit(mut self, explicit: bool) -> Self {
-        self.explicit = explicit;
-        self
-    }
-
-    /// Whether the effective connector differs from the request wide logic.
-    pub fn differs_from_global(mut self, differs: bool) -> Self {
-        self.differs_from_global = differs;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        /// Whether the row carries its own connector (React `explicit`).
+        pub explicit: bool;
+        /// Whether the effective connector differs from the request wide logic.
+        pub differs_from_global: bool;
+        pub disabled: bool;
     }
 
     /// Called when `AND` is pressed.
@@ -144,9 +135,7 @@ impl FilterConnectorToggle {
 
         let and_active = self.value == FilterConnector::And;
         let or_active = self.value == FilterConnector::Or;
-        let mut and = Button::new(t("filter.and"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut and = button::small(t("filter.and"), ButtonVariant::Ghost)
             .disabled(self.disabled)
             .label_with(move |font, _ink| {
                 text(t("filter.and"))
@@ -167,9 +156,7 @@ impl FilterConnectorToggle {
             }
         }
 
-        let mut or = Button::new(t("filter.or"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let mut or = button::small(t("filter.or"), ButtonVariant::Ghost)
             .disabled(self.disabled)
             .label_with(move |font, _ink| {
                 text(t("filter.or"))

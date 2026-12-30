@@ -3,7 +3,7 @@ use crate::state_def::AppState;
 use crate::types::{QuerySidebarPanel, Section};
 use crate::views::query::query_sidebar_section::HistoryScope;
 use datazen_ui_api::{
-    AdapterJob, QueryHistorySnapshot, TabKind, ToolbarQueryHistoryEntry, ToolbarQueryHistoryScope,
+    AdapterJob, QueryHistorySnapshot, ToolbarQueryHistoryEntry, ToolbarQueryHistoryScope,
     ToolbarQueryHistorySearchError, ToolbarQueryHistorySearchPage,
     ToolbarQueryHistorySearchRequest, TOOLBAR_QUERY_HISTORY_SEARCH_MAX_BYTES,
 };
@@ -219,11 +219,7 @@ impl QueryLibraryDocks {
 
 impl AppState {
     fn current_query_accepts_library_action(&self) -> bool {
-        self.active == Section::Workspace
-            && self
-                .tabs
-                .selected()
-                .is_some_and(|tab| tab.kind == TabKind::Query)
+        self.active == Section::Workspace && self.tabs.selected_query().is_some()
     }
 
     pub(crate) fn query_sidebar_shows(&self, panel: QuerySidebarPanel) -> bool {

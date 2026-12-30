@@ -3,8 +3,8 @@
 //! The kit's 16-view `rune_kit::glyphs` belong to kit components; chrome draws lucide (24 view,
 //! stroke outline) to match the React UI. That only holds while every chrome icon's SVG body
 //! lives in `src/icons.rs`: an inline `Icon { … }` at a call site is a second definition, and two
-//! registry constants with the same body are the same icon named twice. This guard reads the
-//! source text (the registry is plain statics) and fails with the offending files and lines.
+//! registry constants with the same body are the same icon named twice. The guard checks compiled icons
+//! and scans the source for definitions outside the registry.
 //!
 //! Coverage: the scan walks `crates/datazen-ui/src/**/*.rs` and skips `src/icons.rs` and
 //! `src/tests/`. It sees `Icon` as a whole token only, so `MyIcon`, `TrayIcon` and `ResolvedIcon`
@@ -315,11 +315,45 @@ fn a_typed_icon_reference_is_not_a_definition() {
     );
 }
 
+// Inspect the compiled view and SVG rather than reimplementing Rust string escaping.
+// A standalone declaration would bypass the catalog and its duplicate guard.
+fn compiled_registry() -> Vec<RegistryIcon> {
+    let source = include_str!("../src/icons.rs");
+    assert!(
+        registry_icons(source).is_empty(),
+        "declare icons in chrome_icons!"
+    );
+    let icons = datazen_ui::icons::CHROME_ICONS;
+    let mut names = std::collections::HashSet::new();
+    let declarations = source
+        .lines()
+        .filter(|line| line.trim_start().starts_with("ICON_") && line.contains("=>"))
+        .count();
+    assert_eq!(declarations, icons.len());
+    assert!(icons.len() >= 126);
+    icons
+        .iter()
+        .map(|icon| {
+            assert!(names.insert(icon.name), "duplicate name {}", icon.name);
+            let key = format!(r#": "{}" =>"#, icon.name);
+            let line = source
+                .lines()
+                .position(|line| line.contains(&key))
+                .expect("registered in icons.rs")
+                + 1;
+            RegistryIcon {
+                name: icon.name.to_string(),
+                view: icon.view,
+                body: icon.body.to_string(),
+                line,
+            }
+        })
+        .collect()
+}
+
 #[test]
 fn every_registry_icon_is_a_24_view_with_a_body() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/icons.rs");
-    let source = fs::read_to_string(&path).expect("read the icon registry");
-    let icons = registry_icons(&source);
+    let icons = compiled_registry();
     assert!(
         icons.len() >= 25,
         "the registry lost icons: parsed {}",
@@ -350,9 +384,7 @@ fn every_registry_icon_is_a_24_view_with_a_body() {
 
 #[test]
 fn no_two_registry_icons_share_a_body() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/icons.rs");
-    let source = fs::read_to_string(&path).expect("read the icon registry");
-    let icons = registry_icons(&source);
+    let icons = compiled_registry();
 
     let mut by_body: Vec<(String, Vec<(usize, String)>)> = Vec::new();
     for icon in &icons {

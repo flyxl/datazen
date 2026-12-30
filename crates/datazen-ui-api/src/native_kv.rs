@@ -1,16 +1,13 @@
-//! Native Redis workbench protocol; console text is validated by the host.
+//! Native key-value workbench protocol. The provider validates console requests.
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeKvDriver {
-    Redis,
-}
+/// UI routing only. Native operations still require an admitted live handle.
+pub const WORKBENCH_ENGINE: &str = "redis";
 
-pub fn native_kv_driver(database_type: &str) -> Option<NativeKvDriver> {
-    match database_type {
-        "redis" => Some(NativeKvDriver::Redis),
-        _ => None,
+impl crate::ConnectionProfile {
+    pub fn uses_kv_workbench(&self) -> bool {
+        self.engine == WORKBENCH_ENGINE
     }
 }
 
@@ -121,12 +118,32 @@ pub enum KvOverviewRecentReply {
     Unavailable,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+/// Shared by the in-memory overview and the private V1 history bucket.
+/// A key can contain sensitive data. Never include it in diagnostics.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KvOverviewRecentEntry {
     pub db: u32,
     pub key: String,
     pub kind: RedisKeyType,
     pub visited_ms: u64,
+}
+
+impl KvOverviewRecentEntry {
+    pub const LIMIT: usize = 10;
+
+    pub fn from_detail(db: u32, key: &str, detail: &KvDetail, visited_ms: u64) -> Self {
+        Self {
+            db,
+            key: key.into(),
+            kind: RedisKeyType::from_token(&detail.key_type),
+            visited_ms,
+        }
+    }
+
+    pub fn same_key(&self, other: &Self) -> bool {
+        self.db == other.db && self.key == other.key
+    }
 }
 
 impl std::fmt::Debug for KvOverviewRecentEntry {
@@ -419,19 +436,33 @@ pub enum KvFolderChild {
     Key { key: String },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RedisKeyType {
     #[default]
+    #[serde(rename = "unknown")]
     Any,
     String,
     Hash,
     List,
     Set,
+    #[serde(rename = "zset")]
     SortedSet,
     Stream,
 }
 
 impl RedisKeyType {
+    fn from_token(value: &str) -> Self {
+        let mut kind = Self::Any.next();
+        while let Some(token) = kind.token() {
+            if token == value {
+                return kind;
+            }
+            kind = kind.next();
+        }
+        Self::Any
+    }
+
     pub fn token(self) -> Option<&'static str> {
         match self {
             Self::Any => None,
@@ -619,29 +650,9 @@ impl RedisValueCodec {
     }
 }
 
-/// Native console command catalog. The host independently validates each request.
-pub const REDIS_CONSOLE_READ_COMMANDS: &[&str] = &[
-    "DBSIZE",
-    "EXISTS",
-    "GET",
-    "HEXISTS",
-    "HGET",
-    "HLEN",
-    "INFO",
-    "LINDEX",
-    "LLEN",
-    "PING",
-    "PTTL",
-    "SCARD",
-    "SISMEMBER",
-    "STRLEN",
-    "TIME",
-    "TTL",
-    "TYPE",
-    "XLEN",
-    "ZCARD",
-    "ZSCORE",
-];
+/// Ordered pairs of command name and support for loaded-key suggestions.
+/// Suggestions are display hints only and never grant execution permission.
+pub type KvConsoleCommands = &'static [(&'static str, bool)];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KvTool {
@@ -717,15 +728,25 @@ pub enum KvTool {
     },
 }
 
+/// Probe failures are closed values. Raw driver errors never reach the form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KvProbeError {
+    DraftRejected,
+    Unavailable,
+    NotLinked,
+    TimedOut,
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RedisTopology {
+pub enum KvTopology {
     #[default]
     Standalone,
     Sentinel,
     Cluster,
 }
 
-impl RedisTopology {
+impl KvTopology {
     pub fn label(self) -> &'static str {
         match self {
             Self::Standalone => "standalone",
@@ -744,8 +765,8 @@ impl RedisTopology {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RedisConnectionOptions {
-    pub topology: RedisTopology,
+pub struct KvConnectionOptions {
+    pub topology: KvTopology,
     pub sentinel_master: String,
     pub nodes: String,
     pub tls_ca: String,

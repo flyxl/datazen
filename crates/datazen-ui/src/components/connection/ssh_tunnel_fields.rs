@@ -20,15 +20,19 @@
 //! `new-conn-ssh-jump-auth-<method>`; text fields use the `new-conn-ssh-*`
 //! prefix. Auth-button glyphs are omitted (no registry key icon exists yet).
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, el, icon, row, El, TextEdit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_X};
+use crate::ui::bind_action as press;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::label::Label;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Checkbox;
@@ -36,7 +40,6 @@ use crate::ui::toggle::Checkbox;
 pub use super::tunnel_field_contracts::{SshAuthMethod, SshTunnelFieldsValue as SshFieldsState};
 
 /// Discrete presses the editor asks the host to apply.
-#[allow(dead_code)] // VM surface; consumer: the connection form host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SshAction {
     SetEnabled(bool),
@@ -60,15 +63,6 @@ fn edit<S: 'static>(
         let vm = Rc::clone(vm);
         Rc::new(rune::edit_access(move |s: &mut S| pick(vm(s)))) as EditFn<S>
     })
-}
-
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: SshAction) -> impl Fn(&mut S) {
-    let f = f.clone();
-    move |s: &mut S| {
-        if let Some(cb) = &f {
-            cb(s, a.clone());
-        }
-    }
 }
 
 fn field<S: 'static>(
@@ -110,9 +104,7 @@ fn auth_row<S: 'static>(
     jump: bool,
     k: &Kit,
 ) -> El {
-    let mut row_el = row()
-        .key(format!("{key_prefix}-auth-row"))
-        .w_full()
+    let mut row_el = layout::full_row(format!("{key_prefix}-auth-row"))
         .gap(6.0)
         .flex_wrap();
     for method in [
@@ -121,13 +113,14 @@ fn auth_row<S: 'static>(
         SshAuthMethod::Agent,
     ] {
         let selected = current == method;
-        let mut button = Button::new(t(method.label()))
-            .variant(if selected {
+        let mut button = crate::ui::button::small(
+            t(method.label()),
+            if selected {
                 ButtonVariant::Neutral
             } else {
                 ButtonVariant::Ghost
-            })
-            .control_size(ControlSize::Small);
+            },
+        );
         if on_action.is_some() {
             let action = if jump {
                 SshAction::SetJumpAuth(method)
@@ -136,17 +129,13 @@ fn auth_row<S: 'static>(
             };
             button = button.on_press(press(on_action, action));
         }
-        row_el = row_el.child(
-            button
-                .build(k)
-                .key(format!("{key_prefix}-auth-{}", method.value())),
-        );
+        row_el =
+            row_el.child(button.build_keyed(k, format!("{key_prefix}-auth-{}", method.value())));
     }
     row_el
 }
 
 /// Builder for the ported field group.
-#[allow(dead_code)] // consumer: ConnectionFormBody / tunnel settings (not wired).
 pub struct SshTunnelFields<'a, S: 'static> {
     state: &'a SshFieldsState,
     supports_ssh: bool,
@@ -156,7 +145,6 @@ pub struct SshTunnelFields<'a, S: 'static> {
     on_pick_path: Option<PickPathFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: ConnectionFormBody / tunnel settings (not wired).
 impl<'a, S: 'static> SshTunnelFields<'a, S> {
     pub fn new(state: &'a SshFieldsState, supports_ssh: bool) -> Self {
         Self {
@@ -169,22 +157,13 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
         }
     }
 
-    pub fn show_enable_toggle(mut self, show: bool) -> Self {
-        self.show_enable_toggle = show;
-        self
+    crate::ui::setters! {
+        pub show_enable_toggle: bool;
     }
 
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut SshFieldsState + 'static,
-    ) -> Self {
-        self.on_vm = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_action(mut self, f: impl Fn(&mut S, SshAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_vm<'b>(&'b mut S) -> &'b mut SshFieldsState;
+        on_action(&mut S, SshAction);
     }
 
     pub(crate) fn on_pick_path(
@@ -207,11 +186,7 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
             true
         };
 
-        let mut root = col()
-            .key("new-conn-ssh-fields")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0);
+        let mut root = layout::flexible_stack("new-conn-ssh-fields", 12.0);
         if self.show_enable_toggle {
             let toggle = Checkbox::new("new-conn-ssh-tunnel-checkbox", state.enabled)
                 .label(t("newConn.sshTunnel"))
@@ -220,19 +195,15 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
                     SshAction::SetEnabled(!state.enabled),
                 ))
                 .build(k);
-            root = root.child(row().key("new-conn-ssh-tunnel").w_full().child(toggle));
+            root = root.child(layout::full_row("new-conn-ssh-tunnel").child(toggle));
         }
         if !visible {
             return root;
         }
 
-        let mut panel = col()
-            .key("new-conn-ssh-fields-panel")
-            .w_full()
-            .gap(12.0)
+        let mut panel = layout::stack("new-conn-ssh-fields-panel", 12.0)
             .padding(12.0)
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
+            .outlined(k, 8.0)
             .child(field_pair(
                 labelled(
                     "new-conn-ssh-host",
@@ -281,10 +252,7 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
                 dark,
             ))
             .child(
-                col()
-                    .key("new-conn-ssh-auth-method")
-                    .w_full()
-                    .gap(4.0)
+                layout::stack("new-conn-ssh-auth-method", 4.0)
                     .child(
                         Label::new("new-conn-ssh-auth-method-label", t("newConn.authMethod"))
                             .required(true)
@@ -302,10 +270,8 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
         match state.auth_method {
             SshAuthMethod::Agent => {
                 panel = panel.child(
-                    text(t("newConn.authAgentHint"))
-                        .key("new-conn-ssh-auth-agent-hint")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("newConn.authAgentHint"))
+                        .key("new-conn-ssh-auth-agent-hint"),
                 );
             }
             SshAuthMethod::Password => {
@@ -384,11 +350,7 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
             } else {
                 icon(&ICON_X, 12.0).color(k.c.text_muted)
             })
-            .child(
-                text(t("newConn.sshJump"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_base),
-            );
+            .child(typography::body(k, t("newConn.sshJump")));
         if self.on_action.is_some() {
             jump_toggle = jump_toggle.on_press(press(
                 &self.on_action,
@@ -404,12 +366,7 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
 }
 
 fn labelled(key: &str, label: &str, required: bool, field: El, dark: bool) -> El {
-    let k = kit(dark);
-    col()
-        .key(format!("{key}-block"))
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
+    layout::flexible_stack(format!("{key}-block"), 4.0)
         .child(
             Label::new(format!("{key}-label"), label)
                 .required(required)
@@ -428,10 +385,7 @@ fn field_pair(left: El, right: El) -> El {
 
 fn jump_fields<S: 'static>(parent: &SshTunnelFields<'_, S>, k: &Kit, dark: bool) -> El {
     let state = parent.state;
-    let mut jump = col()
-        .key("new-conn-ssh-jump-fields")
-        .w_full()
-        .gap(12.0)
+    let mut jump = layout::stack("new-conn-ssh-jump-fields", 12.0)
         .child(field_pair(
             labelled(
                 "new-conn-ssh-jump-host",

@@ -56,7 +56,6 @@ const DEFAULT_COLUMN_TYPE: &str = "text";
 
 /// Mirror of `StepStatus` (`'success' | 'failed' | 'skipped' | 'timed_out'`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable VM; the panel reads it, tests pin all four
 pub enum WorkflowStepStatus {
     Success,
     Failed,
@@ -74,7 +73,6 @@ impl WorkflowStepStatus {
     /// entry for the day a host contract hands statuses as strings —
     /// WorkflowPage (T147) is the first consumer — the same reusable-VM
     /// stance as the enum's own allow, pinned by the tests.
-    #[allow(dead_code)]
     pub fn from_str(value: &str) -> Self {
         match value {
             "success" => Self::Success,
@@ -93,7 +91,6 @@ impl WorkflowStepStatus {
     /// set for its own inline ladder (which comes from that panel's own
     /// React source, whose colour ladder does not special-case `timed_out`;
     /// this utils ladder does, painting it the warning yellow).
-    #[allow(dead_code)] // WorkflowPage (T147) is the first consumer; tests pin it
     pub fn icon_glyph(self) -> &'static str {
         match self {
             Self::Success => "✓",
@@ -106,7 +103,6 @@ impl WorkflowStepStatus {
     /// React's `StepStatusIcon` colour ladder: green for success, yellow for
     /// skipped and timed-out, red for the failure bucket every unnamed
     /// status parses into.
-    #[allow(dead_code)] // WorkflowPage (T147) is the first consumer; tests pin it
     pub fn icon_ink(self) -> StatusInk {
         match self {
             Self::Success => StatusInk::Success,
@@ -123,7 +119,6 @@ impl WorkflowStepStatus {
 /// own ✓/✗ with — so no raw `oklch` literals enter the port (those live only
 /// in `ui/palette.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // WorkflowPage (T147) is the first consumer; tests pin it
 pub enum StatusInk {
     Success,
     Warning,
@@ -133,7 +128,6 @@ pub enum StatusInk {
 impl StatusInk {
     /// The ink resolved through the kit's semantic palette for one
     /// appearance.
-    #[allow(dead_code)] // WorkflowPage (T147) is the first consumer; tests pin it
     pub fn color(self, dark: bool) -> Color {
         let palette = &kit(dark).c;
         match self {

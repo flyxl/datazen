@@ -8,14 +8,12 @@
 //! The view halves read these through `AppState` directly; the React → Rune
 //! state mapping is the table in `workflow_page.rs`'s module docs.
 
-#![allow(unused_imports)]
 use crate::i18n::t;
 use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::views::compact_history::HistorySurface;
-use crate::views::workflow_page::{
+use crate::state_def::AppState;
+use crate::views::page_model::{
     first_shown_index, parse_lite_workflow_yaml, workflow_definition_to_draft,
-    workflow_draft_to_steps, WorkflowConfirmKind, WorkflowConfirmRequest,
+    workflow_draft_to_steps, HistorySurface, WorkflowConfirmKind, WorkflowConfirmRequest,
     WorkflowContextMenuRequest, WorkflowEditPanel, WorkflowEditorMode, WorkflowHistoryPanel,
     WorkflowListItem, WorkflowPanel, WorkflowRowMenuAction, WorkflowRunPanel, WorkflowSideTab,
     WorkflowStepOrder,
@@ -811,17 +809,11 @@ impl AppState {
 
     pub fn set_workflow_variable(&mut self, name: &str, value: String) {
         if let Some(panel_id) = self.workflow_active_panel.clone() {
-            if let Some(edit) = self.edit_workflow_variable(&panel_id, name) {
-                *edit = TextEdit::new(value);
-            }
+            *self.edit_workflow_variable(&panel_id, name) = TextEdit::new(value);
         }
     }
 
-    pub(crate) fn edit_workflow_variable(
-        &mut self,
-        panel_id: &str,
-        name: &str,
-    ) -> Option<&mut TextEdit> {
+    pub(crate) fn edit_workflow_variable(&mut self, panel_id: &str, name: &str) -> &mut TextEdit {
         self.workflow_panels
             .iter_mut()
             .find_map(|panel| match panel {
@@ -832,6 +824,7 @@ impl AppState {
                     .map(|(_, edit)| edit),
                 _ => None,
             })
+            .unwrap_or(&mut self.detached_input)
     }
 
     // ── the edit flow ─────────────────────────────────────────────────────────
@@ -1053,15 +1046,10 @@ impl AppState {
 
     /// React's `handleClearHistory` ask — the same gate, the history kind.
     pub fn ask_workflow_history_clear(&mut self) {
-        self.ask_workflow_history_clear_from(
-            crate::views::compact_history::HistorySurface::Standalone,
-        );
+        self.ask_workflow_history_clear_from(HistorySurface::Standalone);
     }
 
-    pub(crate) fn ask_workflow_history_clear_from(
-        &mut self,
-        surface: crate::views::compact_history::HistorySurface,
-    ) {
+    pub(crate) fn ask_workflow_history_clear_from(&mut self, surface: HistorySurface) {
         if !surface.is_current(self) || self.workflow_confirm_request.is_some() {
             return;
         }
@@ -1444,10 +1432,15 @@ mod context_menu_tests {
         struct Adapter {
             preview: RefCell<Option<Draft>>,
         }
-        impl DesktopAdapter for Adapter {
+        datazen_ui_api::default_desktop_ports!(Adapter, except WorkflowPort);
+
+        impl datazen_ui_api::ports::ConnectionPort for Adapter {
             fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
                 Ok(Vec::new())
             }
+        }
+
+        impl datazen_ui_api::ports::TablePort for Adapter {
             fn read_table_page(
                 &mut self,
                 _: &str,
@@ -1458,6 +1451,7 @@ mod context_menu_tests {
             ) -> Result<TablePage, String> {
                 panic!("create cannot read a table")
             }
+
             fn commit_cells(
                 &mut self,
                 _: &str,
@@ -1465,6 +1459,9 @@ mod context_menu_tests {
             ) -> Result<u32, String> {
                 panic!("create cannot write a table")
             }
+        }
+
+        impl datazen_ui_api::ports::WorkflowPort for Adapter {
             fn native_workflow_list(
                 &self,
             ) -> Result<Vec<datazen_ui_api::WorkflowListItem>, String> {
@@ -1479,6 +1476,7 @@ mod context_menu_tests {
                     })
                     .collect())
             }
+
             fn preview_native_workflow_create(
                 &self,
                 input: CreateInput,
@@ -1508,6 +1506,7 @@ mod context_menu_tests {
                     yaml: YAML.into(),
                 })
             }
+
             fn create_native_workflow(&mut self, input: CreateInput) -> Result<(), Error> {
                 let CreateInput::Visual { id, draft } = input else {
                     panic!("expected visual")
@@ -1520,10 +1519,13 @@ mod context_menu_tests {
                 assert!(!draft.schedule_enabled && draft.schedule_interval_secs.is_none());
                 Err(Error::DuplicateId)
             }
+
             fn save_workflow(&mut self, _: &str, _: &[String]) -> Result<(), String> {
                 panic!("typed failure cannot enter name-based Save")
             }
         }
+
+        impl DesktopAdapter for Adapter {}
         let mut state = AppState::default();
         state.desktop = Box::new(Adapter::default());
         state.fetch_workflow_list();

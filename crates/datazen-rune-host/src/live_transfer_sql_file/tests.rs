@@ -1,5 +1,6 @@
 use super::*;
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
+use datazen_ui_api::ports::TransferPort;
 use datazen_ui_api::{AdapterDelivery, AdapterJob, DesktopAdapter};
 
 fn answer(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
@@ -91,7 +92,7 @@ fn native_sql_file_export_is_window_owned_reviewed_and_atomically_published() {
             .execute(&handle, "CREATE TABLE outside_scope (secret TEXT)")
             .await
             .unwrap();
-        driver.disconnect(handle).await.unwrap();
+        crate::store::test_support::finish_sqlite_fixture(driver.as_ref(), handle).await;
     });
     let write_config = config.clone();
     config.read_only = true;

@@ -27,7 +27,7 @@
 //! The slots mount even when empty (React's two divs always render;
 //! an empty slot just paints nothing).
 
-use rune::{col, row, El};
+use rune::{col, El};
 
 use crate::ui::kit::kit;
 
@@ -49,25 +49,18 @@ impl StatusBar {
         }
     }
 
-    /// React's `left` — the shrinking half.
-    pub fn left(mut self, el: El) -> Self {
-        self.left = Some(el);
-        self
-    }
-
-    /// React's `right` — the fixed half.
-    pub fn right(mut self, el: El) -> Self {
-        self.right = Some(el);
-        self
+    crate::ui::setters! {
+        /// React's `left` — the shrinking half.
+        pub left: El => Some;
+        /// React's `right` — the fixed half.
+        pub right: El => Some;
     }
 
     /// Paint the footer.
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let key = self.key;
-        row()
-            .key(key.clone())
-            .w_full()
+        crate::ui::layout::full_row(key.clone())
             // React: `h-10 min-h-[40px] shrink-0`.
             .h(40.0)
             .min_h(40.0)

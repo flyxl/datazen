@@ -20,10 +20,8 @@
 // The production consumers are the Transfer endpoints step and the Data
 // Sync window track; until they wire it in, the component tests are the
 // only callers.
-#![allow(dead_code)] // reusable component; wired by the transfer step
 
-use rune::{col, text, El};
-use rune_kit::Kit;
+use rune::{col, El};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -53,11 +51,6 @@ impl TransferPairingNote {
             .fill(k.c.bg_base)
             .px(8.0)
             .py(4.0)
-            .child(
-                text(body)
-                    .key("data-transfer-path-text")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+            .child(crate::ui::typography::caption(k, body).key("data-transfer-path-text"))
     }
 }

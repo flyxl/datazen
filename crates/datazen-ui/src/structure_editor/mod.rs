@@ -1,15 +1,5 @@
-//! Rune-side value models for React `packages/frontend/src/lib/structureEditor/`.
-//!
-//! T036 ports three pure `.ts` helpers — `buildStructureChangeRequest`,
-//! `canOpenStructureEditor` and `controlHints` — with no Rune tree, no state and
-//! no IPC. The React types have no Rust counterpart in `datazen-ui-api` yet, so
-//! they are mirrored here as view models (VM). `DatabaseTypeMeta` deliberately
-//! carries only the four fields the predicate reads; the full driver meta stays
-//! in the extension-points registry.
-//!
-//! Every item below is `#[allow(dead_code)]` with an explicit delete phase: the
-//! structure-editor view that consumes these helpers does not exist yet. Remove
-//! the per-item allow (not the whole module) when that view lands.
+//! Drafts, capabilities and change plans for the structure editor.
+//! The native create-table path supplies the resolved database and schema.
 
 pub mod build_structure_change_request;
 pub mod can_open_structure_editor;
@@ -20,14 +10,11 @@ pub mod draft_defaults;
 pub mod draft_ids;
 // T124: the capability/schema helpers from `lib/structureEditor`.
 pub mod is_control_enabled;
-pub mod resolve_create_table_schema;
-pub mod schema_to_draft;
 // T156: contract verification + gap-fill for React lib/structureEditor/types.ts.
 pub mod types;
 
 /// Mirror of `StructureChangeMode` (`'create' | 'alter'`).
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StructureChangeMode {
     Create,
@@ -37,7 +24,6 @@ pub enum StructureChangeMode {
 /// Mirror of `StructureColumnDraft`. Fields are public to the crate so the
 /// ported transformation and its tests can construct drafts verbatim.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureColumnDraft {
     pub id: String,
@@ -53,7 +39,6 @@ pub struct StructureColumnDraft {
 
 /// Mirror of `StructureIndexDraft`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureIndexDraft {
     pub id: String,
@@ -71,7 +56,6 @@ pub struct StructureIndexDraft {
 /// `original*` arrays are always present — create mode stores empty vectors,
 /// which is what the React object literal does.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureChangeRequest {
     pub mode: StructureChangeMode,
@@ -85,7 +69,6 @@ pub struct StructureChangeRequest {
 
 /// The three possible values of `DatabaseTypeMeta.connectionView`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionView {
     Sql,
@@ -98,7 +81,6 @@ pub enum ConnectionView {
 /// `default_column_type` is required in React (`defaultColumnType: string`) and
 /// is what `draftDefaults.defaultCreateColumns` seeds both drafts with.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StructureEditorUiConfig {
     pub enabled: Option<bool>,
@@ -107,7 +89,6 @@ pub struct StructureEditorUiConfig {
 
 /// Mirror of `StatementRisk` (`'additive' | 'destructive' | 'rewrite'`).
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatementRisk {
     Additive,
@@ -119,7 +100,6 @@ impl StatementRisk {
     /// The exact React string literal for this risk, used when the DDL warning
     /// joins the de-duplicated risky statement labels.
     // consumers: the future structure-editor view; delete this allow when it lands.
-    #[allow(dead_code)]
     pub fn as_str(self) -> &'static str {
         match self {
             StatementRisk::Additive => "additive",
@@ -130,7 +110,6 @@ impl StatementRisk {
 
     /// The two risks `ddlApplyWarnings` treats as requiring confirmation.
     // consumers: the future structure-editor view; delete this allow when it lands.
-    #[allow(dead_code)]
     pub fn is_risky(self) -> bool {
         matches!(self, StatementRisk::Destructive | StatementRisk::Rewrite)
     }
@@ -138,7 +117,6 @@ impl StatementRisk {
 
 /// Mirror of `PlanStatement` (`{ sql, summary, risk }`).
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanStatement {
     pub sql: String,
@@ -148,7 +126,6 @@ pub struct PlanStatement {
 
 /// Mirror of `StructureChangePlan` (`{ statements, warnings? }`).
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureChangePlan {
     pub statements: Vec<PlanStatement>,
@@ -157,7 +134,6 @@ pub struct StructureChangePlan {
 
 /// The subset of `DatabaseTypeMeta` read by `canOpenStructureEditor`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DatabaseTypeMeta {
     pub is_key_value: bool,
@@ -168,7 +144,6 @@ pub struct DatabaseTypeMeta {
 
 /// Mirror of `AlterStrategy` from `structureEditor/types.ts`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AlterStrategy {
     #[default]
@@ -181,7 +156,6 @@ pub enum AlterStrategy {
 /// subset of keys whose value is `boolean`; the three non-boolean fields are
 /// kept here so the VM is complete but never treated as a control flag.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StructureCapabilities {
     pub create_table: bool,
@@ -209,7 +183,6 @@ pub struct StructureCapabilities {
 /// Mirror of `StructureCapabilityFlag`: only the boolean-valued capability
 /// keys, matching the mapped type in `structureEditor/types.ts`.
 // consumers: the future structure-editor view; delete this allow when it lands.
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StructureCapabilityFlag {
     CreateTable,

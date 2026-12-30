@@ -1,11 +1,12 @@
 //! Read-only acknowledgement of an error from the live Transfer worker.
+use crate::ui::button::{self, KeyedButton};
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{copyable::CopyableError, dialog::Dialog, kit::kit},
 };
 use rune::{col, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 fn current(state: &AppState, epoch: u32) -> Option<&str> {
     if state.native_transfer_error_scope()
@@ -42,11 +43,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
                 .child(CopyableError::new("data-transfer-error", message).build::<AppState>(k)),
         )
         .footer(
-            Button::new(t("common.copy"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .build(k)
-                .key("native-transfer-error-copy")
+            button::small(t("common.copy"), ButtonVariant::Ghost)
+                .build_keyed(k, "native-transfer-error-copy")
                 .focus_highlight(k.c.hover)
                 .on_press_tx(move |s: &mut AppState, tx| {
                     if let Some(message) = current(s, epoch) {
@@ -55,11 +53,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
                 }),
         )
         .footer(
-            Button::new(t("common.ok"))
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Small)
-                .build(k)
-                .key("native-transfer-error-ok")
+            button::small(t("common.ok"), ButtonVariant::Submit)
+                .build_keyed(k, "native-transfer-error-ok")
                 .focus_highlight(k.c.hover)
                 .on_press(move |s: &mut AppState| dismiss(s, epoch)),
         )

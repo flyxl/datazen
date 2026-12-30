@@ -1,7 +1,8 @@
 //! The connection landing page's compact MCP command and clipboard action.
 
-use rune::{col, icon, row, text, tok, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use rune::{col, icon, row, text, tok, El, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_TERMINAL};
@@ -34,11 +35,7 @@ pub fn mcp_copied(state: &AppState) -> bool {
 pub fn build_mcp_promo_bar(vm: &McpPromoVm, state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let accent = crate::ui::theme::accent(dark);
     let command = &vm.cli_command;
-    row()
-        .key("home-mcp-promo-bar")
-        .w_full()
-        .gap(12.0)
-        .center_y()
+    crate::ui::layout::aligned_row("home-mcp-promo-bar", 12.0)
         .radius(12.0)
         .fill(theme.card)
         .border(1.0, theme.card_border)
@@ -59,14 +56,14 @@ pub fn build_mcp_promo_bar(vm: &McpPromoVm, state: &AppState, theme: tok::Theme,
                 .min_w(0.0)
                 .child(
                     text("DataZen MCP Server")
-                        .font(TextStyle::new(14.0, 600.0).lh(20.0))
+                        .font(crate::ui::typography::BODY_SEMIBOLD)
                         .color(theme.text)
                         .truncate(),
                 )
                 .child(
                     text(t("connWin.home.mcp.shortDesc"))
                         .key("home-mcp-desc-i18n")
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                        .font(crate::ui::typography::SMALL)
                         .color(theme.text_secondary)
                         .truncate(),
                 ),
@@ -90,7 +87,7 @@ pub fn build_mcp_promo_bar(vm: &McpPromoVm, state: &AppState, theme: tok::Theme,
                 .child(
                     text(command.clone())
                         .key("home-mcp-command-text")
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0).mono())
+                        .font(crate::ui::typography::SMALL.mono())
                         .color(theme.text)
                         .shrink()
                         .truncate(),
@@ -108,9 +105,7 @@ fn copy_button(command: String, state: &AppState, dark: bool) -> El {
         (t("connWin.home.aiIntegration.copy"), &ICON_COPY)
     };
     let success = k.c.success.fg;
-    Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    button::small(label, ButtonVariant::Ghost)
         .label_with(move |_, ink| {
             let color = if copied { success } else { ink };
             row()
@@ -119,15 +114,14 @@ fn copy_button(command: String, state: &AppState, dark: bool) -> El {
                 .child(icon(glyph, 14.0).color(color))
                 .child(
                     text(label.to_owned())
-                        .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                        .font(crate::ui::typography::SMALL)
                         .color(color),
                 )
         })
         .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
             copy_home_row(state, tx, MCP_COPY_ROW_ID, &command);
         })
-        .build(k)
-        .key("home-mcp-copy-button")
+        .build_keyed(k, "home-mcp-copy-button")
         .h(28.0)
         .px(8.0)
 }

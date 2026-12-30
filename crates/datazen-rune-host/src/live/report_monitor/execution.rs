@@ -8,21 +8,21 @@ use datazen::{
         domain::types::{AlertChannel, WidgetRunStatus},
     },
     execution::{
-        ExecutionErrorCode, ExecutionState, IdempotentOperation,
         application::{
-            ConnectionUseCases,
             requests::{CommandCall, ExecuteAtTargetRequest},
+            ConnectionUseCases,
         },
+        ExecutionErrorCode, ExecutionState, IdempotentOperation,
     },
     monitor::application::{
-        MonitorEngine, MonitorHost,
         notifications::{AlertChannelState, PendingNotification},
-        occurrence,
+        occurrence, MonitorEngine, MonitorHost,
     },
     shared::id::Counter,
 };
+use datazen_ui_api::AdapterDelivery;
 use std::{
-    sync::{Mutex, mpsc::Sender},
+    sync::{mpsc::Sender, Mutex},
     time::Duration,
 };
 
@@ -149,9 +149,9 @@ impl Host {
                 )
                 .await;
                 (
-                    tokio::time::timeout_at(grace, wait()).await.map_err(
-                        |_| "monitor query deadline elapsed without a terminal result",
-                    )??,
+                    tokio::time::timeout_at(grace, wait()).await.map_err(|_| {
+                        "monitor query deadline elapsed without a terminal result"
+                    })??,
                     true,
                 )
             }
@@ -373,9 +373,9 @@ impl Host {
                     .output();
             });
         }
-        let _ = self
-            .answers
-            .send(HostAnswer::DashboardNotification { title, body });
+        let _ = self.answers.send(HostAnswer::Deliver(
+            AdapterDelivery::NativeDashboardNotification { title, body },
+        ));
     }
 }
 
@@ -497,7 +497,9 @@ impl MonitorHost for Host {
         else {
             return;
         };
-        let _ = self.answers.send(HostAnswer::DashboardScheduleUpdated);
+        let _ = self.answers.send(HostAnswer::Deliver(
+            AdapterDelivery::NativeDashboardScheduleUpdated,
+        ));
         self.send_notifications(&current, widget, run).await;
     }
 }
@@ -506,9 +508,9 @@ pub(in crate::live) fn project(
     run: WidgetRun,
 ) -> Option<datazen_ui_api::native_dashboard_widget_edit::ScheduledRun> {
     use datazen_ui_api::{
-        NativeDashboardQueryRunStatus as Status, NativeDashboardQueryRunSummary,
         dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable},
         native_dashboard_widget_edit::ScheduledRun,
+        NativeDashboardQueryRunStatus as Status, NativeDashboardQueryRunSummary,
     };
     let observed_at_ms = chrono::DateTime::parse_from_rfc3339(&run.finished_at)
         .ok()?

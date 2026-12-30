@@ -1,6 +1,9 @@
 //! Shared view helpers for the AI context settings section.
 
 use super::*;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::typography::KitText;
 
 /// A textarea: the raw multi-line input with React's `textarea` chrome
 /// (`min-h w-full resize-y rounded border bg-surface px-2 py-1.5`). Plain
@@ -47,24 +50,19 @@ pub(super) fn section_title(
     hint: &str,
 ) -> El {
     let mut heading = row().key(key).min_w(0.).grow(1.).gap(4.0).center_y().child(
-        text(title.to_owned())
-            .font(
-                TextStyle::new(13.0, 600.0)
+        k.muted_text(title.to_owned(), TextStyle::new(13.0, 600.0)
                     .family(rune::tok::Family::Named(
                         "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
                     ))
-                    .lh(19.5),
-            )
-            .color(k.c.text_muted),
+                    .lh(19.5)),
     );
     if !hint.is_empty() {
         let mark = row()
             .key(format!("{key}-mark"))
             .size(16.0, 16.0)
             .center()
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .child(text("?").font(TEXT_11).color(k.c.text_muted));
+            .outlined(k, 8.0)
+            .child(k.muted_text("?", TEXT_11));
         heading = heading.child(
             Tooltip::new(format!("{key}-hint"))
                 .trigger(mark)
@@ -109,15 +107,10 @@ pub(super) fn template_row<S: 'static>(
     let id = template.id.clone();
     let bytes = AiContextState::template_bytes(template);
 
-    let mut name = row()
-        .key(format!("ai-template-row-{id}-name"))
-        .gap(6.0)
-        .center_y()
+    let mut name = crate::ui::layout::control_group(format!("ai-template-row-{id}-name"), 6.0)
         .min_w(0.0)
         .child(
-            text(template.name.clone())
-                .font(rune::tok::type_::LABEL)
-                .color(k.c.text_base)
+            k.base_text(template.name.clone(), rune::tok::type_::LABEL)
                 .truncate(),
         );
     if template.is_default {
@@ -127,11 +120,7 @@ pub(super) fn template_row<S: 'static>(
                 .px(4.0)
                 .radius(k.radius.xs)
                 .fill(k.alpha(k.c.bg_accent, 0.15))
-                .child(
-                    text(t("settings.ai.defaultBadge"))
-                        .font(TEXT_9)
-                        .color(k.c.text_accent),
-                ),
+                .child(k.accent_text(t("settings.ai.defaultBadge"), TEXT_9)),
         );
     }
 
@@ -144,8 +133,8 @@ pub(super) fn template_row<S: 'static>(
         .key(format!("ai-template-row-{id}-sub"))
         .gap(4.0)
         .min_w(0.0)
-        .child(text(types).font(TEXT_10).color(k.c.text_muted).truncate())
-        .child(text("·").font(TEXT_10).color(k.c.text_muted))
+        .child(k.muted_text(types, TEXT_10).truncate())
+        .child(k.muted_text("·", TEXT_10))
         .child(
             text(format!("{bytes} / {MAX_TEMPLATE_BYTES} bytes"))
                 // React's `{bytes} / {MAX_TEMPLATE_BYTES} bytes` span: keyed so
@@ -179,11 +168,7 @@ pub(super) fn template_row<S: 'static>(
         delete = delete.on_press(move |s: &mut S| remove_template(s, delete_id.clone()));
     }
 
-    row()
-        .key(format!("ai-template-row-{id}"))
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    crate::ui::layout::aligned_row(format!("ai-template-row-{id}"), 8.0)
         .px(8.0)
         .py(6.0)
         .radius(k.radius.sm)
@@ -198,8 +183,8 @@ pub(super) fn template_row<S: 'static>(
                 .child(name)
                 .child(sub),
         )
-        .child(edit.build(k).key(format!("ai-template-row-{id}-edit")))
-        .child(delete.build(k).key(format!("ai-template-row-{id}-delete")))
+        .child(edit.build_keyed(k, format!("ai-template-row-{id}-edit")))
+        .child(delete.build_keyed(k, format!("ai-template-row-{id}-delete")))
 }
 
 /// The inline template editor: name, database types, content, byte counter,
@@ -234,34 +219,26 @@ pub(super) fn editor_box<'a, S: 'static>(
 
     let mut default = Checkbox::new("ai-context-default", editor.template.is_default)
         .label(t("settings.ai.setDefault"));
-    if let Some(toggle) = &cmp.toggle_default {
+    if let Some(toggle) = &cmp.callbacks.on_toggle_default {
         let toggle = Rc::clone(toggle);
         default = default.on_toggle(move |s: &mut S| toggle(s));
     }
 
-    let mut confirm = Button::new(t("common.confirm"))
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Large);
-    if let Some(apply) = &cmp.apply_editor {
+    let mut confirm = button::large(t("common.confirm"), ButtonVariant::Neutral);
+    if let Some(apply) = &cmp.callbacks.on_apply_editor {
         let apply = Rc::clone(apply);
         confirm = confirm.on_press(move |s: &mut S| apply(s));
     }
-    let mut cancel = Button::new(t("common.cancel"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large);
-    if let Some(cancel_act) = &cmp.cancel_editor {
+    let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
+    if let Some(cancel_act) = &cmp.callbacks.on_cancel_editor {
         let cancel_act = Rc::clone(cancel_act);
         cancel = cancel.on_press(move |s: &mut S| cancel_act(s));
     }
 
-    let mut box_el = col()
-        .key("ai-template-editor")
-        .w_full()
-        .gap(8.0)
+    let mut box_el = crate::ui::layout::stack("ai-template-editor", 8.0)
         .px(8.0)
         .py(8.0)
-        .radius(k.radius.sm)
-        .border(1.0, k.c.border_base)
+        .outlined(k, k.radius.sm)
         .fill(k.alpha(k.c.layer_01, 0.4))
         .child(name.build(k.dark))
         .child(types.build(k.dark))
@@ -284,19 +261,15 @@ pub(super) fn editor_box<'a, S: 'static>(
         .child(default.build(k));
     if let Some(error) = &state.editor_error {
         box_el = box_el.child(
-            text(error.message())
-                .key("ai-context-editor-error")
-                .font(TEXT_11)
-                .color(k.c.danger.fg),
+            k.error_text(error.message(), TEXT_11)
+                .key("ai-context-editor-error"),
         );
     }
     box_el.child(
-        row()
-            .key("ai-template-editor-foot")
-            .w_full()
+        crate::ui::layout::full_row("ai-template-editor-foot")
             .gap(6.0)
             .justify_end()
-            .child(cancel.build(k).key("ai-context-cancel"))
-            .child(confirm.build(k).key("ai-context-confirm")),
+            .child(cancel.build_keyed(k, "ai-context-cancel"))
+            .child(confirm.build_keyed(k, "ai-context-confirm")),
     )
 }

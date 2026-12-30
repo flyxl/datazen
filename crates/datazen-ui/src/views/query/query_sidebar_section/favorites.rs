@@ -2,9 +2,12 @@
 //! rescan button, the sync-folder hint, empty state, per-row open/delete and a
 //! native context menu. Every command goes through the shared host port.
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{col, El};
 
 use crate::i18n::t;
 use crate::icons::{ICON_REFRESH, ICON_TRASH};
@@ -16,7 +19,6 @@ use super::{
 };
 
 /// Build the favorites aside into `layer`.
-#[allow(dead_code)] // panel builder; remove when the query host wires the sidebar.
 pub fn build<S: 'static>(
     vm: &SidebarSectionVm,
     on_action: &Option<QuerySidebarActionFn<S>>,
@@ -34,21 +36,11 @@ pub fn build<S: 'static>(
         }),
         dark,
     );
-    let header = row()
-        .key("query-favorites-header")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    let header = layout::flexible_aligned_row("query-favorites-header", 8.0)
         .justify_between()
         .px(12.0)
         .py(8.0)
-        .child(
-            text(t("query.favoritesTitle"))
-                .key("query-favorites-title")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
+        .child(typography::caption(k, t("query.favoritesTitle")).key("query-favorites-title"))
         .child(refresh);
 
     let mut aside = col()
@@ -66,16 +58,10 @@ pub fn build<S: 'static>(
 
     if vm.favorites.is_empty() {
         aside = aside.child(
-            row()
-                .key("query-no-favorites")
-                .w_full()
+            layout::full_row("query-no-favorites")
                 .px(12.0)
                 .py(16.0)
-                .child(
-                    text(t("query.noFavorites"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                ),
+                .child(typography::secondary(k, t("query.noFavorites"))),
         );
     }
     for (at, favorite) in vm.favorites.iter().enumerate() {
@@ -92,24 +78,17 @@ pub(crate) fn root_hint(root: &str, dark: bool) -> El {
     col()
         .w_full()
         .child(
-            row()
-                .key(FAVORITES_ROOT_KEY)
-                .w_full()
-                .min_w(0.0)
+            layout::flexible_row(FAVORITES_ROOT_KEY)
                 .gap(4.0)
                 .px(12.0)
                 .py(6.0)
                 .child(
-                    text(t("query.favoritesRoot"))
-                        .key("query-favorites-root-label")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("query.favoritesRoot"))
+                        .key("query-favorites-root-label"),
                 )
                 .child(
-                    text(root.to_owned())
+                    typography::muted_code(k, root.to_owned())
                         .key("query-favorites-root-path")
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
                         .grow(1.0)
                         .w_full()
                         .wrap_anywhere()
@@ -133,29 +112,22 @@ pub(crate) fn favorite_row<S: 'static>(
         .key(format!("favorite-row-{at}"))
         .role("button")
         .focusable(true)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .grow(1.0)
         .gap(2.0)
         .px(12.0)
         .py(8.0)
         .child(
-            text(favorite.title.clone())
+            typography::body(k, favorite.title.clone())
                 .key(format!("favorite-title-{at}"))
-                .font(k.ty.text_small)
-                .color(k.c.text_base)
                 .truncate()
-                .w_full()
-                .min_w(0.0),
+                .fit_width(),
         )
         .child(
-            text(favorite.sql.clone())
+            typography::muted_code(k, favorite.sql.clone())
                 .key(format!("favorite-sql-{at}"))
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
                 .truncate()
-                .w_full()
-                .min_w(0.0),
+                .fit_width(),
         );
     if let Some(callback) = on_open {
         open = open.on_press_tx(move |s: &mut S, tx: &mut rune::Tx| callback(s, tx));
@@ -182,12 +154,7 @@ pub(crate) fn favorite_row<S: 'static>(
         .group_opacity(0.0, 1.0)
     });
 
-    let mut row_el = row()
-        .key(row_key.to_owned())
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .center_y()
+    let mut row_el = layout::flexible_aligned_row(row_key.to_owned(), 4.0)
         .px(4.0)
         .hover_group()
         .hover(k.c.surface_raised)

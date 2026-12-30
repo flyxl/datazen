@@ -1,5 +1,6 @@
 //! Settings wiring for the shared SSH fields and the saved-definition port.
-use datazen_ui_api::{NativeSshDefinition, NativeSshEdit, SshAuthMethod as ApiAuth};
+use crate::ui::button::KeyedButton;
+use datazen_ui_api::{NativeSshDefinition, NativeSshEdit};
 use rune::{FileDialogOptions, Tx};
 use std::rc::Rc;
 
@@ -194,10 +195,8 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             )
             .child(
                 row().h(32.0).center_y().child(
-                    text(t("settings.tunnels.kind.ssh"))
-                        .key("tunnel-ssh-kind-readable")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base),
+                    crate::ui::typography::body(k, t("settings.tunnels.kind.ssh"))
+                        .key("tunnel-ssh-kind-readable"),
                 ),
             );
         let wide = rune::memo::layout_with("tunnel-ssh-dialog-layer", |rect| rect[2] >= 768.0)
@@ -259,8 +258,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                         "settings.nativeTunnels.clearPassphrase"
                     };
                     body = body.child(
-                        Button::new(t(label))
-                            .variant(ButtonVariant::Ghost)
+                        crate::ui::button::regular(t(label), ButtonVariant::Ghost)
                             .on_press(move |s: &mut AppState| {
                                 if owns(s, epoch) {
                                     let editor = &mut s.native_tunnels.ssh;
@@ -271,12 +269,14 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                                     }
                                 }
                             })
-                            .build(k)
-                            .key(if is_jump {
-                                "tunnel-ssh-jump-clear-passphrase"
-                            } else {
-                                "tunnel-ssh-clear-passphrase"
-                            }),
+                            .build_keyed(
+                                k,
+                                if is_jump {
+                                    "tunnel-ssh-jump-clear-passphrase"
+                                } else {
+                                    "tunnel-ssh-clear-passphrase"
+                                },
+                            ),
                     );
                 }
             }
@@ -297,11 +297,9 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
         "settings.nativeTunnels.createSsh"
     };
     let mut footer = row().gap(8.0).justify_end().child(focused_enter(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Outline)
+        crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
             .on_press(move |s| cancel(s, epoch))
-            .build(k)
-            .key("tunnel-ssh-cancel"),
+            .build_keyed(k, "tunnel-ssh-cancel"),
         "tunnel-ssh-cancel".into(),
         move |state, _| cancel(state, epoch),
     ));
@@ -310,8 +308,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             Button::new(t("common.save"))
                 .disabled(editor.edit().is_none())
                 .on_press(move |s| save(s, epoch))
-                .build(k)
-                .key("tunnel-ssh-save"),
+                .build_keyed(k, "tunnel-ssh-save"),
             "tunnel-ssh-save".into(),
             move |state, _| save(state, epoch),
         ));

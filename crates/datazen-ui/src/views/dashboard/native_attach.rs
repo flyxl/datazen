@@ -1,6 +1,7 @@
 //! Live Workflow → Dashboard dialog/controller. Confirm binds identity, not
 //! SQL or a draft. Bind the exact successful run already retained by the
 //! Workflow history store; no reruns and no copied row payload.
+use crate::ui::button::{self, KeyedButton};
 use std::collections::BTreeMap;
 
 use datazen_ui_api::{
@@ -8,7 +9,7 @@ use datazen_ui_api::{
     NativeWorkflowDashboardTarget,
 };
 use rune::El;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -268,13 +269,10 @@ pub(crate) fn query_trigger(
     const KEY: &str = "query-add-to-dashboard";
     let on_press = source.clone();
     Some(focused_enter(
-        Button::new(t("query.addToDashboard"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        button::small(t("query.addToDashboard"), ButtonVariant::Ghost)
             .icon(&ICON_GAUGE)
             .on_press(move |state: &mut AppState| state.open_query_dashboard(on_press.clone()))
-            .build(kit(dark))
-            .key(KEY),
+            .build_keyed(kit(dark), KEY),
         KEY.to_owned(),
         move |state: &mut AppState, _| state.open_query_dashboard(source.clone()),
     ))

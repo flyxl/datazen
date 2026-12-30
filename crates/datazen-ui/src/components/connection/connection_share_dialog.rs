@@ -25,24 +25,22 @@
 //! `connection-import-error`.
 use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
 use crate::i18n::t;
-use crate::ui::dialog::{focused_enter, Dialog};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
+use crate::ui::typography::KitText;
 use chrono::{Datelike, Utc};
 use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErrorSource};
-use rune::{col, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, El, TextEdit, Tx};
+use rune_kit::{ButtonVariant, Kit};
 use std::rc::Rc;
 const ROOT_KEY: &str = "connection-share-dialog";
 /// React `max-w-sm` / `max-w-md` / `max-w-lg` in points (1rem = 16pt).
-#[allow(dead_code)] // layout token; consumed by build and the geometry tests
 pub const WIDTH_EXPORT: f32 = 384.0;
-#[allow(dead_code)] // layout token; consumed by build and the geometry tests
 pub const WIDTH_IMPORT_FILE: f32 = 448.0;
-#[allow(dead_code)] // layout token; consumed by build and the geometry tests
 pub const WIDTH_IMPORT_APP: f32 = 512.0;
 /// React `ConnectionShareMode`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[allow(dead_code)] // VM surface; wired by the view/outstanding host track
 pub enum ShareMode {
     #[default]
     Export,
@@ -50,7 +48,6 @@ pub enum ShareMode {
 }
 /// React `ConnectionImportSource = 'file' | ConnectionImportApp`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-#[allow(dead_code)] // VM surface; wired by the view/outstanding host track
 pub enum ImportSource {
     #[default]
     File,
@@ -61,7 +58,6 @@ pub enum ImportSource {
     TablePlus,
 }
 
-#[allow(dead_code)] // VM surface; consumed by title/label resolution and tests
 impl ImportSource {
     /// React `isImportApp`: every source except `'file'`.
     pub fn is_app(self) -> bool {
@@ -83,7 +79,6 @@ impl ImportSource {
 
 /// Which React `browsePath('folder' | 'file')` button was pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; delivered from the import-fields stand-in
 pub enum BrowseKind {
     Folder,
     File,
@@ -91,7 +86,6 @@ pub enum BrowseKind {
 
 /// React `ConnectionImportResult` (the fields the dialog forwards).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; delivered by ShareEvent::Imported
 pub struct ImportResult {
     pub imported: u64,
     pub overwritten: u64,
@@ -101,14 +95,12 @@ pub struct ImportResult {
 }
 
 /// React `new Date().toISOString().slice(0, 10).replace(/-/g, '')`.
-#[allow(dead_code)] // pure helper; consumed by begin_export and the tests
 pub fn utc_date_ymd() -> String {
     let now = Utc::now();
     format!("{:04}{:02}{:02}", now.year(), now.month(), now.day())
 }
 
 /// React `datazen-connections-${date}.datazenconnection`.
-#[allow(dead_code)] // pure helper; consumed by begin_export and the tests
 pub fn export_filename(date_ymd: &str) -> String {
     format!("datazen-connections-{date_ymd}.datazenconnection")
 }
@@ -156,7 +148,6 @@ pub fn import_password_required(path: &str) -> bool {
 
 /// React `useConnectionImport`'s values (T346 stand-in, removal stage above).
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // VM surface; owned by the host until T346 lands
 pub struct ImportFlowState {
     pub password: TextEdit,
     pub data_path: TextEdit,
@@ -177,7 +168,6 @@ impl ImportFlowState {
 /// A validated export request handed to the host. `epoch` ties the late answer
 /// to this submission.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; wired by the host/outstanding view track
 pub struct ExportRequest {
     pub password: String,
     pub filename: String,
@@ -186,7 +176,6 @@ pub struct ExportRequest {
 
 /// All React `useState` values of the dialog plus import state and epoch.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // VM surface; owned by the host until the view track wires it
 pub struct ShareState {
     pub open: bool,
     pub(crate) open_epoch: u64,
@@ -200,7 +189,6 @@ pub struct ShareState {
     pub import: ImportFlowState,
 }
 
-#[allow(dead_code)] // initial-state convenience; wired by the host/view track
 impl ShareState {
     pub fn new(mode: ShareMode, source: ImportSource) -> Self {
         Self {
@@ -380,7 +368,6 @@ impl ShareState {
 
 /// Presses the component asks its owner to perform. No IPC is executed here.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; handled by the host/outstanding view track
 pub enum ShareAction {
     Close,
     /// Host calls `ShareState::begin_export(&date)` and stages the request.
@@ -411,7 +398,6 @@ pub enum ShareAction {
 
 /// Host answers delivered back to [`ShareState::apply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; delivered by the host/outstanding view track
 pub enum ShareEvent {
     Exported {
         epoch: u64,
@@ -436,7 +422,6 @@ pub enum ShareEvent {
     },
 }
 
-#[allow(dead_code)] // VM surface; consumed by apply's epoch guard
 impl ShareEvent {
     pub fn epoch(&self) -> u64 {
         match self {
@@ -451,7 +436,6 @@ impl ShareEvent {
 
 /// Side effects the host forwards to the component's callbacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // VM surface; handled by the host/outstanding view track
 pub enum ShareOutput {
     Close,
     ExportSuccess(u64),
@@ -464,7 +448,6 @@ type ActionFn<S> = Rc<dyn Fn(&mut S, ShareAction, &mut rune::Tx) + 'static>;
 
 /// Builder for the ported dialog. `S` owns the [`ShareState`] and the text edits
 /// the fields bind to; the widget never owns a file or an IPC call.
-#[allow(dead_code)] // reusable component; mounted by the outstanding view track
 pub struct ConnectionShareDialog<'a, S: 'static> {
     state: &'a ShareState,
     date: Option<String>,
@@ -475,7 +458,6 @@ pub struct ConnectionShareDialog<'a, S: 'static> {
     on_action: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // reusable component; mounted by the outstanding view track
 impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
     /// The four text edits are required: a rune text field only takes focus
     /// when it can reach the `TextEdit` it edits, so a missing accessor would
@@ -498,22 +480,14 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
         }
     }
 
-    /// Override the UTC date used in the export filename (tests pin this).
-    pub fn date(mut self, date: impl Into<String>) -> Self {
-        self.date = Some(date.into());
-        self
+    crate::ui::setters! {
+        /// Override the UTC date used in the export filename (tests pin this).
+        pub date: impl Into<String> => Into::into => Some;
     }
 
-    pub fn on_action(self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
-        self.on_action_tx(move |state, action, _| f(state, action))
-    }
-
-    pub(crate) fn on_action_tx(
-        mut self,
-        f: impl Fn(&mut S, ShareAction, &mut rune::Tx) + 'static,
-    ) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::tx_callbacks! {
+        on_action(value: ShareAction)
+        pub(crate) on_action_tx;
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {
@@ -541,19 +515,12 @@ impl<'a, S: 'static> ConnectionShareDialog<'a, S> {
             build_import_fields(state, &self, dark)
         });
         let footer = |key: &str, label: String, variant, disabled, action: ShareAction| {
-            let button = Button::new(label)
-                .variant(variant)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(disabled);
+            let button = button::extra_large(label, variant).disabled(disabled);
             let Some(callback) = self.on_action.clone().filter(|_| !disabled) else {
-                return button.build(&k).key(key);
+                return button.build_keyed(&k, key);
             };
             let activate = move |s: &mut S, tx: &mut Tx| callback(s, action.clone(), tx);
-            focused_enter(
-                button.on_press_tx(activate.clone()).build(&k).key(key),
-                key.to_owned(),
-                activate,
-            )
+            button::activated(button, &k, key, activate)
         };
         dialog = dialog.footer(footer(
             "connection-share-dialog-cancel",
@@ -629,11 +596,7 @@ fn build_export_body<S: 'static>(
         Some(owner.confirm_edit.clone()),
     );
 
-    let mut body = col()
-        .key(format!("{ROOT_KEY}-export-fields"))
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0)
+    let mut body = crate::ui::layout::flexible_stack(format!("{ROOT_KEY}-export-fields"), 12.0)
         .child(
             col()
                 .w_full()
@@ -658,10 +621,8 @@ fn build_export_body<S: 'static>(
         );
     if !state.local_error.is_empty() {
         body = body.child(
-            text(state.local_error.clone())
+            crate::ui::typography::error_caption(k, state.local_error.clone())
                 .key(format!("{ROOT_KEY}-password-error"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg)
                 .radius(6.0)
                 .px(12.0)
                 .py(8.0)
@@ -673,10 +634,8 @@ fn build_export_body<S: 'static>(
 }
 
 fn field_label(k: &Kit, key: &str, el_key: impl Into<String>) -> El {
-    text(t(key))
+    k.muted_text(t(key), crate::ui::typography::SMALL_MEDIUM)
         .key(el_key)
-        .font(TextStyle::new(12.0, 500.0).lh(16.0))
-        .color(k.c.text_muted)
 }
 
 fn build_import_fields<S: 'static>(

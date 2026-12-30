@@ -43,9 +43,11 @@
 //! Per-byte hex cell keys (`-hex-{i}-{j}`) are intentionally removed: hex is rendered
 //! as a single row string for React parity.
 // No `views/` caller uses this yet; it is a reusable base for later migration tasks.
-#![allow(dead_code)]
 
-use rune::{col, row, text, El};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
+use rune::El;
 use rune_kit::Kit;
 
 /// Default bytes rendered per row.
@@ -83,18 +85,13 @@ impl BinaryViewer {
         self
     }
 
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = Some(height);
-        self
+    crate::ui::setters! {
+        pub height: f32 => Some;
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = crate::ui::kit::kit(dark);
-        let mut body = col()
-            .key(format!("{}-hex", self.key))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        let mut body = layout::pane(format!("{}-hex", self.key))
             .max_h(360.0)
             .gap(0.0)
             .scroll(rune::ScrollSpec {
@@ -113,22 +110,17 @@ impl BinaryViewer {
             }
             if total_rows > shown_rows {
                 body = body.child(
-                    text(format!(
-                        "… truncated: showing {shown_rows} of {total_rows} rows"
-                    ))
-                    .key(format!("{}-hex-truncated", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    typography::caption(
+                        k,
+                        format!("… truncated: showing {shown_rows} of {total_rows} rows"),
+                    )
+                    .key(format!("{}-hex-truncated", self.key)),
                 );
             }
         }
 
-        let mut root = col()
-            .key(self.key.clone())
-            .w_full()
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
-            .radius(k.radius.md)
+        let mut root = layout::full_column(self.key.clone())
+            .framed(k, k.radius.md, k.c.layer_01)
             .padding(8.0)
             .child(body);
         if self.grow {
@@ -154,29 +146,12 @@ impl BinaryViewer {
         }
         let hex = hex.trim_end().to_owned();
 
-        row()
-            .key(format!("{}-line-{i}", self.key))
-            .w_full()
+        layout::full_row(format!("{}-line-{i}", self.key))
             .items_start()
             .gap(12.0)
-            .child(
-                text(offset_text)
-                    .key(format!("{}-offset-{i}", self.key))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
-            )
-            .child(
-                text(hex)
-                    .key(format!("{}-hex-bytes-{i}", self.key))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base),
-            )
-            .child(
-                text(ascii)
-                    .key(format!("{}-ascii-{i}", self.key))
-                    .font(k.ty.mono)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::muted_code(k, offset_text).key(format!("{}-offset-{i}", self.key)))
+            .child(typography::code(k, hex).key(format!("{}-hex-bytes-{i}", self.key)))
+            .child(typography::muted_code(k, ascii).key(format!("{}-ascii-{i}", self.key)))
     }
 }
 

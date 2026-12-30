@@ -57,9 +57,12 @@
 //! bullet glyph in the kit stack); the status text keeps the wire
 //! vocabulary ('committed', not a translated label — React does the same).
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, TextStyle};
+use rune::{row, El, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::i18n::t;
@@ -90,7 +93,6 @@ pub use crate::commands::schema_diff::{
 // ---- the pure helpers (1:1 from lib/schemaDiffConfirm.ts, the T591 seam) ----
 
 /// React `canConfirmDestructiveDeploy`.
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 pub fn can_confirm_destructive_deploy(typed: &str, has_destructive: bool) -> bool {
     if !has_destructive {
         return true;
@@ -99,7 +101,6 @@ pub fn can_confirm_destructive_deploy(typed: &str, has_destructive: bool) -> boo
 }
 
 /// React `canRunDeploy`.
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 pub fn can_run_deploy(
     has_destructive: bool,
     confirm_text: &str,
@@ -121,7 +122,6 @@ pub fn can_run_deploy(
 /// Everything the panel derives from the plan and its controlled props in
 /// one render, the mutation-proved core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 pub struct DeployReadiness {
     pub has_destructive: bool,
     pub tx_supported: bool,
@@ -134,7 +134,6 @@ pub struct DeployReadiness {
 
 /// React's render-time derivation, verbatim. `result_present` is
 /// `result !== null`.
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 pub fn deploy_readiness(
     plan: &SchemaDiffPlanVm,
     use_transaction: bool,
@@ -183,7 +182,6 @@ type DeployFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
 /// The panel builder, generic over the owning state `S` (the ported-dialog
 /// pattern).
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 pub struct SchemaDiffDeployPanel<'a, S: 'static> {
     key: &'a str,
     plan: &'a SchemaDiffPlanVm,
@@ -200,7 +198,6 @@ pub struct SchemaDiffDeployPanel<'a, S: 'static> {
     confirm_edit: Option<Box<dyn FnOnce(TextField<'a>) -> TextField<'a>>>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the schema-diff wizard track
 impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
     pub fn new(
         key: &'a str,
@@ -229,23 +226,19 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
         }
     }
 
-    /// React `hideDeployButton` (default false).
-    pub fn hide_deploy_button(mut self, hide: bool) -> Self {
-        self.hide_deploy_button = hide;
-        self
+    crate::ui::setters! {
+        /// React `hideDeployButton` (default false).
+        pub hide_deploy_button: bool;
     }
 
-    /// The transaction checkbox's `onUseTransactionChange` (the host flips
-    /// its own flag — the new value is the flipped one).
-    pub fn on_use_transaction(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_use_transaction = Some(Rc::new(f));
-        self
-    }
-
-    /// The rollback checkbox's `onRequireRollbackChange`.
-    pub fn on_require_rollback(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_require_rollback = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The transaction checkbox's `onUseTransactionChange` (the host flips
+        /// its own flag — the new value is the flipped one).
+        on_use_transaction(&mut S);
+        /// The rollback checkbox's `onRequireRollbackChange`.
+        on_require_rollback(&mut S);
+        /// The deploy action.
+        on_deploy(&mut S);
     }
 
     /// The confirm input's edit projection into `S`.
@@ -254,12 +247,6 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
     ) -> Self {
         self.confirm_edit = Some(Box::new(move |field| field.on_edit(f)));
-        self
-    }
-
-    /// The deploy action.
-    pub fn on_deploy(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_deploy = Some(Rc::new(f));
         self
     }
 
@@ -278,7 +265,7 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             this.result.is_some(),
         );
 
-        let mut panel = col().key(this.key).w_full().gap(12.0).font(type_sm());
+        let mut panel = layout::stack(this.key, 12.0).font(type_sm());
 
         // --- The summary box (rounded border, surface-alt, text-xs). ---
         panel = panel.child(this.summary_box(&k));
@@ -326,7 +313,7 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                     deploy = deploy.on_press(move |s: &mut S| deploy_cb(s));
                 }
             }
-            panel = panel.child(deploy.build(&k).key("schema-diff-deploy"));
+            panel = panel.child(deploy.build_keyed(&k, "schema-diff-deploy"));
         }
 
         // --- The result receipt. ---
@@ -340,10 +327,7 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
     /// `schemaDiff.reviewTarget/reviewTables/statements` in the bordered
     /// summary box.
     fn summary_box(&self, k: &Kit) -> El {
-        col()
-            .key(format!("{}-summary", self.key))
-            .w_full()
-            .gap(3.0)
+        layout::stack(format!("{}-summary", self.key), 3.0)
             .padding(9.0) // React p-3
             .radius(3.0) // React rounded (4px = 3pt)
             .border(0.75, k.c.border_base)
@@ -353,32 +337,20 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                 row()
                     .key(format!("{}-summary-target", self.key))
                     .gap(4.0)
+                    .child(k.muted_text(format!("{}:", t("schemaDiff.reviewTarget")), type_xs()))
                     .child(
-                        text(format!("{}:", t("schemaDiff.reviewTarget")))
-                            .font(type_xs())
-                            .color(k.c.text_muted),
-                    )
-                    .child(
-                        text(self.target_label.to_owned())
-                            .key(format!("{}-summary-target-value", self.key))
-                            .font(type_xs().mono())
-                            .color(k.c.text_base),
+                        k.base_text(self.target_label.to_owned(), type_xs().mono())
+                            .key(format!("{}-summary-target-value", self.key)),
                     ),
             )
             .child(
                 row()
                     .key(format!("{}-summary-tables", self.key))
                     .gap(4.0)
+                    .child(k.muted_text(format!("{}:", t("schemaDiff.reviewTables")), type_xs()))
                     .child(
-                        text(format!("{}:", t("schemaDiff.reviewTables")))
-                            .font(type_xs())
-                            .color(k.c.text_muted),
-                    )
-                    .child(
-                        text(self.plan.tables.join(", "))
-                            .key(format!("{}-summary-tables-value", self.key))
-                            .font(type_xs().mono())
-                            .color(k.c.text_base),
+                        k.base_text(self.plan.tables.join(", "), type_xs().mono())
+                            .key(format!("{}-summary-tables-value", self.key)),
                     ),
             )
             .child(
@@ -386,14 +358,15 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
                     .key(format!("{}-summary-statements", self.key))
                     .gap(4.0)
                     .child(
-                        text(format!(
-                            "{}: {}",
-                            t("schemaDiff.statements"),
-                            self.plan.statements.len()
-                        ))
-                        .key(format!("{}-summary-statements-value", self.key))
-                        .font(type_xs())
-                        .color(k.c.text_muted),
+                        k.muted_text(
+                            format!(
+                                "{}: {}",
+                                t("schemaDiff.statements"),
+                                self.plan.statements.len()
+                            ),
+                            type_xs(),
+                        )
+                        .key(format!("{}-summary-statements-value", self.key)),
                     ),
             )
     }
@@ -411,30 +384,22 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             let on_tx = Rc::clone(on_tx);
             checkbox = checkbox.on_toggle(move |s: &mut S| on_tx(s));
         }
-        let mut row = row()
-            .key(format!("{}-transaction-row", self.key))
-            .gap(8.0)
-            .center_y()
+        let mut row = layout::control_group(format!("{}-transaction-row", self.key), 8.0)
             .child(checkbox.build(k))
-            .child(
-                text(t("schemaDiff.useTransaction").to_owned())
-                    .font(type_sm())
-                    .color(k.c.text_base),
-            );
+            .child(k.base_text(t("schemaDiff.useTransaction").to_owned(), type_sm()));
         if readiness.transaction_required {
             row = row.child(
-                text(format!("({})", t("schemaDiff.transactionRequired")))
-                    .key(format!("{}-required-hint", self.key))
-                    .font(type_xs())
-                    .color(k.c.text_muted),
+                k.muted_text(
+                    format!("({})", t("schemaDiff.transactionRequired")),
+                    type_xs(),
+                )
+                .key(format!("{}-required-hint", self.key)),
             );
         }
         if !readiness.tx_supported {
             row = row.child(
-                text(format!("({})", t("schemaDiff.txUnsupported")))
-                    .key(format!("{}-unsupported-hint", self.key))
-                    .font(type_xs())
-                    .color(k.c.text_muted),
+                k.muted_text(format!("({})", t("schemaDiff.txUnsupported")), type_xs())
+                    .key(format!("{}-unsupported-hint", self.key)),
             );
         }
         row
@@ -447,16 +412,9 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             let on_rb = Rc::clone(on_rb);
             checkbox = checkbox.on_toggle(move |s: &mut S| on_rb(s));
         }
-        row()
-            .key(format!("{}-rollback-row", self.key))
-            .gap(8.0)
-            .center_y()
+        layout::control_group(format!("{}-rollback-row", self.key), 8.0)
             .child(checkbox.build(k))
-            .child(
-                text(t("schemaDiff.requireRollback").to_owned())
-                    .font(type_sm())
-                    .color(k.c.text_base),
-            )
+            .child(k.base_text(t("schemaDiff.requireRollback").to_owned(), type_sm()))
     }
 
     /// The destructive plan's confirm label + DEPLOY input.
@@ -467,61 +425,51 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
         confirm_edit: Option<Box<dyn FnOnce(TextField<'a>) -> TextField<'a>>>,
     ) -> El {
         let mut field = TextField::new(format!("{}-confirm-input", self.key), self.confirm_text)
-            .placeholder(DESTRUCTIVE_CONFIRM_TOKEN)
-            .w_full();
+            .placeholder(DESTRUCTIVE_CONFIRM_TOKEN);
         if let Some(edit) = confirm_edit {
             field = edit(field);
         }
-        col()
-            .key(format!("{}-confirm", self.key))
-            .w_full()
-            .gap(4.0) // React space-y-1
-            .child(
-                text(t("schemaDiff.confirmDeploy").replace("{token}", DESTRUCTIVE_CONFIRM_TOKEN))
-                    .font(type_sm())
-                    .color(k.c.text_muted),
-            )
+        layout::stack(format!("{}-confirm", self.key), 4.0) // React space-y-1
+            .child(k.muted_text(
+                t("schemaDiff.confirmDeploy").replace("{token}", DESTRUCTIVE_CONFIRM_TOKEN),
+                type_sm(),
+            ))
             .child(field.build(dark))
     }
 
     /// The result receipt: status line, executed count, copyable errors.
     fn result_box(&self, k: &Kit, result: &SchemaDiffDeployResultVm) -> El {
-        let mut box_ = col()
-            .key("schema-diff-deploy-result")
-            .w_full()
-            .gap(3.0)
+        let mut box_ = layout::stack("schema-diff-deploy-result", 3.0)
             .padding(9.0) // React p-3
             .radius(3.0)
             .border(0.75, k.c.border_base)
             .fill(k.c.layer_01)
             .font(type_xs())
             .child(
-                text(format!(
-                    "{}: {}",
-                    t("schemaDiff.deployStatus"),
-                    result.status.wire_str()
-                ))
-                .key("schema-diff-deploy-status")
-                .font(TextStyle::new(9.0, 500.0))
-                .color(k.c.text_base),
+                k.base_text(
+                    format!(
+                        "{}: {}",
+                        t("schemaDiff.deployStatus"),
+                        result.status.wire_str()
+                    ),
+                    TextStyle::new(9.0, 500.0),
+                )
+                .key("schema-diff-deploy-status"),
             )
             .child(
-                text(format!(
-                    "{}/{} {}",
-                    result.executed_count,
-                    result.statement_count,
-                    t("schemaDiff.executed")
-                ))
-                .key("schema-diff-deploy-count")
-                .font(type_xs())
-                .color(k.c.text_muted),
+                k.muted_text(
+                    format!(
+                        "{}/{} {}",
+                        result.executed_count,
+                        result.statement_count,
+                        t("schemaDiff.executed")
+                    ),
+                    type_xs(),
+                )
+                .key("schema-diff-deploy-count"),
             );
         if !result.errors.is_empty() {
-            let mut errors = col()
-                .key("schema-diff-deploy-errors")
-                .w_full()
-                .gap(3.0)
-                .mt(6.0); // React mt-2
+            let mut errors = layout::stack("schema-diff-deploy-errors", 3.0).mt(6.0); // React mt-2
             for (index, message) in result.errors.iter().enumerate() {
                 errors = errors.child(
                     CopyableError::new(format!("{}-error-{index}", self.key), message.clone())

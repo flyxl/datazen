@@ -166,44 +166,35 @@ impl AppState {
                 return;
             }
         };
-        let profiles = self.visible_connections();
         let engine = |id: &str| {
-            profiles
-                .iter()
-                .find(|profile| profile.id == id)
+            self.visible_profile(id)
                 .map(|profile| profile.engine.as_str())
         };
-        let sqlite = match (
-            engine(&config.source_connection_id),
-            engine(&config.target_connection_id),
-        ) {
-            (Some("sqlite"), Some("sqlite")) => true,
-            (Some("postgresql"), Some("postgresql")) | (Some("mysql"), Some("mysql")) => false,
-            _ => {
-                self.native_transfer
-                    .schema_config
-                    .reject("Select two available saved connections of the same database engine.");
-                return;
-            }
+        let engines = self.desktop.native_migration_engines();
+        let Some(dialect) = engine(&config.source_connection_id).filter(|dialect| {
+            engines.supports(dialect, true)
+                && Some(*dialect) == engine(&config.target_connection_id)
+        }) else {
+            self.native_transfer
+                .schema_config
+                .reject("Select two available saved connections of the same database engine.");
+            return;
         };
-        if sqlite
+        let file = dialect == engines.file;
+        if file
             && [
                 (&config.source_database, &config.source_schema),
                 (&config.target_database, &config.target_schema),
             ]
             .into_iter()
-            .any(|(database, schema)| {
-                database
-                    .as_deref()
-                    .is_some_and(|database| database != "main")
-                    || schema.as_deref().is_some_and(|schema| schema != "main")
-            })
+            .any(|(db, schema)| !engines.valid_file_scope(db.as_deref(), schema.as_deref()))
         {
             self.native_transfer
                 .schema_config
                 .reject("The saved connection scopes are unavailable.");
             return;
         }
+        let dialect = dialect.to_owned();
         // Starting a catalog read retires the host's old deployment review. Keep
         // the previous selections until every imported selection has been verified.
         self.invalidate_schema_plan();
@@ -229,9 +220,9 @@ impl AppState {
             ),
         ]
         .map(|(side, epoch, id, database, schema, previous)| {
-            let requested_scope = database.as_ref().filter(|_| !sqlite).map(|database| {
+            let requested_scope = database.as_ref().filter(|_| !file).map(|database| {
                 datazen_ui_api::native_transfer::NativeSqlScope {
-                    engine: engine(id).unwrap_or_default().to_owned(),
+                    engine: dialect.clone(),
                     database: database.clone(),
                     schema: schema.clone(),
                 }
@@ -241,13 +232,13 @@ impl AppState {
                 connection_id: id.clone(),
                 table: None,
             };
-            if sqlite {
+            if file {
                 let expected_file = previous
                     .catalog
                     .as_ref()
                     .filter(|catalog| catalog.choice.connection_id == *id)
                     .map(|catalog| catalog.identity.clone());
-                AdapterJob::ReadSqliteSchemaCatalog {
+                AdapterJob::ReadFileSchemaCatalog {
                     epoch,
                     side,
                     choice,
@@ -573,10 +564,15 @@ mod tests {
 
     struct Desktop(Rc<RefCell<Vec<AdapterJob>>>);
 
-    impl DesktopAdapter for Desktop {
+    datazen_ui_api::default_desktop_ports!(Desktop, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Desktop {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Desktop {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -587,12 +583,23 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("import only reads schema catalogs")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("import does not write rows")
         }
+    }
+
+    impl datazen_ui_api::ports::TransferPort for Desktop {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
         fn supports_native_schema_deploy(&self) -> bool {
             true
         }
+    }
+
+    impl DesktopAdapter for Desktop {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             self.0.borrow_mut().push(job);
             true
@@ -630,7 +637,7 @@ mod tests {
         let queued = jobs.take();
         assert_eq!(queued.len(), 2);
         for job in queued {
-            let AdapterJob::ReadSqliteSchemaCatalog {
+            let AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 side,
                 mut choice,
@@ -645,7 +652,7 @@ mod tests {
             if side == TransferSide::Target {
                 tables.push("archive".into());
             }
-            state.deliver_host_job(AdapterDelivery::SqliteSchemaCatalogRead {
+            state.deliver_host_job(AdapterDelivery::FileSchemaCatalogRead {
                 epoch,
                 side,
                 result: Ok(TransferCatalog {

@@ -2,12 +2,14 @@
 use crate::components::migration::migration_endpoints_bar::SelectSlot;
 use crate::state_def::AppState;
 use datazen_ui_api::native_transfer::{
-    NativeSchemaDiff, NativeSqlScope, NativeSyncHistoryRecovery, NativeSyncHistoryReview,
-    NativeSyncPreview, NativeTransferRequest, NativeTransferReview, SqliteReadComparison,
-    SqliteSchemaCatalogFailure, TransferCatalog, TransferChoice, TransferEndpoint, TransferSide,
+    FileReadComparison, FileSchemaCatalogFailure, NativeSchemaDiff, NativeSqlScope,
+    NativeSyncHistoryRecovery, NativeSyncHistoryReview, NativeSyncPreview, NativeTransferRequest,
+    NativeTransferReview, TransferCatalog, TransferChoice, TransferEndpoint, TransferSide,
 };
 use datazen_ui_api::AdapterJob;
 use std::collections::BTreeMap;
+
+pub(crate) mod engines;
 
 #[derive(Clone)]
 pub(crate) struct MigrationSource {
@@ -153,7 +155,7 @@ pub(crate) struct NativeTransferState {
     pub previewing_sync: bool,
     pub sync_error: Option<String>,
     pub sync_preview: Option<NativeSyncPreview>,
-    sync_request_owner: Option<SqliteReadComparison>,
+    sync_request_owner: Option<FileReadComparison>,
     pub(crate) compare_epoch: u32,
     epoch: u32,
 }
@@ -384,7 +386,7 @@ impl NativeTransferState {
         &mut self,
         epoch: u32,
         side: TransferSide,
-        result: Result<TransferCatalog, SqliteSchemaCatalogFailure>,
+        result: Result<TransferCatalog, FileSchemaCatalogFailure>,
     ) {
         if self.schema_config.awaiting_catalog(side, epoch) {
             self.schema_config
@@ -498,7 +500,7 @@ impl NativeTransferState {
         }
     }
 
-    pub(crate) fn comparison_request(&self) -> Result<SqliteReadComparison, String> {
+    pub(crate) fn comparison_request(&self) -> Result<FileReadComparison, String> {
         let (Some(source), Some(target)) = (self.source.endpoint(), self.target.endpoint()) else {
             return Err("Select an existing source and target table.".into());
         };
@@ -508,7 +510,7 @@ impl NativeTransferState {
         if source.sql_scope.is_some() || target.sql_scope.is_some() {
             return Err("Select two SQLite files to compare.".into());
         }
-        Ok(SqliteReadComparison { source, target })
+        Ok(FileReadComparison { source, target })
     }
 
     pub fn step_column(&mut self, side: TransferSide) {
@@ -688,44 +690,34 @@ impl AppState {
     }
 
     pub(crate) fn choose_transfer(&mut self, side: TransferSide, choice: TransferChoice) {
-        let allow_sql = self.native_transfer.tool == NativeTool::Transfer
-            || (self.native_transfer.tool == NativeTool::SyncPreview
-                && self.desktop.supports_native_data_sync()
-                && self.visible_connections().iter().any(|profile| {
-                    profile.id == choice.connection_id && profile.engine != "sqlite"
-                }))
-            || (self.native_transfer.tool == NativeTool::SchemaDiff
-                && self.desktop.supports_native_schema_deploy()
-                && self.visible_connections().iter().any(|profile| {
+        let engines = self.desktop.native_migration_engines();
+        let tool = self.native_transfer.tool;
+        let allow_sql = tool == NativeTool::Transfer
+            || (self.migration_servers_enabled()
+                && self.visible_profiles().iter().any(|profile| {
                     profile.id == choice.connection_id
-                        && matches!(profile.engine.as_str(), "postgresql" | "mysql")
+                        && match tool {
+                            NativeTool::SyncPreview => profile.engine != engines.file,
+                            _ => engines.supports_server(&profile.engine),
+                        }
                 }));
         self.choose_transfer_catalog(side, choice, allow_sql, None, None);
     }
 
     pub(crate) fn prefill_migration_source(&mut self, source: MigrationSource) {
-        let Some(profile) = self
-            .visible_connections()
-            .into_iter()
-            .find(|profile| profile.id == source.connection)
-        else {
+        let Some(profile) = self.visible_profile(&source.connection) else {
             return;
         };
-        let sqlite = profile.engine == "sqlite";
-        if sqlite
-            && (source.database != "main"
-                || source
-                    .schema
-                    .as_deref()
-                    .is_some_and(|schema| schema != "main"))
-        {
+        let engines = self.desktop.native_migration_engines();
+        let file = profile.engine == engines.file;
+        if file && !engines.valid_file_scope(Some(&source.database), source.schema.as_deref()) {
             self.native_transfer.source.error =
                 Some(crate::i18n::with_language(self.builtin_language(), || {
                     crate::i18n::t("migration.prefillScopeUnavailable").to_owned()
                 }));
             return;
         }
-        if !sqlite
+        if !file
             && (self.native_transfer.tool != NativeTool::SyncPreview
                 || self.desktop.supports_native_data_sync())
         {
@@ -744,7 +736,7 @@ impl AppState {
             return;
         }
         self.choose_migration_connection(TransferSide::Source, source.connection);
-        if !sqlite && self.native_transfer.source.loading {
+        if !file && self.native_transfer.source.loading {
             self.native_transfer.source.prefill_namespace = Some((source.database, source.schema));
         }
     }
@@ -947,14 +939,14 @@ impl AppState {
             ..Default::default()
         };
         let job = if schema_request {
-            AdapterJob::ReadSqliteSchemaCatalog {
+            AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 side,
                 choice,
                 expected_file: schema_file,
             }
         } else if let Some(expected_identity) = expected_identity {
-            AdapterJob::ReadNamedSqliteTransferTable {
+            AdapterJob::ReadNamedFileTransferTable {
                 epoch,
                 side,
                 choice,
@@ -973,7 +965,7 @@ impl AppState {
                 state.schema_catalog_read_completed(
                     epoch,
                     side,
-                    Err(SqliteSchemaCatalogFailure {
+                    Err(FileSchemaCatalogFailure {
                         message: "Cannot start the catalog read. Select the connection again."
                             .into(),
                         retry_file: None,

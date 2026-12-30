@@ -16,11 +16,15 @@
 //! keys name Rune-side handles for cards, charts and table rows. Navigator owns
 //! the snapshot and polling, and supplies the stateful Rune chart renderers.
 
+use crate::ui::bind_action as emit;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, ScrollSpec};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{icon, row, El, ScrollSpec};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CLOCK, ICON_GAUGE, ICON_LOADER2, ICON_REFRESH};
@@ -55,7 +59,6 @@ pub const ERROR_KEY: &str = "server-status-error";
 pub const EMPTY_KEY: &str = "server-status-empty";
 
 /// React `StatusRecord` value: string | number | boolean | null.
-#[allow(dead_code)] // VM mirror; supplied by the host snapshot feed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StatusValue {
     Str(String),
@@ -72,7 +75,6 @@ impl Default for StatusValue {
 
 impl StatusValue {
     /// React `value == null || value === ''` — rendered as an em dash.
-    #[allow(dead_code)] // pure helper; consumed by card/detail building.
     pub fn is_absent(&self) -> bool {
         match self {
             Self::Null => true,
@@ -82,7 +84,6 @@ impl StatusValue {
     }
 
     /// React `String(value)` for display.
-    #[allow(dead_code)] // pure helper; consumed by card/detail building.
     pub fn display(&self) -> String {
         match self {
             Self::Str(value) => value.clone(),
@@ -100,14 +101,12 @@ impl StatusValue {
 }
 
 /// React `StatusVariable` / `TrendPoint`.
-#[allow(dead_code)] // VM mirror; supplied by the host snapshot feed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusVariableVm {
     pub name: String,
     pub value: Option<String>,
 }
 
-#[allow(dead_code)] // VM mirror; supplied by the host snapshot feed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrendPointVm {
     pub t: i64,
@@ -115,7 +114,6 @@ pub struct TrendPointVm {
 }
 
 /// React `viewTab` union.
-#[allow(dead_code)] // VM mirror; consumed by the tab strip and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewTab {
     #[default]
@@ -126,7 +124,6 @@ pub enum ViewTab {
 
 impl ViewTab {
     /// Narrow React's bare `Tabs` string through `SUB_TABS.find(...)`.
-    #[allow(dead_code)] // pure helper; consumed by the tab change handler.
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "dashboard" => Some(Self::Dashboard),
@@ -136,7 +133,6 @@ impl ViewTab {
         }
     }
 
-    #[allow(dead_code)] // pure helper; consumed by the tab strip.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Dashboard => "dashboard",
@@ -147,7 +143,6 @@ impl ViewTab {
 }
 
 /// The full view snapshot the host fills each frame.
-#[allow(dead_code)] // VM surface; owned by the connection-page host.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ServerStatusVm {
     pub db_session_id: String,
@@ -170,7 +165,6 @@ pub struct ServerStatusVm {
 }
 
 /// Every host intent the view can emit.
-#[allow(dead_code)] // host port; remove when the connection host wires the panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerStatusAction {
     /// Initial/session load and auto poll (`manual = false`).
@@ -190,20 +184,7 @@ pub enum ServerStatusAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ServerStatusAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: ServerStatusAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Build the view into one `El`.
-#[allow(dead_code)] // view entry; remove when the connection host wires the panel.
 pub fn build<S: 'static>(vm: &ServerStatusVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_with_charts(vm, on_action, &BTreeMap::new(), dark)
 }
@@ -227,12 +208,10 @@ pub(crate) fn build_with_charts<S: 'static>(
     };
 
     let k = kit(dark);
-    let mut root = col().key(ROOT).w_full().h_full().min_h(0.0).gap(0.0);
+    let mut root = layout::full_column(ROOT).h_full().min_h(0.0).gap(0.0);
 
     // ── Header ──────────────────────────────────────────────────────────────
-    let mut header = row()
-        .key("server-status-header")
-        .w_full()
+    let mut header = layout::full_row("server-status-header")
         .h(46.0)
         .shrink()
         .px(14.0)
@@ -240,11 +219,7 @@ pub(crate) fn build_with_charts<S: 'static>(
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(icon(&ICON_GAUGE, 16.0).color(k.c.success.fg).a11y_hidden())
-        .child(
-            text(t("serverStatus.dashboardTitle"))
-                .font(k.ty.text_small)
-                .color(k.c.text_base),
-        );
+        .child(typography::body(k, t("serverStatus.dashboardTitle")));
     if !vm.connection_name.is_empty() {
         header = header.child(
             row()
@@ -257,9 +232,7 @@ pub(crate) fn build_with_charts<S: 'static>(
                 .radius(4.0)
                 .help(vm.connection_name.clone())
                 .child(
-                    text(vm.connection_name.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base)
+                    typography::compact(k, vm.connection_name.clone())
                         .shrink()
                         .truncate(),
                 ),
@@ -277,29 +250,16 @@ pub(crate) fn build_with_charts<S: 'static>(
                 .fill(k.c.layer_02)
                 .radius(4.0)
                 .help(version.clone())
-                .child(
-                    text(version)
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .shrink()
-                        .truncate(),
-                ),
+                .child(typography::caption(k, version).shrink().truncate()),
         );
     }
     header = header.child(row().grow(1.0));
     if let Some(updated) = vm.last_updated_at {
         header = header.child(
-            row()
-                .key(LAST_UPDATED_KEY)
-                .gap(4.0)
-                .center_y()
+            layout::control_group(LAST_UPDATED_KEY, 4.0)
                 .help(t("serverStatus.lastUpdatedTitle"))
                 .child(icon(&ICON_CLOCK, 12.0).color(k.c.text_muted))
-                .child(
-                    text(format_clock(updated))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                ),
+                .child(typography::caption(k, format_clock(updated))),
         );
     }
     let mut layer = Vec::new();
@@ -334,11 +294,7 @@ pub(crate) fn build_with_charts<S: 'static>(
         ViewTab::Details => details(vm, dark),
     };
     root.child(
-        col()
-            .key("server-status-body")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        layout::pane("server-status-body")
             .padding(14.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -355,25 +311,21 @@ fn auto_refresh_select<S: 'static>(
     layer: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
-    let options = AUTO_REFRESH_OPTIONS.map(|(_, key)| t(key));
-    let values = AUTO_REFRESH_OPTIONS.map(|(value, _)| value.to_string());
     let label = t("serverStatus.autoRefresh");
-    let current = AUTO_REFRESH_OPTIONS
-        .iter()
-        .find(|(value, _)| *value == vm.auto_refresh)
-        .map(|(_, key)| t(key));
-    let mut select = Select::new("server-status-auto-refresh", &options)
-        .values(&values)
-        .current(current)
-        .label(label)
-        .width(80.0)
-        .open(vm.auto_refresh_open)
-        .disabled(on_action.is_none())
-        .on_toggle(emit(
-            on_action,
-            ServerStatusAction::ToggleAutoRefreshOptions,
-        ))
-        .on_close(emit(on_action, ServerStatusAction::CloseAutoRefreshOptions));
+    let mut select = Select::from_pairs(
+        "server-status-auto-refresh",
+        AUTO_REFRESH_OPTIONS.map(|(value, key)| (value.to_string(), t(key))),
+    )
+    .selected_or(&vm.auto_refresh.to_string(), None)
+    .label(label)
+    .width(80.0)
+    .open(vm.auto_refresh_open)
+    .disabled(on_action.is_none())
+    .on_toggle(emit(
+        on_action,
+        ServerStatusAction::ToggleAutoRefreshOptions,
+    ))
+    .on_close(emit(on_action, ServerStatusAction::CloseAutoRefreshOptions));
     if let Some(on_action) = on_action.clone() {
         select = select.on_choose(move |state: &mut S, value, _| {
             if let Ok(value) = value.parse() {
@@ -384,12 +336,7 @@ fn auto_refresh_select<S: 'static>(
     row()
         .gap(6.0)
         .center_y()
-        .child(
-            text(label)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .a11y_hidden(),
-        )
+        .child(typography::caption(k, label).a11y_hidden())
         .child(select.build(k, layer))
 }
 
@@ -399,9 +346,7 @@ fn refresh_button<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut button = Button::new(t("serverStatus.refresh"))
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
+    let mut button = button::small(t("serverStatus.refresh"), ButtonVariant::Outline)
         .icon(if vm.button_loading {
             &ICON_LOADER2
         } else {
@@ -419,30 +364,22 @@ fn refresh_button<S: 'static>(
             )
         });
     }
-    button.build(k).key(REFRESH_KEY)
+    button.build_keyed(k, REFRESH_KEY)
 }
 
 fn loading_body(dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(LOADING_KEY)
-        .w_full()
+    layout::full_column(LOADING_KEY)
         .h_full()
         .center()
         .gap(8.0)
         .child(icon(&ICON_LOADER2, 18.0).color(k.c.text_muted))
-        .child(
-            text(t("serverStatus.loading"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(typography::secondary(k, t("serverStatus.loading")))
 }
 
 fn error_body<S: 'static>(error: &str, dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(ERROR_KEY)
-        .w_full()
+    layout::full_column(ERROR_KEY)
         .h_full()
         .center()
         .child(CopyableError::new("server-status-error-copy", error.to_owned()).build::<S>(k))
@@ -450,9 +387,8 @@ fn error_body<S: 'static>(error: &str, dark: bool) -> El {
 
 fn empty_body(dark: bool) -> El {
     let k = kit(dark);
-    col().key(EMPTY_KEY).w_full().h_full().center().child(
-        text(t("serverStatus.empty"))
-            .font(k.ty.text_small)
-            .color(k.c.text_muted),
-    )
+    layout::full_column(EMPTY_KEY)
+        .h_full()
+        .center()
+        .child(typography::secondary(k, t("serverStatus.empty")))
 }

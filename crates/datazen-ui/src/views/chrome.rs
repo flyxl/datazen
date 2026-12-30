@@ -1,24 +1,19 @@
 //! View functions for the DataZen Rune UI.
-#![allow(unused_imports)]
 
 use super::*;
 use crate::i18n::t;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 
 use crate::components::theme_toggle::{theme_icon_resolver, ThemeToggle};
-use crate::constants::*;
 use crate::icons::{
     self, section_icon, ICON_ARROW_LEFT, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN,
 };
-use crate::state_def::{AppState, StructureState, WidgetBarsState};
-use crate::types::{Section, TableView, Tool};
-use crate::{splitter, sql_editor};
-use datazen_ui_api::{
-    ColumnDraft, ConnectionProfile, DashboardWidget, MemoryWorkspace, ProgressSnapshot, QueryApi,
-    Setting, SettingsApi, TabKind, Workflow, WorkflowStepResult, WorkspaceApi,
-};
-use rune::tok::{self, type_};
-use rune::{col, row, text, text_input, Color, Cx, El};
-use rune::{FileDialogOptions, TextEdit, TextStyle, Tx};
+use crate::state_def::AppState;
+use crate::types::Section;
+use rune::tok;
+use rune::Tx;
+use rune::{col, row, text, Color, El};
 
 /// The original `bg-accent/20` over the fixed rail surface. These are
 /// the flat sRGB fills from Chromium in both default themes; a native
@@ -55,9 +50,7 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
         colors.fg_secondary
     };
     let key = format!("rail-{}", section.key());
-    let item = row()
-        .key(key.clone())
-        .w_full()
+    let item = crate::ui::layout::full_row(key.clone())
         .h(RAIL_ITEM_HEIGHT)
         .px(if expanded { 12.0 } else { 0.0 })
         .center_y()
@@ -96,10 +89,9 @@ pub fn rail_item(state: &AppState, section: Section, expanded: bool, dark: bool)
     if expanded {
         let name = text(label)
             .key(format!("rail-{}-label", section.key()))
-            .font(TextStyle::new(12.0, 400.0).lh(16.0))
+            .font(typography::SMALL)
             .color(fg)
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .truncate();
         let name = if selected {
             name
@@ -142,9 +134,7 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     } else {
         (&ICON_PANEL_LEFT_OPEN, t("connWin.expandSidebar"))
     };
-    let toggle = row()
-        .key("rail-toggle")
-        .w_full()
+    let toggle = crate::ui::layout::full_row("rail-toggle")
         .h(RAIL_ITEM_HEIGHT)
         .center_y()
         .radius(0.0)
@@ -178,11 +168,10 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
         toggle.px(12.0).gap(10.0).child(glyph).child(
             text(toggle_label)
                 .key("rail-toggle-label")
-                .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                .font(typography::SMALL)
                 .color(colors.fg_secondary)
                 .group_color(colors.fg)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         )
     } else {
@@ -191,9 +180,7 @@ pub fn rail_view(state: &AppState, dark: bool, hints: &mut Vec<El>) -> El {
     let settings = entry(Section::Settings);
     let toggle =
         crate::shell_feedback::rail_hint(state, "rail-toggle", toggle_label, toggle, dark, hints);
-    let bottom = col()
-        .key("rail-bottom")
-        .w_full()
+    let bottom = crate::ui::layout::full_column("rail-bottom")
         .child(settings)
         .child(toggle);
     col()
@@ -327,8 +314,7 @@ fn tab_strip_internal(
         .key(TAB_STRIP)
         .role("tablist")
         .label(t("panel.tabListLabel"))
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .h(48.0)
         .shrink()
         .center_y()
@@ -366,11 +352,7 @@ fn tab_strip_internal(
         let name = state.resource_name(tab);
         let title = view
             .and_then(|target| {
-                let profile = state
-                    .desktop_connections
-                    .as_ref()?
-                    .iter()
-                    .find(|profile| profile.id == target.connection)?;
+                let profile = state.desktop_profile(&target.connection)?;
                 Some(format!(
                     "{} · {} · {}",
                     profile.name, target.database, target.table
@@ -403,17 +385,16 @@ fn tab_strip_internal(
                 focus_after_tab_close(state, tx, tx.by_keys());
             }
         };
-        let close_button = row()
-            .key(close_key.clone())
-            .w(20.0)
-            .h(20.0)
-            .center()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .label(t("panel.closeTab").replace("{title}", &title))
-            .role("button")
-            .focusable(true)
-            .child(text("×").font(type_::LABEL).color(theme.text_secondary))
-            .on_press_tx(close.clone());
+        let close_button = crate::ui::button::action(
+            close_key.clone(),
+            t("panel.closeTab").replace("{title}", &title),
+        )
+        .w(20.0)
+        .h(20.0)
+        .center()
+        .radius(crate::ui::BUTTON_RADIUS)
+        .child(typography::secondary_label(theme, "×"))
+        .on_press_tx(close.clone());
         let close_button = crate::ui::dialog::focused_enter(close_button, close_key, close);
         let press_er = er.clone();
         let key_er = er.clone();
@@ -479,22 +460,12 @@ fn tab_strip_internal(
                     .help(t("hub.unsaved"))
             }))
             .child(if context_label.is_empty() || view.is_some() {
-                text(title)
-                    .font(type_::LABEL)
-                    .color(theme.text)
-                    .max_w(200.)
-                    .truncate()
+                typography::label(theme, title).max_w(200.).truncate()
             } else {
                 col()
                     .gap(1.)
                     .max_w(210.)
-                    .child(
-                        text(name)
-                            .font(type_::LABEL)
-                            .color(theme.text)
-                            .max_w(210.)
-                            .truncate(),
-                    )
+                    .child(typography::label(theme, name).max_w(210.).truncate())
                     .child(
                         text(context_label)
                             .key(format!("tab-source-{id}"))
@@ -544,17 +515,12 @@ fn tab_strip_internal(
         state.show_connected_home();
     };
     let key_press = press;
-    let home_button = row()
-        .key("connected-home-button")
+    let home_button = crate::ui::button::hinted_action("connected-home-button", home_label)
         .w(36.0)
         .h(36.0)
         .mx(6.0)
         .center()
         .radius(crate::ui::BUTTON_RADIUS)
-        .role("button")
-        .label(home_label)
-        .help(home_label)
-        .focusable(true)
         .focus_selected(home_active)
         .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark.unwrap_or(false)))
         .fill(if home_active {
@@ -577,10 +543,7 @@ fn tab_strip_internal(
         })
         .child(rune::icon(&ICON_ARROW_LEFT, 16.0).color(theme.text_secondary));
 
-    row()
-        .key("tab-strip-shell")
-        .w_full()
-        .min_w(0.0)
+    crate::ui::layout::flexible_row("tab-strip-shell")
         .h(48.0)
         .shrink()
         .center_y()
@@ -663,14 +626,9 @@ pub(super) fn content_status_bar_with_live_table_paint(
 ) -> El {
     // Kept in this file because the T0-03 sweep pins the call count here.
     let connected_label = t("conn.connected").to_owned();
-    let profile = state.desktop_connection.as_ref().and_then(|id| {
-        state
-            .desktop_connections
-            .as_ref()
-            .and_then(|list| list.iter().find(|c| &c.id == id))
-    });
+    let profile = state.current_desktop_profile();
     let connection_name = profile.map(|c| c.name.clone());
-    let database_label = profile.map(|c| crate::views::backup::db_label(&c.engine));
+    let database_label = profile.map(|c| crate::database_types::db_label(&c.engine));
     // The first catalog item need not be the database the user opened.
     let current_database = state
         .query_database_selection()

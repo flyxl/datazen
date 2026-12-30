@@ -74,7 +74,6 @@
 // crate's tests are their only caller, so the dead-code lint stays
 // silenced here rather than crate-wide (the onboarding_wizard.rs
 // precedent).
-#![allow(dead_code)]
 
 /// React `ConnectionImportApp` (`ConnectionShareDialog.tsx:13`): the five
 /// clients whose local config the import entry can pre-detect.

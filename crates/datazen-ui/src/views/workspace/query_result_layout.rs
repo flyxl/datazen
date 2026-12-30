@@ -1,6 +1,8 @@
 //! The host for the live Query Table result, shared by automatic/pinned layout.
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
 use crate::{data_grid, AppState};
-use rune::{col, row, text, El};
+use rune::{row, El};
 
 use crate::i18n::t;
 
@@ -38,7 +40,7 @@ pub(super) fn automatic_running_height() -> f32 {
 }
 
 pub(super) fn running_host(automatic: bool, dark: bool) -> El {
-    let host = col().key(KEY).w_full().min_h(QUERY_RUNNING_RESULT_HEIGHT);
+    let host = layout::full_column(KEY).min_h(QUERY_RUNNING_RESULT_HEIGHT);
     let host = if automatic {
         host.h(automatic_running_height()).shrink()
     } else {
@@ -57,16 +59,16 @@ pub(super) fn running_host(automatic: bool, dark: bool) -> El {
                     .size(crate::ui::spinner::SpinnerSize::Sm)
                     .build(dark),
             )
-            .child(
-                text(t("query.executing"))
-                    .font(crate::ui::kit::kit(dark).ty.small)
-                    .color(crate::ui::kit::kit(dark).c.text_muted),
-            ),
+            .child(styled_text(
+                t("query.executing"),
+                crate::ui::kit::kit(dark).ty.small,
+                crate::ui::kit::kit(dark).c.text_muted,
+            )),
     )
 }
 
 pub(super) fn chart_host(automatic: bool, tabs: Option<El>, body: Option<El>) -> El {
-    let host = col().key(KEY).w_full().min_h(CHART_PANE_MIN);
+    let host = layout::full_column(KEY).min_h(CHART_PANE_MIN);
     let host = if automatic {
         let height = rune::memo::layout_with("query-main", |rect| rect[3] * 0.5)
             .unwrap_or(220.0)
@@ -106,7 +108,7 @@ pub(super) fn table_host(
             // before the frame, and fall back to the remaining host height.
             (sheet[1] - host[1]).max(host[3] - sheet[3]).max(0.0)
         });
-    let host = col().key(KEY).w_full().min_h(0.0);
+    let host = layout::full_column(KEY).min_h(0.0);
     let host = if automatic {
         // Match the original's cap on the results as a whole, measured
         // against the query column rather than the editor or application.

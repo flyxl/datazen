@@ -19,7 +19,10 @@ use crate::{
 
 use crate::views::navigator::native_batch_export::{self as batch, Scope as BatchScope};
 
+pub(crate) mod confirmation;
 mod database_context_menu;
+mod file_tables;
+pub(crate) use file_tables::{file_table_names, file_table_target};
 mod relation_actions;
 mod schema_actions;
 mod schema_context_menu;
@@ -43,59 +46,13 @@ pub(crate) struct Request {
 #[derive(Clone, PartialEq, Eq)]
 enum Authority {
     Live(String),
-    Sqlite(Owner),
+    File(Owner),
 }
 
 enum Target {
     Table(NativeStructureTarget),
     Database(String),
     Schema { database: String, schema: String },
-}
-
-/// Catalog authority shared with the ER entry. It is deliberately independent
-/// of the caller's mounted surface and never falls back to a default schema.
-pub(crate) fn sqlite_table_target(
-    state: &AppState,
-    database: &str,
-    schema: &str,
-    table: &str,
-) -> Option<NativeStructureTarget> {
-    if table.is_empty() || table.trim() != table || database.is_empty() || database != schema {
-        return None;
-    }
-    let connection = state.desktop_connection.as_ref()?;
-    let session = state.navigator_value_search_session_generation?;
-    let mut profiles = state
-        .desktop_connections
-        .as_ref()?
-        .iter()
-        .filter(|p| &p.id == connection);
-    if !profiles.next()?.engine.eq_ignore_ascii_case("sqlite") || profiles.next().is_some() {
-        return None;
-    }
-    let mut found = false;
-    for db in &state.desktop_catalog.as_ref()?.databases {
-        for candidate in &db.schemas {
-            if candidate.views.iter().any(|name| name == table) {
-                return None;
-            }
-            for name in &candidate.tables {
-                if name == table {
-                    if found || db.name != database || candidate.name != schema {
-                        return None;
-                    }
-                    found = true;
-                }
-            }
-        }
-    }
-    found.then(|| NativeStructureTarget {
-        connection: connection.clone(),
-        session,
-        database: database.into(),
-        schema: schema.into(),
-        table: table.into(),
-    })
 }
 
 pub(super) fn table_text_matches(ancestor_matches: bool, table: &str, filter: &str) -> bool {
@@ -154,6 +111,25 @@ fn table_row_visible(state: &AppState, database: &str, schema: &str, table: &str
         && !branch_is_collapsed(state, &format!("{schema_key}::{category}"), &filter)
 }
 
+fn navigator_busy(state: &AppState) -> bool {
+    state.active != Section::Workspace
+        || state.native_kv.is_some()
+        || state.connect_loading.is_some()
+        || state.sql_close_request.is_some()
+        || state.running_close_request.is_some()
+        || state.sql.composition().is_some()
+        || state.grid.is_editing()
+        || state.grid.dirty_cells() != 0
+        || state.edit_preview.blocks_session_close()
+}
+
+fn catalog_write_blocked(state: &AppState) -> bool {
+    navigator_busy(state)
+        || state.native_query.is_some()
+        || state.query_loading.is_some()
+        || state.commit_loading.is_some()
+}
+
 fn target(
     state: &AppState,
     database: &str,
@@ -162,16 +138,8 @@ fn target(
 ) -> Option<(NativeStructureTarget, Authority)> {
     if !table_row_visible(state, database, schema, table)
         || !super::saved_object_filter::may_open_rendered_leaf(state, database, schema, table)
-        || state.active != Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
-        || state.sql_close_request.is_some()
+        || navigator_busy(state)
         || state.commit_loading.is_some()
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.edit_preview.blocks_session_close()
-        || state.running_close_request.is_some()
-        || state.sql.composition().is_some()
     {
         return None;
     }
@@ -191,10 +159,10 @@ fn target(
             .is_present_in(state.desktop_catalog.as_ref()?)
             .then(|| (target, Authority::Live(attachment.attachment_token.clone())));
     }
-    let target = sqlite_table_target(state, database, schema, table)?;
+    let target = file_table_target(state, table, Some((database, schema)))?;
     let owner = state.desktop.native_sql_close_owner()?;
     (owner.connection_id == target.connection && owner.session_generation == target.session)
-        .then_some((target, Authority::Sqlite(owner)))
+        .then_some((target, Authority::File(owner)))
 }
 
 pub(crate) fn bind(
@@ -238,7 +206,7 @@ pub(crate) fn bind(
 }
 
 fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
-    if database != "main" || !state.has_query_shortcut_context()
+    if database != state.active_file_catalog()?.name || !state.has_query_shortcut_context()
         || super::saved_object_filter::projection(state)
             .is_some_and(|prefs| !datazen_ui_api::should_show_database(database, prefs))
         || !state.navigator_filter.text.trim().is_empty()
@@ -248,7 +216,7 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
         || state.running_close_request.is_some() || state.query_database_picker_tab.is_some()
         || state.native_object_search_is_current() || state.navigator_value_search_is_current()
         || state.active_cell_preview().is_some() || state.sql.composition().is_some()
-        // The stock SQLite single-database helper must reuse the exact
+        // The stock file database single-database helper must reuse the exact
         // attachment, not infer a target from any independently selected tab.
         || state.desktop.native_query_database_context().is_some()
     {
@@ -256,11 +224,6 @@ fn database_owner(state: &AppState, database: &str) -> Option<Owner> {
     }
     let connection = state.desktop_connection.as_ref()?;
     let session = state.navigator_value_search_session_generation?;
-    let profiles = state.desktop_connections.as_ref()?;
-    let mut matching = profiles.iter().filter(|p| &p.id == connection);
-    if !matching.next()?.engine.eq_ignore_ascii_case("sqlite") || matching.next().is_some() {
-        return None;
-    }
     let [only] = state.desktop_catalog.as_ref()?.databases.as_slice() else {
         return None;
     };
@@ -275,16 +238,7 @@ pub(crate) fn live_database_attachment(
     state: &AppState,
     database: &str,
 ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
-    if state.active != Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
-        || state.sql_close_request.is_some()
-        || state.running_close_request.is_some()
-        || state.sql.composition().is_some()
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.edit_preview.blocks_session_close()
-    {
+    if navigator_busy(state) {
         return None;
     }
     let attachment = state.navigator_objects.current(state)?.clone();
@@ -316,19 +270,7 @@ pub(crate) fn live_database_drop_attachment(
     state: &AppState,
     database: &str,
 ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
-    if state.active != Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
-        || state.sql_close_request.is_some()
-        || state.running_close_request.is_some()
-        || state.sql.composition().is_some()
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.edit_preview.blocks_session_close()
-        || state.native_query.is_some()
-        || state.query_loading.is_some()
-        || state.commit_loading.is_some()
-    {
+    if catalog_write_blocked(state) {
         return None;
     }
     let attachment = state.navigator_objects.current(state)?.clone();
@@ -350,7 +292,7 @@ pub(crate) fn live_database_drop_attachment(
 
 fn database_menu_authority(state: &AppState, database: &str) -> Option<Authority> {
     database_owner(state, database)
-        .map(Authority::Sqlite)
+        .map(Authority::File)
         .or_else(|| {
             live_database_attachment(state, database)
                 .map(|attachment| Authority::Live(attachment.attachment_token))
@@ -426,25 +368,22 @@ pub(crate) fn retire_stale(state: &mut AppState) -> bool {
     false
 }
 
+// A callback from a replaced menu must not take the new request. An
+// expired target on the same menu still consumes that menu exactly once.
 fn consume(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
-    if state
+    state
         .navigator_table_structure_menu
-        .as_ref()
-        .is_some_and(|request| Rc::ptr_eq(&request.lease, lease))
-    {
-        state.navigator_table_structure_menu.take()
-    } else {
-        None
-    }
+        .take_if(|request| Rc::ptr_eq(&request.lease, lease))
+}
+
+fn consume_current(state: &mut AppState, lease: &Rc<()>) -> Option<Request> {
+    consume(state, lease).filter(|request| current(state, request))
 }
 
 fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
-    let Some(request) = consume(state, lease) else {
+    let Some(request) = consume_current(state, lease) else {
         return;
     };
-    if !current(state, &request) {
-        return;
-    }
     // Both actions use only the existing qualified bound route. It submits
     // scoped rows and structure with the same owner; never a bare table.
     let Target::Table(target) = request.target else {
@@ -458,43 +397,37 @@ fn open(state: &mut AppState, lease: &Rc<()>, view: TableView) {
     }
 }
 
-fn table_draft_target<'a>(
-    state: &AppState,
-    request: &'a Request,
-) -> Option<&'a NativeStructureTarget> {
+fn table_draft_context(state: &AppState, request: &Request) -> Option<TableContext> {
     let Target::Table(target) = &request.target else {
         return None;
     };
-    let Authority::Sqlite(owner) = &request.owner else {
+    let Authority::File(owner) = &request.owner else {
         return None;
     };
     // Same single-database query scope as the database-row command. Do
     // not borrow the active worksheet's independent database selection.
-    (target.schema == "main"
+    let file = state.active_file_catalog()?;
+    (target.schema == file.name
         && database_owner(state, &target.database).as_ref() == Some(owner)
         && current(state, request))
-    .then_some(target)
+    .then(|| TableContext {
+        connection_id: target.connection.clone(),
+        db_session_id: owner.host_token.clone(),
+        database_type: file.engine.into(),
+        database: target.database.clone(),
+        schema: Some(target.schema.clone()),
+        table_name: target.table.clone(),
+    })
 }
 
 fn open_table_draft(state: &mut AppState, tx: &mut Tx, lease: &Rc<()>) {
     let Some(request) = consume(state, lease) else {
         return;
     };
-    let Some(target) = table_draft_target(state, &request) else {
+    let Some(context) = table_draft_context(state, &request) else {
         return;
     };
-    let Authority::Sqlite(owner) = &request.owner else {
-        return;
-    };
-    let context = TableContext {
-        connection_id: target.connection.clone(),
-        db_session_id: owner.host_token.clone(),
-        database_type: "sqlite".into(),
-        database: target.database.clone(),
-        schema: Some(target.schema.clone()),
-        table_name: target.table.clone(),
-    };
-    // SQLite uses the API's ANSI double-quote fallback. Use its shared SELECT
+    // File actions use the API's ANSI double-quote fallback and shared SELECT
     // draft builder with the exact names, not a second parser/quoting policy.
     let Some(sql) = build_safe_table_sql_template(
         &context,
@@ -520,9 +453,7 @@ fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
             Item::new(t("common.exportData"))
                 .icon(&crate::icons::ICON_DOWNLOAD)
                 .on_select_tx(move |state, tx| {
-                    let Some(request) =
-                        consume(state, &lease).filter(|request| current(state, request))
-                    else {
+                    let Some(request) = consume_current(state, &lease) else {
                         return;
                     };
                     if let Target::Table(target) = request.target {
@@ -550,8 +481,7 @@ fn batch_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
     let lease = request.lease.clone();
     Some(
         Item::new(batch::menu_label()).on_select_tx(move |state, tx| {
-            if let Some(request) = consume(state, &lease).filter(|request| current(state, request))
-            {
+            if let Some(request) = consume_current(state, &lease) {
                 batch::open(state, scope.clone(), &request.opener, tx);
             }
         }),
@@ -569,7 +499,7 @@ fn create_table_item(state: &AppState, request: &Request) -> Option<Item<AppStat
     }
     let lease = request.lease.clone();
     Some(Item::new(t("common.newTable")).on_select(move |state| {
-        let Some(request) = consume(state, &lease).filter(|request| current(state, request)) else {
+        let Some(request) = consume_current(state, &lease) else {
             return;
         };
         match request.target {
@@ -609,8 +539,7 @@ fn create_schema_item(state: &AppState, request: &Request) -> Option<Item<AppSta
     let lease = request.lease.clone();
     Some(
         Item::new(t("common.createSchema")).on_select_tx(move |state, tx| {
-            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
-            else {
+            let Some(request) = consume_current(state, &lease) else {
                 return;
             };
             let (Target::Database(database), Authority::Live(token)) =
@@ -643,10 +572,11 @@ fn create_schema_item(state: &AppState, request: &Request) -> Option<Item<AppSta
     )
 }
 
-/// The existing SQLite single-database context menu binds main to its
-/// exact loaded main schema. Do not guess an attached/visible default.
+/// Bind only the registered primary catalog and its exact loaded schema.
 fn has_exact_database_er_schema(state: &AppState, database: &str) -> bool {
-    database == "main"
+    state
+        .active_file_catalog()
+        .is_some_and(|file| file.name == database)
         && state
             .desktop_catalog
             .as_ref()
@@ -700,16 +630,13 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     menu = menu.item(
         Item::new(t("common.copyName")).on_select_tx(move |state, tx| {
-            let Some(request) = consume(state, &copy) else {
+            let Some(request) = consume_current(state, &copy) else {
                 return;
             };
-            if current(state, &request) {
-                // The same catalog/physical owner still backs this rendered
-                // row. Copy only its displayed (unqualified) table name.
-                if let Target::Table(target) = request.target {
-                    state.navigator_relation_action = None;
-                    tx.copy(target.table);
-                }
+            // Only copy the displayed, unqualified table name.
+            if let Target::Table(target) = request.target {
+                state.navigator_relation_action = None;
+                tx.copy(target.table);
             }
         }),
     );
@@ -718,7 +645,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     // Optional actions go last to keep the existing mounted items' positional keys
     // stable while eligibility changes under an outstanding pointer gesture.
-    if table_draft_target(state, request).is_some() {
+    if table_draft_context(state, request).is_some() {
         let draft = request.lease.clone();
         menu = menu.item(
             Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
@@ -734,9 +661,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         let import = request.lease.clone();
         menu = menu.item(
             Item::new(t("common.importData")).on_select_tx(move |state, tx| {
-                let Some(request) =
-                    consume(state, &import).filter(|request| current(state, request))
-                else {
+                let Some(request) = consume_current(state, &import) else {
                     return;
                 };
                 if let Target::Table(target) = request.target {
@@ -745,16 +670,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }),
         );
     }
-    let truncate = relation_actions::truncate_item(state, request);
-    let drop_action = relation_actions::drop_item(state, request);
-    if truncate.is_some() || drop_action.is_some() {
-        menu = menu.separator();
-    }
-    if let Some(item) = truncate {
-        menu = menu.item(item);
-    }
-    if let Some(item) = drop_action {
-        menu = menu.item(item);
+    let actions = relation_actions::destructive_items(state, request);
+    if !actions.is_empty() {
+        menu = menu.separator().items(actions);
     }
     let _ = menu
         .on_close(move |state| {

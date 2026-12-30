@@ -2,9 +2,10 @@
 //! attachment admission, the retained connection, and the rollback fence;
 //! Core owns the ordinary browse decisions and result shaping.
 
-use datazen_driver_api::sqlite_retained_main::{
-    SqliteRetainedCount, SqliteRetainedMainPlan, SqliteRetainedPageSize,
-};
+// The reader accepts the exact structured plan validated by this use case.
+// Keep the provider-specific wire type behind the table browsing API.
+pub use datazen_driver_api::sqlite_retained_main::SqliteRetainedMainPlan as RetainedTablePlan;
+use datazen_driver_api::sqlite_retained_main::{SqliteRetainedCount, SqliteRetainedPageSize};
 use datazen_driver_api::QueryResult;
 
 use super::*;
@@ -13,7 +14,7 @@ use super::*;
 /// connection. Metadata and the structured read must use the same snapshot.
 /// This port does not accept SQL text or resolve a new connection.
 #[async_trait::async_trait]
-pub trait RetainedSqliteMainRunner: Send + Sync {
+pub trait RetainedTableReader: Send + Sync {
     /// Returns verified schema of the exact ordinary table in literal main.
     async fn schema(
         &self,
@@ -26,13 +27,13 @@ pub trait RetainedSqliteMainRunner: Send + Sync {
         &self,
         context: &RequestContext,
         binding: &TargetBinding,
-        plan: SqliteRetainedMainPlan,
-    ) -> Result<RetainedSqliteMainQueryResult, ApiError>;
+        plan: RetainedTablePlan,
+    ) -> Result<RetainedTableRows, ApiError>;
 }
 
 /// Typed driver result kept in process. A verified SQL NULL travels as
 /// `Some(Value::Null)`, distinct from missing data (`None`).
-pub struct RetainedSqliteMainQueryResult {
+pub struct RetainedTableRows {
     pub page: QueryResult,
     pub exact_total: Option<u64>,
 }
@@ -40,7 +41,7 @@ pub struct RetainedSqliteMainQueryResult {
 /// The ordinary page and the truthful preview of the statements that read it.
 /// Return the retained schema as well: warming the host cache does not require
 /// another metadata read or attach separately obtained schema to this page.
-pub struct RetainedSqliteMainPage {
+pub struct RetainedTablePage {
     pub page: TableDataResult,
     pub preview: TableReadPreviewSql,
     pub schema: TableSchema,
@@ -67,7 +68,10 @@ fn candidate(
         || shape.require_keyset
         || shape.cursor_depth != 0
         || !driver.supports_offset()
-        || driver.pagination_syntax(u64::from(shape.page_size), 0).clause.is_empty()
+        || driver
+            .pagination_syntax(u64::from(shape.page_size), 0)
+            .clause
+            .is_empty()
     {
         return None;
     }
@@ -105,7 +109,7 @@ fn candidate_shape<'a>(
 
 /// Request-only gate the host may use before taking a lease. Does not attest
 /// the table kind, live owner, attachment, read-only identity or resulting PK.
-pub fn can_candidate_sqlite_retained_main(
+pub fn can_read_retained_page(
     driver: &dyn DatabaseDriver,
     request: &TableReadRequest,
     default_order: NativeTableDefaultOrder,
@@ -117,14 +121,14 @@ pub fn can_candidate_sqlite_retained_main(
 /// Read an admitted Native SQLite main first page without sending a free-form
 /// query to the driver. On error, the caller must clean up the retained read;
 /// Core never retries a failed schema/count/page on another connection.
-pub async fn read_native_sqlite_retained_main_page(
+pub async fn read_retained_page(
     driver: &dyn DatabaseDriver,
     request: TableReadRequest,
     revision: Counter,
     context: RequestContext,
-    runner: &dyn RetainedSqliteMainRunner,
+    runner: &dyn RetainedTableReader,
     default_order: NativeTableDefaultOrder,
-) -> Result<RetainedSqliteMainPage, TableReadError> {
+) -> Result<RetainedTablePage, TableReadError> {
     validate_read_context(&request.context)?;
     let shape = candidate_shape(&request, default_order);
     let (page_size, count_plan, count) = candidate(driver, &request, &shape).ok_or_else(|| {
@@ -142,7 +146,7 @@ pub async fn read_native_sqlite_retained_main_page(
         return Err(unsupported_order());
     }
 
-    let scoped_plan = SqliteRetainedMainPlan::new(
+    let scoped_plan = RetainedTablePlan::new(
         schema.table_name.clone(),
         qualified_table.columns,
         qualified_table.primary_key,
@@ -159,7 +163,7 @@ pub async fn read_native_sqlite_retained_main_page(
     };
     let result = runner.read(&context, &binding, scoped_plan).await?;
     let page = shape_result(&schema, result, &plan, count_plan, shape.page_size)?;
-    Ok(RetainedSqliteMainPage {
+    Ok(RetainedTablePage {
         page,
         preview: TableReadPreviewSql {
             data_sql: statements.data_sql,
@@ -211,23 +215,27 @@ fn verify_schema(
 
 fn shape_result(
     schema: &TableSchema,
-    output: RetainedSqliteMainQueryResult,
+    output: RetainedTableRows,
     plan: &PagingPlan,
     count_plan: CountPlan,
     page_size: u32,
 ) -> Result<TableDataResult, TableReadError> {
-    let RetainedSqliteMainQueryResult { page, exact_total } = output;
+    let RetainedTableRows { page, exact_total } = output;
     let rows = page.rows;
     let expected_width = schema.columns.len();
     let row_count = rows.len() as u64;
     // The scoped driver returns the verified projection even on an empty
     // page. Require exact names in schema order (not a case-folded match).
     let headers_match = page.columns.len() == expected_width
-        && page.columns.iter().zip(&schema.columns).all(|(actual, expected)| {
-            actual.name == expected.name
-                && actual.data_type == expected.data_type
-                && actual.nullable == expected.nullable
-        });
+        && page
+            .columns
+            .iter()
+            .zip(&schema.columns)
+            .all(|(actual, expected)| {
+                actual.name == expected.name
+                    && actual.data_type == expected.data_type
+                    && actual.nullable == expected.nullable
+            });
     if !headers_match
         || page.rows_affected.is_some()
         || row_count > u64::from(page_size)

@@ -54,9 +54,10 @@
 //!   prop seeds each block's dialect select; unknown values fall back to
 //!   PostgreSQL there, exactly as the `AiCodeBlockProps` port does.
 
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, LoopSpec, Span, Tx};
+use rune::{col, El, LoopSpec, Span, Tx};
 use rune_kit::Kit;
 
 use super::ai_code_block::AiCodeBlock;
@@ -599,13 +600,28 @@ pub struct AiMessageContent<S: 'static> {
     sql_dialect: Option<SqlDialect>,
     is_streaming: bool,
     memory_references: Option<Vec<String>>,
-    on_insert_sql: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_run_code: Option<Rc<dyn Fn(&mut S, String, String)>>,
-    on_new_query: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_copy_code: Option<Rc<dyn Fn(&mut S, String, u64)>>,
-    on_cite_memory: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_open_link: Option<Rc<dyn Fn(&mut S, String)>>,
     key: String,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiMessageContent<S> {
+        /// React `onInsertSql?: (sql) => void`.
+        on_insert_sql(&mut S, String);
+        /// React `onRunCode?: (code, language) => void`.
+        on_run_code(&mut S, String, String);
+        /// React `onNewQuery?: (code) => void`.
+        on_new_query(&mut S, String);
+        /// The host's clipboard write starter for a code segment's copy
+        /// button (`AiCodeBlock`'s `on_copy`).
+        on_copy_code(&mut S, String, u64);
+        /// A `[M1]` citation press: React's `<a href="#memory-M1">` click,
+        /// which the bubble routes to `ChatBubbleState::open_memory_citation`.
+        on_cite_memory(&mut S, String);
+        /// A markdown link press: React's browser navigates the `href`; the
+        /// host opens it.
+        on_open_link(&mut S, String);
+    }
 }
 
 impl<S: 'static> AiMessageContent<S> {
@@ -618,12 +634,7 @@ impl<S: 'static> AiMessageContent<S> {
             sql_dialect: None,
             is_streaming: false,
             memory_references: None,
-            on_insert_sql: None,
-            on_run_code: None,
-            on_new_query: None,
-            on_copy_code: None,
-            on_cite_memory: None,
-            on_open_link: None,
+            callbacks: Default::default(),
             key: "ai-message-content".to_string(),
         }
     }
@@ -635,61 +646,13 @@ impl<S: 'static> AiMessageContent<S> {
         self
     }
 
-    /// React `isStreaming?: boolean`.
-    pub fn is_streaming(mut self, is_streaming: bool) -> Self {
-        self.is_streaming = is_streaming;
-        self
-    }
-
-    /// React `memoryReferences?: string[]`.
-    pub fn memory_references(mut self, references: Vec<String>) -> Self {
-        self.memory_references = Some(references);
-        self
-    }
-
-    /// React `onInsertSql?: (sql) => void`.
-    pub fn on_insert_sql(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_insert_sql = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onRunCode?: (code, language) => void`.
-    pub fn on_run_code(mut self, f: impl Fn(&mut S, String, String) + 'static) -> Self {
-        self.on_run_code = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onNewQuery?: (code) => void`.
-    pub fn on_new_query(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_new_query = Some(Rc::new(f));
-        self
-    }
-
-    /// The host's clipboard write starter for a code segment's copy
-    /// button (`AiCodeBlock`'s `on_copy`).
-    pub fn on_copy_code(mut self, f: impl Fn(&mut S, String, u64) + 'static) -> Self {
-        self.on_copy_code = Some(Rc::new(f));
-        self
-    }
-
-    /// A `[M1]` citation press: React's `<a href="#memory-M1">` click,
-    /// which the bubble routes to `ChatBubbleState::open_memory_citation`.
-    pub fn on_cite_memory(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_cite_memory = Some(Rc::new(f));
-        self
-    }
-
-    /// A markdown link press: React's browser navigates the `href`; the
-    /// host opens it.
-    pub fn on_open_link(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_open_link = Some(Rc::new(f));
-        self
-    }
-
-    /// Override the root key prefix.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
+    crate::ui::setters! {
+        /// React `isStreaming?: boolean`.
+        pub is_streaming: bool;
+        /// React `memoryReferences?: string[]`.
+        pub memory_references: Vec<String> => Some;
+        /// Override the root key prefix.
+        pub key: impl Into<String> => Into::into;
     }
 
     /// Builds the content: the text segments' blocks, the code segments'
@@ -751,23 +714,23 @@ impl<S: 'static> AiMessageContent<S> {
                         move |s: &mut S| copy_pressed(idx, s),
                     )
                     .key(format!("{}-code-{}", self.key, idx));
-                    if let Some(on_insert_sql) = self.on_insert_sql.clone() {
+                    if let Some(on_insert_sql) = self.callbacks.on_insert_sql.clone() {
                         block = block.on_insert_sql(move |s: &mut S, code: String| {
                             on_insert_sql(s, code);
                         });
                     }
-                    if let Some(on_run_code) = self.on_run_code.clone() {
+                    if let Some(on_run_code) = self.callbacks.on_run_code.clone() {
                         block =
                             block.on_run_code(move |s: &mut S, code: String, language: String| {
                                 on_run_code(s, code, language);
                             });
                     }
-                    if let Some(on_new_query) = self.on_new_query.clone() {
+                    if let Some(on_new_query) = self.callbacks.on_new_query.clone() {
                         block = block.on_new_query(move |s: &mut S, code: String| {
                             on_new_query(s, code);
                         });
                     }
-                    if let Some(on_copy) = self.on_copy_code.clone() {
+                    if let Some(on_copy) = self.callbacks.on_copy_code.clone() {
                         block = block.on_copy(move |s: &mut S, code: String, request: u64| {
                             on_copy(s, code, request);
                         });
@@ -818,22 +781,16 @@ impl<S: 'static> AiMessageContent<S> {
                 .key(format!("{}-h{level}-{n}", self.key))
             }
             Block::Bullet(items) => {
-                let mut list = col()
-                    .key(format!("{}-bullet-{n}", self.key))
-                    .min_w(0.0)
-                    .w_full()
-                    .gap(2.0);
+                let mut list =
+                    crate::ui::layout::flexible_stack(format!("{}-bullet-{n}", self.key), 2.0);
                 for (item_n, item) in items.into_iter().enumerate() {
                     list = list.child(self.list_row(k, "•".to_owned(), item, &ctx, n, item_n));
                 }
                 list
             }
             Block::Ordered { first, items } => {
-                let mut list = col()
-                    .key(format!("{}-ordered-{n}", self.key))
-                    .min_w(0.0)
-                    .w_full()
-                    .gap(2.0);
+                let mut list =
+                    crate::ui::layout::flexible_stack(format!("{}-ordered-{n}", self.key), 2.0);
                 for (item_n, item) in items.into_iter().enumerate() {
                     // GFM: the numbers after the first increment, as the
                     // browser's <ol start> rendering does.
@@ -851,16 +808,11 @@ impl<S: 'static> AiMessageContent<S> {
                     .text_el(k, inlined)
                     .color(k.c.text_muted)
                     .key(format!("{}-q-{n}", self.key));
-                col()
-                    .key(format!("{}-quote-{n}", self.key))
-                    .min_w(0.0)
-                    .w_full()
+                crate::ui::layout::flexible_column(format!("{}-quote-{n}", self.key))
                     .pl(12.0)
                     .child(quoted)
             }
-            Block::Rule => col()
-                .key(format!("{}-rule-{n}", self.key))
-                .w_full()
+            Block::Rule => crate::ui::layout::full_column(format!("{}-rule-{n}", self.key))
                 .h(1.0)
                 .fill(k.c.border_base),
         }
@@ -877,16 +829,11 @@ impl<S: 'static> AiMessageContent<S> {
         item_n: usize,
     ) -> El {
         let label = self.text_el(k, inline_parse(&item, ctx));
-        row()
-            .key(format!("{}-li-{block_n}-{item_n}", self.key))
-            .min_w(0.0)
-            .w_full()
+        crate::ui::layout::flexible_row(format!("{}-li-{block_n}-{item_n}", self.key))
             .gap(6.0)
             .child(
-                text(marker)
-                    .key(format!("{}-li-marker-{block_n}-{item_n}", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, marker)
+                    .key(format!("{}-li-marker-{block_n}-{item_n}", self.key)),
             )
             .child(label.key(format!("{}-li-label-{block_n}-{item_n}", self.key)))
     }
@@ -894,19 +841,16 @@ impl<S: 'static> AiMessageContent<S> {
     /// One inline-parsed text element with its spans, links and the
     /// citation / link dispatch.
     fn text_el(&self, k: &Kit, inlined: Inlined) -> El {
-        let mut el = text(inlined.content)
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_base)
-            .wrap();
+        let mut el = typography::compact(k, inlined.content).wrap();
         if !inlined.spans.is_empty() {
             el = el.spans(inlined.spans);
         }
         for link in inlined.links {
             el = el.link(link);
         }
-        if self.on_cite_memory.is_some() || self.on_open_link.is_some() {
-            let on_cite = self.on_cite_memory.clone();
-            let on_open = self.on_open_link.clone();
+        if self.callbacks.on_cite_memory.is_some() || self.callbacks.on_open_link.is_some() {
+            let on_cite = self.callbacks.on_cite_memory.clone();
+            let on_open = self.callbacks.on_open_link.clone();
             el = el.on_link(move |s: &mut S, id: &str, _tx: &mut Tx| {
                 if let Some(reference) = id.strip_prefix("memory-") {
                     if let Some(on_cite) = on_cite.clone() {

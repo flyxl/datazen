@@ -1,8 +1,6 @@
-//! Standalone SQLite artifact writer for a future admitted onboarding action.
-//! The journey must create and own the directory before invoking this helper.
-//! This helper neither admits profiles nor creates connections/settings.
-
-use super::super::fs::{missing, verify_directory, StagedFile};
+//! Stage and publish the bundled sample in a directory we own.
+use super::super::fs::{create_directory, missing, verify_directory, StagedDirectory, StagedFile};
+use datazen_driver_bundle::file as local_db;
 use std::{
     ffi::OsStr,
     fs::File,
@@ -10,22 +8,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const NAME: &str = "playground.db";
-const SEED: &str = "
-CREATE TABLE demo_sales (region TEXT, amount REAL, quarter TEXT);
-INSERT INTO demo_sales VALUES
-('East',1200,'Q1'),('East',950,'Q2'),
-('North',800,'Q1'),('North',1100,'Q2'),
-('South',650,'Q1'),('South',900,'Q2'),
-('West',750,'Q1'),('West',950,'Q2');";
+pub(in crate::onboarding_sample) const NAME: &str = "playground.db";
+
+pub(in crate::onboarding_sample) fn database_path(root: &Path) -> PathBuf {
+    root.join("sample").join(NAME)
+}
+
+pub(in crate::onboarding_sample) fn stage(parent: &StagedDirectory) -> io::Result<File> {
+    let directory = create_directory(&parent.directory, OsStr::new("sample"))?;
+    initialize(&directory, &parent.path.join("sample"))?;
+    directory.sync_all()?;
+    Ok(directory)
+}
 
 /// The directory descriptor must have been opened by the caller while acquiring
 /// ownership of a fresh private staging directory. Refuse a moved directory,
 /// symlink path, relative path, or any competing/preexisting artifact.
-pub(in crate::onboarding_sample) fn initialize(
-    owned_dir: &File,
-    absolute_dir: &Path,
-) -> io::Result<PathBuf> {
+fn initialize(owned_dir: &File, absolute_dir: &Path) -> io::Result<PathBuf> {
     verify_directory(owned_dir, absolute_dir)?;
     let name = OsStr::new(NAME);
     if !missing(owned_dir, name)? {
@@ -37,24 +36,7 @@ pub(in crate::onboarding_sample) fn initialize(
     let staged = StagedFile::new(owned_dir)?;
     let file_path = absolute_dir.join(staged.name());
     staged.verify()?;
-    let sql_error = |_| io::Error::other("Could not initialize the sample database");
-    {
-        let mut connection = rusqlite::Connection::open_with_flags(
-            &file_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
-        )
-        .map_err(sql_error)?;
-        connection
-            .busy_timeout(std::time::Duration::ZERO)
-            .map_err(sql_error)?;
-        connection
-            .pragma_update(None, "journal_mode", "MEMORY")
-            .map_err(sql_error)?;
-        let transaction = connection.transaction().map_err(sql_error)?;
-        transaction.execute_batch(SEED).map_err(sql_error)?;
-        transaction.commit().map_err(sql_error)?;
-        connection.close().map_err(|(_, err)| sql_error(err))?;
-    }
+    local_db::seed_sample_file(&file_path)?;
     staged.file.sync_all()?;
     verify_directory(owned_dir, absolute_dir)?;
     staged.publish(name)?;

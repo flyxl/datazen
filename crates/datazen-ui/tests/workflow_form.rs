@@ -567,7 +567,7 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
     );
     // Rune paints the placeholder inside the input, outside the text tree.
     assert!(rt.state.workflow_draft.steps[0].sql.text.is_empty());
-    assert!(include_str!("../src/views/workflow/workflow_form.rs")
+    assert!(include_str!("../src/views/workflow/workflow_form/rows.rs")
         .contains(".placeholder(\"SELECT ...\")"));
     // One step shows no remove button (React: steps.length > 1).
     assert!(!has_key(&rt, "workflow-form-step-0-remove"));

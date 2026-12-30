@@ -23,13 +23,14 @@
 //! section yet, so every reusable item carries a per-item `#[allow(dead_code)]`
 //! with the removal stage "drop when the query-panel host wires the sidebars".
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Icon, PointerPress, TextEdit};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{row, El, Icon, PointerPress, TextEdit};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
 use crate::i18n::t;
-use crate::icons::{ICON_REFRESH, ICON_TRASH};
+use crate::ui::bind_action as menu_emit;
 use crate::ui::kit::kit;
 use crate::ui::menu::{context_menu, Item};
 
@@ -53,7 +54,6 @@ pub const HISTORY_MENU_KEY: &str = "history-context-menu";
 pub const HISTORY_HEADER_MENU_KEY: &str = "history-header-context-menu";
 
 /// React's `FavoriteQuery` fields the panel reads.
-#[allow(dead_code)] // VM mirror; remove when the host owns the store slice.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FavoriteVm {
     pub id: String,
@@ -62,7 +62,6 @@ pub struct FavoriteVm {
 }
 
 /// React's `QueryHistoryEntry` fields the panel reads.
-#[allow(dead_code)] // VM mirror; remove when the host owns the store slice.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HistoryEntryVm {
     pub id: String,
@@ -76,7 +75,6 @@ pub struct HistoryEntryVm {
 }
 
 /// React `historyScopeMode`.
-#[allow(dead_code)] // VM mirror; remove when the host owns the scope.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HistoryScope {
     #[default]
@@ -85,7 +83,6 @@ pub enum HistoryScope {
 }
 
 /// A grouped section after search filtering (React's `scopedSections` entry).
-#[allow(dead_code)] // VM helper; remove when the panel host computes sections.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistorySection {
     pub key: String,
@@ -95,7 +92,6 @@ pub struct HistorySection {
 }
 
 /// React props plus the two local `useState` values.
-#[allow(dead_code)] // VM; owned by the host until the panel view lands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SidebarSectionVm {
     pub favorites_visible: bool,
@@ -112,7 +108,6 @@ pub struct SidebarSectionVm {
     pub header_menu: Option<PointerPress>,
 }
 
-#[allow(dead_code)] // pure helpers; remove when the shared libs are ported.
 impl SidebarSectionVm {
     /// React `historyScopeFallback`: current scope but no matching group.
     pub fn scope_fallback(&self, groups: &[HistoryGroup]) -> bool {
@@ -198,7 +193,6 @@ impl SidebarSectionVm {
 }
 
 /// Every interaction the two sidebars ask the host to perform.
-#[allow(dead_code)] // host port; remove when the panel wires the sidebars.
 #[derive(Clone, Debug, PartialEq)]
 pub enum QuerySidebarAction {
     RefreshFavorites,
@@ -224,9 +218,7 @@ pub enum QuerySidebarAction {
     SelectContextPath(Vec<String>),
 }
 
-#[allow(dead_code)] // host port; remove when the panel wires the sidebars.
 pub type QuerySidebarActionFn<S> = Rc<dyn Fn(&mut S, QuerySidebarAction) + 'static>;
-#[allow(dead_code)] // text accessor; remove when the panel owns the search field.
 pub type SearchEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
 /// A 24pt icon-only control on a panel header.
@@ -241,8 +233,7 @@ pub fn icon_button<S: 'static>(
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Small)
         .label(label.to_owned())
-        .build(kit(dark))
-        .key(key.to_owned());
+        .build_keyed(kit(dark), key.to_owned());
     if let Some(press) = press {
         button = button.on_press(move |s: &mut S| press(s));
     }
@@ -259,7 +250,6 @@ pub fn bottom_border(dark: bool) -> El {
 }
 
 /// Render the two optional panels into `layer`.
-#[allow(dead_code)] // view entry; remove when the panel wires the sidebars.
 pub fn build<S: 'static>(
     vm: &SidebarSectionVm,
     on_action: &Option<QuerySidebarActionFn<S>>,
@@ -289,18 +279,6 @@ fn menu_trigger(key: &str) -> El {
         .key(format!("{key}-trigger"))
         .size(0.0, 0.0)
         .a11y_hidden()
-}
-
-fn menu_emit<S: 'static>(
-    on_action: &Option<QuerySidebarActionFn<S>>,
-    action: QuerySidebarAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
 }
 
 fn build_favorite_menu<S: 'static>(

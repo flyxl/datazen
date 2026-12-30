@@ -51,8 +51,12 @@
 use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_COPY};
 use crate::state_def::AppState;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::kit::kit;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use rune::{col, icon, row, text, El, ScrollSpec, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 use std::time::Duration;
@@ -141,16 +145,10 @@ fn running_close_dialog(
             tx.focus(key.clone(), tx.by_keys());
         }
     };
-    let cancel_btn = Button::new(t("common.cancel"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .build(kit(dark))
-        .key("confirm-dialog-cancel");
-    let cancel_btn = crate::ui::dialog::focused_enter(
-        cancel_btn.on_press_tx(cancel.clone()),
-        "confirm-dialog-cancel".into(),
-        cancel.clone(),
-    );
+    let cancel_btn = button::large(t("common.cancel"), ButtonVariant::Ghost)
+        .build_keyed(kit(dark), "confirm-dialog-cancel");
+    let cancel_btn =
+        crate::ui::dialog::on_activate(cancel_btn, "confirm-dialog-cancel".into(), cancel.clone());
 
     let title = t(if window {
         "query.session.closeWindowActiveExecutionTitle"
@@ -194,8 +192,8 @@ fn answer(epoch: u64, confirm: bool) -> impl Fn(&mut AppState, &mut Tx) + Clone 
 
 fn action_button(key: &str, button: Button, epoch: u64, confirm: bool, dark: bool) -> El {
     let action = answer(epoch, confirm);
-    let control = button.build(kit(dark)).key(key).on_press_tx(action.clone());
-    focused_enter(control, key.to_owned(), action)
+    let control = button.build_keyed(kit(dark), key);
+    crate::ui::dialog::on_activate(control, key.to_owned(), action)
 }
 
 /// The dialog's body: React's `space-y-3` column — the warning message row
@@ -211,9 +209,7 @@ fn running_close_body(
     let mut body = col().w_full().gap(12.0).child(
         // React: `flex items-start gap-3` — the warning glyph leads the
         // message (kind === 'warning').
-        row()
-            .key("running-close-dialog-message-row")
-            .w_full()
+        layout::full_row("running-close-dialog-message-row")
             .items_start()
             .gap(12.0)
             .child(
@@ -224,11 +220,8 @@ fn running_close_body(
                     .color(k.c.warning.fg),
             )
             .child(
-                col().grow(1.0).min_w(0.0).child(
-                    row()
-                        .key("running-close-dialog-message-line")
-                        .items_center()
-                        .gap(8.0)
+                col().flex_width().child(
+                    layout::control_group("running-close-dialog-message-line", 8.0)
                         .child(
                             text(message)
                                 .key("running-close-dialog-message")
@@ -236,8 +229,7 @@ fn running_close_body(
                                 .font(k.ty.body)
                                 .color(k.c.text_muted)
                                 .wrap()
-                                .grow(1.0)
-                                .min_w(0.0),
+                                .flex_width(),
                         )
                         .child(badge_pill(&request.title, &k)),
                 ),
@@ -263,10 +255,8 @@ fn badge_pill(label: &str, k: &Kit) -> El {
         .radius(9.0)
         .fill(k.alpha(k.c.warning.fg, 0.15))
         .child(
-            text(label.to_owned())
+            k.warning_text(label.to_owned(), TextStyle::new(10.0, 500.0))
                 .key("running-close-dialog-badge-text")
-                .font(TextStyle::new(10.0, 500.0))
-                .color(k.c.warning.fg)
                 .min_w(0.0)
                 .truncate(),
         )
@@ -283,9 +273,7 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
         t("query.editor.executionConfirm.copySql")
     };
 
-    let mut header = row()
-        .key("running-close-dialog-code-head")
-        .w_full()
+    let mut header = layout::full_row("running-close-dialog-code-head")
         .items_center()
         .justify_between()
         .px(12.0)
@@ -295,13 +283,12 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
         .border_layout();
     if truncated {
         header = header.child(
-            text(
+            k.muted_text(
                 t("query.editor.executionConfirm.previewTruncated")
                     .replace("{lines}", &CODE_PREVIEW_MAX_LINES.to_string()),
+                TextStyle::new(10.0, 400.0),
             )
-            .key("running-close-dialog-code-truncated")
-            .font(TextStyle::new(10.0, 400.0))
-            .color(k.c.text_muted),
+            .key("running-close-dialog-code-truncated"),
         );
     } else {
         // React renders `{false && …}` — an empty slot, so the copy control
@@ -316,26 +303,16 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
             tx.wake_after(COPY_FEEDBACK);
         }
     };
-    let control = row()
-        .key(COPY_KEY)
-        .role("button")
+    let control = crate::ui::button::action(COPY_KEY, visible)
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true)
         .items_center()
         .gap(4.0)
-        .label(visible)
         .on_press_tx(copy.clone())
         .child(icon(&ICON_COPY, 12.0).color(k.c.text_muted))
-        .child(
-            text(visible.to_owned())
-                .font(TextStyle::new(10.0, 400.0))
-                .color(k.c.text_muted),
-        );
+        .child(k.muted_text(visible.to_owned(), TextStyle::new(10.0, 400.0)));
     header = header.child(focused_enter(control, COPY_KEY.to_owned(), copy));
 
-    col()
-        .key("running-close-dialog-code")
-        .w_full()
+    layout::full_column("running-close-dialog-code")
         .radius(k.radius.md)
         .border(1.0, k.c.border_muted)
         .fill(k.c.layer_01)
@@ -345,9 +322,7 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
             // text-fg-secondary`. The pre keeps `white-space: pre` in React
             // and scrolls a long line; the Rune box wraps instead so the
             // 512pt panel never widens past its cap.
-            col()
-                .key("running-close-dialog-code-pre")
-                .w_full()
+            layout::full_column("running-close-dialog-code-pre")
                 .max_h(160.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
@@ -355,10 +330,8 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
                 .px(12.0)
                 .py(12.0)
                 .child(
-                    text(shown)
+                    crate::ui::typography::muted_code(k, shown)
                         .key("running-close-dialog-code-text")
-                        .font(k.ty.mono)
-                        .color(k.c.text_muted)
                         .wrap_anywhere()
                         .selectable(true),
                 ),

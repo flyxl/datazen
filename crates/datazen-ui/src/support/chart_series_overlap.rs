@@ -76,98 +76,67 @@ pub fn build_overlap_dash_map(
     data: &[ChartSeriesPoint],
     y_axes: &[String],
 ) -> HashMap<String, Option<&'static str>> {
-    let mut result: HashMap<String, Option<&'static str>> =
-        y_axes.iter().map(|k| (k.clone(), None)).collect();
-
-    if y_axes.len() < 2 || data.is_empty() {
-        return result;
-    }
-
-    let mut global_min = f64::INFINITY;
-    let mut global_max = f64::NEG_INFINITY;
-    for pt in data {
-        for key in y_axes {
-            if let Some(v) = pt.get(key).and_then(js_number) {
-                global_min = global_min.min(v);
-                global_max = global_max.max(v);
-            }
-        }
-    }
-    let range = global_max - global_min;
-    if range == 0.0 {
-        // All values identical — dash every series in order.
-        let mut dash_idx = 0;
-        for key in y_axes {
-            result.insert(
-                key.clone(),
-                STROKE_DASH_PATTERNS[dash_idx % STROKE_DASH_PATTERNS.len()],
-            );
-            dash_idx += 1;
-        }
-        return result;
-    }
-
-    let threshold = range * OVERLAP_RATIO;
-    let mut overlapping: Vec<&String> = Vec::new();
-
-    for (i, key_a) in y_axes.iter().enumerate() {
-        for key_b in y_axes.iter().skip(i + 1) {
-            if are_series_too_close(data, key_a, key_b, threshold) {
-                if !overlapping.contains(&key_a) {
-                    overlapping.push(key_a);
-                }
-                if !overlapping.contains(&key_b) {
-                    overlapping.push(key_b);
-                }
-            }
-        }
-    }
-
-    if overlapping.is_empty() {
-        return result;
-    }
-
-    // Assign dash patterns only to the overlapping series (the first
-    // overlapping one stays solid — React's dashIdx starts at the solid
-    // pattern).
-    let mut dash_idx = 0;
-    for key in y_axes {
-        if overlapping.contains(&key) {
-            result.insert(
-                key.clone(),
-                STROKE_DASH_PATTERNS[dash_idx % STROKE_DASH_PATTERNS.len()],
-            );
-            dash_idx += 1;
-        }
-    }
-    result
+    dash_map(data, y_axes, &STROKE_DASH_PATTERNS, |row, key| {
+        row.get(key).and_then(js_number)
+    })
 }
 
-/// React's `areSeriesTooClose`: the max absolute difference across all
-/// points stays under the threshold — one bigger gap and the series are
-/// readable apart.
-fn are_series_too_close(
-    data: &[ChartSeriesPoint],
-    key_a: &str,
-    key_b: &str,
-    threshold: f64,
-) -> bool {
-    let mut max_diff = 0.0f64;
-    for pt in data {
-        let (Some(a), Some(b)) = (
-            pt.get(key_a).and_then(js_number),
-            pt.get(key_b).and_then(js_number),
-        ) else {
-            continue; // React's Number.isFinite skip
-        };
-        let diff = (a - b).abs();
-        if diff > threshold {
-            return false;
-        }
-        max_diff = max_diff.max(diff);
+/// Assign patterns in axis order. Each caller supplies its numeric coercion
+/// and stroke representation, while the overlap rule stays the same.
+pub(crate) fn dash_map<Row, Pattern: Copy, Map>(
+    data: &[Row],
+    axes: &[String],
+    patterns: &[Option<Pattern>; 6],
+    value: impl Fn(&Row, &str) -> Option<f64>,
+) -> Map
+where
+    Map: FromIterator<(String, Option<Pattern>)>,
+{
+    if axes.len() < 2 || data.is_empty() {
+        return axes.iter().map(|key| (key.clone(), None)).collect();
     }
-    let _ = max_diff;
-    true
+
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for row in data {
+        for key in axes {
+            if let Some(v) = value(row, key) {
+                min = min.min(v);
+                max = max.max(v);
+            }
+        }
+    }
+
+    let range = max - min;
+    let threshold = range * OVERLAP_RATIO;
+    let mut overlapping = std::collections::HashSet::new();
+    if range != 0.0 {
+        for (i, a) in axes.iter().enumerate() {
+            for b in &axes[i + 1..] {
+                let separated = data.iter().any(|row| match (value(row, a), value(row, b)) {
+                    (Some(left), Some(right)) => (left - right).abs() > threshold,
+                    _ => false,
+                });
+                if !separated {
+                    overlapping.insert(a);
+                    overlapping.insert(b);
+                }
+            }
+        }
+    }
+
+    // Constant series all overlap. The first matching series stays solid.
+    let mut strokes = patterns.iter().copied().cycle();
+    axes.iter()
+        .map(|key| {
+            let pattern = if range == 0.0 || overlapping.contains(key) {
+                strokes.next().flatten()
+            } else {
+                None
+            };
+            (key.clone(), pattern)
+        })
+        .collect()
 }
 
 #[cfg(test)]

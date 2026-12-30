@@ -2,6 +2,7 @@
 
 use super::LiveAdapter;
 use crate::store::FileConnectionRepository;
+use datazen_ui_api::ports::ApplicationPort;
 use datazen_ui_api::DesktopAdapter;
 use std::sync::Arc;
 

@@ -1,10 +1,4 @@
-//! React component ports that keep the source tree's shape.
-//!
-//! One module per React file, at the same path: `components/DataTable/Foo.tsx`
-//! becomes `components/data_table/foo.rs`. Nothing is re-exported flat; callers
-//! name the module, so a port keeps the React file's identity. Registration is
-//! one `mod` line per ported file: parallel migration tracks each add their own
-//! line to the owning `mod.rs` instead of sharing a file.
+//! Reusable DataZen components grouped by feature.
 
 pub mod admin;
 pub mod ai;
@@ -12,22 +6,15 @@ pub mod chart;
 pub mod connection;
 pub mod data_table;
 pub mod db_type_badge;
-pub mod error_boundary;
 pub mod export;
 pub mod filter;
-pub mod filter_bar;
 pub mod filter_editor;
-pub mod ui;
-// T140: the lazy-i18n-domain loading skeleton (page / section variants).
-pub mod locale_domain_loading;
-// T301: the overlay-window chrome fallback (the registered chrome slot
-// over a centered announcing spinner).
 pub mod history;
 pub mod mcp_approval_host;
 pub mod migration;
+pub(crate) mod presentation_choices;
 pub mod query;
 pub mod schema;
-pub mod window_chrome_fallback;
 // T195: the web-shape menu bar (MenuBar.tsx).
 pub mod menu_bar;
 pub mod sql_editor;

@@ -591,6 +591,7 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
     rt.state
         .set_layout_size(SIDEBAR_RAIL_WIDTH_KEY, 40)
         .unwrap();
+    rt.invalidate();
     settle_route(&mut rt);
     let landing = rect(&rt, "content-view");
     let nav = rect(&rt, "datazen-navigator");
@@ -603,6 +604,7 @@ fn plain_query_fills_its_lane_without_changing_other_tabs_or_drawers() {
 
     rt.state.workspace.connect("local").unwrap();
     let table = rt.state.open_table_tab("customers").unwrap();
+    rt.invalidate();
     settle_route(&mut rt);
     let table_box = rect(&rt, "content-view");
 
@@ -813,11 +815,25 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
     // Read/write through a test desktop settings adapter instead, as the
     // stock host does with its file store. No system-mode substitution.
     struct SettingsFixture(MemoryWorkspace);
-    impl DesktopAdapter for SettingsFixture {
+    datazen_ui_api::default_desktop_ports!(SettingsFixture, except PreferencesPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for SettingsFixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::PreferencesPort for SettingsFixture {
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            Ok(self.0.read_settings())
+        }
+
+        fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
+            self.0.write_setting(setting)
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for SettingsFixture {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -832,15 +848,9 @@ fn general_language_keeps_the_real_combobox_through_the_local_field_skin() {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
-
-        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
-            Ok(self.0.read_settings())
-        }
-
-        fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
-            self.0.write_setting(setting)
-        }
     }
+
+    impl DesktopAdapter for SettingsFixture {}
 
     fn node(rt: &Runtime<AppState>, key: &str) -> rune::ElementInfo {
         rt.elements()

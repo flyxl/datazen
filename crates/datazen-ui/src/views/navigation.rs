@@ -63,12 +63,7 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     );
     let tree = port_host::render(state, dark);
     let tree = if state.session_open() {
-        col()
-            .key("object-tree")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .child(tree)
+        crate::ui::layout::pane("object-tree").child(tree)
     } else {
         tree
     };

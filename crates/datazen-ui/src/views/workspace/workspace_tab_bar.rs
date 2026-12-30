@@ -59,10 +59,9 @@
 //! | close button (React `workspace-tab-close`) | `workspace-tab-<key>-close` |
 //! | active underline (React's unkeyed span) | `workspace-tab-<key>-underline` |
 
-#![allow(dead_code)] // reusable port; wired by the workspace host tracks
-
 use std::rc::Rc;
 
+use crate::ui::layout;
 use rune::{col, icon, row, text, El, TextStyle};
 
 use crate::i18n::t;
@@ -102,24 +101,15 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
         }
     }
 
-    /// The store's `activate(tab.key)` — the entry press's host slot;
-    /// without it the entries render but their presses no-op (the
-    /// not-yet-wired host's case).
-    pub fn on_activate(mut self, slot: ActivateTabSlot<S>) -> Self {
-        self.on_activate = Some(slot);
-        self
-    }
-
-    /// The store's `close(tab.key)` — the close button's host slot.
-    pub fn on_close(mut self, slot: CloseTabSlot<S>) -> Self {
-        self.on_close = Some(slot);
-        self
-    }
-
-    /// The entries' icon picture wire (the T017 port's `WappIconImages`).
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
+    crate::ui::setters! {
+        /// The store's `activate(tab.key)` — the entry press's host slot;
+        /// without it the entries render but their presses no-op (the
+        /// not-yet-wired host's case).
+        pub on_activate: ActivateTabSlot<S> => Some;
+        /// The store's `close(tab.key)` — the close button's host slot.
+        pub on_close: CloseTabSlot<S> => Some;
+        /// The entries' icon picture wire (the T017 port's `WappIconImages`).
+        pub images: WappIconImages => Some;
     }
 
     /// Build the strip at the given theme — `None` while no tab is open
@@ -130,9 +120,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
         }
         let k = kit(dark);
         Some(
-            row()
-                .key("workspace-tabbar")
-                .w_full()
+            layout::full_row("workspace-tabbar")
                 .shrink()
                 .items_center()
                 // React: `border-b border-edge` — the bottom edge only.
@@ -170,10 +158,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
         if let Some(images) = &self.images {
             wapp_icon = wapp_icon.images(Rc::clone(images));
         }
-        let mut activate = row()
-            .key(format!("{entry_key}-activate"))
-            .items_center()
-            .gap(6.0) // gap-1.5
+        let mut activate = layout::control_group(format!("{entry_key}-activate"), 6.0) // gap-1.5
             // React: `<button type="button">`.
             .role("button")
             .focusable(true)
@@ -205,25 +190,24 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
         // hover:bg-surface-raised hover:text-fg group-hover:opacity-100`
         // around the `X` (`h-3 w-3`), `aria-label={`${t('common.close')}
         // ${tab.title}`}`.
-        let mut close = row()
-            .key(format!("{entry_key}-close"))
-            .shrink()
-            .padding(2.0) // p-0.5
-            .radius(crate::ui::BUTTON_RADIUS)
-            // React: `opacity-0 group-hover:opacity-100` — the group reveal.
-            .group_opacity(0.0, 1.0)
-            .hover_group_pointer()
-            .hover(k.c.surface_raised)
-            .label(format!("{} {}", t("common.close"), tab.title))
-            // React: `<button type="button">`.
-            .role("button")
-            .focusable(true)
-            .child(
-                icon(&ICON_X, 12.0) // h-3 w-3
-                    .key(format!("{entry_key}-close-x"))
-                    .group_color(k.c.text_base)
-                    .color(k.c.text_muted),
-            );
+        let mut close = crate::ui::button::action(
+            format!("{entry_key}-close"),
+            format!("{} {}", t("common.close"), tab.title),
+        )
+        .shrink()
+        .padding(2.0) // p-0.5
+        .radius(crate::ui::BUTTON_RADIUS)
+        // React: `opacity-0 group-hover:opacity-100` — the group reveal.
+        .group_opacity(0.0, 1.0)
+        .hover_group_pointer()
+        .hover(k.c.surface_raised)
+        // React: `<button type="button">`.
+        .child(
+            icon(&ICON_X, 12.0) // h-3 w-3
+                .key(format!("{entry_key}-close-x"))
+                .group_color(k.c.text_base)
+                .color(k.c.text_muted),
+        );
         if let Some(slot) = &self.on_close {
             let slot = Rc::clone(slot);
             let key = tab.key.clone();
@@ -232,10 +216,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
 
         // React's content row: the entry's `flex items-center gap-1.5
         // px-3 py-2` half, with the underline drawn under it in flow.
-        let content = row()
-            .key(format!("{entry_key}-content"))
-            .items_center()
-            .gap(6.0) // gap-1.5
+        let content = layout::control_group(format!("{entry_key}-content"), 6.0) // gap-1.5
             .px(12.0) // px-3
             .py(8.0) // py-2
             .child(activate)
@@ -245,9 +226,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
         // bg-accent transition-opacity duration-300` — always present,
         // accent when active and transparent otherwise (a Rune entry is 2pt
         // taller for carrying it in flow; there is no absolute positioning).
-        let underline = row()
-            .key(format!("{entry_key}-underline"))
-            .w_full()
+        let underline = layout::full_row(format!("{entry_key}-underline"))
             .h(2.0) // h-0.5
             .shrink()
             .fill(if active {

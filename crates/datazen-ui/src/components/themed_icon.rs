@@ -52,13 +52,11 @@
 
 use std::rc::Rc;
 
+use crate::ui::typography::styled_text;
 use rune::{el, icon, El, Image, SurfaceFit, TextStyle};
 
 use crate::components::db_type_badge::{badge_font_size, badge_tone_fill};
-use crate::icons::{
-    ICON_CONNECTIONS, ICON_DASHBOARDS, ICON_TABLE_PROPERTIES, ICON_WAPPS, ICON_WORKFLOWS,
-    ICON_WORKSPACE,
-};
+pub use crate::icons::lucide_map_icon;
 use crate::ui::badge::BadgeTone;
 use crate::ui::kit::kit;
 
@@ -101,54 +99,6 @@ fn ui_placeholder() -> ResolvedIcon {
     }
 }
 
-/// React's `LUCIDE_MAP`: the lucide component names the host semantic
-/// catalog's defaults reference, to the registry's constants. The
-/// 36-name set is React's exactly; 16 were already registered, and T262
-/// registered the other 20 from the lucide sources.
-pub fn lucide_map_icon(name: &str) -> Option<&'static rune::Icon> {
-    use crate::icons as i;
-    let icon = match name {
-        "activity" => &i::ICON_ACTIVITY,
-        "braces" => &i::ICON_BRACES,
-        "bot" => &i::ICON_BOT,
-        "cable" => &i::ICON_CABLE,
-        "code-2" => &i::ICON_CODE,
-        "database" => &ICON_CONNECTIONS,
-        "database-backup" => &i::ICON_DATABASE_BACKUP,
-        "download" => &i::ICON_DOWNLOAD,
-        "eye" => &i::ICON_EYE,
-        "file-text" => &i::ICON_FILE_TEXT,
-        "folder-open" => &i::ICON_FOLDER_OPEN,
-        "git-fork" => &i::ICON_GIT_FORK,
-        "gauge" => &ICON_DASHBOARDS,
-        "hash" => &i::ICON_HASH,
-        "globe" => &i::ICON_GLOBE,
-        "key-round" => &i::ICON_KEY_ROUND,
-        "layout-grid" => &ICON_WORKSPACE,
-        "message-square-text" => &i::ICON_MESSAGE_SQUARE_TEXT,
-        "monitor" => &i::ICON_MONITOR,
-        "moon" => &i::ICON_MOON,
-        "mouse-pointer-click" => &i::ICON_MOUSE_POINTER_CLICK,
-        "palette" => &i::ICON_PALETTE,
-        "play" => &i::ICON_PLAY,
-        "plug" => &i::ICON_PLUG,
-        "plus" => &i::ICON_PLUS,
-        "puzzle" => &ICON_WAPPS,
-        "refresh-ccw" => &i::ICON_REFRESH_CCW,
-        "server" => &i::ICON_SERVER,
-        "shapes" => &i::ICON_SHAPES,
-        "settings" => &i::ICON_SETTINGS,
-        "square" => &i::ICON_SQUARE,
-        "sun" => &i::ICON_SUN,
-        "table-2" => &i::ICON_TABLE_2,
-        "table-properties" => &ICON_TABLE_PROPERTIES,
-        "zap" => &i::ICON_ZAP,
-        "workflow" => &ICON_WORKFLOWS,
-        _ => return None,
-    };
-    Some(icon)
-}
-
 /// The host's picture wire: a resolved URL to a decoded or decoding
 /// [`Image`] from the host's cache, or `None` when the host has no
 /// picture for it yet (the `WappIcon` images pattern).
@@ -180,38 +130,24 @@ impl<S: 'static> ThemedIcon<S> {
         }
     }
 
-    /// The icon's side in points (React's callers all pass a Tailwind
-    /// size: 14, 16, or 20).
-    pub fn size_pt(mut self, points: f32) -> Self {
-        self.size_pt = points;
-        self
-    }
-
-    /// React's `resolver` prop — `None` uses the default resolver's
-    /// module behavior.
-    pub fn resolver(mut self, resolver: IconResolver) -> Self {
-        self.resolver = Some(resolver);
-        self
-    }
-
-    /// React's `fallback` — the lucide component used when the map has
-    /// no entry for the resolved name.
-    pub fn fallback_icon(mut self, icon: &'static rune::Icon) -> Self {
-        self.fallback_icon = Some(icon);
-        self
-    }
-
-    /// The url branch's picture wire.
-    pub fn images(mut self, images: ThemedIconImages) -> Self {
-        self.images = Some(images);
-        self
+    crate::ui::setters! {
+        /// The icon's side in points (React's callers all pass a Tailwind
+        /// size: 14, 16, or 20).
+        pub size_pt: f32;
+        /// React's `resolver` prop — `None` uses the default resolver's
+        /// module behavior.
+        pub resolver: IconResolver => Some;
+        /// React's `fallback` — the lucide component used when the map has
+        /// no entry for the resolved name.
+        pub fallback_icon: &'static rune::Icon => Some;
+        /// The url branch's picture wire.
+        pub images: ThemedIconImages => Some;
     }
 
     /// The `datazen:theme-pack-changed` notification seam: the host
     /// runs it when the pack changes, exactly the bump React's listener
     /// performs. In immediate mode the next frame re-resolves anyway;
     /// this seam is for the host-side bookkeeping (cache flushes).
-    #[allow(dead_code)] // the theme-pack wiring task is the caller
     pub fn on_pack_changed(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_pack_changed = Some(Rc::new(f));
         self
@@ -283,5 +219,5 @@ fn badge_el(key: String, label: &str, dark: bool, size: f32, tone: BadgeTone) ->
         .justify_center()
         .radius(4.0)
         .fill(badge_tone_fill(tone, dark))
-        .child(rune::text(label).key(label_key).font(font).color(k.c.white))
+        .child(styled_text(label, font, k.c.white).key(label_key))
 }

@@ -1,4 +1,5 @@
 //! Saved-row Delete interaction state; never owns a repository or performs I/O.
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_sql_close::{Outcome as CloseOutcome, Owner as LiveOwner};
 use datazen_ui_api::{
     native_saved_delete::{Outcome, Owner, Request},
@@ -225,8 +226,8 @@ use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::{dialog::Dialog, kit::kit};
-use rune::{icon, row, text, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune::{icon, row, Tx};
+use rune_kit::ButtonVariant;
 
 fn may_prompt(state: &AppState) -> bool {
     state.grid.dirty_cells() == 0
@@ -587,16 +588,14 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
         dialog::focused_enter,
     };
     let cancel_button = desktop_footer_button(
-        Button::new(cancel_label).variant(ButtonVariant::Ghost),
+        crate::ui::button::regular(cancel_label, ButtonVariant::Ghost),
         cancel_label,
         k,
     )
     .key(cancel_key)
     .on_press_tx(cancel.clone());
     let confirm_button = desktop_warning_footer_button(
-        Button::new(confirm_label)
-            .variant(ButtonVariant::Danger)
-            .on_press(confirm.clone()),
+        crate::ui::button::regular(confirm_label, ButtonVariant::Danger).on_press(confirm.clone()),
         confirm_label,
         k,
     )
@@ -626,10 +625,8 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
                         .color(k.c.warning.fg),
                 )
                 .child(
-                    text(message)
+                    k.muted_text(message, crate::ui::typography::BODY)
                         .key("navigator-delete-saved-message")
-                        .font(rune::TextStyle::new(14.0, 400.0).lh(20.0))
-                        .color(k.c.text_muted)
                         .wrap()
                         .grow(1.0)
                         .min_w(0.0),
@@ -668,7 +665,9 @@ mod tests {
     }
 
     struct Port(Rc<RefCell<Probe>>);
-    impl DesktopAdapter for Port {
+    datazen_ui_api::default_desktop_ports!(Port);
+
+    impl datazen_ui_api::ports::ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(self
                 .0
@@ -677,22 +676,11 @@ mod tests {
                 .take()
                 .expect("only the explicitly requested synthetic reload may list profiles"))
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            panic!("must not read a table")
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("must not write a table")
-        }
+
         fn supports_native_saved_delete(&self) -> bool {
             true
         }
+
         fn begin_native_saved_delete(&mut self, request: Request) -> Result<(), Outcome> {
             let mut probe = self.0.borrow_mut();
             let owner = request.owner();
@@ -718,13 +706,34 @@ mod tests {
             probe.receipt = Some(Delivery { owner, outcome });
             Ok(())
         }
+
         fn poll_native_saved_delete(&mut self) -> Option<Delivery> {
             self.0.borrow_mut().receipt.take()
         }
+
         fn cancel_native_saved_delete(&mut self, _: Owner) {
             self.0.borrow_mut().cancels += 1;
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for Port {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("must not read a table")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("must not write a table")
+        }
+    }
+
+    impl DesktopAdapter for Port {}
 
     fn render(rt: &mut Runtime<AppState>) {
         for _ in 0..4 {

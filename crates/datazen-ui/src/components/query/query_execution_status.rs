@@ -43,6 +43,7 @@
 
 use std::rc::Rc;
 
+use crate::ui::typography::styled_text;
 use rune::{icon, row, text, El};
 
 use crate::i18n::t;
@@ -52,7 +53,6 @@ use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React's `QueryPhase` union (the render slice; the transitions live with
 /// the `queryExecActions` state machine).
-#[allow(dead_code)] // wired with the editor host task that owns executions
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum QueryPhase {
     #[default]
@@ -65,7 +65,7 @@ pub enum QueryPhase {
     OutcomeUnknown,
 }
 
-#[allow(dead_code)] // the full state machine lands with queryExecActions; the strip follows
+// the full state machine lands with queryExecActions; the strip follows
 impl QueryPhase {
     /// React's `active`: a live run, winding down or not.
     fn is_active(self) -> bool {
@@ -85,7 +85,6 @@ impl QueryPhase {
 }
 
 /// React's `CancelCapability` union.
-#[allow(dead_code)] // wired with the editor host task
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CancelCapability {
     Supported,
@@ -96,7 +95,6 @@ pub enum CancelCapability {
 
 /// React's `CancelActionState` union (the user-action state of the Cancel
 /// control).
-#[allow(dead_code)] // wired with the editor host task
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CancelActionState {
     Available,
@@ -109,7 +107,6 @@ pub enum CancelActionState {
 /// The view-model slice the strip paints (React's
 /// `QueryExecutionViewModel`, render fields only: `error` and `executionId`
 /// never appear here).
-#[allow(dead_code)] // wired with the editor host task
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryExecutionStatusVm {
     pub phase: QueryPhase,
@@ -135,9 +132,8 @@ impl<S: 'static> Default for QueryExecutionStatus<S> {
     }
 }
 
-#[allow(dead_code)] // reachable only through `build`
+// reachable only through `build`
 impl<S: 'static> QueryExecutionStatus<S> {
-    #[allow(dead_code)] // wired with the editor host task
     pub fn new() -> Self {
         Self {
             vm: QueryExecutionStatusVm::default(),
@@ -147,29 +143,17 @@ impl<S: 'static> QueryExecutionStatus<S> {
         }
     }
 
-    /// The view-model slice to render.
-    #[allow(dead_code)] // wired with the editor host task
-    pub fn vm(mut self, vm: QueryExecutionStatusVm) -> Self {
-        self.vm = vm;
-        self
-    }
-
-    /// React's `showCancel` prop (default true).
-    #[allow(dead_code)] // wired with the editor host task
-    pub fn show_cancel(mut self, show: bool) -> Self {
-        self.show_cancel = show;
-        self
-    }
-
-    /// Preserve a host-specific key when the same status control has an
-    /// established native automation contract.
-    pub fn stop_key(mut self, key: &'static str) -> Self {
-        self.stop_key = key;
-        self
+    crate::ui::setters! {
+        /// The view-model slice to render.
+        pub vm: QueryExecutionStatusVm;
+        /// React's `showCancel` prop (default true).
+        pub show_cancel: bool;
+        /// Preserve a host-specific key when the same status control has an
+        /// established native automation contract.
+        pub stop_key: &'static str;
     }
 
     /// React's `onCancel` prop.
-    #[allow(dead_code)] // wired with the editor host task
     pub fn on_cancel(mut self, f: impl Fn(&mut S) + 'static) -> Self {
         self.on_cancel = Some(Rc::new(f));
         self
@@ -212,28 +196,30 @@ impl<S: 'static> QueryExecutionStatus<S> {
 
         if let Some(elapsed) = vm.elapsed_ms {
             strip = strip.child(
-                text(format!("{elapsed} ms"))
-                    .key("query-execution-status-elapsed")
-                    .font(k.ty.small)
-                    .color(c.text_muted),
+                styled_text(format!("{elapsed} ms"), k.ty.small, c.text_muted)
+                    .key("query-execution-status-elapsed"),
             );
         }
 
         if let Some(rows) = vm.row_count {
             strip = strip.child(
-                text(format!("{rows} {}", t("common.rows")))
-                    .key("query-execution-status-rows")
-                    .font(k.ty.small)
-                    .color(c.text_muted),
+                styled_text(
+                    format!("{rows} {}", t("common.rows")),
+                    k.ty.small,
+                    c.text_muted,
+                )
+                .key("query-execution-status-rows"),
             );
         }
 
         if let Some(affected) = vm.affected_rows {
             strip = strip.child(
-                text(format!("{affected} {}", t("query.affectedRows")))
-                    .key("query-execution-status-affected")
-                    .font(k.ty.small)
-                    .color(c.text_muted),
+                styled_text(
+                    format!("{affected} {}", t("query.affectedRows")),
+                    k.ty.small,
+                    c.text_muted,
+                )
+                .key("query-execution-status-affected"),
             );
         }
 
@@ -248,10 +234,8 @@ impl<S: 'static> QueryExecutionStatus<S> {
                 _ => t("query.cancelUnavailable"),
             };
             strip = strip.child(
-                text(note)
+                styled_text(note, k.ty.small, c.text_muted)
                     .key("query-execution-status-cancel-note")
-                    .font(k.ty.small)
-                    .color(c.text_muted)
                     .shrink(),
             );
         }
@@ -306,6 +290,6 @@ impl<S: 'static> QueryExecutionStatus<S> {
                     .key("editor-stop-button-icon")
                     .color(c.danger.fg),
             )
-            .child(text(label).key("label").font(k.ty.small).color(c.danger.fg))
+            .child(styled_text(label, k.ty.small, c.danger.fg).key("label"))
     }
 }

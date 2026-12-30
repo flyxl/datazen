@@ -110,10 +110,8 @@ pub struct DashboardLayout {
     pub row_height: u32,
 }
 
-/// React `WidgetLayout = { x: number; y: number; w: number; h: number }` —
-/// one widget's grid rectangle. Thin mirror of the native twin (same `u32`
-/// widths).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Widget bounds in grid units, shared by the editor and persisted layout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WidgetLayout {
     pub x: u32,
@@ -122,43 +120,26 @@ pub struct WidgetLayout {
     pub h: u32,
 }
 
-/// React `ViewMode = 'chart' | 'table'` — how a widget renders its run
-/// results.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ViewMode {
-    Chart,
-    Table,
-}
-
-impl ViewMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Chart => "chart",
-            Self::Table => "table",
-        }
+wire_enum! {
+    /// React `ViewMode = 'chart' | 'table'` — how a widget renders its run
+    /// results.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ViewMode {
+        Chart => "chart",
+        Table => "table",
     }
 }
 
-/// React `RefreshMode = 'manual' | 'onOpen' | 'interval'` — when a
-/// dashboard refreshes its widgets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RefreshMode {
-    Manual,
-    OnOpen,
-    Interval,
-}
-
-impl RefreshMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Manual => "manual",
-            Self::OnOpen => "onOpen",
-            Self::Interval => "interval",
-        }
+wire_enum! {
+    /// React `RefreshMode = 'manual' | 'onOpen' | 'interval'` — when a
+    /// dashboard refreshes its widgets.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum RefreshMode {
+        Manual => "manual",
+        OnOpen => "onOpen",
+        Interval => "interval",
     }
 }
 
@@ -176,47 +157,28 @@ pub struct RefreshPolicy {
     pub refresh_sec: Option<u32>,
 }
 
-/// React `AlertMetricKind = 'column' | 'aggregation'` — what an alert rule
-/// measures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AlertMetricKind {
-    Column,
-    Aggregation,
-}
-
-impl AlertMetricKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Column => "column",
-            Self::Aggregation => "aggregation",
-        }
+wire_enum! {
+    /// React `AlertMetricKind = 'column' | 'aggregation'` — what an alert rule
+    /// measures.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AlertMetricKind {
+        Column => "column",
+        Aggregation => "aggregation",
     }
 }
 
-/// React `AlertMetricAgg = 'last' | 'max' | 'min' | 'avg' | 'sum'` — how an
-/// aggregation-metric alert folds its values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AlertMetricAgg {
-    Last,
-    Max,
-    Min,
-    Avg,
-    Sum,
-}
-
-impl AlertMetricAgg {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Last => "last",
-            Self::Max => "max",
-            Self::Min => "min",
-            Self::Avg => "avg",
-            Self::Sum => "sum",
-        }
+wire_enum! {
+    /// React `AlertMetricAgg = 'last' | 'max' | 'min' | 'avg' | 'sum'` — how an
+    /// aggregation-metric alert folds its values.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AlertMetricAgg {
+        Last => "last",
+        Max => "max",
+        Min => "min",
+        Avg => "avg",
+        Sum => "sum",
     }
 }
 
@@ -232,62 +194,41 @@ pub struct AlertMetric {
     pub agg: Option<AlertMetricAgg>,
 }
 
-/// React `AlertOperator = '>' | '>=' | '<' | '<=' | '==' | '!='` — the
-/// comparison an alert rule applies. Thin mirror of the native twin's
-/// per-variant renames.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum AlertOperator {
-    #[serde(rename = ">")]
-    Gt,
-    #[serde(rename = ">=")]
-    Gte,
-    #[serde(rename = "<")]
-    Lt,
-    #[serde(rename = "<=")]
-    Lte,
-    #[serde(rename = "==")]
-    Eq,
-    #[serde(rename = "!=")]
-    Ne,
-}
-
-impl AlertOperator {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Gt => ">",
-            Self::Gte => ">=",
-            Self::Lt => "<",
-            Self::Lte => "<=",
-            Self::Eq => "==",
-            Self::Ne => "!=",
-        }
+wire_enum! {
+    /// React `AlertOperator = '>' | '>=' | '<' | '<=' | '==' | '!='` — the
+    /// comparison an alert rule applies. Thin mirror of the native twin's
+    /// per-variant renames.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    pub enum AlertOperator {
+        #[serde(rename = ">")]
+        Gt => ">",
+        #[serde(rename = ">=")]
+        Gte => ">=",
+        #[serde(rename = "<")]
+        Lt => "<",
+        #[serde(rename = "<=")]
+        Lte => "<=",
+        #[serde(rename = "==")]
+        Eq => "==",
+        #[serde(rename = "!=")]
+        Ne => "!=",
     }
 }
 
-/// React `AlertChannel = 'app' | 'webhook' | 'email'` — alert delivery
-/// channels. `app` is the host's own notification surface.
-///
-/// The pre-D6 wire spelling of `app` still deserializes (mapped, never
-/// re-serialized) so persisted rules survive the rename — the same
-/// one-way leniency backend-client documents and the native twin
-/// `datazen::dashboard::domain::types::AlertChannel` implements.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AlertChannel {
-    App,
-    Webhook,
-    Email,
-}
-
-impl AlertChannel {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::App => "app",
-            Self::Webhook => "webhook",
-            Self::Email => "email",
-        }
+wire_enum! {
+    /// React `AlertChannel = 'app' | 'webhook' | 'email'` — alert delivery
+    /// channels. `app` is the host's own notification surface.
+    ///
+    /// The pre-D6 wire spelling of `app` still deserializes (mapped, never
+    /// re-serialized) so persisted rules survive the rename — the same
+    /// one-way leniency backend-client documents and the native twin
+    /// `datazen::dashboard::domain::types::AlertChannel` implements.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AlertChannel {
+        App => "app",
+        Webhook => "webhook",
+        Email => "email",
     }
 }
 
@@ -332,24 +273,15 @@ pub struct AlertRule {
 // Wire vocabulary: widget runs and the workflow-delete gate's read.
 // ---------------------------------------------------------------------------
 
-/// React `WidgetRunStatus = 'ok' | 'error' | 'timeout'` — how a widget run
-/// ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WidgetRunStatus {
-    Ok,
-    Error,
-    Timeout,
-}
-
-impl WidgetRunStatus {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::Error => "error",
-            Self::Timeout => "timeout",
-        }
+wire_enum! {
+    /// React `WidgetRunStatus = 'ok' | 'error' | 'timeout'` — how a widget run
+    /// ended.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum WidgetRunStatus {
+        Ok => "ok",
+        Error => "error",
+        Timeout => "timeout",
     }
 }
 

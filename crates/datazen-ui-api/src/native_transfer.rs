@@ -1,6 +1,35 @@
 //! Typed vocabulary for live native migration tools.
 use crate::native_transfer_scope::{SourceSelection, SourceSelectionReview};
 
+/// Selection hints for the migration UI. The worker revalidates each request.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MigrationEngines {
+    pub targets: &'static [&'static str],
+    pub file: &'static str,
+    pub catalog: &'static str,
+}
+
+impl MigrationEngines {
+    pub fn supports(self, engine: &str, servers: bool) -> bool {
+        (servers || engine == self.file) && self.targets.contains(&engine)
+    }
+
+    pub fn supports_server(self, engine: &str) -> bool {
+        engine != self.file && self.targets.contains(&engine)
+    }
+
+    pub fn valid_file_scope(self, database: Option<&str>, schema: Option<&str>) -> bool {
+        [database, schema]
+            .into_iter()
+            .flatten()
+            .all(|name| name == self.catalog)
+    }
+
+    pub fn engine(self, scope: Option<&NativeSqlScope>) -> &str {
+        scope.map_or(self.file, |scope| scope.engine.as_str())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferSide {
     Source,
@@ -24,9 +53,9 @@ pub struct TransferChoice {
     pub table: Option<String>,
 }
 
-/// Only a verified SQLite file can authorize repeating a failed Schema Diff read.
+/// Only a verified database file can authorize repeating a failed Schema Diff read.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SqliteSchemaCatalogFailure {
+pub struct FileSchemaCatalogFailure {
     pub message: String,
     pub retry_file: Option<String>,
 }
@@ -210,7 +239,7 @@ pub struct NativeSqlFileTableReview {
 
 /// A read-only request. Unlike transfer, it carries no mappings or write mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SqliteReadComparison {
+pub struct FileReadComparison {
     pub source: TransferEndpoint,
     pub target: TransferEndpoint,
 }
@@ -221,7 +250,7 @@ pub struct NativeSchemaDiff {
     pub extra_on_target: Vec<String>,
     /// Column name plus the attributes that differ (not executable SQL).
     pub changed: Vec<(String, Vec<String>)>,
-    /// None when either catalog has unrepresented SQLite syntax.
+    /// None when either catalog has unrepresented driver syntax.
     pub objects: Option<NativeSchemaObjects>,
     pub unresolved: Vec<String>,
 }
@@ -253,22 +282,14 @@ pub struct NativeSyncPreview {
 
 pub const NATIVE_SYNC_ROW_LIMIT: u32 = 1000;
 
-/// Operation scopes used by the persisted migration run history.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MigrationOperation {
-    SchemaDiff,
-    DataSync,
-    DataTransfer,
-}
-
-impl MigrationOperation {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SchemaDiff => "schemaDiff",
-            Self::DataSync => "dataSync",
-            Self::DataTransfer => "dataTransfer",
-        }
+wire_enum! {
+    /// Operation scopes used by the persisted migration run history.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum MigrationOperation {
+        SchemaDiff => "schemaDiff",
+        DataSync => "dataSync",
+        DataTransfer => "dataTransfer",
     }
 }
 

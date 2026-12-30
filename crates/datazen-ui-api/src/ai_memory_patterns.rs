@@ -61,7 +61,7 @@
 //!   sibling keeps its read private, so this one spells it out again);
 //!   `??` is not a finiteness check, so a non-finite `Some` survives to
 //!   the ISO step. `new Date(now - 14d).toISOString()` reuses the public
-//!   `ai_sessions::iso_from_epoch_ms`; the RangeError an invalid date
+//!   `epoch_time::iso_from_epoch_ms`; the RangeError an invalid date
 //!   throws there is the pass's `Err`.
 //! - **Numeric choices**: the two exported constants are `u64` because
 //!   the wire input's own `window_days`/`min_occurrences` are
@@ -95,9 +95,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::ai_sessions::iso_from_epoch_ms;
 use crate::ai_types::{AiMemoryEntry, AiMemoryExtractionInput, AiMemorySqlSample};
 use crate::connection_types::QueryHistoryEntry;
+use crate::epoch_time::iso_from_epoch_ms;
 
 /// React `MEMORY_PATTERN_WINDOW_DAYS = 14` — the look-back window both the
 /// history read and the extractor request are cut to. The host applies
@@ -117,7 +117,7 @@ const HISTORY_LIMIT: u64 = 100;
 /// pass and the tests share it. `None` is the RangeError `toISOString`
 /// throws on an invalid date (a non-finite or out-of-range `now`), which
 /// the loop's catch — here the pass's `Err` — swallows. Reuses the public
-/// `ai_sessions::iso_from_epoch_ms` rather than forking its arithmetic.
+/// `epoch_time::iso_from_epoch_ms` rather than forking its arithmetic.
 fn since_iso(now: f64) -> Option<String> {
     iso_from_epoch_ms(now - MEMORY_PATTERN_WINDOW_DAYS as f64 * 24.0 * 60.0 * 60.0 * 1000.0)
 }
@@ -166,29 +166,20 @@ pub trait MemoryPatternCommands {
     ) -> Result<Vec<AiMemoryEntry>, String>;
 }
 
-/// React `HistorySort = 'recent' | 'oldest' | 'slowest'`
-/// (`types/index.ts`) — the paged history read's backend sort order. A
-/// lean, serde-less mirror: this module only ever sends `Recent`, and the
-/// union's real home is the query-history surface (the T213
-/// `types/index.ts` split) — promote it there when that task lands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HistorySort {
-    /// The commands wrapper's own fallback (`order ?? 'recent'`), hence
-    /// this port's [`Default`] arm.
-    #[default]
-    Recent,
-    Oldest,
-    Slowest,
-}
-
-impl HistorySort {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Recent => "recent",
-            Self::Oldest => "oldest",
-            Self::Slowest => "slowest",
-        }
+wire_enum! {
+    /// React `HistorySort = 'recent' | 'oldest' | 'slowest'`
+    /// (`types/index.ts`) — the paged history read's backend sort order. A
+    /// lean, serde-less mirror: this module only ever sends `Recent`, and the
+    /// union's real home is the query-history surface (the T213
+    /// `types/index.ts` split) — promote it there when that task lands.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum HistorySort {
+        /// The commands wrapper's own fallback (`order ?? 'recent'`), hence
+        /// this port's [`Default`] arm.
+        #[default]
+        Recent => "recent",
+        Oldest => "oldest",
+        Slowest => "slowest",
     }
 }
 

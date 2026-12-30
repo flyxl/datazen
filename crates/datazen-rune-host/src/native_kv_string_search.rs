@@ -1,10 +1,12 @@
 //! One physical search slot shared with the legacy tools lane. A painted pane
 //! has no authority: only the active, monotonically attached controller route
 //! can admit a left request. Driver task IDs never cross the UI boundary.
+use datazen_driver_bundle::key_value::{inspection, requests as kv, NAME as ENGINE};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverError};
+use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
+use datazen_driver_bundle::key_value::replies::{aborted, search_page, SearchField, SearchPage};
 use datazen_ui_api::native_kv::{KvRead, KvTool};
 use datazen_ui_api::{
     NativeKvAllMatchOrigin as Origin, NativeKvAllSearchAction as AllAction,
@@ -16,8 +18,9 @@ use datazen_ui_api::{
     NativeKvStringSearchOwner as Owner, NativeKvStringSearchReply as Reply,
     NativeKvStringSearchRequest as Request,
 };
-use serde::Deserialize;
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 use super::LiveSession;
 
@@ -25,6 +28,12 @@ const MAX_KEYS: u64 = 2048;
 const BYTE_BUDGET: u64 = 524288;
 const PEEK: u64 = 4096;
 const COUNT: u64 = 64;
+const SCAN_BUDGET: kv::ScanBudget = kv::ScanBudget {
+    max_keys: MAX_KEYS,
+    bytes: BYTE_BUDGET,
+    peek: PEEK,
+    count: COUNT,
+};
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Default)]
@@ -198,15 +207,13 @@ impl Gate {
     }
 }
 
-/// Resolve against the true live Redis session, not the claimed DB string.
+/// Resolve against the true live key-value session, not the claimed DB string.
 fn session_owner(session: &LiveSession, owner: &Owner) -> bool {
-    session.connection.as_deref() == Some(owner.connection_id.as_str())
-        && session.kv
-            == Some((
-                datazen_ui_api::native_kv::NativeKvDriver::Redis,
-                owner.session_generation,
-            ))
-        && session.kv_state.databases.contains(&owner.db_index)
+    session.has_kv_database(
+        &owner.connection_id,
+        owner.session_generation,
+        owner.db_index,
+    )
 }
 
 fn valid_pane(owner: &Owner) -> bool {
@@ -307,91 +314,42 @@ fn admit_mode(
         .map(|admission| (activation, admission))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DriverBatch {
-    task_id: String,
-    cursor: u64,
-    scanned_keys: u64,
-    done: bool,
-    limit_hit: bool,
-    cancelled: bool,
-    matched: Vec<DriverHit>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DriverHit {
-    key: String,
-    preview: String,
-    matched_in: String,
-}
-
-impl DriverBatch {
-    fn outcome(&self) -> Result<Outcome> {
-        self.outcome_for(Mode::StringValue)
-    }
-
-    fn outcome_for(&self, mode: Mode) -> Result<Outcome> {
-        if self.task_id.is_empty()
-            || self.task_id.len() > 128
-            || self.matched.iter().any(|h| match h.matched_in.as_str() {
-                "value" => h.preview.len() > 512,
-                "key" if mode == Mode::All => h.preview != h.key,
-                _ => true,
-            })
-            || self.matched.len() as u64
-                > self
-                    .scanned_keys
-                    .saturating_mul(if mode == Mode::All { 2 } else { 1 })
-            || (self.cancelled && (self.cursor != 0 || self.limit_hit))
-            || (!self.cancelled && self.done != (self.cursor == 0))
-        {
-            return Err(Error::Failed(
-                "Redis returned an invalid search batch.".into(),
-            ));
-        }
-        Ok(if self.cancelled {
-            Outcome::Cancelled
-        } else if self.limit_hit {
-            Outcome::Limit
-        } else if self.done {
-            Outcome::Complete
-        } else {
-            Outcome::More
-        })
-    }
+fn decode_page(
+    data: &Value,
+    mode: Mode,
+    scanned: u64,
+    task: Option<&str>,
+) -> Result<(SearchPage, Outcome)> {
+    let page = search_page(data, mode == Mode::All, scanned, task)
+        .map_err(|msg| Error::Failed(msg.into()))?;
+    let outcome = if page.cancelled {
+        Outcome::Cancelled
+    } else if page.limit_hit {
+        Outcome::Limit
+    } else if page.done {
+        Outcome::Complete
+    } else {
+        Outcome::More
+    };
+    Ok((page, outcome))
 }
 
 async fn command(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
-    name: &'static str,
-    args: Value,
+    request: kv::Request,
 ) -> Result<Value> {
-    tokio::time::timeout(
-        Duration::from_secs(8),
-        driver.execute_command(handle, name, args),
-    )
-    .await
-    .map_err(|_| Error::Failed("Redis search request timed out.".into()))?
-    .map(|result| result.data)
-    .map_err(|err| match err {
-        DriverError::AuthenticationFailed(_) => Error::PermissionDenied,
-        DriverError::QueryFailed(message)
-            if message
-                .split(|c: char| !c.is_ascii_alphabetic())
-                .any(|word| {
-                    matches!(
-                        word,
-                        "NOPERM" | "NOAUTH" | "NoPermission" | "AuthenticationRequired"
-                    )
-                }) =>
-        {
-            Error::PermissionDenied
-        }
-        _ => Error::Failed("Redis value search failed.".into()),
-    })
+    tokio::time::timeout(Duration::from_secs(8), request.execute(driver, handle))
+        .await
+        .map_err(|_| Error::Failed(format!("{ENGINE} search request timed out.")))?
+        .map(|result| result.data)
+        .map_err(|err| {
+            if inspection::search_denied(&err) {
+                Error::PermissionDenied
+            } else {
+                Error::Failed(format!("{ENGINE} value search failed."))
+            }
+        })
 }
 
 struct Route {
@@ -411,16 +369,19 @@ impl Route {
                 .as_ref()
                 .is_some_and(|h| h.id == self.handle.id && h.pool_id == self.handle.pool_id)
     }
-    async fn submit(&self, name: &'static str, args: Value) -> Result<Value> {
+    async fn submit(&self, request: kv::Request) -> Result<Value> {
         match &self.port {
-            Port::Driver(driver) => command(driver.as_ref(), &self.handle, name, args).await,
+            Port::Driver(driver) => command(driver.as_ref(), &self.handle, request).await,
             #[cfg(test)]
-            Port::Recorder(record) => record(name, args),
+            Port::Recorder(record) => {
+                let (name, args) = request.into_parts();
+                record(name, args)
+            }
         }
     }
     async fn abort(&self, task: &str) -> Result<()> {
-        let value = self.submit("scan_abort", json!({"taskId":task})).await?;
-        if value["aborted"].as_bool() == Some(true) {
+        let value = self.submit(kv::abort_scan(task)).await?;
+        if aborted(&value) {
             Ok(())
         } else {
             Err(Error::Unavailable)
@@ -459,7 +420,7 @@ enum Execution {
     Control(Reply),
     Batch {
         lease: u64,
-        batch: DriverBatch,
+        batch: SearchPage,
         outcome: Outcome,
     },
 }
@@ -512,29 +473,13 @@ async fn run_all_route(
             hits: batch
                 .matched
                 .into_iter()
-                .map(|h| {
-                    let origin = if h.matched_in == "key" {
-                        Origin::Key
-                    } else {
-                        Origin::StringValue
-                    };
-                    let end = h
-                        .preview
-                        .char_indices()
-                        .map(|(i, _)| i)
-                        .take_while(|i| *i <= 512)
-                        .last()
-                        .unwrap_or(0);
-                    let end = if h.preview.len() <= 512 {
-                        h.preview.len()
-                    } else {
-                        end
-                    };
-                    AllHit {
-                        key: h.key,
-                        origin,
-                        preview: h.preview[..end].to_owned(),
-                    }
+                .map(|h| AllHit {
+                    key: h.key,
+                    origin: match h.matched_in {
+                        SearchField::Key => Origin::Key,
+                        SearchField::Value => Origin::StringValue,
+                    },
+                    preview: h.preview,
                 })
                 .collect(),
         })),
@@ -576,11 +521,15 @@ async fn run_route_mode(
             Some((
                 slot.task.clone(),
                 slot.scanned,
-                json!({
-                    "dbIndex":slot.owner.db_index, "query":slot.query, "pattern":"*", "mode": if mode == Mode::All { "all" } else { "value" },
-                    "taskId":slot.task, "cursor":slot.cursor, "maxKeys":MAX_KEYS,
-                    "byteBudget":BYTE_BUDGET, "perValuePeek":PEEK, "count":COUNT,
-                }),
+                kv::scan_values(
+                    slot.owner.db_index,
+                    &slot.query,
+                    "*",
+                    mode == Mode::All,
+                    slot.task.as_deref(),
+                    slot.cursor,
+                    SCAN_BUDGET,
+                ),
             ))
         } else {
             // This reserved dispatch never started. A previous known task
@@ -589,36 +538,14 @@ async fn run_route_mode(
             None
         }
     };
-    let Some((expected_task, old_scanned, args)) = payload else {
+    let Some((expected_task, old_scanned, request_body)) = payload else {
         retire(live, route, &request.owner, lease).await?;
         return Err(Error::Stale);
     };
     let result = route
-        .submit("scan_values", args)
+        .submit(request_body)
         .await
-        .and_then(|value| {
-            serde_json::from_value::<DriverBatch>(value)
-                .map_err(|_| Error::Failed("Redis returned an invalid search batch.".into()))
-        })
-        .and_then(|batch| {
-            let outcome = batch.outcome_for(mode)?;
-            if batch.scanned_keys < old_scanned
-                || (mode == Mode::All
-                    && batch.matched.len() as u64
-                        > batch
-                            .scanned_keys
-                            .saturating_sub(old_scanned)
-                            .saturating_mul(2))
-                || expected_task
-                    .as_ref()
-                    .is_some_and(|id| id != &batch.task_id)
-            {
-                return Err(Error::Failed(
-                    "Redis returned a mismatched search batch.".into(),
-                ));
-            }
-            Ok((batch, outcome))
-        });
+        .and_then(|value| decode_page(&value, mode, old_scanned, expected_task.as_deref()));
     let needs_retire = {
         let mut session = live.lock().map_err(|_| Error::Unavailable)?;
         if !route.current(&session, &request.owner) {
@@ -770,26 +697,21 @@ impl LegacySearch {
 }
 
 fn legacy_current(session: &LiveSession, request: &KvRead, db: u32, route: &Route) -> bool {
-    session.connection.as_deref() == Some(request.connection_id.as_str())
-        && session.kv.map(|(_, generation)| generation) == Some(request.session_generation)
-        && session.kv_state.databases.contains(&db)
-        && session.handle.as_ref().is_some_and(|handle| {
-            handle.id == route.handle.id && handle.pool_id == route.handle.pool_id
-        })
+    session.owns_kv_handle(request, db, &route.handle)
 }
 
 fn legacy_error(error: Error) -> String {
     match error {
-        Error::Busy => "Another Redis value search owns this session.".into(),
-        Error::Stale => "This Redis search no longer owns the active session.".into(),
-        Error::PermissionDenied => "Redis denied permission to read values.".into(),
+        Error::Busy => format!("Another {ENGINE} value search owns this session."),
+        Error::Stale => format!("This {ENGINE} search no longer owns the active session."),
+        Error::PermissionDenied => format!("{ENGINE} denied permission to read values."),
         Error::Unavailable
         | Error::Quarantined {
             permission_denied: false,
-        } => "Redis search is unavailable. Reconnect before retrying.".into(),
+        } => format!("{ENGINE} search is unavailable. Reconnect before retrying."),
         Error::Quarantined {
             permission_denied: true,
-        } => "Redis denied permission to read values. Reconnect before retrying.".into(),
+        } => format!("{ENGINE} denied permission to read values. Reconnect before retrying."),
         Error::Invalid => "Enter a value substring of at most 256 bytes.".into(),
         Error::Failed(message) => message,
     }
@@ -878,25 +800,18 @@ async fn run_legacy_route(
             _ => unreachable!(),
         };
         let raw = route
-            .submit(
-                "scan_values",
-                json!({
-                    "dbIndex":db, "query":query, "pattern":pattern, "mode":"value",
-                    "taskId":token, "cursor":cursor, "maxKeys":MAX_KEYS,
-                    "byteBudget":BYTE_BUDGET, "perValuePeek":PEEK, "count":COUNT,
-                }),
-            )
+            .submit(kv::scan_values(
+                db,
+                &query,
+                &pattern,
+                false,
+                token.as_deref(),
+                cursor,
+                SCAN_BUDGET,
+            ))
             .await;
         let decoded = raw.and_then(|raw| {
-            let batch = serde_json::from_value::<DriverBatch>(raw.clone())
-                .map_err(|_| Error::Failed("Redis returned an invalid search batch.".into()))?;
-            let outcome = batch.outcome()?;
-            if batch.scanned_keys < scanned || token.as_ref().is_some_and(|id| id != &batch.task_id)
-            {
-                return Err(Error::Failed(
-                    "Redis returned a mismatched search batch.".into(),
-                ));
-            }
+            let (batch, outcome) = decode_page(&raw, Mode::StringValue, scanned, token.as_deref())?;
             Ok((raw, batch, outcome))
         });
         match decoded {
@@ -960,16 +875,14 @@ pub(super) async fn pause_slot(
     }
     gate.owner = None;
     match gate.active.take().and_then(|slot| slot.task) {
-        Some(task) => command(driver, handle, "scan_abort", json!({"taskId":task}))
-            .await
-            .is_ok(),
+        Some(task) => command(driver, handle, kv::abort_scan(&task)).await.is_ok(),
         None => true,
     }
 }
 
 pub(super) async fn close_slot(driver: &dyn DatabaseDriver, handle: &ConnectionHandle, gate: Gate) {
     if let Some(task) = gate.active.and_then(|s| s.task) {
-        let _ = command(driver, handle, "scan_abort", json!({"taskId":task})).await;
+        let _ = command(driver, handle, kv::abort_scan(&task)).await;
     }
 }
 
@@ -1024,7 +937,7 @@ mod tests {
     fn env() -> Arc<Mutex<LiveSession>> {
         let mut session = LiveSession::default();
         session.connection = Some("owned".into());
-        session.kv = Some((datazen_ui_api::native_kv::NativeKvDriver::Redis, 7));
+        session.kv_epoch = Some(7);
         session.handle = Some(handle());
         session.kv_state.databases = vec![0, 2];
         session.kv_state.string_search_standalone = true;

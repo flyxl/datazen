@@ -1,7 +1,9 @@
 //! Workflow retained-result export: explicit save, no query/session lookup.
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
-use rune::{text, El, FileDialogOptions, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, FileDialogOptions, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use super::super::step_result_utils::{
     extract_step_column_names, step_to_statement_result, StepExecutionResult,
@@ -137,13 +139,10 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
         .map(|(owner, _)| owner)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
-            let button = Button::new(format!("{} CSV", t("export.export")))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            let button = button::small(format!("{} CSV", t("export.export")), ButtonVariant::Ghost)
                 .disabled(busy)
                 .help("Choose a new .csv file. Existing files are not overwritten.")
-                .build(k)
-                .key("workflow-result-export-csv");
+                .build_keyed(k, "workflow-result-export-csv");
             if busy {
                 button
             } else {
@@ -154,11 +153,9 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
 
 pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
     state.workflow_csv.feedback.as_ref().map(|status| {
-        text(status.message().to_owned())
+        k.muted_text(status.message().to_owned(), k.ty.text_xsmall)
             .role("status")
             .key("workflow-result-export-csv-status")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
     })
 }
 

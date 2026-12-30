@@ -1,5 +1,6 @@
 //! Standalone integration witness; runs through the public Native adapter.
 //! cargo run --locked -p datazen-rune-host --example sqlite_er_prediction_witness
+use datazen_ui_api::ports::{ConnectionPort, SchemaPort};
 use std::{
     fs,
     path::Path,
@@ -8,8 +9,7 @@ use std::{
 };
 
 use datazen::connection::{ConnectionRepository, ConnectionScope};
-use datazen_driver_api::{ConnectionConfig, DatabaseDriver};
-use datazen_driver_sqlite::SqliteDriver;
+use datazen_driver_api::ConnectionConfig;
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui_api::native_er_catalog::{Error, PredictionIndex, PredictionMetadata, Request};
 use datazen_ui_api::{from_verified_catalog, AdapterDelivery, AdapterJob, DesktopAdapter};
@@ -25,7 +25,7 @@ fn config(path: &Path, id: &str, read_only: bool) -> ConnectionConfig {
 
 async fn seed(path: &Path, statements: &[&str]) {
     fs::File::create(path).unwrap();
-    let driver = SqliteDriver::new();
+    let driver = datazen_driver_bundle::file::driver();
     let handle = driver.connect(&config(path, "seed", false)).await.unwrap();
     for sql in statements {
         driver.execute(&handle, sql).await.unwrap();

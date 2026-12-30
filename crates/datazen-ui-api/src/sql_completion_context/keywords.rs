@@ -1,17 +1,9 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlCompletionKind {
-    Column,
-    Table,
-    Any,
-}
-
-impl SqlCompletionKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlCompletionKind::Column => "column",
-            SqlCompletionKind::Table => "table",
-            SqlCompletionKind::Any => "any",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlCompletionKind {
+        Column => "column",
+        Table => "table",
+        Any => "any",
     }
 }
 

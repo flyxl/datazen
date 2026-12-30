@@ -9,7 +9,7 @@
 //!   `connection_form_body.rs` L1 wiring note). Per-type drafts snapshot and
 //!   restore exactly like the hook's `typeSnapshots`, and the type defaults
 //!   mirror the hook's `applyTypeDefaults` over the stand-in meta table
-//!   (`use_connection_form::db_meta`); types absent from the stand-in keep
+//!   (`connection_defaults::db_meta`); types absent from the stand-in keep
 //!   their fields (the `meta.rs` L1 note) — the selection still moves.
 //! - **The available-driver load** stays in React's not-loaded state
 //!   (`availableDrivers = null`): the first-run window has no driver registry
@@ -43,12 +43,12 @@
 use rune::{El, TextEdit};
 
 use crate::components::connection::connection_advanced_settings::{AdvancedAction, TunnelSource};
+use crate::components::connection::connection_defaults::{
+    db_meta, ConnectionMode, DatabaseFieldType, DatabaseTypeMeta,
+};
 use crate::components::connection::connection_form_body::{FormAction, FormBodyVm, FormVariant};
 use crate::components::connection::file_connection_fields::{
     FileFieldsAction, FileFieldsEvent, FileFieldsOutput,
-};
-use crate::components::connection::use_connection_form::{
-    db_meta, ConnectionMode, DatabaseFieldType, DatabaseTypeMeta,
 };
 use crate::i18n::t;
 use crate::views::onboarding::steps::manual_connection_step::{ManualConnectionStep, ManualStepVm};

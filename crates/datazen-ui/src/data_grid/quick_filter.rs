@@ -3,10 +3,8 @@ use crate::{
     ui::{field::TextField, kit::kit},
     AppState,
 };
-use datazen_ui_api::{
-    flatten_to_connectors, parse_filter_for_apply, FilterConnector, FilterExpressionLogic,
-};
-use rune::{row, text, El, Key};
+use datazen_ui_api::{flatten_to_connectors, parse_filter_for_apply};
+use rune::{row, El, Key};
 
 const INPUT_KEY: &str = "table-quick-filter";
 
@@ -48,10 +46,7 @@ fn apply(state: &mut AppState, owner: (u32, u32)) {
         .into_iter()
         .zip(flattened)
         .map(|(mut condition, part)| {
-            condition.connector = part.connector.map(|connector| match connector {
-                FilterExpressionLogic::And => FilterConnector::And,
-                FilterExpressionLogic::Or => FilterConnector::Or,
-            });
+            condition.connector = part.connector;
             condition
         })
         .collect();
@@ -81,7 +76,6 @@ pub(super) fn field(state: &AppState, owner: (u32, u32), dark: bool) -> El {
     };
     TextField::new(INPUT_KEY, &state.filter_editor)
         .text_style(super::view::label_style())
-        .height(28.0)
         .grow()
         .pad_x(8.0)
         .radius(4.0)
@@ -128,11 +122,6 @@ pub(super) fn error(state: &AppState, dark: bool) -> Option<El> {
             .py(4.0)
             .fill(k.c.danger.fg.alpha(0.10))
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.danger.fg.alpha(0.30))
-            .child(
-                text(message)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
-                    .wrap(),
-            ),
+            .child(crate::ui::typography::error_caption(k, message).wrap()),
     )
 }

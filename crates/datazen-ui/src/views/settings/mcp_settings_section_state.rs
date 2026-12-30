@@ -12,7 +12,6 @@
 
 // No production consumer yet (the settings view wiring track mounts
 // the section); this crate's tests are the callers meanwhile.
-#![allow(dead_code)]
 
 use rune::TextEdit;
 

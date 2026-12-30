@@ -68,7 +68,9 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                         && current.engine == target.engine
                 });
             if same_connection {
-                crate::native_drop_database::close_database_tabs(state, &target, &database);
+                crate::views::navigator_object_structure::confirmation::close_database_tabs(
+                    state, &target, &database,
+                );
                 state.close_er_tab_for_database(&target.current.connection_id, &database);
                 state.refresh_catalog();
             }

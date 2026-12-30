@@ -1,4 +1,9 @@
 //! Native saved tunnel editors, probes and reference review.
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::{
     BuiltinLanguage, HttpProxyScheme, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
     NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus,
@@ -7,7 +12,7 @@ use datazen_ui_api::{
 use rune::{col, row, text, El, TextEdit, TextStyle};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
-use super::{settings_ui::section_title, tunnel_draft::tunnel_kind_label_key};
+use super::settings_ui::section_title;
 use crate::{
     components::connection::http_proxy_tunnel_fields::{
         HttpProxyScheme as FieldScheme, HttpProxyTunnelFields, HttpProxyValue,
@@ -17,6 +22,15 @@ use crate::{
     ui::{dialog::Dialog, field::TextField, kit::kit, label::Label},
     AppState,
 };
+
+/// The kind label's i18n key.
+fn tunnel_kind_label_key(kind: SavedTunnelKind) -> &'static str {
+    match kind {
+        SavedTunnelKind::Ssh => "settings.tunnels.kind.ssh",
+        SavedTunnelKind::HttpProxy => "settings.tunnels.kind.httpProxy",
+        SavedTunnelKind::WebSocket => "settings.tunnels.kind.websocket",
+    }
+}
 
 #[path = "tunnels_delete.rs"]
 mod deletion;
@@ -331,10 +345,11 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
         .child(Label::new("tunnel-edit-kind-label", t("settings.tunnels.editor.kind")).build(dark))
         .child(
             row().w_full().h(32.0).center_y().child(
-                text(t(tunnel_kind_label_key(SavedTunnelKind::HttpProxy)))
-                    .key("tunnel-edit-kind-readable")
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                    .color(k.c.text_base),
+                k.base_text(
+                    t(tunnel_kind_label_key(SavedTunnelKind::HttpProxy)),
+                    crate::ui::typography::BODY,
+                )
+                .key("tunnel-edit-kind-readable"),
             ),
         );
 
@@ -351,10 +366,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     } else {
         col().child(name.w_full()).child(kind.w_full())
     };
-    let mut body = col()
-        .key("tunnel-edit-content")
-        .w_full()
-        .gap(12.0)
+    let mut body = layout::stack("tunnel-edit-content", 12.0)
         .child(identity.key("tunnel-edit-identity").w_full().gap(12.0))
         .child(fields);
     if form.password_configured {
@@ -371,17 +383,13 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
         };
         body = body
             .child(
-                text(t(hint))
+                k.muted_text(t(hint), k.ty.text_xsmall)
                     .key("tunnel-password-state")
-                    .wrap()
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .wrap(),
             )
             .child(
                 row().child(
-                    Button::new(t(action))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
+                    button::small(t(action), ButtonVariant::Outline)
                         .on_press(|s: &mut AppState| {
                             let form = &mut s.native_tunnels.form;
                             form.remove_password = !form.remove_password;
@@ -389,8 +397,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                                 form.value.password.replace_text(String::new());
                             }
                         })
-                        .build(k)
-                        .key("tunnel-clear-password"),
+                        .build_keyed(k, "tunnel-clear-password"),
                 ),
             );
     }
@@ -400,12 +407,10 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     {
         if let Some(message) = form.validation_message() {
             body = body.child(
-                text(t(message))
+                k.muted_text(t(message), k.ty.text_xsmall)
                     .key("tunnel-edit-validation")
                     .role("status")
-                    .wrap()
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                    .wrap(),
             );
         }
     }
@@ -415,12 +420,10 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
             _ => "settings.tunnels.editor.saveFailed",
         };
         body = body.child(
-            text(t(key))
+            k.error_text(t(key), k.ty.text_xsmall)
                 .key("tunnel-edit-error")
                 .role("status")
-                .wrap()
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg),
+                .wrap(),
         );
     }
 
@@ -438,20 +441,16 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 .gap(8.0)
                 .justify_end()
                 .child(
-                    Button::new(t("common.cancel"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
+                    button::small(t("common.cancel"), ButtonVariant::Outline)
                         .on_press(move |s| dismiss(s, epoch))
-                        .build(k)
-                        .key("tunnel-edit-cancel"),
+                        .build_keyed(k, "tunnel-edit-cancel"),
                 )
                 .child(
                     Button::new(t("common.save"))
                         .control_size(ControlSize::Small)
                         .disabled(form.proxy().is_none())
                         .on_press(move |s| save(s, epoch))
-                        .build(k)
-                        .key("tunnel-edit-save"),
+                        .build_keyed(k, "tunnel-edit-save"),
                 ),
         )
         .build(k, layer);
@@ -495,39 +494,35 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 t("settings.tunnels.title"),
                 Some(t("settings.tunnels.description")),
             )
-            .grow(1.0)
-            .min_w(0.0),
+            .flex_width(),
         );
     if info.loaded && !info.list_error {
         heading = heading.child(
-            Button::new(t("settings.tunnels.create"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
+            button::small(t("settings.tunnels.create"), ButtonVariant::Outline)
                 .on_press(|s: &mut AppState| open(s, None))
-                .build(k)
-                .key("tunnel-create")
+                .build_keyed(k, "tunnel-create")
                 .h(28.0)
                 .px(9.0),
         );
     }
     if info.loaded && !info.list_error && state.desktop.supports_native_saved_ssh() {
         heading = heading.child(
-            Button::new(t("settings.nativeTunnels.createSsh"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut AppState| ssh_editor::open(s, None))
-                .build(k)
-                .key("tunnel-ssh-create"),
+            button::small(
+                t("settings.nativeTunnels.createSsh"),
+                ButtonVariant::Outline,
+            )
+            .on_press(|s: &mut AppState| ssh_editor::open(s, None))
+            .build_keyed(k, "tunnel-ssh-create"),
         );
     }
     if info.loaded && !info.list_error && state.desktop.supports_native_tunnel_probe() {
         heading = heading.child(
-            Button::new(t("settings.nativeTunnels.createWebSocket"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut AppState| websocket_editor::open(s, None))
-                .build(k)
-                .key("tunnel-websocket-create"),
+            button::small(
+                t("settings.nativeTunnels.createWebSocket"),
+                ButtonVariant::Outline,
+            )
+            .on_press(|s: &mut AppState| websocket_editor::open(s, None))
+            .build_keyed(k, "tunnel-websocket-create"),
         );
     }
     let scope_key = if state.desktop.supports_native_saved_ssh() {
@@ -535,16 +530,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     } else {
         "settings.nativeTunnels.scope"
     };
-    let scope = text(t(scope_key))
+    let scope = k
+        .faint_text(t(scope_key), crate::ui::typography::SMALL)
         .key("tunnel-supported-scope")
-        .wrap()
-        .font(TextStyle::new(12.0, 400.0).lh(16.0))
-        .color(k.c.text_faint);
-    let mut panel = col()
-        .key("settings-tunnels-section")
-        .w_full()
-        .gap(16.0)
-        .child(heading);
+        .wrap();
+    let mut panel = layout::stack("settings-tunnels-section", 16.0).child(heading);
     if info.copy_failed {
         panel = panel.child(
             text(t("settings.tunnels.copyFailed"))
@@ -557,71 +547,48 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     if info.list_error {
         panel = panel
             .child(
-                row()
-                    .key("tunnel-load-error")
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
+                layout::aligned_row("tunnel-load-error", 8.0)
                     .child(
-                        text(t("settings.nativeTunnels.loadFailed"))
+                        k.error_text(t("settings.nativeTunnels.loadFailed"), k.ty.text_xsmall)
                             .role("status")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.danger.fg)
                             .wrap()
                             .grow(1.0),
                     )
                     .child(
-                        Button::new(t("common.retry"))
-                            .variant(ButtonVariant::Ghost)
-                            .control_size(ControlSize::Small)
+                        button::small(t("common.retry"), ButtonVariant::Ghost)
                             .on_press(AppState::refresh_native_tunnels)
-                            .build(k)
-                            .key("tunnel-retry"),
+                            .build_keyed(k, "tunnel-retry"),
                     ),
             )
             .child(scope);
     } else if info.loaded && info.rows.is_empty() {
         panel = panel.child(
-            col()
-                .key("tunnel-list-empty")
-                .w_full()
-                .gap(8.0)
+            layout::stack("tunnel-list-empty", 8.0)
                 .padding(17.0)
                 .radius(6.0)
                 .border(1.0, k.c.border_muted)
-                .child(
-                    text(t("settings.tunnels.empty"))
-                        .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                        .color(k.c.text_base),
-                )
+                .child(k.base_text(t("settings.tunnels.empty"), crate::ui::typography::BODY))
                 .child(scope),
         );
     } else if info.loaded {
-        let mut list = col().key("tunnel-list").w_full().gap(8.0);
+        let mut list = layout::stack("tunnel-list", 8.0);
         for inspection_row in &info.rows {
             let summary = &inspection_row.summary;
             let id = summary.id.clone();
-            let mut item = row()
-                .key(format!("tunnel-row-{}", id))
-                .w_full()
+            let mut item = layout::full_row(format!("tunnel-row-{}", id))
                 .flex_wrap()
                 .gap(12.0)
                 .center_y()
                 .px(13.0)
                 .py(9.0)
-                .radius(6.0)
-                .border(1.0, k.c.border_base)
-                .fill(k.c.surface_base)
+                .framed(k, 6.0, k.c.surface_base)
                 .child(
                     col()
                         .gap(2.0)
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .child(
-                            text(summary.name.clone())
-                                .key(format!("tunnel-row-{}-name", id))
-                                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                                .color(k.c.text_base),
+                            k.base_text(summary.name.clone(), crate::ui::typography::BODY)
+                                .key(format!("tunnel-row-{}-name", id)),
                         )
                         .child(
                             row().child(
@@ -631,10 +598,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                                     .radius(4.0)
                                     .fill(k.alpha(k.c.text_accent, 0.2))
                                     .child(
-                                        text(t(tunnel_kind_label_key(summary.kind)))
-                                            .key(format!("tunnel-row-{}-kind", id))
-                                            .font(TextStyle::new(11.0, 400.0).lh(16.5))
-                                            .color(k.c.text_accent),
+                                        k.accent_text(
+                                            t(tunnel_kind_label_key(summary.kind)),
+                                            TextStyle::new(11.0, 400.0).lh(16.5),
+                                        )
+                                        .key(format!("tunnel-row-{}-kind", id)),
                                     ),
                             ),
                         ),
@@ -652,23 +620,17 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     BuiltinLanguage::SimplifiedChinese => "检查引用",
                 };
                 item = item.child(
-                    Button::new(action)
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    button::small(action, ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| inspect(s, &ticket))
-                        .build(k)
-                        .key(format!("tunnel-inspect-{}", id)),
+                        .build_keyed(k, format!("tunnel-inspect-{}", id)),
                 );
             }
             if summary.kind == SavedTunnelKind::Ssh && state.desktop.supports_native_saved_ssh() {
                 let ssh_id = id.clone();
                 item = item.child(
-                    Button::new(t("settings.tunnels.edit"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| ssh_editor::open(s, Some(&ssh_id)))
-                        .build(k)
-                        .key(format!("tunnel-ssh-edit-{}", id)),
+                        .build_keyed(k, format!("tunnel-ssh-edit-{}", id)),
                 );
             }
             if summary.kind == SavedTunnelKind::WebSocket
@@ -676,38 +638,29 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             {
                 let websocket_id = id.clone();
                 item = item.child(
-                    Button::new(t("settings.tunnels.edit"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| {
                             websocket_editor::open(s, Some(&websocket_id))
                         })
-                        .build(k)
-                        .key(format!("tunnel-websocket-edit-{id}")),
+                        .build_keyed(k, format!("tunnel-websocket-edit-{id}")),
                 );
             }
             if summary.kind == SavedTunnelKind::HttpProxy {
                 let button_key = format!("tunnel-edit-{}", id);
                 let proxy_id = id.clone();
                 item = item.child(
-                    Button::new(t("settings.tunnels.edit"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| open(s, Some(&proxy_id)))
-                        .build(k)
-                        .key(button_key),
+                        .build_keyed(k, button_key),
                 );
             }
             if state.desktop.supports_native_tunnel_copy() {
                 if let Some(ticket) = inspection_row.ticket.clone() {
                     let key = format!("tunnel-copy-{id}");
                     let pointer_ticket = ticket.clone();
-                    let button = Button::new(t("settings.tunnels.copy"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    let button = button::small(t("settings.tunnels.copy"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| copy(s, &pointer_ticket))
-                        .build(k)
-                        .key(key.clone());
+                        .build_keyed(k, key.clone());
                     item = item.child(crate::ui::dialog::focused_enter(
                         button,
                         key,
@@ -724,12 +677,9 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     };
                     let key = format!("tunnel-{kind}-test-{id}");
                     let pointer_ticket = ticket.clone();
-                    let button = Button::new(t("settings.tunnels.test"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    let button = button::small(t("settings.tunnels.test"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| probe::open(s, &pointer_ticket))
-                        .build(k)
-                        .key(key.clone());
+                        .build_keyed(k, key.clone());
                     item = item.child(crate::ui::dialog::focused_enter(
                         button,
                         key,
@@ -741,12 +691,9 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                 if let Some(ticket) = inspection_row.ticket.clone() {
                     let key = format!("tunnel-delete-{id}");
                     let pointer_ticket = ticket.clone();
-                    let button = Button::new(t("common.delete"))
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Small)
+                    let button = button::small(t("common.delete"), ButtonVariant::Ghost)
                         .on_press(move |s: &mut AppState| deletion::open(s, &pointer_ticket))
-                        .build(k)
-                        .key(key.clone());
+                        .build_keyed(k, key.clone());
                     item = item.child(crate::ui::dialog::focused_enter(
                         button,
                         key,
@@ -757,11 +704,9 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             let mut entry = col().min_w(0.0).w_full().child(item);
             if let Some(status) = current {
                 entry = entry.child(
-                    text(inspection_copy(language, status))
+                    k.muted_text(inspection_copy(language, status), k.ty.text_xsmall)
                         .key("tunnel-inspection-status")
                         .role("status")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
                         .wrap(),
                 );
                 let scope = match language {
@@ -773,10 +718,8 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     }
                 };
                 entry = entry.child(
-                    text(scope)
+                    crate::ui::typography::caption(k, scope)
                         .key("tunnel-inspection-scope")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
                         .wrap(),
                 );
             }
@@ -791,7 +734,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     dialog(state, dark, k, layer);
     deletion::dialog(state, k, layer);
     probe::dialog(state, dark, k, layer);
-    col().key("settings-section-tunnels").w_full().child(panel)
+    layout::full_column("settings-section-tunnels").child(panel)
 }
 
 #[cfg(test)]

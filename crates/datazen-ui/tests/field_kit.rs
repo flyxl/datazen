@@ -124,7 +124,10 @@ fn secure_text_field_does_not_expose_plaintext() {
             || e.label.as_deref() == Some("s3cret")
             || e.selected.as_deref() == Some("s3cret")
     });
-    assert!(!leaked, "secure field must not expose plaintext in element tree");
+    assert!(
+        !leaked,
+        "secure field must not expose plaintext in element tree"
+    );
 }
 
 #[test]
@@ -237,4 +240,72 @@ fn navigator_search_and_home_filter_stay_inside_minimum_window() {
 
 fn state_text(edit: &rune::TextEdit) -> String {
     edit.display().0.to_string()
+}
+
+#[test]
+fn field_events_are_delivered_once_on_both_renderers_and_stay_inert_when_disabled() {
+    use datazen_ui::ui::field::TextField;
+    use rune::{Key, KeyEvent, Mods, TextEdit};
+
+    #[derive(Default)]
+    struct Probe {
+        edit: TextEdit,
+        direct: bool,
+        disabled: bool,
+        events: Vec<&'static str>,
+    }
+
+    fn view(state: &Probe, _: &mut rune::Cx<Probe>) -> rune::El {
+        let field = TextField::new("field", &state.edit)
+            .on_edit(|s: &mut Probe| &mut s.edit)
+            .on_change(|s: &mut Probe, _| s.events.push("change"))
+            .on_key(|s: &mut Probe, key, _| {
+                if key.key == Key::Enter {
+                    s.events.push("enter");
+                }
+                false
+            })
+            .on_submit(|s: &mut Probe, _| s.events.push("submit"))
+            .disabled(state.disabled);
+        let field = if state.direct {
+            field.ink(rune::Color::WHITE)
+        } else {
+            field
+        };
+        field.build(true)
+    }
+
+    for direct in [false, true] {
+        for disabled in [false, true] {
+            let state = Probe {
+                direct,
+                disabled,
+                ..Default::default()
+            };
+            let env = Env {
+                system_dark: true,
+                scale: 1.0,
+            };
+            let mut rt = Runtime::new(state, view, (320.0, 90.0), env);
+            rt.frame(0.0);
+            let (x, y) = rt.find("field").expect("field");
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            rt.paste("编辑");
+            rt.frame(0.0);
+            rt.key(KeyEvent {
+                key: Key::Enter,
+                mods: Mods::default(),
+            });
+            rt.frame(0.0);
+            if disabled {
+                assert!(rt.state.events.is_empty());
+                assert_eq!(state_text(&rt.state.edit), "");
+            } else {
+                assert_eq!(rt.state.events, ["change", "enter", "submit"]);
+                assert_eq!(state_text(&rt.state.edit), "编辑");
+            }
+        }
+    }
 }

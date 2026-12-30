@@ -16,24 +16,26 @@
 
 use serde::{Deserialize, Serialize};
 
-/// React `RowCountMode = 'auto' | 'exact' | 'estimated' | 'none'` — how a
-/// table read obtains its row count.
-///
-/// - `auto` — the host does not force a strategy: the driver declares what
-///   it can do, and the grid shows whatever the driver answered (today's
-///   behaviour, and the default for that reason);
-/// - `exact` — always `COUNT(*)`, however expensive;
-/// - `estimated` — ask for an estimate when the database has one; the host
-///   falls back to an exact count when it does not;
-/// - `none` — do not count at all; the pager then shows the page number
-///   only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RowCountMode {
-    Auto,
-    Exact,
-    Estimated,
-    None,
+wire_enum! {
+    /// React `RowCountMode = 'auto' | 'exact' | 'estimated' | 'none'` — how a
+    /// table read obtains its row count.
+    ///
+    /// - `auto` — the host does not force a strategy: the driver declares what
+    ///   it can do, and the grid shows whatever the driver answered (today's
+    ///   behaviour, and the default for that reason);
+    /// - `exact` — always `COUNT(*)`, however expensive;
+    /// - `estimated` — ask for an estimate when the database has one; the host
+    ///   falls back to an exact count when it does not;
+    /// - `none` — do not count at all; the pager then shows the page number
+    ///   only.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum RowCountMode {
+        Auto => "auto",
+        Exact => "exact",
+        Estimated => "estimated",
+        None => "none",
+    }
 }
 
 impl RowCountMode {
@@ -46,31 +48,23 @@ impl RowCountMode {
             _ => None,
         }
     }
-
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Exact => "exact",
-            Self::Estimated => "estimated",
-            Self::None => "none",
-        }
-    }
 }
 
-/// React `DefaultTableSort = 'primaryKeyAsc' | 'primaryKeyDesc' | 'none'` —
-/// the order a table read uses when the user did not ask for one.
-///
-/// - `primaryKeyAsc` — the driver's own default (today's behaviour);
-/// - `primaryKeyDesc` — the primary key, descending;
-/// - `none` — no order at all; paging may then repeat or skip rows, and
-///   the grid says so.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DefaultTableSort {
-    PrimaryKeyAsc,
-    PrimaryKeyDesc,
-    None,
+wire_enum! {
+    /// React `DefaultTableSort = 'primaryKeyAsc' | 'primaryKeyDesc' | 'none'` —
+    /// the order a table read uses when the user did not ask for one.
+    ///
+    /// - `primaryKeyAsc` — the driver's own default (today's behaviour);
+    /// - `primaryKeyDesc` — the primary key, descending;
+    /// - `none` — no order at all; paging may then repeat or skip rows, and
+    ///   the grid says so.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum DefaultTableSort {
+        PrimaryKeyAsc => "primaryKeyAsc",
+        PrimaryKeyDesc => "primaryKeyDesc",
+        None => "none",
+    }
 }
 
 impl DefaultTableSort {
@@ -93,31 +87,24 @@ impl DefaultTableSort {
             _ => None,
         }
     }
-
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::PrimaryKeyAsc => "primaryKeyAsc",
-            Self::PrimaryKeyDesc => "primaryKeyDesc",
-            Self::None => "none",
-        }
-    }
 }
 
-/// React `GridDensity = 'compact' | 'standard' | 'relaxed'` — the row
-/// density of the data grids (DB-17).
-///
-/// The setting is a **delta**, not an absolute height: each grid keeps its
-/// own default row height (the table grid and the query-result grid
-/// differ), and the density shifts it. `standard` is a delta of zero, so
-/// the default changes nothing anywhere — the PRD's "do not change
-/// defaults" holds per grid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum GridDensity {
-    Compact,
-    Standard,
-    Relaxed,
+wire_enum! {
+    /// React `GridDensity = 'compact' | 'standard' | 'relaxed'` — the row
+    /// density of the data grids (DB-17).
+    ///
+    /// The setting is a **delta**, not an absolute height: each grid keeps its
+    /// own default row height (the table grid and the query-result grid
+    /// differ), and the density shifts it. `standard` is a delta of zero, so
+    /// the default changes nothing anywhere — the PRD's "do not change
+    /// defaults" holds per grid.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum GridDensity {
+        Compact => "compact",
+        Standard => "standard",
+        Relaxed => "relaxed",
+    }
 }
 
 impl GridDensity {
@@ -134,15 +121,6 @@ impl GridDensity {
             Self::Compact => "settings.gridDensity.compact",
             Self::Standard => "settings.gridDensity.standard",
             Self::Relaxed => "settings.gridDensity.relaxed",
-        }
-    }
-
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Compact => "compact",
-            Self::Standard => "standard",
-            Self::Relaxed => "relaxed",
         }
     }
 }

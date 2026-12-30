@@ -1,11 +1,12 @@
 //! Explicit refresh for an attached query chart and its saved target.
 use std::collections::BTreeMap;
 
+use crate::ui::typography::KitText;
 use datazen_ui_api::{
     AdapterJob, NativeDashboardCaptureError as Error, NativeDashboardQueryRefresh,
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{icon, row, text, El};
+use rune::{icon, El};
 use rune_kit::Kit;
 
 use crate::{
@@ -51,29 +52,14 @@ impl AppState {
         {
             return;
         }
-        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
+        let Some(board) = self.listed_dashboard(&request.board_id) else {
             return;
         };
-        let selected = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|board| board.id.as_str()));
-        if selected != Some(request.board_id.as_str())
-            || !boards.iter().any(|board| board.id == request.board_id)
-        {
-            return;
-        }
-        let Ok(Some(board)) = self.desktop.read_native_dashboard(&request.board_id) else {
-            return;
-        };
-        if board.board.id != request.board_id
-            || !board.widgets.iter().any(|widget| {
-                widget.id == request.widget_id
-                    && widget.workflow_id == request.workflow_id
-                    && widget.source == NativeDashboardWidgetSource::RetainedQueryChart
-            })
-        {
+        if !board.widgets.iter().any(|widget| {
+            widget.id == request.widget_id
+                && widget.workflow_id == request.workflow_id
+                && widget.source == NativeDashboardWidgetSource::RetainedQueryChart
+        }) {
             return;
         }
 
@@ -130,15 +116,10 @@ pub(super) fn button(
 ) -> El {
     let label = t("dashboard.refreshWidget");
     let key = format!("dashboard-exact-query-refresh-{}", widget.id);
-    let button = row()
-        .key(key.clone())
-        .role("button")
-        .label(label)
-        .help(label)
+    let button = crate::ui::button::hinted_action(key.clone(), label)
         .size(24.0, 24.0)
         .center()
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true)
         .focus_ring(2.0, 2.0, k.c.border_focus);
     if matches!(
         state
@@ -186,11 +167,9 @@ pub(super) fn failure(state: &AppState, widget: &str, k: &Kit) -> Option<El> {
         "dashboard.nativeQueryRefreshFailed"
     };
     Some(
-        text(t(message))
+        k.error_text(t(message), k.ty.body)
             .key(format!("dashboard-exact-query-refresh-error-{widget}"))
             .role("status")
-            .font(k.ty.body)
-            .wrap()
-            .color(k.c.danger.fg),
+            .wrap(),
     )
 }

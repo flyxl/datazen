@@ -29,7 +29,9 @@
 //! is the kit's layer push. The `resize`/`scroll` re-listeners are
 //! the host's overlay lifecycle (the kit re-anchors), not state.
 
-use rune::{row, text, tok, El};
+use crate::ui::kit::KitBorder;
+use crate::ui::typography::KitText;
+use rune::{row, tok, El};
 use rune_kit::{Kit, Placement};
 
 use crate::ui::tooltip::Tooltip;
@@ -164,10 +166,9 @@ impl SettingHint {
         }
     }
 
-    /// The open flag from [`SettingHintState`].
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
+    crate::ui::setters! {
+        /// The open flag from [`SettingHintState`].
+        pub open: bool;
     }
 
     /// Build the trigger row; the tooltip pushes into `layer` while
@@ -186,9 +187,15 @@ impl SettingHint {
             .key(format!("{}-mark", self.key))
             .size(16.0, 16.0)
             .center()
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .child(text("?").font(tok::type_::LABEL).color(k.c.text_muted));
+            .outlined(k, 8.0)
+            .child(k.muted_text("?", tok::type_::LABEL));
+        // Closed kit tooltips only mount an anchor. Let Rune handle hover
+        // until a caller explicitly opens the tooltip in the overlay layer.
+        let mark = if self.open {
+            mark
+        } else {
+            mark.help(self.text.clone()).help_above()
+        };
         Tooltip::new(format!("{}-tooltip", self.key))
             .trigger(configure(mark))
             .label(self.label)

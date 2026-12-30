@@ -95,16 +95,8 @@ fn query_session(state: &AppState, id: &str) -> Option<u32> {
     {
         return None;
     }
-    let profile = state
-        .desktop_connections
-        .as_deref()?
-        .iter()
-        .find(|profile| profile.id == id)?;
-    if !profile.engine.eq_ignore_ascii_case("postgresql")
-        && !profile.engine.eq_ignore_ascii_case("sqlite")
-    {
-        return None;
-    }
+    let profile = state.desktop_profile(id)?;
+    state.desktop.native_editor_profile(&profile.engine)?;
     state.navigator_value_search_session_generation
 }
 

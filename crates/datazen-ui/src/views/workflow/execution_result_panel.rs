@@ -62,9 +62,14 @@
 //! | table preview | `<prefix>-step-<i>-table`, `-table-head`, `-table-col-<j>`, `-table-row-<r>`, `-table-cell-<r>-<j>` (on the cell's text — a keyed container never carries text), `-table-more` |
 //! | AI result | `<prefix>-step-<i>-ai-result` |
 
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::collections::BTreeSet;
 
-use rune::{col, el, icon, row, text, El, ScrollSpec, TextStyle, Transition};
+use rune::{el, icon, row, text, El, ScrollSpec, TextStyle, Transition};
 use rune_kit::Kit;
 
 use super::step_result_utils::{
@@ -76,7 +81,7 @@ use crate::icons::{
     ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
     ICON_SKIP_FORWARD, ICON_TABLE,
 };
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// The chart frame's fixed height (React `style={{ height: 260 }}`).
 const CHART_HEIGHT: f32 = 260.0;
@@ -144,13 +149,9 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
         let ordered: Vec<&super::step_result_utils::StepExecutionResult> =
             result.steps.iter().collect();
         let last = ordered.len().saturating_sub(1);
-        let mut panel = col()
-            .key(self.key.clone())
-            .w_full()
+        let mut panel = layout::full_column(self.key.clone())
             .shrink()
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.bg_base)
+            .framed(k, k.radius.md, k.c.bg_base)
             // React's panel has no mount/step-expand animation: an expanded
             // body and its controls are fully laid out and pickable on the
             // very frame they appear. Land subtree changes at once rather
@@ -209,9 +210,7 @@ fn head(result: &WorkflowExecutionResult, ctx: &RenderCtx) -> El {
             k.alpha(k.c.danger.fg, 0.05),
         )
     };
-    row()
-        .key(ctx.base("-head"))
-        .w_full()
+    layout::full_row(ctx.base("-head"))
         .shrink()
         .px(12.0)
         .py(8.0)
@@ -227,10 +226,8 @@ fn head(result: &WorkflowExecutionResult, ctx: &RenderCtx) -> El {
                 .shrink(),
         )
         .child(
-            text(format!("{}ms", result.total_time_ms))
+            typography::faint_caption(k, format!("{}ms", result.total_time_ms))
                 .key(ctx.base("-total-time"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint)
                 .shrink(),
         )
 }
@@ -238,21 +235,16 @@ fn head(result: &WorkflowExecutionResult, ctx: &RenderCtx) -> El {
 /// The workflow-level error line (React `select-text … bg-red-500/5 border-t`).
 fn workflow_error(error: &str, ctx: &RenderCtx) -> El {
     let k = ctx.k;
-    row()
-        .key(ctx.base("-error"))
-        .w_full()
+    layout::full_row(ctx.base("-error"))
         .shrink()
         .px(12.0)
         .py(8.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .fill(k.alpha(k.c.danger.fg, 0.05))
         .child(
-            text(error.to_owned())
+            typography::error_caption(k, error.to_owned())
                 .key(ctx.base("-error-text"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg)
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .wrap_anywhere()
                 .selectable(true),
         )
@@ -261,9 +253,7 @@ fn workflow_error(error: &str, ctx: &RenderCtx) -> El {
 /// The final-output block (React `px-3 py-2 border-t` + label + pre).
 fn final_output(value: &str, ctx: &RenderCtx) -> El {
     let k = ctx.k;
-    col()
-        .key(ctx.base("-final-output"))
-        .w_full()
+    layout::full_column(ctx.base("-final-output"))
         .shrink()
         .px(12.0)
         .py(8.0)
@@ -276,12 +266,9 @@ fn final_output(value: &str, ctx: &RenderCtx) -> El {
                 .color(k.c.text_faint),
         )
         .child(
-            text(value.to_owned())
+            typography::caption(k, value.to_owned())
                 .key(ctx.base("-final-output-text"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .max_h(160.0)
                 .wrap_anywhere()
                 .selectable(true),
@@ -314,10 +301,8 @@ fn step_row<S: 'static>(
             .font(k.ty.text_xsmall)
             .color(k.c.success.fg)
             .shrink(),
-        WorkflowStepStatus::Failed => text("✗".to_owned())
+        WorkflowStepStatus::Failed => typography::error_caption(k, "✗".to_owned())
             .key(ctx.step(index, "-status"))
-            .font(k.ty.text_xsmall)
-            .color(k.c.danger.fg)
             .shrink(),
         WorkflowStepStatus::Skipped => icon(&ICON_SKIP_FORWARD, 12.0)
             .key(ctx.step(index, "-status-skip"))
@@ -329,9 +314,7 @@ fn step_row<S: 'static>(
             .shrink(),
     };
 
-    let mut row_el = row()
-        .key(ctx.step(index, "-row"))
-        .w_full()
+    let mut row_el = layout::full_row(ctx.step(index, "-row"))
         .shrink()
         .px(12.0)
         .py(6.0)
@@ -353,20 +336,16 @@ fn step_row<S: 'static>(
         )
         .child(status)
         .child(
-            text(step.step_id.clone())
+            typography::strong_caption(k, step.step_id.clone())
                 .key(ctx.step(index, "-id"))
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_base)
                 .shrink()
                 .min_w(0.0)
                 .truncate(),
         );
     if let Some(step_type) = &step.step_type {
         row_el = row_el.child(
-            text(format!("[{step_type}]"))
+            typography::faint_caption(k, format!("[{step_type}]"))
                 .key(ctx.step(index, "-type"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint)
                 .shrink(),
         );
     }
@@ -385,17 +364,13 @@ fn step_row<S: 'static>(
     row_el = row_el
         .child(el().key(ctx.step(index, "-spacer")).grow(1.0))
         .child(
-            text(format!("{}ms", step.execution_time_ms))
+            typography::faint_caption(k, format!("{}ms", step.execution_time_ms))
                 .key(ctx.step(index, "-time"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint)
                 .shrink(),
         )
         .on_press(move |s: &mut S| toggle(s, step_id.clone()));
 
-    let mut wrapper = col()
-        .key(ctx.step(index, ""))
-        .w_full()
+    let mut wrapper = layout::full_column(ctx.step(index, ""))
         .shrink()
         .border_sides(
             if last {
@@ -421,9 +396,7 @@ fn step_body<S: 'static>(
     ctx: &RenderCtx,
 ) -> El {
     let k = ctx.k;
-    let mut body = col()
-        .key(ctx.step(index, "-body"))
-        .w_full()
+    let mut body = layout::full_column(ctx.step(index, "-body"))
         .shrink()
         .px(12.0)
         .pb(8.0)
@@ -436,9 +409,7 @@ fn step_body<S: 'static>(
 
     if let Some(sql) = &step.sql_executed {
         body = body.child(
-            col()
-                .key(ctx.step(index, "-sql"))
-                .w_full()
+            layout::full_column(ctx.step(index, "-sql"))
                 .shrink()
                 .gap(4.0)
                 .child(
@@ -452,8 +423,7 @@ fn step_body<S: 'static>(
                         .key(ctx.step(index, "-sql-text"))
                         .font(ctx.mono11)
                         .color(k.c.text_muted)
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .max_h(96.0)
                         .wrap_anywhere()
                         .radius(k.radius.sm)
@@ -470,8 +440,7 @@ fn step_body<S: 'static>(
                 .key(ctx.step(index, "-error"))
                 .font(ctx.f11)
                 .color(k.c.danger.fg)
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .wrap_anywhere()
                 .selectable(true),
         );
@@ -496,8 +465,7 @@ fn step_body<S: 'static>(
                     .key(ctx.step(index, "-ai-result"))
                     .font(ctx.f11)
                     .color(k.c.text_muted)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .max_h(160.0)
                     .wrap_anywhere()
                     .selectable(true),
@@ -522,9 +490,7 @@ fn data_section<S: 'static>(
     let chartable = is_chartable_preview(preview);
     let chart_mode = (slots.chart)(s).contains(&step.step_id);
 
-    let mut head = row()
-        .key(ctx.step(index, "-data"))
-        .w_full()
+    let mut head = layout::full_row(ctx.step(index, "-data"))
         .shrink()
         .items_center()
         .gap(8.0)
@@ -546,9 +512,7 @@ fn data_section<S: 'static>(
     } else {
         table_preview(index, preview, ctx)
     };
-    col()
-        .key(ctx.step(index, "-data-body"))
-        .w_full()
+    layout::full_column(ctx.step(index, "-data-body"))
         .shrink()
         .gap(4.0)
         .transition(Transition::none())
@@ -591,12 +555,7 @@ fn view_toggle<S: 'static>(
                 .transition(Transition::none())
                 .focusable(true)
                 .child(icon(glyph, 10.0).key(format!("{key}-icon")).color(ink))
-                .child(
-                    text(label.to_owned())
-                        .key(format!("{key}-label"))
-                        .font(ctx.f10)
-                        .color(ink),
-                );
+                .child(styled_text(label.to_owned(), ctx.f10, ink).key(format!("{key}-label")));
             if active {
                 entry = entry.fill(k.alpha(k.c.bg_accent, 0.2));
             } else {
@@ -635,22 +594,17 @@ fn view_toggle<S: 'static>(
 /// the real chart view exists）.
 fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El {
     let k = ctx.k;
-    let mut frame = col()
-        .key(ctx.step(index, "-chart"))
-        .w_full()
+    let mut frame = layout::full_column(ctx.step(index, "-chart"))
         .shrink()
         .mt(4.0)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.sm)
+        .outlined(k, k.radius.sm)
         .h(CHART_HEIGHT)
         .transition(Transition::none())
         .clip_soft(0.0);
     if preview.rows.len() > SAMPLE_LIMIT {
         let warning = t("workflows.sampledWarning").replace("{limit}", "1000");
         frame = frame.child(
-            row()
-                .key(ctx.step(index, "-sampled-warning"))
-                .w_full()
+            layout::full_row(ctx.step(index, "-sampled-warning"))
                 .shrink()
                 .px(8.0)
                 .py(2.0)
@@ -676,11 +630,7 @@ fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El 
     // ChartView (T104) is not ported and T008's canvas cannot stand in for
     // it (see the module docs): the frame says what is missing.
     frame.child(
-        col()
-            .key(ctx.step(index, "-chart-pending"))
-            .w_full()
-            .min_h(0.0)
-            .grow(1.0)
+        layout::pane(ctx.step(index, "-chart-pending"))
             .center()
             .child(
                 text(
@@ -702,17 +652,13 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
     let k = ctx.k;
     let cell_width = |e: El| e.w(0.0).grow(1.0).shrink().min_w(0.0);
 
-    let mut head = row()
-        .key(ctx.step(index, "-table-head"))
-        .w_full()
+    let mut head = layout::full_row(ctx.step(index, "-table-head"))
         .shrink()
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     for (j, column) in preview.columns.iter().enumerate() {
-        let title = text(column.name.clone())
+        let title = typography::strong_caption(k, column.name.clone())
             .key(ctx.step(index, &format!("-table-col-{j}-title")))
-            .font(k.ty.text_xsmall_medium)
-            .color(k.c.text_base)
             .shrink()
             .min_w(0.0)
             .truncate();
@@ -728,13 +674,10 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
         ));
     }
 
-    let mut table = col()
-        .key(ctx.step(index, "-table"))
-        .w_full()
+    let mut table = layout::full_column(ctx.step(index, "-table"))
         .shrink()
         .mt(2.0)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.sm)
+        .outlined(k, k.radius.sm)
         .max_h(160.0)
         .transition(Transition::none())
         .scroll(ScrollSpec {
@@ -745,9 +688,7 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
     let body_rows = preview.rows.len().min(PREVIEW_ROWS);
     for (r, cells) in preview.rows.iter().take(PREVIEW_ROWS).enumerate() {
         let last_body_row = r + 1 == body_rows;
-        let mut row_el = row()
-            .key(ctx.step(index, &format!("-table-row-{r}")))
-            .w_full()
+        let mut row_el = layout::full_row(ctx.step(index, &format!("-table-row-{r}")))
             .shrink()
             .hover(k.alpha(k.c.layer_02, 0.3))
             .border_sides(
@@ -764,10 +705,8 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
             // (React's `<td>` text), so the a11y tree reports its text; a bare
             // row wrapper with a key would leave `ElementInfo::text` empty.
             let value = match cell {
-                None => text("null".to_owned())
-                    .font(ctx.f11.italic())
-                    .color(k.c.text_faint),
-                Some(value) => text(js_string(value)).font(ctx.f11).color(k.c.text_muted),
+                None => k.faint_text("null".to_owned(), ctx.f11.italic()),
+                Some(value) => k.muted_text(js_string(value), ctx.f11),
             };
             row_el = row_el.child(cell_width(
                 row()
@@ -794,9 +733,7 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
 
     if preview.rows.len() > PREVIEW_ROWS {
         table = table.child(
-            row()
-                .key(ctx.step(index, "-table-more"))
-                .w_full()
+            layout::full_row(ctx.step(index, "-table-more"))
                 .shrink()
                 .py(2.0)
                 .child(

@@ -1,7 +1,6 @@
 //! Retry a failed Native query only while its editor and database context stay current.
 use datazen_ui_api::{
     build_retry_action, QueryDiagnosisContextLike, RetryActionDescriptor, RetryValidationInput,
-    TabKind,
 };
 use rune::Tx;
 
@@ -49,10 +48,7 @@ impl AppState {
             || self.query_database_switch.busy()
             || self.selected_query_result != Some(result_id)
             || !self.desktop.supports_native_query_stop()
-            || !self
-                .tabs
-                .selected()
-                .is_some_and(|tab| tab.kind == TabKind::Query)
+            || !self.tabs.selected_query().is_some()
         {
             return None;
         }
@@ -159,11 +155,21 @@ mod tests {
 
     struct NativeAdapter;
 
-    impl DesktopAdapter for NativeAdapter {
+    datazen_ui_api::default_desktop_ports!(NativeAdapter, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for NativeAdapter {
         fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
             Err("test adapter does not list connections".into())
         }
+    }
 
+    impl datazen_ui_api::ports::QueryPort for NativeAdapter {
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for NativeAdapter {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -178,11 +184,9 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("test adapter does not commit cells".into())
         }
-
-        fn supports_native_query_stop(&self) -> bool {
-            true
-        }
     }
+
+    impl DesktopAdapter for NativeAdapter {}
 
     fn failed_query() -> (AppState, u32) {
         let mut state = AppState::default();

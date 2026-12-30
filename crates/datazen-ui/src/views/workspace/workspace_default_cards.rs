@@ -59,12 +59,12 @@
 //! | title / description | `-title`, `-desc` |
 //! | byline row (React's unkeyed `v{version}` span) | `-meta` |
 
-#![allow(dead_code)] // reusable port; wired by the workspace host tracks
-
 use std::rc::Rc;
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
 use rune::{col, row, text, El, ScrollSpec, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -100,23 +100,14 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
         }
     }
 
-    /// The `onOpen` prop — the per-card host slot (the entry React hands
-    /// the caller). Hosts without page execution display disabled cards.
-    pub fn on_open(mut self, slot: OpenPageSlot<S>) -> Self {
-        self.on_open = Some(slot);
-        self
-    }
-
-    /// The `onOpenExtensions` prop — the empty-state button's host slot.
-    pub fn on_open_extensions(mut self, slot: OpenExtensionsSlot<S>) -> Self {
-        self.on_open_extensions = Some(slot);
-        self
-    }
-
-    /// The cards' icon picture wire (the T017 port's `WappIconImages`).
-    pub fn images(mut self, images: WappIconImages) -> Self {
-        self.images = Some(images);
-        self
+    crate::ui::setters! {
+        /// The `onOpen` prop — the per-card host slot (the entry React hands
+        /// the caller). Hosts without page execution display disabled cards.
+        pub on_open: OpenPageSlot<S> => Some;
+        /// The `onOpenExtensions` prop — the empty-state button's host slot.
+        pub on_open_extensions: OpenExtensionsSlot<S> => Some;
+        /// The cards' icon picture wire (the T017 port's `WappIconImages`).
+        pub images: WappIconImages => Some;
     }
 
     /// Build the view at the given theme. React's two branches: the empty
@@ -134,11 +125,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
     /// column (a Rune viewport draws no bar by default, so `scrollbar-hide`
     /// needs no counterpart).
     fn cards_root(&self, k: &'static rune_kit::Kit, dark: bool) -> El {
-        col()
-            .key("workspace-default-cards")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        layout::pane("workspace-default-cards")
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
@@ -169,9 +156,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
                     .mb(20.0), // mb-5
             )
             .child(
-                row()
-                    .key("workspace-default-cards-grid")
-                    .w_full()
+                layout::full_row("workspace-default-cards-grid")
                     // React: `grid grid-cols-[repeat(auto-fill,minmax(240px,
                     // 1fr))] gap-3.5` — the wrapped row at the 240pt basis
                     // (the `wapp_card` precedent).
@@ -206,18 +191,14 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .child(icon.build(dark));
 
         // React: `<span class="min-w-0">` — the shrinkable text column.
-        let mut lines = col()
-            .key(format!("{card_key}-lines"))
-            .w_full()
-            .min_w(0.0)
-            .child(
-                text(page.title.clone())
-                    .key(format!("{card_key}-title"))
-                    // React: `block truncate text-sm font-semibold text-fg`.
-                    .font(TextStyle::new(14.0, 600.0))
-                    .color(k.c.text_base)
-                    .truncate(),
-            );
+        let mut lines = layout::flexible_column(format!("{card_key}-lines")).child(
+            text(page.title.clone())
+                .key(format!("{card_key}-title"))
+                // React: `block truncate text-sm font-semibold text-fg`.
+                .font(TextStyle::new(14.0, 600.0))
+                .color(k.c.text_base)
+                .truncate(),
+        );
         // React: `{page.description ? <span class="mt-1 block text-xs
         // leading-relaxed text-fg-muted">…</span> : null}` — a truthiness
         // check, so an empty string renders nothing either.
@@ -240,9 +221,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             Some(author) if !author.is_empty() => format!(" · {author}"),
             _ => String::new(),
         };
-        let meta = row()
-            .key(format!("{card_key}-meta"))
-            .w_full()
+        let meta = layout::full_row(format!("{card_key}-meta"))
             .pt(8.0) // pt-2
             // React: `border-t border-edge` — the top edge only.
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
@@ -286,10 +265,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
     /// justify-center gap-3 p-8 text-center` — the title, the hint and the
     /// optional jump-to-extensions button.
     fn empty_state(&self, k: &'static rune_kit::Kit) -> El {
-        let mut empty = col()
-            .key("workspace-empty")
-            .grow(1.0)
-            .min_h(0.0)
+        let mut empty = layout::vertical_pane("workspace-empty")
             .center()
             .gap(12.0) // gap-3
             .padding(32.0) // p-8
@@ -320,12 +296,9 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             // border + fg text) is the kit's Outline skin (the T022/T067
             // mapping) and sm (h-7 = 28pt) is the kit's Large height.
             empty = empty.child(
-                Button::new(t("workspace.openExtensions"))
-                    .variant(ButtonVariant::Outline)
-                    .control_size(ControlSize::Large)
+                button::large(t("workspace.openExtensions"), ButtonVariant::Outline)
                     .on_press(move |state: &mut S| slot(state))
-                    .build(k)
-                    .key("workspace-open-extensions")
+                    .build_keyed(k, "workspace-open-extensions")
                     .shrink(),
             );
         }

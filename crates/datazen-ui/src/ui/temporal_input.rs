@@ -41,10 +41,11 @@
 
 #![allow(dead_code)]
 
+use crate::ui::typography;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{col, text, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{El, Key, KeyEvent, TextEdit, Tx};
 
 use super::field::TextField;
 use super::kit::kit;
@@ -120,39 +121,18 @@ impl<'a> TemporalValueInput<'a> {
         }
     }
 
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Placeholder text shown while the field is empty.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// Replace the format hint under the field; `None` hides it.
-    pub fn hint(mut self, hint: Option<String>) -> Self {
-        self.hint = hint;
-        self
-    }
-
-    /// Whether empty input means SQL `NULL` (default) or is invalid.
-    pub fn nullable(mut self, nullable: bool) -> Self {
-        self.nullable = nullable;
-        self
-    }
-
-    /// The box's height in points (default 28).
-    pub fn height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
-    /// A fixed width in points; without it the field fills its parent.
-    pub fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    crate::ui::setters! {
+        pub label: impl Into<String> => Into::into => Some;
+        /// Placeholder text shown while the field is empty.
+        pub placeholder: impl Into<String> => Into::into => Some;
+        /// Replace the format hint under the field; `None` hides it.
+        pub hint: Option<String>;
+        /// Whether empty input means SQL `NULL` (default) or is invalid.
+        pub nullable: bool;
+        /// The box's height in points (default 28).
+        pub height: f32;
+        /// A fixed width in points; without it the field fills its parent.
+        pub width: f32 => Some;
     }
 
     /// Where `Tab` sends focus after a successful commit. Without a target the
@@ -259,25 +239,11 @@ impl<'a> TemporalValueInput<'a> {
             field
         };
 
-        let mut root = col()
-            .key(key.clone())
-            .w_full()
-            .gap(4.0)
-            .child(field.build(dark));
+        let mut root = crate::ui::layout::stack(key.clone(), 4.0).child(field.build(dark));
         if let Some(error) = message {
-            root = root.child(
-                text(error)
-                    .key(format!("{key}-error"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg),
-            );
+            root = root.child(typography::error_caption(k, error).key(format!("{key}-error")));
         } else if let Some(hint) = &self.hint {
-            root = root.child(
-                text(hint.clone())
-                    .key(format!("{key}-hint"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            root = root.child(typography::caption(k, hint.clone()).key(format!("{key}-hint")));
         }
         if let Some(width) = self.width {
             root = root.w(width);

@@ -5,8 +5,9 @@
 //! physical identity before any write.
 //!
 //! The detached window also supports profiles whose runtime provider exposes
-//! streaming SQL backup. File-backed SQLite keeps its physical file checks.
+//! streaming SQL backup. File sources keep their physical identity checks.
 
+use datazen_driver_bundle::file as local_db;
 use std::{
     path::{Path, PathBuf},
     sync::{mpsc, Arc},
@@ -102,36 +103,11 @@ impl BackupPort {
     }
 }
 
-impl DesktopAdapter for BackupPort {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(self
-            .profiles
-            .iter()
-            .map(|profile| profile.connection.clone())
-            .collect())
-    }
+datazen_ui_api::default_desktop_ports!(BackupPort, except BackupPort, PreferencesPort);
 
+impl datazen_ui_api::ports::BackupPort for BackupPort {
     fn list_backup_window_profiles(&mut self) -> Result<Vec<BackupWindowProfile>, String> {
         Ok(self.profiles.clone())
-    }
-
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        Err("the Backup window does not read table pages".into())
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err("the Backup window never writes cells".into())
-    }
-
-    fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
-        Ok(self.settings.clone())
     }
 
     fn supports_native_backup(&self) -> bool {
@@ -164,9 +140,9 @@ impl DesktopAdapter for BackupPort {
             .or(database);
         self.server_review = None;
         let mut config = self.plain_config(connection_id)?;
-        let sqlite = config.database_type == "sqlite";
+        let file_source = local_db::supports(&config.database_type);
         let server_profiles = self.server_backup.as_ref().map(|(_, profiles)| profiles);
-        if !sqlite && server_profiles.is_none() && restore_review.is_none() {
+        if !file_source && server_profiles.is_none() && restore_review.is_none() {
             return Err("The selected connection does not support native backup.".into());
         }
         let revision = server_profiles.map(|profiles| profiles.revision_of(connection_id));
@@ -198,13 +174,8 @@ impl DesktopAdapter for BackupPort {
                         .cloned()
                         .ok_or("The connection offered no database.")?,
                 };
-                let identity = if sqlite {
-                    driver
-                        .physical_database_identity(&handle, &database)
-                        .await
-                        .ok()
-                        .flatten()
-                        .ok_or("Could not verify the SQLite backup source file.")?
+                let identity = if file_source {
+                    local_db::backup::source_identity(driver.as_ref(), &handle, &database).await?
                 } else {
                     uuid::Uuid::new_v4().to_string()
                 };
@@ -224,7 +195,7 @@ impl DesktopAdapter for BackupPort {
         })?;
         if let Some((_, reviewed)) = restore_review {
             self.reviewed = Some((session.clone(), reviewed));
-        } else if let Some(revision) = revision.filter(|_| !sqlite) {
+        } else if let Some(revision) = revision.filter(|_| !file_source) {
             self.server_review = Some((session.clone(), revision));
         }
         Ok(session)
@@ -243,7 +214,7 @@ impl DesktopAdapter for BackupPort {
         let config = self.plain_config(&session.connection_id)?;
         let options =
             datazen::backup::parse_backup_options(options).map_err(|error| error.to_string())?;
-        if config.database_type != "sqlite" {
+        if !local_db::supports(&config.database_type) {
             let (runtime, profiles) = self
                 .server_backup
                 .as_ref()
@@ -388,7 +359,42 @@ impl DesktopAdapter for BackupPort {
             .map_err(|_| "Could not start the restore worker.".to_owned())?;
         Ok(receiver)
     }
+}
 
+impl datazen_ui_api::ports::ConnectionPort for BackupPort {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(self
+            .profiles
+            .iter()
+            .map(|profile| profile.connection.clone())
+            .collect())
+    }
+}
+
+impl datazen_ui_api::ports::PreferencesPort for BackupPort {
+    fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+        Ok(self.settings.clone())
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for BackupPort {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        Err("the Backup window does not read table pages".into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err("the Backup window never writes cells".into())
+    }
+}
+
+impl DesktopAdapter for BackupPort {
     fn host_job_progress(&self, job: u64) -> Option<ProgressSnapshot> {
         self.host_jobs.progress(job)
     }
@@ -404,6 +410,7 @@ mod tests {
     use crate::live::{host_registry, LiveAdapter};
     use crate::store::FileConnectionRepository;
     use datazen_driver_api::{ConnectionConfig, Value};
+    use datazen_ui_api::ports::BackupPort;
     use std::time::Duration;
 
     #[test]
@@ -445,6 +452,12 @@ mod tests {
                 .await
                 .unwrap();
         });
+        // A writable profile must not put a rollback-journal database into WAL
+        // just because a backup reopens it on the worker thread.
+        rusqlite::Connection::open(&source)
+            .unwrap()
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
         let source_before = std::fs::read(&source).unwrap();
         let adapter = LiveAdapter::with_data_dir(repo, root.path());
         let mut backup = adapter.open_backup_window_port().unwrap();
@@ -497,6 +510,14 @@ mod tests {
             .start_backup_window_backup(&session, &source, true, &[])
             .unwrap();
         assert_eq!(wait(backup.as_ref(), job).status, "failed");
+        let mode: String = rusqlite::Connection::open_with_flags(
+            &source,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap()
+        .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+        .unwrap();
+        assert_eq!(mode, "delete", "backup changed journal mode");
         assert_eq!(std::fs::read(&source).unwrap(), source_before);
     }
 

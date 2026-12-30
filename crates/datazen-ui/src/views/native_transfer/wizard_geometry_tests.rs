@@ -8,11 +8,15 @@ use crate::{native_transfer_state::MigrationStep, state_def::AppState};
 
 struct TransferGeometryAdapter;
 
-impl DesktopAdapter for TransferGeometryAdapter {
+datazen_ui_api::default_desktop_ports!(TransferGeometryAdapter, except TransferPort);
+
+impl datazen_ui_api::ports::ConnectionPort for TransferGeometryAdapter {
     fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for TransferGeometryAdapter {
     fn read_table_page(
         &mut self,
         _table: &str,
@@ -31,11 +35,15 @@ impl DesktopAdapter for TransferGeometryAdapter {
     ) -> Result<u32, String> {
         Err("geometry fixture does not write cells".to_owned())
     }
+}
 
+impl datazen_ui_api::ports::TransferPort for TransferGeometryAdapter {
     fn supports_native_database_transfer(&self) -> bool {
         true
     }
 }
+
+impl DesktopAdapter for TransferGeometryAdapter {}
 
 fn failure_state() -> AppState {
     let progress = TransferProgress {

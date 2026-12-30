@@ -40,10 +40,24 @@ pub(super) const OPS: &[(&str, FilterOperator)] = &[
     ("filter.isEmpty", FilterOperator::IsEmpty),
     ("filter.isNotEmpty", FilterOperator::IsNotEmpty),
 ];
+
+pub(super) fn condition_key(index: usize, control: &str) -> String {
+    match index.checked_sub(1) {
+        Some(extra) => format!("filter-condition-{control}-{extra}"),
+        None if control == "remove" => "filter-condition-remove-first".into(),
+        None => format!("filter-condition-{control}"),
+    }
+}
+
+pub(super) fn editable(s: &AppState, owner: (u32, u32)) -> bool {
+    s.grid.filter_panel_owner == Some(owner)
+        && panel_owner(s) == Some(owner)
+        && s.table_loading.is_none()
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Picker {
-    Column(Option<usize>),
-    Operator(Option<usize>),
+    Column(usize),
+    Operator(usize),
 }
 
 pub(super) fn picker(
@@ -54,100 +68,64 @@ pub(super) fn picker(
     k: &rune_kit::Kit,
 ) -> El {
     use crate::ui::select::Select;
-    let (key, label, options, selected, width) = match kind {
-        Picker::Column(index) => {
-            let options = (0..s.grid.cols)
+    let (label, options, current, width, field) = match kind {
+        Picker::Column(index) => (
+            crate::i18n::t("objectSearch.type.column"),
+            (0..s.grid.cols)
                 .filter_map(|i| s.grid.column_name(i).map(str::to_owned))
-                .collect::<Vec<_>>();
-            let current = index
-                .and_then(|i| s.grid.filter_extra.get(i).map(|r| r.column))
-                .unwrap_or(s.grid.filter_panel_column);
-            let selected = options.get(current as usize).cloned();
-            let key = index.map_or_else(
-                || "filter-condition-column".into(),
-                |i| format!("filter-condition-column-{i}"),
-            );
-            (
-                key,
-                crate::i18n::t("objectSearch.type.column"),
-                options,
-                selected,
-                120.0,
-            )
-        }
-        Picker::Operator(index) => {
-            let options = (0..OPS.len())
-                .map(|index| operator_label(index).to_owned())
-                .collect::<Vec<_>>();
-            let current = index
-                .and_then(|i| s.grid.filter_extra.get(i).map(|r| r.operator))
-                .unwrap_or(s.grid.filter_panel_operator);
-            let selected = options.get(current).cloned();
-            let key = index.map_or_else(
-                || "filter-condition-operator".into(),
-                |i| format!("filter-condition-operator-{i}"),
-            );
-            (
-                key,
-                crate::i18n::t("dashboard.alertOperator"),
-                options,
-                selected,
-                100.0,
-            )
-        }
+                .collect::<Vec<_>>(),
+            s.grid.filter_row(index).map(|r| r.column as usize),
+            120.0,
+            "column",
+        ),
+        Picker::Operator(index) => (
+            crate::i18n::t("dashboard.alertOperator"),
+            (0..OPS.len())
+                .map(|i| operator_label(i).to_owned())
+                .collect(),
+            s.grid.filter_row(index).map(|r| r.operator),
+            100.0,
+            "operator",
+        ),
     };
-    let choices = options.clone();
+    let (Picker::Column(index) | Picker::Operator(index)) = kind;
+    let key = condition_key(index, field);
+    let choices = options;
+    let selected = current.and_then(|i| choices.get(i));
     let trigger_key = format!("{key}-trigger");
-    let result = Select::new(&key, &options)
+    let control = Select::new(&key, &choices)
         .label(label)
-        .current(selected.as_deref())
+        .current(selected.map(String::as_str))
         .width(width)
-        .disabled(s.table_loading.is_some() || options.is_empty())
+        .disabled(s.table_loading.is_some() || choices.is_empty())
         .open(s.grid.filter_picker == Some(kind) && panel_open(s))
         .on_toggle(move |s: &mut AppState| toggle_picker(s, owner, kind))
         .on_close(move |s: &mut AppState| {
             if panel_owner(s) == Some(owner) && s.grid.filter_picker == Some(kind) {
                 s.grid.filter_picker = None;
             }
-        })
+        });
+    let result = control
         .on_choose(move |s: &mut AppState, value, tx| {
             if panel_owner(s) != Some(owner) || !panel_open(s) || s.grid.filter_picker != Some(kind)
             {
                 return;
             }
-            let Some(index) = choices.iter().position(|v| v == value) else {
+            let Some(chosen) = choices.iter().position(|v| v == value) else {
                 return;
             };
-            let to_value = match kind {
-                Picker::Column(None) => {
-                    let changed = s.grid.filter_panel_column != index as u32;
-                    s.grid.filter_panel_column = index as u32;
-                    changed && needs_value(s.grid.filter_panel_operator)
-                }
-                Picker::Operator(None) => {
-                    let changed = s.grid.filter_panel_operator != index;
-                    s.grid.filter_panel_operator = index;
-                    changed && needs_value(index)
-                }
-                Picker::Column(Some(i)) => s.grid.filter_extra.get_mut(i).is_some_and(|row| {
-                    let changed = row.column != index as u32;
-                    row.column = index as u32;
-                    changed && needs_value(row.operator)
-                }),
-                Picker::Operator(Some(i)) => s.grid.filter_extra.get_mut(i).is_some_and(|row| {
-                    let changed = row.operator != index;
-                    row.operator = index;
-                    changed && needs_value(index)
-                }),
-            };
+            let to_value = s.grid.filter_row_mut(index).is_some_and(|row| {
+                let changed = match kind {
+                    Picker::Column(_) => {
+                        std::mem::replace(&mut row.column, chosen as u32) != chosen as u32
+                    }
+                    Picker::Operator(_) => std::mem::replace(&mut row.operator, chosen) != chosen,
+                };
+                changed && needs_value(row.operator)
+            });
             s.grid.filter_picker = None;
             let focus = if to_value {
-                match kind {
-                    Picker::Column(Some(i)) | Picker::Operator(Some(i)) => {
-                        format!("filter-condition-value-{i}")
-                    }
-                    _ => "filter-condition-value".into(),
-                }
+                condition_key(index, "value")
             } else {
                 format!("{key}-trigger")
             };
@@ -160,116 +138,37 @@ pub(super) fn picker(
 }
 
 fn toggle_picker(s: &mut AppState, owner: (u32, u32), kind: Picker) {
-    if panel_owner(s) == Some(owner) && panel_open(s) && s.table_loading.is_none() {
+    if editable(s, owner) {
         s.grid.filter_picker = (s.grid.filter_picker != Some(kind)).then_some(kind);
     }
 }
 
+#[derive(Default)]
 pub(super) struct Draft {
     pub column: u32,
     pub operator: usize,
     pub value: rune::TextEdit,
     pub connector: Option<FilterConnector>,
 }
-impl Draft {
-    pub(super) fn new() -> Self {
-        Self {
-            column: 0,
-            operator: 0,
-            value: rune::TextEdit::new(String::new()),
-            connector: None,
+
+impl super::DataGrid {
+    fn filter_row(&self, index: usize) -> Option<&Draft> {
+        match index.checked_sub(1) {
+            None => self.filter_first_present.then_some(&self.filter_first),
+            Some(i) => self.filter_extra.get(i),
+        }
+    }
+    fn filter_row_mut(&mut self, index: usize) -> Option<&mut Draft> {
+        match index.checked_sub(1) {
+            None => self.filter_first_present.then_some(&mut self.filter_first),
+            Some(i) => self.filter_extra.get_mut(i),
         }
     }
 }
 
-impl AppState {
-    pub(crate) fn native_foreign_key_filters(
-        &self,
-        key: &datazen_ui_api::ForeignKeySpec,
-    ) -> Option<
-        Result<
-            (
-                datazen_ui_api::NativeStructureTarget,
-                bool,
-                Vec<FilterCondition>,
-            ),
-            &'static str,
-        >,
-    > {
-        let connection = self.desktop_connection.as_deref()?;
-        let profile = self
-            .desktop_connections
-            .as_ref()?
-            .iter()
-            .find(|profile| profile.id == connection)?;
-        if !matches!(profile.engine.as_str(), "sqlite" | "postgresql" | "mysql") {
-            return None;
-        }
-        let result = (|| {
-            let unavailable = "The referenced row cannot be matched from the current table page.";
-            let tab = self.tabs.selected().ok_or(unavailable)?;
-            let session = self
-                .navigator_value_search_session_generation
-                .ok_or(unavailable)?;
-            let bound = self.selected_bound_table();
-            if self.active != crate::types::Section::Workspace
-                || self.table_view != crate::types::TableView::Data
-                || tab.kind != datazen_ui_api::TabKind::Table
-                || tab.title != self.grid.table_label()
-                || bound.is_some_and(|owner| !self.bound_structure_is_current(owner))
-                || self.connect_loading.is_some()
-                || self.table_read_error.is_some()
-                || self.table_loading.is_some()
-                || self.grid.editing
-                || self.grid.dirty_cells() != 0
-                || !self.grid.has_page()
-                || key.columns.is_empty()
-                || key.columns.len() != key.target_columns.len()
-            {
-                return Err(unavailable);
-            }
-            let catalog = self.desktop_catalog.as_ref().ok_or(unavailable)?;
-            let (database, schema, table, scoped) = foreign_key_table(
-                catalog,
-                &profile.engine,
-                &tab.title,
-                bound,
-                &key.target_table,
-            )
-            .ok_or("The referenced table is unavailable or ambiguous.")?;
-            let filters = key
-                .columns
-                .iter()
-                .zip(&key.target_columns)
-                .map(|(source, target)| {
-                    let column = (0..self.grid.cols)
-                        .find(|column| self.grid.column_name(*column) == Some(source.as_str()))
-                        .ok_or(unavailable)?;
-                    let value = foreign_key_value(&self.grid, self.grid.focus().0, column)
-                        .ok_or("The foreign key contains a NULL, edited, or unsupported value.")?;
-                    Ok(FilterCondition {
-                        column: target.clone(),
-                        operator: FilterOperator::Eq,
-                        value: Some(value),
-                        connector: Some(FilterConnector::And),
-                    })
-                })
-                .collect::<Result<Vec<_>, &'static str>>()?;
-            Ok((
-                datazen_ui_api::NativeStructureTarget {
-                    connection: connection.to_owned(),
-                    session,
-                    database: database.to_owned(),
-                    schema: schema.to_owned(),
-                    table: table.to_owned(),
-                },
-                scoped,
-                filters,
-            ))
-        })();
-        Some(result)
-    }
+mod foreign_key;
 
+impl AppState {
     /// Normalize inherited connectors only at the request boundary. Both grid
     /// refreshes and fresh SQL previews consume this exact same applied plan.
     pub(crate) fn effective_structured_filter(&self) -> Vec<FilterCondition> {
@@ -297,59 +196,6 @@ impl AppState {
         self.grid.filter_mode = crate::components::filter_editor::FilterPanelMode::Structured;
         self.grid.filter_editor_host.any_column_edit = rune::TextEdit::new(String::new());
         self.grid.filter_editor_host.raw_where_edit = rune::TextEdit::new(String::new());
-    }
-}
-
-fn foreign_key_table<'a>(
-    catalog: &'a datazen_ui_api::Catalog,
-    engine: &str,
-    source: &str,
-    bound: Option<&datazen_ui_api::NativeStructureTarget>,
-    reference: &str,
-) -> Option<(&'a str, &'a str, &'a str, bool)> {
-    let relations = || {
-        catalog.databases.iter().flat_map(|db| {
-            db.schemas.iter().flat_map(move |schema| {
-                schema
-                    .tables
-                    .iter()
-                    .map(move |name| (db.name.as_str(), schema.name.as_str(), name.as_str()))
-            })
-        })
-    };
-    let mut sources = relations().filter(|(db, schema, table)| {
-        *table == source
-            && bound.is_none_or(|owner| owner.database == *db && owner.schema == *schema)
-    });
-    let (database, _, _) = sources.next()?;
-    if sources.next().is_some() {
-        return None;
-    }
-    let mut candidates = relations().filter(|(db, schema, table)| match engine {
-        "postgresql" => *db == database && reference == format!("{schema}.{table}"),
-        "mysql" => (*db == database && reference == *table) || reference == format!("{db}.{table}"),
-        _ => *db == database && reference == *table,
-    });
-    let (db, schema, target) = candidates.next()?;
-    let scoped = bound.is_some()
-        || relations()
-            .filter(|(_, _, name)| *name == target)
-            .take(2)
-            .count()
-            > 1;
-    (candidates.next().is_none() && (!scoped || engine != "sqlite"))
-        .then_some((db, schema, target, scoped))
-}
-
-fn foreign_key_value(grid: &super::DataGrid, row: u32, column: u32) -> Option<serde_json::Value> {
-    use crate::components::data_table::detail_panel::OwnedValue;
-    match grid.detail_value(row, column) {
-        OwnedValue::Text(value) => Some(serde_json::Value::String(value.to_owned())),
-        OwnedValue::Scalar(value) => {
-            let scalar: serde_json::Value = serde_json::from_str(value).ok()?;
-            (scalar.is_number() || scalar.is_boolean()).then_some(scalar)
-        }
-        _ => None,
     }
 }
 
@@ -393,20 +239,11 @@ pub(super) fn needs_value(op_index: usize) -> bool {
 }
 
 pub(super) fn draft_row(s: &AppState, index: usize) -> Result<Option<FilterCondition>, ()> {
-    let (col, op, value, connector) = if index == 0 {
-        if !s.grid.filter_first_present {
-            return Ok(None);
-        }
-        (
-            s.grid.filter_panel_column,
-            s.grid.filter_panel_operator,
-            s.grid.filter_panel_value.text.as_str(),
-            None,
-        )
-    } else {
-        let r = s.grid.filter_extra.get(index - 1).ok_or(())?;
-        (r.column, r.operator, r.value.text.as_str(), r.connector)
+    let Some(row) = s.grid.filter_row(index) else {
+        return if index == 0 { Ok(None) } else { Err(()) };
     };
+    let (col, op, value) = (row.column, row.operator, row.value.text.as_str());
+    let connector = row.connector;
     let text = value.trim();
     let (_, operator) = *OPS.get(op).ok_or(())?;
     let value = if !needs_value(op) {
@@ -468,11 +305,11 @@ pub(super) fn draft(s: &AppState) -> Result<Vec<FilterCondition>, ()> {
 }
 
 pub(super) fn add_row(s: &mut AppState, owner: (u32, u32)) {
-    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() {
+    if !editable(s, owner) {
         return;
     }
     if s.grid.filter_first_present {
-        s.grid.filter_extra.push(Draft::new());
+        s.grid.filter_extra.push(Draft::default());
         s.grid.filter_editing = Some(s.grid.filter_extra.len());
     } else {
         s.grid.filter_first_present = true;
@@ -486,11 +323,7 @@ pub(super) fn finish_row_edit(
     index: usize,
     tx: &mut rune::Tx,
 ) {
-    if panel_owner(s) != Some(owner)
-        || !panel_open(s)
-        || s.table_loading.is_some()
-        || !matches!(draft_row(s, index), Ok(Some(_)))
-    {
+    if !editable(s, owner) || !matches!(draft_row(s, index), Ok(Some(_))) {
         return;
     }
     s.grid.filter_editing = None;
@@ -498,27 +331,20 @@ pub(super) fn finish_row_edit(
 }
 
 pub(super) fn remove_row(s: &mut AppState, owner: (u32, u32), index: usize) {
-    if panel_owner(s) != Some(owner)
-        || !panel_open(s)
-        || s.table_loading.is_some()
-        || !s.grid.filter_first_present
-        || index > s.grid.filter_extra.len()
-    {
+    if !editable(s, owner) || !s.grid.filter_first_present || index > s.grid.filter_extra.len() {
         return;
     }
     s.grid.filter_picker = None;
     if index == 0 {
-        if s.grid.filter_extra.is_empty() {
-            s.grid.filter_first_present = false;
-            s.grid.filter_panel_column = 0;
-            s.grid.filter_panel_operator = 0;
-            s.grid.filter_panel_value = rune::TextEdit::new(String::new());
+        s.grid.filter_first_present = !s.grid.filter_extra.is_empty();
+        s.grid.filter_first = if s.grid.filter_first_present {
+            Draft {
+                connector: None,
+                ..s.grid.filter_extra.remove(0)
+            }
         } else {
-            let next = s.grid.filter_extra.remove(0);
-            s.grid.filter_panel_column = next.column;
-            s.grid.filter_panel_operator = next.operator;
-            s.grid.filter_panel_value = next.value;
-        }
+            Draft::default()
+        };
     } else {
         s.grid.filter_extra.remove(index - 1);
     }
@@ -586,13 +412,14 @@ fn install_draft(s: &mut AppState, applied: &[FilterCondition], seed_empty: bool
         connector: f.connector,
     };
     let extra = applied.iter().skip(1).map(row).collect();
-    let first = applied.first().map(row).unwrap_or_else(Draft::new);
+    let first = applied.first().map(row).unwrap_or_default();
     s.grid.filter_first_present = seed_empty || !applied.is_empty();
     s.grid.filter_editing = (seed_empty && applied.is_empty()).then_some(0);
     s.grid.filter_extra = extra;
-    s.grid.filter_panel_column = first.column;
-    s.grid.filter_panel_value = first.value;
-    s.grid.filter_panel_operator = first.operator;
+    s.grid.filter_first = Draft {
+        connector: None,
+        ..first
+    };
 }
 
 pub(super) fn apply_toolbar_conditions(s: &mut AppState, conditions: Vec<FilterCondition>) {
@@ -666,7 +493,7 @@ pub(super) fn set_mode(
     owner: (u32, u32),
     mode: crate::components::filter_editor::FilterPanelMode,
 ) {
-    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() {
+    if !editable(s, owner) {
         return;
     }
     s.grid.filter_picker = None;
@@ -675,9 +502,7 @@ pub(super) fn set_mode(
 
 pub(super) fn apply_any_column(s: &mut AppState, owner: (u32, u32), value: &str) {
     use crate::components::filter_editor::FilterPanelMode;
-    if panel_owner(s) != Some(owner)
-        || !panel_open(s)
-        || s.table_loading.is_some()
+    if !editable(s, owner)
         || s.grid.filter_mode != FilterPanelMode::AnyColumn
         || value.trim().is_empty()
     {
@@ -701,7 +526,7 @@ pub(super) fn apply_any_column(s: &mut AppState, owner: (u32, u32), value: &str)
 }
 
 pub(super) fn apply_panel(s: &mut AppState, owner: (u32, u32)) {
-    if panel_owner(s) != Some(owner) || !panel_open(s) || s.table_loading.is_some() {
+    if !editable(s, owner) {
         return;
     }
     let Ok(draft) = draft(s) else {

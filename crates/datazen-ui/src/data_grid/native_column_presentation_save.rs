@@ -2,7 +2,6 @@
 
 use serde_json::Value;
 
-use crate::components::data_table::column_presentation_dialog as dialog;
 use crate::components::data_table::column_presentation_plan::ColumnSource;
 use crate::support::value_presentation::column_overrides::{
     save_column_override, SaveColumnOverrideInput, SaveColumnOverrideReason,
@@ -22,24 +21,13 @@ pub(super) fn save(
     stored: &StoredValuePresentationSettings,
     source: &ColumnSource,
     column_name: &str,
-    override_value: &dialog::ColumnPresentationOverride,
+    override_value: &ColumnPresentationOverride,
 ) -> Result<Option<Value>, SaveColumnOverrideReason> {
     let source_base = ColumnSourceBase {
         connection_id: &source.connection_id,
         database: source.database.as_deref(),
         namespace: source.namespace.as_deref(),
         table: &source.table,
-    };
-    let support_override = match override_value {
-        dialog::ColumnPresentationOverride::Inherit => ColumnPresentationOverride::Inherit,
-        dialog::ColumnPresentationOverride::Raw => ColumnPresentationOverride::Raw,
-        dialog::ColumnPresentationOverride::Custom {
-            renderer_id,
-            options,
-        } => ColumnPresentationOverride::Custom {
-            renderer_id: renderer_id.clone(),
-            options: options.clone(),
-        },
     };
     let mut receipt = None;
     let result = {
@@ -82,7 +70,7 @@ pub(super) fn save(
             stored,
             source: Some(source_base),
             column_name,
-            override_value: &support_override,
+            override_value,
             session,
             persist: &mut persist,
         };

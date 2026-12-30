@@ -34,7 +34,7 @@ enum Target {
     Attach(AttachTarget),
 }
 
-pub(in super::super) fn overview_target(vm: &KvWorkbench) -> Option<OverviewTarget> {
+pub(super) fn overview_target(vm: &KvWorkbench) -> Option<OverviewTarget> {
     if !vm.overview_visible
         || !vm.lease_confirmed
         || !vm.writable
@@ -148,15 +148,14 @@ pub(in super::super) fn overview_launcher(
         }
     };
     let key = "native-kv-overview-create-collection";
-    Some(crate::ui::dialog::focused_enter(
+    Some(crate::ui::dialog::on_activate(
         super::super::overview_action::button(
             key,
             "New key",
             &crate::icons::ICON_PLUS,
             theme,
             dark,
-        )
-        .on_press_tx(launch.clone()),
+        ),
         key.to_owned(),
         launch,
     ))
@@ -212,12 +211,11 @@ pub(in super::super) fn finish_overview_attach(vm: &mut KvWorkbench, request_id:
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::NativeKvDriver;
     use super::{attach_target, KvWorkbench};
 
     #[test]
     fn first_new_key_action_requires_a_writable_bootstrap_and_targets_its_exact_db() {
-        let mut vm = KvWorkbench::new(NativeKvDriver::Redis, "owner".into(), 3);
+        let mut vm = KvWorkbench::new("owner".into(), 3);
         vm.lease_confirmed = true;
         vm.writable = true;
         vm.pane.db_index = Some(2);

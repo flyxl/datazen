@@ -9,7 +9,6 @@
 // The production consumer is the Backup window (T026-S2); until then the
 // component tests are the only callers, so the dead-code lint is silenced
 // here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;

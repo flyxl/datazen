@@ -8,7 +8,7 @@ impl DataGrid {
         self.cell_text(row, col).into_owned()
     }
 
-    pub(super) fn cell_text(&self, row: u32, col: u32) -> Cow<'_, str> {
+    pub(crate) fn cell_text(&self, row: u32, col: u32) -> Cow<'_, str> {
         if let Some(edit) = self.binary_edits.get(&(row, col)) {
             return Cow::Owned(
                 crate::i18n::t("detail.binaryByteCount")
@@ -48,7 +48,7 @@ impl DataGrid {
         }
         if self.is_row_selection() {
             return self.rows_tsv(
-                self.selected_rows.iter().copied(),
+                self.row_selection.rows.iter().copied(),
                 0..self.displayed_count(),
             );
         }

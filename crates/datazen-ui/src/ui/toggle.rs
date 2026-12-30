@@ -10,9 +10,9 @@
 
 // The views that call this land in later migration tasks; `tests/components.rs` is the only
 // caller today, so the lib target would otherwise warn about every item.
-#![allow(dead_code)]
 
-use rune::{col, el, icon, row, text, El};
+use crate::ui::typography::styled_text;
+use rune::{col, el, icon, El};
 use rune_kit::{headless, Acts, ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
 
 type SwitchBind = Box<dyn FnOnce(KitSwitch) -> KitSwitch>;
@@ -53,33 +53,16 @@ impl Checkbox {
         self
     }
 
-    /// Partly on: the box draws a dash and the control reports `aria-checked="mixed"`
-    /// (the "some rows are selected" header box in the React data table).
-    pub fn indeterminate(mut self, indeterminate: bool) -> Checkbox {
-        self.indeterminate = indeterminate;
-        self
-    }
-
-    pub fn label(mut self, label: impl Into<String>) -> Checkbox {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Name the checkbox from an adjacent visible label.
-    pub fn labelled_by(mut self, key: impl Into<String>) -> Checkbox {
-        self.labelled_by = Some(key.into());
-        self
-    }
-
-    /// A second line under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Checkbox {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Checkbox {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        /// Partly on: the box draws a dash and the control reports `aria-checked="mixed"`
+        /// (the "some rows are selected" header box in the React data table).
+        pub indeterminate: bool;
+        pub disabled: bool;
+        pub label: impl Into<String> => Into::into => Some;
+        /// Name the checkbox from an adjacent visible label.
+        pub labelled_by: impl Into<String> => Into::into => Some;
+        /// A second line under the label.
+        pub description: impl Into<String> => Into::into => Some;
     }
 
     /// A press anywhere on the row (the box or the label) toggles it.
@@ -124,10 +107,7 @@ impl Checkbox {
             .border(1.0, border)
             .a11y_hidden()
             .children(active.then(|| mark.key("mark")));
-        let mut root = row()
-            .key(self.key)
-            .gap(8.0)
-            .center_y()
+        let mut root = crate::ui::layout::control_group(self.key, 8.0)
             .min_h(24.0)
             .focus_ring(2.0, 1.0, c.border_focus)
             .child(box_el);
@@ -139,17 +119,10 @@ impl Checkbox {
                 col()
                     .key("content")
                     .a11y_hidden()
-                    .child(
-                        text(label)
-                            .key("label")
-                            .font(k.ty.text_xsmall)
-                            .color(c.text_muted),
-                    )
+                    .child(styled_text(label, k.ty.text_xsmall, c.text_muted).key("label"))
                     .children(self.description.as_ref().map(|description| {
-                        text(description.as_str())
+                        styled_text(description.as_str(), k.ty.text_xsmall, c.text_muted)
                             .key("description")
-                            .font(k.ty.text_xsmall)
-                            .color(c.text_muted)
                     })),
             );
         }
@@ -194,9 +167,10 @@ impl Switch {
         }
     }
 
-    pub fn label(mut self, label: impl Into<String>) -> Switch {
-        self.label = Some(label.into());
-        self
+    crate::ui::setters! {
+        pub label: impl Into<String> => Into::into => Some;
+        /// A second line under the label.
+        pub description: impl Into<String> => Into::into => Some;
     }
 
     /// Keep the label for accessibility only (the kit's `hide_label`):
@@ -206,21 +180,10 @@ impl Switch {
         self
     }
 
-    /// A second line under the label.
-    pub fn description(mut self, description: impl Into<String>) -> Switch {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Switch {
-        self.disabled = disabled;
-        self
-    }
-
-    /// The control's size; compact by default (a 36 × 16 track).
-    pub fn control_size(mut self, size: ControlSize) -> Switch {
-        self.control_size = size;
-        self
+    crate::ui::setters! {
+        pub disabled: bool;
+        /// The control's size; compact by default (a 36 × 16 track).
+        pub control_size: ControlSize;
     }
 
     /// The web track (24 × 16 with a 12 point thumb) instead of the compact native one.
@@ -336,14 +299,9 @@ impl RadioGroup {
         }
     }
 
-    pub fn label(mut self, label: impl Into<String>) -> RadioGroup {
-        self.label = Some(label.into());
-        self
-    }
-
-    pub fn description(mut self, description: impl Into<String>) -> RadioGroup {
-        self.description = Some(description.into());
-        self
+    crate::ui::setters! {
+        pub label: impl Into<String> => Into::into => Some;
+        pub description: impl Into<String> => Into::into => Some;
     }
 
     pub fn disabled(mut self, disabled: bool) -> RadioGroup {
@@ -370,19 +328,15 @@ impl RadioGroup {
             .gap(self.spacing.0);
         if let Some(label) = self.label.as_deref() {
             root = root.label(label).child(
-                text(label)
+                styled_text(label, k.ty.small.lh(11.0), c.text_faint)
                     .key("label")
-                    .font(k.ty.small.lh(11.0))
-                    .color(c.text_faint)
                     .a11y_hidden(),
             );
         }
         if let Some(description) = self.description.as_deref() {
             root = root.description(description).child(
-                text(description)
+                styled_text(description, k.ty.small.lh(13.2), c.text_faint)
                     .key("description")
-                    .font(k.ty.small.lh(13.2))
-                    .color(c.text_faint)
                     .a11y_hidden(),
             );
         }

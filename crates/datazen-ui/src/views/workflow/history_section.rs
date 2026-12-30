@@ -73,7 +73,12 @@
 //! The detail branch embeds the result panel under its own
 //! `workflow-execution-result` prefix (see that module's key table).
 
-use rune::{col, icon, row, text, Align, Color, El, TextStyle};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{icon, Align, Color, El, TextStyle};
 use rune_kit::Kit;
 
 use super::execution_result_panel::{StepUiSlots, WorkflowExecutionResultPanel};
@@ -83,42 +88,7 @@ use crate::icons::{ICON_CLOCK, ICON_X};
 use crate::support::formatters::parse_zoned_instant;
 use crate::ui::kit::kit;
 
-/// Mirror of the contract's `HistoryListItem` — the backend-client
-/// `WorkflowRunListItem` both surfaces answer with (`id`, `workflowId`,
-/// `workflowName`, `success`, `totalTimeMs`, `createdAt`; the desktop IPC
-/// and the HTTP surface agree on the one shape). It lives here, beside the
-/// section that renders it, until the host contract formalises the run-list
-/// shape — the same stance the run-result VMs in `step_result_utils` took
-/// (the API crate carries only the lite run report today).
-#[derive(Clone, Debug)]
-pub struct HistoryListItem {
-    pub id: String,
-    /// The run's workflow id is part of the contract's shape, but no render
-    /// in this section reads it (React hands `onView` the *name*; the row
-    /// key needs only the run id) — kept for the shape's parity until the
-    /// consumers that will read it (T147/T334) land.
-    #[allow(dead_code)]
-    pub workflow_id: String,
-    pub workflow_name: String,
-    pub success: bool,
-    pub total_time_ms: u64,
-    /// Zoned ISO text (the desktop host writes `to_rfc3339()`); the rows
-    /// render it through [`locale_string`].
-    pub created_at: String,
-}
-
-impl From<datazen_ui_api::WorkflowRunListItem> for HistoryListItem {
-    fn from(row: datazen_ui_api::WorkflowRunListItem) -> Self {
-        Self {
-            id: row.id,
-            workflow_id: row.workflow_id,
-            workflow_name: row.workflow_name,
-            success: row.success,
-            total_time_ms: row.total_time_ms,
-            created_at: row.created_at,
-        }
-    }
-}
+pub use datazen_ui_api::WorkflowRunListItem as HistoryListItem;
 
 /// React's `new Date(item.createdAt).toLocaleString()`: the local-zone
 /// `YYYY-MM-DD HH:MM:SS` the connections list already renders (see the
@@ -197,9 +167,7 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
     pub fn build(self, dark: bool) -> El {
         let ctx = RenderCtx::new(kit(dark));
         // React's `p-1.5` root.
-        let mut list = col()
-            .key("workflow-history-list")
-            .w_full()
+        let mut list = layout::full_column("workflow-history-list")
             .shrink()
             .padding(6.0);
         if !self.items.is_empty() {
@@ -240,9 +208,8 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
         }
     }
 
-    pub(crate) fn show_clear(mut self, show: bool) -> Self {
-        self.show_clear = show;
-        self
+    crate::ui::setters! {
+        pub(crate) show_clear: bool;
     }
 
     /// Builds the tab for one appearance: the detail branch (back link over
@@ -250,9 +217,7 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
     pub fn build(self, s: &S, dark: bool) -> El {
         let ctx = RenderCtx::new(kit(dark));
         if let Some(detail) = self.detail {
-            return col()
-                .key("workflow-history-tab")
-                .w_full()
+            return layout::full_column("workflow-history-tab")
                 .shrink()
                 .child(back_link(&self.slots, &ctx))
                 .child(
@@ -260,7 +225,9 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
                 );
         }
         // React's `space-y-2` root.
-        let mut tab = col().key("workflow-history-tab").w_full().shrink().gap(8.0);
+        let mut tab = layout::full_column("workflow-history-tab")
+            .shrink()
+            .gap(8.0);
         if self.show_clear && !self.items.is_empty() {
             tab = tab.child(clear_link(
                 "workflow-history-tab-clear",
@@ -324,28 +291,17 @@ fn clear_link<S: 'static>(
     ctx: &RenderCtx,
 ) -> El {
     let label = t("workflows.history.clear");
-    let button = row()
-        .key(key.to_owned())
-        .role("button")
+    let button = crate::ui::button::action(key.to_owned(), label.to_owned())
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(label.to_owned())
-        .focusable(true)
         .hover(ctx.k.c.hover)
         .on_press(move |s: &mut S| clear(s))
-        .child(
-            text(label.to_owned())
-                .key(format!("{key}-text"))
-                .font(font)
-                .color(ink),
-        );
+        .child(styled_text(label.to_owned(), font, ink).key(format!("{key}-text")));
     crate::ui::dialog::focused_enter(button, key.to_owned(), move |state: &mut S, _| clear(state))
 }
 
 /// The sidebar's right-aligned clear bar (React `flex justify-end mb-1`).
 fn clear_bar<S: 'static>(clear: fn(&mut S), ctx: &RenderCtx) -> El {
-    row()
-        .key("workflow-history-list-clear-bar")
-        .w_full()
+    layout::full_row("workflow-history-list-clear-bar")
         .shrink()
         .justify_end()
         .mb(4.0)
@@ -368,9 +324,7 @@ fn list_item<S: 'static>(
     let k = ctx.k;
     let view = slots.view;
     let (id, name) = (item.id.clone(), item.workflow_name.clone());
-    row()
-        .key(format!("workflow-history-list-item-{}", item.id))
-        .w_full()
+    layout::full_row(format!("workflow-history-list-item-{}", item.id))
         .shrink()
         .items_center()
         .gap(8.0)
@@ -390,26 +344,18 @@ fn list_item<S: 'static>(
                 .shrink(),
         )
         .child(
-            col()
-                .key(format!("workflow-history-list-item-{}-body", item.id))
-                .grow(1.0)
-                .min_w(0.0)
+            layout::split_column(format!("workflow-history-list-item-{}-body", item.id))
                 .shrink()
                 .child(
-                    text(item.workflow_name.clone())
+                    typography::strong_caption(k, item.workflow_name.clone())
                         .key(format!("workflow-history-list-item-{}-name", item.id))
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_base)
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .shrink()
                         .truncate(),
                 )
                 .child(
-                    text(locale_string(&item.created_at))
+                    k.faint_text(locale_string(&item.created_at), ctx.f10)
                         .key(format!("workflow-history-list-item-{}-created", item.id))
-                        .font(ctx.f10)
-                        .color(k.c.text_faint)
                         .shrink(),
                 ),
         )
@@ -422,9 +368,7 @@ fn tab_item<S: 'static>(item: &HistoryListItem, slots: &HistoryTabSlots<S>, ctx:
     let k = ctx.k;
     let view = slots.view;
     let id = item.id.clone();
-    row()
-        .key(format!("workflow-history-tab-item-{}", item.id))
-        .w_full()
+    layout::full_row(format!("workflow-history-tab-item-{}", item.id))
         .shrink()
         .items_center()
         .justify_between()
@@ -440,47 +384,37 @@ fn tab_item<S: 'static>(item: &HistoryListItem, slots: &HistoryTabSlots<S>, ctx:
         .label(item.workflow_name.clone())
         .on_press(move |s: &mut S| view(s, id.clone()))
         .child(
-            col()
-                .key(format!("workflow-history-tab-item-{}-body", item.id))
-                .grow(1.0)
-                .min_w(0.0)
+            layout::split_column(format!("workflow-history-tab-item-{}-body", item.id))
                 .shrink()
                 .child(
-                    text(item.workflow_name.clone())
+                    typography::strong_caption(k, item.workflow_name.clone())
                         .key(format!("workflow-history-tab-item-{}-name", item.id))
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_base)
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .shrink()
                         .truncate(),
                 )
                 .child(
-                    row()
-                        .key(format!("workflow-history-tab-item-{}-meta", item.id))
-                        .items_center()
-                        .gap(8.0)
-                        .mt(2.0)
-                        .child(
-                            icon(&ICON_CLOCK, 12.0)
-                                .key(format!("workflow-history-tab-item-{}-clock", item.id))
-                                .color(k.c.text_faint)
-                                .shrink(),
-                        )
-                        .child(
-                            text(locale_string(&item.created_at))
-                                .key(format!("workflow-history-tab-item-{}-created", item.id))
-                                .font(ctx.f10)
-                                .color(k.c.text_faint)
-                                .shrink(),
-                        )
-                        .child(
-                            text(format!("{}ms", item.total_time_ms))
-                                .key(format!("workflow-history-tab-item-{}-time", item.id))
-                                .font(ctx.f10)
-                                .color(k.c.text_faint)
-                                .shrink(),
-                        ),
+                    layout::control_group(
+                        format!("workflow-history-tab-item-{}-meta", item.id),
+                        8.0,
+                    )
+                    .mt(2.0)
+                    .child(
+                        icon(&ICON_CLOCK, 12.0)
+                            .key(format!("workflow-history-tab-item-{}-clock", item.id))
+                            .color(k.c.text_faint)
+                            .shrink(),
+                    )
+                    .child(
+                        k.faint_text(locale_string(&item.created_at), ctx.f10)
+                            .key(format!("workflow-history-tab-item-{}-created", item.id))
+                            .shrink(),
+                    )
+                    .child(
+                        k.faint_text(format!("{}ms", item.total_time_ms), ctx.f10)
+                            .key(format!("workflow-history-tab-item-{}-time", item.id))
+                            .shrink(),
+                    ),
                 ),
         )
         .child(
@@ -497,10 +431,8 @@ fn status_mark(item: &HistoryListItem, prefix: &str, font: TextStyle, ctx: &Rend
     } else {
         ("✗", k.c.danger.fg)
     };
-    text(mark.to_owned())
+    styled_text(mark.to_owned(), font, ink)
         .key(format!("{prefix}-item-{}-status", item.id))
-        .font(font)
-        .color(ink)
         .shrink()
 }
 
@@ -510,15 +442,11 @@ fn back_link<S: 'static>(slots: &HistoryTabSlots<S>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let label = t("workflows.history.back");
     let close = slots.close_detail;
-    row()
-        .key("workflow-history-tab-back")
+    crate::ui::button::action("workflow-history-tab-back", label.to_owned())
         .mb(8.0)
         .gap(4.0)
         .items_center()
-        .focusable(true)
-        .role("button")
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(label.to_owned())
         .hover(k.c.hover)
         .on_press(move |s: &mut S| close(s))
         .child(
@@ -527,27 +455,24 @@ fn back_link<S: 'static>(slots: &HistoryTabSlots<S>, ctx: &RenderCtx) -> El {
                 .color(k.c.text_accent),
         )
         .child(
-            text(label.to_owned())
-                .key("workflow-history-tab-back-text")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_accent),
+            typography::accent_caption(k, label.to_owned()).key("workflow-history-tab-back-text"),
         )
 }
 
 /// The empty sentence (React `py-6`/`py-4` `text-center text-xs
 /// text-fg-muted`): one centred muted line.
 fn empty_sentence(ctx: &RenderCtx, prefix: &str, py: f32) -> El {
-    col()
-        .key(format!("{prefix}-empty"))
-        .w_full()
+    layout::full_column(format!("{prefix}-empty"))
         .shrink()
         .py(py)
         .child(
-            text(t("workflows.history.empty").to_owned())
-                .key(format!("{prefix}-empty-text"))
-                .font(ctx.k.ty.text_xsmall)
-                .color(ctx.k.c.text_faint)
-                .w_full()
-                .align(Align::Center),
+            styled_text(
+                t("workflows.history.empty").to_owned(),
+                ctx.k.ty.text_xsmall,
+                ctx.k.c.text_faint,
+            )
+            .key(format!("{prefix}-empty-text"))
+            .w_full()
+            .align(Align::Center),
         )
 }

@@ -4,7 +4,7 @@ use super::super::ai_settings_section::{AiSettingsSection, CONTEXT_DIR_SAVED_WIN
 use super::{owns_model_settings, AppState};
 use crate::views::settings::ai::ai_context_settings::AiContextSettings;
 use datazen_ui_api::Setting;
-use rune::{El, FileDialogOptions, FileDialogResult, TextEdit, Tx};
+use rune::{El, FileDialogOptions, FileDialogResult, TextEdit};
 use std::time::Duration;
 
 pub(super) fn refresh(state: &mut AppState) -> bool {

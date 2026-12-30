@@ -1,9 +1,11 @@
 //! Shared manual-update card from React's `ManualUpdateSection` face.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::views::settings::settings_ui::section_title;
@@ -34,7 +36,7 @@ impl<S: 'static> ManualUpdateSection<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut section = col().key("update-section").w_full().gap(20.0);
+        let mut section = crate::ui::layout::stack("update-section", 20.0);
         section = section.child(section_title(
             k,
             layer,
@@ -43,25 +45,32 @@ impl<S: 'static> ManualUpdateSection<S> {
             Some(t("settings.updater.manualDescription")),
         ));
         section = section.child(
-            text(variant_line(&self.variant))
-                .key("update-variant")
-                .font(TEXT_XS)
-                .color(k.c.text_muted),
+            k.muted_text(variant_line(&self.variant), TEXT_XS)
+                .key("update-variant"),
         );
-        let mut open_releases = Button::new(t("settings.updater.openReleases"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::ExtraLarge);
+        let mut open_releases =
+            button::extra_large(t("settings.updater.openReleases"), ButtonVariant::Outline);
         if let Some(on_open_releases) = self.on_open_releases {
             open_releases =
                 open_releases.on_press_tx(move |state: &mut S, tx| on_open_releases(state, tx));
         }
         section.child(
-            row()
-                .key("update-manual-actions")
-                .w_full()
-                .gap(12.0)
-                .center_y()
-                .child(open_releases.build(k).key("update-open-releases")),
+            crate::ui::layout::aligned_row("update-manual-actions", 12.0)
+                .child(open_releases.build_keyed(k, "update-open-releases")),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_manual_card_names_the_variant() {
+        let card = ManualUpdateSection::<()>::new("akulaku");
+        assert_eq!(
+            variant_line(&card.variant),
+            t("settings.updater.manualVariant").replace("{variant}", "akulaku")
+        );
     }
 }

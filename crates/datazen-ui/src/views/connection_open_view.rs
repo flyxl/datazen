@@ -3,14 +3,17 @@
 //! React uses the full content lane for a connecting status and splits a
 //! failed-open action pane from the saved Connections home.
 
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{col, text, El, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{
-        dialog::focused_enter,
+        dialog::on_activate,
         palette,
         spinner::{Spinner, SpinnerSize, SpinnerTone, SpinnerVariant},
     },
@@ -39,10 +42,8 @@ pub(super) fn connecting(state: &AppState, dark: bool) -> Option<El> {
                     .build(dark),
             )
             .child(
-                text(label)
-                    .key("connection-open-label")
-                    .font(kit.ty.text_small)
-                    .color(kit.c.text_muted),
+                kit.muted_text(label, kit.ty.text_small)
+                    .key("connection-open-label"),
             ),
     )
 }
@@ -62,17 +63,8 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
 
     // React uses the full content lane while connecting, then keeps the saved
     // home visible beside its retry action after a failed open.
-    let home_lane = col()
-        .key("connection-open-home-lane")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .child(body);
-    col()
-        .key("connection-open-composition")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let home_lane = layout::pane("connection-open-home-lane").child(body);
+    layout::pane("connection-open-composition")
         .child(open_status.min_h(0.0).grow(1.0))
         .child(home_lane)
 }
@@ -97,40 +89,29 @@ fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
         state.failed_connection_open = None;
         state.desktop_error = None;
     };
-    let actions = row()
-        .key("connection-open-error-actions")
-        .center_y()
-        .gap(8.0)
+    let actions = layout::control_group("connection-open-error-actions", 8.0)
         .flex_wrap()
-        .child(focused_enter(
-            Button::new(t("common.retry"))
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Large)
+        .child(on_activate(
+            button::large(t("common.retry"), ButtonVariant::Submit)
                 .build(&button_kit)
                 .w(59.0)
                 .h(32.0)
-                .key("connection-open-retry")
-                .on_press_tx(retry),
+                .key("connection-open-retry"),
             "connection-open-retry".to_owned(),
             retry,
         ))
-        .child(focused_enter(
-            Button::new(t("common.close"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Large)
+        .child(on_activate(
+            button::large(t("common.close"), ButtonVariant::Neutral)
                 .build(&button_kit)
                 .w(59.0)
                 .h(32.0)
-                .key("connection-open-close")
-                .on_press_tx(close),
+                .key("connection-open-close"),
             "connection-open-close".to_owned(),
             close,
         ));
 
     Some(
-        col()
-            .key("connection-open-error")
-            .w_full()
+        layout::full_column("connection-open-error")
             .min_h(0.0)
             .items_center()
             .justify_center()
@@ -142,7 +123,7 @@ fn failed_panel(state: &AppState, dark: bool) -> Option<El> {
                     .selectable(true)
                     .max_w(640.0)
                     .wrap()
-                    .font(TextStyle::new(14.0, 400.0).lh(20.0))
+                    .font(crate::ui::typography::BODY)
                     .color(palette::danger_text(dark)),
             )
             .child(actions),

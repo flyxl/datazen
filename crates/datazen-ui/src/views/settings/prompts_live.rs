@@ -4,7 +4,7 @@ use datazen_ui_api::{
     native_prompts::{NativePromptChange, NativePromptRequest, NativePromptView, PromptScenario},
     AdapterJob,
 };
-use rune::{col, text, El, TextEdit, Tx};
+use rune::{text, El, TextEdit, Tx};
 
 use super::prompt_settings_section::{
     scenario_key, PromptSettingsSection, PromptSettingsSectionState,
@@ -322,7 +322,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         })
         .build(&mut layer);
     let k = kit(dark);
-    let mut content = col().key("settings-section-prompts").w_full().gap(8.0);
+    let mut content = crate::ui::layout::stack("settings-section-prompts", 8.0);
     if let Some(error) = ui.error.as_ref() {
         content = content.child(
             text(error.clone())
@@ -402,13 +402,17 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
 
         struct RecordingPort(Rc<RefCell<Vec<NativePromptRequest>>>);
-        impl DesktopAdapter for RecordingPort {
+        datazen_ui_api::default_desktop_ports!(RecordingPort);
+
+        impl datazen_ui_api::ports::ConnectionPort for RecordingPort {
             fn list_connections(
                 &mut self,
             ) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
                 Ok(Vec::new())
             }
+        }
 
+        impl datazen_ui_api::ports::TablePort for RecordingPort {
             fn read_table_page(
                 &mut self,
                 _: &str,
@@ -427,7 +431,9 @@ mod tests {
             ) -> Result<u32, String> {
                 Err("not a table fixture".into())
             }
+        }
 
+        impl DesktopAdapter for RecordingPort {
             fn begin_job(&mut self, job: AdapterJob) -> bool {
                 match job {
                     AdapterJob::NativePrompts { request, .. } => {

@@ -269,3 +269,20 @@ fn exported_view_rejects_bad_filter_logic_and_scopes() {
     );
     let _: Value = json!({});
 }
+
+#[test]
+fn imported_names_reserve_normalized_suffixes_in_the_same_batch() {
+    let mut taken = ImportNames::new(["  ÉTÉ   1 ", "été 1 (3)"].into_iter());
+    assert_eq!(taken.reserve("Été 1"), "Été 1 (2)");
+    assert_eq!(taken.reserve(" été  1 "), "été 1 (4)");
+    assert_eq!(taken.reserve("ÉTÉ 1 (2)"), "ÉTÉ 1 (2) (2)");
+}
+
+#[test]
+fn scope_filtering_compares_fields_even_when_names_contain_key_delimiters() {
+    let mut view = named_view("A", "report", false);
+    view.scope = scope("users", Some("db|s:s:part"), Some("x"));
+    let other = scope("users", Some("db"), Some("part|s:s:x"));
+    assert_ne!(view.scope, other);
+    assert!(views_for_scope(&[view], &other).is_empty());
+}

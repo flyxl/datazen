@@ -2,31 +2,27 @@
 //! the host-owned VM from `document_connection_view.rs`; no state or IPC lives
 //! in this module. Keys mirror the React structure (see the main module docs).
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_REFRESH, ICON_TRASH};
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 
 use super::{DocAction, DocTab, DocumentViewVm};
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, DocAction) + 'static>;
-
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: DocAction) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
 
 /// Compose the whole view (header + active tab body) into `layer`.
 pub fn build_body<S: 'static>(
@@ -48,21 +44,16 @@ pub(crate) fn build_body_with_filter<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = col()
-        .key("doc-view")
-        .w_full()
+    let mut root = layout::full_column("doc-view")
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
         .gap(0.0);
 
     // Header: refresh, two tabs and the connection name.
-    let refresh = Button::new("")
+    let refresh = button::small("", ButtonVariant::Ghost)
         .icon(&ICON_REFRESH)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .build(k)
-        .key("doc-view-refresh")
+        .build_keyed(k, "doc-view-refresh")
         .on_press(emit(&on_action, DocAction::Refresh));
     let tab_documents = tab_button(
         "doc-view-tab-documents",
@@ -82,17 +73,14 @@ pub(crate) fn build_body_with_filter<S: 'static>(
     );
 
     root = root.child(
-        row()
-            .key("doc-view-header")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("doc-view-header")
             .h(36.0)
             .gap(8.0)
             .center_y()
             .child(refresh)
             .child(tab_documents)
             .children((!vm.hide_queries).then_some(tab_queries))
-            .child(row().grow(1.0).min_w(0.0))
+            .child(row().flex_width())
             .child(
                 text(vm.connection_name.clone())
                     .key("doc-view-connection-name")
@@ -157,11 +145,8 @@ fn build_documents<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut root = row()
-        .key("doc-view-documents")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut root = layout::full_row("doc-view-documents")
+        .flex_height()
         .min_w(0.0);
 
     // Sidebar: databases, collection search and collections.
@@ -187,11 +172,7 @@ fn build_documents<S: 'static>(
     for db in &vm.databases {
         let action = DocAction::SelectDb(db.clone());
         sidebar = sidebar.child(
-            row()
-                .key(format!("doc-view-db-{db}"))
-                .role("button")
-                .focusable(true)
-                .label(db.clone())
+            crate::ui::button::action(format!("doc-view-db-{db}"), db.clone())
                 .w_full()
                 .px(8.0)
                 .py(4.0)
@@ -209,7 +190,6 @@ fn build_documents<S: 'static>(
             "doc-view-collection-search",
             &TextEdit::new(vm.collection_filter.clone()),
         )
-        .height(28.0)
         .placeholder(t("docView.searchCollections"))
         .disabled(true)
         .build(dark),
@@ -234,32 +214,26 @@ fn build_documents<S: 'static>(
     for collection in vm.filtered_collections() {
         let action = DocAction::SelectCollection(collection.clone());
         sidebar = sidebar.child(
-            row()
-                .key(format!("doc-view-collection-{collection}"))
-                .role("button")
-                .focusable(true)
-                .label(collection.clone())
-                .w_full()
-                .px(8.0)
-                .py(4.0)
-                .child(
-                    text(collection.clone())
-                        .color(k.c.text_base)
-                        .selectable(true)
-                        .wrap(),
-                )
-                .on_press(emit(on_action, action)),
+            crate::ui::button::action(
+                format!("doc-view-collection-{collection}"),
+                collection.clone(),
+            )
+            .w_full()
+            .px(8.0)
+            .py(4.0)
+            .child(
+                text(collection.clone())
+                    .color(k.c.text_base)
+                    .selectable(true)
+                    .wrap(),
+            )
+            .on_press(emit(on_action, action)),
         );
     }
     root = root.child(sidebar);
 
     // Main column.
-    let mut main = col()
-        .key("doc-view-main")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0);
+    let mut main = layout::pane("doc-view-main").min_w(0.0);
     if let (Some(db), Some(collection)) = (vm.selected_db.as_ref(), vm.selected_collection.as_ref())
     {
         main = main.child(build_toolbar(vm, db, collection, on_action, filter, dark));
@@ -273,11 +247,8 @@ fn build_documents<S: 'static>(
                 CopyableError::new("doc-view-docs-error", vm.docs_error.clone()).build::<S>(k),
             );
         }
-        let mut content = row()
-            .key("doc-view-content")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        let mut content = layout::full_row("doc-view-content")
+            .flex_height()
             .min_w(0.0);
         content = content.child(build_results(vm, on_action, dark));
         if vm.show_editor() {
@@ -286,11 +257,8 @@ fn build_documents<S: 'static>(
         main = main.child(content);
     } else {
         main = main.child(
-            row()
-                .key("doc-view-select-collection")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::full_row("doc-view-select-collection")
+                .flex_height()
                 .center()
                 .child(
                     text(t("docView.selectCollection"))
@@ -313,34 +281,22 @@ fn build_toolbar<S: 'static>(
     let k = kit(dark);
     let filter = filter.unwrap_or_else(|| {
         TextField::new("doc-view-filter", &TextEdit::new(vm.filter_text.clone()))
-            .height(28.0)
             .width(220.0)
             .shrink()
             .placeholder("{\"status\":\"paid\"}")
             .disabled(true)
             .build(dark)
     });
-    let apply = Button::new(t("docView.applyFilter"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
+    let apply = button::small(t("docView.applyFilter"), ButtonVariant::Contrast)
         .disabled(vm.docs_loading)
-        .build(k)
-        .key("doc-view-apply-filter")
+        .build_keyed(k, "doc-view-apply-filter")
         .on_press(emit(on_action, DocAction::ApplyFilter));
-    let insert = Button::new(t("docView.insert"))
+    let insert = button::small(t("docView.insert"), ButtonVariant::Ghost)
         .icon(&ICON_PLUS)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
         .disabled(vm.docs_loading || vm.mutating)
-        .build(k)
-        .key("doc-view-insert")
+        .build_keyed(k, "doc-view-insert")
         .on_press(emit(on_action, DocAction::InsertNew));
-    let mut toolbar = row()
-        .key("doc-view-toolbar")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    let mut toolbar = layout::flexible_aligned_row("doc-view-toolbar", 8.0)
         .child(
             text(format!("{db}.{collection}"))
                 .key("doc-view-selection")
@@ -366,22 +322,14 @@ fn build_results<S: 'static>(
     on_action: &Option<ActionFn<S>>,
     dark: bool,
 ) -> El {
-    let mut column = col()
-        .key("doc-view-results")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0);
+    let mut column = layout::pane("doc-view-results").min_w(0.0);
     if vm.docs_loading {
         return column.child(loading_row("doc-view-docs-loading", dark));
     }
     let Some(result) = vm.result.as_ref() else {
         return column.child(
-            row()
-                .key("doc-view-no-documents")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::full_row("doc-view-no-documents")
+                .flex_height()
                 .center()
                 .child(
                     text(t("docView.noDocuments"))
@@ -429,57 +377,45 @@ fn build_detail_editor<S: 'static>(
         t("docView.documentDetail")
     };
     let has_id = vm.has_document_id();
-    let mut header = row()
-        .key("doc-view-detail-header")
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .center_y()
-        .child(
-            text(title)
-                .key("doc-view-detail-title")
-                .color(k.c.text_base)
-                .wrap(),
-        );
+    let mut header = layout::flexible_aligned_row("doc-view-detail-header", 4.0).child(
+        text(title)
+            .key("doc-view-detail-title")
+            .color(k.c.text_base)
+            .wrap(),
+    );
 
-    let insert = Button::new(t("docView.insert"))
-        .icon(&ICON_PLUS)
-        .variant(if vm.insert_mode {
+    let insert = button::small(
+        t("docView.insert"),
+        if vm.insert_mode {
             ButtonVariant::Contrast
         } else {
             ButtonVariant::Ghost
-        })
-        .control_size(ControlSize::Small)
-        .disabled(vm.mutating)
-        .build(k)
-        .key("doc-view-detail-insert")
-        .on_press(emit(
-            on_action,
-            if vm.insert_mode {
-                DocAction::InsertDocument
-            } else {
-                DocAction::InsertNew
-            },
-        ));
+        },
+    )
+    .icon(&ICON_PLUS)
+    .disabled(vm.mutating)
+    .build_keyed(k, "doc-view-detail-insert")
+    .on_press(emit(
+        on_action,
+        if vm.insert_mode {
+            DocAction::InsertDocument
+        } else {
+            DocAction::InsertNew
+        },
+    ));
     header = header.children((!vm.host_read_only).then_some(insert));
     if !vm.host_read_only && !vm.insert_mode {
         header = header.child(
-            Button::new(t("common.save"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::Small)
+            button::small(t("common.save"), ButtonVariant::Contrast)
                 .disabled(vm.mutating || !has_id)
-                .build(k)
-                .key("doc-view-detail-save")
+                .build_keyed(k, "doc-view-detail-save")
                 .on_press(emit(on_action, DocAction::SaveDocument)),
         );
         header = header.child(
-            Button::new(t("common.delete"))
+            button::small(t("common.delete"), ButtonVariant::Ghost)
                 .icon(&ICON_TRASH)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
                 .disabled(vm.mutating || !has_id)
-                .build(k)
-                .key("doc-view-detail-delete")
+                .build_keyed(k, "doc-view-detail-delete")
                 .on_press(emit(on_action, DocAction::DeleteDocument)),
         );
     }
@@ -517,23 +453,15 @@ fn build_detail_editor<S: 'static>(
         );
     }
     detail.child(editor.unwrap_or_else(|| {
-        col()
-            .key("doc-view-detail-edit")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        layout::pane("doc-view-detail-edit")
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
-            .fill(k.c.layer_01)
-            .border(1.0, k.c.border_base)
-            .radius(k.radius.md)
+            .framed(k, k.radius.md, k.c.layer_01)
             .padding(8.0)
             .child(
-                text(vm.edit_text.clone())
+                typography::code(k, vm.edit_text.clone())
                     .key("doc-view-detail-json")
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
                     .selectable(true)
                     .wrap_anywhere(),
             )
@@ -549,41 +477,29 @@ fn build_queries<S: 'static>(
     let k = kit(dark);
     let live_editor = editor.is_some();
     let query = &vm.query;
-    let execute = Button::new(t("query.execute"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
+    let execute = button::small(t("query.execute"), ButtonVariant::Contrast)
         .disabled(query.running || (live_editor && vm.selected_collection.is_none()))
-        .build(k)
-        .key("doc-view-query-execute")
+        .build_keyed(k, "doc-view-query-execute")
         .on_press(emit(on_action, DocAction::QueryExecute));
-    let mut root = col()
-        .key("doc-view-queries")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .min_w(0.0);
-    root = root.child(
-        row()
-            .key("doc-view-query-header")
-            .w_full()
-            .min_w(0.0)
-            .h(36.0)
-            .gap(8.0)
-            .center_y()
-            .child(execute)
-            .children(live_editor.then(|| {
-                text(format!("⌘+Enter — {}", t("docView.queries")))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
-            }))
-            .child(row().grow(1.0).min_w(0.0))
-            .child(
-                query
-                    .elapsed_ms
-                    .map(|ms| text(format!("{ms} ms")).color(k.c.text_muted).wrap())
-                    .unwrap_or_else(|| text(String::new())),
-            ),
-    );
+    let mut root = layout::pane("doc-view-queries").min_w(0.0);
+    root =
+        root.child(
+            layout::flexible_row("doc-view-query-header")
+                .h(36.0)
+                .gap(8.0)
+                .center_y()
+                .child(execute)
+                .children(live_editor.then(|| {
+                    typography::secondary(k, format!("⌘+Enter — {}", t("docView.queries")))
+                }))
+                .child(row().flex_width())
+                .child(
+                    query
+                        .elapsed_ms
+                        .map(|ms| text(format!("{ms} ms")).color(k.c.text_muted).wrap())
+                        .unwrap_or_else(|| text(String::new())),
+                ),
+        );
     root = root.child(editor.unwrap_or_else(|| {
         TextField::new("doc-view-query-editor", &TextEdit::new(query.sql.clone()))
             .height(120.0)
@@ -623,11 +539,8 @@ fn build_queries<S: 'static>(
     }
     if query.results.is_empty() && !query.running && query.error.is_empty() {
         root = root.child(
-            row()
-                .key("doc-view-query-hint")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::full_row("doc-view-query-hint")
+                .flex_height()
                 .center()
                 .child(text(t("docView.queryHint")).color(k.c.text_muted).wrap()),
         );
@@ -636,11 +549,8 @@ fn build_queries<S: 'static>(
 }
 
 fn loading_row(key: &str, dark: bool) -> El {
-    row()
-        .key(key)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    layout::full_row(key)
+        .flex_height()
         .center()
         .gap(8.0)
         .child(

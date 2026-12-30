@@ -1,12 +1,14 @@
 //! Native SQL bind-parameter inputs and the shared execution substitution path.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::collections::BTreeMap;
 
 use datazen_ui_api::{
     get_param_label, is_sensitive_param_name, parse_sql_param_occurrences, parse_sql_params,
     substitute_sql_params, ParamValue, SqlParamDialectPolicy,
 };
-use rune::{col, row, text, El, Key, Mods, TextEdit, TextStyle};
+use rune::{text, El, Key, Mods, TextEdit, TextStyle};
 
 use crate::{state_def::AppState, support::sql_dialects::dialect_profile::builtin_dialect_profile};
 
@@ -34,21 +36,17 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
     }
 
     let kit = crate::ui::kit::kit(dark);
-    let mut controls = row()
-        .key("sql-bind-param-controls")
-        .w_full()
+    let mut controls = layout::full_row("sql-bind-param-controls")
         .flex_wrap()
         .center_y()
         .gap(4.0)
         .px(9.0)
         .py(4.0)
         .child(
-            text(format!(
-                "{}:",
-                crate::i18n::t("query.params").to_uppercase()
-            ))
-            .font(TextStyle::new(12.0, 600.0).tracking(0.68))
-            .color(kit.c.text_muted)
+            kit.muted_text(
+                format!("{}:", crate::i18n::t("query.params").to_uppercase()),
+                TextStyle::new(12.0, 600.0).tracking(0.68),
+            )
             .mr(4.0),
         );
 
@@ -165,18 +163,13 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
             })
             .build(dark);
         controls = controls.child(
-            row()
-                .key(format!("sql-bind-param-row-{stable_id}"))
-                .center_y()
-                .gap(4.0)
+            layout::control_group(format!("sql-bind-param-row-{stable_id}"), 4.0)
                 .child(text(label).font(TextStyle::new(12.375, 400.0).mono()))
                 .child(input),
         );
     }
 
-    let mut panel = col()
-        .key("sql-bind-params")
-        .w_full()
+    let mut panel = layout::full_column("sql-bind-params")
         .fill(kit.c.page)
         .border(1.0, kit.c.border_base)
         .child(controls);
@@ -194,10 +187,7 @@ fn history_panel(state: &AppState, dark: bool) -> Option<El> {
     }
 
     let kit = crate::ui::kit::kit(dark);
-    let mut menu = col()
-        .key(format!("sql-bind-param-history-{stable_id}"))
-        .w_full()
-        .gap(2.0)
+    let mut menu = layout::stack(format!("sql-bind-param-history-{stable_id}"), 2.0)
         .px(4.0)
         .py(4.0)
         .fill(kit.c.layer_01)
@@ -207,9 +197,7 @@ fn history_panel(state: &AppState, dark: bool) -> Option<El> {
     for (index, value) in entries.iter().enumerate() {
         let id = stable_id.clone();
         let selected_value = value.clone();
-        let mut item = row()
-            .key(format!("sql-bind-param-history-item-{stable_id}-{index}"))
-            .w_full()
+        let mut item = layout::full_row(format!("sql-bind-param-history-item-{stable_id}-{index}"))
             .px(8.0)
             .py(4.0)
             .role("option")
@@ -257,14 +245,9 @@ pub(crate) fn record_history(state: &mut AppState, values: &[(String, String)]) 
 /// Resolve the same driver's built-in parameter policy used by the React
 /// registry. Unknown drivers use the generic template form, as React does.
 fn parameter_policy(state: &AppState) -> SqlParamDialectPolicy {
-    let database_type = state.desktop_connection.as_deref().and_then(|id| {
-        state
-            .desktop_connections
-            .as_ref()?
-            .iter()
-            .find(|profile| profile.id == id)
-            .map(|profile| profile.engine.as_str())
-    });
+    let database_type = state
+        .current_desktop_profile()
+        .map(|profile| profile.engine.as_str());
     parameter_policy_for_type(database_type)
 }
 

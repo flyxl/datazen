@@ -95,8 +95,6 @@
 //! one lands, only the tests exercise it, so the module carries the family's
 //! dead-code allow (the T008/T059 pattern before ChartView landed).
 
-#![allow(dead_code)]
-
 use rune::{col, text, El};
 
 use super::chart_canvas::{ChartDataPoint, ChartValue};

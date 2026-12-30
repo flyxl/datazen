@@ -1,5 +1,6 @@
 //! The release adapter, encrypted provider profile, real protocol and SQLite
 //! execution gateway, with a loopback model and a disposable database.
+use datazen_ui_api::ports::{AiPort, QueryPort};
 #[path = "native_ai_chat_agent_provider.rs"]
 mod agent_provider;
 

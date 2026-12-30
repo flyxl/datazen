@@ -6,6 +6,7 @@ use crate::components::connection::{
     ssh_tunnel_fields::{SshAction, SshFieldsState, SshTunnelFields},
     websocket_tunnel_fields::{WebSocketTunnelFields, WebSocketValue, WsMode},
 };
+use crate::ui::button::KeyedButton;
 use crate::ui::select::Select;
 use crate::{i18n::t, state_def::AppState, ui::kit::kit};
 use datazen_ui_api::{
@@ -13,7 +14,7 @@ use datazen_ui_api::{
     NativeSshEdit, NativeTunnelPassword, WebSocketMode, WebSocketTunnelConfig,
 };
 use rune::{col, text, El, FileDialogOptions, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::ButtonVariant;
 
 const SAVE_AS: &str = "connection-tunnel-save-as";
 const UNBIND: &str = "connection-tunnel-unbind";
@@ -252,7 +253,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
         return None;
     }
     let editor = &state.connection_ssh_preset;
-    let mut body = col().key("connection-section-ssh").w_full().gap(10.0);
+    let mut body = crate::ui::layout::stack("connection-section-ssh", 10.0);
     if let Some(summary) = &editor.selected {
         return Some(
             body.child(text(format!(
@@ -261,14 +262,12 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
                 summary.name
             )))
             .child(
-                Button::new(t("newConn.tunnelUnbind"))
-                    .variant(ButtonVariant::Neutral)
+                crate::ui::button::regular(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
                     .on_press(|state: &mut AppState| {
                         state.connection_ssh_preset.selected = None;
                         state.invalidate_connection_probe();
                     })
-                    .build(kit(dark))
-                    .key(UNBIND),
+                    .build_keyed(kit(dark), UNBIND),
             ),
         );
     }
@@ -319,15 +318,13 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
     body = body.child(inline_fields(editor, dark, overlays));
     if editor.needs_preset() {
         body = body.child(
-            Button::new(t("newConn.tunnelSaveAs"))
-                .variant(ButtonVariant::Neutral)
+            crate::ui::button::regular(t("newConn.tunnelSaveAs"), ButtonVariant::Neutral)
                 .disabled(editor.inline_draft(String::new()).is_none())
                 .on_press_tx(|state: &mut AppState, tx| {
                     state.connection_ssh_preset.dialog.open();
                     tx.focus("save-tunnel-name", tx.by_keys() || tx.focus_visible());
                 })
-                .build(kit(dark))
-                .key(SAVE_AS),
+                .build_keyed(kit(dark), SAVE_AS),
         );
     }
     if editor.dialog.open {

@@ -1,3 +1,5 @@
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use chrono::Local;
 use rune::{col, el, icon, row, text, Current, Direction, El, Key, KeyEvent, LiveRegion, Tx};
 use rune_kit::{
@@ -22,11 +24,7 @@ pub(super) fn build(picker: &State, k: &rune_kit::Kit) -> El {
     let row_count = weeks.len() + 1;
     let today = date_value(Local::now().date_naive());
 
-    let header = row()
-        .key(format!("{prefix}-header"))
-        .w_full()
-        .center_y()
-        .gap(2.0)
+    let header = crate::ui::layout::aligned_row(format!("{prefix}-header"), 2.0)
         .child(compact_nav_button(
             k,
             prefix,
@@ -47,12 +45,7 @@ pub(super) fn build(picker: &State, k: &rune_kit::Kit) -> El {
                 .min_w(0.0)
                 .center()
                 .live_region(LiveRegion::Polite)
-                .child(
-                    text(month.title())
-                        .font(k.ty.ui_medium)
-                        .color(k.c.text_strong)
-                        .unselectable(),
-                ),
+                .child(styled_text(month.title(), k.ty.ui_medium, k.c.text_strong).unselectable()),
         )
         .child(compact_nav_button(
             k,
@@ -83,9 +76,7 @@ pub(super) fn build(picker: &State, k: &rune_kit::Kit) -> El {
                 .size(COMPACT_CELL_W, 16.0)
                 .center()
                 .child(
-                    text(weekday.short_name())
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
+                    k.muted_text(weekday.short_name(), k.ty.small_medium)
                         .unselectable()
                         .a11y_hidden(),
                 ),
@@ -438,12 +429,7 @@ mod compact_calendar_tests {
     }
 
     fn calendar_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
-        let trigger = row()
-            .key(BUTTON)
-            .role("button")
-            .label("Choose date")
-            .focusable(true)
-            .child(text("Choose date"));
+        let trigger = crate::ui::button::action(BUTTON, "Choose date").child(text("Choose date"));
         if state.table_date_picker.calendar_open {
             col()
                 .child(trigger)

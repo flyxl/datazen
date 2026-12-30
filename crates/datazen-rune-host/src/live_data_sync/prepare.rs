@@ -138,7 +138,7 @@ async fn read_endpoint(
     endpoint: &TransferEndpoint,
 ) -> Result<EndpointRef, String> {
     let config =
-        super::super::live_transfer::read_profile(connections, &endpoint.connection_id).await?;
+        super::super::transfer_support::read_profile(connections, &endpoint.connection_id).await?;
     crate::live_tunnels::require_direct_native_connection(&config)?;
     let driver = registry
         .get(&config.database_type)

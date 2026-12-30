@@ -1,14 +1,18 @@
 //! The favorite-name dialog (React `FavoriteNameDialog`).
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, text, El, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 use super::{
     can_save_favorite, emit, FavoriteNameDialogVm, QueryTransactionHostPort,
@@ -79,9 +83,7 @@ pub(crate) fn build_live_favorite<S: 'static>(
     let mut field = TextField::new(TITLE_INPUT_KEY, &favorite.favorite_name)
         .height(32.0)
         .pad_x(8.0)
-        .radius(4.0)
-        .fill(k.c.surface_weak)
-        .border(1.0, k.c.border_base)
+        .framed(k, 4.0, k.c.surface_weak)
         .placeholder(t("query.favoriteTitlePlaceholder"));
     if let Some(accessor) = host.favorite_name_edit.clone() {
         let edit_accessor = accessor.clone();
@@ -105,21 +107,15 @@ pub(crate) fn build_live_favorite<S: 'static>(
         .build(dark)
         .focus_within_ring(1.0, -1.0, k.c.border_focus);
 
-    let body = col()
-        .key("query-favorite-dialog-body")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let body = layout::flexible_stack("query-favorite-dialog-body", 8.0)
         .child(
             col()
                 .w_full()
                 .gap(4.0)
                 .child(
-                    text(t("query.favoriteTitle"))
+                    k.muted_text(t("query.favoriteTitle"), k.ty.text_small.lh(16.0))
                         .key("query-favorite-title-label")
-                        .h(16.0)
-                        .font(k.ty.text_small.lh(16.0))
-                        .color(k.c.text_muted),
+                        .h(16.0),
                 )
                 .child(field)
                 .children(save_failed.then(|| {
@@ -135,18 +131,14 @@ pub(crate) fn build_live_favorite<S: 'static>(
                 .min_w(0.0)
                 .gap(4.0)
                 .child(
-                    text("SQL")
+                    k.muted_text("SQL", k.ty.text_small.lh(16.0))
                         .key("query-favorite-sql-label")
-                        .h(16.0)
-                        .font(k.ty.text_small.lh(16.0))
-                        .color(k.c.text_muted),
+                        .h(16.0),
                 )
                 // Cap only the scrolling SQL region. The full content is still
                 // readable; a long preview must not move the input or footer.
                 .child(
-                    col()
-                        .key("query-favorite-sql-scroll")
-                        .w_full()
+                    layout::full_column("query-favorite-sql-scroll")
                         .min_h(0.0)
                         .max_h(120.0)
                         .radius(6.0)
@@ -173,21 +165,16 @@ pub(crate) fn build_live_favorite<S: 'static>(
         );
 
     let footer_button = |label: &str, variant, disabled, action, key| {
-        let mut button = Button::new(label)
-            .variant(variant)
-            .control_size(ControlSize::Large)
+        let mut button = button::large(label, variant)
             .disabled(disabled)
             .on_press(emit(host, action));
         let label = label.to_owned();
         // React uses the same compact semibold footer controls in both themes.
         // Keep natural localized widths and the Kit's 28pt control height.
         button = button.label_with(move |_, ink| {
-            text(label)
-                .key("label")
-                .font(rune::TextStyle::new(12.0, 600.0).lh(16.0))
-                .color(ink)
+            styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink).key("label")
         });
-        button.build(k).key(key).px(12.0)
+        button.build_keyed(k, key).px(12.0)
     };
     let mut cancel = footer_button(
         t("common.cancel"),

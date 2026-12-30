@@ -44,9 +44,7 @@ use crate::components::connection::use_connection_import::{
     ImportEffect, ImportEvent, ImportInput, ImportState, ImportStrings,
 };
 use crate::i18n::t;
-use crate::views::onboarding::steps::import_step::{
-    import_summary, ImportOutcome, ImportStep, ImportStepVm,
-};
+use crate::views::onboarding::steps::import_step::{import_summary, ImportOutcome, ImportStep};
 use crate::views::onboarding::wizard_state::{wizard_reducer, WizardAction};
 use crate::views::onboarding::{ImportApp, ImportSource};
 
@@ -69,39 +67,26 @@ pub struct ImportPorts {
     pub verify: fn(PathBuf, String) -> Result<PickedImport, ()>,
 }
 
-/// The import halves the journey owns: the machine, its persistent edit
-/// buffers and the verified stash.
-pub(super) struct ImportDraft {
-    /// S1-import active (the seat's mount flag).
-    pub(super) requested: bool,
-    /// The T346 machine (the hook's state).
-    machine: ImportState,
-    /// The machine's edit buffers (the fields' persistent `TextEdit`s —
-    /// `to_vm` snapshots lose the caret, so the buffers live here).
-    fields: ImportVm,
-    /// The verified import (the commit's proof).
-    stash: Option<PickedImport>,
-    manual_file_active: bool,
-    manual_file: TextEdit,
-    ports: Option<Arc<ImportPorts>>,
-    /// The verify thread's guard (the machine's own generations cover the
-    /// detect/browse answers; the import submit carries none, React relies
-    /// on unmount — the epoch is the port's equivalent).
-    epoch: u64,
-}
-
-impl Default for ImportDraft {
-    fn default() -> Self {
-        Self {
-            requested: false,
-            machine: ImportState::new(MachineSource::File, false),
-            fields: ImportVm::default(),
-            stash: None,
-            manual_file_active: false,
-            manual_file: TextEdit::new(String::new()),
-            ports: None,
-            epoch: 0,
-        }
+crate::defaults::state_with_defaults! {
+    /// The import halves the journey owns: the machine, its persistent edit
+    /// buffers and the verified stash.
+    pub(super) struct ImportDraft {
+        /// S1-import active (the seat's mount flag).
+        pub(super) requested: bool,
+        /// The T346 machine (the hook's state).
+        machine: ImportState = ImportState::new(MachineSource::File, false),
+        /// The machine's edit buffers (the fields' persistent `TextEdit`s —
+        /// `to_vm` snapshots lose the caret, so the buffers live here).
+        fields: ImportVm = ImportVm::default(),
+        /// The verified import (the commit's proof).
+        stash: Option<PickedImport>,
+        manual_file_active: bool,
+        manual_file: TextEdit = TextEdit::new(String::new()),
+        ports: Option<Arc<ImportPorts>>,
+        /// The verify thread's guard (the machine's own generations cover the
+        /// detect/browse answers; the import submit carries none, React relies
+        /// on unmount — the epoch is the port's equivalent).
+        epoch: u64,
     }
 }
 

@@ -34,7 +34,6 @@
 
 // T378's dialog will construct the viewer; until then the drawer's port is
 // the only consumer of these helpers.
-#![allow(dead_code)]
 
 use serde_json::Value;
 

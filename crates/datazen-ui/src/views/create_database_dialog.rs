@@ -21,10 +21,11 @@
 //! `-body`, `-context`, `-cancel`, `-confirm` (plus the Dialog base's `-title`,
 //! `-close`). Added: `-name`, `-name-label`, `-error`.
 
+use crate::ui::button::{self, KeyedButton};
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{text, El, TextEdit};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
@@ -33,7 +34,6 @@ use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 
 /// Which create dialog a shared action belongs to.
-#[allow(dead_code)] // shared by both create dialogs; remove when the admin component lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreateDialogKind {
     Database,
@@ -42,7 +42,6 @@ pub enum CreateDialogKind {
 
 /// Host calls the form emits. `Execute` carries only the trimmed name; the host
 /// owns `dbSessionId`, `command` and the optional target database.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdminCreateAction {
     Close,
@@ -57,7 +56,6 @@ pub enum AdminCreateAction {
 }
 
 /// The three `useState` values of `AdminCreateDialog`.
-#[allow(dead_code)] // shared form state; remove when the admin component lands.
 #[derive(Clone, Debug, Default)]
 pub struct AdminCreateState {
     pub name: TextEdit,
@@ -67,7 +65,6 @@ pub struct AdminCreateState {
 
 impl AdminCreateState {
     /// React `resetForm`.
-    #[allow(dead_code)] // consumer: the dialog host result feed (not landed); remove when it wires.
     pub fn reset(&mut self) {
         self.name = TextEdit::new(String::new());
         self.error.clear();
@@ -86,7 +83,6 @@ impl AdminCreateState {
 
     /// Resolve a host answer. Success resets the form and emits the post-success
     /// side effect plus close, in React's order; failure only sets the error.
-    #[allow(dead_code)] // consumer: the dialog host result feed (not landed); remove when it wires.
     pub fn apply_result(
         &mut self,
         result: Result<(), String>,
@@ -114,7 +110,6 @@ impl AdminCreateState {
 }
 
 /// The exact wrapper values from React `CreateDatabaseDialog`.
-#[allow(dead_code)] // wrapper config; consumed by the slot composition.
 pub const DB_SPEC: AdminCreateSpec = AdminCreateSpec {
     key: "content-view-create-database-dialog",
     title_key: "common.createDatabase",
@@ -124,7 +119,6 @@ pub const DB_SPEC: AdminCreateSpec = AdminCreateSpec {
 };
 
 /// The wrapper's configuration — the only difference between the two dialogs.
-#[allow(dead_code)] // shared config; remove when the admin component lands.
 #[derive(Clone, Copy, Debug)]
 pub struct AdminCreateSpec {
     pub key: &'static str,
@@ -165,10 +159,7 @@ fn render<S: 'static>(
         .width(480.0)
         .body_max_height(280.0)
         .child(
-            col()
-                .key(format!("{}-body", spec.key))
-                .w_full()
-                .gap(12.0)
+            crate::ui::layout::stack(format!("{}-body", spec.key), 12.0)
                 .child(
                     text(t(spec.name_label_key))
                         .key(format!("{}-name-label", spec.key))
@@ -187,27 +178,20 @@ fn render<S: 'static>(
         );
     }
     dialog = dialog.footer(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
+        button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
             .on_press(close.clone())
-            .build(k)
-            .key(format!("{}-cancel", spec.key)),
+            .build_keyed(k, format!("{}-cancel", spec.key)),
     );
     dialog = dialog.footer(
-        Button::new(t(spec.title_key))
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::ExtraLarge)
+        button::extra_large(t(spec.title_key), ButtonVariant::Contrast)
             .disabled(state.name.text.trim().is_empty() || state.running)
             .on_press(move |s: &mut S| submit(s))
-            .build(k)
-            .key(format!("{}-confirm", spec.key)),
+            .build_keyed(k, format!("{}-confirm", spec.key)),
     );
     dialog.on_close::<S>(close).build(k, layer);
 }
 
 /// Editable entry point: the host owns the form state in `S`.
-#[allow(dead_code)] // consumer: standalone dialog tests and the eventual host wiring.
 pub fn build<S: 'static>(
     state: &AdminCreateState,
     spec: AdminCreateSpec,
@@ -260,7 +244,6 @@ pub fn build<S: 'static>(
 /// Snapshot entry point for the T223 dialog slot: the host there has no form
 /// state slice, so the field is a bound display of the supplied snapshot and
 /// confirm still routes to the same action. Remove when the host owns the form.
-#[allow(dead_code)] // consumer: content_view_dialogs slot; remove when the host wires real form state.
 pub fn build_snapshot<S: 'static>(
     state: &AdminCreateState,
     spec: AdminCreateSpec,

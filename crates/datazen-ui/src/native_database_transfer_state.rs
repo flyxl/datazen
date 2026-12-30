@@ -25,22 +25,25 @@ use crate::{
     },
 };
 
-pub(crate) struct DatabaseForm {
-    pub tables: BTreeMap<String, TableDraft>,
-    pub active: Option<String>,
-    pub editor: ColumnMappingEditorState,
-    pub target_open: bool,
-    pub review: Option<Reviewed>,
-    pub ddl: DdlDrafts,
-    pub applied: Option<Applied>,
-    pub error: Option<String>,
-    pub operation_error_open: bool,
-    pub reviewing: bool,
-    pub running: bool,
-    pub cancellation_requested: bool,
-    pub reconciliation_required: bool,
-    epoch: u32,
-    focus: Option<(String, bool)>,
+crate::defaults::state_with_defaults! {
+    pub(crate) struct DatabaseForm {
+        pub tables: BTreeMap<String, TableDraft> = BTreeMap::new(),
+        pub active: Option<String>,
+        pub editor: ColumnMappingEditorState =
+            ColumnMappingEditorState::new(TransferTableVm::default(), false, true),
+        pub target_open: bool,
+        pub review: Option<Reviewed>,
+        pub ddl: DdlDrafts = DdlDrafts::default(),
+        pub applied: Option<Applied>,
+        pub error: Option<String>,
+        pub operation_error_open: bool,
+        pub reviewing: bool,
+        pub running: bool,
+        pub cancellation_requested: bool,
+        pub reconciliation_required: bool,
+        epoch: u32,
+        focus: Option<(String, bool)>,
+    }
 }
 
 #[derive(Default)]
@@ -49,28 +52,6 @@ pub(crate) struct TableDraft {
     pub create_new: Option<bool>,
     pub target: TextEdit,
     pub columns: Option<Vec<TransferColumnMapping>>,
-}
-
-impl Default for DatabaseForm {
-    fn default() -> Self {
-        Self {
-            tables: BTreeMap::new(),
-            active: None,
-            editor: ColumnMappingEditorState::new(TransferTableVm::default(), false, true),
-            target_open: false,
-            review: None,
-            ddl: DdlDrafts::default(),
-            applied: None,
-            error: None,
-            operation_error_open: false,
-            reviewing: false,
-            running: false,
-            cancellation_requested: false,
-            reconciliation_required: false,
-            epoch: 0,
-            focus: None,
-        }
-    }
 }
 
 impl DatabaseForm {
@@ -511,10 +492,10 @@ impl AppState {
             state.profiles.transfer_options.mode != Mode::Data,
             target.read_only,
         );
-        let target_engine = target
-            .sql_scope
-            .as_ref()
-            .map_or("sqlite", |scope| scope.engine.as_str());
+        let target_engine = self
+            .desktop
+            .native_migration_engines()
+            .engine(target.sql_scope.as_ref());
         form.editor.target_type_suggestions = source
             .column_types
             .iter()

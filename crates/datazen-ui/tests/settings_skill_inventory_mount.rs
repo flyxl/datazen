@@ -19,7 +19,9 @@ struct Host {
     config: Rc<RefCell<AiSettingsConfig>>,
 }
 
-impl DesktopAdapter for Host {
+datazen_ui_api::default_desktop_ports!(Host, except AiPort);
+
+impl datazen_ui_api::ports::AiPort for Host {
     fn supports_native_ai_profiles(&self) -> bool {
         true
     }
@@ -71,11 +73,15 @@ impl DesktopAdapter for Host {
         let _ = tx.send(Ok(rows));
         Some(rx)
     }
+}
 
+impl datazen_ui_api::ports::ConnectionPort for Host {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(vec![])
     }
+}
 
+impl datazen_ui_api::ports::TablePort for Host {
     fn read_table_page(
         &mut self,
         _connection_id: &str,
@@ -95,6 +101,8 @@ impl DesktopAdapter for Host {
         Err("unused".into())
     }
 }
+
+impl DesktopAdapter for Host {}
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));

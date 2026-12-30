@@ -30,9 +30,9 @@
 //!   edit panel keeps its draft in the app-level slot (T070's contract), so
 //!   the name arrives as the `edit_draft_name` parameter the page passes.
 
+use super::page_model::WorkflowPanel;
 use crate::support::formatters::parse_zoned_instant;
 use crate::views::workflow::step_result_utils::WorkflowExecutionResult;
-use crate::views::workflow::workflow_page::WorkflowPanel;
 
 // ---- The labels bag (React's `labels` parameter) ------------------------------
 
@@ -73,11 +73,7 @@ pub fn is_ai_create_panel(panel: &WorkflowPanel) -> bool {
 /// run is in flight), the history record's result; edit and ai-create panels
 /// carry none.
 pub fn panel_execution_result(panel: &WorkflowPanel) -> Option<&WorkflowExecutionResult> {
-    match panel {
-        WorkflowPanel::Run(run) => run.result.as_ref(),
-        WorkflowPanel::History(history) => Some(&history.result),
-        WorkflowPanel::Edit(_) | WorkflowPanel::AiCreate { .. } => None,
-    }
+    panel.execution_result()
 }
 
 // ---- panelTabLabel (React 60-75) ---------------------------------------------------

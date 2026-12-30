@@ -3,7 +3,6 @@
 //!
 //! The editor needs one canonical string per value, plus a cheap size answer
 //! so the grid can refuse a value that would not fit the inline editor.
-#![allow(dead_code)] // consumers: T015 GridCell and T009 DetailPanel (inline-edit starting text)
 
 use serde_json::Value;
 

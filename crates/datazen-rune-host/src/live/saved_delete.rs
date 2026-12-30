@@ -1,6 +1,5 @@
 //! Exact owner and physical close for confirmed removal of a saved profile.
 use super::{saved_sql_close_owner, LiveSession};
-use datazen_ui_api::native_kv::NativeKvDriver;
 
 #[cfg(unix)]
 use super::{close_owned_sql, native_kv, Mutex};
@@ -10,12 +9,13 @@ pub(super) fn saved_delete_owner(
 ) -> Option<datazen_ui_api::native_sql_close::Owner> {
     use sha2::{Digest, Sha256};
 
-    let Some((NativeKvDriver::Redis, epoch)) = live.kv else {
+    let Some(epoch) = live.kv_epoch else {
         return saved_sql_close_owner(live);
     };
     let connection_id = live.connection.clone()?;
     let handle = live.handle.as_ref()?;
     let mut digest = Sha256::new();
+    // Keep the v1 token namespace stable for outstanding delete requests.
     digest.update(b"datazen-native-redis-delete-v1");
     digest.update(live.generation.to_be_bytes());
     digest.update(epoch.to_be_bytes());
@@ -38,23 +38,26 @@ pub(super) async fn close_saved_delete_owner(
 ) -> datazen_ui_api::native_sql_close::Outcome {
     use datazen_ui_api::native_sql_close::Outcome;
 
-    let redis = {
+    let held = {
         let Ok(mut session) = live.lock() else {
             return Outcome::Unavailable;
         };
         if saved_delete_owner(&session).as_ref() != Some(owner) {
             return Outcome::Stale;
         }
-        session.kv.is_some().then(|| std::mem::take(&mut *session))
+        session
+            .kv_epoch
+            .is_some()
+            .then(|| std::mem::take(&mut *session))
     };
-    let Some(redis) = redis else {
+    let Some(held) = held else {
         return close_owned_sql(live, schemas, owner).await;
     };
     let cleared = schemas.lock().is_ok_and(|mut cache| {
         cache.clear();
         true
     });
-    if native_kv::release_confirmed(redis).await && cleared {
+    if native_kv::release_confirmed(held).await && cleared {
         Outcome::Closed
     } else {
         Outcome::DetachedCleanupUnconfirmed

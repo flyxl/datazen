@@ -1,7 +1,7 @@
 //! Width and owner fences for the split inside a mounted Redis database pane.
 //! The ordinary Navigator and SQL splitters own separate state and settings.
 
-use rune::{el, row, tok::Theme, Drag, El, Phase, Tx};
+use rune::{el, tok::Theme, Drag, El, Phase, Tx};
 
 use crate::splitter::{drag_commit, size_after_drag, size_after_step};
 
@@ -184,10 +184,7 @@ pub(super) fn view(app: &AppState, vm: &KvWorkbench, left: El, right: El, theme:
         handle
     };
 
-    row()
-        .key(AREA)
-        .w_full()
-        .min_w(0.0)
+    crate::ui::layout::flexible_row(AREA)
         .min_h(0.0)
         .grow(1.0)
         .on_layout_tx(

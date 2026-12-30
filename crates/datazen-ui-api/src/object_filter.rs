@@ -70,7 +70,7 @@ pub fn is_system_database_name(name: &str) -> bool {
     SYSTEM_DATABASES.contains(&lower.as_str())
 }
 
-fn glob_match(text: &str, pattern: &str) -> bool {
+fn glob_match(text: &str, pattern: &str, scope: NameWildcard) -> bool {
     // React escapes every regex operator except "*", then translates "*" to
     // ".*" without the dotAll flag. Explicit line terminators are literals,
     // but a star cannot consume one.
@@ -91,9 +91,10 @@ fn glob_match(text: &str, pattern: &str) -> bool {
         } else if pattern.get(pattern_index) == Some(&text[text_index]) {
             text_index += 1;
             pattern_index += 1;
-        } else if let Some(star_index) =
-            star.filter(|_| text.get(retry).copied().is_some_and(dot_matches))
-        {
+        } else if let Some(star_index) = star.filter(|_| {
+            text.get(retry)
+                .is_some_and(|c| scope == NameWildcard::WholeName || dot_matches(*c))
+        }) {
             pattern_index = star_index + 1;
             retry += 1;
             text_index = retry;
@@ -107,42 +108,45 @@ fn glob_match(text: &str, pattern: &str) -> bool {
     pattern_index == pattern.len()
 }
 
-pub fn match_name_pattern(name: &str, pattern: &str) -> bool {
-    let pattern = pattern.trim();
-    if pattern.is_empty() {
-        return true;
+/// Hiding and filtering retain the matching rules of the two existing callers.
+/// Only the navigator tree allows '*' to span line breaks in an identifier.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NameWildcard {
+    SingleLine,
+    WholeName,
+}
+
+impl NameWildcard {
+    pub fn matches(self, name: &str, pattern: &str) -> bool {
+        let pattern = pattern.trim();
+        if pattern.is_empty() {
+            return true;
+        }
+        let name = name.to_lowercase();
+        let lowered = pattern.to_lowercase();
+        if lowered.contains('*') {
+            glob_match(&name, &lowered, self)
+        } else {
+            name.contains(&lowered)
+        }
     }
-    let name = name.to_lowercase();
-    let lowered = pattern.to_lowercase();
-    if lowered.contains('*') {
-        glob_match(&name, &lowered)
-    } else {
-        name.contains(&lowered)
+
+    pub fn accepts(self, name: &str, filter: &ObjectFilterPrefs) -> bool {
+        let matches = |pattern: &str| self.matches(name, pattern);
+        filter.table_name_include.as_deref().is_none_or(matches)
+            && !filter
+                .table_name_exclude
+                .as_deref()
+                .is_some_and(|pattern| !pattern.trim().is_empty() && matches(pattern))
     }
 }
 
+pub fn match_name_pattern(name: &str, pattern: &str) -> bool {
+    NameWildcard::SingleLine.matches(name, pattern)
+}
+
 pub fn matches_table_name_filter(name: &str, filter: &ObjectFilterPrefs) -> bool {
-    let include = filter
-        .table_name_include
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    let exclude = filter
-        .table_name_exclude
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(include) = include {
-        if !match_name_pattern(name, include) {
-            return false;
-        }
-    }
-    if let Some(exclude) = exclude {
-        if match_name_pattern(name, exclude) {
-            return false;
-        }
-    }
-    true
+    NameWildcard::SingleLine.accepts(name, filter)
 }
 
 pub fn should_show_schema(schema_name: &str, filter: &ObjectFilterPrefs) -> bool {
@@ -184,6 +188,24 @@ pub fn with_object_filter_options(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tree_wildcards_cover_each_line_without_changing_single_line_rules() {
+        use super::{NameWildcard, ObjectFilterPrefs};
+        let filter = ObjectFilterPrefs {
+            table_name_include: Some(" 客户*Report ".into()),
+            table_name_exclude: Some("客户*old*".into()),
+            ..Default::default()
+        };
+        for br in ["\n", "\r", "\u{2028}", "\u{2029}"] {
+            let name = format!("客户{br}REPORT");
+            assert!(NameWildcard::WholeName.accepts(&name, &filter));
+            assert!(!NameWildcard::SingleLine.accepts(&name, &filter));
+            assert!(!NameWildcard::WholeName.accepts(&format!("客户{br}old.Report"), &filter));
+        }
+        assert!(NameWildcard::WholeName.matches("发票.a[1]", "*.a[1]"));
+        assert!(!NameWildcard::WholeName.matches("发票Xa1", "*.a[1]"));
+    }
+
     use serde_json::json;
 
     use super::*;

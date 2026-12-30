@@ -1,13 +1,9 @@
 //! Save one complete, previously published native result. This path never executes SQL.
-use base64::Engine as _;
 use datazen::shared::id::{ArtifactId, Counter};
 use datazen_driver_api::resource::ResultChunk;
-use datazen_ui::platform::export_format::{format_rows_as_text, format_rows_as_xlsx};
-use datazen_ui::platform::export_plan::{ExportDataFormat, ProvidedColumn};
+use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::native_batch_export::DataFormat;
-use datazen_ui_api::{
-    apply_csv_formula_guard, serialize_cells, NativeQueryExportRequest, SerializeFormat,
-};
+use datazen_ui_api::{csv_cell, NativeQueryExportRequest};
 use std::path::Path;
 
 use super::RuntimeConnectionUseCases;
@@ -248,23 +244,17 @@ fn format_result(
         .into_iter()
         .map(|name| ProvidedColumn { name })
         .collect();
-    let error = |_| "Could not format the retained query result.".to_owned();
-    let format = match format {
-        DataFormat::Tsv => ExportDataFormat::Tsv,
-        DataFormat::Json => ExportDataFormat::Json,
-        DataFormat::Markdown => ExportDataFormat::Markdown,
-        DataFormat::SqlInsert => ExportDataFormat::SqlInsert,
-        DataFormat::Xlsx => {
-            let report = format_rows_as_xlsx(&columns, &rows).map_err(error)?;
-            return base64::engine::general_purpose::STANDARD
-                .decode(report.data_base64)
-                .map_err(|_| "Could not encode the retained query result.".into());
+    match format {
+        DataFormat::Tsv
+        | DataFormat::Json
+        | DataFormat::Markdown
+        | DataFormat::SqlInsert
+        | DataFormat::Xlsx => {
+            format_rows_as_bytes("query_result", &columns, &rows, format, database_type, None)
+                .map_err(|_| "Could not format the retained query result.".to_owned())
         }
-        _ => return Err("This format is unavailable for a retained query result.".into()),
-    };
-    format_rows_as_text("query_result", &columns, &rows, format, database_type, None)
-        .map(|report| report.content.into_bytes())
-        .map_err(error)
+        _ => Err("This format is unavailable for a retained query result.".into()),
+    }
 }
 
 // A Workflow export supplies an immutable snapshot of the retained statement,
@@ -329,12 +319,7 @@ fn retained_csv(columns: &[String], rows: Vec<Vec<serde_json::Value>>) -> String
             match cell {
                 serde_json::Value::Null => {}
                 serde_json::Value::String(ref s) if s.is_empty() => result.push_str("\"\""),
-                cell => result.push_str(&apply_csv_formula_guard(&serialize_cells(
-                    &[vec![cell]],
-                    SerializeFormat::Csv,
-                    &[],
-                    false,
-                ))),
+                cell => result.push_str(&csv_cell(&cell)),
             }
         }
         result.push('\n');

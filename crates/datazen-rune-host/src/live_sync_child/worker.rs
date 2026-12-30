@@ -143,7 +143,7 @@ impl Envelope {
             } => AdapterDelivery::NativeTransferRead {
                 epoch,
                 side,
-                result: live_transfer::named_sqlite_catalog(
+                result: live_transfer::named_file_catalog(
                     service,
                     registry,
                     choice,
@@ -160,7 +160,7 @@ impl Envelope {
                 side,
                 choice,
                 expected_file,
-            } => AdapterDelivery::SqliteSchemaCatalogRead {
+            } => AdapterDelivery::FileSchemaCatalogRead {
                 epoch,
                 side,
                 result: live_transfer::schema_catalog(
@@ -321,13 +321,11 @@ impl Envelope {
                 epoch,
                 result: Err(message()),
             },
-            Request::SchemaCatalog { epoch, side, .. } => {
-                AdapterDelivery::SqliteSchemaCatalogRead {
-                    epoch,
-                    side,
-                    result: Err(live_transfer::schema_catalog_reselect()),
-                }
-            }
+            Request::SchemaCatalog { epoch, side, .. } => AdapterDelivery::FileSchemaCatalogRead {
+                epoch,
+                side,
+                result: Err(live_transfer::schema_catalog_reselect()),
+            },
             Request::CompareUnifiedSchemaTable { epoch, .. } | Request::Compare { epoch, .. } => {
                 AdapterDelivery::NativeSchemaCompared {
                     epoch,

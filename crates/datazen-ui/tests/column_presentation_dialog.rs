@@ -117,12 +117,16 @@ fn draft_options_maps_all_four_interpretations() {
     d.interpretation = InterpretationChoice::UnixSeconds;
     assert_eq!(
         draft_to_timestamp_options(&d).interpretation,
-        TimestampInterpretation::Unix(UnixUnit::Seconds)
+        TimestampInterpretation::Unix {
+            unit: UnixUnit::Seconds
+        }
     );
     d.interpretation = InterpretationChoice::UnixMilliseconds;
     assert_eq!(
         draft_to_timestamp_options(&d).interpretation,
-        TimestampInterpretation::Unix(UnixUnit::Milliseconds)
+        TimestampInterpretation::Unix {
+            unit: UnixUnit::Milliseconds
+        }
     );
 }
 
@@ -924,7 +928,9 @@ fn global_options_from_snapshot_reads_the_timestamp_config() {
     assert_eq!(
         global_timestamp_options_from_snapshot(&snapshot),
         Some(TimestampOptions {
-            interpretation: TimestampInterpretation::Unix(UnixUnit::Milliseconds),
+            interpretation: TimestampInterpretation::Unix {
+                unit: UnixUnit::Milliseconds
+            },
             format: TimestampOutputFormat::IsoTz,
             display_time_zone: TimeZoneSpec::Local,
             source_time_zone: None,

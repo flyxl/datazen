@@ -8,10 +8,15 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
     };
 
     struct DeferredQuery;
-    impl DesktopAdapter for DeferredQuery {
+    datazen_ui_api::default_desktop_ports!(DeferredQuery);
+
+    impl datazen_ui_api::ports::ConnectionPort for DeferredQuery {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for DeferredQuery {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -22,9 +27,13 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+    }
+
+    impl DesktopAdapter for DeferredQuery {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             matches!(job, AdapterJob::RunQuery { .. })
         }
@@ -863,10 +872,21 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
     use std::{cell::Cell, rc::Rc};
 
     struct ClosedWorker(Rc<Cell<u32>>);
-    impl DesktopAdapter for ClosedWorker {
+    datazen_ui_api::default_desktop_ports!(ClosedWorker, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for ClosedWorker {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for ClosedWorker {
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for ClosedWorker {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -877,12 +897,13 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
-        fn supports_native_query_stop(&self) -> bool {
-            true
-        }
+    }
+
+    impl DesktopAdapter for ClosedWorker {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             if matches!(job, AdapterJob::RunQuery { .. }) {
                 self.0.set(self.0.get() + 1);

@@ -205,30 +205,16 @@ impl<'a, S: 'static> HostView<'a, S> {
         }
     }
 
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        pub copied: bool;
     }
 
-    pub fn on_action(self, f: impl Fn(&mut S, ShareAction) + 'static) -> Self {
-        self.on_action_tx(move |state, action, _| f(state, action))
-    }
+    crate::ui::tx_callbacks! {
+        on_action(value: ShareAction)
+        pub(crate) on_action_tx;
 
-    pub(crate) fn on_action_tx(
-        mut self,
-        f: impl Fn(&mut S, ShareAction, &mut Tx) + 'static,
-    ) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_message_close(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_message_close_tx(move |s, _| f(s))
-    }
-
-    pub(crate) fn on_message_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_message_close = Some(Rc::new(f));
-        self
+        on_message_close()
+        pub(crate) on_message_close_tx;
     }
 
     pub fn on_copy(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {

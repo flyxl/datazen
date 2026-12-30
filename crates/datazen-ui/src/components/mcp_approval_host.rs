@@ -49,18 +49,22 @@
 //! * **The toast's `×` button is an icon-only kit button** whose a11y
 //!   label is `common.close`, as React's `aria-label` does.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use chrono::DateTime;
 pub use datazen_ui_api::McpApprovalDecision;
 use rune::{col, row, text, El, ScrollSpec, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::i18n::t;
 use crate::ui::dialog::{focused_enter, keyboard_scroll, Dialog};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// React `McpApprovalRequest` (`types`) — the wire shape the backend's
 /// `mcp/domain/approval.rs` sends: `camelCase`, `arguments` as raw JSON.
@@ -278,11 +282,8 @@ impl McpApprovalHostState {
 /// error toast. The host process feeds the state and the wiring routes
 /// the decisions; this builder only renders.
 pub struct McpApprovalHost<S: 'static> {
-    on_allow_once: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_deny: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_stop: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_dismiss_audit: Option<Rc<dyn Fn(&mut S)>>,
     key: String,
+    callbacks: Callbacks<S>,
 }
 
 impl<S: 'static> Default for McpApprovalHost<S> {
@@ -291,45 +292,30 @@ impl<S: 'static> Default for McpApprovalHost<S> {
     }
 }
 
+crate::ui::callback_group! {
+    Callbacks<S> for McpApprovalHost<S> {
+        /// React `publishDecision(current.requestId, 'allow_once')`.
+        on_allow_once(&mut S, &str);
+        /// React `publishDecision(current.requestId, 'deny')`.
+        on_deny(&mut S, &str);
+        /// React `handleStop` — `mcpCancelApproval(current.requestId)`.
+        on_stop(&mut S, &str);
+        /// The audit toast's `×` press (`setAuditError(null)`).
+        on_dismiss_audit(&mut S);
+    }
+}
+
 impl<S: 'static> McpApprovalHost<S> {
     pub fn new() -> Self {
         Self {
-            on_allow_once: None,
-            on_deny: None,
-            on_stop: None,
-            on_dismiss_audit: None,
+            callbacks: Default::default(),
             key: "mcp-approval-host".to_string(),
         }
     }
 
-    /// React `publishDecision(current.requestId, 'allow_once')`.
-    pub fn on_allow_once(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_allow_once = Some(Rc::new(f));
-        self
-    }
-
-    /// React `publishDecision(current.requestId, 'deny')`.
-    pub fn on_deny(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_deny = Some(Rc::new(f));
-        self
-    }
-
-    /// React `handleStop` — `mcpCancelApproval(current.requestId)`.
-    pub fn on_stop(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_stop = Some(Rc::new(f));
-        self
-    }
-
-    /// The audit toast's `×` press (`setAuditError(null)`).
-    pub fn on_dismiss_audit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_dismiss_audit = Some(Rc::new(f));
-        self
-    }
-
-    /// Override the root key prefix.
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
+    crate::ui::setters! {
+        /// Override the root key prefix.
+        pub key: impl Into<String> => Into::into;
     }
 
     /// Builds the host: the request dialog plus the audit toast, or an
@@ -375,16 +361,18 @@ impl<S: 'static> McpApprovalHost<S> {
         body = body.child(self.arguments_block(k, current));
         if let Some(error) = state.error() {
             body = body.child(
-                text(error.to_owned())
+                typography::error_caption(k, error.to_owned())
                     .key(format!("{}-error", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap(),
             );
         }
         let mut panel_kit = k.clone();
         panel_kit.c.bg_base = k.c.surface_base;
-        let cancel = self.on_stop.clone().filter(|_| !state.responding());
+        let cancel = self
+            .callbacks
+            .on_stop
+            .clone()
+            .filter(|_| !state.responding());
         let id = current.request_id.clone();
         let is_workflow = current.tool.starts_with("workflow_");
         let title = if is_workflow {
@@ -421,11 +409,7 @@ impl<S: 'static> McpApprovalHost<S> {
     /// React's `dl` grid: four `8rem / 1fr` rows of muted label plus mono
     /// value, `—` for the `null` options.
     fn detail_rows(&self, k: &rune_kit::Kit, current: &McpApprovalRequest) -> El {
-        let mut rows = col()
-            .key(format!("{}-details", self.key))
-            .min_w(0.0)
-            .w_full()
-            .gap(4.0);
+        let mut rows = crate::ui::layout::flexible_stack(format!("{}-details", self.key), 4.0);
         let entries = [
             (t("mcp.approval.tool"), current.tool.clone()),
             (
@@ -446,24 +430,17 @@ impl<S: 'static> McpApprovalHost<S> {
         ];
         for (idx, (label, value)) in entries.into_iter().enumerate() {
             rows = rows.child(
-                row()
-                    .key(format!("{}-detail-{idx}", self.key))
-                    .min_w(0.0)
-                    .w_full()
+                crate::ui::layout::flexible_row(format!("{}-detail-{idx}", self.key))
                     .items_start()
                     .gap(12.0)
                     .child(
-                        text(label.to_owned())
+                        k.faint_text(label.to_owned(), typography::SMALL)
                             .key(format!("{}-detail-label-{idx}", self.key))
-                            .w(128.0)
-                            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                            .color(k.c.text_faint),
+                            .w(128.0),
                     )
                     .child(
-                        text(value)
+                        k.base_text(value, k.ty.mono.lh(16.0))
                             .key(format!("{}-detail-value-{idx}", self.key))
-                            .font(k.ty.mono.lh(16.0))
-                            .color(k.c.text_base)
                             .wrap(),
                     ),
             );
@@ -494,15 +471,10 @@ impl<S: 'static> McpApprovalHost<S> {
     ) -> El {
         let key = format!("{}-{field}", self.key);
         let viewport_key = format!("{key}-scroll");
-        let viewport = col()
-            .key(viewport_key.clone())
-            .min_w(0.0)
-            .w_full()
+        let viewport = crate::ui::layout::flexible_column(viewport_key.clone())
             .max_h(max_height)
             .padding(12.0)
-            .radius(8.0)
-            .fill(k.c.surface_raised)
-            .border(1.0, k.c.border_base)
+            .framed(k, 8.0, k.c.surface_raised)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
@@ -519,16 +491,10 @@ impl<S: 'static> McpApprovalHost<S> {
                     .min_w(0.0)
                     .wrap(),
             );
-        col()
-            .key(key.clone())
-            .min_w(0.0)
-            .w_full()
-            .gap(4.0)
+        crate::ui::layout::flexible_stack(key.clone(), 4.0)
             .child(
-                text(label)
-                    .key(format!("{key}-label"))
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
-                    .color(k.c.text_faint),
+                k.faint_text(label, typography::SMALL)
+                    .key(format!("{key}-label")),
             )
             .child(keyboard_scroll::<S>(viewport, viewport_key, label))
     }
@@ -553,21 +519,16 @@ impl<S: 'static> McpApprovalHost<S> {
         } else {
             k.c.text_faint
         };
-        let left = text(countdown)
+        let left = styled_text(countdown, typography::SMALL, countdown_color)
             .key(format!("{}-countdown", self.key))
-            .font(TextStyle::new(12.0, 400.0).lh(16.0))
-            .color(countdown_color)
             .wrap();
 
-        let mut buttons = row()
-            .key(format!("{}-actions", self.key))
-            .items_center()
-            .gap(8.0);
+        let mut buttons = crate::ui::layout::control_group(format!("{}-actions", self.key), 8.0);
         let mut primary_kit = k.clone();
         primary_kit.c.bg_icon_button_contrast = k.c.bg_accent;
         for (action, label, nested_key, variant, button_kit, disabled) in [
             (
-                &self.on_stop,
+                &self.callbacks.on_stop,
                 "mcp.approval.stop",
                 "stop",
                 ButtonVariant::Outline,
@@ -575,7 +536,7 @@ impl<S: 'static> McpApprovalHost<S> {
                 state.responding(),
             ),
             (
-                &self.on_deny,
+                &self.callbacks.on_deny,
                 "mcp.approval.deny",
                 "deny",
                 ButtonVariant::Outline,
@@ -583,7 +544,7 @@ impl<S: 'static> McpApprovalHost<S> {
                 state.responding(),
             ),
             (
-                &self.on_allow_once,
+                &self.callbacks.on_allow_once,
                 "mcp.approval.allowOnce",
                 "allow-once",
                 ButtonVariant::Submit,
@@ -595,11 +556,8 @@ impl<S: 'static> McpApprovalHost<S> {
                 let id = current.request_id.clone();
                 let key = format!("{}-{nested_key}", self.key);
                 let label = t(label);
-                let button = Button::new(label)
-                    .variant(variant)
-                    .label_with(move |_, ink| {
-                        text(label).font(TextStyle::new(13.0, 600.0)).color(ink)
-                    })
+                let button = button::regular(label, variant)
+                    .label_with(move |_, ink| styled_text(label, TextStyle::new(13.0, 600.0), ink))
                     .disabled(disabled)
                     .build(button_kit)
                     .h(36.0)
@@ -625,10 +583,7 @@ impl<S: 'static> McpApprovalHost<S> {
             }
         }
 
-        row()
-            .key(format!("{}-footer", self.key))
-            .min_w(0.0)
-            .w_full()
+        crate::ui::layout::flexible_row(format!("{}-footer", self.key))
             .items_center()
             .justify_between()
             .gap(8.0)
@@ -659,20 +614,15 @@ impl<S: 'static> McpApprovalHost<S> {
             .px(8.0)
             .py(6.0)
             .child(
-                text(message)
+                typography::error_caption(k, message)
                     .key(format!("{}-audit-toast-text", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap(),
             );
-        if let Some(on_dismiss) = self.on_dismiss_audit.clone() {
+        if let Some(on_dismiss) = self.callbacks.on_dismiss_audit.clone() {
             let key = format!("{}-audit-toast-dismiss", self.key);
             let on_press = Rc::clone(&on_dismiss);
-            let dismiss = Button::new(t("common.close"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .build(k)
-                .key(key.clone())
+            let dismiss = button::small(t("common.close"), ButtonVariant::Ghost)
+                .build_keyed(k, key.clone())
                 .on_press(move |state: &mut S| on_press(state));
             toast = toast.child(focused_enter(dismiss, key, move |state: &mut S, _| {
                 on_dismiss(state)

@@ -6,6 +6,7 @@ description = "DataZen sqlite database driver"
 license = "GPL-3.0-or-later"
 
 [features]
+sample = ["dep:rusqlite"]
 # Explicit opt-in to the retained, typed main-column projection (no SQL API).
 retained-main-projection = ["dep:libc", "dep:sha2"]
 # Only the core dev-dependency enables this fixture bridge.
@@ -13,6 +14,7 @@ test-retained-read = []
 test-retained-main-plan = ["datazen-driver-api/sqlite-retained-main"]
 
 [dependencies]
+rusqlite = { workspace = true, optional = true }
 datazen-driver-api = { workspace = true }
 async-trait = "0.1"
 base64 = "0.22"
@@ -35,4 +37,4 @@ libc = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
-datazen = { workspace = true, features = ["schema_diff", "data_transfer"] }
+datazen = { workspace = true, features = ["schema_diff", "data_transfer", "workflow"] }

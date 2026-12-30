@@ -71,10 +71,13 @@
 // Mounted by the Native Settings → AI view; the same migrated surface is
 // exercised by the focused component audit in `tests/memory_section_audit.rs`.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use datazen_ui_api::{AiMemoryEntry, AiMemorySettings};
-use rune::{col, icon, row, text, El, TextEdit, TextStyle, Tx};
+use datazen_ui_api::AiMemoryEntry;
+use rune::{col, row, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
 
 use super::memory_section_state::{
@@ -88,7 +91,7 @@ use crate::ui::badge::{Badge, BadgeTone};
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
 use crate::ui::select::Select;
-use crate::ui::toggle::{Checkbox, Switch};
+use crate::ui::toggle::Checkbox;
 use crate::views::settings::settings_ui::{section_title, toggle_row, ToggleRow as ToggleRowSpec};
 
 /// React `text-xs` / `text-[11px]` / `text-[9px]` / `text-[10px]`.
@@ -117,37 +120,59 @@ pub struct MemorySection<'a, S: 'static> {
     search_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     edit_subject_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     edit_content_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
-    // host actions
-    on_toggle_enabled: Option<Rc<dyn Fn(&mut S, bool)>>,
-    on_confirm_enable: Option<Rc<dyn Fn(&mut S)>>,
-    on_cancel_enable: Option<Rc<dyn Fn(&mut S)>>,
-    on_set_auto_learn: Option<Rc<dyn Fn(&mut S, bool)>>,
-    on_set_cloud_policy: Option<Rc<dyn Fn(&mut S, &'static str)>>,
-    on_search_commit: Option<Rc<dyn Fn(&mut S)>>,
-    on_set_connection_filter: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_set_kind_filter: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_set_status_filter: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_refresh: Option<Rc<dyn Fn(&mut S)>>,
-    on_toggle_selected: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_all: Option<Rc<dyn Fn(&mut S)>>,
-    on_update_row: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_confirm_all: Option<Rc<dyn Fn(&mut S)>>,
-    on_delete_one: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_delete_selected: Option<Rc<dyn Fn(&mut S)>>,
-    on_merge_selected: Option<Rc<dyn Fn(&mut S)>>,
-    on_confirm_entry: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_reject_entry: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_mark_reviewed: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_begin_edit: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_cancel_edit: Option<Rc<dyn Fn(&mut S)>>,
-    on_export: Option<Rc<dyn Fn(&mut S, &mut Tx, MemoryExportFormat)>>,
-    /// A select's trigger press: open it (closing any other). The
-    /// default no-op satisfies the kit's guard; hosts that want the
-    /// listboxes wire the slot to the section state's
-    /// `toggle_select`.
-    on_select_toggle: Option<Rc<dyn Fn(&mut S, MemorySelect)>>,
-    /// Close the open listbox (outside press / Escape).
-    on_select_close: Option<Rc<dyn Fn(&mut S)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for MemorySection<'_, S> {
+        /// `toggleEnabled(next)` — the host runs the first-use gate then
+        /// persists when it answers true.
+        on_toggle_enabled(&mut S, bool);
+        /// `confirmEnable`.
+        on_confirm_enable(&mut S);
+        /// The first-use card's cancel.
+        on_cancel_enable(&mut S);
+        /// The auto-learn toggle's write.
+        on_set_auto_learn(&mut S, bool);
+        /// `setCloudPolicy`.
+        on_set_cloud_policy(&mut S, &'static str);
+        /// The search box's debounced commit (the host notes the filter
+        /// change).
+        on_search_commit(&mut S);
+        on_set_connection_filter(&mut S, String);
+        on_set_kind_filter(&mut S, String);
+        on_set_status_filter(&mut S, String);
+        /// `refresh`.
+        on_refresh(&mut S);
+        on_toggle_selected(&mut S, String);
+        /// `toggleAll`.
+        on_toggle_all(&mut S);
+        /// The edit form's save (`updateRow`).
+        on_update_row(&mut S, String);
+        /// `confirmAll`.
+        on_confirm_all(&mut S);
+        on_delete_one(&mut S, String);
+        /// `deleteSelected`.
+        on_delete_selected(&mut S);
+        /// `mergeSelected`.
+        on_merge_selected(&mut S);
+        /// One candidate's check button.
+        on_confirm_entry(&mut S, String);
+        /// One candidate's X button.
+        on_reject_entry(&mut S, String);
+        /// A stale row's mark-reviewed.
+        on_mark_reviewed(&mut S, String);
+        /// The pencil press.
+        on_begin_edit(&mut S, String);
+        /// The edit form's cancel.
+        on_cancel_edit(&mut S);
+        /// The export pair.
+        on_export(&mut S, &mut Tx, MemoryExportFormat);
+        /// A select's trigger press (the one-open-listbox rule).
+        on_select_toggle(&mut S, MemorySelect);
+        /// Close the open listbox.
+        on_select_close(&mut S);
+    }
 }
 
 impl<'a, S: 'static> MemorySection<'a, S> {
@@ -169,155 +194,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             search_edit: Rc::new(search_edit),
             edit_subject_edit: Rc::new(edit_subject_edit),
             edit_content_edit: Rc::new(edit_content_edit),
-            on_toggle_enabled: None,
-            on_confirm_enable: None,
-            on_cancel_enable: None,
-            on_set_auto_learn: None,
-            on_set_cloud_policy: None,
-            on_search_commit: None,
-            on_set_connection_filter: None,
-            on_set_kind_filter: None,
-            on_set_status_filter: None,
-            on_refresh: None,
-            on_toggle_selected: None,
-            on_toggle_all: None,
-            on_update_row: None,
-            on_confirm_all: None,
-            on_delete_one: None,
-            on_delete_selected: None,
-            on_merge_selected: None,
-            on_confirm_entry: None,
-            on_reject_entry: None,
-            on_mark_reviewed: None,
-            on_begin_edit: None,
-            on_cancel_edit: None,
-            on_export: None,
-            on_select_toggle: None,
-            on_select_close: None,
+            callbacks: Default::default(),
         }
-    }
-
-    /// `toggleEnabled(next)` — the host runs the first-use gate then
-    /// persists when it answers true.
-    pub fn on_toggle_enabled(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_toggle_enabled = Some(Rc::new(f));
-        self
-    }
-    /// `confirmEnable`.
-    pub fn on_confirm_enable(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_confirm_enable = Some(Rc::new(f));
-        self
-    }
-    /// The first-use card's cancel.
-    pub fn on_cancel_enable(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_cancel_enable = Some(Rc::new(f));
-        self
-    }
-    /// The auto-learn toggle's write.
-    pub fn on_set_auto_learn(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_set_auto_learn = Some(Rc::new(f));
-        self
-    }
-    /// `setCloudPolicy`.
-    pub fn on_set_cloud_policy(mut self, f: impl Fn(&mut S, &'static str) + 'static) -> Self {
-        self.on_set_cloud_policy = Some(Rc::new(f));
-        self
-    }
-    /// The search box's debounced commit (the host notes the filter
-    /// change).
-    pub fn on_search_commit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_search_commit = Some(Rc::new(f));
-        self
-    }
-    pub fn on_set_connection_filter(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_set_connection_filter = Some(Rc::new(f));
-        self
-    }
-    pub fn on_set_kind_filter(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_set_kind_filter = Some(Rc::new(f));
-        self
-    }
-    pub fn on_set_status_filter(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_set_status_filter = Some(Rc::new(f));
-        self
-    }
-    /// `refresh`.
-    pub fn on_refresh(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_refresh = Some(Rc::new(f));
-        self
-    }
-    pub fn on_toggle_selected(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_selected = Some(Rc::new(f));
-        self
-    }
-    /// `toggleAll`.
-    pub fn on_toggle_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_all = Some(Rc::new(f));
-        self
-    }
-    /// The edit form's save (`updateRow`).
-    pub fn on_update_row(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_update_row = Some(Rc::new(f));
-        self
-    }
-    /// `confirmAll`.
-    pub fn on_confirm_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_confirm_all = Some(Rc::new(f));
-        self
-    }
-    pub fn on_delete_one(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_delete_one = Some(Rc::new(f));
-        self
-    }
-    /// `deleteSelected`.
-    pub fn on_delete_selected(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_delete_selected = Some(Rc::new(f));
-        self
-    }
-    /// `mergeSelected`.
-    pub fn on_merge_selected(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_merge_selected = Some(Rc::new(f));
-        self
-    }
-    /// One candidate's check button.
-    pub fn on_confirm_entry(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_confirm_entry = Some(Rc::new(f));
-        self
-    }
-    /// One candidate's X button.
-    pub fn on_reject_entry(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_reject_entry = Some(Rc::new(f));
-        self
-    }
-    /// A stale row's mark-reviewed.
-    pub fn on_mark_reviewed(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_mark_reviewed = Some(Rc::new(f));
-        self
-    }
-    /// The pencil press.
-    pub fn on_begin_edit(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_begin_edit = Some(Rc::new(f));
-        self
-    }
-    /// The edit form's cancel.
-    pub fn on_cancel_edit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_cancel_edit = Some(Rc::new(f));
-        self
-    }
-    /// The export pair.
-    pub fn on_export(mut self, f: impl Fn(&mut S, &mut Tx, MemoryExportFormat) + 'static) -> Self {
-        self.on_export = Some(Rc::new(f));
-        self
-    }
-    /// A select's trigger press (the one-open-listbox rule).
-    pub fn on_select_toggle(mut self, f: impl Fn(&mut S, MemorySelect) + 'static) -> Self {
-        self.on_select_toggle = Some(Rc::new(f));
-        self
-    }
-    /// Close the open listbox.
-    pub fn on_select_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_select_close = Some(Rc::new(f));
-        self
     }
 
     /// The section body.
@@ -325,7 +203,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         let dark = self.dark;
         let k = kit(dark);
 
-        let mut body = col().key("ai-memory-settings").w_full().gap(20.0);
+        let mut body = layout::stack("ai-memory-settings", 20.0);
 
         // The heading + the privacy summary.
         let mut head = col().key("ai-memory-heading").gap(4.0);
@@ -336,11 +214,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             t("settings.ai.memory.title"),
             Some(t("settings.ai.memory.description")),
         ));
-        head = head.child(
-            text(t("settings.ai.memory.privacySummary"))
-                .font(TEXT_XS)
-                .color(k.c.text_muted),
-        );
+        head = head.child(k.muted_text(t("settings.ai.memory.privacySummary"), TEXT_XS));
         body = body.child(head);
 
         // The settings card.
@@ -362,22 +236,15 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 .border(1.0, k.c.border_muted)
                 .fill(k.c.layer_01.alpha(0.4))
                 .child(
-                    text(t("settings.ai.memory.privacyTitle"))
-                        .key("ai-memory-privacy-title")
-                        .font(
-                            TextStyle::new(11.0, 500.0)
+                    k.muted_text(t("settings.ai.memory.privacyTitle"), TextStyle::new(11.0, 500.0)
                                 .family(rune::tok::Family::Named(
                                     "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
                                 ))
-                                .lh(16.0),
-                        )
-                        .color(k.c.text_muted),
+                                .lh(16.0))
+                        .key("ai-memory-privacy-title"),
                 )
                 .child(
-                    text(t("settings.ai.memory.privacyBody"))
-                        .key("ai-memory-privacy-body")
-                        .font(TEXT_11)
-                        .color(k.c.text_muted)
+                    k.muted_text(t("settings.ai.memory.privacyBody"), TEXT_11).key("ai-memory-privacy-body")
                         .wrap(),
                 ),
         );
@@ -390,9 +257,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
     fn settings_card(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
 
-        let mut card = col()
-            .key("ai-memory-settings-card")
-            .w_full()
+        let mut card = layout::full_column("ai-memory-settings-card")
             .padding(12.0)
             .gap(12.0)
             .radius(k.radius.xl)
@@ -411,7 +276,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 checked: state.memory.enabled,
                 disabled: false,
             },
-            self.on_toggle_enabled
+            self.callbacks
+                .on_toggle_enabled
                 .clone()
                 .unwrap_or_else(|| Rc::clone(&no_write)),
         ));
@@ -427,33 +293,31 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 checked: state.memory.auto_learn,
                 disabled: false,
             },
-            self.on_set_auto_learn.clone().unwrap_or_else(|| no_write),
+            self.callbacks
+                .on_set_auto_learn
+                .clone()
+                .unwrap_or_else(|| no_write),
         ));
 
         // The cost line, only while auto-learn is on.
         if state.memory.auto_learn {
             let i18n = UseI18n::new();
             card = card.child(
-                text(i18n.t_with_params(
-                    "settings.ai.memory.autoLearnCost",
-                    &[("tokens", &MEMORY_EXTRACTION_TOKEN_ESTIMATE.to_string())],
-                ))
-                .key("ai-memory-auto-learn-cost")
-                .font(TEXT_11)
-                .color(k.c.text_muted),
+                k.muted_text(
+                    i18n.t_with_params(
+                        "settings.ai.memory.autoLearnCost",
+                        &[("tokens", &MEMORY_EXTRACTION_TOKEN_ESTIMATE.to_string())],
+                    ),
+                    TEXT_11,
+                )
+                .key("ai-memory-auto-learn-cost"),
             );
         }
 
         // The cloud policy row.
-        let policy_labels: Vec<String> = MEMORY_CLOUD_POLICIES
-            .iter()
-            .map(|policy| t(cloud_policy_key(*policy)).to_owned())
-            .collect();
-        let policy_values: Vec<&str> = MEMORY_CLOUD_POLICIES.iter().map(|p| p.as_str()).collect();
-        let current_label = t(cloud_policy_key(state.memory.cloud_policy)).to_owned();
-        let mut select = Select::new("ai-memory-cloud-policy", &policy_labels)
-            .values(&policy_values)
-            .current(Some(&current_label))
+        let options = MEMORY_CLOUD_POLICIES.map(|p| (p.as_str(), t(cloud_policy_key(p))));
+        let mut select = Select::from_pairs("ai-memory-cloud-policy", options)
+            .current(Some(t(cloud_policy_key(state.memory.cloud_policy))))
             .label(t("settings.ai.memory.cloudPolicy"))
             .height(36.0)
             .shrink()
@@ -462,10 +326,10 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         select = wire_select_toggle(
             select,
             MemorySelect::CloudPolicy,
-            &self.on_select_toggle,
-            &self.on_select_close,
+            &self.callbacks.on_select_toggle,
+            &self.callbacks.on_select_close,
         );
-        if let Some(f) = &self.on_set_cloud_policy {
+        if let Some(f) = &self.callbacks.on_set_cloud_policy {
             let f = Rc::clone(f);
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
                 // The slot hands the host the POLICY VALUE (the wire
@@ -475,33 +339,20 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 }
             });
         }
-        let policy_row = row()
-            .key("ai-memory-policy-row")
-            .w_full()
-            .gap(16.0)
-            .center_y()
+        let policy_row = layout::aligned_row("ai-memory-policy-row", 16.0)
             .child(
-                col()
-                    .key("ai-memory-policy-meta")
-                    .min_w(0.0)
-                    .grow(1.0)
+                layout::split_column("ai-memory-policy-meta")
                     .shrink()
                     .gap(2.0)
                     .child(
-                        text(t("settings.ai.memory.cloudPolicy"))
-                            .font(
-                                TextStyle::new(14.0, 400.0)
+                        k.muted_text(t("settings.ai.memory.cloudPolicy"), TextStyle::new(14.0, 400.0)
                                     .family(rune::tok::Family::Named(
                                         "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
                                     ))
-                                    .lh(20.0),
-                            )
-                            .color(k.c.text_muted),
+                                    .lh(20.0)),
                     )
                     .child(
-                        text(t("settings.ai.memory.cloudPolicyHint"))
-                            .font(TEXT_11)
-                            .color(k.c.text_muted)
+                        k.muted_text(t("settings.ai.memory.cloudPolicyHint"), TEXT_11)
                             .wrap(),
                     ),
             )
@@ -524,30 +375,24 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 .radius(k.radius.md)
                 .border(1.0, k.c.border_focus.alpha(0.3))
                 .fill(k.alpha(k.c.border_focus, 0.05));
-            first_use = first_use.child(
-                text(t("settings.ai.memory.firstUseTitle"))
-                    .font(TextStyle {
-                        weight: 500.0,
-                        ..TEXT_XS
-                    })
-                    .color(k.c.text_base),
-            );
-            first_use = first_use.child(
-                text(t("settings.ai.memory.firstUseBody"))
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted),
-            );
+            first_use = first_use.child(k.base_text(
+                t("settings.ai.memory.firstUseTitle"),
+                TextStyle {
+                    weight: 500.0,
+                    ..TEXT_XS
+                },
+            ));
+            first_use =
+                first_use.child(k.muted_text(t("settings.ai.memory.firstUseBody"), TEXT_XS));
             let mut confirm = Button::new(t("settings.ai.memory.firstUseConfirm"))
                 .variant(ButtonVariant::Submit) // React primary
                 .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_confirm_enable {
+            if let Some(f) = &self.callbacks.on_confirm_enable {
                 let f = Rc::clone(f);
                 confirm = confirm.on_press(move |s: &mut S| f(s));
             }
-            let mut cancel = Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_cancel_enable {
+            let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
+            if let Some(f) = &self.callbacks.on_cancel_enable {
                 let f = Rc::clone(f);
                 cancel = cancel.on_press(move |s: &mut S| f(s));
             }
@@ -555,18 +400,16 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 row()
                     .key("ai-memory-first-use-buttons")
                     .gap(8.0)
-                    .child(confirm.build(k).key("ai-memory-first-use-confirm"))
-                    .child(cancel.build(k).key("ai-memory-first-use-cancel")),
+                    .child(confirm.build_keyed(k, "ai-memory-first-use-confirm"))
+                    .child(cancel.build_keyed(k, "ai-memory-first-use-cancel")),
             );
             card = card.child(first_use);
         }
 
         if !state.memory.enabled {
             card = card.child(
-                text(t("settings.ai.memory.disabledNote"))
-                    .key("ai-memory-disabled-note")
-                    .font(TEXT_11)
-                    .color(k.c.text_muted),
+                k.muted_text(t("settings.ai.memory.disabledNote"), TEXT_11)
+                    .key("ai-memory-disabled-note"),
             );
         }
 
@@ -579,28 +422,22 @@ mod list;
 /// One org row (the read-only shape).
 fn org_row(k: &Kit, entry: &AiMemoryEntry) -> El {
     let dark = k.dark;
-    col()
-        .key(format!("ai-org-memory-row-{}", entry.id))
-        .w_full()
+    layout::full_column(format!("ai-org-memory-row-{}", entry.id))
         .padding(8.0)
         .gap(4.0)
         .radius(k.radius.md)
         .border(1.0, k.c.border_muted.alpha(0.7))
         .fill(k.c.surface_base)
         .child(
-            row()
-                .key(format!("ai-org-memory-meta-{}", entry.id))
-                .gap(6.0)
-                .center_y()
+            layout::control_group(format!("ai-org-memory-meta-{}", entry.id), 6.0)
                 .flex_wrap()
-                .child(
-                    text(entry.subject.clone())
-                        .font(TextStyle {
-                            weight: 500.0,
-                            ..TEXT_XS
-                        })
-                        .color(k.c.text_base),
-                )
+                .child(k.base_text(
+                    entry.subject.clone(),
+                    TextStyle {
+                        weight: 500.0,
+                        ..TEXT_XS
+                    },
+                ))
                 .child(
                     Badge::new(
                         format!("ai-org-badge-{}", entry.id),
@@ -616,11 +453,7 @@ fn org_row(k: &Kit, entry: &AiMemoryEntry) -> El {
                     .build(dark),
                 ),
         )
-        .child(
-            text(entry.content.clone())
-                .font(TEXT_11)
-                .color(k.c.text_muted),
-        )
+        .child(k.muted_text(entry.content.clone(), TEXT_11))
 }
 
 /// One `bg-surface-alt` mini badge — the Badge atom, Neutral tone.

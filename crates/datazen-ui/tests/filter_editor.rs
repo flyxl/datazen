@@ -6,7 +6,9 @@
 
 use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
-use datazen_ui::components::filter::{FilterCondition, FilterConnector, FilterValue};
+use datazen_ui::components::filter::{
+    FilterCondition, FilterConnector, FilterConnectorLabel, FilterValue,
+};
 use datazen_ui::components::filter_editor::{
     default_operator_for_column, FilterColumn, FilterEditor, FilterEditorState, FilterPanelMode,
     SHARED_FILTER_OPERATORS,
@@ -72,11 +74,11 @@ fn default_columns() -> Vec<FilterColumn> {
     vec![
         FilterColumn {
             name: "name".to_owned(),
-            column_type: Some("text".to_owned()),
+            data_type: Some("text".to_owned()),
         },
         FilterColumn {
             name: "age".to_owned(),
-            column_type: Some("number".to_owned()),
+            data_type: Some("number".to_owned()),
         },
     ]
 }
@@ -186,7 +188,10 @@ fn a_raw_applied_panel_stays_up_with_the_raw_badge() {
         ..Probe::default()
     };
     let rt = runtime(probe, DESIGN, true);
-    assert!(rt.find("filter-editor").is_some(), "the raw channel is applied");
+    assert!(
+        rt.find("filter-editor").is_some(),
+        "the raw channel is applied"
+    );
     assert_eq!(
         element_text(&rt, "badge").as_deref(),
         Some(t("filter.rawBadge")),
@@ -223,7 +228,10 @@ fn the_collapsed_summary_joins_each_condition_with_the_connector_in_effect() {
         summary.starts_with("name"),
         "the first condition carries no connector word: {summary}"
     );
-    assert!(summary.contains(&or), "the own connector is used: {summary}");
+    assert!(
+        summary.contains(&or),
+        "the own connector is used: {summary}"
+    );
     assert!(
         summary.contains(&format!(" {and} ")),
         "the third condition falls back to the applied logic: {summary}"
@@ -255,7 +263,11 @@ fn the_closed_add_adds_the_first_column_with_its_default_operator() {
         vec![cond("name", "")],
         "React's addEmpty: the first column, its default operator, an empty value"
     );
-    assert_eq!(rt.state.open_changes, vec![true], "the closed add also opens");
+    assert_eq!(
+        rt.state.open_changes,
+        vec![true],
+        "the closed add also opens"
+    );
 }
 
 #[test]
@@ -294,13 +306,19 @@ fn the_open_panel_without_the_dbr04_channels_keeps_the_prew_mode_row_hidden() {
     }
     .open_panel();
     let rt = runtime(probe, DESIGN, true);
-    assert!(rt.find("filter-logic-and").is_some(), "the structured pane is the panel");
+    assert!(
+        rt.find("filter-logic-and").is_some(),
+        "the structured pane is the panel"
+    );
     assert!(
         rt.find("filter-mode-structured").is_none(),
         "a caller that offers no modes renders the panel it always had"
     );
     assert!(rt.find("filter-raw-sql-pane").is_none(), "no raw pane");
-    assert!(rt.find("filter-any-column-pane").is_none(), "no any-column pane");
+    assert!(
+        rt.find("filter-any-column-pane").is_none(),
+        "no any-column pane"
+    );
 }
 
 #[test]
@@ -342,12 +360,25 @@ fn the_any_column_pane_applies_the_draft_and_scopes_it() {
     }
     .open_panel();
     let mut rt = runtime(probe, DESIGN, true);
-    assert!(rt.find("filter-any-column-pane").is_some(), "the pane renders");
-    assert!(rt.find("any-column-input").is_some(), "the search field renders");
+    assert!(
+        rt.find("filter-any-column-pane").is_some(),
+        "the pane renders"
+    );
+    assert!(
+        rt.find("any-column-input").is_some(),
+        "the search field renders"
+    );
     let scope = element_text(&rt, "any-column-scope").unwrap_or_default();
-    assert!(scope.contains('7') && scope.contains('3'), "the scope line carries both counts: {scope}");
+    assert!(
+        scope.contains('7') && scope.contains('3'),
+        "the scope line carries both counts: {scope}"
+    );
     click(&mut rt, "any-column-apply");
-    assert_eq!(rt.state.any_applies, vec!["alice".to_owned()], "the draft is applied");
+    assert_eq!(
+        rt.state.any_applies,
+        vec!["alice".to_owned()],
+        "the draft is applied"
+    );
 }
 
 #[test]
@@ -382,9 +413,15 @@ fn the_raw_sql_pane_shows_the_context_and_applies_the_predicate() {
     .open_panel();
     let mut rt = runtime(probe, DESIGN, true);
     assert!(rt.find("filter-raw-sql-pane").is_some(), "the pane renders");
-    assert!(rt.find("raw-where-input").is_some(), "the predicate field renders");
+    assert!(
+        rt.find("raw-where-input").is_some(),
+        "the predicate field renders"
+    );
     let hint = element_text(&rt, "raw-where-hint").unwrap_or_default();
-    assert!(hint.contains("demo · public"), "the hint names where it runs: {hint}");
+    assert!(
+        hint.contains("demo · public"),
+        "the hint names where it runs: {hint}"
+    );
     click(&mut rt, "raw-where-apply");
     assert_eq!(rt.state.raw_applies, vec!["id > 5".to_owned()]);
 }
@@ -481,7 +518,10 @@ fn chips_edit_records_the_row_and_remove_fires() {
     }
     .open_panel();
     let mut rt = runtime(probe, DESIGN, true);
-    assert!(rt.find("filter-row-0").is_some(), "the condition row renders");
+    assert!(
+        rt.find("filter-row-0").is_some(),
+        "the condition row renders"
+    );
     assert!(
         rt.find("filter-connector-0").is_none(),
         "the first condition has no predecessor to name a connector for"
@@ -493,18 +533,21 @@ fn chips_edit_records_the_row_and_remove_fires() {
         "the chip's edit records the row the editor would expand (T056)"
     );
     click(&mut rt, "filter-chip-0-remove");
-    assert_eq!(rt.state.removes, vec![0], "the remove presses with its index");
+    assert_eq!(
+        rt.state.removes,
+        vec![0],
+        "the remove presses with its index"
+    );
 }
 
 #[test]
 fn incomplete_conditions_are_marked_and_block_apply() {
     let probe = Probe {
         columns: default_columns(),
-        draft: vec![cond("name", "alice"), FilterCondition::new(
-            "age",
-            "eq",
-            FilterValue::Single(String::new()),
-        )],
+        draft: vec![
+            cond("name", "alice"),
+            FilterCondition::new("age", "eq", FilterValue::Single(String::new())),
+        ],
         applied: vec![cond("name", "alice")],
         ..Probe::default()
     }
@@ -539,8 +582,7 @@ fn apply_presses_only_when_dirty_and_clears_the_expanded_row() {
     click(&mut rt, "filter-apply");
     assert_eq!(rt.state.applies, 1, "a dirty complete draft applies");
     assert_eq!(
-        rt.state.editor_state.editing_index,
-        None,
+        rt.state.editor_state.editing_index, None,
         "React clears the editing row on Apply"
     );
 
@@ -606,8 +648,14 @@ fn export_and_preview_render_only_when_offered() {
     }
     .open_panel();
     let mut rt = runtime(probe, DESIGN, true);
-    assert!(rt.find("filter-preview-sql").is_some(), "the preview is offered");
-    assert!(rt.find("filter-export-filtered").is_some(), "the export is offered");
+    assert!(
+        rt.find("filter-preview-sql").is_some(),
+        "the preview is offered"
+    );
+    assert!(
+        rt.find("filter-export-filtered").is_some(),
+        "the export is offered"
+    );
     click(&mut rt, "filter-preview-sql");
     click(&mut rt, "filter-export-filtered");
     assert_eq!(rt.state.previews, 1);
@@ -673,8 +721,14 @@ fn the_header_row_is_32pt_and_everything_stays_inside_both_window_sizes() {
                 mode: Some(FilterPanelMode::RawSql),
                 raw_context: Some("demo · public".to_owned()),
                 apply_error: Some("boom".to_owned()),
-                applied: vec![cond("name", "alice"), cond_with_connector("age", "30", FilterConnector::Or)],
-                draft: vec![cond("name", "alice"), cond_with_connector("age", "30", FilterConnector::Or)],
+                applied: vec![
+                    cond("name", "alice"),
+                    cond_with_connector("age", "30", FilterConnector::Or),
+                ],
+                draft: vec![
+                    cond("name", "alice"),
+                    cond_with_connector("age", "30", FilterConnector::Or),
+                ],
                 ..Probe::default()
             }
             .open_panel();
@@ -693,7 +747,10 @@ fn the_header_row_is_32pt_and_everything_stays_inside_both_window_sizes() {
             assert!(x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5);
             for element in rt.elements() {
                 let [x, y, w, h] = element.rect;
-                let key = element.key.clone().unwrap_or_else(|| "<unnamed>".to_owned());
+                let key = element
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| "<unnamed>".to_owned());
                 assert!(
                     x >= -0.5 && y >= -0.5 && x + w <= width + 0.5 && y + h <= height + 0.5,
                     "{key} rect [{x}, {y}, {w}, {h}] leaves {width}x{height} (dark={dark})"
@@ -752,7 +809,9 @@ fn the_summary_text_has_the_three_react_shapes() {
     let or = FilterConnector::Or.label().to_uppercase();
     let text = mixed.summary_text();
     assert!(
-        text.starts_with("name") && text.contains(&format!(" {or} age")) && text.contains(&format!(" {and} city")),
+        text.starts_with("name")
+            && text.contains(&format!(" {or} age"))
+            && text.contains(&format!(" {and} city")),
         "the joined summary reads {text}"
     );
 }
@@ -762,11 +821,22 @@ fn default_operator_and_the_shared_set_follow_the_react_tables() {
     assert_eq!(default_operator_for_column(Some("text"), None), "eq");
     assert_eq!(default_operator_for_column(Some("number"), None), "eq");
     assert_eq!(default_operator_for_column(Some("boolean"), None), "eq");
-    assert_eq!(default_operator_for_column(None, None), "eq", "unknown falls back to eq");
+    assert_eq!(
+        default_operator_for_column(None, None),
+        "eq",
+        "unknown falls back to eq"
+    );
     // The hints path takes precedence over the type string.
     let hints = CellTypeHints::default();
-    assert_eq!(default_operator_for_column(Some("custom"), Some(&hints)), "eq");
-    assert_eq!(SHARED_FILTER_OPERATORS.len(), 19, "the ten existing plus the nine shared extensions");
+    assert_eq!(
+        default_operator_for_column(Some("custom"), Some(&hints)),
+        "eq"
+    );
+    assert_eq!(
+        SHARED_FILTER_OPERATORS.len(),
+        19,
+        "the ten existing plus the nine shared extensions"
+    );
     assert_eq!(SHARED_FILTER_OPERATORS.first(), Some(&"eq"));
     assert_eq!(SHARED_FILTER_OPERATORS.last(), Some(&"isNotEmpty"));
 }

@@ -8,26 +8,15 @@ use std::cell::RefCell;
 
 struct Adapter;
 
-impl DesktopAdapter for Adapter {
+datazen_ui_api::default_desktop_ports!(Adapter, except QueryPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Adapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        panic!("a query tool cannot read or execute through the editor effect")
-    }
-
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        panic!("a query tool cannot commit through the editor effect")
-    }
-
+impl datazen_ui_api::ports::QueryPort for Adapter {
     fn native_query_tool_target(&self) -> Option<NativeQueryToolTarget> {
         Some(NativeQueryToolTarget {
             live_generation: 42,
@@ -47,6 +36,25 @@ impl DesktopAdapter for Adapter {
         })
     }
 }
+
+impl datazen_ui_api::ports::TablePort for Adapter {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("a query tool cannot read or execute through the editor effect")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("a query tool cannot commit through the editor effect")
+    }
+}
+
+impl DesktopAdapter for Adapter {}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {

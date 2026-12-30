@@ -4,12 +4,11 @@ use datazen_ui_api::{
     build_safe_table_sql_template, generate_table_sql_with_fallbacks,
     native_navigator_objects::{Attachment, Operation, Pending, Reply},
     DatabaseRegistry, DatabaseTypeMeta, GenerateFallbackOptions, GeneratedSqlType,
-    NativeQueryDatabase, NativeRelationKind, NativeStructureTarget, TableContext,
-    TableSqlActionKind,
+    NativeQueryDatabase, NativeStructureTarget, TableContext, TableSqlActionKind,
 };
 use rune::Tx;
 
-use super::{consume, current, Authority, Request, Target};
+use super::{consume_current, Authority, Request, Target};
 use crate::views::navigator::native_objects;
 use crate::{
     i18n::t,
@@ -148,179 +147,49 @@ pub(crate) fn live_relation_attachment(
         .then_some(attachment)
 }
 
-pub(crate) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
-    if state.desktop.read_native_safe_mode() != Ok(false) {
-        return None;
-    }
+pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item<AppState>> {
+    use crate::navigator_commands::Action::{DropRelation, Truncate};
     let Target::Table(target) = &request.target else {
-        return None;
+        return Vec::new();
     };
-    let attachment = live_relation_attachment(state, target)?;
-    let kind = state.desktop.native_drop_relation_kind(target)?;
-    let is_view = matches!(
-        kind,
-        NativeRelationKind::View | NativeRelationKind::MaterializedView
-    );
-
-    // Reuse the migrated React menu builder for the destructive item identity,
-    // localized label and final danger section placement.
-    let labels = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeContextMenuLabels {
-        drop: t("schemaTree.drop").to_owned(),
-        drop_view: t("schemaTree.dropView").to_owned(),
-        ..Default::default()
-    };
-    let mut handlers = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeMenuSlots::empty();
-    handlers.on_drop = Some(());
-    let entries = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::build_schema_tree_context_menu_items(
-        crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::BuildSchemaTreeMenuArgs {
-            kind: if is_view {
-                crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::View
-            } else {
-                crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::Table
-            },
-            labels: &labels,
-            handlers,
-            read_only: false,
-            safe_mode: false,
-            show_open_structure: false,
-            show_er_focus: false,
-            show_export: Some(false),
-            show_batch_export: Some(false),
-            show_new_table: false,
-            category_id: None,
-            features: Default::default(),
-        },
-    );
-    let (id, label) = entries.into_iter().find_map(|entry| {
-        match entry {
-        crate::views::navigator::use_navigator_context_menus::deps::native_menu::MenuNode::Item {
-            id,
-            label,
-            ..
-        } if id == if is_view { "drop-view" } else { "drop" } => Some((id, label)),
-        _ => None,
+    if state.desktop.read_native_safe_mode() != Ok(false) {
+        return Vec::new();
     }
-    })?;
-    let lease = Rc::clone(&request.lease);
-    let opener = request.opener.clone();
-    let expected = target.clone();
-    let expected_owner = request.owner.clone();
-    Some(
-        Item::new(label).on_select_tx(move |state: &mut AppState, tx| {
-            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
-            else {
+    let Some(attachment) = live_relation_attachment(state, target) else {
+        return Vec::new();
+    };
+
+    // Match the tree menu's danger group: truncate precedes drop.
+    let truncate = state
+        .desktop
+        .native_truncate_table_available(target)
+        .then(|| Truncate(target.clone()));
+    let drop = state
+        .desktop
+        .native_drop_relation_kind(target)
+        .map(|kind| DropRelation(target.clone(), kind));
+    truncate.into_iter().chain(drop).map(|action| {
+        let lease = Rc::clone(&request.lease);
+        let expected = target.clone();
+        let owner = request.owner.clone();
+        let attachment = attachment.clone();
+        Item::new(super::confirmation::label(&action)).on_select_tx(move |state: &mut AppState, tx| {
+            let Some(request) = consume_current(state, &lease) else {
                 return;
             };
-            let (Target::Table(current_target), Authority::Live(token)) =
-                (request.target, request.owner)
-            else {
-                return;
-            };
-            if current_target != expected
-                || Authority::Live(token.clone()) != expected_owner
-                || state.desktop.native_drop_relation_kind(&expected) != Some(kind)
-                || !state
-                    .navigator_objects
-                    .current(state)
-                    .is_some_and(|current| {
-                        current.attachment_token == token && current == &attachment
-                    })
+            if request.owner != owner
+                || !matches!(request.target, Target::Table(t) if t == expected)
+                || !matches!(request.owner, Authority::Live(token) if token == attachment.attachment_token)
+                || state.navigator_objects.current(state) != Some(&attachment)
             {
                 return;
             }
-            crate::native_drop_relation::open(
-                state,
-                expected.clone(),
-                kind,
-                attachment.attachment_token.clone(),
-                opener.clone(),
-                tx.by_keys() || tx.focus_visible(),
-                tx,
+            // Opening the confirmation rechecks action availability and relation kind.
+            super::confirmation::open(
+                state, action.clone(), attachment.attachment_token.clone(), request.opener, tx,
             );
-        }),
-    )
-}
-
-pub(crate) fn truncate_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
-    if state.desktop.read_native_safe_mode() != Ok(false) {
-        return None;
-    }
-    let Target::Table(target) = &request.target else {
-        return None;
-    };
-    let attachment = live_relation_attachment(state, target)?;
-    if !state.desktop.native_truncate_table_available(target) {
-        return None;
-    }
-    let labels = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeContextMenuLabels {
-        truncate: t("schemaTree.truncate").to_owned(),
-        ..Default::default()
-    };
-    let mut handlers = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeMenuSlots::empty();
-    handlers.on_truncate = Some(());
-    let entries = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::build_schema_tree_context_menu_items(
-        crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::BuildSchemaTreeMenuArgs {
-            kind: crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::Table,
-            labels: &labels,
-            handlers,
-            read_only: false,
-            safe_mode: false,
-            show_open_structure: false,
-            show_er_focus: false,
-            show_export: Some(false),
-            show_batch_export: Some(false),
-            show_new_table: false,
-            category_id: None,
-            features: Default::default(),
-        },
-    );
-    let (id, label) = entries.into_iter().find_map(|entry| {
-        match entry {
-        crate::views::navigator::use_navigator_context_menus::deps::native_menu::MenuNode::Item {
-            id,
-            label,
-            ..
-        } if id == "truncate" => Some((id, label)),
-        _ => None,
-    }
-    })?;
-    let lease = Rc::clone(&request.lease);
-    let opener = request.opener.clone();
-    let expected = target.clone();
-    let expected_owner = request.owner.clone();
-    Some(
-        Item::new(label).on_select_tx(move |state: &mut AppState, tx| {
-            let Some(request) = consume(state, &lease).filter(|request| current(state, request))
-            else {
-                return;
-            };
-            let (Target::Table(current_target), Authority::Live(token)) =
-                (request.target, request.owner)
-            else {
-                return;
-            };
-            if current_target != expected
-                || Authority::Live(token.clone()) != expected_owner
-                || !state.desktop.native_truncate_table_available(&expected)
-                || !state
-                    .navigator_objects
-                    .current(state)
-                    .is_some_and(|current| {
-                        current.attachment_token == token && current == &attachment
-                    })
-            {
-                return;
-            }
-            crate::native_truncate_table::open(
-                state,
-                expected.clone(),
-                attachment.attachment_token.clone(),
-                opener.clone(),
-                tx.by_keys() || tx.focus_visible(),
-                tx,
-            );
-        }),
-    )
+        })
+    }).collect()
 }
 
 fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
@@ -354,10 +223,7 @@ fn take_target(
     state: &mut AppState,
     lease: &Rc<()>,
 ) -> Option<(Attachment, NativeStructureTarget)> {
-    let request = consume(state, lease)?;
-    if !current(state, &request) {
-        return None;
-    }
+    let request = consume_current(state, lease)?;
     let (Target::Table(target), Authority::Live(token)) = (request.target, request.owner) else {
         return None;
     };

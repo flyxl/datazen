@@ -533,13 +533,15 @@ fn navigator_fits_both_window_sizes_in_both_themes() {
 #[test]
 fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
     struct NoAdapterAccess;
-    impl DesktopAdapter for NoAdapterAccess {
+    datazen_ui_api::default_desktop_ports!(NoAdapterAccess);
+
+    impl datazen_ui_api::ports::ConnectionPort for NoAdapterAccess {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             panic!("Copy Name must never reread saved profiles")
         }
-        fn begin_job(&mut self, _: AdapterJob) -> bool {
-            panic!("Copy Name must not launch any adapter job or open a session")
-        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for NoAdapterAccess {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -550,8 +552,15 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
         ) -> Result<TablePage, String> {
             panic!("Copy Name must not read any table")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("Copy Name must not write any table")
+        }
+    }
+
+    impl DesktopAdapter for NoAdapterAccess {
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("Copy Name must not launch any adapter job or open a session")
         }
     }
 
@@ -655,10 +664,25 @@ fn mounted_connection_menu_copies_only_displayed_name_without_adapter_access() {
 #[test]
 fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sql_session() {
     struct CatalogOnly;
-    impl DesktopAdapter for CatalogOnly {
+    datazen_ui_api::default_desktop_ports!(CatalogOnly, except QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for CatalogOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             panic!("New Query must not reread profiles or credentials")
         }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for CatalogOnly {
+        fn native_editor_profile(
+            &self,
+            engine: &str,
+        ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'_>> {
+            use datazen_ui_api::native_navigator_objects::EditorProfile;
+            let active_engine = &connections(2)[1].engine;
+            (engine.eq_ignore_ascii_case(active_engine) || engine == "test-worksheet")
+                .then_some(EditorProfile::Sql)
+        }
+
         fn native_query_database_context(&self) -> Option<QueryDatabaseContext> {
             Some(QueryDatabaseContext {
                 current: NativeQueryDatabase {
@@ -668,9 +692,9 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
                 choices: vec!["app".into(), "selected".into()],
             })
         }
-        fn begin_job(&mut self, _: AdapterJob) -> bool {
-            panic!("New Query must not connect or execute SQL")
-        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for CatalogOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -681,8 +705,15 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
         ) -> Result<TablePage, String> {
             panic!("New Query must not read rows")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("New Query must not write rows")
+        }
+    }
+
+    impl DesktopAdapter for CatalogOnly {
+        fn begin_job(&mut self, _: AdapterJob) -> bool {
+            panic!("New Query must not connect or execute SQL")
         }
     }
 
@@ -715,6 +746,22 @@ fn mounted_connection_menu_new_query_only_opens_a_blank_draft_for_the_current_sq
         assert!(has(rt, "navigator-connection-context-menu"));
     };
     let item = "navigator-connection-context-item0";
+
+    // Only the advertised capability decides whether a future provider gets
+    // New Query. The profile alone still cannot grant a session.
+    for (engine, title) in [
+        ("test-worksheet", "common.newQuery"),
+        ("test-unsupported", "common.copyName"),
+    ] {
+        let (mut rt, draft) = workspace();
+        rt.state.desktop_connections.as_mut().unwrap()[1].engine = engine.into();
+        rt.invalidate();
+        settle(&mut rt);
+        open(&mut rt, "c01");
+        assert_eq!(row_text(&rt, item).as_deref(), Some(t(title)));
+        assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(draft));
+        assert_eq!(rt.state.sql.doc(), "select 123;");
+    }
 
     let (mut rt, draft) = workspace();
     open(&mut rt, "c01");
@@ -767,10 +814,35 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         replies: VecDeque<Delivery>,
     }
     struct Port(Rc<RefCell<PortState>>);
-    impl DesktopAdapter for Port {
+    datazen_ui_api::default_desktop_ports!(Port, except SqlWorkspacePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(connections(2))
         }
+    }
+
+    impl datazen_ui_api::ports::SqlWorkspacePort for Port {
+        fn supports_native_sql_close(&self) -> bool {
+            true
+        }
+
+        fn native_sql_close_owner(&self) -> Option<Owner> {
+            self.0.borrow().owner.clone()
+        }
+
+        fn begin_native_sql_close(&mut self, request: Request) -> Result<(), Outcome> {
+            assert_eq!(self.0.borrow().owner.as_ref(), Some(&request.owner));
+            self.0.borrow_mut().requests.push(request);
+            Ok(())
+        }
+
+        fn poll_native_sql_close(&mut self) -> Option<Delivery> {
+            self.0.borrow_mut().replies.pop_front()
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Port {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -781,24 +853,13 @@ fn mounted_sqlite_disconnect_waits_for_exact_ack_and_preserves_reopened_owner() 
         ) -> Result<TablePage, String> {
             panic!("disconnect must not read table rows")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("disconnect must not write table rows")
         }
-        fn supports_native_sql_close(&self) -> bool {
-            true
-        }
-        fn native_sql_close_owner(&self) -> Option<Owner> {
-            self.0.borrow().owner.clone()
-        }
-        fn begin_native_sql_close(&mut self, request: Request) -> Result<(), Outcome> {
-            assert_eq!(self.0.borrow().owner.as_ref(), Some(&request.owner));
-            self.0.borrow_mut().requests.push(request);
-            Ok(())
-        }
-        fn poll_native_sql_close(&mut self) -> Option<Delivery> {
-            self.0.borrow_mut().replies.pop_front()
-        }
     }
+
+    impl DesktopAdapter for Port {}
 
     let owner = Owner {
         connection_id: "c00".into(),
@@ -920,10 +981,36 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
     use std::{cell::RefCell, rc::Rc};
 
     struct Port(Rc<RefCell<Owner>>);
-    impl DesktopAdapter for Port {
+    datazen_ui_api::default_desktop_ports!(Port, except QueryPort, SqlWorkspacePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(connections(2))
         }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for Port {
+        fn native_editor_profile(
+            &self,
+            engine: &str,
+        ) -> Option<datazen_ui_api::native_navigator_objects::EditorProfile<'_>> {
+            use datazen_ui_api::native_navigator_objects::{EditorProfile, FileCatalog};
+            engine
+                .eq_ignore_ascii_case(&connections(1)[0].engine)
+                .then_some(EditorProfile::File(FileCatalog {
+                    engine: "test-file",
+                    name: "primary",
+                }))
+        }
+    }
+
+    impl datazen_ui_api::ports::SqlWorkspacePort for Port {
+        fn native_sql_close_owner(&self) -> Option<Owner> {
+            Some(self.0.borrow().clone())
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Port {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -934,12 +1021,13 @@ fn navigator_structure_secondary_rejects_ambiguous_catalog_and_replaced_pool() {
         ) -> Result<TablePage, String> {
             panic!("bare read")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("write")
         }
-        fn native_sql_close_owner(&self) -> Option<Owner> {
-            Some(self.0.borrow().clone())
-        }
+    }
+
+    impl DesktopAdapter for Port {
         fn begin_job(&mut self, _: AdapterJob) -> bool {
             panic!("stale menu dispatched a job")
         }

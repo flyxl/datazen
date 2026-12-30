@@ -1,5 +1,6 @@
 //! Date selection for the precise cell that opened the table context menu.
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, Timelike};
@@ -14,9 +15,11 @@ use super::{
     temporal_edit,
 };
 use crate::{
+    components::data_table::set_value_date_dialog::{
+        self, PickerKind, SetValueDateAction, SetValueDateDialogVm,
+    },
     i18n::t,
     ui::{dialog::focused_enter, kit::kit, temporal_input::TemporalKind},
-    views::set_value_date_dialog::{self, PickerKind, SetValueDateAction, SetValueDateDialogVm},
     AppState,
 };
 
@@ -232,8 +235,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .variant(IconButtonVariant::Ghost)
             .label(t("dataTable.pickDate"))
             .on_press_tx(toggle_calendar)
-            .build(k)
-            .key(BUTTON),
+            .build_keyed(k, BUTTON),
         BUTTON.into(),
         toggle_calendar,
     );

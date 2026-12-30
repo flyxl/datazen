@@ -27,11 +27,15 @@ fn mounted_indexes_distinguish_loading_failure_and_loaded_empty() {
     };
 
     struct StructurePort;
-    impl DesktopAdapter for StructurePort {
+    datazen_ui_api::default_desktop_ports!(StructurePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for StructurePort {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for StructurePort {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -46,7 +50,9 @@ fn mounted_indexes_distinguish_loading_failure_and_loaded_empty() {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("not a write fixture".into())
         }
+    }
 
+    impl DesktopAdapter for StructurePort {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             matches!(job, AdapterJob::ReadStructure { .. })
         }

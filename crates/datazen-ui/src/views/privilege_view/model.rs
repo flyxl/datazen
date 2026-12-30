@@ -6,7 +6,6 @@ use std::rc::Rc;
 use rune::TextEdit;
 
 /// React `PrivilegeGrant`.
-#[allow(dead_code)] // view VM; consumer: the privilege host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivilegeGrantVm {
     pub grantee: String,
@@ -16,7 +15,6 @@ pub struct PrivilegeGrantVm {
 }
 
 /// React `ViewMode`.
-#[allow(dead_code)] // view VM; consumer: the privilege host (not wired).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewMode {
     #[default]
@@ -26,7 +24,6 @@ pub enum ViewMode {
 
 /// A tree node used by both views: a label at a depth with optional count and
 /// an optional list of privilege leaves.
-#[allow(dead_code)] // render VM; consumer: the tree renderer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivilegeNode {
     pub key: String,
@@ -41,7 +38,7 @@ pub struct PrivilegeNode {
 }
 
 /// React `buildUserTree` + the sorted user list, folded into render nodes.
-#[allow(dead_code)] // pure rule; pinned by the privilege tests.
+// pure rule; pinned by the privilege tests.
 pub fn build_user_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
     // user → dbKey → schema → table → privileges
     let mut tree: BTreeMap<
@@ -179,7 +176,7 @@ fn schema_node(schema: &str, tables: BTreeMap<String, Vec<String>>, depth: usize
 }
 
 /// React `buildObjectTree`, folded into render nodes.
-#[allow(dead_code)] // pure rule; pinned by the privilege tests.
+// pure rule; pinned by the privilege tests.
 pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
     // dbKey → schema → table → user → privileges
     let mut tree: BTreeMap<
@@ -284,7 +281,6 @@ pub fn build_object_tree(grants: &[PrivilegeGrantVm]) -> Vec<PrivilegeNode> {
 }
 
 /// Every host command the privilege view can request.
-#[allow(dead_code)] // host port; consumer: the content-view host (not wired).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrivilegeAction {
     Load,
@@ -314,14 +310,9 @@ pub enum PrivilegeAction {
     CloseGrantDialog,
 }
 
-#[allow(dead_code)] // host port; consumer: the content-view host (not wired).
-pub struct PrivilegeHostPort<S> {
-    pub on_action: Option<Rc<dyn Fn(&mut S, PrivilegeAction) + 'static>>,
-}
-
-impl<S> Default for PrivilegeHostPort<S> {
-    fn default() -> Self {
-        Self { on_action: None }
+crate::defaults::state_with_defaults! {
+    pub struct PrivilegeHostPort<S> {
+        pub on_action: Option<Rc<dyn Fn(&mut S, PrivilegeAction) + 'static>>,
     }
 }
 
@@ -333,49 +324,28 @@ impl<S: 'static> PrivilegeHostPort<S> {
     }
 }
 
-/// The view's state slice (React's `useState` values).
-#[allow(dead_code)] // view VM; consumer: the content-view host (not wired).
-#[derive(Clone, Debug)]
-pub struct PrivilegeVm {
-    pub db_session_id: String,
-    pub database: Option<String>,
-    pub grants: Vec<PrivilegeGrantVm>,
-    pub loading: bool,
-    pub error: Option<String>,
-    pub view_mode: ViewMode,
-    pub sql: TextEdit,
-    pub running: bool,
-    pub run_message: Option<String>,
-    pub action_error: Option<String>,
-    pub show_grant: bool,
-    pub grant_user: Option<String>,
-    /// Whether the connection declares the `drop_user` command.
-    pub supports_drop_user: bool,
-    pub read_only: bool,
-    pub revoke_table_privilege: bool,
-    pub expanded: BTreeSet<Vec<String>>,
-}
-
-impl Default for PrivilegeVm {
-    fn default() -> Self {
-        Self {
-            db_session_id: String::new(),
-            database: None,
-            grants: Vec::new(),
-            loading: false,
-            error: None,
-            view_mode: ViewMode::ByUser,
-            sql: TextEdit::new("GRANT SELECT ON TABLE schema.table TO role;".to_owned()),
-            running: false,
-            run_message: None,
-            action_error: None,
-            show_grant: false,
-            grant_user: None,
-            supports_drop_user: false,
-            read_only: false,
-            revoke_table_privilege: false,
-            expanded: BTreeSet::new(),
-        }
+crate::defaults::state_with_defaults! {
+    /// The view's state slice (React's `useState` values).
+    #[derive(Clone, Debug)]
+    pub struct PrivilegeVm {
+        pub db_session_id: String,
+        pub database: Option<String>,
+        pub grants: Vec<PrivilegeGrantVm>,
+        pub loading: bool,
+        pub error: Option<String>,
+        pub view_mode: ViewMode = ViewMode::ByUser,
+        pub sql: TextEdit =
+            TextEdit::new("GRANT SELECT ON TABLE schema.table TO role;".to_owned()),
+        pub running: bool,
+        pub run_message: Option<String>,
+        pub action_error: Option<String>,
+        pub show_grant: bool,
+        pub grant_user: Option<String>,
+        /// Whether the connection declares the `drop_user` command.
+        pub supports_drop_user: bool,
+        pub read_only: bool,
+        pub revoke_table_privilege: bool,
+        pub expanded: BTreeSet<Vec<String>> = BTreeSet::new(),
     }
 }
 
@@ -409,7 +379,7 @@ impl PrivilegeVm {
     }
 
     /// React `uniqueGrantees` — sorted distinct grantees for the grant dialog.
-    #[allow(dead_code)] // pure rule; pinned by the privilege tests.
+    // pure rule; pinned by the privilege tests.
     pub fn unique_grantees(&self) -> Vec<String> {
         let mut users: Vec<String> = self.grants.iter().map(|g| g.grantee.clone()).collect();
         users.sort();

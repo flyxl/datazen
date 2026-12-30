@@ -40,12 +40,13 @@
 // The production consumers are the Data Sync result step (T247) and the
 // compare step's own summary slot; until then the component tests are the
 // only callers.
-#![allow(dead_code)] // reusable component; wired by T247/T268
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::typography::styled_text;
+use rune::{row, text, El, TextStyle, Tx};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -74,44 +75,28 @@ impl<S: 'static> CompareSummary<S> {
         }
     }
 
-    /// The host's `copied` cell value for this frame.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
+    crate::ui::setters! {
+        /// The host's `copied` cell value for this frame.
+        pub copied: bool;
+        /// `explainLoading` — the explain button's disabled flag.
+        pub explain_loading: bool;
     }
 
-    /// `onCopyReport` — optional in React; wiring it mounts the button.
-    pub fn on_copy_report(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_copy_report = Some(Rc::new(f));
-        self
-    }
-
-    /// `onCopyReport` for native hosts that need the event transaction to
-    /// write the clipboard.
-    pub fn on_copy_report_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy_report_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onExplainDiff` — optional; wiring it mounts the button.
-    pub fn on_explain_diff(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_explain_diff = Some(Rc::new(f));
-        self
-    }
-
-    /// `explainLoading` — the explain button's disabled flag.
-    pub fn explain_loading(mut self, loading: bool) -> Self {
-        self.explain_loading = loading;
-        self
+    crate::ui::callbacks! {
+        /// `onCopyReport` — optional in React; wiring it mounts the button.
+        on_copy_report(&mut S);
+        /// `onCopyReport` for native hosts that need the event transaction to
+        /// write the clipboard.
+        on_copy_report_tx(&mut S, &mut Tx);
+        /// `onExplainDiff` — optional; wiring it mounts the button.
+        on_explain_diff(&mut S);
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let stats = &self.stats;
 
-        let mut strip = row()
-            .key("data-sync-summary")
-            .w_full()
+        let mut strip = crate::ui::layout::full_row("data-sync-summary")
             .items_center()
             .flex_wrap()
             .gaps(4.0, 16.0)
@@ -129,32 +114,32 @@ impl<S: 'static> CompareSummary<S> {
             .child(
                 text(count_of("sync.summaryInserts", stats.inserts))
                     .key("data-sync-summary-inserts")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(k.c.text_accent),
             )
             .child(
                 text(count_of("sync.summaryUpdates", stats.updates))
                     .key("data-sync-summary-updates")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(k.c.text_accent),
             )
             .child(
                 text(count_of("sync.summaryDeletes", stats.deletes))
                     .key("data-sync-summary-deletes")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(k.c.danger.fg),
             )
             .child(
                 text(count_of("sync.summaryUnchanged", stats.unchanged_tables))
                     .key("data-sync-summary-unchanged")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(k.c.text_muted),
             );
         if stats.incompatible > 0 {
             strip = strip.child(
                 text(count_of("sync.summaryIncompatible", stats.incompatible))
                     .key("data-sync-summary-incompatible")
-                    .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                    .font(crate::ui::typography::SMALL)
                     .color(k.c.warning.fg),
             );
         }
@@ -174,17 +159,14 @@ impl<S: 'static> CompareSummary<S> {
                     t("sync.copyReport")
                 };
                 actions = actions.child(
-                    Button::new(label.clone())
+                    Button::new(label)
                         .label_with(move |_, ink| {
-                            text(label)
-                                .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                                .color(ink)
+                            styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink)
                         })
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
                         .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
-                        .build(&k)
-                        .key("data-sync-copy-report")
+                        .build_keyed(&k, "data-sync-copy-report")
                         .h(28.0)
                         .px(9.0),
                 );
@@ -195,17 +177,14 @@ impl<S: 'static> CompareSummary<S> {
                     t("sync.copyReport")
                 };
                 actions = actions.child(
-                    Button::new(label.clone())
+                    Button::new(label)
                         .label_with(move |_, ink| {
-                            text(label)
-                                .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                                .color(ink)
+                            styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink)
                         })
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
                         .on_press(move |s: &mut S| callback(s))
-                        .build(&k)
-                        .key("data-sync-copy-report")
+                        .build_keyed(&k, "data-sync-copy-report")
                         .h(28.0)
                         .px(9.0),
                 );
@@ -213,18 +192,15 @@ impl<S: 'static> CompareSummary<S> {
             if let Some(callback) = self.on_explain_diff.clone() {
                 let label = t("sync.explainDiff");
                 actions = actions.child(
-                    Button::new(label.clone())
+                    Button::new(label)
                         .label_with(move |_, ink| {
-                            text(label)
-                                .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                                .color(ink)
+                            styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink)
                         })
                         .variant(ButtonVariant::Outline)
                         .control_size(ControlSize::Small)
                         .disabled(self.explain_loading)
                         .on_press(move |s: &mut S| callback(s))
-                        .build(&k)
-                        .key("data-sync-explain-diff")
+                        .build_keyed(&k, "data-sync-explain-diff")
                         .h(28.0),
                 );
             }

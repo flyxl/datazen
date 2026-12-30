@@ -1,28 +1,25 @@
 //! Redis-only controls inside the native connection dialog.
 use super::{field_label, form_input, AppState, El};
-use datazen_ui_api::native_kv::RedisTopology;
+use crate::state_def::ProbeState;
+use datazen_ui_api::native_kv::{KvProbeError, KvTopology};
 use rune::{
     col, row, text,
-    tok::{self, type_},
+    tok::{self},
     TextEdit,
 };
 
 pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    if state.connection_engine.text.trim() != "redis" {
+    if state.connection_engine.text.trim() != datazen_ui_api::native_kv::WORKBENCH_ENGINE {
         return col();
     }
     let option = |key: &str, title: String| {
-        row()
-            .key(key.to_owned())
+        crate::ui::button::action(key.to_owned(), &title)
             .h(28.0)
             .px(8.0)
             .center_y()
             .radius(crate::ui::BUTTON_RADIUS)
             .fill(theme.control_off)
-            .label(&title)
-            .role("button")
-            .focusable(true)
-            .child(text(title).font(type_::LABEL).color(theme.text))
+            .child(crate::ui::typography::label(theme, title))
     };
     let input =
         |key: &str, label: &str, field: &TextEdit, edit: fn(&mut AppState) -> &mut TextEdit| {
@@ -31,7 +28,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .child(field_label(label, theme))
                 .child(form_input(key, field, theme, dark, edit))
         };
-    let settings = &state.redis_form_options;
+    let settings = &state.kv_draft;
     let mut section = col().key("native-redis-connection-options").gap(7.0).child(
         row()
             .gap(8.0)
@@ -41,16 +38,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     "native-redis-topology",
                     format!("Topology: {}", settings.topology.label()),
                 )
-                .on_press(|s: &mut AppState| {
-                    s.redis_form_options.topology = s.redis_form_options.topology.next()
-                }),
+                .on_press(|s: &mut AppState| s.kv_draft.topology = s.kv_draft.topology.next()),
             )
             .child(
                 option(
                     "native-redis-tls",
                     format!("TLS: {}", if settings.tls { "on" } else { "off" }),
                 )
-                .on_press(|s: &mut AppState| s.redis_form_options.tls = !s.redis_form_options.tls),
+                .on_press(|s: &mut AppState| s.kv_draft.tls = !s.kv_draft.tls),
             )
             .child(
                 option(
@@ -60,25 +55,23 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         if settings.read_only { "on" } else { "off" }
                     ),
                 )
-                .on_press(|s: &mut AppState| {
-                    s.redis_form_options.read_only = !s.redis_form_options.read_only
-                }),
+                .on_press(|s: &mut AppState| s.kv_draft.read_only = !s.kv_draft.read_only),
             ),
     );
-    if settings.topology == RedisTopology::Sentinel {
+    if settings.topology == KvTopology::Sentinel {
         section = section.child(input(
             "native-redis-sentinel-master",
             "Sentinel master name",
-            &state.redis_form_master,
-            |s| &mut s.redis_form_master,
+            &state.kv_draft.master,
+            |s| &mut s.kv_draft.master,
         ));
     }
-    if settings.topology != RedisTopology::Standalone {
+    if settings.topology != KvTopology::Standalone {
         section = section.child(input(
             "native-redis-nodes",
             "Optional node addresses (host:port, comma-separated)",
-            &state.redis_form_nodes,
-            |s| &mut s.redis_form_nodes,
+            &state.kv_draft.nodes,
+            |s| &mut s.kv_draft.nodes,
         ));
     }
     if settings.tls {
@@ -86,32 +79,37 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             .child(input(
                 "native-redis-ca",
                 "CA certificate (optional PEM path)",
-                &state.redis_form_ca,
-                |s| &mut s.redis_form_ca,
+                &state.kv_draft.ca,
+                |s| &mut s.kv_draft.ca,
             ))
             .child(input(
                 "native-redis-client-cert",
                 "Client certificate (optional PEM path)",
-                &state.redis_form_cert,
-                |s| &mut s.redis_form_cert,
+                &state.kv_draft.cert,
+                |s| &mut s.kv_draft.cert,
             ))
             .child(input(
                 "native-redis-client-key",
                 "Client private key (optional PEM path)",
-                &state.redis_form_key,
-                |s| &mut s.redis_form_key,
+                &state.kv_draft.key,
+                |s| &mut s.kv_draft.key,
             ));
     }
-    let status = if state.redis_probe_pending {
-        Some("Testing Redis…".to_string())
-    } else {
-        state
-            .redis_probe_result
-            .as_ref()
-            .map(|result| match result {
-                Ok(()) => "Redis connection succeeded for the tested settings.".into(),
-                Err(error) => error.clone(),
-            })
+    let status = match settings.probe {
+        ProbeState::Idle => None,
+        ProbeState::Pending => Some("Testing Redis…"),
+        ProbeState::Finished(Ok(())) => Some("Redis connection succeeded for the tested settings."),
+        ProbeState::Finished(Err(error)) => Some(match error {
+            KvProbeError::DraftRejected => {
+                "Unable to test Redis. Check the address, topology and TLS fields."
+            }
+            KvProbeError::Unavailable => "The Redis connection test is unavailable.",
+            KvProbeError::NotLinked => "Redis is not linked.",
+            KvProbeError::TimedOut => "Redis connection test timed out.",
+            KvProbeError::Failed => {
+                "Redis connection failed. Check the address, credentials and TLS settings."
+            }
+        }),
     };
     if let Some(status) = status {
         section = section.child(text(status).key("native-redis-probe-status").wrap());

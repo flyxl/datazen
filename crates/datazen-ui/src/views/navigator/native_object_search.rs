@@ -1,7 +1,7 @@
 //! The read/open subset of the original object search on the connected Native catalog.
 use std::{collections::HashMap, rc::Rc};
 
-use datazen_ui_api::{Catalog, ConnectionProfile, TabKind};
+use datazen_ui_api::{Catalog, ConnectionProfile};
 use rune::{El, TextEdit};
 
 use super::global_object_search::{
@@ -112,10 +112,7 @@ impl AppState {
             || self.connect_loading.is_some()
             || self.desktop_catalog.is_none()
             || self.native_kv.is_some()
-            || (self
-                .tabs
-                .selected()
-                .is_some_and(|tab| tab.kind == TabKind::Table)
+            || (self.tabs.selected_table().is_some()
                 && (self.grid.editing || self.grid.dirty_cells() != 0))
         {
             return None;
@@ -144,10 +141,7 @@ impl AppState {
         let Some(catalog) = self.desktop_catalog.as_ref() else {
             return;
         };
-        let profile = self
-            .desktop_connections
-            .as_ref()
-            .and_then(|rows| rows.iter().find(|profile| profile.id == scope.connection));
+        let profile = self.desktop_profile(&scope.connection);
         let index = catalog_index(&scope, catalog, profile);
         self.close_navigator_value_search();
         self.native_object_search.epoch = self.native_object_search.epoch.wrapping_add(1);

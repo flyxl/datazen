@@ -15,24 +15,14 @@ pub const DATA_SYNC_RUN_STATE_SURFACE: [&str; 6] = [
     "DATA_SYNC_RUN_STATE_GAP",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataSyncExecutionOutcome {
-    NotStarted,
-    Committed,
-    PartiallyApplied,
-    RolledBack,
-    Unknown,
-}
-
-impl DataSyncExecutionOutcome {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NotStarted => "not_started",
-            Self::Committed => "committed",
-            Self::PartiallyApplied => "partially_applied",
-            Self::RolledBack => "rolled_back",
-            Self::Unknown => "unknown",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DataSyncExecutionOutcome {
+        NotStarted => "not_started",
+        Committed => "committed",
+        PartiallyApplied => "partially_applied",
+        RolledBack => "rolled_back",
+        Unknown => "unknown",
     }
 }
 

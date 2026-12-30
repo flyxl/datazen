@@ -114,7 +114,6 @@ pub(super) fn submit_restore(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(super) fn poll_restore(state: &mut AppState, tx: &mut Tx) -> bool {
-    use std::sync::mpsc::TryRecvError;
     if state.restore_staging.is_some() {
         match state.desktop.poll_backup_window_restore_input() {
             Some(Ok(())) => state.restore_confirm = state.restore_staging.take(),
@@ -130,19 +129,17 @@ pub(super) fn poll_restore(state: &mut AppState, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let Some(result) = state.restore_result.as_ref() else {
+    let Some(result) = crate::worker_reply::take(
+        &mut state.restore_result,
+        tx,
+        POLL,
+        "The restore worker stopped unexpectedly.",
+    ) else {
         return false;
     };
-    match result.try_recv() {
-        Err(TryRecvError::Empty) => {
-            tx.wake_after(POLL);
-            return false;
-        }
-        Err(TryRecvError::Disconnected) => {
-            fail(state, tx, "The restore worker stopped unexpectedly.")
-        }
-        Ok(Err(message)) => fail(state, tx, &message),
-        Ok(Ok(())) => {
+    match result {
+        Err(message) => fail(state, tx, &message),
+        Ok(()) => {
             backup_run::finish_restore(
                 &mut state.backup_window_vm,
                 &mut state.backup_window_pump,
@@ -151,7 +148,6 @@ pub(super) fn poll_restore(state: &mut AppState, tx: &mut Tx) -> bool {
             tx.focus("backup-start-restore", true);
         }
     }
-    state.restore_result = None;
     true
 }
 

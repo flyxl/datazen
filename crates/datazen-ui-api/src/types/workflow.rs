@@ -40,55 +40,33 @@ use serde::{Deserialize, Serialize};
 use crate::ai_store_types::{WorkflowExecutionResult, WorkflowVariable};
 use crate::connection_types::Value;
 
-/// React `WorkflowStepType = 'query' | 'command' | 'ai' | 'condition' |
-/// 'foreach' | 'merge' | 'transform'` — the kinds of step a definition can
-/// hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkflowStepType {
-    Query,
-    Command,
-    Ai,
-    Condition,
-    Foreach,
-    Merge,
-    Transform,
-}
-
-impl WorkflowStepType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Query => "query",
-            Self::Command => "command",
-            Self::Ai => "ai",
-            Self::Condition => "condition",
-            Self::Foreach => "foreach",
-            Self::Merge => "merge",
-            Self::Transform => "transform",
-        }
+wire_enum! {
+    /// React `WorkflowStepType = 'query' | 'command' | 'ai' | 'condition' |
+    /// 'foreach' | 'merge' | 'transform'` — the kinds of step a definition can
+    /// hold.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum WorkflowStepType {
+        Query => "query",
+        Command => "command",
+        Ai => "ai",
+        Condition => "condition",
+        Foreach => "foreach",
+        Merge => "merge",
+        Transform => "transform",
     }
 }
 
-/// React `ErrorHandlingConfig.strategy`'s inline union `'abort' | 'skip' |
-/// 'fallback'` — what a step's failure does. React declares it inline with
-/// no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ErrorHandlingStrategy {
-    Abort,
-    Skip,
-    Fallback,
-}
-
-impl ErrorHandlingStrategy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Abort => "abort",
-            Self::Skip => "skip",
-            Self::Fallback => "fallback",
-        }
+wire_enum! {
+    /// React `ErrorHandlingConfig.strategy`'s inline union `'abort' | 'skip' |
+    /// 'fallback'` — what a step's failure does. React declares it inline with
+    /// no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ErrorHandlingStrategy {
+        Abort => "abort",
+        Skip => "skip",
+        Fallback => "fallback",
     }
 }
 
@@ -202,22 +180,14 @@ pub struct WorkflowOutput {
     pub template: Option<String>,
 }
 
-/// React `WorkflowBlockType = 'sessionBlock' | 'transactionBlock'` — the
-/// v2 resource-block kinds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkflowBlockType {
-    SessionBlock,
-    TransactionBlock,
-}
-
-impl WorkflowBlockType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::SessionBlock => "sessionBlock",
-            Self::TransactionBlock => "transactionBlock",
-        }
+wire_enum! {
+    /// React `WorkflowBlockType = 'sessionBlock' | 'transactionBlock'` — the
+    /// v2 resource-block kinds.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum WorkflowBlockType {
+        SessionBlock => "sessionBlock",
+        TransactionBlock => "transactionBlock",
     }
 }
 
@@ -271,23 +241,15 @@ pub struct WorkflowSchedule {
     pub interval_secs: Option<u64>,
 }
 
-/// React `WorkflowDefinition.visibility`'s inline union `'user' |
-/// 'dashboardHidden'` — hidden workflows are dashboard-owned SQL bindings.
-/// React declares it inline with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum WorkflowVisibility {
-    User,
-    DashboardHidden,
-}
-
-impl WorkflowVisibility {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::DashboardHidden => "dashboardHidden",
-        }
+wire_enum! {
+    /// React `WorkflowDefinition.visibility`'s inline union `'user' |
+    /// 'dashboardHidden'` — hidden workflows are dashboard-owned SQL bindings.
+    /// React declares it inline with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum WorkflowVisibility {
+        User => "user",
+        DashboardHidden => "dashboardHidden",
     }
 }
 

@@ -15,7 +15,6 @@ use crate::{
     constants::{APP_FONTS, APP_FONT_FAMILIES},
     i18n::{t, with_language},
     state_def::AppState,
-    views::appearance_section::ThemeMode,
     views::backup_run,
     views::{
         BackupConnection, BackupWindow, BackupWindowEdits, BackupWindowVm, SelectConnectionOutcome,
@@ -492,11 +491,7 @@ fn poll_child(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
 
 fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     with_language(state.builtin_language(), || {
-        let dark = match state.theme_mode() {
-            ThemeMode::Light => false,
-            ThemeMode::Dark => true,
-            ThemeMode::System => cx.system_dark(),
-        };
+        let dark = state.theme_mode().resolve_dark(|| cx.system_dark());
         let mut window =
             BackupWindow::new(state.backup_window_vm.clone(), &state.backup_window_edits)
                 .on_select_connection(|state: &mut AppState, conn: BackupConnection| {
@@ -579,16 +574,21 @@ mod tests {
     use rune::{Env, Runtime};
 
     struct Portless;
-    impl DesktopAdapter for Portless {
-        fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
-            Ok(Vec::new())
-        }
-        fn supports_native_transfer(&self) -> bool {
-            true
-        }
+    datazen_ui_api::default_desktop_ports!(Portless, except BackupPort, TransferPort);
+
+    impl datazen_ui_api::ports::BackupPort for Portless {
         fn supports_native_backup(&self) -> bool {
             true
         }
+    }
+
+    impl datazen_ui_api::ports::ConnectionPort for Portless {
+        fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Portless {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -599,10 +599,19 @@ mod tests {
         ) -> Result<datazen_ui_api::TablePage, String> {
             Err("unused".into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("unused".into())
         }
     }
+
+    impl datazen_ui_api::ports::TransferPort for Portless {
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+    }
+
+    impl DesktopAdapter for Portless {}
 
     #[test]
     fn backup_window_sizes_match_the_react_reference() {
@@ -692,29 +701,9 @@ mod tests {
             reviews: Rc<Cell<u32>>,
             submissions: Rc<Cell<u32>>,
         }
-        impl DesktopAdapter for RestorePort {
-            fn list_connections(
-                &mut self,
-            ) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
-                Ok(Vec::new())
-            }
-            fn read_table_page(
-                &mut self,
-                _: &str,
-                _: u32,
-                _: u32,
-                _: Option<&datazen_ui_api::ColumnSort>,
-                _: Option<&datazen_ui_api::ColumnFilter>,
-            ) -> Result<datazen_ui_api::TablePage, String> {
-                Err("unused".into())
-            }
-            fn commit_cells(
-                &mut self,
-                _: &str,
-                _: &[(u32, String, String)],
-            ) -> Result<u32, String> {
-                Err("unused".into())
-            }
+        datazen_ui_api::default_desktop_ports!(RestorePort, except BackupPort);
+
+        impl datazen_ui_api::ports::BackupPort for RestorePort {
             fn open_backup_window_session(
                 &mut self,
                 connection_id: &str,
@@ -731,6 +720,7 @@ mod tests {
                     identity: self.reviews.get().to_string(),
                 })
             }
+
             fn stage_backup_window_restore_input(
                 &mut self,
                 _: &BackupWindowSession,
@@ -738,9 +728,11 @@ mod tests {
             ) -> Result<(), String> {
                 Ok(())
             }
+
             fn poll_backup_window_restore_input(&mut self) -> Option<Result<(), String>> {
                 Some(Ok(()))
             }
+
             fn start_backup_window_restore(
                 &mut self,
                 session: &BackupWindowSession,
@@ -764,6 +756,37 @@ mod tests {
                 Ok(receiver)
             }
         }
+
+        impl datazen_ui_api::ports::ConnectionPort for RestorePort {
+            fn list_connections(
+                &mut self,
+            ) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+                Ok(Vec::new())
+            }
+        }
+
+        impl datazen_ui_api::ports::TablePort for RestorePort {
+            fn read_table_page(
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&datazen_ui_api::ColumnSort>,
+                _: Option<&datazen_ui_api::ColumnFilter>,
+            ) -> Result<datazen_ui_api::TablePage, String> {
+                Err("unused".into())
+            }
+
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
+                Err("unused".into())
+            }
+        }
+
+        impl DesktopAdapter for RestorePort {}
 
         let reviews = Rc::new(Cell::new(0));
         let submissions = Rc::new(Cell::new(0));

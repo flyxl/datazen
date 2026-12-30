@@ -1,5 +1,8 @@
 //! Read-only, server-wide Redis slow log. The controller owns request identity.
 use super::{control, AppState};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_kv::KvSlowLogEntry;
 use rune::{
     col, row, text,
@@ -112,14 +115,7 @@ fn line(values: [String; 5], widths: [f32; 5], dark: bool, header: bool) -> El {
         if header {
             cell = cell.key(format!("native-kv-slowlog-column-{index}"));
         }
-        line = line.child(
-            cell.child(
-                text(value)
-                    .font(type_::LABEL)
-                    .color(kit.c.text_base)
-                    .wrap_anywhere(),
-            ),
-        );
+        line = line.child(cell.child(kit.base_text(value, type_::LABEL).wrap_anywhere()));
     }
     line
 }
@@ -158,10 +154,7 @@ fn table(entries: &[KvSlowLogEntry], dark: bool) -> El {
             .key(format!("native-kv-slowlog-row-{}", e.id)),
         );
     }
-    col()
-        .key("native-kv-slowlog-x")
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_column("native-kv-slowlog-x")
         .min_h(0.0)
         .grow(1.0)
         .scroll_x()
@@ -172,11 +165,7 @@ fn table(entries: &[KvSlowLogEntry], dark: bool) -> El {
                 .min_h(0.0)
                 .child(header)
                 .child(
-                    col()
-                        .key("native-kv-slowlog-y")
-                        .w_full()
-                        .min_h(0.0)
-                        .grow(1.0)
+                    layout::pane("native-kv-slowlog-y")
                         .scroll(rune::ScrollSpec {
                             stick_bottom: false,
                         })
@@ -192,14 +181,13 @@ pub(super) fn view(panel: &Panel, theme: Theme, dark: bool, refresh: fn(&mut App
         button.disabled(true).focusable(false)
     } else {
         let action = move |s: &mut AppState, _: &mut rune::Tx| refresh(s);
-        crate::ui::dialog::focused_enter(button.on_press_tx(action), KEY.into(), action)
+        crate::ui::dialog::on_activate(button, KEY.into(), action)
     };
     let notice = |key, copy: &str| {
         col()
             .key(key)
             .grow(1.0)
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .center_y()
             .px(12.0)
             .child(
@@ -227,12 +215,8 @@ pub(super) fn view(panel: &Panel, theme: Theme, dark: bool, refresh: fn(&mut App
         ),
     };
     let kit = crate::ui::kit::kit(dark);
-    col()
-        .key("native-kv-slowlog-panel")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+    layout::full_column("native-kv-slowlog-panel")
+        .flex_pane()
         .child(
             row()
                 .w_full()

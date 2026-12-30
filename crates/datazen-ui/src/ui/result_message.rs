@@ -1,9 +1,12 @@
 //! The compact result dialog shared by connection and query actions.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use std::{rc::Rc, time::Duration};
 
-use rune::{col, icon, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, icon, row, El, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -57,28 +60,19 @@ impl<S: 'static> ResultMessageDialog<'_, S> {
             (t("common.success"), &ICON_CIRCLE_CHECK, k.c.success.fg)
         };
         let body = row()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .items_start()
             .gap(12.0)
             .child(icon(glyph, 20.0).mt(2.0).color(tint).a11y_hidden())
             .child(
-                text(self.message.text.clone())
+                k.muted_text(self.message.text.clone(), k.ty.body)
                     .key("result-message-text")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .font(k.ty.body)
-                    .color(k.c.text_muted)
+                    .flex_width()
                     .selectable(true)
                     .wrap_anywhere(),
             );
 
-        let mut footer = row()
-            .w_full()
-            .min_w(0.0)
-            .items_center()
-            .justify_between()
-            .gap(8.0);
+        let mut footer = row().fit_width().items_center().justify_between().gap(8.0);
         if is_error {
             let (label, glyph) = if self.copied {
                 (t("common.copied"), &ICON_CHECK)
@@ -94,23 +88,17 @@ impl<S: 'static> ResultMessageDialog<'_, S> {
                     handler(s, tx, &message);
                 }
             };
-            let control = Button::new(label)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+            let control = button::small(label, ButtonVariant::Ghost)
                 .icon(glyph)
-                .build(k)
-                .key(COPY_KEY)
+                .build_keyed(k, COPY_KEY)
                 .on_press_tx(copy.clone());
             footer = footer.child(focused_enter(control, COPY_KEY.to_owned(), copy));
         } else {
             footer = footer.child(col());
         }
         let close = self.on_close.clone();
-        let ok = Button::new(t("common.ok"))
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large)
-            .build(k)
-            .key(MESSAGE_OK_KEY)
+        let ok = button::large(t("common.ok"), ButtonVariant::Contrast)
+            .build_keyed(k, MESSAGE_OK_KEY)
             .on_press_tx(move |state, tx| close(state, tx));
         let close = self.on_close.clone();
         footer = footer.child(focused_enter(

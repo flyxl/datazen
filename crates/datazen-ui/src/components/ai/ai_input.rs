@@ -50,14 +50,14 @@
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use crate::ui::typography::KitText;
+use rune::{icon, row, El, Key, KeyEvent, TextEdit, Tx};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
 use crate::i18n::t;
-use crate::icons::{ICON_ARROW_UP, ICON_FILE, ICON_FOLDER, ICON_SQUARE, ICON_TABLE};
+use crate::icons::{ICON_FILE, ICON_FOLDER, ICON_TABLE};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// React's `itemKey`: `<kind>:<id>`.
 pub fn item_key(item: &ContextItem) -> String {
@@ -223,7 +223,6 @@ pub struct AiInput<'a, S: 'static> {
 }
 
 impl<'a, S: 'static> AiInput<'a, S> {
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
     pub fn new(state: &'a AiInputState) -> Self {
         Self {
             state,
@@ -239,32 +238,15 @@ impl<'a, S: 'static> AiInput<'a, S> {
         }
     }
 
-    /// React's `placeholder` prop.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// React's `disabled` prop.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// React's `isLoading` prop.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    /// React's `hideSubmit` prop.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn hide_submit(mut self, hide: bool) -> Self {
-        self.hide_submit = hide;
-        self
+    crate::ui::setters! {
+        /// React's `placeholder` prop.
+        pub placeholder: impl Into<String> => Into::into => Some;
+        /// React's `disabled` prop.
+        pub disabled: bool;
+        /// React's `isLoading` prop.
+        pub loading: bool;
+        /// React's `hideSubmit` prop.
+        pub hide_submit: bool;
     }
 
     /// The one wire that binds the field to the host's `AiInputState`: it
@@ -272,7 +254,6 @@ impl<'a, S: 'static> AiInput<'a, S> {
     /// picker sync (React's `handleChange`), and the Backspace token pop
     /// (React's `handleKeyDown` — the `@` picker's keyboard forwarding
     /// arrives with T217).
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
     pub fn state_access(
         mut self,
         access: impl for<'b> Fn(&'b mut S) -> &'b mut AiInputState + Clone + 'static,
@@ -281,33 +262,16 @@ impl<'a, S: 'static> AiInput<'a, S> {
         self
     }
 
-    /// React's `onSubmit`.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn on_submit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_submit = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onStop`.
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn on_stop(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_stop = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onContextItemsChange`: present means the `@` machinery is
-    /// live (React's `hasContext`).
-    #[allow(dead_code)] // reusable component; wired by the chat/NL2SQL host tasks
-    pub fn on_items_change(mut self, f: impl Fn(&mut S, Vec<ContextItem>) + 'static) -> Self {
-        self.on_items_change = Some(Rc::new(f));
-        self
-    }
-
-    /// Forward navigation keys from the focused input to its mounted picker.
-    #[allow(dead_code)] // wired by hosts that mount the ContextPicker
-    pub fn on_picker_key(mut self, f: impl Fn(&mut S, &KeyEvent) -> bool + 'static) -> Self {
-        self.on_picker_key = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onSubmit`.
+        on_submit(&mut S);
+        /// React's `onStop`.
+        on_stop(&mut S);
+        /// React's `onContextItemsChange`: present means the `@` machinery is
+        /// live (React's `hasContext`).
+        on_items_change(&mut S, Vec<ContextItem>);
+        /// Forward navigation keys from the focused input to its mounted picker.
+        on_picker_key(&mut S, &KeyEvent) -> bool;
     }
 
     /// React's `canSend`: a non-blank draft on a live run state.
@@ -319,7 +283,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
     /// caller's text first, else the `@` hint when the context machinery is
     /// live. (The kit keeps the drawn hint inside its text-input state, out
     /// of the elements API, so tests assert the ternary here.)
-    #[allow(dead_code)] // asserted by tests; the drawn hint itself is not observable
+    // asserted by tests; the drawn hint itself is not observable
     pub fn placeholder_text(&self) -> Option<String> {
         let has_context = self.on_items_change.is_some();
         if !self.state.items.is_empty() || !self.state.text().is_empty() {
@@ -406,17 +370,12 @@ impl<'a, S: 'static> AiInput<'a, S> {
         wrap = wrap.child(field_text.build(dark));
 
         // The field box: the React border/surface wrapper.
-        let mut field = row()
-            .key("ai-input-field")
-            .w_full()
-            .min_w(0.0)
+        let mut field = crate::ui::layout::flexible_row("ai-input-field")
             .center_y()
             .gap(6.0)
             .px(12.0)
             .py(8.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_01)
-            .radius(k.radius.md)
+            .framed(k, k.radius.md, k.c.layer_01)
             .child(wrap);
         if self.disabled {
             field = field.opacity(0.5);
@@ -425,61 +384,16 @@ impl<'a, S: 'static> AiInput<'a, S> {
         // The send / stop control (a trailing sibling of the wrapping line;
         // see the deviations).
         if !self.hide_submit {
-            field = field.child(self.send_or_stop(dark));
+            field = field.child(super::chat_actions::send_or_stop(
+                k,
+                self.loading,
+                &self.on_stop,
+                &self.on_submit,
+                || self.can_send(),
+            ));
         }
 
-        col().key("ai-input").w_full().min_w(0.0).child(field)
-    }
-
-    /// React's stop button while streaming with a stop wired, else the send
-    /// button (inert unless the draft can send).
-    fn send_or_stop(&self, dark: bool) -> El {
-        let k = kit(dark);
-        if self.loading && self.on_stop.is_some() {
-            let mut stop = IconButton::new(&ICON_SQUARE)
-                .variant(IconButtonVariant::Neutral)
-                .control_size(ControlSize::Small)
-                .help(t("chat.stop"))
-                .build(&k)
-                .key("ai-input-stop");
-            if let Some(on_stop) = &self.on_stop {
-                let press = Rc::clone(on_stop);
-                let keyed = Rc::clone(on_stop);
-                stop = stop.on_press(move |state: &mut S| press(state)).on_key(
-                    move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                        if event.key == Key::Enter {
-                            keyed(state);
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                );
-            }
-            return stop;
-        }
-
-        let mut send = IconButton::new(&ICON_ARROW_UP)
-            .variant(IconButtonVariant::Submit)
-            .control_size(ControlSize::Small)
-            .disabled(!self.can_send())
-            .build(&k)
-            .key("ai-input-submit");
-        if let Some(on_submit) = &self.on_submit {
-            let press = Rc::clone(on_submit);
-            let keyed = Rc::clone(on_submit);
-            send = send.on_press(move |state: &mut S| press(state)).on_key(
-                move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                    if event.key == Key::Enter {
-                        keyed(state);
-                        true
-                    } else {
-                        false
-                    }
-                },
-            );
-        }
-        send
+        crate::ui::layout::flexible_column("ai-input").child(field)
     }
 }
 
@@ -491,10 +405,7 @@ fn chip(item: &ContextItem, k: &rune_kit::Kit) -> El {
         ContextKind::Dir => &ICON_FOLDER,
         ContextKind::File => &ICON_FILE,
     };
-    row()
-        .key(key.clone())
-        .items_center()
-        .gap(4.0)
+    crate::ui::layout::control_group(key.clone(), 4.0)
         .px(6.0)
         .py(2.0)
         .radius(k.radius.md)
@@ -506,10 +417,8 @@ fn chip(item: &ContextItem, k: &rune_kit::Kit) -> El {
                 .opacity(0.8),
         )
         .child(
-            text(format!("@{}", item.name))
+            k.accent_text(format!("@{}", item.name), k.ty.text_xsmall)
                 .key(format!("{key}-name"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_accent)
                 .truncate(),
         )
 }

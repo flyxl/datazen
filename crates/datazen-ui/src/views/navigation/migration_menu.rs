@@ -19,13 +19,10 @@ const TOOLS: [(&str, NativeTool, &str); 3] = [
 ];
 
 fn supported(state: &AppState) -> bool {
-    state.desktop.supports_native_transfer()
-        && state.desktop_connections.as_ref().is_some_and(|profiles| {
-            profiles.iter().any(|profile| {
-                state.desktop_connection.as_deref() == Some(profile.id.as_str())
-                    && matches!(profile.engine.as_str(), "sqlite" | "postgresql" | "mysql")
-            })
-        })
+    state
+        .desktop_connection
+        .as_deref()
+        .is_some_and(|id| state.supports_migration_source(id))
 }
 
 pub(crate) fn available(state: &AppState) -> bool {

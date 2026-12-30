@@ -200,12 +200,7 @@ mod tests {
         .unwrap();
         fs::write(&path, &before).unwrap();
         let repository = FileConnectionRepository::open(&path).unwrap();
-        let registry = DriverRegistry::with_factories(
-            datazen_driver_postgres::factories()
-                .into_iter()
-                .chain(datazen_driver_mysql::factories()),
-        )
-        .unwrap();
+        let registry = DriverRegistry::with_factories(datazen_driver_bundle::factories()).unwrap();
         // There is no adapter, runtime connection or active Query in this test.
         let mut formatter = WorkflowFormatter::launch().unwrap();
         let pg = WorkflowFormatGeneration(1);

@@ -1,12 +1,15 @@
 //! Guarded edits for one exact saved report.
+use crate::ui::button;
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
 use datazen_ui_api::{
     native_dashboard_widget_edit::{
         validate_title, EditorDetails, Error, LeaseId, Outcome, PendingTarget, Source, Target,
     },
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{col, el, row, text, Color, El, Key, Mods, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, Kit, TextArea};
+use rune::{col, row, text, El, Key, Mods, TextEdit, Tx};
+use rune_kit::{ButtonVariant, Kit, TextArea};
 
 use crate::{
     i18n::t,
@@ -18,6 +21,12 @@ use crate::{
 const INPUT: &str = "dashboard-widget-title-input";
 const SAVE: &str = "dashboard-widget-title-save";
 const CANCEL: &str = "dashboard-widget-title-cancel";
+
+#[path = "native_widget_edit/controls.rs"]
+mod controls;
+#[cfg(test)]
+#[path = "native_widget_edit/input_tests.rs"]
+mod input_tests;
 
 #[derive(Default)]
 pub(super) struct WidgetEdit {
@@ -99,6 +108,32 @@ impl WidgetEdit {
     }
 }
 
+/// Input events can arrive after a drawer has closed or been replaced. A
+/// lookup is allowed to clear validation only for the session that rendered it.
+fn widget_input(
+    serial: u64,
+    project: impl Fn(&mut WidgetEdit) -> Option<&mut TextEdit> + 'static,
+) -> impl Fn(&mut AppState) -> &mut TextEdit {
+    move |state| {
+        let edit = &mut state.native_dashboard_selection.widget_edit;
+        (edit.serial == serial)
+            .then_some(edit)
+            .and_then(&project)
+            .unwrap_or(&mut state.detached_input)
+    }
+}
+
+fn pending_input(
+    serial: u64,
+    field: fn(&mut PendingDraft) -> &mut TextEdit,
+) -> impl Fn(&mut AppState) -> &mut TextEdit {
+    widget_input(serial, move |edit| {
+        let draft = edit.pending.as_mut()?;
+        draft.invalid = false;
+        Some(field(draft))
+    })
+}
+
 fn opener(widget_id: &str) -> String {
     format!("dashboard-widget-title-edit-{widget_id}")
 }
@@ -142,50 +177,15 @@ impl AppState {
         if self.active != Section::Dashboards || self.dashboard_report_open {
             return false;
         }
-        let Ok(boards) = self.desktop.list_native_dashboard_boards() else {
-            return false;
-        };
-        self.native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|b| b.id.as_str()))
-            == Some(board)
-            && boards.iter().filter(|b| b.id == board).count() == 1
+        self.owns_dashboard(board)
     }
 
     fn current_widget_title(&self, target: &Target) -> Option<String> {
         if self.active != Section::Dashboards || self.dashboard_report_open {
             return None;
         }
-        let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        let selected = self
-            .native_dashboard_selection
-            .board
-            .as_deref()
-            .or_else(|| boards.first().map(|board| board.id.as_str()));
-        if selected != Some(target.board_id.as_str())
-            || boards
-                .iter()
-                .filter(|board| board.id == target.board_id)
-                .count()
-                != 1
-        {
-            return None;
-        }
-        let report = self
-            .desktop
-            .read_native_dashboard(&target.board_id)
-            .ok()
-            .flatten()?;
-        if report.board.id != target.board_id {
-            return None;
-        }
-        let mut matches = report
-            .widgets
-            .into_iter()
-            .filter(|widget| matches_target(widget, target));
-        let widget = matches.next()?;
-        matches.next().is_none().then_some(widget.title)
+        self.owned_dashboard_widget(&target.board_id, |widget| matches_target(widget, target))
+            .map(|widget| widget.title)
     }
 
     fn widget_edit_is_current(&self, draft: &Draft) -> bool {
@@ -246,27 +246,20 @@ impl AppState {
     }
 
     pub(super) fn retire_invalid_widget_title_edit(&mut self) -> bool {
-        if self
-            .native_dashboard_selection
-            .widget_edit
-            .draft
-            .as_ref()
-            .is_none_or(|draft| {
-                self.current_widget_title(&draft.target).as_ref() == Some(&draft.original_title)
-            })
-        {
+        let edit = &self.native_dashboard_selection.widget_edit;
+        let Some(draft) = edit.draft.as_ref() else {
+            return false;
+        };
+        if self.current_widget_title(&draft.target).as_ref() == Some(&draft.original_title) {
             return false;
         }
-        let draft = self
-            .native_dashboard_selection
-            .widget_edit
-            .draft
-            .take()
-            .expect("checked draft");
+        let edit = &mut self.native_dashboard_selection.widget_edit;
+        let Some(draft) = edit.draft.take() else {
+            return false;
+        };
         self.desktop
             .release_native_dashboard_widget_title(draft.lease);
-        self.native_dashboard_selection.widget_edit.feedback =
-            Some((draft.target.board_id, "dashboard.nativeWidgetTitleStale"));
+        edit.feedback = Some((draft.target.board_id, "dashboard.nativeWidgetTitleStale"));
         true
     }
 
@@ -590,17 +583,19 @@ pub(crate) fn button(
         )
         .on_press_tx(open.clone())
     } else {
-        Button::new(t(
-            if matches!(
-                &widget.source,
-                NativeDashboardWidgetSource::LegacyDefaultChart { .. }
-            ) {
-                "dashboard.legacyReportRename"
-            } else {
-                "dashboard.nativeWidgetEditTitle"
-            },
-        ))
-        .variant(ButtonVariant::Ghost)
+        button::regular(
+            t(
+                if matches!(
+                    &widget.source,
+                    NativeDashboardWidgetSource::LegacyDefaultChart { .. }
+                ) {
+                    "dashboard.legacyReportRename"
+                } else {
+                    "dashboard.nativeWidgetEditTitle"
+                },
+            ),
+            ButtonVariant::Ghost,
+        )
         .on_press_tx(open.clone())
         .build(k)
         .key(key.clone())
@@ -657,19 +652,12 @@ pub(crate) fn overlay(
         .label(t("dashboard.widgetTitle"))
         .height(40.0)
         .text_style(rune::TextStyle::new(12.0, 500.0).mono())
-        .fill(k.c.page)
-        .radius(k.radius.md)
-        .border(1.0, k.c.border_base)
-        .on_edit(|state: &mut AppState| {
-            let draft = state
-                .native_dashboard_selection
-                .widget_edit
-                .draft
-                .as_mut()
-                .expect("mounted title field owns its draft");
+        .framed(k, k.radius.md, k.c.page)
+        .on_edit(widget_input(serial, |edit| {
+            let draft = edit.draft.as_mut()?;
             draft.invalid = false;
-            &mut draft.title
-        })
+            Some(&mut draft.title)
+        }))
         .on_key(move |state: &mut AppState, event, tx| {
             if !tx.by_keys()
                 || event.mods != Mods::default()
@@ -698,9 +686,7 @@ pub(crate) fn overlay(
         .build(dark)
         .w_full();
     let can_save = draft.can_save();
-    let save_button = Button::new(t("common.save"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(rune_kit::ControlSize::Large)
+    let save_button = button::large(t("common.save"), ButtonVariant::Contrast)
         .disabled(!can_save)
         .on_press_tx(save)
         .build(k)
@@ -711,9 +697,7 @@ pub(crate) fn overlay(
     } else {
         save_button
     };
-    let cancel_button = Button::new(t("common.cancel"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Large)
+    let cancel_button = button::large(t("common.cancel"), ButtonVariant::Ghost)
         .on_press_tx(cancel)
         .build(k)
         .h(32.0)
@@ -743,18 +727,9 @@ pub(crate) fn overlay(
             k,
         ));
     }
-    let pane = col()
-        .key("dashboard-widget-title-panel")
-        .role("dialog")
-        .label(label)
-        .w_full()
-        .max_w(420.0)
-        .h_full()
-        .min_h(0.0)
+    let pane = controls::panel(k, "dashboard-widget-title-panel", label, 420.0, cancel)
         .padding(16.0)
         .gap(12.0)
-        .fill(k.c.bg_base)
-        .modal_tx(false, cancel)
         .child(text(label).font(k.ty.body).color(k.c.text_base))
         .child(text(t(source)).color(k.c.text_muted).wrap())
         .children(draft.failure.map(|key| {
@@ -779,22 +754,11 @@ pub(crate) fn overlay(
                 .child(focused_enter(cancel_button, CANCEL.into(), cancel))
                 .child(save_button),
         );
-    Some(
-        row()
-            .key("dashboard-widget-title-drawer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .justify_end()
-            .child(
-                el().absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .a11y_hidden()
-                    .fill(Color::BLACK.alpha(0.4)),
-            )
-            .child(k.elevate(pane, &k.elevation.overlay)),
-    )
+    Some(controls::overlay(
+        k,
+        Some("dashboard-widget-title-drawer"),
+        pane,
+    ))
 }
 
 fn uses_shared_title_drawer(source: &Source) -> bool {
@@ -948,13 +912,9 @@ pub(super) fn add_report(state: &AppState, board: &str, k: &Kit, stock: bool) ->
         let board = board.to_owned();
         let open = move |state: &mut AppState, _: &mut Tx| state.open_selected_sql_report(&board);
         let key = "dashboard-exact-add-sql";
-        let button = Button::new(t("dashboard.newWidget"))
-            .variant(ButtonVariant::Ghost)
-            .on_press_tx(open.clone())
-            .disabled(state.dashboard_report_open)
-            .build(k)
-            .key(key);
-        focused_enter(button, key.into(), open)
+        let button = button::regular(t("dashboard.newWidget"), ButtonVariant::Ghost)
+            .disabled(state.dashboard_report_open);
+        button::activated(button, k, key, open)
     });
     Some(
         col()
@@ -975,12 +935,8 @@ pub(super) fn add_report(state: &AppState, board: &str, k: &Kit, stock: bool) ->
                         let activate = move |state: &mut AppState, tx: &mut Tx| {
                             state.open_manual_report(&board, from_capture, tx)
                         };
-                        let button = Button::new(t(label))
-                            .variant(ButtonVariant::Ghost)
-                            .on_press_tx(activate.clone())
-                            .build(k)
-                            .key(key);
-                        Some(focused_enter(button, key.into(), activate))
+                        let button = button::regular(t(label), ButtonVariant::Ghost);
+                        Some(button::activated(button, k, key, activate))
                     }),
             )
             .children(pending.then(|| pending_button(board, None, k))),
@@ -1005,15 +961,9 @@ fn create_overlay(
         && valid_title(&draft.title.text);
     let field = TextField::new(CREATE_INPUT, &draft.title)
         .label(t("dashboard.nativeWidgetTitleField"))
-        .on_edit(|s: &mut AppState| {
-            &mut s
-                .native_dashboard_selection
-                .widget_edit
-                .creation
-                .as_mut()
-                .expect("mounted report title owns its draft")
-                .title
-        })
+        .on_edit(widget_input(serial, |edit| {
+            Some(&mut edit.creation.as_mut()?.title)
+        }))
         .build(dark)
         .w_full();
     let list = col()
@@ -1037,39 +987,18 @@ fn create_overlay(
                 }
             };
             let label = format!("{} ({})", choice.name, choice.id);
-            focused_enter(
-                Button::new(label)
-                    .variant(if chosen {
-                        ButtonVariant::Contrast
-                    } else {
-                        ButtonVariant::Ghost
-                    })
-                    .on_press_tx(activate.clone())
-                    .build(k)
-                    .key(key.clone()),
-                key,
-                activate,
-            )
+            let button = button::regular(
+                label,
+                if chosen {
+                    ButtonVariant::Contrast
+                } else {
+                    ButtonVariant::Ghost
+                },
+            );
+            button::activated(button, k, key, activate)
         }));
-    let save_button = Button::new(t("common.save"))
-        .disabled(!can_save)
-        .on_press_tx(save)
-        .build(k)
-        .key(CREATE_SAVE);
-    let save_button = if can_save {
-        focused_enter(save_button, CREATE_SAVE.into(), save)
-    } else {
-        save_button
-    };
-    let cancel_button = focused_enter(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .on_press_tx(cancel)
-            .build(k)
-            .key(CREATE_CANCEL),
-        CREATE_CANCEL.into(),
-        cancel,
-    );
+    let (cancel_button, save_button) =
+        controls::actions(k, can_save, CREATE_SAVE, save, CREATE_CANCEL, cancel);
     let label = t(if draft.captured {
         "dashboard.nativeCapturedReportAdd"
     } else {
@@ -1080,18 +1009,9 @@ fn create_overlay(
     } else {
         "dashboard.nativeReportManualWorkflow"
     });
-    let pane = col()
-        .key("dashboard-report-create-panel")
-        .role("dialog")
-        .label(label)
-        .modal_tx(false, cancel)
-        .w_full()
-        .max_w(448.0)
-        .h_full()
-        .min_h(0.0)
+    let pane = controls::panel(k, "dashboard-report-create-panel", label, 448.0, cancel)
         .padding(16.0)
         .gap(12.0)
-        .fill(k.c.bg_base)
         .child(text(label).font(k.ty.body).color(k.c.text_base))
         .child(text(description).wrap().color(k.c.text_muted))
         .child(field)
@@ -1104,21 +1024,7 @@ fn create_overlay(
                 .child(cancel_button)
                 .child(save_button),
         );
-    Some(
-        row()
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .justify_end()
-            .child(
-                el().absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .a11y_hidden()
-                    .fill(Color::BLACK.alpha(0.4)),
-            )
-            .child(k.elevate(pane, &k.elevation.overlay)),
-    )
+    Some(controls::overlay(k, None, pane))
 }
 
 const PENDING_TITLE: &str = "dashboard-pending-query-title";
@@ -1258,12 +1164,8 @@ pub(super) fn pending_button(board: &str, widget: Option<&str>, k: &Kit) -> El {
         widget: widget.map(str::to_owned),
     };
     let activate = move |s: &mut AppState, tx: &mut Tx| s.open_pending_query(target.clone(), tx);
-    let button = Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .on_press_tx(activate.clone())
-        .build(k)
-        .key(key.clone());
-    focused_enter(button, key, activate)
+    let button = button::regular(label, ButtonVariant::Ghost);
+    button::activated(button, k, key, activate)
 }
 
 fn pending_overlay(
@@ -1281,55 +1183,20 @@ fn pending_overlay(
     let save = move |s: &mut AppState, tx: &mut Tx| s.finish_pending_query(serial, true, tx);
     let title = TextField::new(PENDING_TITLE, &draft.title)
         .label(t("dashboard.nativeWidgetTitleField"))
-        .on_edit(|s: &mut AppState| {
-            let d = s
-                .native_dashboard_selection
-                .widget_edit
-                .pending
-                .as_mut()
-                .expect("pending title mounted");
-            d.invalid = false;
-            &mut d.title
-        })
+        .on_edit(pending_input(serial, |d| &mut d.title))
         .build(dark)
         .w_full();
     let sql = TextArea::new(&draft.sql)
         .placeholder("SELECT ...")
         .rows(6)
-        .on_edit(|s: &mut AppState| {
-            let d = s
-                .native_dashboard_selection
-                .widget_edit
-                .pending
-                .as_mut()
-                .expect("pending SQL mounted");
-            d.invalid = false;
-            &mut d.sql
-        })
+        .on_edit(pending_input(serial, |d| &mut d.sql))
         .build(k)
         .key(PENDING_SQL)
         .w_full()
         .h(154.0);
     let enabled = pending_can_save(draft);
-    let save_button = Button::new(t("common.save"))
-        .disabled(!enabled)
-        .on_press_tx(save)
-        .build(k)
-        .key(PENDING_SAVE);
-    let save_button = if enabled {
-        focused_enter(save_button, PENDING_SAVE.into(), save)
-    } else {
-        save_button
-    };
-    let cancel_button = focused_enter(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .on_press_tx(cancel)
-            .build(k)
-            .key(PENDING_CANCEL),
-        PENDING_CANCEL.into(),
-        cancel,
-    );
+    let (cancel_button, save_button) =
+        controls::actions(k, enabled, PENDING_SAVE, save, PENDING_CANCEL, cancel);
     let label = t(if draft.target.widget.is_some() {
         "dashboard.editPendingQuery"
     } else {
@@ -1343,9 +1210,7 @@ fn pending_overlay(
         .on_press_tx(cancel)
         .build(k)
         .key(close_key);
-    let header = row()
-        .key("dashboard-pending-query-header")
-        .w_full()
+    let header = crate::ui::layout::full_row("dashboard-pending-query-header")
         .shrink()
         .px(16.0)
         .py(12.0)
@@ -1354,26 +1219,20 @@ fn pending_overlay(
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(
             text(label)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate()
                 .font(k.ty.body)
                 .color(k.c.text_base),
         )
         .child(focused_enter(close, close_key.to_owned(), cancel));
-    let body = col()
-        .key("dashboard-pending-query-body")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let body = crate::ui::layout::pane("dashboard-pending-query-body")
         .min_w(0.0)
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
         .child(
             col()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .shrink()
                 .padding(16.0)
                 .gap(10.0)
@@ -1383,11 +1242,10 @@ fn pending_overlay(
                         .wrap(),
                 )
                 .child(title)
-                .child(
-                    text(t("dashboard.pendingQuerySql"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_base),
-                )
+                .child(crate::ui::typography::compact(
+                    k,
+                    t("dashboard.pendingQuerySql"),
+                ))
                 .child(sql)
                 .children(draft.invalid.then(|| {
                     text(t("dashboard.pendingQueryInvalid"))
@@ -1396,9 +1254,7 @@ fn pending_overlay(
                         .wrap()
                 })),
         );
-    let footer = row()
-        .key("dashboard-pending-query-footer")
-        .w_full()
+    let footer = crate::ui::layout::full_row("dashboard-pending-query-footer")
         .shrink()
         .px(16.0)
         .py(12.0)
@@ -1408,36 +1264,13 @@ fn pending_overlay(
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .child(cancel_button)
         .child(save_button);
-    let pane = col()
-        .key("dashboard-pending-query-panel")
-        .role("dialog")
-        .label(label)
-        .modal_tx(false, cancel)
-        .w_full()
-        .max_w(448.0)
-        .h_full()
-        .min_h(0.0)
+    let pane = controls::panel(k, "dashboard-pending-query-panel", label, 448.0, cancel)
         .min_w(0.0)
-        .fill(k.c.bg_base)
         .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
         .child(header)
         .child(body)
         .child(footer);
-    Some(
-        row()
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .justify_end()
-            .child(
-                el().absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .a11y_hidden()
-                    .fill(Color::BLACK.alpha(0.4)),
-            )
-            .child(k.elevate(pane, &k.elevation.overlay)),
-    )
+    Some(controls::overlay(k, None, pane))
 }
 #[cfg(test)]
 mod tests {

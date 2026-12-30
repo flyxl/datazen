@@ -106,14 +106,8 @@ pub struct TransferProgress {
     pub unknown: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransferJobState {
-    Queued,
-    Running,
-    Succeeded,
-    Failed,
-    Cancelled,
-}
+/// The transfer and sync receipts use the same five job states.
+pub use crate::JobState as TransferJobState;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferJobCommitBoundary {

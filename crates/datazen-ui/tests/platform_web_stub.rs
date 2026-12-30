@@ -71,9 +71,10 @@
 //! Nothing here self-reports through a helper we also control.
 
 use datazen_ui::AppState;
-use datazen_ui_api::{
-    DesktopAdapter, UnimplementedAdapter, DESKTOP_NOT_IMPLEMENTED,
+use datazen_ui_api::ports::{
+    ConnectionPort, DashboardPort, ExportPort, SqlWorkspacePort, TablePort, WorkflowPort,
 };
+use datazen_ui_api::{DesktopAdapter, UnimplementedAdapter, DESKTOP_NOT_IMPLEMENTED};
 use rune::App;
 
 /// Extends T045's fn-pointer pin to the whole stub ruling: one cross-platform
@@ -83,7 +84,8 @@ use rune::App;
 #[test]
 fn one_cross_platform_assembly_entry_with_native_adapter_injection() {
     let _run: fn() = datazen_ui::run;
-    let _app_with_adapter: fn(Box<dyn DesktopAdapter>) -> App<AppState> = datazen_ui::app_with_adapter;
+    let _app_with_adapter: fn(Box<dyn DesktopAdapter>) -> App<AppState> =
+        datazen_ui::app_with_adapter;
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _run_with_adapter: fn(Box<dyn DesktopAdapter>) = datazen_ui::run_with_adapter;
@@ -96,8 +98,7 @@ fn one_cross_platform_assembly_entry_with_native_adapter_injection() {
 #[test]
 fn unwired_error_constant_has_the_exact_fail_closed_message() {
     assert_eq!(
-        DESKTOP_NOT_IMPLEMENTED,
-        "not implemented in the desktop adapter yet",
+        DESKTOP_NOT_IMPLEMENTED, "not implemented in the desktop adapter yet",
         "the fixed error is displayed verbatim; it must not become a silent empty answer"
     );
 }
@@ -138,13 +139,15 @@ fn unwired_adapter_errors_on_representative_required_ports() {
 fn default_ports_fail_closed_even_when_required_ports_answer_empty() {
     struct EmptyRequiredPortsAdapter;
 
-    impl DesktopAdapter for EmptyRequiredPortsAdapter {
-        fn list_connections(
-            &mut self,
-        ) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+    datazen_ui_api::default_desktop_ports!(EmptyRequiredPortsAdapter);
+
+    impl datazen_ui_api::ports::ConnectionPort for EmptyRequiredPortsAdapter {
+        fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for EmptyRequiredPortsAdapter {
         fn read_table_page(
             &mut self,
             _table: &str,
@@ -175,6 +178,8 @@ fn default_ports_fail_closed_even_when_required_ports_answer_empty() {
             Ok(0)
         }
     }
+
+    impl DesktopAdapter for EmptyRequiredPortsAdapter {}
 
     let mut adapter = EmptyRequiredPortsAdapter;
     assert_eq!(
@@ -214,16 +219,12 @@ fn default_ports_fail_closed_even_when_required_ports_answer_empty() {
 /// compile-time; the content checks prove these are real transports.
 #[test]
 fn browser_native_transports_live_in_the_web_shell() {
-    const TRANSPORT: &str = include_str!(
-        "../../../packages/web/src/platform/web/backendTransport.ts"
-    );
-    const SERVICES: &str = include_str!(
-        "../../../packages/web/src/platform/web/platformServices.ts"
-    );
-    const ROUTER: &str =
-        include_str!("../../../packages/web/src/platform/web/windowRouter.ts");
-    const ASSEMBLY: &str =
-        include_str!("../../../packages/web/src/platform/web/assembly.ts");
+    const TRANSPORT: &str =
+        include_str!("../../../packages/web/src/platform/web/backendTransport.ts");
+    const SERVICES: &str =
+        include_str!("../../../packages/web/src/platform/web/platformServices.ts");
+    const ROUTER: &str = include_str!("../../../packages/web/src/platform/web/windowRouter.ts");
+    const ASSEMBLY: &str = include_str!("../../../packages/web/src/platform/web/assembly.ts");
 
     assert!(
         TRANSPORT.contains("createWebBackendTransport"),
@@ -262,9 +263,8 @@ fn browser_native_transports_live_in_the_web_shell() {
 fn web_capability_table_is_fail_closed_and_has_no_rune_equivalent() {
     const CAPABILITIES: &str =
         include_str!("../../../packages/frontend/src/platform/capabilities.ts");
-    const BINDINGS: &str = include_str!(
-        "../../../packages/web/src/platform/web/capabilityBindings.ts"
-    );
+    const BINDINGS: &str =
+        include_str!("../../../packages/web/src/platform/web/capabilityBindings.ts");
 
     assert!(
         CAPABILITIES.contains("updater: false"),

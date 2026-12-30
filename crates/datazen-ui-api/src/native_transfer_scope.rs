@@ -19,7 +19,7 @@ impl SourceSelection {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Predicate {
-    #[serde(default = "all_conditions")]
+    #[serde(default)]
     pub logic: FilterConnector,
     #[serde(default)]
     pub filters: Vec<Condition>,
@@ -66,10 +66,6 @@ pub struct TupleBound {
     pub values: Vec<Value>,
     #[serde(default = "inclusive")]
     pub inclusive: bool,
-}
-
-fn all_conditions() -> FilterConnector {
-    FilterConnector::And
 }
 
 fn inclusive() -> bool {

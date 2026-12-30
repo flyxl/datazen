@@ -1,6 +1,6 @@
 //! Private, append-only Workflow table terminal results. Never used to publish
 //! an active widget result without an independently revalidated current key.
-use super::workflow_widget_lifetime::Lifetime;
+use datazen_driver_bundle::file as local_db;
 use rustix::fs::{openat, renameat_with, Dir, Mode, OFlags, RenameFlags};
 use std::{
     fs::File,
@@ -24,7 +24,9 @@ struct Key {
     widget_birth: [u8; 32],
     workflow_revision: [u8; 32],
     connection_store_revision: [u8; 32],
-    sqlite_main_identity_digest: [u8; 32],
+    // Keep previous on-disk history readable for all source types.
+    #[serde(rename = "sqlite_main_identity_digest")]
+    source_identity_digest: [u8; 32],
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -66,7 +68,7 @@ impl Key {
         digest.update(self.widget_birth);
         digest.update(self.workflow_revision);
         digest.update(self.connection_store_revision);
-        digest.update(self.sqlite_main_identity_digest);
+        digest.update(self.source_identity_digest);
         let mut name = String::from("workflow-widget-run-v2-");
         for byte in digest.finalize() {
             let _ = write!(&mut name, "{byte:02x}");
@@ -76,20 +78,20 @@ impl Key {
     }
 
     fn from_observations(
-        widget: &Lifetime,
+        widget_birth: [u8; 32],
         source_revision: [u8; 32],
         connection_store_revision: [u8; 32],
-        sqlite_main_identity: &str,
+        file_identity: &str,
     ) -> Self {
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new();
         digest.update(b"datazen-workflow-projection-main-file-id-v1");
-        digest.update(sqlite_main_identity.as_bytes());
+        digest.update(file_identity.as_bytes());
         Self {
-            widget_birth: widget.digest(),
+            widget_birth,
             workflow_revision: source_revision,
             connection_store_revision,
-            sqlite_main_identity_digest: digest.finalize().into(),
+            source_identity_digest: digest.finalize().into(),
         }
     }
 }
@@ -384,7 +386,7 @@ mod tests {
             widget_birth: [1; 32],
             workflow_revision: [3; 32],
             connection_store_revision: [5; 32],
-            sqlite_main_identity_digest: [7; 32],
+            source_identity_digest: [7; 32],
         };
         let series = vec![
             TerminalSeries {
@@ -437,7 +439,7 @@ mod tests {
             widget_birth: [1; 32],
             workflow_revision: [3; 32],
             connection_store_revision: [5; 32],
-            sqlite_main_identity_digest: [7; 32],
+            source_identity_digest: [7; 32],
         };
         publish(
             &root,
@@ -493,7 +495,7 @@ mod tests {
                 &root,
                 execution,
                 &Key {
-                    sqlite_main_identity_digest: [8; 32],
+                    source_identity_digest: [8; 32],
                     ..original.clone()
                 }
             ),
@@ -533,7 +535,7 @@ pub(crate) struct RunIntent {
     board: String,
     widget: String,
     workflow: String,
-    sqlite_main_identity: String,
+    file_identity: String,
     key: Key,
     pub(crate) pending_report: bool,
 }
@@ -547,7 +549,7 @@ impl RunIntent {
         board: &str,
         widget: &str,
         workflow: &str,
-        sqlite_main_identity: &str,
+        file_identity: &str,
     ) -> Option<Self> {
         let (key, recipe) = source(
             &anchor,
@@ -557,14 +559,14 @@ impl RunIntent {
             board,
             widget,
             workflow,
-            sqlite_main_identity,
+            file_identity,
         )?;
         Some(Self {
             anchor,
             board: board.to_owned(),
             widget: widget.to_owned(),
             workflow: workflow.to_owned(),
-            sqlite_main_identity: sqlite_main_identity.to_owned(),
+            file_identity: file_identity.to_owned(),
             key,
             pending_report: matches!(recipe, GuardedRecipe::Pending { .. }),
         })
@@ -614,7 +616,7 @@ impl RunIntent {
             &self.board,
             &self.widget,
             &self.workflow,
-            &self.sqlite_main_identity,
+            &self.file_identity,
         )?;
         if key != self.key {
             return None;
@@ -700,7 +702,7 @@ impl RunIntent {
         driver: &Arc<dyn DatabaseDriver>,
         handle: &ConnectionHandle,
         session_still_current: impl Fn() -> bool,
-    ) -> Option<datazen_driver_sqlite::ProjectionMainProof> {
+    ) -> Option<datazen_driver_bundle::file::ProjectionMainProof> {
         if !session_still_current() {
             return None;
         }
@@ -712,20 +714,20 @@ impl RunIntent {
             &self.board,
             &self.widget,
             &self.workflow,
-            &self.sqlite_main_identity,
+            &self.file_identity,
         )?;
         if key != self.key {
             return None;
         }
         let projection = definition.project(&self.workflow, connection)?;
-        let proof = datazen_driver_sqlite::preflight_retained_main_integer_projection(
+        let proof = datazen_driver_bundle::file::preflight_retained_main_integer_projection(
             driver,
             handle,
             projection.table,
             projection.column,
             &projection.additional,
             projection.limit,
-            &self.sqlite_main_identity,
+            &self.file_identity,
         )
         .await
         .ok()?;
@@ -741,7 +743,7 @@ impl RunIntent {
         connection: &str,
         driver: &Arc<dyn DatabaseDriver>,
         handle: &ConnectionHandle,
-        proof: &datazen_driver_sqlite::ProjectionMainProof,
+        proof: &datazen_driver_bundle::file::ProjectionMainProof,
         session_still_current: impl Fn() -> bool,
     ) -> Option<Uuid> {
         let recheck = || {
@@ -753,14 +755,14 @@ impl RunIntent {
                 &self.board,
                 &self.widget,
                 &self.workflow,
-                &self.sqlite_main_identity,
+                &self.file_identity,
             )?;
             (key == self.key && session_still_current() && proof.still_current())
                 .then_some(definition)
         };
         let definition = recheck()?;
         let projection = definition.project(&self.workflow, connection)?;
-        let rows = datazen_driver_sqlite::read_retained_main_integer_projection(
+        let rows = datazen_driver_bundle::file::read_retained_main_integer_projection(
             driver,
             handle,
             projection.table,
@@ -833,29 +835,16 @@ fn source(
     board: &str,
     widget: &str,
     workflow: &str,
-    sqlite_main_identity: &str,
+    file_identity: &str,
 ) -> Option<(Key, GuardedRecipe)> {
     if !anchor.app_root_matches(data) {
         return None;
     }
     let store_revision = anchor.workflow_projection_store_revision()?;
-    if let Some((birth, revision, connection, sql)) = dashboards.pending_projection(
-        board,
-        widget,
-        workflow,
-        store_revision,
-        sqlite_main_identity,
-    ) {
-        use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new();
-        digest.update(b"datazen-workflow-projection-main-file-id-v1");
-        digest.update(sqlite_main_identity.as_bytes());
-        let key = Key {
-            widget_birth: birth,
-            workflow_revision: revision,
-            connection_store_revision: store_revision,
-            sqlite_main_identity_digest: digest.finalize().into(),
-        };
+    if let Some((birth, revision, connection, sql)) =
+        dashboards.pending_projection(board, widget, workflow, store_revision, file_identity)
+    {
+        let key = Key::from_observations(birth, revision, store_revision, file_identity);
         return Some((key, GuardedRecipe::Pending { connection, sql }));
     }
     let birth = dashboards.workflow_table_lifetime(board, widget, workflow)?;
@@ -864,10 +853,10 @@ fn source(
     let definition = decode_projection_workflow(&saved.record.definition_yaml)?;
     Some((
         Key::from_observations(
-            &birth,
+            birth.digest(),
             saved.content_revision,
             store_revision,
-            sqlite_main_identity,
+            file_identity,
         ),
         GuardedRecipe::Workflow(definition),
     ))
@@ -898,7 +887,7 @@ fn select_recipe<'a>(d: &'a WorkflowDefinition, id: &str, connection: &str) -> O
         || d.timeout_secs.is_some()
         || d.error_handling.is_some()
         || d.connection.as_deref() != Some(connection)
-        || d.database.as_deref() != Some("main")
+        || d.database.as_deref() != Some(local_db::CATALOG)
     {
         return None;
     }
@@ -986,7 +975,7 @@ impl IntegerTableHistory {
             widget_birth,
             workflow_revision,
             connection_store_revision,
-            sqlite_main_identity_digest: source_digest,
+            source_identity_digest: source_digest,
         })
     }
 
@@ -1250,7 +1239,7 @@ impl ScalarTableHistory {
                 widget_birth,
                 workflow_revision,
                 connection_store_revision,
-                sqlite_main_identity_digest: hash.finalize().into(),
+                source_identity_digest: hash.finalize().into(),
             },
             columns,
             limit: plan.limit,

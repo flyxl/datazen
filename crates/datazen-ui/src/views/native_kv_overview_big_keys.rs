@@ -1,8 +1,11 @@
 //! Redis overview key sample, rendered from the host's bounded memory report.
 use super::{AppState, KvWorkbench};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_kv::{KvOverviewBigKey, KvOverviewBigKeysStatus};
 use rune::{
-    col, row, text,
+    text,
     tok::{self, type_},
     El,
 };
@@ -48,14 +51,9 @@ fn row_view(
             tx.focus("native-kv-tab-details", tx.by_keys());
         }
     };
-    crate::ui::dialog::focused_enter(
-        row()
-            .key(id.clone())
-            .role("button")
-            .focusable(true)
-            .label(format!("Open {} in DB {db}", sample.key))
-            .w_full()
-            .min_w(0.0)
+    crate::ui::dialog::on_activate(
+        crate::ui::button::action(id.clone(), format!("Open {} in DB {db}", sample.key))
+            .fit_width()
             .gap(6.0)
             .center_y()
             .padding(3.0)
@@ -63,21 +61,19 @@ fn row_view(
             .child(
                 text(sample.key.as_str())
                     .color(theme.text)
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .truncate(),
             )
             .child(
-                text(sample.key_type.as_deref().unwrap_or("unknown"))
-                    .font(type_::LABEL)
-                    .color(k.c.text_muted)
-                    .px(4.0)
-                    .border(1.0, k.c.border_base)
-                    .radius(3.0),
+                k.muted_text(
+                    sample.key_type.as_deref().unwrap_or("unknown"),
+                    type_::LABEL,
+                )
+                .px(4.0)
+                .outlined(k, 3.0),
             )
             .child(text(format_size(sample.bytes)).color(theme.text_secondary))
-            .child(text(ttl_text(sample)).color(k.c.text_muted))
-            .on_press_tx(activate.clone()),
+            .child(text(ttl_text(sample)).color(k.c.text_muted)),
         id,
         activate,
     )
@@ -85,12 +81,8 @@ fn row_view(
 
 pub(super) fn view(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     let k = crate::ui::kit::kit(dark);
-    let mut body = col()
-        .key("native-kv-overview-big-keys")
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
-        .child(text("Top 5 Big Keys").font(type_::LABEL).color(theme.text));
+    let mut body = crate::ui::layout::flexible_stack("native-kv-overview-big-keys", 4.0)
+        .child(crate::ui::typography::label(theme, "Top 5 Big Keys"));
     let report = state
         .overview_result
         .as_ref()

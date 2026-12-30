@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, rc::Rc};
 
 use datazen_ui_api::WappListError;
-use rune::{col, text, El, Tx};
+use rune::{col, El, Tx};
 
 use crate::{
     constants::{
@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::{
-    wapp_page_shell::{WappEntryCache, WappPageShellState, WorkspaceTabVm},
+    wapp_page_shell::{WappPageShellState, WorkspaceTabVm},
     workspace_pages::derive_workspace_pages,
     workspace_view::{CloseByWappSlot, WorkspaceView},
 };
@@ -80,10 +80,8 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         .w_full()
         .h_full()
         .child(
-            text(status)
+            crate::ui::typography::secondary_label(theme, status)
                 .key("workspace-pages-status")
-                .font(rune::tok::type_::LABEL)
-                .color(theme.text_secondary)
                 .padding(8.0)
                 .w_full()
                 .wrap(),
@@ -411,11 +409,25 @@ mod tests {
         supports_pages: bool,
     }
 
-    impl DesktopAdapter for PageAdapter {
+    datazen_ui_api::default_desktop_ports!(PageAdapter, except ExtensionPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for PageAdapter {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::ExtensionPort for PageAdapter {
+        fn supports_wapp_list(&self) -> bool {
+            self.supports_list
+        }
+
+        fn supports_wapp_pages(&self) -> bool {
+            self.supports_pages
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for PageAdapter {
         fn read_table_page(
             &mut self,
             _table: &str,
@@ -434,15 +446,9 @@ mod tests {
         ) -> Result<u32, String> {
             Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into())
         }
-
-        fn supports_wapp_list(&self) -> bool {
-            self.supports_list
-        }
-
-        fn supports_wapp_pages(&self) -> bool {
-            self.supports_pages
-        }
     }
+
+    impl DesktopAdapter for PageAdapter {}
 
     fn installed_wapp() -> WappSummaryVm {
         WappSummaryVm {

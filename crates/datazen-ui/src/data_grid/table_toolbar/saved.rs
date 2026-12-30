@@ -1,8 +1,8 @@
 use super::{Owner, Toolbar};
 use crate::{
     components::filter::named_view_menu::{
-        self as ui, FilterLogic, MenuState, NamedViewAction as Action, NamedViewEffect as Effect,
-        NamedViewMenu, NamedViewVm, ViewFilter, ViewState,
+        self as ui, MenuState, NamedViewAction as Action, NamedViewEffect as Effect, NamedViewMenu,
+        NamedViewVm, ViewFilter, ViewState,
     },
     i18n,
     ui::confirm_dialog::ConfirmDialog,
@@ -13,10 +13,7 @@ use datazen_ui_api::{
     ColumnSort, FilterCondition, FilterConnector, NamedView, SortCondition,
 };
 use rune::{Align, El, Side, TextEdit, Tx};
-use std::{
-    sync::mpsc::{Receiver, TryRecvError},
-    time::Duration,
-};
+use std::{sync::mpsc::Receiver, time::Duration};
 
 const TRIGGER: &str = "named-view-trigger";
 const CONFIRM_CLOSE: &str = "named-view-confirm-close";
@@ -43,11 +40,11 @@ fn columns(state: &AppState) -> Vec<String> {
         .collect()
 }
 
-fn logic(value: FilterConnector) -> FilterLogic {
-    if value == FilterConnector::Or {
-        FilterLogic::Or
+fn logic(value: &str) -> FilterConnector {
+    if value == "or" {
+        FilterConnector::Or
     } else {
-        FilterLogic::And
+        FilterConnector::And
     }
 }
 
@@ -72,7 +69,7 @@ fn vm(state: &AppState, owner: &Owner) -> NamedViewVm {
         });
     let applied = ViewState {
         filters: filters(super::super::filter_sql::applied(state)),
-        filter_logic: logic(state.structured_logic),
+        filter_logic: state.structured_logic,
         sorts: sort.into_iter().collect(),
         visible_columns: super::super::field_filter::visible_columns(state),
     };
@@ -81,7 +78,7 @@ fn vm(state: &AppState, owner: &Owner) -> NamedViewVm {
         .flatten()
         .map(|draft| ViewState {
             filters: filters(draft),
-            filter_logic: logic(state.grid.filter_draft_logic),
+            filter_logic: state.grid.filter_draft_logic,
             ..applied.clone()
         });
     NamedViewVm {
@@ -100,25 +97,10 @@ fn vm(state: &AppState, owner: &Owner) -> NamedViewVm {
     }
 }
 
-fn from_wire(view: NamedView) -> ui::NamedView {
-    ui::NamedView {
-        id: view.id,
-        name: view.name,
-        scope: view.scope,
-        filters: filters(view.filters),
-        filter_logic: if view.filter_logic == "or" {
-            FilterLogic::Or
-        } else {
-            FilterLogic::And
-        },
-        sorts: view.sorts,
-        visible_columns: view.visible_columns,
-        is_default: view.is_default,
-        raw_where: view.raw_where,
-        column_order: view.column_order,
-        created_at: view.created_at,
-        updated_at: view.updated_at,
-    }
+fn from_wire(mut view: NamedView) -> ui::NamedView {
+    let conditions = filters(std::mem::take(&mut view.filters));
+    let connector = logic(&view.filter_logic);
+    view.with_filters(conditions, connector)
 }
 
 fn to_wire(view: ui::NamedView) -> Result<NamedView, String> {
@@ -126,20 +108,8 @@ fn to_wire(view: ui::NamedView) -> Result<NamedView, String> {
     if !readout.unknown_operators.is_empty() {
         return Err("The saved view contains an unavailable filter operator.".into());
     }
-    Ok(NamedView {
-        id: view.id,
-        name: view.name,
-        scope: view.scope,
-        filters: readout.filters,
-        filter_logic: view.filter_logic.as_str().into(),
-        raw_where: view.raw_where,
-        sorts: view.sorts,
-        visible_columns: view.visible_columns,
-        column_order: view.column_order,
-        is_default: view.is_default,
-        created_at: view.created_at,
-        updated_at: view.updated_at,
-    })
+    let connector = view.filter_logic.as_str().to_owned();
+    Ok(view.with_filters(readout.filters, connector))
 }
 
 pub(super) fn mount(state: &AppState, owner: &Owner, dark: bool, layer: &mut Vec<El>) -> El {
@@ -362,11 +332,7 @@ fn apply(state: &mut AppState, view: ui::NamedView) {
     if view.visible_columns.is_some() {
         super::super::field_filter::set_visible_columns(state, view.visible_columns);
     }
-    let logic = if view.filter_logic == "or" {
-        FilterConnector::Or
-    } else {
-        FilterConnector::And
-    };
+    let logic = logic(&view.filter_logic);
     state.filter_editor = TextEdit::default();
     state.grid.quick_filter_error = None;
     super::super::filter_sql::install_toolbar_conditions(state, view.filters, logic);
@@ -406,18 +372,14 @@ fn fail(state: &mut AppState, error: String) {
 pub(super) fn poll(state: &mut AppState, _: &Owner, tx: &mut Tx) -> bool {
     let language = state.builtin_language();
     let saved = &mut state.grid.toolbar.saved;
-    let Some(pending) = saved.waiting.as_ref() else {
+    let Some(answer) = crate::worker_reply::take(
+        &mut saved.waiting,
+        tx,
+        Duration::from_millis(32),
+        "Saved views are unavailable.",
+    ) else {
         return false;
     };
-    let answer = match pending.try_recv() {
-        Ok(answer) => answer,
-        Err(TryRecvError::Empty) => {
-            tx.wake_after(Duration::from_millis(32));
-            return false;
-        }
-        Err(TryRecvError::Disconnected) => Err("Saved views are unavailable.".into()),
-    };
-    saved.waiting = None;
     let Some(vm) = saved.vm.as_mut() else {
         return false;
     };

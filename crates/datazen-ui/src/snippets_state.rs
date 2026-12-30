@@ -1,24 +1,9 @@
 //! AppState method implementations.
 
-#![allow(unused_imports)]
-use crate::constants::*;
-use crate::data_grid::DataGrid;
-use crate::sql_editor::SqlEditor;
-use crate::state_def::*;
-use crate::types::{Section, TableView, Tool};
-use crate::views::{next_connection, workflow_yaml};
-use crate::{icons, splitter};
-use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile,
-    DashboardWidget, DesktopAdapter, MemoryWorkspace, ProgressSnapshot, QueryApi, Setting,
-    SettingsApi, TabKind, TablePage, Tabs, UnimplementedAdapter, Workflow, WorkflowStepResult,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
-};
-use rune::tok::{self, type_};
-use rune::{
-    col, oklch, row, text, text_input, App, AppSpec, Color, Cx, El, FileDialogOptions,
-    FileDialogResult, Ime, Key, KeyEvent, TextEdit, Titlebar, Tx,
-};
+use crate::state_def::AppState;
+use crate::types::Section;
+use datazen_ui_api::{DesktopAdapter, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
+use rune::{El, TextEdit};
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::{i18n::t, ui::confirm_dialog::ConfirmKind};
@@ -621,10 +606,36 @@ mod snippet_delete_confirmation_tests {
     }
 
     struct Port(std::rc::Rc<std::cell::RefCell<Probe>>);
-    impl DesktopAdapter for Port {
+    datazen_ui_api::default_desktop_ports!(Port, except SqlWorkspacePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
             panic!("snippet-only fixture unexpectedly listed connections")
         }
+    }
+
+    impl datazen_ui_api::ports::SqlWorkspacePort for Port {
+        fn supports_native_legacy_snippets(&self) -> bool {
+            true
+        }
+
+        fn begin_native_legacy_snippets(
+            &mut self,
+            owner: Owner,
+            request: Request,
+        ) -> Result<(), Error> {
+            self.0.borrow_mut().calls.push((owner, request));
+            Ok(())
+        }
+
+        fn poll_native_legacy_snippets(
+            &mut self,
+        ) -> Option<datazen_ui_api::native_legacy_snippets::Delivery> {
+            self.0.borrow_mut().delivery.take()
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Port {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -635,26 +646,13 @@ mod snippet_delete_confirmation_tests {
         ) -> Result<datazen_ui_api::TablePage, String> {
             panic!("snippet-only fixture unexpectedly read a table")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("snippet-only fixture unexpectedly wrote table cells")
         }
-        fn supports_native_legacy_snippets(&self) -> bool {
-            true
-        }
-        fn begin_native_legacy_snippets(
-            &mut self,
-            owner: Owner,
-            request: Request,
-        ) -> Result<(), Error> {
-            self.0.borrow_mut().calls.push((owner, request));
-            Ok(())
-        }
-        fn poll_native_legacy_snippets(
-            &mut self,
-        ) -> Option<datazen_ui_api::native_legacy_snippets::Delivery> {
-            self.0.borrow_mut().delivery.take()
-        }
     }
+
+    impl DesktopAdapter for Port {}
 
     #[test]
     fn async_editor_snippets_keep_stale_draft_and_drain_away_return_without_apply() {

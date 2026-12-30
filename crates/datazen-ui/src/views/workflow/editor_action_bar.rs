@@ -20,11 +20,12 @@
 //! | Cancel button | `workflow-editor-cancel` |
 //! | Save button | `save_key` (the React `saveTestId` slot) |
 
-use rune::{col, row, El};
+use crate::ui::button::{self, KeyedButton};
+use rune::El;
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 /// The bar's horizontal padding (`px-6` = 24pt).
 const PAD_X: f32 = 24.0;
@@ -48,22 +49,14 @@ pub fn workflow_editor_action_bar<S: 'static>(
     let k = kit(dark);
     // React's md button (`h-9` = 36pt) is the kit's ExtraLarge control, the
     // size the ported dialog footers already use for the same React source.
-    let cancel = Button::new(t("common.cancel").to_owned())
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::ExtraLarge)
+    let cancel = button::extra_large(t("common.cancel").to_owned(), ButtonVariant::Outline)
         .on_press(move |state: &mut S| on_cancel(state))
-        .build(k)
-        .key("workflow-editor-cancel");
-    let save = Button::new(t("common.save").to_owned())
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::ExtraLarge)
+        .build_keyed(k, "workflow-editor-cancel");
+    let save = button::extra_large(t("common.save").to_owned(), ButtonVariant::Contrast)
         .disabled(save_disabled)
         .on_press(move |state: &mut S| on_save(state))
-        .build(k)
-        .key(save_key.into());
-    col()
-        .key("workflow-editor-action-bar")
-        .w_full()
+        .build_keyed(k, save_key.into());
+    crate::ui::layout::full_column("workflow-editor-action-bar")
         .shrink()
         // `border-t border-edge` — one top hairline, no layout room.
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
@@ -73,9 +66,7 @@ pub fn workflow_editor_action_bar<S: 'static>(
         .py(PAD_Y)
         .child(
             // `flex items-center justify-end gap-3`.
-            row()
-                .key("workflow-editor-action-bar-row")
-                .w_full()
+            crate::ui::layout::full_row("workflow-editor-action-bar-row")
                 .shrink()
                 .gap(GAP)
                 .center_y()

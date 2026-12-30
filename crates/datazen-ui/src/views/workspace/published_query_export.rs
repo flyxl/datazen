@@ -2,19 +2,9 @@ use crate::components::query::query_artifact_export::{
     ArtifactExportReceipt, ArtifactExportState, QueryArtifactExport, QueryResultArtifacts,
     ResultCompleteness,
 };
-use crate::{i18n::t, state_def::QueryResultTab, ui::confirm_dialog::ConfirmDialog, AppState};
+use crate::{i18n::t, ui::confirm_dialog::ConfirmDialog, AppState};
 use datazen_ui_api::AdapterJob;
 use rune::{El, FileDialogOptions, Tx};
-
-fn active(state: &AppState) -> Option<&QueryResultTab> {
-    let id = state.selected_query_result?;
-    state.query_result_tabs.iter().find(|tab| tab.id == id)
-}
-
-fn active_mut(state: &mut AppState) -> Option<&mut QueryResultTab> {
-    let id = state.selected_query_result?;
-    state.query_result_tabs.iter_mut().find(|tab| tab.id == id)
-}
 
 pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
     static IDLE: ArtifactExportState = ArtifactExportState {
@@ -22,7 +12,7 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
         saved: false,
         error: None,
     };
-    let tab = active(state)?;
+    let tab = state.selected_result()?;
     let artifacts = match &tab.published_results {
         Some(published) => QueryResultArtifacts {
             execution_id: published.execution_id.clone(),
@@ -43,10 +33,18 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
         }
     };
     Some(
-        QueryArtifactExport::new(
+        QueryArtifactExport::<AppState>::new(
             artifacts,
-            |state| active(state).map_or(&IDLE, |tab| &tab.published_export),
-            |state| active_mut(state).is_some_and(|tab| tab.published_export.begin_export()),
+            |state| {
+                state
+                    .selected_result()
+                    .map_or(&IDLE, |tab| &tab.published_export)
+            },
+            |state| {
+                state
+                    .selected_result_mut()
+                    .is_some_and(|tab| tab.published_export.begin_export())
+            },
         )
         .on_export(choose_destination)
         .build(state, dark),
@@ -54,8 +52,10 @@ pub(super) fn mount(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn choose_destination(state: &mut AppState, artifact_id: String, tx: &mut Tx) {
-    let Some(tab) = active_mut(state) else { return };
-    if !has_artifact(tab, &artifact_id) {
+    let Some(tab) = state.selected_result_mut() else {
+        return;
+    };
+    if !tab.has_artifact(&artifact_id) {
         tab.published_export
             .finish_export(&ArtifactExportReceipt::Cancelled);
         return;
@@ -73,7 +73,9 @@ fn choose_destination(state: &mut AppState, artifact_id: String, tx: &mut Tx) {
 }
 
 pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(tab) = active(state) else { return };
+    let Some(tab) = state.selected_result() else {
+        return;
+    };
     if tab.published_export_review.is_none() {
         return;
     }
@@ -91,13 +93,13 @@ pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 }
 
 fn resolve_review(state: &mut AppState, id: u32, confirmed: bool, tx: &mut Tx) {
-    let Some(tab) = active_mut(state).filter(|tab| tab.id == id) else {
+    let Some(tab) = state.selected_result_mut().filter(|tab| tab.id == id) else {
         return;
     };
     let Some(artifact_id) = tab.published_export_review.take() else {
         return;
     };
-    if confirmed && has_artifact(tab, &artifact_id) {
+    if confirmed && tab.has_artifact(&artifact_id) {
         save_to_picker(id, artifact_id, true, tx);
     } else {
         tab.published_export
@@ -116,7 +118,7 @@ fn save_to_picker(result_id: u32, artifact_id: String, partial_confirmed: bool, 
         let Some(tab) = state.retained_query_result_mut(result_id) else {
             return;
         };
-        if !has_artifact(tab, &artifact_id) {
+        if !tab.has_artifact(&artifact_id) {
             tab.published_export
                 .finish_export(&ArtifactExportReceipt::Cancelled);
             return;
@@ -146,32 +148,4 @@ fn save_to_picker(result_id: u32, artifact_id: String, partial_confirmed: bool, 
             }
         }
     });
-}
-
-fn has_artifact(tab: &QueryResultTab, id: &str) -> bool {
-    tab.published_results
-        .as_ref()
-        .is_some_and(|results| results.artifact_ids.iter().any(|artifact| artifact == id))
-        || tab
-            .artifact
-            .as_ref()
-            .is_some_and(|source| source.artifact_id == id)
-}
-
-pub(crate) fn finish(state: &mut AppState, result_id: u32, result: Result<(String, u64), String>) {
-    let Some(tab) = state.retained_query_result_mut(result_id) else {
-        return;
-    };
-    match result {
-        Ok((artifact_id, byte_length)) if has_artifact(tab, &artifact_id) => tab
-            .published_export
-            .finish_export(&ArtifactExportReceipt::Saved {
-                artifact_id,
-                byte_length,
-            }),
-        Err(error) => tab.published_export.fail_export(error),
-        _ => tab
-            .published_export
-            .finish_export(&ArtifactExportReceipt::Cancelled),
-    }
 }

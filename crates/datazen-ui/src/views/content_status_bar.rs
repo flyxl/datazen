@@ -9,6 +9,9 @@
 //! Owners validate live workbench leases before providing facts. Without a
 //! projection the SQL and empty-slot rendering retain their existing paths.
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use rune::tok::type_;
 use rune::{row, text, El};
 
@@ -16,7 +19,6 @@ use crate::i18n::t;
 use crate::ui::kit::kit;
 
 /// React `CountStrategy` — the footer never turns "unknown" into a zero.
-#[allow(dead_code)] // VM surface; built by chrome::content_status_bar and the tests
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CountStrategy {
     #[default]
@@ -27,7 +29,6 @@ pub enum CountStrategy {
 
 /// React `formatRowCount`: grouping below a million, then one decimal with an
 /// `M`/`B` suffix. The tilde belongs to the i18n text, never to this number.
-#[allow(dead_code)] // pure helper; consumed by row_count_text and the tests
 pub fn format_row_count(value: u64) -> String {
     if value < 1_000_000 {
         let digits = value.to_string();
@@ -47,7 +48,6 @@ pub fn format_row_count(value: u64) -> String {
 }
 
 /// React `ContentStatusBarProps` as a cloneable value.
-#[allow(dead_code)] // VM surface; built by chrome::content_status_bar and the tests
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusBarVm {
     pub connected: bool,
@@ -76,7 +76,6 @@ pub struct StatusBarVm {
 
 /// Proven facts for a live KV panel. The host owns session/tab validation
 /// and any localized label; this view does not infer totals, TTL or key data.
-#[allow(dead_code)] // Admitted at the shared chrome seam in the wiring task.
 pub(super) struct KvStatusProjection<'a> {
     pub database_label: &'a str,
     pub loaded: Option<usize>,
@@ -134,7 +133,6 @@ impl KvStatusProjection<'_> {
 
 impl StatusBarVm {
     /// React's footer row-count sentence, kept in its own words.
-    #[allow(dead_code)] // pure helper; consumed by build and the tests
     pub fn row_count_text(&self) -> Option<String> {
         match self.total_rows_kind {
             CountStrategy::Unsupported => Some(t("pagination.rowsUnknown").to_owned()),
@@ -154,7 +152,6 @@ impl StatusBarVm {
     }
 
     /// React's `.filter(Boolean).join(' · ')` centre cluster.
-    #[allow(dead_code)] // pure helper; consumed by build and the tests
     pub fn context_text(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         for part in [
@@ -179,7 +176,6 @@ impl StatusBarVm {
     }
 
     /// React's shortcut cluster: `mod{sep}N … · mod{sep}W … · Space …`.
-    #[allow(dead_code)] // pure helper; consumed by build and the tests
     pub fn shortcuts_text(&self) -> String {
         self.shortcuts_text_for_capabilities(Some("Mod-n"), true, true)
     }
@@ -218,7 +214,6 @@ impl StatusBarVm {
 /// text-xs text-fg-secondary`, with the centre and shortcut clusters in
 /// `text-fg-muted` and the state dot in `bg-success`. The default here keeps
 /// the existing native paint for callers outside the matched live table.
-#[allow(dead_code)] // reusable component; mounted by chrome::content_status_bar
 pub fn build(vm: &StatusBarVm, dark: bool) -> El {
     build_with_live_table_paint(vm, dark, false)
 }
@@ -310,8 +305,7 @@ pub(super) fn build_with_shortcut_lane(
         let slot = row()
             .key("conn-status-kv-bar")
             .label("kv-status-bar")
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .px(16.0);
         bar = bar.child(if let Some(kv) = kv {
             slot.center_y()
@@ -323,15 +317,12 @@ pub(super) fn build_with_shortcut_lane(
     } else {
         bar = bar.child(
             row()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .px(if compact_sql { 8.0 } else { 16.0 })
                 .justify_center()
                 .child(
-                    text(vm.context_text())
+                    k.muted_text(vm.context_text(), type_::LABEL)
                         .key("status-context")
-                        .font(type_::LABEL)
-                        .color(k.c.text_muted)
                         .truncate(),
                 ),
         );
@@ -366,10 +357,8 @@ pub(super) fn build_with_shortcut_lane(
                 .filter(|text| !text.is_empty())
             {
                 Some(hints) => lane.child(
-                    text(hints.to_owned())
+                    k.muted_text(hints.to_owned(), type_::LABEL)
                         .key("status-shortcuts")
-                        .font(type_::LABEL)
-                        .color(k.c.text_muted)
                         .min_w(0.0)
                         .truncate(),
                 ),
@@ -378,14 +367,14 @@ pub(super) fn build_with_shortcut_lane(
         );
     }
 
-    let shortcuts = text(
-        vm.shortcuts_override
-            .clone()
-            .unwrap_or_else(|| vm.shortcuts_text()),
-    )
-    .key("status-shortcuts")
-    .font(type_::LABEL)
-    .color(k.c.text_muted);
+    let shortcuts = k
+        .muted_text(
+            vm.shortcuts_override
+                .clone()
+                .unwrap_or_else(|| vm.shortcuts_text()),
+            type_::LABEL,
+        )
+        .key("status-shortcuts");
     let cluster = row().gap(8.0).center_y().shrink();
     if kv.is_none() {
         return bar.child(cluster.child(shortcuts));
@@ -413,8 +402,8 @@ fn kv_shortcuts_width(width: Option<f32>) -> Option<f32> {
 fn kv_projection(kv: &KvStatusProjection<'_>, dark: bool, show_optional_metadata: bool) -> El {
     let k = kit(dark);
     let ink = k.c.text_muted;
-    let fact = |key, value: String| text(value).key(key).font(type_::LABEL).color(ink);
-    let dot = || text("·").font(type_::LABEL).color(ink).a11y_hidden();
+    let fact = |key, value: String| styled_text(value, type_::LABEL, ink).key(key);
+    let dot = || styled_text("·", type_::LABEL, ink).a11y_hidden();
     let optional = |key, value: String, limit| {
         fact(key, value.clone())
             .min_w(0.0)
@@ -424,8 +413,7 @@ fn kv_projection(kv: &KvStatusProjection<'_>, dark: bool, show_optional_metadata
             .help(value)
     };
     let tail = row()
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .center_y()
         .gap(8.0)
         .children(
@@ -443,12 +431,7 @@ fn kv_projection(kv: &KvStatusProjection<'_>, dark: bool, show_optional_metadata
                 .map(|key| optional("status-kv-selected-key", key, 280.0)),
         );
     let loaded = kv.loaded_text();
-    row()
-        .key("status-kv-facts")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .center_y()
+    crate::ui::layout::flexible_aligned_row("status-kv-facts", 8.0)
         .child(
             fact("status-kv-database", kv.database_label.into())
                 .min_w(0.0)

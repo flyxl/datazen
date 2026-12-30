@@ -116,7 +116,9 @@ fn focused_safe_mode_return_persists_once_and_ignores_modified_and_repeated_keys
     let original = br#"{"ui":{"language":"en"},"keep":19}"#;
     fs::write(&path, original).unwrap();
     let mut rt = open(profile.path(), "behavior", false);
-    rt.update(|_, tx| tx.focus("settings-safe-mode", true));
+    const SWITCH: &str = "settings-safe-mode-switch";
+    assert!(rt.find(SWITCH).is_some());
+    rt.update(|_, tx| tx.focus(SWITCH, true));
     rt.frame(0.0);
     let enter = rune::KeyEvent::from(rune::Key::Enter);
     rt.key(rune::KeyEvent {

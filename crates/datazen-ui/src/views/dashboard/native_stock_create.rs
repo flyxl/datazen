@@ -9,9 +9,9 @@ use crate::i18n::{t, with_language};
 use crate::sql_editor::{highlight_with_palette, SyntaxPalette};
 use crate::state_def::AppState;
 use crate::types::Section;
+use crate::ui::button::KeyedButton;
 use datazen_ui_api::{self as api, native_dashboard_sql_add as port};
 use rune::{El, TextEdit};
-use std::rc::Rc;
 
 pub(crate) struct Draft {
     pub owner: port::Prepared,
@@ -104,12 +104,7 @@ impl AppState {
                 return;
             }
         };
-        let profile = self
-            .desktop_connections
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .find(|c| c.id == owner.connection_id);
+        let profile = self.desktop_profile(&owner.connection_id);
         let mut drawer = WidgetEditorDrawerState::default();
         let mut widget = drawer::empty_draft("new-dashboard-sql");
         widget.title = with_language(self.builtin_language(), || t("dashboard.newWidget")).into();
@@ -200,6 +195,7 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let sql_owner = draft.owner.lease.clone();
+    let edit_owner = sql_owner.clone();
     let k = crate::ui::kit::kit(dark);
     let theme = state.sql_syntax_theme();
     let palette = SyntaxPalette::live(theme, dark);
@@ -210,12 +206,12 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .height(158.0)
         .highlight_spans(move |sql| highlight_with_palette(sql, palette))
         .highlight_key((theme.id(), dark))
-        .on_edit(|s: &mut AppState| {
-            &mut s
-                .dashboard_sql_add
+        .on_edit(move |s: &mut AppState| {
+            s.dashboard_sql_add
                 .as_mut()
-                .expect("mounted stock SQL editor")
-                .sql
+                .filter(|d| d.owner.lease == edit_owner)
+                .map(|d| &mut d.sql)
+                .unwrap_or(&mut s.detached_input)
         })
         .on_change(move |s: &mut AppState, _| {
             if let Some(d) = s
@@ -243,12 +239,12 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let save_owner = close_owner.clone();
     let save_database = draft.database.clone();
     let preview_owner = close_owner.clone();
+    let form_owner = close_owner.clone();
     let mut preview = rune::col().w_full().child(
         rune_kit::Button::new(crate::i18n::t("dashboard.previewSqlColumns"))
             .disabled(draft.drawer.hidden_sql.connection_id != draft.owner.connection_id)
             .on_press(move |s: &mut AppState| s.preview_stock_sql(&preview_owner))
-            .build(k)
-            .key("dashboard-stock-preview-columns"),
+            .build_keyed(k, "dashboard-stock-preview-columns"),
     );
     if draft.preview_failed {
         preview = preview.child(
@@ -257,13 +253,13 @@ pub(crate) fn overlay(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     let database = database_field(draft, k, layer);
     let mut drawer = WidgetEditorDrawer::<AppState>::new(&draft.drawer, &[], 0)
-        .state_fn(Rc::new(|s| {
-            &mut s
-                .dashboard_sql_add
+        .guarded_state(move |s| {
+            s.dashboard_sql_add
                 .as_mut()
-                .expect("mounted stock drawer")
-                .drawer
-        }))
+                .filter(|d| d.owner.lease == form_owner)
+                .map(|d| &mut d.drawer)
+                .ok_or(&mut s.detached_input)
+        })
         .stock_save_ready(draft.can_save())
         .show_view_mode(draft.has_preview())
         .database_field(database)

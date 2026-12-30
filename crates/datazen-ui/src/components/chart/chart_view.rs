@@ -98,6 +98,8 @@
 //!   when an empty arm renders. This port evaluates the same chain before
 //!   the early returns, and everything downstream is identical.
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use std::borrow::Cow;
 use std::rc::Rc;
 
@@ -191,7 +193,6 @@ const AXIS_SLOT_W: f32 = 208.0;
 pub const MAX_CHART_ROWS: usize = 1000;
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig)>;
-type ActionFn<S> = Rc<dyn Fn(&mut S)>;
 type ExportFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx, ExportFormat)>;
 type DataPointClickFn<S> = Rc<dyn Fn(&mut S, usize)>;
 
@@ -209,13 +210,7 @@ pub struct StatementResult {
     pub rows: Vec<Vec<StatementCell>>,
 }
 
-/// Lean mirror of `ColumnInfo`: field inference reads `name` and `dataType`
-/// only (`nullable` stays with the T213 full mirror).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ColumnInfo {
-    pub name: String,
-    pub data_type: String,
-}
+pub use crate::support::chart_field_inference::ChartColumn as ColumnInfo;
 
 /// Lean mirror of the wire `Value` union's chart-relevant cell space. The
 /// closed scalar members plus a member for the union's non-scalars (records
@@ -400,16 +395,30 @@ pub struct ChartView<'a, S: 'static> {
     export_open: bool,
     show_export: bool,
     overlay_status: Option<(&'static str, String)>,
-    on_change: Option<ChangeFn<S>>,
-    on_toggle_split: Option<ActionFn<S>>,
-    on_expand: Option<ActionFn<S>>,
-    on_close: Option<ActionFn<S>>,
-    on_export_toggle: Option<ActionFn<S>>,
-    on_export_close: Option<ActionFn<S>>,
     on_export: Option<ExportFn<S>>,
     on_data_point_click: Option<DataPointClickFn<S>>,
     axis_slot: Option<AxisSlotFn<S>>,
     renderer_factory: Option<Rc<RendererFactory<S>>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for ChartView<'_, S> {
+        /// React `setConfig`: toolbar/configurator edits arrive as a full
+        /// replacement config; the caller sets its state and forwards the
+        /// `onConfigChange` notification in this closure.
+        on_change(&mut S, ChartConfig);
+        /// React `onToggleSplit` (the toolbar's split button).
+        on_toggle_split(&mut S);
+        /// React `onExpand` (the toolbar's expand button: `setExpanded(true)`).
+        on_expand(&mut S);
+        /// The overlay's close button: React `onClose` (`setExpanded(false)`).
+        on_close(&mut S);
+        /// The toolbar export trigger's press (React flips `exportOpen`).
+        on_export_toggle(&mut S);
+        /// The toolbar export dropdown's dismissal.
+        on_export_close(&mut S);
+    }
 }
 
 impl<'a, S: 'static> ChartView<'a, S> {
@@ -431,12 +440,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             export_open: false,
             show_export: true,
             overlay_status: None,
-            on_change: None,
-            on_toggle_split: None,
-            on_expand: None,
-            on_close: None,
-            on_export_toggle: None,
-            on_export_close: None,
+            callbacks: Default::default(),
             on_export: None,
             on_data_point_click: None,
             axis_slot: None,
@@ -444,79 +448,20 @@ impl<'a, S: 'static> ChartView<'a, S> {
         }
     }
 
-    /// React `expanded` — the overlay state, owned by the caller.
-    pub fn expanded(mut self, expanded: bool) -> Self {
-        self.expanded = expanded;
-        self
-    }
-
-    pub(crate) fn modal_expansion(mut self, modal: bool) -> Self {
-        self.modal_expansion = modal;
-        self
-    }
-
-    /// React `splitView` — the split-tile state, owned by the caller.
-    pub fn split_view(mut self, split: bool) -> Self {
-        self.split_view = split;
-        self
-    }
-
-    /// React `paletteEpoch` — bumped by the caller when the theme pack
-    /// changes (React listens for `datazen:theme-pack-changed`; no Rune
-    /// channel exists yet, so the counter is the seam).
-    pub fn palette_epoch(mut self, epoch: u32) -> Self {
-        self.palette_epoch = epoch;
-        self
-    }
-
-    /// React `exportOpen` (the toolbar dropdown's state, owned by the caller
-    /// per the T059 immediate-mode split).
-    pub fn export_open(mut self, open: bool) -> Self {
-        self.export_open = open;
-        self
-    }
-
-    pub(crate) fn show_export(mut self, show: bool) -> Self {
-        self.show_export = show;
-        self
-    }
-
-    /// React `setConfig`: toolbar/configurator edits arrive as a full
-    /// replacement config; the caller sets its state and forwards the
-    /// `onConfigChange` notification in this closure.
-    pub fn on_change(mut self, f: impl Fn(&mut S, ChartConfig) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onToggleSplit` (the toolbar's split button).
-    pub fn on_toggle_split(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_split = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onExpand` (the toolbar's expand button: `setExpanded(true)`).
-    pub fn on_expand(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_expand = Some(Rc::new(f));
-        self
-    }
-
-    /// The overlay's close button: React `onClose` (`setExpanded(false)`).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// The toolbar export trigger's press (React flips `exportOpen`).
-    pub fn on_export_toggle(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_export_toggle = Some(Rc::new(f));
-        self
-    }
-
-    /// The toolbar export dropdown's dismissal.
-    pub fn on_export_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_export_close = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// React `expanded` — the overlay state, owned by the caller.
+        pub expanded: bool;
+        pub(crate) modal_expansion: bool;
+        /// React `splitView` — the split-tile state, owned by the caller.
+        pub split_view: bool;
+        /// React `paletteEpoch` — bumped by the caller when the theme pack
+        /// changes (React listens for `datazen:theme-pack-changed`; no Rune
+        /// channel exists yet, so the counter is the seam).
+        pub palette_epoch: u32;
+        /// React `exportOpen` (the toolbar dropdown's state, owned by the caller
+        /// per the T059 immediate-mode split).
+        pub export_open: bool;
+        pub(crate) show_export: bool;
     }
 
     /// The export request — React's `exportChartAsPng/Svg(el, filename)` on
@@ -635,19 +580,19 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .split_view(self.split_view)
             .export_open(self.export_open)
             .show_export(self.show_export);
-        if let Some(on_change) = self.on_change.clone() {
+        if let Some(on_change) = self.callbacks.on_change.clone() {
             toolbar = toolbar.on_change(move |s: &mut S, c| on_change(s, c));
         }
-        if let Some(on_toggle_split) = self.on_toggle_split.clone() {
+        if let Some(on_toggle_split) = self.callbacks.on_toggle_split.clone() {
             toolbar = toolbar.on_toggle_split(move |s: &mut S| on_toggle_split(s));
         }
-        if let Some(on_expand) = self.on_expand.clone() {
+        if let Some(on_expand) = self.callbacks.on_expand.clone() {
             toolbar = toolbar.on_expand(move |s: &mut S| on_expand(s));
         }
-        if let Some(on_export_toggle) = self.on_export_toggle.clone() {
+        if let Some(on_export_toggle) = self.callbacks.on_export_toggle.clone() {
             toolbar = toolbar.on_export_toggle(move |s: &mut S| on_export_toggle(s));
         }
-        if let Some(on_export_close) = self.on_export_close.clone() {
+        if let Some(on_export_close) = self.callbacks.on_export_close.clone() {
             toolbar = toolbar.on_export_close(move |s: &mut S| on_export_close(s));
         }
         if let Some(on_export) = self.on_export.clone() {
@@ -661,9 +606,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
     fn body(&self, k: &Kit, dark: bool, d: &Derived) -> El {
         row()
             .key(BODY_KEY)
-            .grow(1.0)
-            .min_w(0.0)
-            .min_h(0.0)
+            .flex_pane()
             .child(self.axis_panel(k, d))
             .child(self.area(k, dark, d))
     }
@@ -677,7 +620,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
                 fields: &d.fields,
                 config: self.config,
                 recommendation: d.recommendation.as_ref(),
-                on_change: self.on_change.clone(),
+                on_change: self.callbacks.on_change.clone(),
             };
             return slot(&ctx);
         }
@@ -688,10 +631,8 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base) // `border-r border-edge`
             .fill(k.c.layer_01) // `bg-surface-alt` (the toolbar's mapping)
             .child(
-                text("AxisConfigurator not ported")
+                crate::ui::typography::secondary(k, "AxisConfigurator not ported")
                     .key(AXIS_SLOT_NOTE_KEY)
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
                     .wrap(),
             )
     }
@@ -700,10 +641,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
     /// overflow-y-auto"`: the empty-config pane, the split grid or the
     /// single canvas.
     fn area(&self, k: &Kit, dark: bool, d: &Derived) -> El {
-        let mut area = col()
-            .key(AREA_KEY)
-            .grow(1.0)
-            .min_w(0.0)
+        let mut area = crate::ui::layout::split_column(AREA_KEY)
             .min_h(0.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
@@ -749,10 +687,8 @@ impl<'a, S: 'static> ChartView<'a, S> {
                 .child(
                     // React `absolute left-2 top-1 z-10 text-[11px] font-medium
                     // text-fg-muted`; z-10 is child order (the chip paints last).
-                    text(axis.clone())
+                    k.muted_text(axis.clone(), k.ty.small_medium)
                         .key(format!("chart-view-tile-chip-{axis}"))
-                        .font(k.ty.small_medium)
-                        .color(k.c.text_muted)
                         .absolute(CHIP_X, CHIP_Y),
                 );
             grid = grid.child(tile);
@@ -783,26 +719,21 @@ impl<'a, S: 'static> ChartView<'a, S> {
         if let Some(factory) = self.renderer_factory.clone() {
             canvas = canvas.renderer_factory(move |t| factory(t));
         }
-        col()
-            .key(mount_key)
-            .w_full()
-            .grow(1.0)
-            .min_w(0.0)
-            .min_h(0.0)
+        crate::ui::layout::full_column(mount_key)
+            .flex_pane()
             .child(canvas.build())
     }
 
-    /// The `ChartExpandOverlay` portal: the window-covering column (below the
-    /// 40pt top band), its toolbar row and the configurator + canvas row.
-    pub(crate) fn overlay_status(mut self, status: Option<(&'static str, String)>) -> Self {
-        self.overlay_status = status;
-        self
+    crate::ui::setters! {
+        /// The `ChartExpandOverlay` portal: the window-covering column (below the
+        /// 40pt top band), its toolbar row and the configurator + canvas row.
+        pub(crate) overlay_status: Option<(&'static str, String)>;
     }
 
     fn overlay(&self, k: &Kit, dark: bool, d: &Derived) -> El {
         let c = &k.c;
         let mut close = close_button(k);
-        if let Some(on_close) = self.on_close.clone() {
+        if let Some(on_close) = self.callbacks.on_close.clone() {
             close = close.on_press(move |s: &mut S| on_close(s));
         }
         let overlay = col()
@@ -814,10 +745,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .label(t("chart.expandTitle"))
             .fill(k.alpha(c.bg_base, OVERLAY_BG_ALPHA)) // `bg-surface/95`
             .child(
-                row()
-                    .key(OVERLAY_BAR_KEY)
-                    .items_center()
-                    .gap(BAR_GAP)
+                crate::ui::layout::control_group(OVERLAY_BAR_KEY, BAR_GAP)
                     .border_sides([0.0, 0.0, 1.0, 0.0], c.border_base) // `border-b border-edge`
                     .px(BAR_PAD_X)
                     .py(BAR_PAD_Y)
@@ -827,7 +755,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
                             .font(k.ty.body_medium) // React `text-sm font-medium`
                             .color(c.text_strong), // React `text-fg`
                     )
-                    .child(el().key(OVERLAY_SPACER_KEY).grow(1.0).min_w(0.0))
+                    .child(el().key(OVERLAY_SPACER_KEY).flex_width())
                     .children(self.overlay_status.as_ref().map(|(key, message)| {
                         text(message.clone())
                             .key(*key)
@@ -849,15 +777,10 @@ impl<'a, S: 'static> ChartView<'a, S> {
             .child(
                 row()
                     .key(OVERLAY_CONTENT_KEY)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
+                    .flex_pane()
                     .child(self.axis_panel(k, d))
                     .child(
-                        col()
-                            .key(OVERLAY_AREA_KEY)
-                            .grow(1.0)
-                            .min_w(0.0)
+                        crate::ui::layout::split_column(OVERLAY_AREA_KEY)
                             .min_h(0.0)
                             .child(self.canvas_mount(
                                 dark,
@@ -869,7 +792,12 @@ impl<'a, S: 'static> ChartView<'a, S> {
                             )),
                     ),
             );
-        if let Some(on_close) = self.on_close.clone().filter(|_| self.modal_expansion) {
+        if let Some(on_close) = self
+            .callbacks
+            .on_close
+            .clone()
+            .filter(|_| self.modal_expansion)
+        {
             overlay.modal(false, move |state: &mut S| on_close(state))
         } else {
             overlay
@@ -882,16 +810,11 @@ impl<'a, S: 'static> ChartView<'a, S> {
     fn export_button(&self, k: &Kit, key: &str, format: ExportFormat) -> El {
         let c = &k.c;
         let label = format.menu_label();
-        let mut button = row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .help(label)
+        let mut button = crate::ui::button::hinted_action(key, label)
             .items_center()
             .px(BUTTON_PAD_X)
             .py(BUTTON_PAD_Y)
             .radius(crate::ui::BUTTON_RADIUS)
-            .focusable(true)
             .focus_ring(2.0, 2.0, c.border_focus)
             .hover_group()
             .hover(c.hover) // `hover:bg-surface-alt` (the kit's semantic hover)
@@ -937,16 +860,11 @@ fn separator(color: rune::Color) -> El {
 fn close_button(k: &Kit) -> El {
     let c = &k.c;
     let label = t("chart.collapse");
-    row()
-        .key(OVERLAY_CLOSE_KEY)
-        .role("button")
-        .label(label)
-        .help(label)
+    crate::ui::button::hinted_action(OVERLAY_CLOSE_KEY, label)
         .items_center()
         .px(BUTTON_PAD_X)
         .py(BUTTON_PAD_Y)
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true)
         .focus_ring(2.0, 2.0, c.border_focus)
         .hover_group()
         .hover(c.hover) // `hover:bg-surface-alt`

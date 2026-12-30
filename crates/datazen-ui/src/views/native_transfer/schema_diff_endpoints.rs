@@ -22,6 +22,48 @@ mod tests {
     use datazen_ui_api::ConnectionProfile;
     use rune::{Cx, Env, Runtime};
 
+    use datazen_ui_api::{AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter, TablePage};
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
+    datazen_ui_api::default_desktop_ports!(Capture, except TransferPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Capture {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Capture {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("no table row reads")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("no writes")
+        }
+    }
+
+    impl datazen_ui_api::ports::TransferPort for Capture {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+    }
+
+    impl DesktopAdapter for Capture {
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            self.0.borrow_mut().push(job);
+            true
+        }
+    }
+
     const CARD: &str = "native-schema-endpoints-card";
 
     fn mounted_view(state: &AppState, _: &mut Cx<AppState>) -> El {
@@ -35,6 +77,7 @@ mod tests {
 
     fn geometry(width: f32) -> ([f32; 4], [f32; 4], [f32; 4]) {
         let mut state = AppState::default();
+        state.desktop = Box::new(Capture(Default::default()));
         state.native_transfer.tool = NativeTool::SchemaDiff;
         state.desktop_connections = Some(vec![ConnectionProfile {
             id: "owned-sqlite".into(),
@@ -71,36 +114,6 @@ mod tests {
     #[test]
     fn mounted_schema_diff_retries_one_current_failed_endpoint_and_ignores_stale_delivery() {
         use datazen_ui_api::native_transfer::{TransferCatalog, TransferChoice};
-        use datazen_ui_api::{AdapterJob, ColumnFilter, ColumnSort, DesktopAdapter, TablePage};
-        use std::{cell::RefCell, rc::Rc};
-
-        struct Capture(Rc<RefCell<Vec<AdapterJob>>>);
-        impl DesktopAdapter for Capture {
-            fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-                Ok(vec![])
-            }
-            fn read_table_page(
-                &mut self,
-                _: &str,
-                _: u32,
-                _: u32,
-                _: Option<&ColumnSort>,
-                _: Option<&ColumnFilter>,
-            ) -> Result<TablePage, String> {
-                panic!("no table row reads")
-            }
-            fn commit_cells(
-                &mut self,
-                _: &str,
-                _: &[(u32, String, String)],
-            ) -> Result<u32, String> {
-                panic!("no writes")
-            }
-            fn begin_job(&mut self, job: AdapterJob) -> bool {
-                self.0.borrow_mut().push(job);
-                true
-            }
-        }
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.desktop = Box::new(Capture(jobs.clone()));
@@ -111,7 +124,7 @@ mod tests {
             table: None,
         };
         let failure = |message: &str, file: Option<&str>| {
-            datazen_ui_api::native_transfer::SqliteSchemaCatalogFailure {
+            datazen_ui_api::native_transfer::FileSchemaCatalogFailure {
                 message: message.into(),
                 retry_file: file.map(str::to_owned),
             }
@@ -135,7 +148,7 @@ mod tests {
         state.native_transfer.target.catalog = Some(target.clone());
         state.choose_transfer(TransferSide::Source, source.clone());
         let old = match &jobs.borrow()[0] {
-            AdapterJob::ReadSqliteSchemaCatalog {
+            AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 expected_file: None,
                 ..
@@ -167,7 +180,7 @@ mod tests {
         let list = jobs.borrow();
         assert_eq!(list.len(), 2);
         let fresh = match &list[1] {
-            AdapterJob::ReadSqliteSchemaCatalog {
+            AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 side: TransferSide::Source,
                 choice,
@@ -220,7 +233,7 @@ mod tests {
         );
         rt.state.choose_transfer(TransferSide::Source, source);
         let new_attempt = match &jobs.borrow()[2] {
-            AdapterJob::ReadSqliteSchemaCatalog {
+            AdapterJob::ReadFileSchemaCatalog {
                 epoch,
                 expected_file: None,
                 ..

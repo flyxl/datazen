@@ -20,14 +20,16 @@
 //! reads; preview truncation and the two interpolated labels are pure ports of
 //! their React helpers. The ordinary Run host owns routing, lease and focus.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Key, KeyEvent, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, El, Key, KeyEvent, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 pub const DIALOG_KEY: &str = "execution-strategy-ask-modal";
 pub const DESC_KEY: &str = "execution-strategy-ask-desc";
@@ -36,7 +38,6 @@ pub const ENTIRE_KEY: &str = "execution-strategy-run-entire";
 pub const CANCEL_KEY: &str = "execution-strategy-cancel";
 
 /// React `StatementTargetInfo`, reduced to what the modal reads.
-#[allow(dead_code)] // VM mirror; remove when the execution host owns the target.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatementTargetVm {
     pub sql: String,
@@ -45,7 +46,6 @@ pub struct StatementTargetVm {
 }
 
 /// React `ExecutionStrategyAskModalProps` as a cloneable VM.
-#[allow(dead_code)] // VM mirror; remove when the execution host owns the ask.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecutionStrategyAskVm {
     pub open: bool,
@@ -56,7 +56,6 @@ pub struct ExecutionStrategyAskVm {
 
 /// React's `sql.length > 120 ? sql.slice(0, 120) + '…' : sql`. Rune counts
 /// scalar chars rather than UTF-16 units; the preview is display-only.
-#[allow(dead_code)] // pure helper; remove when the React helper is ported.
 pub fn preview(sql: &str) -> String {
     if sql.chars().count() > 120 {
         let head: String = sql.chars().take(120).collect();
@@ -67,7 +66,6 @@ pub fn preview(sql: &str) -> String {
 }
 
 /// React `t('query.executionStrategy.runCurrent', { from, to })`.
-#[allow(dead_code)] // pure helper; remove with the host.
 pub fn current_label(vm: &ExecutionStrategyAskVm) -> String {
     match &vm.current_statement {
         Some(current) => t("query.executionStrategy.runCurrent")
@@ -78,13 +76,11 @@ pub fn current_label(vm: &ExecutionStrategyAskVm) -> String {
 }
 
 /// React `t('query.executionStrategy.runEntire', { count })`.
-#[allow(dead_code)] // pure helper; remove with the host.
 pub fn entire_label(vm: &ExecutionStrategyAskVm) -> String {
     t("query.executionStrategy.runEntire").replace("{count}", &vm.statement_count.to_string())
 }
 
 /// The three React callbacks, forwarded to the host.
-#[allow(dead_code)] // host port; remove when the execution host wires the modal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionStrategyAction {
     ExecuteCurrent,
@@ -92,7 +88,6 @@ pub enum ExecutionStrategyAction {
     Cancel,
 }
 
-#[allow(dead_code)] // host port; remove when the execution host wires the modal.
 pub type ExecutionStrategyActionFn<S> =
     Rc<dyn Fn(&mut S, &mut Tx, ExecutionStrategyAction) + 'static>;
 
@@ -126,21 +121,12 @@ fn option_card<S: 'static>(
         .min_w(0.0)
         .gap(6.0)
         .padding(12.0)
-        .radius(8.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 8.0, k.c.surface_base)
         .hover(k.c.surface_raised)
+        .child(typography::body(k, label).key(format!("{key}-label")))
         .child(
-            text(label)
-                .key(format!("{key}-label"))
-                .font(k.ty.text_small)
-                .color(k.c.text_base),
-        )
-        .child(
-            text(sql_preview)
+            typography::muted_code(k, sql_preview)
                 .key(format!("{key}-preview"))
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
                 .max_h(80.0)
                 .clip_soft(0.0)
                 .wrap_anywhere(),
@@ -168,7 +154,6 @@ fn option_card<S: 'static>(
 }
 
 /// Render the modal into `layer`. A closed React `Dialog` mounts nothing.
-#[allow(dead_code)] // view entry; remove when the execution host wires it.
 pub fn build<S: 'static>(
     vm: &ExecutionStrategyAskVm,
     on_action: &Option<ExecutionStrategyActionFn<S>>,
@@ -180,18 +165,9 @@ pub fn build<S: 'static>(
     }
     let k = kit(dark);
 
-    let mut body = col()
-        .key("execution-strategy-ask-body-inner")
-        .w_full()
-        .min_w(0.0)
-        .gap(16.0)
+    let mut body = crate::ui::layout::flexible_stack("execution-strategy-ask-body-inner", 16.0)
         .py(8.0)
-        .child(
-            text(t("query.executionStrategy.askDesc"))
-                .key(DESC_KEY)
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        );
+        .child(typography::secondary(k, t("query.executionStrategy.askDesc")).key(DESC_KEY));
     if let Some(current) = &vm.current_statement {
         body = body.child(option_card::<S>(
             CURRENT_KEY,
@@ -211,11 +187,8 @@ pub fn build<S: 'static>(
         dark,
     ));
 
-    let cancel = Button::new(t("common.cancel"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .build(k)
-        .key(CANCEL_KEY)
+    let cancel = button::small(t("common.cancel"), ButtonVariant::Ghost)
+        .build_keyed(k, CANCEL_KEY)
         .on_press_tx(emit(on_action, ExecutionStrategyAction::Cancel));
     let cancel = crate::ui::dialog::focused_enter(
         cancel,
@@ -223,10 +196,7 @@ pub fn build<S: 'static>(
         emit(on_action, ExecutionStrategyAction::Cancel),
     );
     body = body.child(
-        row()
-            .key("execution-strategy-cancel-row")
-            .w_full()
-            .min_w(0.0)
+        crate::ui::layout::flexible_row("execution-strategy-cancel-row")
             .justify_end()
             .child(cancel),
     );

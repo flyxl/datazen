@@ -191,7 +191,8 @@ export function runCargoMetadata({ cwd, env, log = () => {}, error = console.err
  * Index the metadata into what the rules need: member → name + layer, and
  * package id → package.
  *
- * Member identity comes from `workspace_members` joined on `packages[].id`.
+ * Member identity comes from `workspace_members` plus resolved Rune path
+ * dependencies. Rune has its own workspace under vendor/.
  * `resolve.root` is **null** in a virtual workspace (measured at 6175f1c1f), so
  * it is never consulted.
  *
@@ -208,7 +209,13 @@ export function buildWorkspaceIndex(metadata) {
 
   const members = new Map();
   const unclassified = [];
-  for (const id of metadata.workspace_members ?? []) {
+  const memberIds = new Set(metadata.workspace_members ?? []);
+  for (const [id, pkg] of byId) {
+    if (pkg.source || !nodeById.has(id) || memberIds.has(id)) continue;
+    const dir = manifestDir(pkg.manifest_path, metadata.workspace_root);
+    if (classifyMemberDir(dir).id === 'ui-runtime') memberIds.add(id);
+  }
+  for (const id of memberIds) {
     const pkg = byId.get(id);
     if (!pkg) {
       unclassified.push({ id, reason: `workspace member id has no entry in packages[]: ${id}` });

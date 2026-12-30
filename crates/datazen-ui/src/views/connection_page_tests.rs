@@ -103,7 +103,9 @@ struct RefreshAdapter {
     navigator_attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
 }
 
-impl datazen_ui_api::DesktopAdapter for RefreshAdapter {
+datazen_ui_api::default_desktop_ports!(RefreshAdapter);
+
+impl datazen_ui_api::ports::ConnectionPort for RefreshAdapter {
     fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
         let calls = self.list_calls.get() + 1;
         self.list_calls.set(calls);
@@ -113,12 +115,14 @@ impl datazen_ui_api::DesktopAdapter for RefreshAdapter {
         Ok(vec![self.connection.clone()])
     }
 
-    fn begin_job(&mut self, job: datazen_ui_api::AdapterJob) -> bool {
-        let is_open = matches!(job, datazen_ui_api::AdapterJob::OpenConnection { .. });
-        self.jobs.borrow_mut().push(job);
-        is_open
+    fn native_navigator_objects_attachment(
+        &self,
+    ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
+        self.navigator_attachment.clone()
     }
+}
 
+impl datazen_ui_api::ports::TablePort for RefreshAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -133,11 +137,13 @@ impl datazen_ui_api::DesktopAdapter for RefreshAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("unused".into())
     }
+}
 
-    fn native_navigator_objects_attachment(
-        &self,
-    ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
-        self.navigator_attachment.clone()
+impl datazen_ui_api::DesktopAdapter for RefreshAdapter {
+    fn begin_job(&mut self, job: datazen_ui_api::AdapterJob) -> bool {
+        let is_open = matches!(job, datazen_ui_api::AdapterJob::OpenConnection { .. });
+        self.jobs.borrow_mut().push(job);
+        is_open
     }
 }
 
@@ -453,7 +459,7 @@ fn connected_home_objects_action_opens_the_native_object_browser() {
             database_counts: false,
             relation_reads: true,
             batch_export: false,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             server_status: false,
             process_list: false,
             terminate_process: false,

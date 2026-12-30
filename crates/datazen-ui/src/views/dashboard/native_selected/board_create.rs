@@ -1,11 +1,10 @@
+use crate::ui::button::KeyedButton;
 use datazen_ui_api::native_dashboard_board_create::Request as NewBoardRequest;
 use datazen_ui_api::NativeDashboardBoard;
 use rune::{El, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section};
-
-use super::super::native_selected::Selection;
 
 #[derive(Clone, Copy)]
 pub(super) enum NewBoardNotice {
@@ -130,13 +129,11 @@ pub(in crate::views) fn new_board_action(
     let expected = state.current_new_board_origin(boards)?;
     let name = t("dashboard.newPanel").to_owned();
     Some(
-        Button::new(name.clone())
-            .variant(ButtonVariant::Ghost)
+        crate::ui::button::regular(name.clone(), ButtonVariant::Ghost)
             .icon(&crate::icons::ICON_PLUS)
             .on_press_tx(move |state: &mut AppState, tx| {
                 state.create_elected_dashboard_board(&expected, &name, tx)
             })
-            .build(k)
-            .key(super::super::native_selected::NEW_BOARD),
+            .build_keyed(k, super::super::native_selected::NEW_BOARD),
     )
 }

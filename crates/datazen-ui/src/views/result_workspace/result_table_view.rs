@@ -1,7 +1,9 @@
 //! The selected query result table, backed by the native virtualized grid.
 
 pub(crate) mod cells;
-use rune::{col, icon, row, text, tok, El};
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use rune::{icon, row, text, tok, El};
 
 use crate::views::result_workspace::{live_write, native_result_find};
 use crate::{
@@ -51,13 +53,11 @@ pub(crate) fn mount(
             .or_else(|| rune::memo::layout_size("query-main"))
             .is_some_and(|[width, _]| width >= 880.0);
     let readonly_reason = reason.filter(|_| !inline_reason).map(|reason| {
-        text(t(reason))
+        styled_text(t(reason), kit.ty.text_xsmall, kit.c.text_faint)
             .key("result-grid-readonly-reason")
             .w_full()
             .px(8.0)
             .py(8.0)
-            .font(kit.ty.text_xsmall)
-            .color(kit.c.text_faint)
             .wrap()
     });
     let notice = live_write::notice(state, dark);
@@ -78,14 +78,9 @@ pub(crate) fn mount(
         && rune::memo::layout_size("result-table-view").is_some_and(|[_, height]| {
             height - find_height < data_grid::query_result_viewport_floor(state, dark) + 32.0
         });
-    let mut content = col()
-        .key("result-grid-scroll")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
+    let mut content = layout::pane("result-grid-scroll").scroll(rune::ScrollSpec {
+        stick_bottom: false,
+    });
     if prioritize_grid {
         content = content
             .child(body)
@@ -99,11 +94,7 @@ pub(crate) fn mount(
             .child(status)
             .child(body);
     }
-    let mut root = col()
-        .key("result-table-view")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut root = layout::pane("result-table-view")
         .children(live_write::pending_bar(state, dark))
         .children(native_result_find::panel(state, grid, dark, layer));
     root = root.child(content);
@@ -129,19 +120,15 @@ fn result_status_bar(
         && rune::memo::layout_size("result-table-view").is_some_and(|[width, _]| width < 680.0);
     let fact = |value: String, unit: &str| {
         let separator = if compact { "\n" } else { " " };
-        text(format!("{value}{separator}{unit}"))
-            .font(kit.ty.text_xsmall.lh(16.0))
-            .color(kit.c.text_muted)
-            .shrink()
+        styled_text(
+            format!("{value}{separator}{unit}"),
+            kit.ty.text_xsmall.lh(16.0),
+            kit.c.text_muted,
+        )
+        .shrink()
     };
-    let separator = || {
-        text("|")
-            .font(kit.ty.text_xsmall)
-            .color(kit.c.border_strong)
-    };
-    row()
-        .key("result-status-bar")
-        .w_full()
+    let separator = || styled_text("|", kit.ty.text_xsmall, kit.c.border_strong);
+    layout::full_row("result-status-bar")
         .h(if compact { 44.0 } else { 32.0 })
         .px(12.0)
         .gap(12.0)
@@ -167,11 +154,9 @@ fn result_status_bar(
                 .center_y()
                 .child(separator())
                 .child(
-                    text(sql)
+                    styled_text(sql, kit.ty.mono, kit.c.text_faint)
                         .key("query-result-statement")
                         .min_w(0.0)
-                        .font(kit.ty.mono)
-                        .color(kit.c.text_faint)
                         .truncate()
                         .help(sql),
                 )
@@ -194,10 +179,8 @@ fn result_status_bar(
                 )
         }))
         .children(inline_reason.map(|reason| {
-            text(t(reason))
+            styled_text(t(reason), kit.ty.text_xsmall, kit.c.text_faint)
                 .key("result-grid-readonly-reason")
-                .font(kit.ty.text_xsmall)
-                .color(kit.c.text_faint)
                 .min_w(0.0)
                 .shrink()
                 .truncate()

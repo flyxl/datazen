@@ -64,28 +64,31 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// React `ChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area'` — the
-/// renderer family a chart panel uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChartType {
-    Bar,
-    Line,
-    Pie,
-    Scatter,
-    Area,
+wire_enum! {
+    /// React `ChartType = 'bar' | 'line' | 'pie' | 'scatter' | 'area'` — the
+    /// renderer family a chart panel uses.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ChartType {
+        Bar => "bar",
+        Line => "line",
+        Pie => "pie",
+        Scatter => "scatter",
+        Area => "area",
+    }
 }
 
 impl ChartType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Bar => "bar",
-            Self::Line => "line",
-            Self::Pie => "pie",
-            Self::Scatter => "scatter",
-            Self::Area => "area",
-        }
+    /// Display order used by the chart picker.
+    pub const ALL: [Self; 5] = [Self::Bar, Self::Line, Self::Pie, Self::Scatter, Self::Area];
+
+    /// Parse a picker value, using the default chart for an unknown choice.
+    /// Deserialization remains strict for persisted configurations.
+    pub fn from_str(value: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == value)
+            .unwrap_or_default()
     }
 }
 
@@ -96,33 +99,20 @@ impl Default for ChartType {
     }
 }
 
-/// React `AggregationType = 'none' | 'sum' | 'avg' | 'count' | 'min' |
-/// 'max' | 'distinct_count'` — how a series folds its rows. The `'none'`
-/// variant is named for the React literal, not for `Option::None`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AggregationType {
-    None,
-    Sum,
-    Avg,
-    Count,
-    Min,
-    Max,
-    DistinctCount,
-}
-
-impl AggregationType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Sum => "sum",
-            Self::Avg => "avg",
-            Self::Count => "count",
-            Self::Min => "min",
-            Self::Max => "max",
-            Self::DistinctCount => "distinct_count",
-        }
+wire_enum! {
+    /// React `AggregationType = 'none' | 'sum' | 'avg' | 'count' | 'min' |
+    /// 'max' | 'distinct_count'` — how a series folds its rows. The `'none'`
+    /// variant is named for the React literal, not for `Option::None`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum AggregationType {
+        None => "none",
+        Sum => "sum",
+        Avg => "avg",
+        Count => "count",
+        Min => "min",
+        Max => "max",
+        DistinctCount => "distinct_count",
     }
 }
 
@@ -133,56 +123,34 @@ impl Default for AggregationType {
     }
 }
 
-/// React `InferredFieldType = 'numeric' | 'datetime' | 'categorical' |
-/// 'boolean' | 'unknown'` — the role the chart field inference assigns a
-/// column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InferredFieldType {
-    Numeric,
-    Datetime,
-    Categorical,
-    Boolean,
-    Unknown,
-}
-
-impl InferredFieldType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Numeric => "numeric",
-            Self::Datetime => "datetime",
-            Self::Categorical => "categorical",
-            Self::Boolean => "boolean",
-            Self::Unknown => "unknown",
-        }
+wire_enum! {
+    /// React `InferredFieldType = 'numeric' | 'datetime' | 'categorical' |
+    /// 'boolean' | 'unknown'` — the role the chart field inference assigns a
+    /// column.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum InferredFieldType {
+        Numeric => "numeric",
+        Datetime => "datetime",
+        Categorical => "categorical",
+        Boolean => "boolean",
+        Unknown => "unknown",
     }
 }
 
-/// React `ChartConfig.sortBy`'s inline union
-/// `'x_asc' | 'x_desc' | 'y_asc' | 'y_desc' | 'none'` — how the rendered
-/// series are ordered. React declares it inline with no exported name;
-/// the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ChartSortBy {
-    XAsc,
-    XDesc,
-    YAsc,
-    YDesc,
-    None,
-}
-
-impl ChartSortBy {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::XAsc => "x_asc",
-            Self::XDesc => "x_desc",
-            Self::YAsc => "y_asc",
-            Self::YDesc => "y_desc",
-            Self::None => "none",
-        }
+wire_enum! {
+    /// React `ChartConfig.sortBy`'s inline union
+    /// `'x_asc' | 'x_desc' | 'y_asc' | 'y_desc' | 'none'` — how the rendered
+    /// series are ordered. React declares it inline with no exported name;
+    /// the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ChartSortBy {
+        XAsc => "x_asc",
+        XDesc => "x_desc",
+        YAsc => "y_asc",
+        YDesc => "y_desc",
+        None => "none",
     }
 }
 

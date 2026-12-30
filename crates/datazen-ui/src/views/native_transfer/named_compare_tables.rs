@@ -61,15 +61,15 @@ mod tests {
 
     struct CatalogOnly(Rc<RefCell<Vec<AdapterJob>>>);
 
-    impl DesktopAdapter for CatalogOnly {
-        fn supports_native_transfer(&self) -> bool {
-            true
-        }
+    datazen_ui_api::default_desktop_ports!(CatalogOnly, except TransferPort);
 
+    impl datazen_ui_api::ports::ConnectionPort for CatalogOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
 
+    impl datazen_ui_api::ports::TablePort for CatalogOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -84,13 +84,25 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("no writes")
         }
+    }
 
+    impl datazen_ui_api::ports::TransferPort for CatalogOnly {
+        fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
+            crate::native_transfer_state::engines::TEST_ENGINES
+        }
+
+        fn supports_native_transfer(&self) -> bool {
+            true
+        }
+    }
+
+    impl DesktopAdapter for CatalogOnly {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(
                 matches!(
                     job,
-                    AdapterJob::ReadNamedSqliteTransferTable { .. }
-                        | AdapterJob::ReadSqliteSchemaCatalog { .. }
+                    AdapterJob::ReadNamedFileTransferTable { .. }
+                        | AdapterJob::ReadFileSchemaCatalog { .. }
                 ),
                 "named choice must never fall back to a bare read or start an operation"
             );
@@ -224,7 +236,7 @@ mod tests {
             assert_eq!(dispatched.len(), 1);
             let send_epoch = match (&dispatched[0], tool) {
                 (
-                    AdapterJob::ReadSqliteSchemaCatalog {
+                    AdapterJob::ReadFileSchemaCatalog {
                         epoch,
                         side: Source,
                         choice,
@@ -233,7 +245,7 @@ mod tests {
                     NativeTool::SchemaDiff,
                 )
                 | (
-                    AdapterJob::ReadNamedSqliteTransferTable {
+                    AdapterJob::ReadNamedFileTransferTable {
                         epoch,
                         side: Source,
                         choice,

@@ -29,10 +29,10 @@
 
 use std::rc::Rc;
 
-use rune::tok::{self, type_};
-use rune::{col, row, text, El, KeyEvent, Tx};
+use crate::ui::layout::Flexible;
+use rune::tok::{self};
+use rune::{row, El, KeyEvent, Tx};
 
-use crate::i18n::t;
 use crate::state_def::AppState;
 
 pub(crate) fn query_detail_applicable(state: &AppState) -> bool {
@@ -64,7 +64,6 @@ pub fn query_detail_key_preview(state: &mut AppState, event: &KeyEvent, tx: &mut
 }
 
 /// The conditional structure of React `ContentView` that Rune can represent.
-#[allow(dead_code)] // VM surface; consumed by connection_page and the tests
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentViewVm {
     /// A panel tab is active (React `activePanel != null`).
@@ -93,24 +92,20 @@ pub struct ContentViewVm {
 }
 
 impl ContentViewVm {
-    #[allow(dead_code)] // VM surface; consumed by build and the tests
     pub fn show_toolbar(&self) -> bool {
         self.has_active_panel && !self.is_kv_panel
     }
 
-    #[allow(dead_code)] // VM surface; consumed by build and the tests
     pub fn show_status_bar(&self) -> bool {
         self.has_active_panel
     }
 
-    #[allow(dead_code)] // VM surface; consumed by build and the tests
     pub fn show_drawers(&self) -> bool {
         (self.detail_open && self.detail_panel_applicable) || self.ai_chat_open
     }
 
     /// An active database panel owns its status; a saved tab on another
     /// section or a disconnected landing is not an active database panel.
-    #[allow(dead_code)] // VM surface; consumed by connection_page
     pub fn from_host(state: &crate::state_def::AppState) -> Self {
         let has_active_panel = state.active == crate::types::Section::Workspace
             && state.connect_loading.is_none()
@@ -136,7 +131,6 @@ impl ContentViewVm {
 
 /// Compose the content view from the existing Rune views. `vm` decides the
 /// conditional structure; `state`/`theme` feed the reused body functions.
-#[allow(dead_code)] // reusable component; mounted by connection_page
 pub fn build(
     state: &crate::state_def::AppState,
     theme: tok::Theme,
@@ -144,12 +138,7 @@ pub fn build(
     vm: &ContentViewVm,
     layer: &mut Vec<El>,
 ) -> El {
-    let mut root = col()
-        .key("content-view")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0);
+    let mut root = crate::ui::layout::full_column("content-view").flex_pane();
     let plain_home = super::connection_page::plain_connections_home(state, vm);
     let connected_home = super::connection_page::plain_connected_sql_home(state, vm);
     // Catalog views use the workspace toolbar while the attached relation is
@@ -174,10 +163,7 @@ pub fn build(
 
     root = root
         .children(state.sql_close_notice.as_ref().map(|notice| {
-            text(notice.clone())
-                .key("disconnect-notice")
-                .font(type_::LABEL)
-                .color(theme.text_secondary)
+            crate::ui::typography::secondary_label(theme, notice.clone()).key("disconnect-notice")
         }))
         .children(super::navigation::saved_object_filter::status(state, theme));
 
@@ -192,19 +178,10 @@ pub fn build(
         super::chrome::tab_strip_with_context(state, theme, dark, layer)
     });
 
-    let mut main = row()
-        .key("content-view-main")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0);
+    let mut main = crate::ui::layout::full_row("content-view-main").flex_pane();
 
-    let mut panes = col()
-        .key("content-view-panes")
-        .w_full()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+    let mut panes = crate::ui::layout::full_column("content-view-panes")
+        .flex_pane()
         // The single window overlay layer is owned by `connection_page` and
         // threaded here: `page_body` appends the workspace's select listboxes
         // to it, and the page mounts the layer exactly once at its root.
@@ -217,19 +194,13 @@ pub fn build(
     if vm.split_secondary {
         panes = panes
             .child(
-                row()
-                    .key("content-view-split")
-                    .w_full()
+                crate::ui::layout::full_row("content-view-split")
                     .h(1.0)
                     .fill(theme.text_secondary),
             )
             .child(
-                row()
-                    .key("content-view-pane-secondary")
-                    .w_full()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
+                crate::ui::layout::full_row("content-view-pane-secondary")
+                    .flex_pane()
                     .label("Secondary pane"),
             );
     }

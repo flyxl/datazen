@@ -58,7 +58,8 @@
 //!   (React `border-b border-edge`); `bg-surface-alt` is `layer_01`, the
 //!   same surface the explain-plan tree uses for its alt fill.
 
-use rune::{el, icon, row, text, El, LiveRegion};
+use crate::ui::typography;
+use rune::{el, icon, row, El, LiveRegion};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -68,7 +69,6 @@ use crate::ui::kit::kit;
 /// React `ResultCompleteness` (`types/jobs.ts:184`): `'pending' | 'complete'
 /// | 'truncated'`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub enum ResultCompleteness {
     Pending,
     #[default]
@@ -76,7 +76,6 @@ pub enum ResultCompleteness {
     Truncated,
 }
 
-#[allow(dead_code)] // reusable component; wired by the query-view track
 impl ResultCompleteness {
     /// The wire spelling, for the host that decodes the stream event.
     pub fn as_str(self) -> &'static str {
@@ -102,7 +101,6 @@ impl ResultCompleteness {
 /// React `QueryResultArtifacts` (`types/driverCommands.ts:45`): the
 /// published execution's artifact ids and how complete its result is.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub struct QueryResultArtifacts {
     pub execution_id: String,
     pub artifact_ids: Vec<String>,
@@ -111,7 +109,6 @@ pub struct QueryResultArtifacts {
 
 /// React's `[...new Set(artifacts.artifactIds)]`: duplicates collapse,
 /// first-seen order kept, so a repeated id gets exactly one button.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub fn dedup_artifact_ids(artifacts: &QueryResultArtifacts) -> Vec<String> {
     let mut ids: Vec<String> = Vec::with_capacity(artifacts.artifact_ids.len());
     for id in &artifacts.artifact_ids {
@@ -124,7 +121,6 @@ pub fn dedup_artifact_ids(artifacts: &QueryResultArtifacts) -> Vec<String> {
 
 /// React's early return: nothing while the result is pending, and nothing
 /// when dedup leaves no artifact id.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub fn should_render(artifacts: &QueryResultArtifacts) -> bool {
     artifacts.result_completeness != ResultCompleteness::Pending
         && !dedup_artifact_ids(artifacts).is_empty()
@@ -133,7 +129,6 @@ pub fn should_render(artifacts: &QueryResultArtifacts) -> bool {
 /// One button's label. A lone artifact gets `query.artifactExport.action`;
 /// several get `query.artifactExport.numberedAction` with `{index}` replaced
 /// by the 1-based position, exactly as React's `t(…, { index: index + 1 })`.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub fn button_label(artifact_count: usize, index: usize) -> String {
     if artifact_count == 1 {
         t("query.artifactExport.action").to_owned()
@@ -150,7 +145,6 @@ pub use crate::commands::artifact::ArtifactExportResponse as ArtifactExportRecei
 /// The message a rejection shows: the failure's own message when it has one,
 /// else `query.artifactExport.failed` — React's `failure instanceof Error ?
 /// failure.message : t('query.artifactExport.failed')`.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub fn export_error_message(failure_message: Option<&str>) -> String {
     match failure_message {
         Some(message) => message.to_owned(),
@@ -161,7 +155,6 @@ pub fn export_error_message(failure_message: Option<&str>) -> String {
 /// React's `busy` / `saved` / `error` state plus the `inFlight` ref, kept in
 /// the app's state `S` because Rune has no component-local `useState`.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub struct ArtifactExportState {
     /// An export is running; all buttons are disabled while set.
     pub busy: bool,
@@ -171,7 +164,6 @@ pub struct ArtifactExportState {
     pub error: Option<String>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the query-view track
 impl ArtifactExportState {
     /// React's `exportResult` entry: the `inFlight` guard. Returns `false`
     /// (and changes nothing) when an export is already running; otherwise
@@ -205,22 +197,18 @@ impl ArtifactExportState {
 }
 
 /// Reads the export state out of the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub type ReadExportStateFn<S> = fn(&S) -> &ArtifactExportState;
 
 /// Runs the `inFlight` guard on the app's `S`: the host's one-line call into
 /// [`ArtifactExportState::begin_export`]. Returns whether the export may start.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub type BeginExportFn<S> = fn(&mut S) -> bool;
 
 /// Starts the host-owned async export of one artifact id (the
 /// `export_artifact` IPC). Only called after [`BeginExportFn`] allowed it.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub type ExportArtifactFn<S> = fn(&mut S, String, &mut rune::Tx);
 
 /// The export bar. `read_state` and `begin_export` locate the state slot in
 /// the app's `S`; `on_export` is the host's async export starter.
-#[allow(dead_code)] // reusable component; wired by the query-view track
 pub struct QueryArtifactExport<S: 'static> {
     key: String,
     artifacts: QueryResultArtifacts,
@@ -229,7 +217,6 @@ pub struct QueryArtifactExport<S: 'static> {
     on_export: Option<ExportArtifactFn<S>>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the query-view track
 impl<S: 'static> QueryArtifactExport<S> {
     pub fn new(
         artifacts: QueryResultArtifacts,
@@ -245,18 +232,13 @@ impl<S: 'static> QueryArtifactExport<S> {
         }
     }
 
-    /// Override the key prefix (two bars can then share one state slot only
-    /// if their callers keep the prefixes distinct).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
-
-    /// The host's async export starter; without it the buttons render but
-    /// do nothing, like a React bar whose command never resolves.
-    pub fn on_export(mut self, on_export: ExportArtifactFn<S>) -> Self {
-        self.on_export = Some(on_export);
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two bars can then share one state slot only
+        /// if their callers keep the prefixes distinct).
+        pub key: impl Into<String> => Into::into;
+        /// The host's async export starter; without it the buttons render but
+        /// do nothing, like a React bar whose command never resolves.
+        pub on_export: ExportArtifactFn<S> => Some;
     }
 
     /// Builds the bar, or `el()` (nothing) while pending or with no ids.
@@ -271,9 +253,7 @@ impl<S: 'static> QueryArtifactExport<S> {
 
         // React: `flex shrink-0 flex-wrap items-center gap-2 border-b
         // border-edge bg-surface-alt px-3 py-1.5 text-xs`.
-        let mut bar = row()
-            .key(self.key.clone())
-            .w_full()
+        let mut bar = crate::ui::layout::full_row(self.key.clone())
             .flex_wrap()
             .items_center()
             .gap(8.0)
@@ -288,38 +268,30 @@ impl<S: 'static> QueryArtifactExport<S> {
 
         if self.artifacts.result_completeness == ResultCompleteness::Truncated {
             bar = bar.child(
-                text(t("query.artifactExport.partial"))
-                    .key(format!("{}-partial", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.warning.fg),
+                typography::warning_caption(k, t("query.artifactExport.partial"))
+                    .key(format!("{}-partial", self.key)),
             );
         }
         if state.busy {
             bar = bar.child(
-                text(t("query.artifactExport.saving"))
+                typography::compact(k, t("query.artifactExport.saving"))
                     .key(format!("{}-saving", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
                     .role("status")
                     .live_region(LiveRegion::Polite),
             );
         }
         if state.saved {
             bar = bar.child(
-                text(t("query.artifactExport.saved"))
+                typography::compact(k, t("query.artifactExport.saved"))
                     .key(format!("{}-saved", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base)
                     .role("status")
                     .live_region(LiveRegion::Polite),
             );
         }
         if let Some(error) = &state.error {
             bar = bar.child(
-                text(error.clone())
+                typography::error_caption(k, error.clone())
                     .key(format!("{}-error", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .role("alert")
                     .live_region(LiveRegion::Assertive),
             );
@@ -356,12 +328,7 @@ impl<S: 'static> QueryArtifactExport<S> {
                     .color(k.c.text_muted)
                     .a11y_hidden(),
             )
-            .child(
-                text(button_label(count, index))
-                    .key(format!("{base}-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            .child(typography::caption(k, button_label(count, index)).key(format!("{base}-label")));
         if state.busy {
             // React `disabled:opacity-50`; the handler stays off while busy,
             // per the `El::disabled` contract.

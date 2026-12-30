@@ -8,32 +8,12 @@ use std::collections::BTreeMap;
 use rune::{row, text, El};
 
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 pub const FOOTER_KEY: &str = "connections-shortcut-footer";
 pub const REACT_KEY: &str = "home-shortcut-footer";
 
-pub use datazen_ui_api::{format_shortcut_for_display, KeymapAction};
-
-/// React `KeymapPreset`.
-#[allow(dead_code)] // keymap mirror; consumer: the settings host (not wired).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum KeymapPreset {
-    #[default]
-    Default,
-    Dbeaver,
-    Navicat,
-}
-
-impl KeymapPreset {
-    pub fn from_value(value: &str) -> Self {
-        match value {
-            "dbeaver" => Self::Dbeaver,
-            "navicat" => Self::Navicat,
-            _ => Self::Default,
-        }
-    }
-}
+pub use datazen_ui_api::{format_shortcut_for_display, KeymapAction, KeymapPreset};
 
 /// Resolve a settings snapshot through the shared keymap rules.
 pub fn get_action_shortcut(
@@ -41,16 +21,10 @@ pub fn get_action_shortcut(
     preset: KeymapPreset,
     custom: &BTreeMap<String, String>,
 ) -> String {
-    let preset = match preset {
-        KeymapPreset::Default => "default",
-        KeymapPreset::Dbeaver => "dbeaver",
-        KeymapPreset::Navicat => "navicat",
-    };
-    datazen_ui_api::get_action_shortcut(action, preset, custom)
+    datazen_ui_api::get_action_shortcut(action, preset.as_str(), custom)
 }
 
 /// Keymap snapshot from the settings store.
-#[allow(dead_code)] // view VM; consumer: the home host (not wired).
 #[derive(Clone, Debug, Default)]
 pub struct ShortcutFooterVm {
     pub preset: KeymapPreset,
@@ -58,7 +32,6 @@ pub struct ShortcutFooterVm {
     pub custom: BTreeMap<String, String>,
 }
 
-#[allow(dead_code)] // view entry point; consumer: the landing page host (not wired).
 pub fn shortcut_footer(vm: &ShortcutFooterVm, dark: bool, is_mac: bool) -> Option<El> {
     resolved_shortcut_footer(dark, is_mac, |action| {
         Some(get_action_shortcut(action, vm.preset, &vm.custom))
@@ -72,9 +45,7 @@ pub(crate) fn resolved_shortcut_footer(
     binding: impl Fn(KeymapAction) -> Option<String>,
 ) -> Option<El> {
     let k = kit(dark);
-    let mut footer = row()
-        .key(FOOTER_KEY)
-        .w_full()
+    let mut footer = crate::ui::layout::full_row(FOOTER_KEY)
         .gaps(4.0, 20.0)
         .pb(4.0)
         .justify_center()
@@ -117,9 +88,7 @@ pub(crate) fn resolved_shortcut_footer(
                     row()
                         .h(20.0)
                         .px(6.0)
-                        .radius(5.0)
-                        .fill(k.c.surface_base)
-                        .border(1.0, k.c.border_base)
+                        .framed(k, 5.0, k.c.surface_base)
                         .center()
                         .child(
                             text(format_shortcut_for_display(&shortcut, is_mac))
@@ -129,10 +98,8 @@ pub(crate) fn resolved_shortcut_footer(
                         ),
                 )
                 .child(
-                    text(label.to_owned())
-                        .key(format!("{item_key}-label"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    crate::ui::typography::caption(k, label.to_owned())
+                        .key(format!("{item_key}-label")),
                 ),
         );
     }

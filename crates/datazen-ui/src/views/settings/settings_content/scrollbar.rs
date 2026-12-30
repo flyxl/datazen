@@ -52,7 +52,7 @@ pub(super) fn attach(viewport: El, k: &Kit) -> El {
 pub(in crate::views::settings) fn with_preview_scrollbar(viewport: El, key: &str, k: &Kit) -> El {
     let area = format!("{key}-scroll-area");
     attach_to(
-        rune::col().key(area.clone()).w_full(),
+        crate::ui::layout::full_column(area.clone()),
         viewport,
         format!("{area}/{key}"),
         &format!("{key}-scrollbar"),

@@ -1,7 +1,7 @@
 //! The live native host: the shared Rune UI over real use cases. The demo
 //! process (`datazen-rune`) keeps the in-memory world; this one reads and
 //! writes real files and opens real driver sessions — N2 the connection
-//! store, N3 the sqlite session and the live catalog, the data paths on the
+//! store, N3 the database session and the live catalog, the data paths on the
 //! same adapter seam.
 
 #[cfg(target_os = "linux")]
@@ -136,13 +136,8 @@ fn main() {
         return;
     }
 
-    #[cfg(feature = "redis-e2e-fixture")]
-    {
-        let mut fixture_args = std::env::args().skip(1);
-        if fixture_args.next().as_deref() == Some("--redis-driver-fixture") {
-            datazen_driver_redis::e2e_fixture::run_cli(fixture_args);
-            return;
-        }
+    if datazen_driver_bundle::try_run_fixture() {
+        return;
     }
 
     let path = datazen_rune_host::default_connections_path();
@@ -169,7 +164,7 @@ fn main() {
         let ai_review = ai_draft.clone();
         let fresh = std::rc::Rc::new(std::cell::RefCell::new(fresh));
         let seed_fresh = fresh.clone();
-        use datazen_rune_host::onboarding_sample::{ImportPreview, ManualSqlite};
+        use datazen_rune_host::onboarding_sample::{ImportPreview, ManualDatabaseFile};
         use datazen_ui::app::native_onboarding::{Choice, ImportPorts, PickedImport};
         datazen_ui::app::native_onboarding::first_run(
             move || {
@@ -197,7 +192,7 @@ fn main() {
                     datazen_rune_host::onboarding_sample::begin_openai_catalog(api_key, validate),
             },
             |name, path| {
-                let manual = datazen_rune_host::onboarding_sample::ManualSqlite::probe(name, path).map_err(|_| ())?;
+                let manual = ManualDatabaseFile::probe(name, path).map_err(|_| ())?;
                 Ok(std::sync::Arc::new(manual))
             },
             // S2 retains draft credentials in memory only. Final Open publishes
@@ -216,9 +211,9 @@ fn main() {
                     let (parent, root) = fresh.prepare_connection_parent().map_err(|_| ())?;
                     let committed = match choice {
                         Choice::Sample(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::PreparedSample>().ok_or(())?.commit_with_ai(parent, root, version, ai),
-                        Choice::Manual(proof) => proof.downcast_ref::<datazen_rune_host::onboarding_sample::ManualSqlite>().ok_or(())?.publish_with_ai(parent, root, version, ai),
+                        Choice::Manual(proof) => proof.downcast_ref::<ManualDatabaseFile>().ok_or(())?.publish_with_ai(parent, root, version, ai),
                         Choice::Import(proof) => {
-                            let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualSqlite)>().ok_or(())?;
+                            let (preview, verified) = proof.downcast_ref::<(ImportPreview, ManualDatabaseFile)>().ok_or(())?;
                             preview.publish_with_ai(verified, parent, root, version, ai)
                         }
                         Choice::Skip => unreachable!(),

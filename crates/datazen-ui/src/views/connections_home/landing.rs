@@ -36,18 +36,14 @@ pub(super) fn landing(
     } else {
         20.0
     };
-    let page = col()
-        .key("connection-list")
-        .grow(1.0)
-        .min_h(0.0)
-        .w_full()
+    let page = crate::ui::layout::pane("connection-list")
         .pl(inset_x)
         .pr(inset_right)
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
     let mut scroll_content = col().w_full().min_w(0.0).pt(inset_y);
-    for banner in banners(state, theme, dark) {
+    for banner in banners(state, theme) {
         scroll_content = scroll_content.child(banner);
     }
     // The React root testid is carried by the empty and KV states only: the

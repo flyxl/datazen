@@ -2,6 +2,11 @@
 //! and connection form dialog (A2).
 
 use super::*;
+use crate::state_def::ProbeState;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 
 use crate::i18n::t;
 use crate::state_def::AppState;
@@ -23,9 +28,7 @@ pub fn connection_list(state: &AppState, theme: tok::Theme, dark: bool) -> El {
 }
 
 fn field_label(label: &str, theme: tok::Theme) -> El {
-    text(label.to_owned())
-        .font(type_::LABEL)
-        .color(theme.text_secondary)
+    typography::secondary_label(theme, label.to_owned())
 }
 
 fn form_input(
@@ -74,21 +77,14 @@ fn password_input(
 }
 
 fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Theme) -> El {
-    let mut left = col().grow(1.0).min_w(0.0).gap(2.0).child(
-        text(title.to_owned())
-            .font(type_::LABEL)
-            .color(theme.text_secondary),
-    );
+    let mut left = col()
+        .flex_width()
+        .gap(2.0)
+        .child(typography::secondary_label(theme, title.to_owned()));
     if let Some(sub) = subtitle {
-        left = left.child(
-            text(sub.to_owned())
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        );
+        left = left.child(typography::secondary_label(theme, sub.to_owned()));
     }
-    row()
-        .key(key.to_owned())
-        .w_full()
+    layout::full_row(key.to_owned())
         .h(40.0)
         .px(12.0)
         .center_y()
@@ -118,6 +114,13 @@ fn clear_saved_password_checkbox(state: &AppState, dark: bool) -> Option<El> {
     )
 }
 
+/// File editors with an implicit catalog use the sidebar instead of a
+/// second engine input. The modal and the form must choose the same layout.
+pub(super) fn compact_file_form(state: &AppState) -> bool {
+    let engine = state.connection_engine.text.trim();
+    state.desktop.connection_uses_file_path(engine) && state.file_catalog(engine).is_some()
+}
+
 /// Connection form body (React-aligned grid/sections) with preserved keys for
 /// tests and flows.
 pub fn connection_form_fields(
@@ -127,34 +130,29 @@ pub fn connection_form_fields(
     overlays: &mut Vec<El>,
 ) -> El {
     let saved_advanced = saved_advanced::view(state, dark, overlays);
-    // In the original SQLite form, the sidebar is the engine picker and the
-    // name and local path each occupy a full row. Do not offer an unrelated
-    // editable engine input in this file form; other engines are unchanged.
-    let engine = state.connection_engine.text.trim();
-    if engine.eq_ignore_ascii_case("sqlite") && state.desktop.connection_uses_file_path(engine) {
+    if compact_file_form(state) {
         let colors = crate::ui::theme::colors(dark);
         let field = |label: &str, input: El| {
             col()
                 .w_full()
                 .gap(4.0)
-                .child(
-                    text(format!("{label} *"))
-                        .font(rune::TextStyle::new(12.0, 400.0).lh(16.0))
-                        .color(colors.fg_secondary),
-                )
+                .child(styled_text(
+                    format!("{label} *"),
+                    typography::SMALL,
+                    colors.fg_secondary,
+                ))
                 .child(input)
         };
         // The original file form has a real section caption before a 12pt
         // field stack. It uses the regular 40pt connection input for both
         // editable fields; no unsupported picker/Advanced actions are added.
-        let caption = text(t("newConn.connectionConfig").to_uppercase())
-            .key("connection-sqlite-config-heading")
-            .font(rune::TextStyle::new(11.0, 600.0).lh(16.5).tracking(0.55))
-            .color(colors.fg_muted);
-        let fields = col()
-            .key("connection-sqlite-field-stack")
-            .w_full()
-            .gap(12.0)
+        let caption = styled_text(
+            t("newConn.connectionConfig").to_uppercase(),
+            rune::TextStyle::new(11.0, 600.0).lh(16.5).tracking(0.55),
+            colors.fg_muted,
+        )
+        .key("connection-sqlite-config-heading");
+        let fields = layout::stack("connection-sqlite-field-stack", 12.0)
             .child(
                 field(
                     t("newConn.connName"),
@@ -193,7 +191,6 @@ pub fn connection_form_fields(
             );
         return connection_form_body(
             state,
-            theme,
             [caption, fields]
                 .into_iter()
                 .chain(clear_saved_password_checkbox(state, dark))
@@ -202,8 +199,7 @@ pub fn connection_form_fields(
     }
 
     let name = col()
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(6.0)
         .child(field_label(&format!("{} *", t("newConn.connName")), theme))
         .child(form_input(
@@ -213,12 +209,10 @@ pub fn connection_form_fields(
             dark,
             |state: &mut AppState| &mut state.connection_name,
         ));
-    let mut basic_fields = row()
-        .key("connection-basic-fields")
-        .w_full()
+    let mut basic_fields = layout::full_row("connection-basic-fields")
         .gap(16.0)
         .child(name);
-    let mut basic = col().key("connection-section-basic").w_full().gap(12.0);
+    let mut basic = layout::stack("connection-section-basic", 12.0);
     if state.connection_edit.is_some() {
         basic = basic.child(field_label(t("newConn.connectionConfig"), theme));
     } else {
@@ -242,10 +236,7 @@ pub fn connection_form_fields(
         .desktop
         .connection_uses_file_path(state.connection_engine.text.trim())
     {
-        let path = col()
-            .key("connection-section-file")
-            .w_full()
-            .gap(6.0)
+        let path = layout::stack("connection-section-file", 6.0)
             .child(field_label(
                 &format!("{} *", t("newConn.dbFilePath")),
                 theme,
@@ -259,7 +250,6 @@ pub fn connection_form_fields(
             ));
         return connection_form_body(
             state,
-            theme,
             [basic, path]
                 .into_iter()
                 .chain(clear_saved_password_checkbox(state, dark))
@@ -268,8 +258,7 @@ pub fn connection_form_fields(
     }
 
     let host = col()
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(6.0)
         .child(field_label(&format!("{} *", t("newConn.host")), theme))
         .child(form_input(
@@ -280,8 +269,7 @@ pub fn connection_form_fields(
             |state: &mut AppState| &mut state.connection_address,
         ));
     let database = col()
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(6.0)
         .child(field_label(t("newConn.database"), theme))
         .child(form_input(
@@ -291,19 +279,13 @@ pub fn connection_form_fields(
             dark,
             |state: &mut AppState| &mut state.connection_database,
         ));
-    let mut connection = col()
-        .key("connection-section-connection")
-        .w_full()
-        .gap(12.0);
-    let endpoint = row()
-        .key("connection-connection-fields")
-        .w_full()
+    let mut connection = layout::stack("connection-section-connection", 12.0);
+    let endpoint = layout::full_row("connection-connection-fields")
         .gap(16.0)
         .child(host);
     if state.connection_edit.is_some() {
         let port = col()
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .gap(6.0)
             .child(field_label(t("newConn.port"), theme))
             .child(form_input(
@@ -323,8 +305,7 @@ pub fn connection_form_fields(
         .gap(16.0)
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(6.0)
                 .child(field_label(t("newConn.username"), theme))
                 .child(form_input(
@@ -337,8 +318,7 @@ pub fn connection_form_fields(
         )
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(6.0)
                 .child(field_label(t("newConn.password"), theme))
                 .child(password_input(
@@ -371,10 +351,7 @@ pub fn connection_form_fields(
     } else {
         t("newConn.tunnel")
     };
-    let ssh = col()
-        .key("connection-section-ssh")
-        .w_full()
-        .gap(10.0)
+    let ssh = layout::stack("connection-section-ssh", 10.0)
         .child(
             row()
                 .w_full()
@@ -389,10 +366,8 @@ pub fn connection_form_fields(
                     rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0).color(theme.text_secondary),
                 )
                 .child(
-                    text(ssh_label)
+                    typography::secondary_label(theme, ssh_label)
                         .key("connection-section-ssh-title")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
                         .grow(1.0),
                 )
                 .child(
@@ -404,15 +379,14 @@ pub fn connection_form_fields(
                         .radius(crate::ui::BUTTON_RADIUS)
                         .fill(theme.control_off)
                         .hover(theme.hover)
-                        .child(
-                            text(if state.connection_ssh_enabled {
+                        .child(typography::label(
+                            theme,
+                            if state.connection_ssh_enabled {
                                 t("newConn.nativeSshDraftEnabled")
                             } else {
                                 t("newConn.nativeSshDraftEnable")
-                            })
-                            .font(type_::LABEL)
-                            .color(theme.text),
-                        )
+                            },
+                        ))
                         .on_press(|state: &mut AppState| {
                             state.invalidate_connection_probe();
                             state.connection_ssh_enabled = !state.connection_ssh_enabled;
@@ -420,10 +394,7 @@ pub fn connection_form_fields(
                 ),
         )
         .child(
-            col()
-                .key("connection-ssh-fields")
-                .w_full()
-                .gap(12.0)
+            layout::stack("connection-ssh-fields", 12.0)
                 .px(12.0)
                 .py(12.0)
                 .radius(8.0)
@@ -435,8 +406,7 @@ pub fn connection_form_fields(
                         .gap(16.0)
                         .child(
                             col()
-                                .grow(1.0)
-                                .min_w(0.0)
+                                .flex_width()
                                 .gap(6.0)
                                 .child(field_label(t("newConn.sshHost"), theme))
                                 .child(form_input(
@@ -462,8 +432,7 @@ pub fn connection_form_fields(
                         )
                         .child(
                             col()
-                                .grow(1.0)
-                                .min_w(0.0)
+                                .flex_width()
                                 .gap(6.0)
                                 .child(field_label(t("newConn.sshUsername"), theme))
                                 .child(form_input(
@@ -485,42 +454,27 @@ pub fn connection_form_fields(
     let redis_options = redis_form::view(state, theme, dark);
     connection_form_body(
         state,
-        theme,
         [basic, connection, redis_options, advanced]
             .into_iter()
             .chain(ssh),
     )
 }
 
-fn connection_form_body(
-    state: &AppState,
-    theme: tok::Theme,
-    fields: impl IntoIterator<Item = El>,
-) -> El {
+fn connection_form_body(state: &AppState, fields: impl IntoIterator<Item = El>) -> El {
     let error_text = state.connection_error.clone().unwrap_or_default();
-    let error_row = row()
-        .key("connection-form-error")
-        .w_full()
+    let error_row = layout::full_row("connection-form-error")
         .min_h(if state.connection_error.is_some() {
             20.0
         } else {
             0.0
         })
-        .child(
-            text(error_text)
-                .font(type_::LABEL)
-                .color(palette::danger_text(false))
-                .wrap(),
-        );
+        .child(styled_text(error_text, type_::LABEL, palette::danger_text(false)).wrap());
 
     let fields = fields.into_iter().fold(
-        col().key("connection-form-fields").w_full().gap(16.0),
+        layout::stack("connection-form-fields", 16.0),
         |body, field| body.child(field),
     );
-    let mut form = col()
-        .key("connection-form")
-        .w_full()
-        .gap(16.0)
+    let mut form = layout::stack("connection-form", 16.0)
         .child(fields)
         .child(error_row);
     if state.connection_edit.is_some() {
@@ -535,7 +489,7 @@ fn connection_form_body(
                     return;
                 }
             }
-            if state.connection_probe_result.is_some()
+            if matches!(state.connection_probe, ProbeState::Finished(_))
                 && edit.revealed_probe != Some(state.connection_probe_id)
             {
                 edit.revealed_probe = Some(state.connection_probe_id);
@@ -561,10 +515,12 @@ fn connection_form_body(
 fn connection_probe_status(state: &AppState) -> Option<&'static str> {
     use datazen_ui_api::ConnectionProbeError as Error;
 
-    if state.connection_probe_pending {
-        return Some(t("newConn.testing"));
-    }
-    Some(t(match state.connection_probe_result? {
+    let result = match state.connection_probe {
+        ProbeState::Idle => return None,
+        ProbeState::Pending => return Some(t("newConn.testing")),
+        ProbeState::Finished(result) => result,
+    };
+    Some(t(match result {
         Ok(()) => "newConn.nativeProbeConnected",
         Err(Error::MissingAddress) => "newConn.nativeProbeMissingAddress",
         Err(Error::InvalidAddress) => "newConn.nativeProbeInvalidAddress",

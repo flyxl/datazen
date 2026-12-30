@@ -97,6 +97,15 @@ pub struct ConfigValidationProblem {
     pub message: String,
 }
 
+impl ConfigValidationProblem {
+    pub(super) fn new(path: &str, message: &str) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
+}
+
 /// The validate-config contract: the validated JSON-serializable config on
 /// success; every pathed problem on failure — never a panic, never a
 /// partial config.
@@ -116,7 +125,7 @@ pub struct VersionedPresentationConfig {
 
 /// A table-column override (design §5): only the display mode; `custom`'s
 /// options are raw JSON the target renderer validates.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "lowercase")]
 pub enum ColumnPresentationOverride {
     Inherit,
@@ -126,6 +135,13 @@ pub enum ColumnPresentationOverride {
         renderer_id: String,
         options: serde_json::Value,
     },
+}
+
+impl ColumnPresentationOverride {
+    /// Canonical persisted shape shared by the editor and the renderer.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!(self)
+    }
 }
 
 /// `prepare`'s input: an immutable snapshot the host assembles.

@@ -83,7 +83,6 @@
 
 // No production consumer yet (the settings view wiring track mounts
 // the section); this crate's tests are the callers meanwhile.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
@@ -94,6 +93,7 @@ mod http;
 #[path = "mcp_settings_section/policy.rs"]
 mod policy;
 
+use crate::ui::typography::KitText;
 use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
 
@@ -109,7 +109,7 @@ use crate::ui::table::{CellValue, Column, DataTable, Row};
 use crate::ui::toggle::{Checkbox, Switch};
 use crate::views::settings::setting_hint::SettingHint;
 use crate::views::settings::settings_ui::{
-    section_title, setting_row, toggle_row, ToggleRow as ToggleRowSpec,
+    plain_row, section_title, setting_row, toggle_row, ToggleRow as ToggleRowSpec,
 };
 
 /// The status dot's size.
@@ -135,22 +135,42 @@ pub struct McpSettingsSection<'a, S: 'static> {
     database_scope_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     namespace_scope_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
     http_port_edit: Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>,
-    // host actions
-    on_toggle_enabled: Option<Rc<dyn Fn(&mut S, bool)>>,
-    on_toggle_http: Option<Rc<dyn Fn(&mut S, bool)>>,
-    on_apply_port: Option<Rc<dyn Fn(&mut S)>>,
-    on_regenerate_token: Option<Rc<dyn Fn(&mut S)>>,
-    on_permission_change: Option<Rc<dyn Fn(&mut S, McpPermissionMode)>>,
-    on_toggle_tool: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_toggle_allowed: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_enable_all: Option<Rc<dyn Fn(&mut S)>>,
-    on_disable_all: Option<Rc<dyn Fn(&mut S)>>,
-    on_save_tools: Option<Rc<dyn Fn(&mut S)>>,
-    on_save_scope: Option<Rc<dyn Fn(&mut S)>>,
-    on_copy_snippet: Option<Rc<dyn Fn(&mut S)>>,
-    on_copy_token: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_set_agent_target: Option<Rc<dyn Fn(&mut S, McpAgentTarget)>>,
-    on_refresh_audit: Option<Rc<dyn Fn(&mut S)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for McpSettingsSection<'_, S> {
+        /// `handleToggleEnabled(next)` — the stdio toggle row.
+        on_toggle_enabled(&mut S, bool);
+        /// `handleToggleHttp(next)` — the HTTP enable checkbox.
+        on_toggle_http(&mut S, bool);
+        /// `handleApplyHttpPort`.
+        on_apply_port(&mut S);
+        /// `handleRegenerateHttpToken`.
+        on_regenerate_token(&mut S);
+        /// `handlePermissionChange(mode)`.
+        on_permission_change(&mut S, McpPermissionMode);
+        /// `toggleTool(name)`.
+        on_toggle_tool(&mut S, String);
+        /// `toggleAllowed(id)`.
+        on_toggle_allowed(&mut S, String);
+        /// `handleEnableAll`.
+        on_enable_all(&mut S);
+        /// `handleDisableAll`.
+        on_disable_all(&mut S);
+        /// `handleSaveTools`.
+        on_save_tools(&mut S);
+        /// `handleSaveScope`.
+        on_save_scope(&mut S);
+        /// `handleCopySnippet` (the host also writes the clipboard).
+        on_copy_snippet(&mut S);
+        /// The token's copy button.
+        on_copy_token(&mut S, &mut Tx);
+        /// `setAgentTarget(target)`.
+        on_set_agent_target(&mut S, McpAgentTarget);
+        /// `loadAudit` (the refresh link).
+        on_refresh_audit(&mut S);
+    }
 }
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
@@ -175,21 +195,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             database_scope_edit: Rc::new(database_scope_edit),
             namespace_scope_edit: Rc::new(namespace_scope_edit),
             http_port_edit: Rc::new(http_port_edit),
-            on_toggle_enabled: None,
-            on_toggle_http: None,
-            on_apply_port: None,
-            on_regenerate_token: None,
-            on_permission_change: None,
-            on_toggle_tool: None,
-            on_toggle_allowed: None,
-            on_enable_all: None,
-            on_disable_all: None,
-            on_save_tools: None,
-            on_save_scope: None,
-            on_copy_snippet: None,
-            on_copy_token: None,
-            on_set_agent_target: None,
-            on_refresh_audit: None,
+            callbacks: Default::default(),
         }
     }
 
@@ -201,82 +207,6 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         self
     }
 
-    /// `handleToggleEnabled(next)` — the stdio toggle row.
-    pub fn on_toggle_enabled(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_toggle_enabled = Some(Rc::new(f));
-        self
-    }
-    /// `handleToggleHttp(next)` — the HTTP enable checkbox.
-    pub fn on_toggle_http(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_toggle_http = Some(Rc::new(f));
-        self
-    }
-    /// `handleApplyHttpPort`.
-    pub fn on_apply_port(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_apply_port = Some(Rc::new(f));
-        self
-    }
-    /// `handleRegenerateHttpToken`.
-    pub fn on_regenerate_token(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_regenerate_token = Some(Rc::new(f));
-        self
-    }
-    /// `handlePermissionChange(mode)`.
-    pub fn on_permission_change(mut self, f: impl Fn(&mut S, McpPermissionMode) + 'static) -> Self {
-        self.on_permission_change = Some(Rc::new(f));
-        self
-    }
-    /// `toggleTool(name)`.
-    pub fn on_toggle_tool(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_tool = Some(Rc::new(f));
-        self
-    }
-    /// `toggleAllowed(id)`.
-    pub fn on_toggle_allowed(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_allowed = Some(Rc::new(f));
-        self
-    }
-    /// `handleEnableAll`.
-    pub fn on_enable_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_enable_all = Some(Rc::new(f));
-        self
-    }
-    /// `handleDisableAll`.
-    pub fn on_disable_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_disable_all = Some(Rc::new(f));
-        self
-    }
-    /// `handleSaveTools`.
-    pub fn on_save_tools(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_save_tools = Some(Rc::new(f));
-        self
-    }
-    /// `handleSaveScope`.
-    pub fn on_save_scope(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_save_scope = Some(Rc::new(f));
-        self
-    }
-    /// `handleCopySnippet` (the host also writes the clipboard).
-    pub fn on_copy_snippet(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_copy_snippet = Some(Rc::new(f));
-        self
-    }
-    /// The token's copy button.
-    pub fn on_copy_token(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy_token = Some(Rc::new(f));
-        self
-    }
-    /// `setAgentTarget(target)`.
-    pub fn on_set_agent_target(mut self, f: impl Fn(&mut S, McpAgentTarget) + 'static) -> Self {
-        self.on_set_agent_target = Some(Rc::new(f));
-        self
-    }
-    /// `loadAudit` (the refresh link).
-    pub fn on_refresh_audit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_refresh_audit = Some(Rc::new(f));
-        self
-    }
-
     /// The section body.
     pub fn build(self, layer: &mut Vec<El>) -> El {
         let dark = self.dark;
@@ -284,7 +214,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let state = self.state;
         let now = self.now;
 
-        let mut body = col().key("mcp-settings-section").w_full().gap(16.0);
+        let mut body = crate::ui::layout::stack("mcp-settings-section", 16.0);
 
         body = body.child(section_title(
             &k,
@@ -306,18 +236,17 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                     checked: state.settings.mcp_server_enabled.unwrap_or(false),
                     disabled: state.toggling,
                 },
-                self.on_toggle_enabled
+                self.callbacks
+                    .on_toggle_enabled
                     .clone()
                     .unwrap_or_else(|| Rc::new(|_s: &mut S, _v: bool| {})),
             ));
 
             // The stdio status line.
-            body = body.child(setting_row(
+            body = body.child(plain_row(
                 &k,
-                layer,
-                "mcp-stdio-status-row".to_owned(),
+                "mcp-stdio-status-row",
                 t("mcp.status"),
-                None,
                 status_dot(
                     &k,
                     state.running,
@@ -393,10 +322,7 @@ fn target_key(target: McpAgentTarget) -> &'static str {
 /// The status line: the green/muted dot + the label.
 fn status_dot(k: &Kit, on: bool, label: &str, key: &str) -> El {
     let color = if on { k.c.success.fg } else { k.c.text_muted };
-    row()
-        .key(key.to_owned())
-        .gap(8.0)
-        .center_y()
+    crate::ui::layout::control_group(key.to_owned(), 8.0)
         .pt(8.0)
         .child(
             col()
@@ -406,17 +332,13 @@ fn status_dot(k: &Kit, on: bool, label: &str, key: &str) -> El {
                 .fill(color),
         )
         .child(
-            text(label.to_owned())
-                .key(format!("{key}-label"))
-                .font(TEXT_SM)
-                .color(k.c.text_base),
+            k.base_text(label.to_owned(), TEXT_SM)
+                .key(format!("{key}-label")),
         )
 }
 
 /// React's `text-xs text-red-500` error line.
 fn error_line(k: &Kit, key: &str, message: &str) -> El {
-    text(message.to_owned())
+    k.error_text(message.to_owned(), TEXT_XS)
         .key(key.to_owned())
-        .font(TEXT_XS)
-        .color(k.c.danger.fg)
 }

@@ -171,7 +171,7 @@ impl AppState {
             && self.effective_table_page_size(&owner.table) == size
             && [25, 50, 100, 200, 500].contains(&size)
             && self.table_page_size_owner(&owner.table).as_ref() == Some(owner)
-            && attachment.engine == "sqlite"
+            && self.is_canonical_file_engine(&attachment.engine)
             && attachment.connection == owner.connection
             && attachment.generation == owner.session
             && attachment.default_database.as_deref() == Some(owner.database.as_str())

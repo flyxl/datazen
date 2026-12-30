@@ -484,24 +484,11 @@ mod tests {
         reply: Option<Delivery>,
     }
 
-    impl DesktopAdapter for ExportAdapter {
+    datazen_ui_api::default_desktop_ports!(ExportAdapter);
+
+    impl datazen_ui_api::ports::ConnectionPort for ExportAdapter {
         fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
             Ok(Vec::new())
-        }
-
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&datazen_ui_api::ColumnSort>,
-            _: Option<&datazen_ui_api::ColumnFilter>,
-        ) -> Result<datazen_ui_api::TablePage, String> {
-            panic!("connection export must not read table rows")
-        }
-
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("connection export must not write table rows")
         }
 
         fn supports_native_connection_export(&self) -> bool {
@@ -526,6 +513,25 @@ mod tests {
             self.reply.take()
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for ExportAdapter {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&datazen_ui_api::ColumnSort>,
+            _: Option<&datazen_ui_api::ColumnFilter>,
+        ) -> Result<datazen_ui_api::TablePage, String> {
+            panic!("connection export must not read table rows")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("connection export must not write table rows")
+        }
+    }
+
+    impl DesktopAdapter for ExportAdapter {}
 
     fn tap(rt: &mut Runtime<AppState>, key: &str) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));

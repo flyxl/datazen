@@ -8,47 +8,26 @@ pub struct ParsedData {
     pub rows: Vec<Map<String, Value>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportFormat {
-    Csv,
-    Json,
-    Xlsx,
-}
-
-impl ImportFormat {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Csv => "csv",
-            Self::Json => "json",
-            Self::Xlsx => "xlsx",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ImportFormat {
+        Csv => "csv",
+        Json => "json",
+        Xlsx => "xlsx",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportParseErrorKind {
-    UnterminatedQuote,
-    InvalidJson,
-    JsonShape,
-    EmptyFile,
-    UnsupportedSheet,
-    UnsupportedEncoding,
-    InvalidBase64,
-    TooLarge,
-}
-
-impl ImportParseErrorKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::UnterminatedQuote => "unterminated-quote",
-            Self::InvalidJson => "invalid-json",
-            Self::JsonShape => "json-shape",
-            Self::EmptyFile => "empty-file",
-            Self::UnsupportedSheet => "unsupported-sheet",
-            Self::UnsupportedEncoding => "unsupported-encoding",
-            Self::InvalidBase64 => "invalid-base64",
-            Self::TooLarge => "too-large",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ImportParseErrorKind {
+        UnterminatedQuote => "unterminated-quote",
+        InvalidJson => "invalid-json",
+        JsonShape => "json-shape",
+        EmptyFile => "empty-file",
+        UnsupportedSheet => "unsupported-sheet",
+        UnsupportedEncoding => "unsupported-encoding",
+        InvalidBase64 => "invalid-base64",
+        TooLarge => "too-large",
     }
 }
 
@@ -105,19 +84,12 @@ pub struct ImportParseResult {
     pub diagnostics: Vec<ImportDiagnostic>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ImportEmptyFieldPolicy {
-    #[default]
-    Null,
-    Empty,
-}
-
-impl ImportEmptyFieldPolicy {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Empty => "empty",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ImportEmptyFieldPolicy {
+        #[default]
+        Null => "null",
+        Empty => "empty",
     }
 }
 

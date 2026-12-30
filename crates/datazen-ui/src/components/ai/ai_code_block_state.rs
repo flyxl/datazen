@@ -13,13 +13,11 @@ use std::rc::Rc;
 
 /// How long the copied confirmation stays up before reverting to the copy
 /// icon (React `COPIED_FEEDBACK_MS`).
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub const COPIED_FEEDBACK_MS: u64 = 1500;
 
 /// React `SQL_DIALECTS` (`AiCodeBlock.tsx`): the seven dialects the dialect
 /// select offers, in React's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub enum SqlDialect {
     /// `postgresql` — also the `sqlDialect` prop default.
     #[default]
@@ -38,43 +36,23 @@ pub enum SqlDialect {
     ClickHouse,
 }
 
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 impl SqlDialect {
-    /// Every dialect, in the select's order.
-    pub const ALL: [SqlDialect; 7] = [
-        SqlDialect::PostgreSql,
-        SqlDialect::MySql,
-        SqlDialect::Sqlite,
-        SqlDialect::MariaDb,
-        SqlDialect::SqlServer,
-        SqlDialect::Oracle,
-        SqlDialect::ClickHouse,
-    ];
-
-    /// The value React stores (`SelectOption.value`).
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::PostgreSql => "postgresql",
-            Self::MySql => "mysql",
-            Self::Sqlite => "sqlite",
-            Self::MariaDb => "mariadb",
-            Self::SqlServer => "sqlserver",
-            Self::Oracle => "oracle",
-            Self::ClickHouse => "clickhouse",
+    crate::ui::choice_labels! {
+        /// The value React stores (`SelectOption.value`).
+        pub fn value;
+        /// The label React shows (`SelectOption.label`).
+        pub fn label;
+        {
+            PostgreSql => ("postgresql", "PostgreSQL"),
+            MySql => ("mysql", "MySQL"),
+            Sqlite => ("sqlite", "SQLite"),
+            MariaDb => ("mariadb", "MariaDB"),
+            SqlServer => ("sqlserver", "SQL Server"),
+            Oracle => ("oracle", "Oracle"),
+            ClickHouse => ("clickhouse", "ClickHouse"),
         }
-    }
-
-    /// The label React shows (`SelectOption.label`).
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::PostgreSql => "PostgreSQL",
-            Self::MySql => "MySQL",
-            Self::Sqlite => "SQLite",
-            Self::MariaDb => "MariaDB",
-            Self::SqlServer => "SQL Server",
-            Self::Oracle => "Oracle",
-            Self::ClickHouse => "ClickHouse",
-        }
+        /// Every dialect, in the select's order.
+        pub const ALL: [SqlDialect; 7];
     }
 
     /// The stored value back to its dialect; `None` for a value React's
@@ -98,7 +76,6 @@ const SQL_KEYWORDS: [&str; 21] = [
 /// React `isSqlCodeBlock` (`lib/aiMessageBlocks.ts`): a block is SQL when
 /// its language tag is a SQL language (case-insensitive) or its first line
 /// starts with a SQL keyword.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn is_sql_code_block(language: &str, code: &str) -> bool {
     const SQL_LANGUAGES: [&str; 6] = [
         "sql",
@@ -118,7 +95,6 @@ pub fn is_sql_code_block(language: &str, code: &str) -> bool {
 /// keyword followed by a word boundary. The leading alphabetic run is the
 /// candidate word, so `SELECTED` is not `SELECT`, and a digit or `_`
 /// immediately after the run defeats the boundary, exactly as `\b` does.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn looks_like_sql(code: &str) -> bool {
     let first_line = code.lines().next().unwrap_or("");
     let trimmed = first_line.trim_start();
@@ -141,7 +117,6 @@ pub fn looks_like_sql(code: &str) -> bool {
 
 /// React's header label: the language tag as given, else `sql` for a
 /// SQL-looking block, else `code`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn code_block_label<'a>(language: &'a str, is_sql: bool) -> &'a str {
     if !language.is_empty() {
         language
@@ -153,14 +128,12 @@ pub fn code_block_label<'a>(language: &'a str, is_sql: bool) -> &'a str {
 }
 
 /// The label as rendered: React uppercases it with CSS (`uppercase`).
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn display_label(language: &str, is_sql: bool) -> String {
     code_block_label(language, is_sql).to_uppercase()
 }
 
 /// The language `onRunCode` receives: React passes `language || 'sql'`,
 /// even for a block that is only SQL-looking through its content.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn run_language<'a>(language: &'a str) -> &'a str {
     if language.is_empty() {
         "sql"
@@ -172,7 +145,6 @@ pub fn run_language<'a>(language: &'a str) -> &'a str {
 /// React's `useState` pieces plus the `useCopyFeedback` confirmation, kept
 /// in the app's state `S` because Rune has no component-local state.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub struct AiCodeBlockState {
     /// React `fullscreen`.
     pub fullscreen: bool,
@@ -200,7 +172,6 @@ impl Default for AiCodeBlockState {
     }
 }
 
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 impl AiCodeBlockState {
     /// Seeds the dialect from the `sqlDialect` prop; an unknown value
     /// falls back to PostgreSQL (see the module docs).
@@ -273,7 +244,6 @@ impl AiCodeBlockState {
 /// [`AiCodeBlock`] builder, not here, so a block can be described without
 /// naming its host.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub struct AiCodeBlockProps {
     /// React `language`: the fenced block's tag, possibly empty.
     pub language: String,
@@ -288,7 +258,6 @@ pub struct AiCodeBlockProps {
     pub is_streaming: bool,
 }
 
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 impl Default for AiCodeBlockProps {
     /// An empty block with React's defaults.
     fn default() -> Self {
@@ -296,7 +265,6 @@ impl Default for AiCodeBlockProps {
     }
 }
 
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 impl AiCodeBlockProps {
     /// A block with React's defaults: `postgresql` dialect, actions
     /// shown, not streaming.
@@ -310,22 +278,13 @@ impl AiCodeBlockProps {
         }
     }
 
-    /// React `sqlDialect`.
-    pub fn sql_dialect(mut self, dialect: SqlDialect) -> Self {
-        self.sql_dialect = dialect;
-        self
-    }
-
-    /// React `showActions`.
-    pub fn show_actions(mut self, show: bool) -> Self {
-        self.show_actions = show;
-        self
-    }
-
-    /// React `isStreaming`.
-    pub fn is_streaming(mut self, streaming: bool) -> Self {
-        self.is_streaming = streaming;
-        self
+    crate::ui::setters! {
+        /// React `sqlDialect`.
+        pub sql_dialect: SqlDialect;
+        /// React `showActions`.
+        pub show_actions: bool;
+        /// React `isStreaming`.
+        pub is_streaming: bool;
     }
 }
 
@@ -333,7 +292,6 @@ impl AiCodeBlockProps {
 /// dialect, an unknown one leaves it alone (the kit only offers known
 /// values, so this guards a stale stored value rather than a row the
 /// listbox can show); the listbox closes either way.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub fn apply_dialect_choice<S>(
     set_dialect: SetDialectFn<S>,
     close_dialect: CloseDialectFn<S>,
@@ -349,25 +307,19 @@ pub fn apply_dialect_choice<S>(
 /// Reads the block's state out of the app's `S` (a clone: the message
 /// wiring addresses one slot per rendered block, which a bare fn pointer
 /// cannot express — see `ai_message_content.rs`).
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type ReadCodeBlockStateFn<S> = Rc<dyn Fn(&S) -> AiCodeBlockState>;
 
 /// Flips `fullscreen` on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type ToggleFullscreenFn<S> = Rc<dyn Fn(&mut S)>;
 
 /// Picks a dialect on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type SetDialectFn<S> = Rc<dyn Fn(&mut S, SqlDialect)>;
 
 /// Opens or closes the dialect listbox on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type ToggleDialectOpenFn<S> = Rc<dyn Fn(&mut S)>;
 
 /// Closes the dialect listbox on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type CloseDialectFn<S> = Rc<dyn Fn(&mut S)>;
 
 /// The optimistic copy mark on the app's `S`; returns the request id.
-#[allow(dead_code)] // reusable component; wired by the AiMessageContent track (T169)
 pub type CopyPressedFn<S> = Rc<dyn Fn(&mut S) -> u64>;

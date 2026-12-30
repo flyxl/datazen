@@ -10,7 +10,7 @@ use crate::components::menu_bar::{
 use crate::native_transfer_state::NativeTool;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::views::appearance_section::ThemeMode;
+use crate::ui::theme::ThemeMode;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -345,7 +345,6 @@ fn dispatch(state: &mut AppState, id: &str, tx: &mut Tx) {
             "dashboard" => state.select(Section::Dashboards),
             _ => {}
         },
-        _ => {}
     }
 }
 

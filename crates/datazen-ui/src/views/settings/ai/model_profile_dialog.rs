@@ -66,7 +66,6 @@
 
 // The settings AI section (T172) is the production consumer; until it lands
 // this crate's tests are the only callers.
-#![allow(dead_code)]
 
 use datazen_ui_api::{AiModelProfile, ProviderListItem};
 use rune::El;

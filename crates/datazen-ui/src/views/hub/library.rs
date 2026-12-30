@@ -149,11 +149,9 @@ fn favorites(state: &AppState, dark: bool) -> Option<El> {
     };
     let mut result = list(dark);
     let mut count = 0;
-    let connections = state.visible_connections();
     for (row, handle) in entries {
-        let owner = connections
-            .iter()
-            .find(|p| p.id == row.connection)
+        let owner = state
+            .visible_profile(&row.connection)
             .map(|p| p.name.as_str())
             .unwrap_or_default();
         if !state.library_matches(&format!("{} {owner}", row.title), &row.sql) {
@@ -232,20 +230,14 @@ fn action_icon(
     action: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let c = colors(dark);
-    let control = row()
-        .key(key)
+    let control = crate::ui::button::hinted_action(key, t(label))
         .size(28., 28.)
         .center()
-        .role("button")
-        .focusable(true)
         .focus_ring(2., -2., c.accent)
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(t(label))
-        .help(t(label))
         .hover(c.surface_raised)
-        .child(icon(glyph, 16.).color(c.fg_secondary))
-        .on_press_tx(action.clone());
-    focused_enter(control, key.to_owned(), action)
+        .child(icon(glyph, 16.).color(c.fg_secondary));
+    on_activate(control, key.to_owned(), action)
 }
 
 pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
@@ -300,11 +292,7 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
             },
         ));
     } else if let Some(owner) = state.query_editor_current_connection() {
-        if let Some(profile) = state
-            .visible_connections()
-            .into_iter()
-            .find(|p| p.id == owner)
-        {
+        if let Some(profile) = state.visible_profile(&owner) {
             let target = match state.new_query_target() {
                 Ok(Some(db)) => t("hub.target")
                     .replace("{name}", &format!("{} · {}", profile.name, db.database)),

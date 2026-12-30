@@ -10,6 +10,7 @@ use crate::settings::time_display::authority::{
 };
 use crate::FileConnectionRepository;
 use datazen_driver_api::{CountStrategy, TableSchema};
+use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::{
     native_table_time_display as dto, NativeAppliedTablePlan, NativeTablePage,
     NativeTablePlanCount, NativeTableRowCount, TablePage,
@@ -77,17 +78,17 @@ impl Port {
         let lease = self.authority()?.try_current()?;
         let live = session.try_lock().ok()?;
         if !live.read_only
-            || live.database.as_deref() != Some("main")
-            || live.sqlite_backup_identity.is_none()
+            || live.database.as_deref() != Some(local_db::CATALOG)
+            || live.opened_file_identity.is_none()
         {
             return None;
         }
-        let close = live::sqlite_close_owner(&live)?;
+        let close = live::file_close_owner(&live)?;
         if self.proven_attachment.try_lock().ok()?.as_ref() != Some(&close) {
             return None;
         }
         let attachment = live::navigator_objects::attachment(&live)?;
-        (attachment.engine == "sqlite").then_some(dto::Context {
+        (local_db::supports(&attachment.engine)).then_some(dto::Context {
             attachment,
             preference_epoch: dto::PreferenceEpoch::new(lease.epoch()),
         })
@@ -103,9 +104,9 @@ impl Port {
             || request.owner.read_generation <= request.prior_read_generation
             || request.owner.page != 0
             || ![25, 50, 100, 200, 500].contains(&request.owner.page_size)
-            || request.owner.catalog_database != "main"
-            || request.owner.catalog_schema != "main"
-            || request.owner.physical_database != "main"
+            || request.owner.catalog_database != local_db::CATALOG
+            || request.owner.catalog_schema != local_db::CATALOG
+            || request.owner.physical_database != local_db::CATALOG
             || request.owner.physical_namespace.is_some()
             || !known_name(&request.owner.table)
             || !known_name(&request.primary_key)
@@ -272,7 +273,7 @@ impl Worker {
         }
         if self.stock_seed.as_ref().is_some_and(|prior| {
             live.try_lock().ok().is_some_and(|live| {
-                live::sqlite_close_owner(&live).as_ref() != Some(&prior.attachment)
+                live::file_close_owner(&live).as_ref() != Some(&prior.attachment)
             })
         }) {
             self.clear();
@@ -513,8 +514,8 @@ impl Worker {
         let context = RowChangeTableContext {
             connection_id: ack.owner.context.attachment.connection.clone(),
             db_session_id: "datazen-native".into(),
-            driver_type: "sqlite".into(),
-            database: Some("main".into()),
+            driver_type: local_db::ENGINE.into(),
+            database: Some(local_db::CATALOG.into()),
             schema: None,
             table: table.clone(),
         };

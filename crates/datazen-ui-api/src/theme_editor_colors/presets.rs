@@ -1,70 +1,3 @@
-use super::contract::EditorColorContract;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EditorColors {
-    pub keyword: String,
-    pub string: String,
-    pub number: String,
-    pub comment: String,
-    pub operator: String,
-    pub punctuation: String,
-    pub foreground: String,
-    pub background: String,
-    pub selection: String,
-    pub cursor: String,
-    pub type_name: String,
-    pub property_name: String,
-    pub variable_name: String,
-    pub name: String,
-}
-
-impl EditorColors {
-    pub fn from_contract(base: &EditorColorContract, ext: ExtendedHighlightColors) -> Self {
-        Self {
-            keyword: base.keyword.clone(),
-            string: base.string.clone(),
-            number: base.number.clone(),
-            comment: base.comment.clone(),
-            operator: base.operator.clone(),
-            punctuation: base.punctuation.clone(),
-            foreground: base.foreground.clone(),
-            background: base.background.clone(),
-            selection: base.selection.clone(),
-            cursor: base.cursor.clone(),
-            type_name: ext.type_name.to_owned(),
-            property_name: ext.property_name.to_owned(),
-            variable_name: ext.variable_name.to_owned(),
-            name: ext.name.to_owned(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExtendedHighlightColors {
-    pub type_name: &'static str,
-    pub property_name: &'static str,
-    pub variable_name: &'static str,
-    pub name: &'static str,
-}
-
-pub fn dark_ext() -> ExtendedHighlightColors {
-    ExtendedHighlightColors {
-        type_name: "#e5c07b",
-        property_name: "#61afef",
-        variable_name: "#e06c75",
-        name: "#abb2bf",
-    }
-}
-
-pub fn light_ext() -> ExtendedHighlightColors {
-    ExtendedHighlightColors {
-        type_name: "#b45309",
-        property_name: "#2563eb",
-        variable_name: "#dc2626",
-        name: "#111827",
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Palette {
     pub entries: &'static [(&'static str, &'static str)],
@@ -77,6 +10,73 @@ pub struct SqlSyntaxPreset {
     pub dark: Palette,
     pub light: Palette,
 }
+
+impl Palette {
+    pub fn get(&self, key: &str) -> Option<&'static str> {
+        self.entries
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| *value)
+    }
+}
+
+impl SqlSyntaxPreset {
+    /// Unknown saved IDs use the built-in default palette for display.
+    pub fn resolve(id: &str) -> &'static Self {
+        SQL_SYNTAX_PRESETS
+            .iter()
+            .find(|preset| preset.id == id)
+            .unwrap_or(&SQL_SYNTAX_PRESETS[0])
+    }
+
+    pub fn palette(&self, dark: bool) -> &Palette {
+        if dark {
+            &self.dark
+        } else {
+            &self.light
+        }
+    }
+}
+
+// The two menu entries intentionally use the same pair of palettes.
+const SOLARIZED: SqlSyntaxPreset = SqlSyntaxPreset {
+    id: "solarized-dark",
+    label: "Solarized Dark",
+    dark: Palette {
+        entries: &[
+            ("keyword", "#859900"),
+            ("string", "#2aa198"),
+            ("number", "#d33682"),
+            ("comment", "#586e75"),
+            ("operator", "#839496"),
+            ("punctuation", "#839496"),
+            ("typeName", "#b58900"),
+            ("propertyName", "#268bd2"),
+            ("variableName", "#839496"),
+            ("name", "#839496"),
+            ("foreground", "#839496"),
+            ("background", "#002b36"),
+            ("selection", "rgba(147, 161, 161, 0.3)"),
+        ],
+    },
+    light: Palette {
+        entries: &[
+            ("keyword", "#859900"),
+            ("string", "#2aa198"),
+            ("number", "#d33682"),
+            ("comment", "#93a1a1"),
+            ("operator", "#657b83"),
+            ("punctuation", "#657b83"),
+            ("typeName", "#b58900"),
+            ("propertyName", "#268bd2"),
+            ("variableName", "#657b83"),
+            ("name", "#657b83"),
+            ("foreground", "#657b83"),
+            ("background", "#fdf6e3"),
+            ("selection", "rgba(147, 161, 161, 0.2)"),
+        ],
+    },
+};
 
 pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
     SqlSyntaxPreset {
@@ -185,81 +185,11 @@ pub const SQL_SYNTAX_PRESETS: [SqlSyntaxPreset; 7] = [
             ],
         },
     },
-    SqlSyntaxPreset {
-        id: "solarized-dark",
-        label: "Solarized Dark",
-        dark: Palette {
-            entries: &[
-                ("keyword", "#859900"),
-                ("string", "#2aa198"),
-                ("number", "#d33682"),
-                ("comment", "#586e75"),
-                ("operator", "#839496"),
-                ("punctuation", "#839496"),
-                ("typeName", "#b58900"),
-                ("propertyName", "#268bd2"),
-                ("variableName", "#839496"),
-                ("name", "#839496"),
-                ("foreground", "#839496"),
-                ("background", "#002b36"),
-                ("selection", "rgba(147, 161, 161, 0.3)"),
-            ],
-        },
-        light: Palette {
-            entries: &[
-                ("keyword", "#859900"),
-                ("string", "#2aa198"),
-                ("number", "#d33682"),
-                ("comment", "#93a1a1"),
-                ("operator", "#657b83"),
-                ("punctuation", "#657b83"),
-                ("typeName", "#b58900"),
-                ("propertyName", "#268bd2"),
-                ("variableName", "#657b83"),
-                ("name", "#657b83"),
-                ("foreground", "#657b83"),
-                ("background", "#fdf6e3"),
-                ("selection", "rgba(147, 161, 161, 0.2)"),
-            ],
-        },
-    },
+    SOLARIZED,
     SqlSyntaxPreset {
         id: "solarized-light",
         label: "Solarized Light",
-        dark: Palette {
-            entries: &[
-                ("keyword", "#859900"),
-                ("string", "#2aa198"),
-                ("number", "#d33682"),
-                ("comment", "#586e75"),
-                ("operator", "#839496"),
-                ("punctuation", "#839496"),
-                ("typeName", "#b58900"),
-                ("propertyName", "#268bd2"),
-                ("variableName", "#839496"),
-                ("name", "#839496"),
-                ("foreground", "#839496"),
-                ("background", "#002b36"),
-                ("selection", "rgba(147, 161, 161, 0.3)"),
-            ],
-        },
-        light: Palette {
-            entries: &[
-                ("keyword", "#859900"),
-                ("string", "#2aa198"),
-                ("number", "#d33682"),
-                ("comment", "#93a1a1"),
-                ("operator", "#657b83"),
-                ("punctuation", "#657b83"),
-                ("typeName", "#b58900"),
-                ("propertyName", "#268bd2"),
-                ("variableName", "#657b83"),
-                ("name", "#657b83"),
-                ("foreground", "#657b83"),
-                ("background", "#fdf6e3"),
-                ("selection", "rgba(147, 161, 161, 0.2)"),
-            ],
-        },
+        ..SOLARIZED
     },
     SqlSyntaxPreset {
         id: "dracula",
@@ -344,70 +274,4 @@ pub fn is_sql_syntax_theme_id(value: Option<&str>) -> bool {
         Some(value) => SQL_SYNTAX_PRESETS.iter().any(|preset| preset.id == value),
         None => false,
     }
-}
-
-fn lookup_preset(id: &str) -> &'static SqlSyntaxPreset {
-    for preset in &SQL_SYNTAX_PRESETS {
-        if preset.id == id {
-            return preset;
-        }
-    }
-    &SQL_SYNTAX_PRESETS[0]
-}
-
-fn palette_entry<'a>(p: &'a Palette, key: &str) -> Option<&'a str> {
-    p.entries
-        .iter()
-        .find(|(name, _)| *name == key)
-        .map(|(_, value)| *value)
-}
-
-fn overlay_palette(base: &mut EditorColors, p: &Palette) {
-    for (key, value) in p.entries {
-        match *key {
-            "keyword" => base.keyword = (*value).to_owned(),
-            "string" => base.string = (*value).to_owned(),
-            "number" => base.number = (*value).to_owned(),
-            "comment" => base.comment = (*value).to_owned(),
-            "operator" => base.operator = (*value).to_owned(),
-            "punctuation" => base.punctuation = (*value).to_owned(),
-            "foreground" => base.foreground = (*value).to_owned(),
-            "background" => base.background = (*value).to_owned(),
-            "selection" => base.selection = (*value).to_owned(),
-            "cursor" => base.cursor = (*value).to_owned(),
-            _ => (),
-        }
-    }
-}
-
-pub fn apply_sql_syntax_preset(
-    base: &EditorColorContract,
-    theme_id: Option<&str>,
-    dark: bool,
-) -> EditorColors {
-    let ext = if dark { dark_ext() } else { light_ext() };
-    let mut colors = EditorColors::from_contract(base, ext);
-    if theme_id.is_none() || theme_id == Some("default") {
-        return colors;
-    }
-    let id = match theme_id {
-        Some(id) => id,
-        None => return colors,
-    };
-    let preset = lookup_preset(id);
-    let p = if dark { &preset.dark } else { &preset.light };
-    overlay_palette(&mut colors, p);
-    if let Some(value) = palette_entry(p, "typeName") {
-        colors.type_name = value.to_owned();
-    }
-    if let Some(value) = palette_entry(p, "propertyName") {
-        colors.property_name = value.to_owned();
-    }
-    if let Some(value) = palette_entry(p, "variableName") {
-        colors.variable_name = value.to_owned();
-    }
-    if let Some(value) = palette_entry(p, "name") {
-        colors.name = value.to_owned();
-    }
-    colors
 }

@@ -44,99 +44,25 @@ impl Host {
         }
     }
 }
-impl DesktopAdapter for Host {
-    fn prepare_native_dashboard_sql_add(
-        &mut self,
-        board: &str,
-    ) -> Result<sql_add::Prepared, sql_add::Error> {
-        if self.fail_prepare {
-            return Err(sql_add::Error::Unavailable);
-        }
-        if self.stock.is_none() {
-            return Err(sql_add::Error::Unsupported);
-        }
-        assert_eq!(board, "default");
-        Ok(sql_add::Prepared {
-            lease: sql_add::LeaseId::from_host_id("current-lease".into()),
-            board_id: board.into(),
-            connection_id: "selected".into(),
-            database_options: sql_add::DatabaseOptions {
-                names: vec!["reporting".into(), "archive".into()],
-                default: None,
-            },
-            preview_database: Some("reporting".into()),
-        })
-    }
-    fn preview_native_dashboard_sql_add_columns(
-        &self,
-        lease: &sql_add::LeaseId,
-        database: &str,
-        sql: &str,
-    ) -> Result<Vec<String>, sql_add::Error> {
-        assert!(*lease == sql_add::LeaseId::from_host_id("current-lease".into()));
-        assert_eq!(sql, "SELECT 1 AS v");
-        assert_eq!(database, "reporting");
-        self.events.borrow_mut().push(Event::Preview);
-        Ok(vec!["v".into()])
-    }
-    fn save_native_dashboard_sql_add(
-        &mut self,
-        r: sql_add::Request,
-    ) -> Result<String, sql_add::Error> {
-        assert!(r.lease == sql_add::LeaseId::from_host_id("current-lease".into()));
-        assert_eq!(
-            (
-                r.board_id.as_str(),
-                r.connection_id.as_str(),
-                r.sql.as_str()
-            ),
-            ("default", "selected", "SELECT 1 AS v")
-        );
-        assert_eq!(r.database, "reporting");
-        assert!(!r.title.unwrap().is_empty());
-        assert!(matches!(
-            r.view_mode,
-            datazen_ui_api::dashboard_types::ViewMode::Chart
-        ));
-        let config = r.chart_config.unwrap();
-        assert_eq!(config.x_axis.as_deref(), Some("v"));
-        assert_eq!(config.y_axes, vec!["v"]);
-        let ok = self.stock.unwrap();
-        self.events.borrow_mut().push(Event::Typed(ok));
-        if ok {
-            self.ids.push(33);
-            Ok("33".into())
-        } else {
-            Err(sql_add::Error::Unsupported)
-        }
-    }
-    fn release_native_dashboard_sql_add(&mut self, _: &sql_add::LeaseId) {
-        self.events.borrow_mut().push(Event::Released);
-    }
+datazen_ui_api::default_desktop_ports!(Host, except DashboardPort, DashboardEditorPort);
+
+impl datazen_ui_api::ports::ConnectionPort for Host {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(vec![])
     }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        unreachable!("no table work")
-    }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        unreachable!("no database writes")
-    }
+}
+
+impl datazen_ui_api::ports::DashboardPort for Host {
     fn native_dashboard_board(&self) -> Result<Option<NativeDashboardBoard>, String> {
         Ok(Some(Self::board()))
     }
+
     fn list_native_dashboard_boards(
         &self,
     ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
         Ok(vec![Self::board()])
     }
+
     fn read_native_dashboard(
         &self,
         id: &str,
@@ -173,9 +99,11 @@ impl DesktopAdapter for Host {
             widgets,
         }))
     }
+
     fn native_dashboard_report_session_open(&self) -> bool {
         true
     }
+
     fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
         Ok(self
             .ids
@@ -187,9 +115,153 @@ impl DesktopAdapter for Host {
             })
             .collect())
     }
+
     fn widget_bars(&self, _: u64) -> Result<Vec<(String, u32)>, String> {
         unreachable!("the spy always accepts the asynchronous bars job")
     }
+
+    fn supports_native_legacy_dashboard_report(&self) -> bool {
+        self.typed
+    }
+
+    fn native_legacy_dashboard_report_available(&self, request: &RunRequest) -> bool {
+        self.typed && request.board_id == "default"
+            && request.widget_id != "11" // definitive unavailability control
+            && self.ids.iter().any(|id| request.widget_id==id.to_string()
+                && request.workflow_id==format!("workflow-{id}"))
+    }
+}
+
+impl datazen_ui_api::ports::DashboardEditorPort for Host {
+    fn prepare_native_dashboard_sql_add(
+        &mut self,
+        board: &str,
+    ) -> Result<sql_add::Prepared, sql_add::Error> {
+        if self.fail_prepare {
+            return Err(sql_add::Error::Unavailable);
+        }
+        if self.stock.is_none() {
+            return Err(sql_add::Error::Unsupported);
+        }
+        assert_eq!(board, "default");
+        Ok(sql_add::Prepared {
+            lease: sql_add::LeaseId::from_host_id("current-lease".into()),
+            board_id: board.into(),
+            connection_id: "selected".into(),
+            database_options: sql_add::DatabaseOptions {
+                names: vec!["reporting".into(), "archive".into()],
+                default: None,
+            },
+            preview_database: Some("reporting".into()),
+        })
+    }
+
+    fn preview_native_dashboard_sql_add_columns(
+        &self,
+        lease: &sql_add::LeaseId,
+        database: &str,
+        sql: &str,
+    ) -> Result<Vec<String>, sql_add::Error> {
+        assert!(*lease == sql_add::LeaseId::from_host_id("current-lease".into()));
+        assert_eq!(sql, "SELECT 1 AS v");
+        assert_eq!(database, "reporting");
+        self.events.borrow_mut().push(Event::Preview);
+        Ok(vec!["v".into()])
+    }
+
+    fn save_native_dashboard_sql_add(
+        &mut self,
+        r: sql_add::Request,
+    ) -> Result<String, sql_add::Error> {
+        assert!(r.lease == sql_add::LeaseId::from_host_id("current-lease".into()));
+        assert_eq!(
+            (
+                r.board_id.as_str(),
+                r.connection_id.as_str(),
+                r.sql.as_str()
+            ),
+            ("default", "selected", "SELECT 1 AS v")
+        );
+        assert_eq!(r.database, "reporting");
+        assert!(!r.title.unwrap().is_empty());
+        assert!(matches!(
+            r.view_mode,
+            datazen_ui_api::dashboard_types::ViewMode::Chart
+        ));
+        let config = r.chart_config.unwrap();
+        assert_eq!(config.x_axis.as_deref(), Some("v"));
+        assert_eq!(config.y_axes, vec!["v"]);
+        let ok = self.stock.unwrap();
+        self.events.borrow_mut().push(Event::Typed(ok));
+        if ok {
+            self.ids.push(33);
+            Ok("33".into())
+        } else {
+            Err(sql_add::Error::Unsupported)
+        }
+    }
+
+    fn release_native_dashboard_sql_add(&mut self, _: &sql_add::LeaseId) {
+        self.events.borrow_mut().push(Event::Released);
+    }
+
+    fn save_dashboard_widget(&mut self, title: &str, sql: &str) -> Result<u64, String> {
+        assert!(!self.guarded);
+        assert_eq!((title, sql), ("New Legacy", LEGACY_QUERY));
+        self.events.borrow_mut().push(Event::SaveLegacy);
+        self.ids.push(33);
+        Ok(33)
+    }
+
+    fn supports_native_dashboard_pending_query(&self) -> bool {
+        self.guarded
+    }
+
+    fn prepare_native_dashboard_pending_query(
+        &mut self,
+        target: PendingTarget,
+    ) -> Result<PreparedPendingQuery, Error> {
+        assert!(self.guarded);
+        assert_eq!(target.board, "default");
+        assert!(target.widget.is_none());
+        Ok(PreparedPendingQuery {
+            lease_id: LeaseId::from_host_id("test-current-draft".into()),
+            title: "Guarded new".into(),
+            sql: GUARDED_QUERY.into(),
+        })
+    }
+
+    fn commit_native_dashboard_pending_query(
+        &mut self,
+        lease: LeaseId,
+        title: &str,
+        sql: &str,
+    ) -> Result<String, Error> {
+        assert!(lease == LeaseId::from_host_id("test-current-draft".into()));
+        assert_eq!((title, sql), ("Guarded new", GUARDED_QUERY));
+        self.events.borrow_mut().push(Event::SaveGuarded);
+        Ok("guarded-new".into())
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Host {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        unreachable!("no table work")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        unreachable!("no database writes")
+    }
+}
+
+impl DesktopAdapter for Host {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         if self.ids == [44] {
             self.events.borrow_mut().push(Event::UnexpectedIdleJob);
@@ -211,49 +283,6 @@ impl DesktopAdapter for Host {
             }
             _ => false,
         }
-    }
-    fn save_dashboard_widget(&mut self, title: &str, sql: &str) -> Result<u64, String> {
-        assert!(!self.guarded);
-        assert_eq!((title, sql), ("New Legacy", LEGACY_QUERY));
-        self.events.borrow_mut().push(Event::SaveLegacy);
-        self.ids.push(33);
-        Ok(33)
-    }
-    fn supports_native_legacy_dashboard_report(&self) -> bool {
-        self.typed
-    }
-    fn native_legacy_dashboard_report_available(&self, request: &RunRequest) -> bool {
-        self.typed && request.board_id == "default"
-            && request.widget_id != "11" // definitive unavailability control
-            && self.ids.iter().any(|id| request.widget_id==id.to_string()
-                && request.workflow_id==format!("workflow-{id}"))
-    }
-    fn supports_native_dashboard_pending_query(&self) -> bool {
-        self.guarded
-    }
-    fn prepare_native_dashboard_pending_query(
-        &mut self,
-        target: PendingTarget,
-    ) -> Result<PreparedPendingQuery, Error> {
-        assert!(self.guarded);
-        assert_eq!(target.board, "default");
-        assert!(target.widget.is_none());
-        Ok(PreparedPendingQuery {
-            lease_id: LeaseId::from_host_id("test-current-draft".into()),
-            title: "Guarded new".into(),
-            sql: GUARDED_QUERY.into(),
-        })
-    }
-    fn commit_native_dashboard_pending_query(
-        &mut self,
-        lease: LeaseId,
-        title: &str,
-        sql: &str,
-    ) -> Result<String, Error> {
-        assert!(lease == LeaseId::from_host_id("test-current-draft".into()));
-        assert_eq!((title, sql), ("Guarded new", GUARDED_QUERY));
-        self.events.borrow_mut().push(Event::SaveGuarded);
-        Ok("guarded-new".into())
     }
 }
 
@@ -310,8 +339,25 @@ fn default_board_sql_add_saves_without_running_new_or_sibling_cards() {
     assert_eq!(*events.borrow(), [Event::Job(11), Event::Job(22)]);
     events.borrow_mut().clear();
 
-    // The normal board mounts the migrated DashboardPanel control, not a duplicate tile.
+    // Check the add card on the mounted dashboard before activating it.
     assert!(rt.find("dashboard-add-widget-icon").is_some());
+    let elements = rt.elements();
+    let element = |key: &str| {
+        elements
+            .iter()
+            .find(|node| !node.exiting && node.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"))
+    };
+    let card = element("dashboard-add-widget");
+    let [_, _, width, height] = card.rect;
+    assert!(
+        width > 0.0 && height >= 319.5,
+        "add card: {width} × {height}"
+    );
+    assert_eq!(
+        element("dashboard-add-widget-text").text.as_deref(),
+        Some(datazen_ui::i18n::t("dashboard.addWidget"))
+    );
     click(&mut rt, "dashboard-add-widget");
     assert!(
         events.borrow().is_empty(),

@@ -3,8 +3,10 @@ use super::{query_toolbar::toolbar_button, AppState};
 use crate::components::query::explain_plan_tree::{
     toggle_node, ExpandOverrides, ExplainPlanNode, ExplainPlanTree,
 };
+use crate::ui::layout;
+use crate::ui::typography;
 use crate::{i18n::t, types::Section};
-use rune::tok::{self, type_};
+use rune::tok;
 use rune::{col, row, text, El, ScrollSpec, Tx};
 use std::sync::OnceLock;
 
@@ -73,11 +75,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
     let bar = row()
         .gap(8.0)
         .center_y()
-        .child(
-            text(t("explain.title"))
-                .font(type_::LABEL)
-                .color(theme.text),
-        )
+        .child(typography::label(theme, t("explain.title")))
         .child(
             toolbar_button("query-explain-close", t("common.close"), theme)
                 .role("button")
@@ -99,21 +97,14 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
             .role("alert")
             .color(theme.text),
         Some(Ok(result)) => {
-            let raw = col()
-                .key("query-explain-plan")
-                .w_full()
-                .min_w(0.0)
+            let raw = layout::flexible_column("query-explain-plan")
                 .child(
-                    text(t("explain.rawOutput"))
-                        .key("query-explain-raw-title")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
+                    typography::secondary_label(theme, t("explain.rawOutput"))
+                        .key("query-explain-raw-title"),
                 )
                 .children(result.plan_text.lines().enumerate().map(|(i, line)| {
-                    text(line.to_owned())
+                    typography::label(theme, line.to_owned())
                         .key(format!("query-explain-plan-line-{i}"))
-                        .font(type_::LABEL)
-                        .color(theme.text)
                         .w_full()
                         .wrap_anywhere()
                 }));
@@ -150,10 +141,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
             .gap(4.0)
             .child(bar)
             .child(
-                col()
-                    .key("query-explain-output-scroll")
-                    .w_full()
-                    .min_w(0.0)
+                layout::flexible_column("query-explain-output-scroll")
                     .grow(1.0)
                     .min_h(0.0)
                     .scroll(ScrollSpec {

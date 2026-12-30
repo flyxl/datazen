@@ -25,23 +25,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection_types::Value;
 
-/// React `McpHttpStatus.transport`'s inline union `'http' | 'none'` — the
-/// listener's live transport. React declares it inline with no exported
-/// name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum McpHttpTransport {
-    Http,
-    None,
-}
-
-impl McpHttpTransport {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Http => "http",
-            Self::None => "none",
-        }
+wire_enum! {
+    /// React `McpHttpStatus.transport`'s inline union `'http' | 'none'` — the
+    /// listener's live transport. React declares it inline with no exported
+    /// name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum McpHttpTransport {
+        Http => "http",
+        None => "none",
     }
 }
 
@@ -101,55 +93,34 @@ pub struct McpApprovalRequest {
     pub timeout_ms: u64,
 }
 
-/// React `McpApprovalDecision = 'allow_once' | 'deny' | 'cancel' |
-/// 'timeout'` — the four ways an approval request ends (the timeout arm is
-/// what the host itself reports when nobody answered in time).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum McpApprovalDecision {
-    AllowOnce,
-    Deny,
-    Cancel,
-    Timeout,
-}
-
-impl McpApprovalDecision {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::AllowOnce => "allow_once",
-            Self::Deny => "deny",
-            Self::Cancel => "cancel",
-            Self::Timeout => "timeout",
-        }
+wire_enum! {
+    /// React `McpApprovalDecision = 'allow_once' | 'deny' | 'cancel' |
+    /// 'timeout'` — the four ways an approval request ends (the timeout arm is
+    /// what the host itself reports when nobody answered in time).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum McpApprovalDecision {
+        AllowOnce => "allow_once",
+        Deny => "deny",
+        Cancel => "cancel",
+        Timeout => "timeout",
     }
 }
 
-/// React `McpAuditRecord.decision`'s inline union `'allow' | 'deny' |
-/// 'timeout' | 'cancel' | 'read'` — the audit log's outcome vocabulary
-/// (note the extra `'read'` arm the approval decision does not have: a
-/// read needs no approval but is still audited). React declares it inline
-/// with no exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum McpAuditDecision {
-    Allow,
-    Deny,
-    Timeout,
-    Cancel,
-    Read,
-}
-
-impl McpAuditDecision {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Allow => "allow",
-            Self::Deny => "deny",
-            Self::Timeout => "timeout",
-            Self::Cancel => "cancel",
-            Self::Read => "read",
-        }
+wire_enum! {
+    /// React `McpAuditRecord.decision`'s inline union `'allow' | 'deny' |
+    /// 'timeout' | 'cancel' | 'read'` — the audit log's outcome vocabulary
+    /// (note the extra `'read'` arm the approval decision does not have: a
+    /// read needs no approval but is still audited). React declares it inline
+    /// with no exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum McpAuditDecision {
+        Allow => "allow",
+        Deny => "deny",
+        Timeout => "timeout",
+        Cancel => "cancel",
+        Read => "read",
     }
 }
 

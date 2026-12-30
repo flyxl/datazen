@@ -1,6 +1,7 @@
 //! Bind Rune's native query field to the SQL command model. Each tab owns its
 //! TextEdit and SQL undo stack, including changes delivered by the input method.
-use rune::{col, row, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
+use crate::ui::layout::Flexible;
+use rune::{col, Caret, El, Key, KeyEvent, TextEdit, TextStyle, Tx};
 use rune_kit::CodeEditor;
 
 use super::{Sel, Selection, SqlEditor};
@@ -259,16 +260,13 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     kit.c.text_base = palette.foreground.unwrap_or(ink);
     let field = field.build(&kit).key(super::QUERY_EDITOR);
     let gutter = gutter.render(style, QUERY_EDITOR_MIN_ROWS, &kit);
-    let field = row()
-        .key("query-code-editor-layout")
-        .w_full()
+    let field = crate::ui::layout::full_row("query-code-editor-layout")
         .items_start()
         .child(gutter)
         .child(field);
     let scroller = col()
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
@@ -281,15 +279,16 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .key("sql-editor-scroll")
         .on_drop_files(crate::app::dropped_sql::drop_files)
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .on_background_press_tx(|s: &mut AppState, tx| {
             s.result_focused = false;
             s.sql.focus();
             tx.focus(super::QUERY_EDITOR, false);
         })
         .child(scroller);
-    let mut panel = col().key("sql-editor").w_full().h_full().min_h(120.0);
+    let mut panel = crate::ui::layout::full_column("sql-editor")
+        .h_full()
+        .min_h(120.0);
     if let Some(bind_params) = super::bind_params::panel(state, dark) {
         panel = panel.child(bind_params);
     }

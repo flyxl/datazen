@@ -21,9 +21,13 @@
 //! `-input` / `-browse`. ADB controls use the same `new-conn-adb-*` prefix.
 //! All strings come from the locale pack; no key is invented.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, Tx};
+use rune::{row, El, TextEdit};
 
 use crate::i18n::t;
 use crate::ui::field::TextField;
@@ -34,14 +38,12 @@ use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
 /// `AdbPackage` from React `commands/adb.ts`.
-#[allow(dead_code)] // DTO mirror; remove when the adb command layer is ported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdbPackage {
     pub package_name: String,
 }
 
 /// `AdbDatabaseFile` from React `commands/adb.ts`.
-#[allow(dead_code)] // DTO mirror; remove when the adb command layer is ported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdbDatabaseFile {
     pub path: String,
@@ -49,7 +51,6 @@ pub struct AdbDatabaseFile {
 }
 
 /// Which select listbox is open (Rune's select needs its open state from us).
-#[allow(dead_code)] // VM surface; consumed by build and the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileSelect {
     Package,
@@ -57,7 +58,6 @@ pub enum FileSelect {
 }
 
 /// All `useState` values of the React component, owned by the host.
-#[allow(dead_code)] // VM surface; owned by the connection form host.
 #[derive(Clone, Debug, Default)]
 pub struct FileFieldsState {
     pub adb_mode: bool,
@@ -75,7 +75,6 @@ pub struct FileFieldsState {
 }
 
 /// Presses the component asks its owner to perform.
-#[allow(dead_code)] // VM surface; handled by the host via handle_action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsAction {
     PickPath,
@@ -87,7 +86,6 @@ pub enum FileFieldsAction {
 }
 
 /// Async answers the host feeds back into [`FileFieldsState::apply`].
-#[allow(dead_code)] // VM surface; delivered by the host port.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsEvent {
     PackagesLoaded(Result<Vec<AdbPackage>, String>),
@@ -97,14 +95,12 @@ pub enum FileFieldsEvent {
 }
 
 /// What the surrounding form must do with an answer.
-#[allow(dead_code)] // VM surface; applied by the host to `form.database`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileFieldsOutput {
     SetDatabase(String),
 }
 
 /// Injected host port: native path picker plus the three ADB commands.
-#[allow(dead_code)] // host port; remove when the connection form host wires it.
 pub trait FileFieldsPort {
     fn pick_path(&mut self);
     fn list_packages(&mut self);
@@ -138,7 +134,6 @@ impl FileFieldsState {
     }
 
     /// Translate a press into state changes plus a host-port call.
-    #[allow(dead_code)] // consumer: connection form host wiring (not landed); remove when wired.
     pub fn handle_action(&mut self, action: FileFieldsAction, port: &mut dyn FileFieldsPort) {
         match action {
             FileFieldsAction::PickPath => port.pick_path(),
@@ -181,7 +176,6 @@ impl FileFieldsState {
     }
 
     /// Apply one host answer and return the change the form must make.
-    #[allow(dead_code)] // consumer: adb command layer / form host (not landed); remove when wired.
     pub fn apply(&mut self, event: FileFieldsEvent) -> Vec<FileFieldsOutput> {
         match event {
             FileFieldsEvent::PackagesLoaded(result) => {
@@ -235,7 +229,6 @@ type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>;
 
 /// Builder for the field group. `S` owns the two text edits and the host port.
-#[allow(dead_code)] // consumer: ConnectionFormBody (wired by T193).
 pub struct FileConnectionFields<'a, S: 'static> {
     state: &'a FileFieldsState,
     database: &'a TextEdit,
@@ -245,7 +238,6 @@ pub struct FileConnectionFields<'a, S: 'static> {
     on_action: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: ConnectionFormBody (wired by T193).
 impl<'a, S: 'static> FileConnectionFields<'a, S> {
     pub fn new(
         state: &'a FileFieldsState,
@@ -262,25 +254,10 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
         }
     }
 
-    pub fn filter_edit(
-        mut self,
-        edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.filter_edit = Some(Rc::new(edit));
-        self
-    }
-
-    pub fn database_edit(
-        mut self,
-        edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.database_edit = Some(Rc::new(edit));
-        self
-    }
-
-    pub fn on_action(mut self, f: impl Fn(&mut S, FileFieldsAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        filter_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        database_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        on_action(&mut S, FileFieldsAction);
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
@@ -308,10 +285,7 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
         if let Some(edit) = database_edit {
             path = path.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
         }
-        let mut path_block = col()
-            .key("new-conn-db-file-path-block")
-            .w_full()
-            .gap(4.0)
+        let mut path_block = layout::stack("new-conn-db-file-path-block", 4.0)
             .child(
                 Label::new("new-conn-db-file-path-label", t("newConn.dbFilePath"))
                     .required(true)
@@ -320,18 +294,13 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
             .child(path.build(dark));
         if !database_error.is_empty() {
             path_block = path_block.child(
-                text(database_error)
+                typography::error_caption(k, database_error)
                     .key("new-conn-db-file-path-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap(),
             );
         }
 
-        let mut root = col()
-            .key("new-conn-file-fields")
-            .w_full()
-            .gap(12.0)
+        let mut root = layout::stack("new-conn-file-fields", 12.0)
             .child(path_block)
             .child(
                 Checkbox::new("new-conn-adb-mode", state.adb_mode)
@@ -344,10 +313,7 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
             return root;
         }
         root = root.child(
-            col()
-                .key("new-conn-adb-panel")
-                .w_full()
-                .gap(12.0)
+            layout::stack("new-conn-adb-panel", 12.0)
                 .child(build_package_section(
                     state,
                     filter_edit.as_ref(),
@@ -364,29 +330,23 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
                 t("newConn.adbPull")
             };
             root = root.child(
-                rune_kit::Button::new(label)
-                    .variant(rune_kit::ButtonVariant::Contrast)
+                crate::ui::button::regular(label, rune_kit::ButtonVariant::Contrast)
                     .disabled(state.pulling)
-                    .build(&k)
-                    .key("new-conn-adb-pull")
+                    .build_keyed(&k, "new-conn-adb-pull")
                     .on_press(act(FileFieldsAction::Pull)),
             );
         }
         if !state.error.is_empty() {
             root = root.child(
-                text(state.error.clone())
+                typography::error_caption(k, state.error.clone())
                     .key("new-conn-adb-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .wrap(),
             );
         }
         if !state.success.is_empty() {
             root = root.child(
-                text(state.success.clone())
+                k.success_text(state.success.clone(), k.ty.text_xsmall)
                     .key("new-conn-adb-success")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.success.fg)
                     .wrap(),
             );
         }
@@ -412,46 +372,27 @@ fn build_package_section<S: 'static>(
         let edit = edit.clone();
         filter = filter.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
     }
-    let mut section = col()
-        .key("new-conn-adb-package-section")
-        .w_full()
-        .gap(4.0)
+    let section = layout::stack("new-conn-adb-package-section", 4.0)
         .child(Label::new("new-conn-adb-package-label", t("newConn.adbSelectPackage")).build(dark))
         .child(filter.build(dark));
     if state.loading_packages {
         return section.child(
-            text(t("newConn.adbLoadingPackages"))
-                .key("new-conn-adb-loading-packages")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            typography::caption(k, t("newConn.adbLoadingPackages"))
+                .key("new-conn-adb-loading-packages"),
         );
     }
     let packages = state.filtered_packages();
-    let labels: Vec<String> = packages.iter().map(|p| p.package_name.clone()).collect();
-    let values: Vec<String> = packages.iter().map(|p| p.package_name.clone()).collect();
-    let callback = on_action.clone();
-    let mut select = Select::new("new-conn-adb-package", &labels)
-        .values(&values)
-        .current(Some(state.selected_package.as_str()))
-        .open(state.open_select == Some(FileSelect::Package))
-        .on_toggle(move |s: &mut S| {
-            if let Some(cb) = &callback {
-                cb(s, FileFieldsAction::ToggleSelect(Some(FileSelect::Package)));
-            }
-        });
-    let callback = on_action.clone();
-    select = select.on_close(move |s: &mut S| {
-        if let Some(cb) = &callback {
-            cb(s, FileFieldsAction::ToggleSelect(None));
-        }
-    });
-    let callback = on_action.clone();
-    select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-        if let Some(cb) = &callback {
-            cb(s, FileFieldsAction::SelectPackage(value.to_owned()));
-            cb(s, FileFieldsAction::ToggleSelect(None));
-        }
-    });
+    let choices = packages
+        .iter()
+        .map(|item| (&item.package_name, &item.package_name));
+    let select = super::shared::action_select(
+        Select::from_pairs("new-conn-adb-package", choices).current(Some(&state.selected_package)),
+        state.open_select,
+        FileSelect::Package,
+        on_action,
+        FileFieldsAction::ToggleSelect,
+        |value| Some(FileFieldsAction::SelectPackage(value.to_owned())),
+    );
     section.child(select.build(&k, layer))
 }
 
@@ -465,56 +406,30 @@ fn build_database_section<S: 'static>(
     if state.selected_package.is_empty() {
         return row().key("new-conn-adb-database-section").h(0.0);
     }
-    let mut section = col()
-        .key("new-conn-adb-database-section")
-        .w_full()
-        .gap(4.0)
-        .child(
-            Label::new(
-                "new-conn-adb-database-label",
-                t("newConn.adbSelectDatabase"),
-            )
-            .build(dark),
-        );
+    let section = layout::stack("new-conn-adb-database-section", 4.0).child(
+        Label::new(
+            "new-conn-adb-database-label",
+            t("newConn.adbSelectDatabase"),
+        )
+        .build(dark),
+    );
     if state.loading_databases {
         return section.child(
-            text(t("newConn.adbLoadingDatabases"))
-                .key("new-conn-adb-loading-databases")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            typography::caption(k, t("newConn.adbLoadingDatabases"))
+                .key("new-conn-adb-loading-databases"),
         );
     }
-    let labels: Vec<String> = state
+    let choices = state
         .databases
         .iter()
-        .map(|db| format!("{} ({})", db.name, db.path))
-        .collect();
-    let values: Vec<String> = state.databases.iter().map(|db| db.path.clone()).collect();
-    let callback = on_action.clone();
-    let mut select = Select::new("new-conn-adb-database", &labels)
-        .values(&values)
-        .current(Some(state.selected_db_path.as_str()))
-        .open(state.open_select == Some(FileSelect::Database))
-        .on_toggle(move |s: &mut S| {
-            if let Some(cb) = &callback {
-                cb(
-                    s,
-                    FileFieldsAction::ToggleSelect(Some(FileSelect::Database)),
-                );
-            }
-        });
-    let callback = on_action.clone();
-    select = select.on_close(move |s: &mut S| {
-        if let Some(cb) = &callback {
-            cb(s, FileFieldsAction::ToggleSelect(None));
-        }
-    });
-    let callback = on_action.clone();
-    select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-        if let Some(cb) = &callback {
-            cb(s, FileFieldsAction::SelectDatabase(value.to_owned()));
-            cb(s, FileFieldsAction::ToggleSelect(None));
-        }
-    });
+        .map(|db| (&db.path, format!("{} ({})", db.name, db.path)));
+    let select = super::shared::action_select(
+        Select::from_pairs("new-conn-adb-database", choices).current(Some(&state.selected_db_path)),
+        state.open_select,
+        FileSelect::Database,
+        on_action,
+        FileFieldsAction::ToggleSelect,
+        |value| Some(FileFieldsAction::SelectDatabase(value.to_owned())),
+    );
     section.child(select.build(&k, layer))
 }

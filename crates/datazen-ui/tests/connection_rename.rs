@@ -5,10 +5,42 @@ struct Port {
     attempts: Rc<Cell<usize>>,
     revokes: Rc<Cell<usize>>,
 }
-impl DesktopAdapter for Port {
+datazen_ui_api::default_desktop_ports!(Port);
+
+impl datazen_ui_api::ports::ConnectionPort for Port {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         panic!("Rename must not refresh via a credential-capable list")
     }
+
+    fn supports_connection_rename(&self) -> bool {
+        true
+    }
+
+    fn begin_saved_connection_rename(&mut self, id: &str) -> Result<(String, String), String> {
+        assert_eq!(id, "rename-fixture");
+        Ok(("Before".into(), "current-review".into()))
+    }
+
+    fn cancel_saved_connection_rename(&mut self, id: &str, token: &str) {
+        assert_eq!((id, token), ("rename-fixture", "current-review"));
+        self.revokes.set(self.revokes.get() + 1);
+    }
+
+    fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
+        assert_eq!(
+            (id, token, name),
+            ("rename-fixture", "current-review", "Before")
+        );
+        self.attempts.set(self.attempts.get() + 1);
+        Err("Synthetic stale review".into())
+    }
+
+    fn save_connection(&mut self, _: &ConnectionDraft) -> Result<(), String> {
+        panic!("Rename must not call create")
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for Port {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -19,37 +51,19 @@ impl DesktopAdapter for Port {
     ) -> Result<TablePage, String> {
         panic!("Rename must not connect")
     }
+
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         panic!("Rename must not write database data")
     }
+}
+
+impl DesktopAdapter for Port {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         assert!(
             !matches!(job, AdapterJob::OpenConnection { .. }),
             "selecting Rename must not dispatch the parent card connection job"
         );
         false
-    }
-    fn supports_connection_rename(&self) -> bool {
-        true
-    }
-    fn begin_saved_connection_rename(&mut self, id: &str) -> Result<(String, String), String> {
-        assert_eq!(id, "rename-fixture");
-        Ok(("Before".into(), "current-review".into()))
-    }
-    fn cancel_saved_connection_rename(&mut self, id: &str, token: &str) {
-        assert_eq!((id, token), ("rename-fixture", "current-review"));
-        self.revokes.set(self.revokes.get() + 1);
-    }
-    fn rename_saved_connection(&mut self, id: &str, token: &str, name: &str) -> Result<(), String> {
-        assert_eq!(
-            (id, token, name),
-            ("rename-fixture", "current-review", "Before")
-        );
-        self.attempts.set(self.attempts.get() + 1);
-        Err("Synthetic stale review".into())
-    }
-    fn save_connection(&mut self, _: &ConnectionDraft) -> Result<(), String> {
-        panic!("Rename must not call create")
     }
 }
 

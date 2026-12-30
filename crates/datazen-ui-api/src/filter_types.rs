@@ -46,150 +46,89 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection_types::Value;
 
-/// React `FilterOperator` (`@datazen/extension-points` re-export) — the
-/// operator vocabulary of the data grid's filter contract.
-///
-/// A thin mirror of `datazen-driver-api::filters::FilterOperator` (see
-/// the dependency inventory): the first ten variants are the operators
-/// that shipped before the extension, the next nine the shared
-/// extensions every ANSI-ish dialect can render, the last three the
-/// dialect-specific operators only their declaring driver renders. The
-/// declaration order is the wire order the operator groups rely on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum FilterOperator {
-    // ── Existing ten: names, order and wire spelling never change ──
-    Eq,
-    Ne,
-    Gt,
-    Lt,
-    Gte,
-    Lte,
-    Like,
-    In,
-    IsNull,
-    IsNotNull,
-    // ── Shared extensions (nine): rendered by the host for every driver ──
-    NotIn,
-    Between,
-    NotBetween,
-    Contains,
-    NotContains,
-    StartsWith,
-    EndsWith,
-    IsEmpty,
-    IsNotEmpty,
-    // ── Dialect-specific (three): the declaring driver renders them ──
-    Regex,
-    NotRegex,
-    JsonContains,
+// The editor uses the same vocabulary for its typed rules, serialized
+// predicates, and the default list offered by a driver.
+macro_rules! filter_operators {
+    (
+        existing { $($base:ident => $id:literal,)+ }
+        extensions { $($extra:ident => $ext:literal,)+ }
+        dialect { $($specific:ident => $dialect:literal,)+ }
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum FilterOperator {
+            $(#[serde(rename = $id)] $base,)+
+            $(#[serde(rename = $ext)] $extra,)+
+            $(#[serde(rename = $dialect)] $specific,)+
+        }
+
+        impl FilterOperator {
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$base => $id,)+
+                    $(Self::$extra => $ext,)+
+                    $(Self::$specific => $dialect,)+
+                }
+            }
+
+            pub const SHARED_IDS: &'static [&'static str] = &[$($id,)+ $($ext,)+];
+        }
+
+        pub const EXISTING_FILTER_OPERATORS: &[FilterOperator] = &[$(FilterOperator::$base,)+];
+        pub const SHARED_FILTER_OPERATORS: &[FilterOperator] = &[
+            $(FilterOperator::$base,)+ $(FilterOperator::$extra,)+
+        ];
+        pub const DIALECT_FILTER_OPERATORS: &[FilterOperator] = &[$(FilterOperator::$specific,)+];
+    };
 }
 
-impl FilterOperator {
-    /// The wire spelling.
-    ///
-    /// It matches the serde representation exactly, so error messages and
-    /// test assertions never hand-write the literal.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FilterOperator::Eq => "eq",
-            FilterOperator::Ne => "ne",
-            FilterOperator::Gt => "gt",
-            FilterOperator::Lt => "lt",
-            FilterOperator::Gte => "gte",
-            FilterOperator::Lte => "lte",
-            FilterOperator::Like => "like",
-            FilterOperator::In => "in",
-            FilterOperator::IsNull => "isNull",
-            FilterOperator::IsNotNull => "isNotNull",
-            FilterOperator::NotIn => "notIn",
-            FilterOperator::Between => "between",
-            FilterOperator::NotBetween => "notBetween",
-            FilterOperator::Contains => "contains",
-            FilterOperator::NotContains => "notContains",
-            FilterOperator::StartsWith => "startsWith",
-            FilterOperator::EndsWith => "endsWith",
-            FilterOperator::IsEmpty => "isEmpty",
-            FilterOperator::IsNotEmpty => "isNotEmpty",
-            FilterOperator::Regex => "regex",
-            FilterOperator::NotRegex => "notRegex",
-            FilterOperator::JsonContains => "jsonContains",
-        }
+filter_operators! {
+    existing {
+        Eq => "eq",
+        Ne => "ne",
+        Gt => "gt",
+        Lt => "lt",
+        Gte => "gte",
+        Lte => "lte",
+        Like => "like",
+        In => "in",
+        IsNull => "isNull",
+        IsNotNull => "isNotNull",
+    }
+    extensions {
+        NotIn => "notIn",
+        Between => "between",
+        NotBetween => "notBetween",
+        Contains => "contains",
+        NotContains => "notContains",
+        StartsWith => "startsWith",
+        EndsWith => "endsWith",
+        IsEmpty => "isEmpty",
+        IsNotEmpty => "isNotEmpty",
+    }
+    dialect {
+        Regex => "regex",
+        NotRegex => "notRegex",
+        JsonContains => "jsonContains",
     }
 }
 
-/// The operators that shipped before the extension.
-///
-/// This list is the regression baseline for "the existing operators keep
-/// their relative order and their SQL"; nothing in the runtime returns it.
-pub const EXISTING_FILTER_OPERATORS: &[FilterOperator] = &[
-    FilterOperator::Eq,
-    FilterOperator::Ne,
-    FilterOperator::Gt,
-    FilterOperator::Lt,
-    FilterOperator::Gte,
-    FilterOperator::Lte,
-    FilterOperator::Like,
-    FilterOperator::In,
-    FilterOperator::IsNull,
-    FilterOperator::IsNotNull,
-];
-
-/// The operators the host renders itself: the existing ten plus the nine
-/// shared extensions. This is the default whitelist of a driver.
-pub const SHARED_FILTER_OPERATORS: &[FilterOperator] = &[
-    FilterOperator::Eq,
-    FilterOperator::Ne,
-    FilterOperator::Gt,
-    FilterOperator::Lt,
-    FilterOperator::Gte,
-    FilterOperator::Lte,
-    FilterOperator::Like,
-    FilterOperator::In,
-    FilterOperator::IsNull,
-    FilterOperator::IsNotNull,
-    FilterOperator::NotIn,
-    FilterOperator::Between,
-    FilterOperator::NotBetween,
-    FilterOperator::Contains,
-    FilterOperator::NotContains,
-    FilterOperator::StartsWith,
-    FilterOperator::EndsWith,
-    FilterOperator::IsEmpty,
-    FilterOperator::IsNotEmpty,
-];
-
-/// The operators only a driver can render; a driver has to declare them.
-pub const DIALECT_FILTER_OPERATORS: &[FilterOperator] = &[
-    FilterOperator::Regex,
-    FilterOperator::NotRegex,
-    FilterOperator::JsonContains,
-];
-
-/// React `FilterCondition.connector`'s inline union `'and' | 'or'` — how
-/// one condition joins the condition before it.
-///
-/// A thin mirror of driver-api's `FilterConnector` (the Rust-side name
-/// for the same wire union): the connector hangs on the *current*
-/// condition — concatenation runs left to right, so the first condition
-/// has no predecessor and its own connector is meaningless, and
-/// renderers ignore it. `None` means "fall back to the request-wide
-/// logical operator", which is exactly the behaviour every filter list
-/// had before per-condition connectors existed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FilterConnector {
-    And,
-    Or,
-}
-
-impl FilterConnector {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FilterConnector::And => "and",
-            FilterConnector::Or => "or",
-        }
+wire_enum! {
+    /// React `FilterCondition.connector`'s inline union `'and' | 'or'` — how
+    /// one condition joins the condition before it.
+    ///
+    /// A thin mirror of driver-api's `FilterConnector` (the Rust-side name
+    /// for the same wire union): the connector hangs on the *current*
+    /// condition — concatenation runs left to right, so the first condition
+    /// has no predecessor and its own connector is meaningless, and
+    /// renderers ignore it. `None` means "fall back to the request-wide
+    /// logical operator", which is exactly the behaviour every filter list
+    /// had before per-condition connectors existed.
+    #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum FilterConnector {
+        #[default]
+        And => "and",
+        Or => "or",
     }
 }
 

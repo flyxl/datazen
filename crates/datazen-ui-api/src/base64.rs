@@ -4,7 +4,7 @@
 //! The native file dialogs exchange binary as base64 because the value has to
 //! cross the IPC boundary as JSON text; the grid's own byte payloads travel as
 //! untagged number arrays. React keeps exactly two helpers here so the padding
-//! rules cannot drift between callers. The encoder is shared with Quick Look.
+//! rules cannot drift between callers.
 //!
 //! - [`crate::bytes_to_base64`] is `bytesToBase64`: standard padded RFC 4648 base64,
 //!   the byte-for-byte equivalent of `btoa(String.fromCharCode(...bytes))`.
@@ -30,6 +30,43 @@
 
 use std::error::Error;
 use std::fmt;
+
+const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Encode bytes for the file dialog and import/export payloads.
+pub fn bytes_to_base64(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let first = bytes[index] as u32;
+        let second = if index + 1 < bytes.len() {
+            bytes[index + 1] as u32
+        } else {
+            0
+        };
+        let third = if index + 2 < bytes.len() {
+            bytes[index + 2] as u32
+        } else {
+            0
+        };
+        let packed = (first << 16) | (second << 8) | third;
+        out.push(BASE64_ALPHABET[((packed >> 18) & 63) as usize] as char);
+        out.push(BASE64_ALPHABET[((packed >> 12) & 63) as usize] as char);
+        out.push(if index + 1 < bytes.len() {
+            BASE64_ALPHABET[((packed >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if index + 2 < bytes.len() {
+            BASE64_ALPHABET[(packed & 63) as usize] as char
+        } else {
+            '='
+        });
+        index += 3;
+    }
+    out
+}
 
 /// Why a base64 string could not be decoded, mirroring `atob`'s
 /// `InvalidCharacterError` split into its two causes.
@@ -134,7 +171,16 @@ pub fn base64_to_bytes(data: &str) -> Result<Vec<u8>, Base64DecodeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytes_to_base64;
+
+    #[test]
+    fn base64_uses_standard_padding() {
+        assert_eq!(bytes_to_base64(b""), "");
+        assert_eq!(bytes_to_base64(b"f"), "Zg==");
+        assert_eq!(bytes_to_base64(b"fo"), "Zm8=");
+        assert_eq!(bytes_to_base64(b"foo"), "Zm9v");
+        assert_eq!(crate::bytes_to_base64(b"foo"), "Zm9v");
+        assert_eq!(bytes_to_base64(&[0, 1, 2, 3]), "AAECAw==");
+    }
 
     #[test]
     fn encodes_the_rfc_4648_test_vectors() {

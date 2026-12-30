@@ -34,6 +34,17 @@ enum Phase {
     Committing,
 }
 
+impl Phase {
+    /// Cancellation acknowledgments and late replies never consume another phase.
+    fn accepts(&self, reply: &Result<Outcome, Error>) -> bool {
+        matches!(
+            (self, reply),
+            (Self::Reviewing, Ok(Outcome::Reviewed { .. }) | Err(_))
+                | (Self::Committing, Ok(Outcome::Committed { .. }) | Err(_))
+        )
+    }
+}
+
 struct Pending {
     origin: Origin,
     phase: Phase,
@@ -151,21 +162,21 @@ impl AppState {
             && self.toolbar_history_clear_origin(1).is_some()
     }
 
-    pub(crate) fn toolbar_history_clear_awaiting_review(&self) -> Option<u64> {
-        let pending = self.toolbar_history_clear.pending.as_ref()?;
-        (matches!(&pending.phase, Phase::Reviewing)
-            && self.toolbar_history_clear_is_current(&pending.origin))
-        .then_some(pending.origin.owner.epoch)
-    }
-
-    pub(crate) fn toolbar_history_clear_running(&self) -> bool {
+    fn current_clear(&self) -> Option<&Pending> {
         self.toolbar_history_clear
             .pending
             .as_ref()
-            .is_some_and(|pending| {
-                self.toolbar_history_clear_is_current(&pending.origin)
-                    && matches!(&pending.phase, Phase::Reviewing | Phase::Committing)
-            })
+            .filter(|p| self.toolbar_history_clear_is_current(&p.origin))
+    }
+
+    pub(crate) fn toolbar_history_clear_awaiting_review(&self) -> Option<u64> {
+        let pending = self.current_clear()?;
+        matches!(pending.phase, Phase::Reviewing).then_some(pending.origin.owner.epoch)
+    }
+
+    pub(crate) fn toolbar_history_clear_running(&self) -> bool {
+        self.current_clear()
+            .is_some_and(|p| matches!(p.phase, Phase::Reviewing | Phase::Committing))
     }
 
     pub(crate) fn toolbar_history_clear_notice(&self) -> Option<Notice> {
@@ -175,12 +186,14 @@ impl AppState {
     }
 
     pub(crate) fn toolbar_history_clear_dialog(&self) -> Option<(u64, &Scope, u64)> {
-        let pending = self.toolbar_history_clear.pending.as_ref()?;
-        let Phase::Ready { count, .. } = &pending.phase else {
+        let Pending {
+            origin,
+            phase: Phase::Ready { count, .. },
+        } = self.current_clear()?
+        else {
             return None;
         };
-        self.toolbar_history_clear_is_current(&pending.origin)
-            .then_some((pending.origin.owner.epoch, &pending.origin.scope, *count))
+        Some((origin.owner.epoch, &origin.scope, *count))
     }
 
     pub(crate) fn review_toolbar_history_clear(&mut self) {
@@ -235,13 +248,14 @@ impl AppState {
     }
 
     pub(crate) fn dismiss_toolbar_history_clear(&mut self, epoch: u64, return_focus: bool) {
-        let Some(pending) = self.toolbar_history_clear.pending.as_ref() else {
+        // A confirmed request cannot be canceled retroactively.
+        let Some(Pending { origin, phase }) = self
+            .toolbar_history_clear
+            .pending
+            .take_if(|p| p.origin.owner.epoch == epoch && !matches!(p.phase, Phase::Committing))
+        else {
             return;
         };
-        if pending.origin.owner.epoch != epoch || matches!(&pending.phase, Phase::Committing) {
-            return; // A confirmed request cannot be retroactively canceled.
-        }
-        let Pending { origin, phase } = self.toolbar_history_clear.pending.take().unwrap();
         let ticket = match phase {
             Phase::Ready { ticket, .. } => Some(ticket),
             _ => None,
@@ -268,9 +282,12 @@ impl AppState {
         {
             return;
         }
-        let Pending { origin, phase } = self.toolbar_history_clear.pending.take().unwrap();
-        let Phase::Ready { ticket, .. } = phase else {
-            unreachable!("dialog owns a reviewed ticket");
+        let Some(Pending {
+            origin,
+            phase: Phase::Ready { ticket, .. },
+        }) = self.toolbar_history_clear.pending.take()
+        else {
+            return;
         };
         self.toolbar_history_clear.focus = None;
         if self
@@ -312,18 +329,7 @@ impl AppState {
         let Some(pending) = self.toolbar_history_clear.pending.as_ref() else {
             return;
         };
-        if pending.origin.owner.epoch != epoch {
-            return;
-        }
-        // A duplicate or cancellation acknowledgement must never consume a
-        // Ready review or replace a pending commit.
-        if matches!(&pending.phase, Phase::Ready { .. })
-            || matches!(&result, Ok(Outcome::Canceled))
-            || (matches!(&pending.phase, Phase::Committing)
-                && matches!(&result, Ok(Outcome::Reviewed { .. })))
-            || (matches!(&pending.phase, Phase::Reviewing)
-                && matches!(&result, Ok(Outcome::Committed { .. })))
-        {
+        if pending.origin.owner.epoch != epoch || !pending.phase.accepts(&result) {
             return;
         }
         if !matches!(&pending.phase, Phase::Committing)
@@ -332,7 +338,9 @@ impl AppState {
             self.dismiss_toolbar_history_clear(epoch, false);
             return;
         }
-        let pending = self.toolbar_history_clear.pending.take().unwrap();
+        let Some(pending) = self.toolbar_history_clear.pending.take() else {
+            return;
+        };
         match result {
             Ok(Outcome::Reviewed { count, ticket }) => {
                 if let Some((count, ticket)) = ticket_for_review(count, ticket) {
@@ -444,27 +452,13 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
 
         struct Worker(Rc<RefCell<Vec<AdapterJob>>>);
-        impl DesktopAdapter for Worker {
+        datazen_ui_api::default_desktop_ports!(Worker);
+
+        impl datazen_ui_api::ports::ConnectionPort for Worker {
             fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
                 Ok(vec![])
             }
-            fn read_table_page(
-                &mut self,
-                _: &str,
-                _: u32,
-                _: u32,
-                _: Option<&ColumnSort>,
-                _: Option<&ColumnFilter>,
-            ) -> Result<TablePage, String> {
-                panic!("no database reads")
-            }
-            fn commit_cells(
-                &mut self,
-                _: &str,
-                _: &[(u32, String, String)],
-            ) -> Result<u32, String> {
-                panic!("no database writes")
-            }
+
             fn native_navigator_objects_attachment(&self) -> Option<Attachment> {
                 Some(Attachment {
                     connection: "qa-current".into(),
@@ -478,7 +472,7 @@ mod tests {
                     database_counts: false,
                     relation_reads: true,
                     batch_export: false,
-                    sqlite_csv_import: false,
+                    file_csv_import: false,
                     server_status: false,
                     process_list: false,
                     terminate_process: false,
@@ -490,6 +484,30 @@ mod tests {
                     document_writes: false,
                 })
             }
+        }
+
+        impl datazen_ui_api::ports::TablePort for Worker {
+            fn read_table_page(
+                &mut self,
+                _: &str,
+                _: u32,
+                _: u32,
+                _: Option<&ColumnSort>,
+                _: Option<&ColumnFilter>,
+            ) -> Result<TablePage, String> {
+                panic!("no database reads")
+            }
+
+            fn commit_cells(
+                &mut self,
+                _: &str,
+                _: &[(u32, String, String)],
+            ) -> Result<u32, String> {
+                panic!("no database writes")
+            }
+        }
+
+        impl DesktopAdapter for Worker {
             fn begin_job(&mut self, job: AdapterJob) -> bool {
                 self.0.borrow_mut().push(job);
                 true
@@ -586,8 +604,22 @@ mod tests {
 
         state.review_toolbar_history_clear();
         let third = state.toolbar_history_clear.epoch;
+        state.deliver_toolbar_history_clear(third, Ok(Outcome::Committed { count: 2 }));
+        state.deliver_toolbar_history_clear(third, Ok(Outcome::Canceled));
+        assert_eq!(state.toolbar_history_clear_awaiting_review(), Some(third));
         state.deliver_toolbar_history_clear(third, reviewed());
+        state.deliver_toolbar_history_clear(third, Err(Error::Stale));
+        state.dismiss_toolbar_history_clear(first, true);
+        state.confirm_toolbar_history_clear(second);
+        assert_eq!(
+            state
+                .toolbar_history_clear_dialog()
+                .map(|(epoch, _, count)| (epoch, count)),
+            Some((third, 2))
+        );
         state.confirm_toolbar_history_clear(third);
+        state.deliver_toolbar_history_clear(third, reviewed());
+        state.deliver_toolbar_history_clear(third, Ok(Outcome::Canceled));
         state.confirm_toolbar_history_clear(third);
         state.dismiss_toolbar_history_clear(third, true);
         state.close_query_library_dock(History);

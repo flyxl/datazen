@@ -3,6 +3,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use datazen_ui::{start_shared_app_state, AppState};
+use datazen_ui_api::native_query_retention as query;
 use datazen_ui_api::{
     native_combined_retention as cleanup, native_legacy_snippets as snippets, ColumnFilter,
     ColumnSort, ConnectionProfile, DesktopAdapter, Snippet, TablePage,
@@ -11,6 +12,9 @@ use rune::{Env, Runtime};
 
 #[derive(Default)]
 pub struct Probe {
+    pub query_requests: Vec<(query::Owner, query::Request)>,
+    pub query_reply: Option<query::Delivery>,
+    pub reject_cancels: bool,
     pub cleanup_requests: Vec<cleanup::Request>,
     pub cleanup_error: Option<cleanup::Error>,
     pub snippets: Vec<Snippet>,
@@ -23,32 +27,13 @@ struct Host {
     snippet_reply: Option<snippets::Delivery>,
 }
 
-impl DesktopAdapter for Host {
-    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
-        Ok(Vec::new())
-    }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&ColumnSort>,
-        _: Option<&ColumnFilter>,
-    ) -> Result<TablePage, String> {
-        panic!("settings must not read a table")
-    }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        panic!("settings must not commit table edits")
-    }
-    fn supports_native_query_retention(&self) -> bool {
-        true
-    }
-    fn supports_native_workflow_retention(&self) -> bool {
-        true
-    }
+datazen_ui_api::default_desktop_ports!(Host, except ApplicationPort, SqlWorkspacePort, WorkflowPort);
+
+impl datazen_ui_api::ports::ApplicationPort for Host {
     fn supports_native_combined_retention(&self) -> bool {
         true
     }
+
     fn begin_native_combined_retention(
         &mut self,
         owner: cleanup::Owner,
@@ -84,16 +69,53 @@ impl DesktopAdapter for Host {
             .is_none());
         Ok(())
     }
+
     fn poll_native_combined_retention(&mut self) -> Option<cleanup::Delivery> {
         self.cleanup_reply.take()
+    }
+}
+
+impl datazen_ui_api::ports::ConnectionPort for Host {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl datazen_ui_api::ports::SqlWorkspacePort for Host {
+    fn supports_native_query_retention(&self) -> bool {
+        true
+    }
+
+    fn begin_native_query_retention(
+        &mut self,
+        owner: query::Owner,
+        request: query::Request,
+    ) -> Result<(), query::Error> {
+        assert_eq!(owner.surface, query::Surface::Settings);
+        let mut p = self.probe.borrow_mut();
+        let reject = p.reject_cancels && matches!(request, query::Request::Cancel { .. });
+        p.query_requests.push((owner, request));
+        if reject {
+            return Err(query::Error::Busy);
+        }
+        Ok(())
+    }
+
+    fn poll_native_query_retention(&mut self, surface: query::Surface) -> Option<query::Delivery> {
+        self.probe
+            .borrow_mut()
+            .query_reply
+            .take_if(|d| d.owner.surface == surface)
     }
 
     fn supports_native_legacy_snippets(&self) -> bool {
         true
     }
+
     fn snippets(&self) -> Result<Vec<Snippet>, String> {
         Ok(self.probe.borrow().snippets.clone())
     }
+
     fn begin_native_legacy_snippets(
         &mut self,
         owner: snippets::Owner,
@@ -141,10 +163,36 @@ impl DesktopAdapter for Host {
             .is_none());
         Ok(())
     }
+
     fn poll_native_legacy_snippets(&mut self) -> Option<snippets::Delivery> {
         self.snippet_reply.take()
     }
 }
+
+impl datazen_ui_api::ports::TablePort for Host {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("settings must not read a table")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("settings must not commit table edits")
+    }
+}
+
+impl datazen_ui_api::ports::WorkflowPort for Host {
+    fn supports_native_workflow_retention(&self) -> bool {
+        true
+    }
+}
+
+impl DesktopAdapter for Host {}
 
 pub fn mount(section: &str, snippets: Vec<Snippet>) -> (Runtime<AppState>, Rc<RefCell<Probe>>) {
     let probe = Rc::new(RefCell::new(Probe {
@@ -186,7 +234,7 @@ pub fn text_of(rt: &Runtime<AppState>, key: &str) -> String {
         .unwrap_or_else(|| panic!("missing text for {key}"))
 }
 
-fn settle(rt: &mut Runtime<AppState>) {
+pub fn settle(rt: &mut Runtime<AppState>) {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }

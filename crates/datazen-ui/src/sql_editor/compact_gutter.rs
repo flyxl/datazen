@@ -1,9 +1,10 @@
 //! DataZen's compact SQL line-number gutter, composed around Rune's public CodeEditor.
 
+use crate::ui::typography::KitText;
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use rune::{col, el, text, Align, El, MotionIntent, Span, Spring, TextStyle};
+use rune::{col, el, Align, El, MotionIntent, Span, Spring, TextStyle};
 use rune_kit::Kit;
 
 const PAD_X: f32 = 7.0;
@@ -29,11 +30,10 @@ impl GutterPlan {
             rune::memo::window_layout_with("sql-editor-scroll", |rect| rect[3]).unwrap_or(0.0),
         );
 
-        let mut numbers = text(self.text)
+        let mut numbers = k
+            .faint_text(self.text, style)
             .key("gutter-numbers")
-            .font(style)
             .align(Align::End)
-            .color(k.c.text_faint)
             .w_full()
             .unselectable();
         if self.active_num_range.start < self.active_num_range.end {

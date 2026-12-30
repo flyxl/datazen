@@ -24,26 +24,24 @@ use serde_json::json;
 
 use datazen_ui::support::cell_types::{CellType, CellTypeHints, CellTypeMatch, CellTypeRule};
 use datazen_ui::support::value_presentation::contracts::{
-    ColumnPresentationOverride, ColumnSource, ConfigValidationResult,
-    PresentationColumnContext, PresentationPrepareInput, PresentationResult,
-    PreparedPresentation, SemanticKind, ValuePresentationContribution,
-    VersionedPresentationConfig,
+    ColumnPresentationOverride, ColumnSource, ConfigValidationResult, PreparedPresentation,
+    PresentationColumnContext, PresentationPrepareInput, PresentationResult, SemanticKind,
+    ValuePresentationContribution, VersionedPresentationConfig,
 };
 use datazen_ui::support::value_presentation::presentation_plan::{
+    build_column_presentation_plans, build_presentation_column_context, column_override_key,
+    compute_presentation_plan_cache_key, fallback_presentation_reason,
+    resolve_presentation_environment, resolve_presentation_semantic_kind,
     BuildColumnPresentationPlansInput, ColumnPresentationPlan, ColumnPresentationStatus,
     ColumnsRevision, PresentationPlanCacheKeyInput, PresentationPlanColumn,
-    ValuePresentationSnapshot, build_column_presentation_plans,
-    build_presentation_column_context, column_override_key, compute_presentation_plan_cache_key,
-    fallback_presentation_reason, resolve_presentation_environment,
-    resolve_presentation_semantic_kind,
+    ValuePresentationSnapshot,
 };
 use datazen_ui::support::value_presentation::registry::ValuePresentationRegistry;
 use datazen_ui::support::value_presentation::timestamp_contribution::{
-    TIMESTAMP_CONTRIBUTION_ID, timestamp_contribution,
+    timestamp_contribution, TIMESTAMP_CONTRIBUTION_ID,
 };
 use datazen_ui::support::value_presentation::value_presentation_rules::{
-    ValuePresentationRule, validate_value_presentation_rule,
-    ValuePresentationRuleValidation,
+    validate_value_presentation_rule, ValuePresentationRule, ValuePresentationRuleValidation,
 };
 
 // ---------------------------------------------------------------------------
@@ -79,7 +77,10 @@ fn unix_ms_shanghai_iso_tz() -> serde_json::Value {
 }
 
 fn timestamp_config(options: serde_json::Value) -> VersionedPresentationConfig {
-    VersionedPresentationConfig { config_version: 1, config: options }
+    VersionedPresentationConfig {
+        config_version: 1,
+        config: options,
+    }
 }
 
 struct SnapshotOptions {
@@ -111,19 +112,31 @@ fn make_snapshot(options: SnapshotOptions) -> ValuePresentationSnapshot {
 }
 
 fn default_snapshot() -> ValuePresentationSnapshot {
-    make_snapshot(SnapshotOptions { configs: None, enabled: None, overrides: None, rules: Vec::new() })
+    make_snapshot(SnapshotOptions {
+        configs: None,
+        enabled: None,
+        overrides: None,
+        rules: Vec::new(),
+    })
 }
 
 fn make_registry(with_timestamp: bool) -> ValuePresentationRegistry {
     let mut registry = ValuePresentationRegistry::new();
     if with_timestamp {
-        registry.register(timestamp_contribution()).expect("register");
+        registry
+            .register(timestamp_contribution())
+            .expect("register");
     }
     registry
 }
 
 fn col<'a>(name: &'a str, data_type: Option<&'a str>) -> PresentationPlanColumn<'a> {
-    PresentationPlanColumn { name, data_type, cell_type: None, hints: None }
+    PresentationPlanColumn {
+        name,
+        data_type,
+        cell_type: None,
+        hints: None,
+    }
 }
 
 fn col_typed<'a>(
@@ -131,7 +144,12 @@ fn col_typed<'a>(
     data_type: Option<&'a str>,
     cell_type: Option<CellType>,
 ) -> PresentationPlanColumn<'a> {
-    PresentationPlanColumn { name, data_type, cell_type, hints: None }
+    PresentationPlanColumn {
+        name,
+        data_type,
+        cell_type,
+        hints: None,
+    }
 }
 
 fn plans_for(
@@ -161,7 +179,10 @@ fn plan_for(
 
 fn assert_text(result: &PresentationResult, expected: &str, interpretation: &str) {
     match result {
-        PresentationResult::Text { text, interpretation: actual } => {
+        PresentationResult::Text {
+            text,
+            interpretation: actual,
+        } => {
             assert_eq!(text, expected, "text");
             assert_eq!(actual.as_deref(), Some(interpretation), "interpretation");
         }
@@ -235,35 +256,59 @@ impl ValuePresentationContribution for PanicContribution {
 fn semantic_kind_full_table() {
     let cases: [(PresentationPlanColumn<'_>, SemanticKind); 25] = [
         (col("c", Some("timestamptz")), SemanticKind::Instant),
-        (col("c", Some("timestamp with time zone")), SemanticKind::Instant),
+        (
+            col("c", Some("timestamp with time zone")),
+            SemanticKind::Instant,
+        ),
         (col("c", Some("datetimeoffset")), SemanticKind::Instant),
         (col("c", Some("timestamp")), SemanticKind::LocalDatetime),
         (col("c", Some("datetime")), SemanticKind::LocalDatetime),
         // Explicit datetime + no dataType → local-datetime.
-        (col_typed("c", None, Some(CellType::DateTime)), SemanticKind::LocalDatetime),
+        (
+            col_typed("c", None, Some(CellType::DateTime)),
+            SemanticKind::LocalDatetime,
+        ),
         // Explicit datetime + zoned dataType → instant.
         (
             col_typed("c", Some("timestamptz"), Some(CellType::DateTime)),
             SemanticKind::Instant,
         ),
         (col("c", Some("date")), SemanticKind::Date),
-        (col_typed("c", None, Some(CellType::Date)), SemanticKind::Date),
+        (
+            col_typed("c", None, Some(CellType::Date)),
+            SemanticKind::Date,
+        ),
         (col("c", Some("time")), SemanticKind::Time),
-        (col_typed("c", None, Some(CellType::Time)), SemanticKind::Time),
+        (
+            col_typed("c", None, Some(CellType::Time)),
+            SemanticKind::Time,
+        ),
         (col("c", Some("bigint")), SemanticKind::Number),
         (col("c", Some("integer")), SemanticKind::Number),
         (col("c", Some("decimal(10,2)")), SemanticKind::Number),
-        (col_typed("c", None, Some(CellType::Number)), SemanticKind::Number),
+        (
+            col_typed("c", None, Some(CellType::Number)),
+            SemanticKind::Number,
+        ),
         (col("c", Some("varchar(10)")), SemanticKind::Text),
         (col("c", Some("text")), SemanticKind::Text),
-        (col_typed("c", None, Some(CellType::Enum)), SemanticKind::Text),
-        (col_typed("c", Some("uuid"), Some(CellType::Uuid)), SemanticKind::Text),
+        (
+            col_typed("c", None, Some(CellType::Enum)),
+            SemanticKind::Text,
+        ),
+        (
+            col_typed("c", Some("uuid"), Some(CellType::Uuid)),
+            SemanticKind::Text,
+        ),
         (col("c", Some("boolean")), SemanticKind::Other),
         (col("c", Some("jsonb")), SemanticKind::Other),
         (col("c", Some("bytea")), SemanticKind::Other),
         (col("c", Some("some-weird-type")), SemanticKind::Other),
         (col("c", None), SemanticKind::Other),
-        (col_typed("c", None, Some(CellType::Unknown)), SemanticKind::Other),
+        (
+            col_typed("c", None, Some(CellType::Unknown)),
+            SemanticKind::Other,
+        ),
     ];
     for (column, expected) in cases {
         assert_eq!(
@@ -290,7 +335,10 @@ fn semantic_kind_driver_hints_decide_zoned() {
         cell_type: Some(CellType::DateTime),
         hints: Some(&hints),
     };
-    assert_eq!(resolve_presentation_semantic_kind(&column), SemanticKind::Instant);
+    assert_eq!(
+        resolve_presentation_semantic_kind(&column),
+        SemanticKind::Instant
+    );
 }
 
 #[test]
@@ -311,7 +359,10 @@ fn semantic_kind_driver_overrides_win() {
         cell_type: None,
         hints: Some(&hints),
     };
-    assert_eq!(resolve_presentation_semantic_kind(&column), SemanticKind::Other);
+    assert_eq!(
+        resolve_presentation_semantic_kind(&column),
+        SemanticKind::Other
+    );
 }
 
 #[test]
@@ -348,10 +399,22 @@ fn override_key_is_stable_and_matches_json_array() {
 #[test]
 fn override_key_does_no_case_folding() {
     let full = source();
-    let lower_table = ColumnSource { table: "Orders", ..source() };
-    let lower_column = ColumnSource { column: "Created_At", ..source() };
-    assert_ne!(column_override_key(&lower_table), column_override_key(&full));
-    assert_ne!(column_override_key(&lower_column), column_override_key(&full));
+    let lower_table = ColumnSource {
+        table: "Orders",
+        ..source()
+    };
+    let lower_column = ColumnSource {
+        column: "Created_At",
+        ..source()
+    };
+    assert_ne!(
+        column_override_key(&lower_table),
+        column_override_key(&full)
+    );
+    assert_ne!(
+        column_override_key(&lower_column),
+        column_override_key(&full)
+    );
 }
 
 #[test]
@@ -370,7 +433,10 @@ fn override_key_distinguishes_missing_and_empty_fields() {
         table: "t",
         column: "x",
     };
-    assert_ne!(column_override_key(&no_database), column_override_key(&empty_database));
+    assert_ne!(
+        column_override_key(&no_database),
+        column_override_key(&empty_database)
+    );
     // The cache key's source part honours the same distinction.
     let cache_base_columns = vec![col("x", None)];
     let key_missing = compute_presentation_plan_cache_key(&PresentationPlanCacheKeyInput {
@@ -421,7 +487,11 @@ fn default_snapshot_answers_disabled_for_temporal_columns() {
     assert!(snapshot.configs.is_empty());
     assert!(snapshot.enabled_renderer_ids.is_empty());
     assert!(snapshot.overrides.is_empty());
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Disabled);
     assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "disabled");
 }
@@ -453,7 +523,11 @@ fn temporal_semantics_default_to_the_timestamp_renderer() {
         (col("t", Some("time")), "time"),
     ] {
         let plan = plan_for(column, &default_snapshot(), &make_registry(true));
-        assert_eq!(plan.status, ColumnPresentationStatus::Ready, "column {column:?}");
+        assert_eq!(
+            plan.status,
+            ColumnPresentationStatus::Ready,
+            "column {column:?}"
+        );
         assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
         assert!(plan.prepared.is_some());
     }
@@ -485,7 +559,11 @@ fn missing_enabled_answers_disabled() {
         enabled: Some(Vec::new()),
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Disabled);
     assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
     assert_eq!(plan.reason, Some("disabled"));
@@ -493,7 +571,12 @@ fn missing_enabled_answers_disabled() {
 }
 
 fn default_options() -> SnapshotOptions {
-    SnapshotOptions { configs: None, enabled: None, overrides: None, rules: Vec::new() }
+    SnapshotOptions {
+        configs: None,
+        enabled: None,
+        overrides: None,
+        rules: Vec::new(),
+    }
 }
 
 #[test]
@@ -506,7 +589,10 @@ fn missing_contribution_answers_missing_renderer() {
     assert_eq!(plan.status, ColumnPresentationStatus::MissingRenderer);
     assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
     assert_eq!(plan.reason, Some("missing-renderer"));
-    assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "missing-renderer");
+    assert_unchanged(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "missing-renderer",
+    );
 }
 
 #[test]
@@ -515,11 +601,18 @@ fn missing_config_answers_missing_config() {
         configs: Some(BTreeMap::new()),
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::MissingConfig);
     assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
     assert_eq!(plan.reason, Some("missing-config"));
-    assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "missing-config");
+    assert_unchanged(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "missing-config",
+    );
 }
 
 #[test]
@@ -528,7 +621,11 @@ fn disabled_takes_precedence_over_missing_renderer() {
         enabled: Some(Vec::new()),
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(false));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(false),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Disabled);
 }
 
@@ -542,7 +639,10 @@ fn override_snapshot(
 ) -> ValuePresentationSnapshot {
     let mut overrides = BTreeMap::new();
     overrides.insert(
-        column_override_key(&ColumnSource { column: column_name, ..source() }),
+        column_override_key(&ColumnSource {
+            column: column_name,
+            ..source()
+        }),
         mode,
     );
     make_snapshot(SnapshotOptions {
@@ -556,7 +656,10 @@ fn raw_override_never_calls_prepare() {
     let called = Rc::new(Cell::new(false));
     let mut registry = ValuePresentationRegistry::new();
     registry
-        .register(Rc::new(ProbeContribution { called: Rc::clone(&called), id: TIMESTAMP_ID }))
+        .register(Rc::new(ProbeContribution {
+            called: Rc::clone(&called),
+            id: TIMESTAMP_ID,
+        }))
         .expect("register");
     let plan = plan_for(
         col("created_at", Some("timestamptz")),
@@ -565,7 +668,10 @@ fn raw_override_never_calls_prepare() {
     );
     assert_eq!(plan.status, ColumnPresentationStatus::Raw);
     assert_eq!(plan.reason, Some("raw-override"));
-    assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "raw-override");
+    assert_unchanged(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "raw-override",
+    );
     assert!(!called.get(), "prepare must not run for raw overrides");
 }
 
@@ -582,7 +688,11 @@ fn custom_override_bypasses_the_enabled_gate() {
         enabled_renderer_ids: Vec::new(),
         ..snapshot
     };
-    let plan = plan_for(col("event_ms", Some("bigint")), &disabled_snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("event_ms", Some("bigint")),
+        &disabled_snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
     assert_text(
@@ -630,7 +740,10 @@ fn custom_override_with_invalid_options_answers_invalid_config() {
     assert_eq!(plan.status, ColumnPresentationStatus::InvalidConfig);
     assert_eq!(plan.renderer_id.as_deref(), Some(TIMESTAMP_ID));
     assert_eq!(plan.reason, Some("invalid-config"));
-    assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "invalid-config");
+    assert_unchanged(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "invalid-config",
+    );
 }
 
 #[test]
@@ -655,7 +768,11 @@ fn inherit_does_not_bypass_the_enabled_gate() {
         enabled_renderer_ids: Vec::new(),
         ..snapshot
     };
-    let plan = plan_for(col("created_at", Some("timestamptz")), &disabled_snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &disabled_snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Disabled);
 }
 
@@ -664,7 +781,10 @@ fn version_mismatch_answers_invalid_config_without_prepare() {
     let called = Rc::new(Cell::new(false));
     let mut registry = ValuePresentationRegistry::new();
     registry
-        .register(Rc::new(ProbeContribution { called: Rc::clone(&called), id: TIMESTAMP_ID }))
+        .register(Rc::new(ProbeContribution {
+            called: Rc::clone(&called),
+            id: TIMESTAMP_ID,
+        }))
         .expect("register");
     let mut configs = BTreeMap::new();
     configs.insert(
@@ -704,9 +824,16 @@ fn invalid_config_body_surfaces_through_present() {
         configs: Some(configs),
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
-    assert_unchanged(&plan.present(&json!("2026-01-15T14:30:00Z")), "invalid-config");
+    assert_unchanged(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "invalid-config",
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -718,7 +845,9 @@ fn panicking_prepare_is_isolated_into_error_status() {
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {})); // silence the intentional panic
     let mut registry = ValuePresentationRegistry::new();
-    registry.register(Rc::new(PanicContribution)).expect("register");
+    registry
+        .register(Rc::new(PanicContribution))
+        .expect("register");
     let plan = plan_for(
         col("created_at", Some("timestamptz")),
         &default_snapshot(),
@@ -744,7 +873,10 @@ fn fallback_reason_full_table() {
         (ColumnPresentationStatus::Default, "no-renderer"),
         (ColumnPresentationStatus::Raw, "raw-override"),
         (ColumnPresentationStatus::Disabled, "disabled"),
-        (ColumnPresentationStatus::MissingRenderer, "missing-renderer"),
+        (
+            ColumnPresentationStatus::MissingRenderer,
+            "missing-renderer",
+        ),
         (ColumnPresentationStatus::MissingConfig, "missing-config"),
         (ColumnPresentationStatus::InvalidConfig, "invalid-config"),
         (ColumnPresentationStatus::Error, "plan-error"),
@@ -753,7 +885,10 @@ fn fallback_reason_full_table() {
         assert_eq!(fallback_presentation_reason(status), reason);
     }
     // Ready's defensive value matches error's (React parity).
-    assert_eq!(fallback_presentation_reason(ColumnPresentationStatus::Ready), "plan-error");
+    assert_eq!(
+        fallback_presentation_reason(ColumnPresentationStatus::Ready),
+        "plan-error"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -763,7 +898,10 @@ fn fallback_reason_full_table() {
 fn cache_key_base<'a>() -> PresentationPlanCacheKeyInput<'a> {
     PresentationPlanCacheKeyInput {
         source: Some(source()),
-        columns: vec![col("created_at", Some("timestamptz")), col("amount", Some("bigint"))],
+        columns: vec![
+            col("created_at", Some("timestamptz")),
+            col("amount", Some("bigint")),
+        ],
         config_revision: 3,
         contribution_revision: 5,
         locale: "en-US",
@@ -785,23 +923,38 @@ fn cache_key_changes_with_any_factor() {
     let key = compute_presentation_plan_cache_key(&cache_key_base());
     // source variants
     let mut variant = cache_key_base();
-    variant.source = Some(ColumnSource { connection_id: "conn-2", ..source() });
+    variant.source = Some(ColumnSource {
+        connection_id: "conn-2",
+        ..source()
+    });
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     let mut variant = cache_key_base();
-    variant.source = Some(ColumnSource { table: "items", ..source() });
+    variant.source = Some(ColumnSource {
+        table: "items",
+        ..source()
+    });
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     let mut variant = cache_key_base();
     variant.source = None;
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     // columns variants
     let mut variant = cache_key_base();
-    variant.columns = vec![col("created_at", Some("timestamptz")), col("amount", Some("integer"))];
+    variant.columns = vec![
+        col("created_at", Some("timestamptz")),
+        col("amount", Some("integer")),
+    ];
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     let mut variant = cache_key_base();
-    variant.columns = vec![col("created_at", Some("timestamp")), col("amount", Some("bigint"))];
+    variant.columns = vec![
+        col("created_at", Some("timestamp")),
+        col("amount", Some("bigint")),
+    ];
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     let mut variant = cache_key_base();
-    variant.columns = vec![col("other", Some("timestamptz")), col("amount", Some("bigint"))];
+    variant.columns = vec![
+        col("other", Some("timestamptz")),
+        col("amount", Some("bigint")),
+    ];
     assert_ne!(compute_presentation_plan_cache_key(&variant), key);
     // scalar variants
     let mut variant = cache_key_base();
@@ -827,7 +980,10 @@ fn cache_key_changes_with_any_factor() {
 #[test]
 fn cache_key_respects_column_order() {
     let mut variant = cache_key_base();
-    variant.columns = vec![col("amount", Some("bigint")), col("created_at", Some("timestamptz"))];
+    variant.columns = vec![
+        col("amount", Some("bigint")),
+        col("created_at", Some("timestamptz")),
+    ];
     assert_ne!(
         compute_presentation_plan_cache_key(&variant),
         compute_presentation_plan_cache_key(&cache_key_base())
@@ -871,7 +1027,10 @@ fn empty_columns_yield_empty_plans() {
 #[test]
 fn duplicate_column_names_produce_independent_plans() {
     let plans = plans_for(
-        vec![col("created_at", Some("timestamptz")), col("created_at", Some("timestamptz"))],
+        vec![
+            col("created_at", Some("timestamptz")),
+            col("created_at", Some("timestamptz")),
+        ],
         &default_snapshot(),
         &make_registry(true),
     );
@@ -894,17 +1053,24 @@ fn duplicate_column_names_produce_independent_plans() {
 #[test]
 fn plans_follow_input_order() {
     let plans = plans_for(
-        vec![col("amount", Some("bigint")), col("created_at", Some("timestamptz")), col("name", Some("text"))],
+        vec![
+            col("amount", Some("bigint")),
+            col("created_at", Some("timestamptz")),
+            col("name", Some("text")),
+        ],
         &default_snapshot(),
         &make_registry(true),
     );
     let names: Vec<&str> = plans.iter().map(|plan| plan.column_name.as_str()).collect();
     assert_eq!(names, ["amount", "created_at", "name"]);
-    let statuses: Vec<ColumnPresentationStatus> =
-        plans.iter().map(|plan| plan.status).collect();
+    let statuses: Vec<ColumnPresentationStatus> = plans.iter().map(|plan| plan.status).collect();
     assert_eq!(
         statuses,
-        [ColumnPresentationStatus::Default, ColumnPresentationStatus::Ready, ColumnPresentationStatus::Default]
+        [
+            ColumnPresentationStatus::Default,
+            ColumnPresentationStatus::Ready,
+            ColumnPresentationStatus::Default
+        ]
     );
 }
 
@@ -934,7 +1100,11 @@ fn query_result_columns_cannot_use_overrides() {
 
 #[test]
 fn prd_anchor_native_iso_tz_shanghai() {
-    let plan = plan_for(col("created_at", Some("timestamptz")), &default_snapshot(), &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &default_snapshot(),
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert_text(
         &plan.present(&json!("2026-01-15T14:30:00Z")),
@@ -946,12 +1116,19 @@ fn prd_anchor_native_iso_tz_shanghai() {
 #[test]
 fn prd_anchor_unix_milliseconds_on_datetime_column() {
     let mut configs = BTreeMap::new();
-    configs.insert(TIMESTAMP_ID.to_string(), timestamp_config(unix_ms_shanghai_iso_tz()));
+    configs.insert(
+        TIMESTAMP_ID.to_string(),
+        timestamp_config(unix_ms_shanghai_iso_tz()),
+    );
     let snapshot = make_snapshot(SnapshotOptions {
         configs: Some(configs),
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamp")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamp")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert_text(
         &plan.present(&json!(1705316400000i64)),
@@ -973,7 +1150,11 @@ fn bug003_keeps_the_millisecond_remainder_via_custom_override() {
         enabled_renderer_ids: Vec::new(),
         ..snapshot
     };
-    let plan = plan_for(col("event_ms", Some("bigint")), &disabled_snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("event_ms", Some("bigint")),
+        &disabled_snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert_text(
         &plan.present(&json!(1705316400123i64)),
@@ -1018,7 +1199,11 @@ fn first_matching_rule_applies_and_records_its_name() {
         rules: vec![unix_ms_rule()],
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("BIGINT")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("BIGINT")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert_eq!(plan.matched_rule_name.as_deref(), Some("unix-ms"));
     assert_text(
@@ -1040,7 +1225,11 @@ fn disabled_rules_fall_through_to_the_global_default() {
         rules: vec![disabled],
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("BIGINT")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("BIGINT")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Default);
     assert!(plan.matched_rule_name.is_none());
 }
@@ -1061,7 +1250,11 @@ fn first_match_freezes_even_when_a_later_rule_would_also_match() {
         rules: vec![unix_ms_rule(), second],
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("BIGINT")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("BIGINT")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.matched_rule_name.as_deref(), Some("unix-ms"));
     assert_text(
         &plan.present(&json!(1705316400000i64)),
@@ -1119,7 +1312,11 @@ fn a_column_override_beats_a_matching_rule() {
         rules: vec![unix_ms_rule()],
         ..snapshot
     };
-    let plan = plan_for(col("created_at", Some("BIGINT")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("BIGINT")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Raw);
     assert!(plan.matched_rule_name.is_none());
 }
@@ -1130,7 +1327,11 @@ fn rules_do_not_apply_when_the_contribution_is_missing() {
         rules: vec![unix_ms_rule()],
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("BIGINT")), &snapshot, &make_registry(false));
+    let plan = plan_for(
+        col("created_at", Some("BIGINT")),
+        &snapshot,
+        &make_registry(false),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Default);
     assert!(plan.matched_rule_name.is_none());
 }
@@ -1141,9 +1342,41 @@ fn no_matching_rule_falls_through_to_the_global_default() {
         rules: vec![unix_ms_rule()],
         ..default_options()
     });
-    let plan = plan_for(col("created_at", Some("timestamptz")), &snapshot, &make_registry(true));
+    let plan = plan_for(
+        col("created_at", Some("timestamptz")),
+        &snapshot,
+        &make_registry(true),
+    );
     assert_eq!(plan.status, ColumnPresentationStatus::Ready);
     assert!(plan.matched_rule_name.is_none());
+    assert_text(
+        &plan.present(&json!("2026-01-15T14:30:00Z")),
+        "2026-01-15T22:30:00+08:00",
+        "native",
+    );
+}
+
+#[test]
+fn prepared_plan_survives_input_metadata_and_snapshot() {
+    let plan = {
+        let name = String::from("placed_at");
+        let ty = String::from("timestamptz");
+        let table = String::from("orders");
+        let snapshot = default_snapshot();
+        let input = BuildColumnPresentationPlansInput {
+            columns: vec![col(&name, Some(&ty))],
+            source: Some(ColumnSource {
+                table: &table,
+                ..source()
+            }),
+            snapshot: &snapshot,
+        };
+        build_column_presentation_plans(&input, &make_registry(true))
+            .pop()
+            .expect("prepared order timestamp")
+    };
+    assert_eq!(plan.column_name(), "placed_at");
+    assert_eq!(plan.status(), ColumnPresentationStatus::Ready);
     assert_text(
         &plan.present(&json!("2026-01-15T14:30:00Z")),
         "2026-01-15T22:30:00+08:00",

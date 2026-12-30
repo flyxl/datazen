@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use datazen_ui_api::native_data_sync::TablePair;
-use rune::{col, text, El};
+use rune::El;
 
 use crate::{
     i18n::t,
@@ -23,10 +23,8 @@ pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut 
         .as_ref()
         .filter(|metadata| metadata.table == *table)
     else {
-        return text(t("sync.inspecting"))
+        return crate::ui::typography::caption(k, t("sync.inspecting"))
             .key("data-sync-scope-status")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
             .wrap();
     };
     let empty = SourceDraft::default();
@@ -107,10 +105,7 @@ pub(super) fn view(state: &AppState, table: &TablePair, dark: bool, layer: &mut 
                 move |state, filter| scope(state, &table).set_filter(filter)
             })
             .build_inner(dark, &k, layer);
-    col()
-        .key(format!("data-sync-table-scope-{table}"))
-        .w_full()
-        .gap(8.0)
+    crate::ui::layout::stack(format!("data-sync-table-scope-{table}"), 8.0)
         .child(range)
         .child(filter)
 }

@@ -19,7 +19,9 @@
 //! the React banner carries two styled rows); pixel classes → points
 //! (×0.75).
 
-use rune::{col, icon, row, text, Color, El, TextStyle};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{icon, Color, El, TextStyle};
 
 use crate::commands::schema_diff::wire::{
     PlanRequirementKindVm, PlanRequirementVm, StatementRiskVm,
@@ -56,45 +58,37 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
         return None;
     }
     let k = kit(dark);
-    let mut section = col().key("schema-diff-plan-requirements").w_full().gap(6.0); // React space-y-2
+    let mut section = layout::stack("schema-diff-plan-requirements", 6.0); // React space-y-2
     for req in requirements {
         let target = requirement_target(req);
         if req.kind == PlanRequirementKindVm::Backfill {
             // The yellow advisory card: ⚠ title, mono target, hint.
             section = section.child(
-                col()
-                    .key(format!("backfill-{target}-{}", req.reason))
-                    .w_full()
-                    .gap(2.0)
+                layout::stack(format!("backfill-{target}-{}", req.reason), 2.0)
                     .padding(6.0) // React p-2
                     .radius(3.0) // React rounded
                     // border-yellow-500/30 + bg-yellow-500/10 + text-yellow-400
                     .border(0.75, k.alpha(k.c.warning.fg, 0.30))
                     .fill(k.alpha(k.c.warning.fg, 0.10))
                     .child(
-                        row()
-                            .key(format!("backfill-{target}-title"))
-                            .gap(4.0)
-                            .center_y()
+                        layout::control_group(format!("backfill-{target}-title"), 4.0)
                             .child(icon(&ICON_ALERT_TRIANGLE, 9.0).color(k.c.warning.fg))
-                            .child(
-                                text(t("schemaDiff.requirement.backfillTitle").to_owned())
-                                    .font(type_sm_medium())
-                                    .color(k.c.warning.fg),
-                            ),
+                            .child(k.warning_text(
+                                t("schemaDiff.requirement.backfillTitle").to_owned(),
+                                type_sm_medium(),
+                            )),
                     )
                     .child(
-                        text(target.clone())
-                            .key(format!("backfill-{target}-name"))
-                            .font(type_xs().mono())
-                            .color(k.c.warning.fg),
+                        k.warning_text(target.clone(), type_xs().mono())
+                            .key(format!("backfill-{target}-name")),
                     )
                     .child(
-                        text(t("schemaDiff.requirement.backfillHint").to_owned())
-                            .key(format!("backfill-{target}-hint"))
-                            .font(type_xs())
-                            .color(k.c.warning.fg)
-                            .mt(3.0), // React mt-1
+                        k.warning_text(
+                            t("schemaDiff.requirement.backfillHint").to_owned(),
+                            type_xs(),
+                        )
+                        .key(format!("backfill-{target}-hint"))
+                        .mt(3.0), // React mt-1
                     ),
             );
         } else {
@@ -102,31 +96,23 @@ pub(super) fn plan_requirements(requirements: &[PlanRequirementVm], dark: bool) 
             // banner is message-shaped, so the Boxed chrome is reproduced:
             // radius/fill/border/padding from `BannerVariant::Boxed`).
             section = section.child(
-                col()
-                    .key(format!("unsupported-{target}-{}", req.reason))
-                    .w_full()
+                layout::full_column(format!("unsupported-{target}-{}", req.reason))
                     .role("alert")
                     .radius(k.radius.md)
                     .fill(k.c.danger.bg)
                     .border(1.0, k.c.danger.border)
                     .padding(8.0)
                     .child(
-                        row()
-                            .key(format!("unsupported-{target}-title"))
-                            .gap(4.0)
-                            .center_y()
+                        layout::control_group(format!("unsupported-{target}-title"), 4.0)
                             .child(icon(&ICON_X, 9.0).color(k.c.danger.fg))
-                            .child(
-                                text(t("schemaDiff.requirement.unsupportedTitle").to_owned())
-                                    .font(type_sm_medium())
-                                    .color(k.c.danger.fg),
-                            ),
+                            .child(k.error_text(
+                                t("schemaDiff.requirement.unsupportedTitle").to_owned(),
+                                type_sm_medium(),
+                            )),
                     )
                     .child(
-                        text(format!("{target}: {}", req.reason))
-                            .key(format!("unsupported-{target}-detail"))
-                            .font(type_xs())
-                            .color(k.c.danger.fg),
+                        k.error_text(format!("{target}: {}", req.reason), type_xs())
+                            .key(format!("unsupported-{target}-detail")),
                     ),
             );
         }

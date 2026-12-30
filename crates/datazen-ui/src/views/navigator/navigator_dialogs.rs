@@ -13,25 +13,27 @@
 //! `navigator-new-group-dialog` / `navigator-rename-group-dialog` with `-input`,
 //! `-cancel`, `-ok`; the reused object-filter dialog keeps `object-filter-*`.
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
+use crate::ui::typography::styled_text;
 use rune::{El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::components::connection::object_filter_dialog::{
     ObjectFilterAction, ObjectFilterDialog, ObjectFilterPrefs, ObjectFilterVm,
 };
 use crate::i18n::t;
+use crate::ui::bind_action as emit;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::KitBorder;
 
 const NEW_GROUP: &str = "navigator-new-group-dialog";
 const RENAME_GROUP: &str = "navigator-rename-group-dialog";
 
 /// Host-owned projection of the dialog props. `object_filter.open` stands in
 /// for React's `objectFilterConn != null` gate.
-#[allow(dead_code)] // VM surface; owned by the navigator host.
 #[derive(Clone, Debug, Default)]
 pub struct NavigatorDialogsVm {
     pub new_group_open: bool,
@@ -58,7 +60,6 @@ impl NavigatorDialogsVm {
 }
 
 /// The intents a host must apply. Text is already trimmed, as in React.
-#[allow(dead_code)] // host port; remove when the navigator host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NavigatorDialogsAction {
     CloseNewGroup,
@@ -78,18 +79,6 @@ type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 type FilterFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm>;
 pub(super) type DismissTx<S> = Rc<dyn Fn(&mut S, &mut rune::Tx)>;
 pub(super) type RenameActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx, NavigatorDialogsAction)>;
-
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: NavigatorDialogsAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
 
 fn emit_many<S: 'static>(
     on_action: &Option<ActionFn<S>>,
@@ -146,24 +135,21 @@ fn folder_button<S: 'static>(
 ) -> El {
     let on_key = activate.clone();
     let label_text = label.to_owned();
-    let button = Button::new(label)
-        .variant(if primary {
+    let button = crate::ui::button::large(
+        label,
+        if primary {
             ButtonVariant::Submit
         } else {
             ButtonVariant::GhostMuted
-        })
-        .control_size(ControlSize::Large)
-        .label_with(move |_, ink| {
-            rune::text(label_text)
-                .key("label")
-                .font(rune::TextStyle::new(13.0, 600.0).lh(20.0))
-                .color(ink)
-        })
-        .on_press_tx(activate)
-        .build(k)
-        .key(key)
-        .h(36.0)
-        .px(18.0);
+        },
+    )
+    .label_with(move |_, ink| {
+        styled_text(label_text, rune::TextStyle::new(13.0, 600.0).lh(20.0), ink).key("label")
+    })
+    .on_press_tx(activate)
+    .build_keyed(k, key)
+    .h(36.0)
+    .px(18.0);
     focused_enter(button, key.to_owned(), on_key)
 }
 
@@ -187,14 +173,11 @@ fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> Te
         .height(40.0)
         .grow()
         .pad_x(12.0)
-        .radius(9.0)
-        .fill(k.c.surface_float)
-        .border(1.0, k.c.border_base)
+        .framed(k, 9.0, k.c.surface_float)
         .placeholder(t("main.groupNamePlaceholder"))
 }
 
 /// Compose every mounted dialog into `layer`. Closed dialogs mount nothing.
-#[allow(dead_code)] // consumer: the connection navigator host (not landed).
 pub fn build<S: 'static>(
     vm: &NavigatorDialogsVm,
     new_group_edit: Option<EditFn<S>>,
@@ -257,10 +240,7 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
     new_dismiss: Option<DismissTx<S>>,
     rename_action: Option<RenameActionTx<S>>,
 ) {
-    let mut appearance = kit(dark).clone();
-    appearance.c.bg_base = appearance.c.surface_weak;
-    appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-    appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+    let appearance = crate::ui::kit::dialog_kit(dark);
     let k = &appearance;
 
     if vm.new_group_open {

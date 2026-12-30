@@ -5,7 +5,7 @@ use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_QUERY_LIBRARY_BOOKMARK, ICON_RE
 use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
-use rune::{col, icon, row, text, tok, El, Key, Mods, Tx};
+use rune::{icon, row, tok, El, Key, Mods, Tx};
 
 pub(super) fn label_key(panel: QuerySidebarPanel) -> &'static str {
     match panel {
@@ -60,24 +60,18 @@ pub(super) fn header(
                 tx.focus("query-library-close", tx.by_keys());
             }
         };
-        crate::ui::dialog::focused_enter(
-            row()
-                .key(key)
+        crate::ui::dialog::on_activate(
+            crate::ui::button::hinted_action(key, label)
                 .size(22.0, 22.0)
                 .shrink()
                 .center()
                 .radius(crate::ui::BUTTON_RADIUS)
-                .role("button")
-                .label(label)
-                .help(label)
-                .focusable(true)
                 .hover(theme.hover)
                 .child(
                     icon(&ICON_CODE_2, 14.0)
                         .color(theme.text_secondary)
                         .a11y_hidden(),
-                )
-                .on_press_tx(select),
+                ),
             key.to_owned(),
             select,
         )
@@ -86,25 +80,19 @@ pub(super) fn header(
         let key = "query-favorites-refresh";
         let label = t("connWin.refresh");
         let press = |s: &mut AppState, _tx: &mut Tx| super::query_favorite_ui::manual_refresh(s);
-        let control = row()
-            .key(key)
+        let control = crate::ui::button::hinted_action(key, label)
             .size(22.0, 22.0)
             .shrink()
             .center()
             .radius(crate::ui::BUTTON_RADIUS)
-            .role("button")
-            .label(label)
-            .help(label)
-            .focusable(true)
             .disabled(!super::query_favorite_ui::can_refresh(state))
             .hover(theme.hover)
             .child(
                 icon(&ICON_REFRESH, 14.0)
                     .color(theme.text_secondary)
                     .a11y_hidden(),
-            )
-            .on_press_tx(press);
-        crate::ui::dialog::focused_enter(control, key.to_owned(), press)
+            );
+        crate::ui::dialog::on_activate(control, key.to_owned(), press)
     });
     let close_key = match (dual, panel) {
         (true, Favorites) => "query-library-close-favorites",
@@ -124,9 +112,7 @@ pub(super) fn header(
         .center_y()
         .gap(6.0)
         .child(
-            text(title.to_owned())
-                .font(tok::type_::TITLE)
-                .color(theme.text)
+            crate::ui::typography::title(theme, title.to_owned())
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
@@ -134,24 +120,18 @@ pub(super) fn header(
         .children(refresh)
         .children(saved_snippets)
         .children(history_clear)
-        .child(crate::ui::dialog::focused_enter(
-            row()
-                .key(close_key)
+        .child(crate::ui::dialog::on_activate(
+            crate::ui::button::hinted_action(close_key, t("common.close"))
                 .size(22.0, 22.0)
                 .shrink()
                 .center()
                 .radius(crate::ui::BUTTON_RADIUS)
-                .role("button")
-                .label(t("common.close"))
-                .help(t("common.close"))
-                .focusable(true)
                 .hover(theme.hover)
                 .child(
                     icon(&ICON_X, 14.0)
                         .color(theme.text_secondary)
                         .a11y_hidden(),
-                )
-                .on_press_tx(close),
+                ),
             close_key.to_owned(),
             close,
         ))
@@ -174,17 +154,12 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {
             let Some(target) = dock(panel) else { return };
             state.toggle_query_library_dock(target);
         };
-        let mut button = row()
-            .key(key)
+        let mut button = crate::ui::button::hinted_action(key, label)
             .size(28.0, 28.0)
             .shrink()
             .center()
             .radius(crate::ui::BUTTON_RADIUS)
-            .role("button")
-            .label(label)
-            .help(label)
             .expanded(active)
-            .focusable(true)
             .child(
                 icon(glyph, 14.0)
                     .color(if active {
@@ -219,7 +194,9 @@ pub(super) fn content_width() -> Option<f32> {
 /// Rune scroll state is tied to the keyed path of the mounted scroll node.
 pub(super) fn dock_viewport(content: El, narrow: bool) -> El {
     const KEY: &str = "query-library-viewport";
-    let viewport = col().key(KEY).w_full().min_w(0.0).h_full().child(content);
+    let viewport = crate::ui::layout::flexible_column(KEY)
+        .h_full()
+        .child(content);
     if !narrow {
         return viewport;
     }

@@ -29,10 +29,12 @@
 //! mocks CodeMirror away and asserts the host `data-testid`); the port's
 //! pins live in `tests/workflow_yaml_editor.rs`, driving the real surface.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use rune::{col, row, text, El};
 
 use crate::sql_editor::{editor_font, line_row, split_lines};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::AppState;
 
 use super::yaml_lint::{param_ref_diagnostics, YamlLintDiagnostic};
@@ -78,25 +80,14 @@ pub(crate) fn workflow_yaml_editor(state: &AppState, dark: bool) -> El {
         );
     }
 
-    col()
-        .key("workflow-yaml-editor")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .border(1.0, k.c.border_base)
-        .radius(8.0)
-        .child(
-            col()
-                .key("yaml-editor-scroll")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll_xy()
-                .on_press(|state: &mut AppState| {
-                    state.workflow_yaml.focus();
-                })
-                .child(document),
-        )
+    layout::pane("workflow-yaml-editor").outlined(k, 8.0).child(
+        layout::pane("yaml-editor-scroll")
+            .scroll_xy()
+            .on_press(|state: &mut AppState| {
+                state.workflow_yaml.focus();
+            })
+            .child(document),
+    )
 }
 
 /// React's `lintGutter()` cell: a line carrying a diagnostic's from-offset
@@ -113,9 +104,7 @@ fn lint_gutter_cell(
     let line_end = start + line_len;
     let flagged = diags.iter().any(|d| d.from >= start && d.from < line_end);
     let marker = if flagged {
-        text("!".to_owned())
-            .font(editor_font())
-            .color(k.c.danger.fg)
+        k.error_text("!".to_owned(), editor_font())
             .key(format!("yaml-lint-flag-{index}"))
     } else {
         text(" ".to_owned()).font(editor_font()).w(0.0).h(0.0)
@@ -139,9 +128,7 @@ fn line_number_cell(index: usize, dark: bool) -> El {
         .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
         .center_y()
         .child(
-            text(format!("{}", index + 1))
-                .font(editor_font())
-                .color(k.c.text_muted)
+            k.muted_text(format!("{}", index + 1), editor_font())
                 .key(format!("yaml-line-no-text-{index}")),
         )
 }

@@ -38,15 +38,14 @@
 
 // The production consumer is the Data Sync window track (T268); until it
 // wires the step in, the component tests are the only callers.
-#![allow(dead_code)] // reusable component; wired by the Data Sync wizard (T268)
 
-use std::rc::Rc;
-
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button::KeyedButton;
+use crate::ui::typography::styled_text;
+use rune::{text, El, Tx};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::views::data_sync::compare_summary::CompareSummary;
 use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
@@ -96,11 +95,24 @@ pub struct DataSyncResultStep<S: 'static> {
     last_execution_result: Option<DataSyncExecutionResult>,
     stats: CompareSummaryStats,
     explain_loading: bool,
-    on_copy_report: Option<Rc<dyn Fn(&mut S)>>,
-    on_copy_report_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_explain_diff: Option<Rc<dyn Fn(&mut S)>>,
-    on_re_compare: Option<Rc<dyn Fn(&mut S)>>,
-    on_re_compare_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for DataSyncResultStep<S> {
+        /// `onCopyReport` — passed to the compare summary.
+        on_copy_report(&mut S);
+        /// `onCopyReport` for native hosts that need the event transaction to
+        /// write the clipboard.
+        on_copy_report_tx(&mut S, &mut Tx);
+        /// `onExplainDiff` — passed to the compare summary.
+        on_explain_diff(&mut S);
+        /// `onReCompare`.
+        on_re_compare(&mut S);
+        /// `onReCompare` for native hosts that need to restore focus after the
+        /// wizard step changes.
+        on_re_compare_tx(&mut S, &mut Tx);
+    }
 }
 
 impl<S: 'static> DataSyncResultStep<S> {
@@ -112,50 +124,13 @@ impl<S: 'static> DataSyncResultStep<S> {
             last_execution_result,
             stats,
             explain_loading: false,
-            on_copy_report: None,
-            on_copy_report_tx: None,
-            on_explain_diff: None,
-            on_re_compare: None,
-            on_re_compare_tx: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// `onCopyReport` — passed to the compare summary.
-    pub fn on_copy_report(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_copy_report = Some(Rc::new(f));
-        self
-    }
-
-    /// `onCopyReport` for native hosts that need the event transaction to
-    /// write the clipboard.
-    pub fn on_copy_report_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy_report_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onExplainDiff` — passed to the compare summary.
-    pub fn on_explain_diff(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_explain_diff = Some(Rc::new(f));
-        self
-    }
-
-    /// `explainLoading` — the explain button's loading gate.
-    pub fn explain_loading(mut self, loading: bool) -> Self {
-        self.explain_loading = loading;
-        self
-    }
-
-    /// `onReCompare`.
-    pub fn on_re_compare(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_re_compare = Some(Rc::new(f));
-        self
-    }
-
-    /// `onReCompare` for native hosts that need to restore focus after the
-    /// wizard step changes.
-    pub fn on_re_compare_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_re_compare_tx = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// `explainLoading` — the explain button's loading gate.
+        pub explain_loading: bool;
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -175,12 +150,8 @@ impl<S: 'static> DataSyncResultStep<S> {
             k.c.success.fg
         };
 
-        let mut verdict = row()
-            .key("data-sync-execute-done")
-            .w_full()
-            .items_center()
-            .gap(12.0)
-            .role("status");
+        let mut verdict =
+            crate::ui::layout::aligned_row("data-sync-execute-done", 12.0).role("status");
         let verdict_text = if is_unknown {
             t("sync.executionUnknown").to_owned()
         } else if is_partial {
@@ -197,10 +168,8 @@ impl<S: 'static> DataSyncResultStep<S> {
         };
         verdict = verdict
             .child(
-                text(verdict_text)
-                    .key("data-sync-execute-done-verdict")
-                    .font(k.ty.text_small)
-                    .color(verdict_color),
+                styled_text(verdict_text, k.ty.text_small, verdict_color)
+                    .key("data-sync-execute-done-verdict"),
             )
             .wrap();
         if let Some(skipped) = self
@@ -216,58 +185,47 @@ impl<S: 'static> DataSyncResultStep<S> {
                     .color(k.c.warning.fg),
             );
         }
-        if let Some(callback) = self.on_re_compare_tx.clone() {
+        if let Some(callback) = self.callbacks.on_re_compare_tx.clone() {
             let label = t("sync.reCompare");
             verdict = verdict.child(
-                Button::new(label.clone())
+                Button::new(label)
                     .label_with(move |_, ink| {
-                        text(label)
-                            .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                            .color(ink)
+                        styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink)
                     })
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
                     .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
-                    .build(&k)
-                    .key("data-sync-re-compare")
+                    .build_keyed(&k, "data-sync-re-compare")
                     .h(28.0),
             );
-        } else if let Some(callback) = self.on_re_compare.clone() {
+        } else if let Some(callback) = self.callbacks.on_re_compare.clone() {
             let label = t("sync.reCompare");
             verdict = verdict.child(
-                Button::new(label.clone())
+                Button::new(label)
                     .label_with(move |_, ink| {
-                        text(label)
-                            .font(TextStyle::new(12.0, 600.0).lh(16.0))
-                            .color(ink)
+                        styled_text(label, crate::ui::typography::SMALL_SEMIBOLD, ink)
                     })
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
                     .on_press(move |s: &mut S| callback(s))
-                    .build(&k)
-                    .key("data-sync-re-compare")
+                    .build_keyed(&k, "data-sync-re-compare")
                     .h(28.0),
             );
         }
 
         let mut summary = CompareSummary::<S>::new(self.stats);
-        if let Some(callback) = self.on_copy_report_tx.clone() {
+        if let Some(callback) = self.callbacks.on_copy_report_tx.clone() {
             summary = summary.on_copy_report_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx));
-        } else if let Some(callback) = self.on_copy_report.clone() {
+        } else if let Some(callback) = self.callbacks.on_copy_report.clone() {
             summary = summary.on_copy_report(move |s| callback(s));
         }
-        if let Some(callback) = self.on_explain_diff.clone() {
+        if let Some(callback) = self.callbacks.on_explain_diff.clone() {
             summary = summary.on_explain_diff(move |s| callback(s));
         }
         summary = summary.explain_loading(self.explain_loading);
 
-        col()
-            .key("data-sync-result")
-            .w_full()
-            .gap(16.0)
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_weak)
+        crate::ui::layout::stack("data-sync-result", 16.0)
+            .framed(k, 8.0, k.c.surface_weak)
             .px(25.0)
             .py(25.0)
             .child(verdict)

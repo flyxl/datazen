@@ -2,18 +2,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrendKind {
-    Rate,
-    Gauge,
-}
-
-impl TrendKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Rate => "rate",
-            Self::Gauge => "gauge",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TrendKind {
+        Rate => "rate",
+        Gauge => "gauge",
     }
 }
 
@@ -24,161 +17,56 @@ pub struct TrendSeriesDef {
     pub field: Option<&'static str>,
 }
 
-pub const TREND_SERIES: [(&str, TrendSeriesDef); 17] = [
+// Counter changes are sampled as rates. A gauge is read directly by its own key.
+const fn rate(key: &'static str, counter: &'static str) -> (&'static str, TrendSeriesDef) {
     (
-        "qps",
+        key,
         TrendSeriesDef {
             kind: TrendKind::Rate,
-            counter: Some("questionsCounter"),
+            counter: Some(counter),
             field: None,
         },
-    ),
-    (
-        "commits",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("xactCommitCounter"),
-            field: None,
-        },
-    ),
-    (
-        "rollbacks",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("xactRollbackCounter"),
-            field: None,
-        },
-    ),
-    (
-        "sessions",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("newSessionsCounter"),
-            field: None,
-        },
-    ),
-    (
-        "netIn",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("bytesInCounter"),
-            field: None,
-        },
-    ),
-    (
-        "netOut",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("bytesOutCounter"),
-            field: None,
-        },
-    ),
-    (
-        "blksRead",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("blksReadCounter"),
-            field: None,
-        },
-    ),
-    (
-        "blksHit",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("blksHitCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tupFetched",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tupFetchedCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tupReturned",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tupReturnedCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tupInserted",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tupInsertedCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tupUpdated",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tupUpdatedCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tupDeleted",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tupDeletedCounter"),
-            field: None,
-        },
-    ),
-    (
-        "tempBytes",
-        TrendSeriesDef {
-            kind: TrendKind::Rate,
-            counter: Some("tempBytesCounter"),
-            field: None,
-        },
-    ),
-    (
-        "sessionTotal",
-        TrendSeriesDef {
-            kind: TrendKind::Gauge,
-            counter: None,
-            field: Some("sessionTotal"),
-        },
-    ),
-    (
-        "sessionActive",
-        TrendSeriesDef {
-            kind: TrendKind::Gauge,
-            counter: None,
-            field: Some("sessionActive"),
-        },
-    ),
-    (
-        "sessionIdle",
-        TrendSeriesDef {
-            kind: TrendKind::Gauge,
-            counter: None,
-            field: Some("sessionIdle"),
-        },
-    ),
-];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommandKey {
-    Select,
-    Insert,
-    Update,
-    Delete,
+    )
 }
 
-impl CommandKey {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Select => "select",
-            Self::Insert => "insert",
-            Self::Update => "update",
-            Self::Delete => "delete",
-        }
+const fn gauge(field: &'static str) -> (&'static str, TrendSeriesDef) {
+    (
+        field,
+        TrendSeriesDef {
+            kind: TrendKind::Gauge,
+            counter: None,
+            field: Some(field),
+        },
+    )
+}
+
+pub const TREND_SERIES: [(&str, TrendSeriesDef); 17] = [
+    rate("qps", "questionsCounter"),
+    rate("commits", "xactCommitCounter"),
+    rate("rollbacks", "xactRollbackCounter"),
+    rate("sessions", "newSessionsCounter"),
+    rate("netIn", "bytesInCounter"),
+    rate("netOut", "bytesOutCounter"),
+    rate("blksRead", "blksReadCounter"),
+    rate("blksHit", "blksHitCounter"),
+    rate("tupFetched", "tupFetchedCounter"),
+    rate("tupReturned", "tupReturnedCounter"),
+    rate("tupInserted", "tupInsertedCounter"),
+    rate("tupUpdated", "tupUpdatedCounter"),
+    rate("tupDeleted", "tupDeletedCounter"),
+    rate("tempBytes", "tempBytesCounter"),
+    gauge("sessionTotal"),
+    gauge("sessionActive"),
+    gauge("sessionIdle"),
+];
+
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CommandKey {
+        Select => "select",
+        Insert => "insert",
+        Update => "update",
+        Delete => "delete",
     }
 }
 

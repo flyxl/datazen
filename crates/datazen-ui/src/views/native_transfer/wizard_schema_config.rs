@@ -1,12 +1,13 @@
 use crate::i18n::t;
 use crate::native_schema_config::{EXPORT_ACTION, IMPORT_ACTION};
 use crate::state_def::AppState;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::{copyable::CopyableError, kit::kit};
 use crate::views::schema_diff::schema_diff_saved_setup_dialogs::{
     SavedSetupDialogsVm, SchemaDiffSavedSetupDialogs,
 };
 use rune::{El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 pub(super) fn buttons(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) -> [El; 2] {
     let native = &state.native_transfer;
@@ -66,13 +67,10 @@ fn action(
     ready: bool,
     press: fn(&mut AppState, &mut Tx),
 ) -> El {
-    let button = Button::new(caption)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::ExtraLarge)
+    let button = button::extra_large(caption, ButtonVariant::Ghost)
         .disabled(!ready)
         .on_press_tx(press)
-        .build(kit(dark))
-        .key(key)
+        .build_keyed(kit(dark), key)
         .h(36.0);
     if ready {
         crate::ui::dialog::focused_enter(button, key.to_owned(), press)

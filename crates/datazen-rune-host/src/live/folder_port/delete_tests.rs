@@ -1,5 +1,6 @@
 use super::*;
 use crate::store::test_support::sqlite_config;
+use datazen_ui_api::ports::ConnectionPort;
 use datazen_ui_api::DesktopAdapter;
 use serde_json::{json, Value};
 use std::fs;

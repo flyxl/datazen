@@ -118,6 +118,21 @@ pub fn kit(dark: bool) -> &'static Kit {
     })
 }
 
+/// A submit action in the active theme's accent, without the kit sheen.
+pub(crate) fn accent_submit(kit: &Kit) -> Kit {
+    let mut primary = kit.clone();
+    primary.c.bg_icon_button_contrast = kit.c.bg_accent;
+    primary.c.submit_highlight = kit.c.bg_accent.alpha(0.0);
+    primary
+}
+
+/// Dialog fields use the weaker surface against the main panel.
+pub(crate) fn dialog_kit(dark: bool) -> Kit {
+    let mut dialog = accent_submit(kit(dark));
+    dialog.c.bg_base = dialog.c.surface_weak;
+    dialog
+}
+
 pub(crate) fn solid_danger(kit: &Kit) -> Kit {
     let mut danger = kit.clone();
     danger.c.bg_button_neutral = kit.c.danger.fg;
@@ -125,4 +140,21 @@ pub(crate) fn solid_danger(kit: &Kit) -> Kit {
     danger.c.hover = kit.c.hover.alpha(0.12);
     danger.c.pressed = kit.c.pressed.alpha(0.20);
     danger
+}
+
+/// Use the theme's one-point outline without overriding a control's own
+/// background unless the caller explicitly supplies a fill.
+pub(crate) trait KitBorder: Sized {
+    fn outlined(self, kit: &Kit, radius: f32) -> Self;
+    fn framed(self, kit: &Kit, radius: f32, fill: rune::Color) -> Self;
+}
+
+impl KitBorder for rune::El {
+    fn outlined(self, kit: &Kit, radius: f32) -> Self {
+        self.radius(radius).border(1.0, kit.c.border_base)
+    }
+
+    fn framed(self, kit: &Kit, radius: f32, fill: rune::Color) -> Self {
+        self.outlined(kit, radius).fill(fill)
+    }
 }

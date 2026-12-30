@@ -2,8 +2,8 @@
 //! Cooperating app-owned writers use the same secure history sidecar lock.
 //! This file is not a UI authority or a public path-based deletion interface.
 use super::{
-    anchored_transaction_with_revision, child, current_parent, directory, err, exact, named,
-    read_rows, same_parent, Result, Revision, Row, BUSY, IO, STALE,
+    anchored_transaction_with_revision, err, read_rows, Result, Revision, Row, BUSY, DISK, IO,
+    STALE,
 };
 use crate::history::{history_database_label, FileQueryHistory, HistoryError};
 use sha2::{Digest, Sha256};
@@ -81,10 +81,10 @@ impl FileQueryHistory {
         if self.path != review.path {
             return Err(err(STALE));
         }
-        let parent = directory(&self.path)?.ok_or_else(|| err(STALE))?;
-        same_parent(&review.parent, &parent)?;
-        current_parent(&self.path, &parent)?;
-        let name = named(&self.path)?;
+        let parent = DISK.directory(&self.path)?.ok_or_else(|| err(STALE))?;
+        DISK.same_parent(&review.parent, &parent)?;
+        DISK.current_parent(&self.path, &parent)?;
+        let name = DISK.named(&self.path)?;
         let (revision, rows) = read_review_rows(&parent, name)?;
         if review.revision != revision
             || candidates(&rows, &review.connection_id, &review.scope)?
@@ -92,8 +92,8 @@ impl FileQueryHistory {
         {
             return Err(err(STALE));
         }
-        exact(&parent, name, revision)?;
-        current_parent(&self.path, &parent)
+        DISK.exact(&parent, name, revision)?;
+        DISK.current_parent(&self.path, &parent)
     }
 
     /// Consumes the exact review; callers must first consume their own
@@ -120,7 +120,7 @@ impl FileQueryHistory {
             &self.path,
             Some(&review.parent),
             |dir, revision, rows| {
-                same_parent(&review.parent, dir)?;
+                DISK.same_parent(&review.parent, dir)?;
                 apply_reviewed_scope(
                     rows,
                     &review.connection_id,
@@ -255,7 +255,7 @@ fn candidates(
 }
 
 fn read_review_rows(parent: &File, name: &Path) -> Result<(Option<Revision>, Vec<Row>)> {
-    match child(parent, name)? {
+    match DISK.child(parent, name)? {
         Some(file) => {
             let (revision, rows) = read_rows(&file)?;
             Ok((Some(revision), rows))
@@ -270,13 +270,13 @@ fn preview(
     scope: ToolbarHistoryClearScope,
 ) -> Result<ToolbarHistoryClearReview> {
     validate_scope(connection_id, &scope)?;
-    let parent = directory(path)?.ok_or_else(|| err(IO))?;
-    let name = named(path)?;
-    current_parent(path, &parent)?;
+    let parent = DISK.directory(path)?.ok_or_else(|| err(IO))?;
+    let name = DISK.named(path)?;
+    DISK.current_parent(path, &parent)?;
     let (revision, rows) = read_review_rows(&parent, name)?;
     let (candidate_digest, count) = candidates(&rows, connection_id, &scope)?;
-    exact(&parent, name, revision)?;
-    current_parent(path, &parent)?;
+    DISK.exact(&parent, name, revision)?;
+    DISK.current_parent(path, &parent)?;
     Ok(ToolbarHistoryClearReview {
         parent,
         path: path.to_owned(),

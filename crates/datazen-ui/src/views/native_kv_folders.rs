@@ -118,31 +118,27 @@ impl AppState {
 
 pub(super) fn view(state: &State, theme: Theme) -> El {
     let prefix = state.prefix();
-    let mut out = col()
-        .key("native-kv-server-folder-grid")
-        .w_full()
-        .gap(5.0)
-        .child(
-            row()
-                .w_full()
-                .gap(4.0)
-                .flex_wrap()
-                .child(
-                    text(if prefix.is_empty() {
-                        "Folder: root".into()
-                    } else {
-                        format!("Folder: {prefix}")
-                    })
-                    .key("native-kv-current-folder")
-                    .color(theme.text),
-                )
-                .child(if prefix.is_empty() {
-                    col()
+    let mut out = crate::ui::layout::stack("native-kv-server-folder-grid", 5.0).child(
+        row()
+            .w_full()
+            .gap(4.0)
+            .flex_wrap()
+            .child(
+                text(if prefix.is_empty() {
+                    "Folder: root".into()
                 } else {
-                    control("native-kv-server-folder-up", "Up", theme)
-                        .on_press(|s: &mut AppState| s.kv_move_folder(None))
-                }),
-        );
+                    format!("Folder: {prefix}")
+                })
+                .key("native-kv-current-folder")
+                .color(theme.text),
+            )
+            .child(if prefix.is_empty() {
+                col()
+            } else {
+                control("native-kv-server-folder-up", "Up", theme)
+                    .on_press(|s: &mut AppState| s.kv_move_folder(None))
+            }),
+    );
     for (i, entry) in state.entries.iter().enumerate() {
         match entry {
             KvFolderChild::Folder { prefix } => {

@@ -1,28 +1,25 @@
 //! View functions for the DataZen Rune UI.
-#![allow(unused_imports)]
 
 use super::dashboard::native_delete;
-use super::*;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 
-use crate::constants::*;
 use crate::i18n::t;
-use crate::icons::{self, section_icon, ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
-use crate::state_def::{AppState, StructureState, WidgetBarsState};
-use crate::types::{Section, TableView, Tool};
+use crate::icons::{ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
+use crate::state_def::{AppState, WidgetBarsState};
+use crate::types::Section;
 use crate::ui::field::TextField;
-use crate::{splitter, sql_editor};
-use datazen_ui_api::{
-    ColumnDraft, ConnectionProfile, DashboardWidget, MemoryWorkspace, ProgressSnapshot, QueryApi,
-    Setting, SettingsApi, TabKind, Workflow, WorkflowStepResult, WorkspaceApi,
-};
+use datazen_ui_api::{DashboardWidget, MemoryWorkspace, WorkspaceApi};
 use rune::tok::{self, type_};
-use rune::{col, row, text, Color, Cx, El};
+use rune::{col, row, text, Color, El};
 
 use crate::ui::palette;
-use rune::{icon, FileDialogOptions, ScrollSpec, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{icon, ScrollSpec, Tx};
+use rune_kit::{Button, ButtonVariant};
 
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 // The workflows section arms in `views/workspace.rs` route to the page
 // port (`views/workflow/workflow_page.rs`, T145) — the lite inline editor
@@ -41,12 +38,7 @@ pub fn dashboards_page(
         return super::dashboard::native_selected::page(state, theme, dark, body_overlays);
     }
     let k = kit(dark);
-    let mut page = col()
-        .key("dashboards-page")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .fill(k.c.page);
+    let mut page = crate::ui::layout::pane("dashboards-page").fill(k.c.page);
     let board = match state.desktop.native_dashboard_board() {
         Ok(None) => return page.child(first_board_view(state, k)),
         Ok(Some(board)) => Some(board),
@@ -105,15 +97,13 @@ pub fn dashboards_page(
         page = page.child(widget_form(state, k, dark, native, active_session));
         if !active_session {
             page = page.child(
-                text(t("dashboard.reportNeedsConnection"))
+                k.muted_text(t("dashboard.reportNeedsConnection"), k.ty.text_xsmall)
                     .key("dashboard-report-needs-connection")
                     .role("status")
                     .w_full()
                     .shrink()
                     .px(16.0)
                     .py(8.0)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap(),
             );
         }
@@ -127,16 +117,14 @@ pub fn dashboards_page(
                         s.cancel_native_dashboard_report();
                         s.select_databases();
                     })
-                    .build(k)
-                    .key("dashboard-choose-connection"),
+                    .build_keyed(k, "dashboard-choose-connection"),
             );
         }
         page = page.child(
             actions.child(
                 Button::new(t("common.cancel"))
                     .on_press(|s: &mut AppState| s.cancel_native_dashboard_report())
-                    .build(k)
-                    .key("dashboard-report-prepare-cancel"),
+                    .build_keyed(k, "dashboard-report-prepare-cancel"),
             ),
         );
     }
@@ -146,14 +134,12 @@ pub fn dashboards_page(
         .filter(|_| !typed && (!native || state.dashboard_report_open))
     {
         page = page.child(
-            text(error.clone())
+            k.error_text(error.clone(), k.ty.text_xsmall)
                 .key("widget-form-error")
                 .w_full()
                 .shrink()
                 .px(16.0)
                 .py(8.0)
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg)
                 .fill(k.alpha(k.c.danger.fg, 0.06))
                 .wrap()
                 .selectable(true),
@@ -189,11 +175,7 @@ pub fn dashboards_page(
     if widgets.is_empty() {
         // The demo's original widget-empty treatment.
         return page.child(
-            col()
-                .key("dashboard-empty")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            crate::ui::layout::pane("dashboard-empty")
                 .center()
                 .gap(12.0)
                 .px(16.0)
@@ -203,20 +185,14 @@ pub fn dashboards_page(
                         .color(k.alpha(k.c.text_faint, 0.40)),
                 )
                 .child(
-                    text(t("dashboard.empty"))
+                    k.faint_text(t("dashboard.empty"), k.ty.body)
                         .key("dashboard-empty-message")
-                        .font(k.ty.body)
-                        .color(k.c.text_faint)
                         .align(rune::Align::Center)
                         .wrap(),
                 ),
         );
     }
-    let mut list = col()
-        .key("dashboard-widget-list")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut list = crate::ui::layout::pane("dashboard-widget-list")
         .gap(12.0)
         .padding(16.0)
         .scroll(ScrollSpec {
@@ -269,9 +245,7 @@ fn selected_board_marker(
 ) -> El {
     // Keep the legacy report route's 33pt selected-board frame while exposing
     // the same guarded New Panel action as the exact multi-board route.
-    let marker = row()
-        .key("dashboard-selected-board")
-        .w_full()
+    let marker = crate::ui::layout::full_row("dashboard-selected-board")
         .h(33.0)
         .shrink()
         .fill(k.c.layer_02)
@@ -286,10 +260,8 @@ fn selected_board_marker(
                 .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
                 .child(
                     row().h(30.0).px(12.0).center_y().child(
-                        text(board.name)
+                        typography::strong_caption(k, board.name)
                             .key("dashboard-selected-board-title")
-                            .font(k.ty.text_xsmall_medium)
-                            .color(k.c.text_base)
                             .max_w(120.0)
                             .truncate(),
                     ),
@@ -320,9 +292,7 @@ pub(super) fn report_toolbar(
 ) -> El {
     // React's existing report toolbar is 28pt controls + 6pt vertical insets
     // + 1pt bottom edge. Keep real count/actions in that space, not filler.
-    row()
-        .key("dashboard-report-actions")
-        .w_full()
+    crate::ui::layout::full_row("dashboard-report-actions")
         .h(41.0)
         .shrink()
         .px(12.0)
@@ -334,12 +304,13 @@ pub(super) fn report_toolbar(
             state, board, k, dark,
         ))
         .child(
-            text(t("dashboard.widgetCount").replace("{count}", &count.to_string()))
-                .key("dashboard-report-count")
-                .role("status")
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_muted)
-                .truncate(),
+            k.muted_text(
+                t("dashboard.widgetCount").replace("{count}", &count.to_string()),
+                k.ty.text_xsmall_medium,
+            )
+            .key("dashboard-report-count")
+            .role("status")
+            .truncate(),
         )
         .child(row().grow(1.0).min_w(0.0).a11y_hidden())
 }
@@ -354,10 +325,8 @@ fn native_report_toolbar(
     if state.desktop.supports_native_legacy_dashboard_report() {
         return report_toolbar(state, board, count, k, dark);
     }
-    let mut refresh = Button::new(t("dashboard.refreshAll"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .icon(&ICON_REFRESH);
+    let mut refresh =
+        button::large(t("dashboard.refreshAll"), ButtonVariant::Ghost).icon(&ICON_REFRESH);
     if count == 0 {
         // No fake action when there is nothing to refresh.
         refresh = refresh.disabled(true);
@@ -374,9 +343,7 @@ fn native_report_toolbar(
 }
 
 fn widget_refresh(k: &rune_kit::Kit) -> El {
-    Button::new(t("dashboard.refreshWidget"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
+    button::large(t("dashboard.refreshWidget"), ButtonVariant::Ghost)
         .icon(&ICON_REFRESH)
         .on_press(|state: &mut AppState| state.refresh_widget_bars())
         .build(k)
@@ -390,11 +357,10 @@ fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
             tx.focus("widget-title-input", tx.by_keys());
         }
     };
-    let tile =
-        super::dashboard::dashboard_panel::add_widget_control::<AppState>(k, width, false, None)
-            .on_press_tx(open)
-            .min_w(0.0)
-            .h(320.0);
+    let tile = super::dashboard::dashboard_panel::add_widget_control(k, width)
+        .on_press_tx(open)
+        .min_w(0.0)
+        .h(super::dashboard::dashboard_panel::DASHBOARD_CARD_MIN_H);
     crate::ui::dialog::focused_enter(tile, "dashboard-add-widget".into(), open)
 }
 
@@ -438,26 +404,20 @@ fn widget_form(
     active_session: bool,
 ) -> El {
     let title = TextField::new("widget-title-input", &state.widget_title)
-        .height(28.0)
         .width(164.0)
         .shrink()
         .pad_x(8.0)
-        .radius(k.radius.sm)
-        .fill(k.c.bg_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.sm, k.c.bg_base)
         .placeholder(t("dashboard.widgetTitlePlaceholder"))
         .label(t("dashboard.widgetTitle"))
         .on_edit(|state: &mut AppState| &mut state.widget_title)
         .on_key(inline_field_escape)
         .build(dark);
     let query = TextField::new("widget-query-input", &state.widget_query)
-        .height(28.0)
         .width(280.0)
         .shrink()
         .pad_x(8.0)
-        .radius(k.radius.sm)
-        .fill(k.c.bg_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, k.radius.sm, k.c.bg_base)
         .placeholder(t("dashboard.sql"))
         .label(t("dashboard.sql"))
         .on_edit(|state: &mut AppState| &mut state.widget_query)
@@ -512,9 +472,7 @@ fn widget_form(
     } else {
         save = save.disabled(true);
     }
-    let form = row()
-        .key("widget-form")
-        .w_full()
+    let form = crate::ui::layout::full_row("widget-form")
         .shrink()
         .gap(8.0)
         .px(16.0)
@@ -527,9 +485,7 @@ fn widget_form(
         .child(query)
         .child(save);
     if native {
-        let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large)
+        let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
             .on_press_tx(cancel_inline_report)
             .build(k)
             .key("widget-cancel");
@@ -546,25 +502,18 @@ fn widget_form(
 fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
     let label = t("dashboard.createFirstBoard");
     let board_name = t("dashboard.defaultName").to_owned();
-    let mut hero = col()
-        .key("dashboard-empty-boards")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut hero = crate::ui::layout::pane("dashboard-empty-boards")
         .center()
         .gap(12.0)
         .px(16.0)
         .child(icon(&ICON_DASHBOARDS, 40.0).color(k.alpha(k.c.text_faint, 0.4)))
         .child(
-            text(t("dashboard.emptyBoards"))
-                .font(k.ty.body)
-                .color(k.c.text_faint)
+            k.faint_text(t("dashboard.emptyBoards"), k.ty.body)
                 .align(rune::Align::Center)
                 .wrap(),
         )
         .child(
-            row()
-                .key("dashboard-create-first")
+            crate::ui::button::action("dashboard-create-first", label)
                 .h(28.0)
                 .px(8.0)
                 .gap(4.0)
@@ -573,16 +522,8 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
                 .fill(k.c.bg_accent)
                 .hover(k.alpha(k.c.submit_hover, 0.8))
                 .focus_ring(2.0, 2.5, k.c.border_focus)
-                .role("button")
-                .label(label)
-                .focusable(true)
                 .child(icon(&ICON_PLUS, 14.0).color(k.c.submit_icon).a11y_hidden())
-                .child(
-                    text(label)
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.submit_fg)
-                        .a11y_hidden(),
-                )
+                .child(styled_text(label, k.ty.text_xsmall_medium, k.c.submit_fg).a11y_hidden())
                 .on_press(move |state: &mut AppState| state.create_first_dashboard(&board_name)),
         );
     if let Some(error) = state.dashboard_create_error.as_ref() {
@@ -695,9 +636,7 @@ pub(super) fn scheduled_report_chart(
         }
     };
     Some(
-        col()
-            .key("dashboard-scheduled-result")
-            .w_full()
+        crate::ui::layout::full_column("dashboard-scheduled-result")
             .children(run.alert_fired.then(|| report_alert_badge(k.c.text_base)))
             .child(body),
     )
@@ -728,11 +667,7 @@ pub(super) fn report_alert_badge(color: Color) -> El {
         .gap(4.0)
         .center_y()
         .child(icon(&crate::icons::ICON_ALERT_TRIANGLE, 14.0).color(color))
-        .child(
-            text(t("dashboard.alertFired"))
-                .font(type_::LABEL)
-                .color(color),
-        )
+        .child(styled_text(t("dashboard.alertFired"), type_::LABEL, color))
 }
 
 pub(super) fn bar_chart_sized(
@@ -763,11 +698,9 @@ pub(super) fn bar_chart_sized(
             .px(8.0)
             .center_y()
             .child(
-                text(sentence)
+                styled_text(sentence, type_::LABEL, theme.text_secondary)
                     .w_full()
-                    .wrap()
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary),
+                    .wrap(),
             );
     }
     let bars = state
@@ -785,9 +718,7 @@ fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height:
         .max()
         .unwrap_or(1)
         .max(1);
-    let mut chart = row()
-        .key(format!("widget-chart-{id}"))
-        .w_full()
+    let mut chart = crate::ui::layout::full_row(format!("widget-chart-{id}"))
         .h(chart_height)
         .gap(10.0);
     for (label, value) in bars {
@@ -809,11 +740,10 @@ fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height:
                         .radius(3.0)
                         .fill(palette::chart_bar_accent(false)),
                 )
-                .child(
-                    text(format!("{label} {value}"))
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary),
-                ),
+                .child(typography::secondary_label(
+                    theme,
+                    format!("{label} {value}"),
+                )),
         );
     }
     chart

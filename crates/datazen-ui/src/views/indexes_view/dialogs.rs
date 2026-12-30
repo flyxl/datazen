@@ -5,6 +5,10 @@
 //! consuming layout space. Every control emits an [`IndexesAction`] through the
 //! injected host port; the SQL strings are pure helpers from the parent module.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use rune::{col, el, icon as rune_icon, row, text, El, Icon, ScrollSpec, TextStyle};
 
 use crate::i18n::t;
@@ -12,7 +16,7 @@ use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_PLUS, ICON_TRASH};
 use crate::ui::field::TextField;
 use crate::ui::kit::{kit, solid_danger};
 use crate::ui::select::Select;
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 use super::{
     build_create_index_sql, build_drop_index_sql, emit, index_control, suggested_index_name,
@@ -54,21 +58,18 @@ fn footer_button<S: 'static>(
     variant: ButtonVariant,
     kit: &Kit,
 ) -> El {
-    let mut button = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Large);
+    let mut button = button::large(label, variant);
     if let Some(icon) = icon {
         button = button.icon(icon);
     }
     let Some(press) = press else {
-        return button.disabled(true).build(kit).key(key).h(36.0);
+        return button.disabled(true).build_keyed(kit, key).h(36.0);
     };
     let pointer = press.clone();
     crate::ui::dialog::focused_enter(
         button
             .on_press(move |state: &mut S| pointer(state))
-            .build(kit)
-            .key(key)
+            .build_keyed(kit, key)
             .h(36.0),
         key.to_owned(),
         move |state: &mut S, _| press(state),
@@ -76,7 +77,6 @@ fn footer_button<S: 'static>(
 }
 
 /// React `CreateIndexDialog`.
-#[allow(dead_code)] // dialog entry; remove when the host mounts the view.
 pub fn build_create<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
@@ -102,9 +102,7 @@ pub fn build_create<S: 'static>(
         .label(t("indexes.indexName"))
         .height(32.0)
         .text_style(k.ty.text_small)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
-        .radius(6.0)
+        .framed(k, 6.0, k.c.surface_base)
         .pad_x(8.0);
     if let Some(vm_edit) = vm_edit {
         let table = identity.table_name.clone();
@@ -123,15 +121,11 @@ pub fn build_create<S: 'static>(
     }
     let field_el = field.build(dark);
 
-    let mut columns = col()
-        .key("idx-cols")
-        .w_full()
+    let mut columns = crate::ui::layout::full_column("idx-cols")
         .max_h(160.0)
         .min_h(0.0)
         .padding(8.0)
-        .radius(6.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 6.0, k.c.surface_base)
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
@@ -160,10 +154,8 @@ pub fn build_create<S: 'static>(
                 dark,
             ))
             .child(
-                text(column.name.clone())
-                    .key(format!("idx-col-name-{}", column.name))
-                    .font(k.ty.mono)
-                    .color(k.c.text_base),
+                typography::code(k, column.name.clone())
+                    .key(format!("idx-col-name-{}", column.name)),
             )
             .child(
                 text(column.data_type.clone())
@@ -177,10 +169,8 @@ pub fn build_create<S: 'static>(
             );
         if let Some(order) = order {
             option = option.child(
-                text(format!("#{order}"))
-                    .key(format!("idx-col-order-{}", column.name))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
+                typography::accent_caption(k, format!("#{order}"))
+                    .key(format!("idx-col-order-{}", column.name)),
             );
         }
         let press = emit(
@@ -198,11 +188,7 @@ pub fn build_create<S: 'static>(
         .gap(6.0)
         .center_y()
         .child(check_box(state.is_unique, "idx-unique-box", dark))
-        .child(
-            text(t("indexes.unique"))
-                .font(k.ty.text_small)
-                .color(k.c.text_base),
-        );
+        .child(typography::body(k, t("indexes.unique")));
     let unique = index_control(
         unique,
         "idx-unique-toggle".into(),
@@ -230,15 +216,8 @@ pub fn build_create<S: 'static>(
             });
     }
     let mut method_layer = Vec::new();
-    let methods = row()
-        .key("idx-method-select")
-        .gap(8.0)
-        .center_y()
-        .child(
-            text(t("indexes.indexType"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+    let methods = crate::ui::layout::control_group("idx-method-select", 8.0)
+        .child(typography::secondary(k, t("indexes.indexType")))
         .child(select.build(k, &mut method_layer).h(28.0));
 
     let mut card = col()
@@ -248,50 +227,28 @@ pub fn build_create<S: 'static>(
         .w_full()
         .max_w(480.0)
         .max_h(560.0)
-        .radius(10.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 10.0, k.c.surface_base)
         .padding(21.0)
         .gap(12.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
         .child(
-            text(t("common.newIndex"))
-                .key("idx-create-title")
-                .font(TextStyle::new(16.0, 600.0).lh(24.0))
-                .color(k.c.text_base),
+            k.base_text(t("common.newIndex"), TextStyle::new(16.0, 600.0).lh(24.0))
+                .key("idx-create-title"),
         )
         .child(
-            col()
-                .key("idx-name-row")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t("indexes.indexName"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                )
+            crate::ui::layout::stack("idx-name-row", 4.0)
+                .child(typography::secondary(k, t("indexes.indexName")))
                 .child(field_el),
         )
         .child(
-            col()
-                .key("idx-cols-row")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t("indexes.selectColumns"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
-                )
+            crate::ui::layout::stack("idx-cols-row", 4.0)
+                .child(typography::secondary(k, t("indexes.selectColumns")))
                 .child(columns),
         )
         .child(
-            row()
-                .key("idx-options")
-                .w_full()
-                .gap(16.0)
-                .center_y()
+            crate::ui::layout::aligned_row("idx-options", 16.0)
                 .child(unique)
                 .child(methods),
         );
@@ -306,25 +263,11 @@ pub fn build_create<S: 'static>(
             state.index_type,
         );
         card = card.child(
-            col()
-                .key("idx-sql-preview")
-                .w_full()
-                .gap(4.0)
+            crate::ui::layout::stack("idx-sql-preview", 4.0)
                 .padding(8.0)
-                .radius(6.0)
-                .fill(k.c.surface_base)
-                .border(1.0, k.c.border_base)
-                .child(
-                    text(t("common.sqlPreview"))
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
-                .child(
-                    text(sql)
-                        .key("idx-sql-text")
-                        .font(k.ty.mono)
-                        .color(k.c.success.fg),
-                ),
+                .framed(k, 6.0, k.c.surface_base)
+                .child(typography::caption(k, t("common.sqlPreview")))
+                .child(k.success_text(sql, k.ty.mono).key("idx-sql-text")),
         );
     }
 
@@ -351,9 +294,7 @@ pub fn build_create<S: 'static>(
                 .wrap()
         }))
         .child(
-            row()
-                .key("idx-create-actions")
-                .w_full()
+            crate::ui::layout::full_row("idx-create-actions")
                 .justify_end()
                 .gap(8.0)
                 .child(footer_button::<S>(
@@ -395,7 +336,6 @@ pub fn build_create<S: 'static>(
 }
 
 /// React `DeleteConfirmDialog`.
-#[allow(dead_code)] // dialog entry; remove when the host mounts the view.
 pub fn build_delete<S: 'static>(
     identity: &IndexesIdentity,
     state: &IndexesViewState,
@@ -427,31 +367,25 @@ pub fn build_delete<S: 'static>(
         .label(t("indexes.confirmDeleteTitle"))
         .w_full()
         .max_w(400.0)
-        .radius(10.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 10.0, k.c.surface_base)
         .padding(21.0)
         .gap(14.0)
         .child(
-            row()
-                .key("idx-delete-heading")
-                .gap(8.0)
-                .center_y()
+            crate::ui::layout::control_group("idx-delete-heading", 8.0)
                 .child(rune_icon(&ICON_ALERT_TRIANGLE, 20.0).color(k.c.warning.fg))
                 .child(
-                    text(t("indexes.confirmDeleteTitle"))
-                        .key("idx-delete-title")
-                        .font(TextStyle::new(16.0, 600.0).lh(24.0))
-                        .color(k.c.warning.fg),
+                    k.warning_text(
+                        t("indexes.confirmDeleteTitle"),
+                        TextStyle::new(16.0, 600.0).lh(24.0),
+                    )
+                    .key("idx-delete-title"),
                 ),
         )
         .child(
-            text(message)
+            k.muted_text(message, typography::BODY)
                 .key("idx-delete-msg")
                 .w_full()
-                .wrap()
-                .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                .color(k.c.text_muted),
+                .wrap(),
         )
         .children((!state.error.is_empty()).then(|| {
             text(state.error.clone())
@@ -460,9 +394,7 @@ pub fn build_delete<S: 'static>(
                 .wrap()
         }))
         .child(
-            row()
-                .key("idx-delete-actions")
-                .w_full()
+            crate::ui::layout::full_row("idx-delete-actions")
                 .justify_end()
                 .gap(8.0)
                 .child(footer_button::<S>(

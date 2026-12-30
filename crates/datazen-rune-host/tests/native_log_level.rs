@@ -105,8 +105,17 @@ fn native_log_level_persists_only_its_field_and_reloads_in_a_fresh_adapter() {
         "use the complete responsive value column"
     );
     assert_eq!(&field.rect[2..], &[496.0, 36.0], "reference 1440px layout");
+    let has_path = rt.state.desktop.read_native_log_path().is_some();
+    assert_eq!(has_path, cfg!(target_os = "macos"));
     for key in [
         "settings-log-path-row",
+        "settings-log-path-input",
+        "settings-log-path-browse",
+    ] {
+        assert_eq!(rt.find(key).is_some(), has_path, "log path control {key}");
+    }
+    for key in [
+        "settings-log-level-error",
         "settings-view-logs-button",
         "data-cleanup-section",
     ] {
@@ -236,35 +245,54 @@ fn normal_native_process_uses_the_profile_level_on_stderr_without_a_gui_fixture(
     let profile = tempfile::tempdir().unwrap();
     let connections = profile.path().join("connections.json");
     let settings = profile.path().join("settings.json");
-    // A real and deterministic early GUI startup failure keeps the process
-    // from starting a renderer. No production test argument or probe path.
-    fs::write(&connections, "{ unreadable").unwrap();
+    // GUI startup keeps an unreadable inventory open for retry. Render the
+    // recovery screen once without creating a desktop window or waiting for input.
+    let malformed = b"{ unreadable";
+    fs::write(&connections, malformed).unwrap();
     for (level, expect_debug) in [("warn", false), ("debug", true)] {
+        let tree = profile.path().join(format!("{level}.json"));
         fs::write(
             &settings,
             serde_json::to_vec(&json!({"logLevel": level})).unwrap(),
         )
         .unwrap();
         let run = Command::new(env!("CARGO_BIN_EXE_datazen-native"))
+            .arg("--tree")
+            .arg(&tree)
             .env_remove("RUST_LOG")
             .env("DATAZEN_NATIVE_CONNECTIONS", &connections)
             .output()
             .expect("normal native binary launch");
-        assert_eq!(run.status.code(), Some(1));
+        assert_eq!(run.status.code(), Some(0));
         assert!(run.stdout.is_empty());
+        assert_eq!(fs::read(&connections).unwrap(), malformed);
+        let snapshot: Value = serde_json::from_slice(&fs::read(tree).unwrap()).unwrap();
+        let elements = snapshot["elements"].as_array().unwrap();
+        let message = elements
+            .iter()
+            .find(|node| node["key"] == "main-load-error-message")
+            .expect("the connection store error is visible");
+        assert_eq!(
+            message["text"],
+            "connection storage unavailable: parse the connection store at line 1, column 3"
+        );
+        assert!(elements.iter().any(|node| node["key"] == "main-load-retry"));
         let stderr = String::from_utf8(run.stderr).unwrap();
         assert!(
-            stderr.contains("the connection store did not open"),
-            "{stderr}"
+            !stderr.contains("unreadable"),
+            "malformed connection data must not appear in diagnostics"
         );
         assert_eq!(
             stderr.contains("Opening the native profile"),
             expect_debug,
             "{stderr}"
         );
-        assert!(
-            !stderr.contains("Native GUI is starting"),
-            "did not start the GUI"
+        // macOS logs from the window callback. Other platforms log before
+        // app.run(), including when Rune is going to render headlessly.
+        assert_eq!(
+            stderr.contains("Native GUI is starting"),
+            !cfg!(target_os = "macos") && expect_debug,
+            "unexpected startup diagnostics for {level}"
         );
     }
 }

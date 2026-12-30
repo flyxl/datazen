@@ -65,59 +65,37 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// How a page was read.
-///
-/// The mirror of the host's `PagingMode`: by offset (the page starts
-/// `page × pageSize` rows in) or by seek (the page starts after a value
-/// boundary that was read from a real row).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PagingMode {
-    Offset,
-    Keyset,
-}
-
-impl PagingMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Offset => "offset",
-            Self::Keyset => "keyset",
-        }
+wire_enum! {
+    /// How a page was read.
+    ///
+    /// The mirror of the host's `PagingMode`: by offset (the page starts
+    /// `page × pageSize` rows in) or by seek (the page starts after a value
+    /// boundary that was read from a real row).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum PagingMode {
+        Offset => "offset",
+        Keyset => "keyset",
     }
 }
 
-/// Why a page could not be read by seek.
-///
-/// The mirror of the host's `KeysetUnavailableReason`. Every one of them
-/// is a **degradation**, not an error: the page is read by offset and
-/// the reason says why.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum KeysetUnavailableReason {
-    DriverUnsupported,
-    NoStableOrder,
-    NullableKeyColumn,
-    NullBoundary,
-    PredicateUnavailable,
-    NoPaginationClause,
-    StaleCursor,
-    NotAdjacent,
-}
-
-impl KeysetUnavailableReason {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::DriverUnsupported => "driverUnsupported",
-            Self::NoStableOrder => "noStableOrder",
-            Self::NullableKeyColumn => "nullableKeyColumn",
-            Self::NullBoundary => "nullBoundary",
-            Self::PredicateUnavailable => "predicateUnavailable",
-            Self::NoPaginationClause => "noPaginationClause",
-            Self::StaleCursor => "staleCursor",
-            Self::NotAdjacent => "notAdjacent",
-        }
+wire_enum! {
+    /// Why a page could not be read by seek.
+    ///
+    /// The mirror of the host's `KeysetUnavailableReason`. Every one of them
+    /// is a **degradation**, not an error: the page is read by offset and
+    /// the reason says why.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum KeysetUnavailableReason {
+        DriverUnsupported => "driverUnsupported",
+        NoStableOrder => "noStableOrder",
+        NullableKeyColumn => "nullableKeyColumn",
+        NullBoundary => "nullBoundary",
+        PredicateUnavailable => "predicateUnavailable",
+        NoPaginationClause => "noPaginationClause",
+        StaleCursor => "staleCursor",
+        NotAdjacent => "notAdjacent",
     }
 }
 

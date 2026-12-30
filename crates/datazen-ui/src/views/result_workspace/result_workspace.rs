@@ -1,6 +1,7 @@
 //! The query-result shell that switches between the live table and chart.
 
-use rune::{col, icon, row, text, El};
+use crate::ui::layout;
+use rune::{icon, row, text, El};
 
 use crate::i18n::t;
 use crate::icons::{ICON_BAR_CHART_3, ICON_TABLE_2};
@@ -112,9 +113,7 @@ pub(crate) fn mount(
             on_select,
             dark,
         ));
-    let toolbar = row()
-        .key("result-workspace-toolbar")
-        .w_full()
+    let toolbar = layout::full_row("result-workspace-toolbar")
         .h(33.0)
         .min_w(0.0)
         .center_y()
@@ -133,25 +132,11 @@ pub(crate) fn mount(
         }));
 
     let content = if view == ResultView::Table {
-        col()
-            .key(TABLE_SLOT_KEY)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .min_w(0.0)
+        layout::pane(TABLE_SLOT_KEY).min_w(0.0)
     } else {
-        col()
-            .key(CHART_SLOT_KEY)
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .min_w(0.0)
+        layout::pane(CHART_SLOT_KEY).min_w(0.0)
     };
-    col()
-        .key(ROOT_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    layout::pane(ROOT_KEY)
         .min_w(0.0)
         .child(toolbar)
         .child(content.child(body))

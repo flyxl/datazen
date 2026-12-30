@@ -2,10 +2,7 @@
 //! the stream payloads — React `types/ai.ts` lines 180–202, 269–283 and
 //! 446–597.
 //!
-//! This is the family `stores/ai/sessions.ts` (T040,
-//! [`crate::ai_sessions`]) consumes; the ten session-family types the T040
-//! module mirrored minimally live here in full, and that module re-exports
-//! them. The serde profiles of those ten are kept **byte-identical** to the
+//! Chat sessions follow `stores/ai/sessions.ts`. Their serde profiles match the
 //! T040 mirrors (camelCase keys, `#[serde(default, skip_serializing_if =
 //! "Option::is_none")]` on every optional, the `null`→`None` fold), so the
 //! localStorage blob and the `aiCommands.sessions*` payloads round-trip
@@ -41,27 +38,17 @@ impl AiMessageStatus {
     }
 }
 
-/// React's message role `'system' | 'user' | 'assistant' | 'tool'` — the
-/// inline union `AiChatMessage`/`AiSessionMessage`/`AiSessionMessageInput`
-/// all share.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AiMessageRole {
-    System,
-    User,
-    Assistant,
-    Tool,
-}
-
-impl AiMessageRole {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::User => "user",
-            Self::Assistant => "assistant",
-            Self::Tool => "tool",
-        }
+wire_enum! {
+    /// React's message role `'system' | 'user' | 'assistant' | 'tool'` — the
+    /// inline union `AiChatMessage`/`AiSessionMessage`/`AiSessionMessageInput`
+    /// all share.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AiMessageRole {
+        System => "system",
+        User => "user",
+        Assistant => "assistant",
+        Tool => "tool",
     }
 }
 
@@ -404,8 +391,7 @@ pub enum AiChatAttribution {
 ///
 /// Not a wire type: React never serializes it (the persisted forms are the
 /// localStorage blob and the AppDb rows owned by
-/// [`crate::ai_sessions`]), so no serde derive here — same as the T040
-/// mirror. The streaming half is present because the store *constructs*
+/// `stores/ai/sessions.ts`), so no serde derive here. The streaming half is present because the store *constructs*
 /// sessions with fixed defaults on every restore/new path; its
 /// transitions belong to `stores/aiStore.ts` (T128) and
 /// `stores/ai/streaming.ts`. `injection` and `attribution` are optional in
@@ -637,8 +623,7 @@ mod tests {
     }
 
     /// The backend session family round-trips byte-identically to the
-    /// T040 mirrors (this is the regression that matters for
-    /// `ai_sessions`: the stored/IPC shapes must not move).
+    /// T040 mirrors to preserve the storage and IPC formats.
     #[test]
     fn a_session_detail_round_trips_the_t040_wire() {
         let wire = serde_json::json!({

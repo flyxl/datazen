@@ -1,9 +1,12 @@
 //! Live driver-command boundary for the shared Native admin-create dialog.
 
-use super::{LiveSession, QueuedSqlAdmission};
+use super::{
+    sql_jobs::{Access, SqlAction},
+    LiveSession, QueuedSqlAdmission,
+};
 use datazen_driver_api::{
     check_command_access, validate_command_input, CommandAccessLevel, ConnectionHandle,
-    DatabaseDriver, DriverCategory, DriverCommandDefinition,
+    DatabaseDriver, DriverCommandDefinition,
 };
 use datazen_ui_api::NativeQueryToolTarget;
 use serde_json::{Map, Value};
@@ -11,7 +14,6 @@ use std::sync::{Arc, Mutex};
 
 pub(super) const UNAVAILABLE: &str = "This create operation is unavailable for this connection.";
 const CHANGED: &str = "The active database connection changed. Reopen the dialog and try again.";
-const READ_ONLY: &str = "This connection is read-only.";
 const INVALID_INPUT: &str = "Enter a valid name and options.";
 const EXECUTE_FAILED: &str =
     "The database object could not be created. Check the name, options, and database permissions.";
@@ -44,24 +46,11 @@ fn current_command(
     if !allowed_command(command) {
         return Err(UNAVAILABLE);
     }
-    if admission.is_some_and(|admission| !admission_matches(admission, &session)) {
-        return Err(CHANGED);
+    let driver = SqlAction {
+        unavailable: UNAVAILABLE,
+        changed: CHANGED,
     }
-    let driver = session.driver.as_ref().ok_or(UNAVAILABLE)?;
-    if session.kv.is_some() || driver.driver_category() != DriverCategory::Sql {
-        return Err(UNAVAILABLE);
-    }
-    if session.read_only || target.connection_read_only {
-        return Err(READ_ONLY);
-    }
-    if !session.is_open()
-        || session.generation != target.live_generation
-        || session.connection.as_deref() != Some(target.current.connection_id.as_str())
-        || session.database.as_deref() != Some(target.current.database.as_str())
-        || !driver.driver_type().eq_ignore_ascii_case(&target.engine)
-    {
-        return Err(CHANGED);
-    }
+    .query_tool_driver(&session, admission, target, None, Access::Write)?;
     let definition = driver
         .command_definitions()
         .into_iter()
@@ -75,23 +64,6 @@ fn current_command(
         session.handle.clone().ok_or(CHANGED)?,
         definition,
     ))
-}
-
-fn admission_matches(admission: &QueuedSqlAdmission, session: &LiveSession) -> bool {
-    match admission {
-        QueuedSqlAdmission::Legacy => true,
-        QueuedSqlAdmission::Unavailable => false,
-        QueuedSqlAdmission::ExactSql(expected) => {
-            &QueuedSqlAdmission::snapshot(session) == expected
-        }
-        QueuedSqlAdmission::ExactAsk {
-            owner,
-            default_database,
-        } => {
-            QueuedSqlAdmission::snapshot(session).as_ref() == Some(owner)
-                && session.database.as_ref() == Some(default_database)
-        }
-    }
 }
 
 fn ensure_dialog_schema(definition: &DriverCommandDefinition) -> Result<(), &'static str> {

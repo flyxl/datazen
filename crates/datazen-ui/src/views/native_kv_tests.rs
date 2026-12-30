@@ -2,7 +2,7 @@ use super::*;
 use datazen_ui_api::native_kv::KvPage;
 
 fn workbench(generation: u32) -> KvWorkbench {
-    KvWorkbench::new(NativeKvDriver::Redis, "redis-profile".into(), generation)
+    KvWorkbench::new("redis-profile".into(), generation)
 }
 
 fn reply(preview: &str) -> Result<KvReply, String> {
@@ -154,10 +154,22 @@ fn failed_open_detaches_only_the_retired_current_redis_generation() {
     };
 
     struct Lease(Option<u32>);
-    impl DesktopAdapter for Lease {
+    datazen_ui_api::default_desktop_ports!(Lease, except KeyValuePort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Lease {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::KeyValuePort for Lease {
+        fn native_kv_foreground_generation(&self, id: &str) -> Option<u32> {
+            assert_eq!(id, "redis-profile");
+            self.0
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Lease {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -168,14 +180,13 @@ fn failed_open_detaches_only_the_retired_current_redis_generation() {
         ) -> Result<TablePage, String> {
             unreachable!()
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             unreachable!()
         }
-        fn native_redis_foreground_generation(&self, id: &str) -> Option<u32> {
-            assert_eq!(id, "redis-profile");
-            self.0
-        }
     }
+
+    impl DesktopAdapter for Lease {}
     for (id, foreground, delivered, detached) in [
         ("another-profile", Some(3), 8, false),
         ("redis-profile", Some(3), 8, false),

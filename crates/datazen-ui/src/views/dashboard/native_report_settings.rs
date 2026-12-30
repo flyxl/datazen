@@ -1,5 +1,5 @@
 //! Live field bindings for the shared Dashboard report editor.
-use std::{collections::BTreeMap, rc::Rc};
+use std::collections::BTreeMap;
 
 use crate::{
     i18n::t,
@@ -304,22 +304,15 @@ fn alert_rule(rule: AlertRuleVm) -> Option<AlertRule> {
     })).ok()
 }
 
-fn mounted(state: &mut AppState) -> &mut Settings {
-    state
-        .native_dashboard_selection
-        .widget_edit
-        .draft
-        .as_mut()
-        .and_then(|draft| draft.settings.as_mut())
-        .expect("mounted report editor owns its settings")
-}
-
-fn current(state: &mut AppState, serial: u64) -> Option<&mut Settings> {
-    let edit = &mut state.native_dashboard_selection.widget_edit;
+fn settings_for(edit: &mut super::WidgetEdit, serial: u64) -> Option<&mut Settings> {
     if edit.serial != serial {
         return None;
     }
     edit.draft.as_mut()?.settings.as_mut()
+}
+
+fn current(state: &mut AppState, serial: u64) -> Option<&mut Settings> {
+    settings_for(&mut state.native_dashboard_selection.widget_edit, serial)
 }
 
 fn grant_vm(
@@ -401,7 +394,11 @@ pub(super) fn overlay(
                 .request(draft.lease.clone(), draft.presentation.is_some())
                 .is_some(),
         )
-        .state_fn(Rc::new(|state| &mut mounted(state).form))
+        .guarded_state(move |state: &mut AppState| {
+            settings_for(&mut state.native_dashboard_selection.widget_edit, serial)
+                .map(|settings| &mut settings.form)
+                .ok_or(&mut state.detached_input)
+        })
         .on_close_tx(move |state, tx| state.cancel_widget_title_edit(serial, tx))
         .on_save_tx(move |state, _, tx| state.save_widget_title_edit(serial, tx))
         .monitor_dirty(settings.is_dirty())
@@ -460,7 +457,9 @@ pub(super) fn overlay(
             .height(158.0)
             .highlight_spans(move |sql| highlight_with_palette(sql, palette))
             .highlight_key((theme.id(), dark))
-            .on_edit(|state: &mut AppState| &mut mounted(state).sql)
+            .on_edit(super::widget_input(serial, |edit| {
+                Some(&mut edit.draft.as_mut()?.settings.as_mut()?.sql)
+            }))
             .on_change(move |state, _| {
                 if let Some(settings) = current(state, serial) {
                     settings.form.set_hidden_sql(&settings.sql.text);

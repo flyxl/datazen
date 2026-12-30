@@ -20,6 +20,9 @@
 //! a11y `label` plus a hidden keyed marker for the warning class (the pattern
 //! used by the neighbouring migration components).
 
+use crate::ui::button;
+use crate::ui::typography;
+use crate::ui::typography::{styled_text, KitText};
 use std::rc::Rc;
 
 use rune::{col, row, text, El, Span};
@@ -30,7 +33,7 @@ use crate::icons;
 use crate::support::formatters::format_last_connected;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerVariant};
 
 const DEFAULT_HISTORY_VIEWPORT_HEIGHT: f32 = 640.0;
@@ -103,7 +106,6 @@ pub fn rollback_display(run: &MigrationRunRecord) -> RollbackDisplay {
 }
 
 type Action<S> = Rc<dyn Fn(&mut S)>;
-type SelectAction<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// Builder for the run-history trigger plus its dialog layer.
 pub struct MigrationRunHistoryDialog<S: 'static> {
@@ -116,10 +118,19 @@ pub struct MigrationRunHistoryDialog<S: 'static> {
     error: Option<String>,
     items: Vec<MigrationRunRecord>,
     selected_id: Option<String>,
-    on_open: Option<Action<S>>,
-    on_close: Option<Action<S>>,
-    on_select: Option<SelectAction<S>>,
-    on_reconcile: Option<SelectAction<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for MigrationRunHistoryDialog<S> {
+        on_open(&mut S);
+        on_close(&mut S);
+        on_select(&mut S, String);
+        /// Only meaningful for a Data Sync dialog; the host decides whether to
+        /// accept. A refused reconciliation keeps the dialog open (React closes it
+        /// only when `onReconcile` resolves true).
+        on_reconcile(&mut S, String);
+    }
 }
 
 impl<S: 'static> MigrationRunHistoryDialog<S> {
@@ -134,73 +145,22 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             error: None,
             items: Vec::new(),
             selected_id: None,
-            on_open: None,
-            on_close: None,
-            on_select: None,
-            on_reconcile: None,
+            callbacks: Default::default(),
         }
     }
 
-    pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
-        self
-    }
-
-    pub fn open_epoch(mut self, epoch: u64) -> Self {
-        self.open_epoch = epoch;
-        self
-    }
-
-    pub(crate) fn viewport_height(mut self, height: f32) -> Self {
-        self.viewport_height = height;
-        self
-    }
-
-    pub fn loading(mut self, loading: bool) -> Self {
-        self.loading = loading;
-        self
-    }
-
-    pub(crate) fn reconciling(mut self, reconciling: bool) -> Self {
-        self.reconciling = reconciling;
-        self
-    }
-
-    pub fn error(mut self, error: Option<String>) -> Self {
-        self.error = error;
-        self
-    }
-
-    pub fn items(mut self, items: Vec<MigrationRunRecord>) -> Self {
-        self.items = items;
-        self
+    crate::ui::setters! {
+        pub open: bool;
+        pub open_epoch: u64;
+        pub loading: bool;
+        pub error: Option<String>;
+        pub items: Vec<MigrationRunRecord>;
+        pub(crate) viewport_height: f32;
+        pub(crate) reconciling: bool;
     }
 
     pub fn selected(mut self, id: Option<String>) -> Self {
         self.selected_id = id;
-        self
-    }
-
-    pub fn on_open(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_select(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
-    }
-
-    /// Only meaningful for a Data Sync dialog; the host decides whether to
-    /// accept. A refused reconciliation keeps the dialog open (React closes it
-    /// only when `onReconcile` resolves true).
-    pub fn on_reconcile(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_reconcile = Some(Rc::new(f));
         self
     }
 
@@ -216,16 +176,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .variant(ButtonVariant::Outline)
             .control_size(ControlSize::Mini)
             .icon(&icons::ICON_CLOCK)
-            .label_with(move |_, ink| {
-                text(label)
-                    .font(rune::TextStyle::new(12.0, 600.0).lh(16.0))
-                    .color(ink)
-            })
+            .label_with(move |_, ink| styled_text(label, typography::SMALL_SEMIBOLD, ink))
             .build(k)
             .h(24.0)
             .px(9.0)
             .key(TRIGGER_KEY);
-        if let Some(on_open) = &self.on_open {
+        if let Some(on_open) = &self.callbacks.on_open {
             let activated = Rc::clone(on_open);
             let clicked = Rc::clone(on_open);
             trigger = trigger.on_press_tx(move |state: &mut S, tx| {
@@ -244,11 +200,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         // Dialog::build mounts nothing without a dismissal policy; install a
         // no-op when the caller did not wire one.
         let close: Action<S> = self
+            .callbacks
             .on_close
             .clone()
             .unwrap_or_else(|| Rc::new(|_state: &mut S| {}));
         let close_action = close;
-        let mut dialog = Dialog::new("migration-run-history-dialog", t("migrationHistory.title"))
+        let dialog = Dialog::new("migration-run-history-dialog", t("migrationHistory.title"))
             .open(true)
             .open_epoch(self.open_epoch)
             .fit()
@@ -265,15 +222,11 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     /// The scrollable list, mutual loading/error/empty states and the selected
     /// run's detail panel.
     fn body(&self, k: &'static Kit, dark: bool) -> El {
-        let mut body = col().key("migration-run-history").w_full().min_w(0.0);
+        let mut body = crate::ui::layout::flexible_column("migration-run-history");
 
         if self.loading || self.reconciling {
             body = body.child(
-                row()
-                    .key("migration-run-loading")
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
+                crate::ui::layout::aligned_row("migration-run-loading", 8.0)
                     .padding(16.0)
                     .child(
                         Spinner::new("migration-run-loading-spinner")
@@ -282,10 +235,8 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                             .build(dark),
                     )
                     .child(
-                        text(t("common.loading"))
-                            .key("migration-run-loading-label")
-                            .font(k.ty.text_small)
-                            .color(k.c.text_muted),
+                        typography::secondary(k, t("common.loading"))
+                            .key("migration-run-loading-label"),
                     ),
             );
         }
@@ -301,10 +252,8 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
         if !self.loading && self.error.is_none() && self.items.is_empty() {
             body = body.child(
-                text(t("migrationHistory.empty"))
+                typography::secondary(k, t("migrationHistory.empty"))
                     .key("migration-run-empty")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
                     .padding(16.0)
                     .wrap(),
             );
@@ -328,16 +277,13 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     /// committed/selected counts.
     fn row(&self, run: &MigrationRunRecord, k: &'static Kit) -> El {
         let row_key = format!("migration-run-{}", run.id);
-        let mut row_el = row()
-            .key(row_key.clone())
-            .w_full()
-            .min_w(0.0)
+        let mut row_el = crate::ui::layout::flexible_row(row_key.clone())
             .gap(12.0)
             .padding(12.0)
             .items_start()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .hover(k.c.hover);
-        if let Some(on_select) = &self.on_select {
+        if let Some(on_select) = &self.callbacks.on_select {
             let id = run.id.clone();
             let action = on_select.clone();
             let clicked_id = id.clone();
@@ -355,25 +301,25 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                 .min_w(0.0)
                 .gap(0.0)
                 .child(
-                    text(format!("{} · {}", run.status, run.phase))
-                        .key(format!("migration-run-status-{}", run.id))
-                        .font(k.ty.text_small.lh(16.0))
-                        .color(k.c.text_base)
-                        .spans(vec![Span::new(0, run.status.len()).weight(700.0)])
-                        .wrap(),
+                    k.base_text(
+                        format!("{} · {}", run.status, run.phase),
+                        k.ty.text_small.lh(16.0),
+                    )
+                    .key(format!("migration-run-status-{}", run.id))
+                    .spans(vec![Span::new(0, run.status.len()).weight(700.0)])
+                    .wrap(),
                 )
                 .child(
-                    text(format_last_connected(Some(&run.started_at)))
-                        .key(format!("migration-run-time-{}", run.id))
-                        .font(k.ty.text_small.lh(16.0))
-                        .color(k.c.text_muted),
+                    k.muted_text(
+                        format_last_connected(Some(&run.started_at)),
+                        k.ty.text_small.lh(16.0),
+                    )
+                    .key(format!("migration-run-time-{}", run.id)),
                 ),
         );
         row_el.child(
-            text(format!("{}/{}", run.committed_count, run.selected_count))
-                .key(format!("migration-run-count-{}", run.id))
-                .font(k.ty.text_small)
-                .color(k.c.text_base),
+            typography::body(k, format!("{}/{}", run.committed_count, run.selected_count))
+                .key(format!("migration-run-count-{}", run.id)),
         )
     }
 
@@ -387,32 +333,28 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .gap(0.0)
             .mx(12.0)
             .my(12.0)
-            .radius(4.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.layer_02)
+            .framed(k, 4.0, k.c.layer_02)
             .padding(12.0)
             .child(
-                text(format!(
-                    "{}: {}",
-                    t("migrationHistory.outcome"),
-                    run.outcome
-                ))
+                k.base_text(
+                    format!("{}: {}", t("migrationHistory.outcome"), run.outcome),
+                    k.ty.text_small.lh(16.0),
+                )
                 .key("migration-run-detail-outcome")
-                .font(k.ty.text_small.lh(16.0))
-                .color(k.c.text_base)
                 .wrap(),
             )
             .child(
-                text(format!(
-                    "{}: {} / {} / {}",
-                    t("migrationHistory.counts"),
-                    run.committed_count,
-                    run.failed_count,
-                    run.conflict_count
-                ))
+                k.base_text(
+                    format!(
+                        "{}: {} / {} / {}",
+                        t("migrationHistory.counts"),
+                        run.committed_count,
+                        run.failed_count,
+                        run.conflict_count
+                    ),
+                    k.ty.text_small.lh(16.0),
+                )
                 .key("migration-run-detail-counts")
-                .font(k.ty.text_small.lh(16.0))
-                .color(k.c.text_base)
                 .wrap(),
             );
 
@@ -435,15 +377,16 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
         if let Some(profile) = &run.profile_id {
             detail = detail.child(
-                text(format!(
-                    "{}: {} @ {}",
-                    t("migrationHistory.profile"),
-                    profile,
-                    run.profile_revision.as_deref().unwrap_or("")
-                ))
+                typography::body(
+                    k,
+                    format!(
+                        "{}: {} @ {}",
+                        t("migrationHistory.profile"),
+                        profile,
+                        run.profile_revision.as_deref().unwrap_or("")
+                    ),
+                )
                 .key("migration-run-detail-profile")
-                .font(k.ty.text_small)
-                .color(k.c.text_base)
                 .wrap(),
             );
         }
@@ -458,7 +401,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
 
         let can_reconcile = self.operation == MigrationOperation::DataSync
             && run.outcome == "unknown"
-            && self.on_reconcile.is_some();
+            && self.callbacks.on_reconcile.is_some();
         if can_reconcile {
             detail = detail.child(
                 col()
@@ -467,11 +410,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                     .pt(12.0)
                     .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
                     .child(
-                        text(t("migrationHistory.syncUnknownHint"))
-                            .key("migration-run-detail-sync-unknown-hint")
-                            .font(k.ty.text_small.lh(16.0))
-                            .color(k.c.text_muted)
-                            .wrap(),
+                        k.muted_text(
+                            t("migrationHistory.syncUnknownHint"),
+                            k.ty.text_small.lh(16.0),
+                        )
+                        .key("migration-run-detail-sync-unknown-hint")
+                        .wrap(),
                     )
                     .child(row().child(self.reconcile_button(k, run))),
             );
@@ -480,19 +424,14 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     }
 
     fn rollback(&self, k: &'static Kit, run: &MigrationRunRecord, display: &RollbackDisplay) -> El {
-        let mut wrap = row()
-            .key("migration-history-rollback-outcome")
-            .w_full()
-            .min_w(0.0)
-            .gap(0.0)
-            .center_y()
-            // Rune has no data-* API; `label` mirrors data-outcome.
-            .label(run.rollback_outcome.clone());
-        wrap = wrap.child(
-            text(format!("{}: ", t("migrationHistory.rollback")))
-                .font(k.ty.text_small.lh(16.0))
-                .color(k.c.text_base),
-        );
+        let mut wrap =
+            crate::ui::layout::flexible_aligned_row("migration-history-rollback-outcome", 0.0)
+                // Rune has no data-* API; `label` mirrors data-outcome.
+                .label(run.rollback_outcome.clone());
+        wrap = wrap.child(k.base_text(
+            format!("{}: ", t("migrationHistory.rollback")),
+            k.ty.text_small.lh(16.0),
+        ));
         wrap = wrap.child(
             text(display.label.clone())
                 .key("migration-history-rollback-label")
@@ -518,13 +457,9 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     }
 
     fn reconcile_button(&self, k: &'static Kit, run: &MigrationRunRecord) -> El {
-        let mut primary = k.clone();
-        primary.c.bg_icon_button_contrast = k.c.bg_accent;
-        primary.c.submit_highlight = k.c.bg_accent.alpha(0.0);
+        let primary = crate::ui::kit::accent_submit(k);
         let label = t("migrationHistory.syncReconcile");
-        let mut button = Button::new(label)
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Small)
+        let mut button = button::small(label, ButtonVariant::Submit)
             .disabled(self.reconciling)
             .label_with(move |_, ink| {
                 text(label)
@@ -536,7 +471,12 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .h(28.0)
             .px(8.0)
             .key("migration-run-reconcile");
-        if let Some(on_reconcile) = self.on_reconcile.as_ref().filter(|_| !self.reconciling) {
+        if let Some(on_reconcile) = self
+            .callbacks
+            .on_reconcile
+            .as_ref()
+            .filter(|_| !self.reconciling)
+        {
             let id = run.id.clone();
             let action = on_reconcile.clone();
             let clicked_id = id.clone();

@@ -140,7 +140,7 @@ pub struct ApplyResult {
 pub struct ApplyJobReceipt {
     pub id: String,
     pub kind: String,
-    pub state: crate::migration_job_hydration::JobState,
+    pub state: crate::JobState,
     pub committed: u64,
     pub cancel_requested: bool,
 }

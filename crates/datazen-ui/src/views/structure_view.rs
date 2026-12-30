@@ -29,10 +29,14 @@
 //! VM, loads the schema and maps the edit intent. Until then every reusable
 //! item carries a per-item `#[allow(dead_code)]` with this stage.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_LAYOUT, ICON_LOADER2};
@@ -47,7 +51,6 @@ pub const LOADING_KEY: &str = "structure-view-loading";
 pub const ERROR_KEY: &str = "structure-view-error";
 
 /// React `TableSchema.column`, reduced to what the view paints.
-#[allow(dead_code)] // VM mirror; supplied by the host schema feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StructColumnVm {
     pub name: String,
@@ -59,7 +62,6 @@ pub struct StructColumnVm {
 }
 
 /// React `TableSchema.index`, reduced to the unique/primary/columns fields.
-#[allow(dead_code)] // VM mirror; supplied by the host schema feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StructIndexVm {
     pub is_unique: bool,
@@ -68,7 +70,6 @@ pub struct StructIndexVm {
 }
 
 /// React `TableSchema`, reduced to what `StructureView` reads.
-#[allow(dead_code)] // VM mirror; supplied by the host schema feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TableSchemaVm {
     pub table_name: String,
@@ -80,7 +81,6 @@ pub struct TableSchemaVm {
 
 impl TableSchemaVm {
     /// React `uniqueCols`: columns of unique, non-primary indexes.
-    #[allow(dead_code)] // pure rule; consumed by the badge column and tests.
     pub fn unique_columns(&self) -> Vec<String> {
         self.indexes
             .iter()
@@ -90,7 +90,6 @@ impl TableSchemaVm {
     }
 
     /// React `indexes.filter(i => i.isUnique && !i.isPrimary).length`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn unique_index_count(&self) -> usize {
         self.indexes
             .iter()
@@ -100,7 +99,6 @@ impl TableSchemaVm {
 }
 
 /// Host-owned projection of the props + the loaded schema + highlight.
-#[allow(dead_code)] // VM surface; owned by the connection-page host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StructureViewVm {
     pub db_session_id: String,
@@ -119,7 +117,6 @@ pub struct StructureViewVm {
 impl StructureViewVm {
     /// React's target-column match: first column whose lowercased name equals
     /// the lowercased `targetColumn`.
-    #[allow(dead_code)] // pure helper; consumed by the row highlight and tests.
     pub fn matched_column(&self) -> Option<&str> {
         let target = self.target_column.as_deref()?.to_lowercase();
         let schema = self.schema.as_ref()?;
@@ -133,13 +130,11 @@ impl StructureViewVm {
     /// The effective highlight: the host-owned `highlighted_col` is the sole
     /// source. React clears it after the fade and never re-derives it from
     /// `targetColumn` (which only seeds it on initial load).
-    #[allow(dead_code)] // pure helper; consumed by the row highlight and tests.
     pub fn effective_highlight(&self) -> Option<String> {
         self.highlighted_col.clone()
     }
 
     /// React `t('structView.fields', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn fields_text(&self) -> String {
         let count = self
             .schema
@@ -149,7 +144,6 @@ impl StructureViewVm {
     }
 
     /// React `t('structView.primaryKeys', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn primary_keys_text(&self) -> String {
         let count = self
             .schema
@@ -159,7 +153,6 @@ impl StructureViewVm {
     }
 
     /// React `t('structView.uniqueIndexes', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn unique_indexes_text(&self) -> String {
         let count = self
             .schema
@@ -169,7 +162,6 @@ impl StructureViewVm {
     }
 
     /// React `t('common.indexCount', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn index_count_text(&self) -> String {
         let count = self
             .schema
@@ -179,7 +171,6 @@ impl StructureViewVm {
     }
 
     /// React `t('common.foreignKeyCount', { count })`.
-    #[allow(dead_code)] // pure helper; consumed by the summary bar and tests.
     pub fn foreign_key_count_text(&self) -> String {
         let count = self
             .schema
@@ -190,7 +181,6 @@ impl StructureViewVm {
 }
 
 /// The single host intent the view emits.
-#[allow(dead_code)] // host port; remove when the connection host wires the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StructureViewAction {
     EditStructure { table_name: String },
@@ -274,9 +264,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     let schema = match &vm.schema {
         Some(schema) => schema,
         None => {
-            return col()
-                .key("structure-view-none")
-                .w_full()
+            return layout::full_column("structure-view-none")
                 .h_full()
                 .a11y_hidden()
         }
@@ -287,15 +275,13 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     let pk = &schema.primary_keys;
     let unique = schema.unique_columns();
 
-    let mut root = col().key(ROOT).w_full().grow(1.0).min_h(0.0);
+    let mut root = layout::pane(ROOT);
 
     // ── Header ──────────────────────────────────────────────────────────────
     let mut header = table_header(&schema.table_name, dark);
     if vm.can_edit {
-        let mut edit = Button::new(t("common.editStructure"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Small)
-            .icon(&ICON_LAYOUT);
+        let mut edit =
+            button::small(t("common.editStructure"), ButtonVariant::Outline).icon(&ICON_LAYOUT);
         if let Some(on_action) = on_action.clone() {
             let table = vm.table_name.clone();
             edit = edit.on_press(move |s: &mut S| {
@@ -307,7 +293,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
                 )
             });
         }
-        header = header.child(edit.build(k).key(EDIT_KEY));
+        header = header.child(edit.build_keyed(k, EDIT_KEY));
     }
     root = root.child(header);
 
@@ -317,11 +303,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
             width.max(COLUMN_TABLE_MIN_WIDTH)
         });
     let widths = COLUMN_SHARES.map(|share| share * width);
-    let header_row = row()
-        .key("structure-view-col-header")
-        .w_full()
-        .gap(0.0)
-        .center_y()
+    let header_row = layout::aligned_row("structure-view-col-header", 0.0)
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     let header_row = [
@@ -336,22 +318,14 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     .enumerate()
     .fold(header_row, |acc, (index, label)| {
         acc.child(column_cell(
-            text(label)
-                .key(format!("structure-view-head-{index}"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
+            typography::secondary(k, label).key(format!("structure-view-head-{index}")),
             widths[index],
         ))
     });
     let mut table = col().key(TABLE_KEY).w(width).child(header_row);
     for column in &schema.columns {
         let is_target = highlight.as_deref() == Some(column.name.as_str());
-        let mut tr = row()
-            .key(format!("struct-col-{}", column.name))
-            .w_full()
-            .min_w(0.0)
-            .gap(0.0)
-            .center_y()
+        let mut tr = layout::flexible_aligned_row(format!("struct-col-{}", column.name), 0.0)
             .fill(if is_target {
                 k.c.surface_raised
             } else {
@@ -366,10 +340,8 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
                 },
             );
         tr = tr.child(column_cell(
-            text(column.name.clone())
-                .key(format!("struct-col-name-{}", column.name))
-                .font(k.ty.mono)
-                .color(k.c.text_base),
+            typography::code(k, column.name.clone())
+                .key(format!("struct-col-name-{}", column.name)),
             widths[0],
         ));
         tr = tr.child(column_cell(
@@ -400,10 +372,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
             _ => "—".to_owned(),
         };
         tr = tr.child(column_cell(
-            text(default)
-                .key(format!("struct-col-default-{}", column.name))
-                .font(k.ty.mono)
-                .color(k.c.text_muted),
+            typography::muted_code(k, default).key(format!("struct-col-default-{}", column.name)),
             widths[3],
         ));
         let mut badges = column_cell(
@@ -424,18 +393,14 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
         }
         tr = tr.child(badges);
         tr = tr.child(column_cell(
-            text(column.comment.clone().unwrap_or_default())
-                .key(format!("struct-col-comment-{}", column.name))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
+            typography::secondary(k, column.comment.clone().unwrap_or_default())
+                .key(format!("struct-col-comment-{}", column.name)),
             widths[5],
         ));
         table = table.child(tr);
     }
     root = root.child(
-        row()
-            .key("structure-view-table-scroll")
-            .w_full()
+        layout::full_row("structure-view-table-scroll")
             .grow(1.0)
             .min_h(0.0)
             .scroll_xy()
@@ -447,18 +412,14 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
 
 pub(super) fn table_header(table_name: &str, dark: bool) -> El {
     let k = kit(dark);
-    row()
-        .key("structure-view-header")
-        .w_full()
+    layout::full_row("structure-view-header")
         .px(16.0)
         .py(12.0)
         .gap(8.0)
         .center_y()
         .child(
-            text(table_name.to_owned())
+            k.base_text(table_name.to_owned(), rune::TextStyle::new(16.0, 600.0))
                 .key("structure-view-table-name")
-                .font(rune::TextStyle::new(16.0, 600.0))
-                .color(k.c.text_base)
                 .truncate(),
         )
         .child(row().grow(1.0))
@@ -466,9 +427,7 @@ pub(super) fn table_header(table_name: &str, dark: bool) -> El {
 
 pub(super) fn summary_body(vm: &StructureViewVm, dark: bool) -> El {
     let k = kit(dark);
-    row()
-        .key(SUMMARY_KEY)
-        .w_full()
+    layout::full_row(SUMMARY_KEY)
         .gap(12.0)
         .px(14.0)
         .py(10.0)
@@ -476,36 +435,11 @@ pub(super) fn summary_body(vm: &StructureViewVm, dark: bool) -> El {
         .fill(k.c.layer_02)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .flex_wrap()
-        .child(
-            text(vm.fields_text())
-                .key("structure-view-fields")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(vm.primary_keys_text())
-                .key("structure-view-pks")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(vm.unique_indexes_text())
-                .key("structure-view-uniques")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(vm.index_count_text())
-                .key("structure-view-indexes")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
-        .child(
-            text(vm.foreign_key_count_text())
-                .key("structure-view-fks")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        )
+        .child(typography::caption(k, vm.fields_text()).key("structure-view-fields"))
+        .child(typography::caption(k, vm.primary_keys_text()).key("structure-view-pks"))
+        .child(typography::caption(k, vm.unique_indexes_text()).key("structure-view-uniques"))
+        .child(typography::caption(k, vm.index_count_text()).key("structure-view-indexes"))
+        .child(typography::caption(k, vm.foreign_key_count_text()).key("structure-view-fks"))
 }
 
 pub(super) fn badge(label: &str, key: &str, k: &rune_kit::Kit) -> El {
@@ -515,37 +449,21 @@ pub(super) fn badge(label: &str, key: &str, k: &rune_kit::Kit) -> El {
         .py(2.0)
         .radius(4.0)
         .fill(k.c.layer_02)
-        .child(
-            text(label.to_owned())
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_accent),
-        )
+        .child(typography::accent_caption(k, label.to_owned()))
 }
 
 fn loading_body(dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(LOADING_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    layout::pane(LOADING_KEY)
         .center()
         .gap(8.0)
         .child(icon(&ICON_LOADER2, 18.0).color(k.c.text_muted))
-        .child(
-            text(t("common.loadingTableStructure"))
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(typography::secondary(k, t("common.loadingTableStructure")))
 }
 
 fn error_body<S: 'static>(error: &str, dark: bool) -> El {
     let k = kit(dark);
-    col()
-        .key(ERROR_KEY)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    layout::pane(ERROR_KEY)
         .center()
         .child(CopyableError::new("structure-view-error-copy", error.to_owned()).build::<S>(k))
 }

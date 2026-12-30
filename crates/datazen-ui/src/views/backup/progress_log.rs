@@ -70,10 +70,15 @@
 //!   whether or not the glyphs are wider than the box. S1 already
 //!   documents that nothing here measures text.
 
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
+use rune::{col, icon, row, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 use rune_kit::Kit;
 
 use super::progress_log_state::ROW_HEIGHT;
@@ -103,18 +108,13 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
         }
     }
 
-    /// React `copied`: show `backup.logCopied` instead of `backup.copyLog`.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
-    }
-
-    /// React `shouldAutoScroll.current`, rendered as the scroll box's
-    /// `stick_bottom`. The host updates it from
-    /// [`super::progress_log_state::ProgressLogState::on_scroll`].
-    pub fn auto_scroll(mut self, auto_scroll: bool) -> Self {
-        self.auto_scroll = auto_scroll;
-        self
+    crate::ui::setters! {
+        /// React `copied`: show `backup.logCopied` instead of `backup.copyLog`.
+        pub copied: bool;
+        /// React `shouldAutoScroll.current`, rendered as the scroll box's
+        /// `stick_bottom`. The host updates it from
+        /// [`super::progress_log_state::ProgressLogState::on_scroll`].
+        pub auto_scroll: bool;
     }
 
     /// The copy button's press. The host copies [`super::progress_log_state::copy_text`]
@@ -129,7 +129,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
     /// body.
     pub fn build(self, k: &Kit) -> El {
         if self.lines.is_empty() {
-            return col().key("backup-progress-log-spacer").grow(1.0).min_h(0.0);
+            return col().key("backup-progress-log-spacer").flex_height();
         }
         let copy = self
             .on_copy
@@ -143,9 +143,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
         let count = lines.len();
         let row_h = ROW_HEIGHT as f32;
         let ink = k.c.text_muted;
-        let rows = col()
-            .key("backup-progress-log-rows")
-            .w_full()
+        let rows = layout::full_column("backup-progress-log-rows")
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
@@ -153,31 +151,20 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                 |_state: &S, index| Cow::Owned(format!("backup-progress-log-line-{index}")),
                 move |_state: &S, index| {
                     let line = lines.get(index).cloned().unwrap_or_default();
-                    text(line)
-                        .font(TextStyle::new(11.0, 400.0).mono().lh(row_h))
-                        .color(ink)
+                    styled_text(line, TextStyle::new(11.0, 400.0).mono().lh(row_h), ink)
                         .h(row_h)
                         .truncate()
                 },
             );
-        col()
-            .key("backup-progress-log-wrap")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        layout::pane("backup-progress-log-wrap")
             .mb(12.0)
             .child(
-                row()
-                    .key("backup-progress-log-header")
-                    .w_full()
+                layout::full_row("backup-progress-log-header")
                     .mb(4.0)
                     .center_y()
                     .child(
-                        text(t("backup.progressLog").to_owned())
-                            .font(k.ty.small_medium)
-                            .color(k.c.text_faint)
-                            .grow(1.0)
-                            .min_w(0.0),
+                        k.faint_text(t("backup.progressLog").to_owned(), k.ty.small_medium)
+                            .flex_width(),
                     )
                     .child(
                         row()
@@ -190,24 +177,14 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                             .hover(k.c.hover)
                             .on_press_tx(move |state: &mut S, tx: &mut Tx| copy(state, tx))
                             .child(icon(&ICON_COPY, 12.0).color(k.c.text_faint))
-                            .child(
-                                text(label.to_owned())
-                                    .font(k.ty.small)
-                                    .color(k.c.text_faint),
-                            ),
+                            .child(k.faint_text(label.to_owned(), k.ty.small)),
                     ),
             )
             .child(
-                col()
-                    .key("backup-progress-log")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
+                layout::pane("backup-progress-log")
                     .px(8.0)
                     .py(4.0)
-                    .radius(6.0)
-                    .fill(k.c.layer_01)
-                    .border(1.0, k.c.border_base)
+                    .framed(k, 6.0, k.c.layer_01)
                     .scroll(ScrollSpec {
                         stick_bottom: self.auto_scroll,
                     })

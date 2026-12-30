@@ -70,8 +70,8 @@
 // The onboarding wizard host (the T114 shell's `footer` seat) is the
 // production consumer; until the window track wires it, this crate's audit
 // is the only caller.
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
 use rune::{icon, row, text, El, TextStyle};
@@ -147,52 +147,26 @@ impl<S: 'static> WizardFooter<S> {
         }
     }
 
-    /// `canContinue`.
-    pub fn can_continue(mut self, can_continue: bool) -> Self {
-        self.can_continue = can_continue;
-        self
+    crate::ui::setters! {
+        /// `canContinue`.
+        pub can_continue: bool;
+        /// `showContinue`.
+        pub show_continue: bool;
+        /// `showFinish`.
+        pub show_finish: bool;
+        /// `busy` (React default `false`).
+        pub busy: bool;
     }
 
-    /// `showContinue`.
-    pub fn show_continue(mut self, show_continue: bool) -> Self {
-        self.show_continue = show_continue;
-        self
-    }
-
-    /// `showFinish`.
-    pub fn show_finish(mut self, show_finish: bool) -> Self {
-        self.show_finish = show_finish;
-        self
-    }
-
-    /// `busy` (React default `false`).
-    pub fn busy(mut self, busy: bool) -> Self {
-        self.busy = busy;
-        self
-    }
-
-    /// `onSkip`.
-    pub fn on_skip(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_skip = Some(Rc::new(f));
-        self
-    }
-
-    /// `onBack`.
-    pub fn on_back(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_back = Some(Rc::new(f));
-        self
-    }
-
-    /// `onContinue`.
-    pub fn on_continue(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_continue = Some(Rc::new(f));
-        self
-    }
-
-    /// `onFinish`.
-    pub fn on_finish(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_finish = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// `onSkip`.
+        on_skip(&mut S);
+        /// `onBack`.
+        on_back(&mut S);
+        /// `onContinue`.
+        on_continue(&mut S);
+        /// `onFinish`.
+        on_finish(&mut S);
     }
 
     /// Paint the footer. `dark` drives the kit tokens; the shared chrome
@@ -260,7 +234,7 @@ impl<S: 'static> WizardFooter<S> {
             if let Some(on_back) = on_back {
                 back = back.on_press(move |s: &mut S| on_back(s));
             }
-            actions = actions.child(back.build(&k).key("onboarding-back"));
+            actions = actions.child(back.build_keyed(&k, "onboarding-back"));
         }
         // Continue — step 1 of a non-manual entry, gated by completeness.
         if show_continue {
@@ -271,11 +245,10 @@ impl<S: 'static> WizardFooter<S> {
             if let Some(on_continue) = on_continue {
                 continue_ = continue_.on_press(move |s: &mut S| on_continue(s));
             }
-            actions = actions.child(
-                continue_
-                    .build(&super::onboarding_layout::primary_kit(k))
-                    .key("onboarding-continue"),
-            );
+            actions = actions.child(continue_.build_keyed(
+                &super::onboarding_layout::primary_kit(k),
+                "onboarding-continue",
+            ));
         }
         // Finish — S2, gated by the AI draft's saving state.
         if show_finish {
@@ -286,11 +259,10 @@ impl<S: 'static> WizardFooter<S> {
             if let Some(on_finish) = on_finish {
                 finish = finish.on_press(move |s: &mut S| on_finish(s));
             }
-            actions = actions.child(
-                finish
-                    .build(&super::onboarding_layout::primary_kit(k))
-                    .key("onboarding-finish"),
-            );
+            actions = actions.child(finish.build_keyed(
+                &super::onboarding_layout::primary_kit(k),
+                "onboarding-finish",
+            ));
         }
 
         // React <footer>: `flex shrink-0 items-center gap-4 border-t

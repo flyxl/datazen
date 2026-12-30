@@ -1,6 +1,5 @@
 //! R39 structured Quick Look extension. No entry or state registration.
 //! Only an already-attested driver String may be classified by this module.
-#![allow(dead_code)]
 
 use crate::{
     components::data_table::detail_panel::OwnedValue,

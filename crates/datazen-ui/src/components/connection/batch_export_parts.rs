@@ -6,7 +6,10 @@
 //! dialog module (not children) so neither file alone crosses the 800-line
 //! limit; the dialog owns the data model and passes its VM plus callbacks in.
 
-use rune::{col, row, text, El, ScrollSpec, Tx};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
+use rune::{row, text, El, ScrollSpec, Tx};
 use rune_kit::{Kit, Placement};
 
 use super::batch_export_dialog::{
@@ -68,41 +71,29 @@ impl<S: 'static> TableSelection<'_, S> {
             clear_all = clear_all.on_press(move |s: &mut S| cb(s));
         }
 
-        let header = row()
-            .key(format!("{key}-tables-header"))
-            .w_full()
-            .min_w(0.0)
+        let header = layout::flexible_row(format!("{key}-tables-header"))
             .items_center()
             .justify_between()
             .gap(8.0)
             .mb(4.0)
             .child(
-                text(t("batchExport.selectTables"))
-                    .key(format!("{key}-tables-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("batchExport.selectTables"))
+                    .key(format!("{key}-tables-label")),
             )
             .child(row().gap(8.0).shrink().child(select_all).child(clear_all));
 
-        let mut list = col()
-            .key(format!("{key}-table-list"))
-            .w_full()
-            .min_w(0.0)
+        let mut list = layout::flexible_column(format!("{key}-table-list"))
             .max_h(160.0)
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base)
+            .framed(k, k.radius.md, k.c.surface_base)
             .padding(8.0);
 
         if vm.tables.is_empty() {
             list = list.child(
-                text(t("batchExport.noTablesSelected"))
-                    .key(format!("{key}-tables-empty"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
+                typography::faint_caption(k, t("batchExport.noTablesSelected"))
+                    .key(format!("{key}-tables-empty")),
             );
         } else {
             for name in &vm.tables {
@@ -119,10 +110,7 @@ impl<S: 'static> TableSelection<'_, S> {
             }
         }
 
-        col()
-            .key(format!("{key}-table-section"))
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_column(format!("{key}-table-section"))
             .child(header)
             .child(list)
     }
@@ -186,16 +174,13 @@ impl<S: 'static> FormatSelector<'_, S> {
         } else {
             vec![DataFormat::Csv]
         };
-        let labels: Vec<&str> = formats.iter().map(|f| f.label()).collect();
-        let values: Vec<&str> = formats.iter().map(|f| f.value()).collect();
-
         let field_key = format!("{key}-format-field");
-        let mut select = Select::new(&field_key, &labels)
-            .values(&values)
-            .current(Some(vm.data_format.label()))
-            .label(t("batchExport.format"))
-            .open(vm.format_open)
-            .disabled(vm.format_disabled());
+        let mut select =
+            Select::from_pairs(&field_key, formats.iter().map(|f| (f.value(), f.label())))
+                .current(Some(vm.data_format.label()))
+                .label(t("batchExport.format"))
+                .open(vm.format_open)
+                .disabled(vm.format_disabled());
         if vm.format_open {
             let window = rune::memo::window_layout(&format!("{key}-layer"));
             let trigger = rune::memo::window_layout(&format!("{field_key}-trigger"));
@@ -228,16 +213,9 @@ impl<S: 'static> FormatSelector<'_, S> {
             });
         }
 
-        col()
-            .key(format!("{key}-format"))
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
+        layout::flexible_stack(format!("{key}-format"), 4.0)
             .child(
-                text(t("batchExport.format"))
-                    .key(format!("{key}-format-label"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("batchExport.format")).key(format!("{key}-format-label")),
             )
             .child(select.build(k, layer))
     }

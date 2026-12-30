@@ -2,12 +2,10 @@
 //!
 //! Capabilities are a compile-time property of the form factor. Consumers
 //! branch on these tables, never on a runtime form check. Desktop sections
-//! are every id in [`crate::settings_state::SETTINGS_SECTIONS`] (React
+//! are every id in [`crate::settings_catalog::SETTINGS_SECTIONS`] (React
 //! `ALL_SETTINGS_SECTIONS`). Web is the five shared sections only.
 
-#![allow(dead_code)]
-
-use crate::settings_state::SETTINGS_SECTIONS;
+use crate::settings_catalog::{DESKTOP_SETTINGS_SECTIONS, SETTINGS_SECTIONS};
 
 /// `PlatformCapabilities.versionSource`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,23 +44,6 @@ pub const WEB_CAPABILITIES: PlatformCapabilities = PlatformCapabilities {
     updater: false,
     version_source: VersionSource::BuildConstant,
 };
-
-/// Ids of [`SETTINGS_SECTIONS`], which is how React builds
-/// `ALL_SETTINGS_SECTIONS`.
-const DESKTOP_SETTINGS_SECTIONS: &[&str] = &[
-    "general",
-    "appearance",
-    "dataBrowsing",
-    "editor",
-    "behavior",
-    "logging",
-    "ai",
-    "prompts",
-    "mcpServer",
-    "mcpClient",
-    "tunnels",
-    "extensions",
-];
 
 /// True when the desktop table still lists every settings section, in order.
 pub fn desktop_sections_match_settings() -> bool {

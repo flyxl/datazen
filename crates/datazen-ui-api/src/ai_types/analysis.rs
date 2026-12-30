@@ -20,23 +20,14 @@ pub struct DiagnosisResult {
     pub changes: Vec<String>,
 }
 
-/// React `Bottleneck.severity = 'high' | 'medium' | 'low'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BottleneckSeverity {
-    High,
-    Medium,
-    Low,
-}
-
-impl BottleneckSeverity {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::High => "high",
-            Self::Medium => "medium",
-            Self::Low => "low",
-        }
+wire_enum! {
+    /// React `Bottleneck.severity = 'high' | 'medium' | 'low'`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum BottleneckSeverity {
+        High => "high",
+        Medium => "medium",
+        Low => "low",
     }
 }
 

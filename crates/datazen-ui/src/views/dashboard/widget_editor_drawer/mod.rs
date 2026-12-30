@@ -165,6 +165,9 @@ pub use state::{
     ConnectionOptionVm, WidgetDraftVm, WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm,
 };
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, row, text, Color, El, TextStyle};
@@ -203,13 +206,16 @@ const SAVE_KEY: &str = "widget-editor-save";
 /// every field-level transition flows through it, so the host wires one
 /// closure instead of one per control.
 pub type DrawerStateFn<S> = Rc<dyn Fn(&mut S) -> &mut WidgetEditorDrawerState>;
+/// On expired ownership, the host supplies its detached text buffer. Non-text
+/// events may only mutate forms returned by the success branch.
+type GuardedState<S> =
+    Rc<dyn Fn(&mut S) -> Result<&mut WidgetEditorDrawerState, &mut rune::TextEdit>>;
 type ActionFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 type CloseFn<S> = Rc<dyn Fn(&mut S, &mut rune::Tx) + 'static>;
 type SaveFn<S> = Rc<dyn Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static>;
 
 /// Builder for the drawer, generic over the app state `S` that owns the
 /// state slice (the ported-dialog pattern of T018/T112/T175).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub struct WidgetEditorDrawer<'a, S: 'static> {
     state: &'a WidgetEditorDrawerState,
     /// React's `userWorkflows` prop.
@@ -224,7 +230,7 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
     stock_axes: Option<(&'a [String], El)>,
     stock_save_ready: bool,
     show_view_mode: bool,
-    state_fn: Option<DrawerStateFn<S>>,
+    state_fn: Option<GuardedState<S>>,
     on_close: Option<CloseFn<S>>,
     on_open_workflow_editor: Option<ActionFn<S>>,
     on_save: Option<SaveFn<S>>,
@@ -235,7 +241,6 @@ pub struct WidgetEditorDrawer<'a, S: 'static> {
     on_monitor_revoke: Option<ActionFn<S>>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 /// Geometry only. Callers supply their actual fields and admitted actions.
 pub(super) fn mount_drawer_shell(layer: &mut Vec<El>, panel: El) {
     layer.push(
@@ -273,9 +278,7 @@ pub(super) fn drawer_panel(k: &Kit, header: El, body: El, footer: El) -> El {
 }
 
 pub(super) fn drawer_header(k: &Kit, title: &str, close: El) -> El {
-    row()
-        .key(format!("{ROOT_KEY}-header"))
-        .w_full()
+    layout::full_row(format!("{ROOT_KEY}-header"))
         .min_h(53.0)
         .shrink()
         .items_center()
@@ -284,18 +287,14 @@ pub(super) fn drawer_header(k: &Kit, title: &str, close: El) -> El {
         .px(HEADER_PX)
         .py(HEADER_PY)
         .child(
-            text(title)
-                .key(format!("{ROOT_KEY}-title"))
-                .font(TextStyle::new(14.0, 600.0))
-                .color(k.c.text_base),
+            k.base_text(title, TextStyle::new(14.0, 600.0))
+                .key(format!("{ROOT_KEY}-title")),
         )
         .child(close)
 }
 
 pub(super) fn drawer_footer(k: &Kit, cancel: El, save: El) -> El {
-    row()
-        .key(format!("{ROOT_KEY}-footer"))
-        .w_full()
+    layout::full_row(format!("{ROOT_KEY}-footer"))
         .min_h(57.0)
         .shrink()
         .items_center()
@@ -340,64 +339,51 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         self
     }
 
-    pub(super) fn stock_save_ready(mut self, ready: bool) -> Self {
-        self.stock_save_ready = ready;
-        self
+    crate::ui::setters! {
+        pub(super) stock_save_ready: bool;
+        pub(super) show_view_mode: bool;
+        pub(super) database_field: El => Some;
+        /// The SQL editor seam: the host-built editing surface (the drawer
+        /// paints it inside React's `h-40` border box; without a slot nothing
+        /// paints there yet).
+        pub sql_editor: El => Some;
     }
 
-    pub(super) fn show_view_mode(mut self, show: bool) -> Self {
-        self.show_view_mode = show;
-        self
+    /// A form that lives as long as the host state.
+    pub fn state_fn(self, get: DrawerStateFn<S>) -> Self {
+        self.guarded_state(move |state| Ok(get(state)))
     }
 
-    pub(super) fn database_field(mut self, field: El) -> Self {
-        self.database_field = Some(field);
-        self
-    }
-
-    /// The SQL editor seam: the host-built editing surface (the drawer
-    /// paints it inside React's `h-40` border box; without a slot nothing
-    /// paints there yet).
-    pub fn sql_editor(mut self, editor: El) -> Self {
-        self.sql_editor = Some(editor);
-        self
-    }
-
-    /// The state projection every field-level transition flows through.
-    pub fn state_fn(mut self, f: DrawerStateFn<S>) -> Self {
-        self.state_fn = Some(f);
-        self
-    }
-
-    /// React `onClose` (the header button and the footer cancel; React's
-    /// scrim has no handler).
-    pub fn on_close(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_tx(move |state, _| f(state))
-    }
-
-    pub(super) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onOpenWorkflowEditor` (the open-workflow-editor link).
-    pub fn on_open_workflow_editor(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_workflow_editor = Some(Rc::new(f));
-        self
-    }
-
-    /// React `onSave` — fires only with a valid payload (a blocked save
-    /// carries no action, React's early `return`).
-    pub fn on_save(self, f: impl Fn(&mut S, WidgetSaveVm) + 'static) -> Self {
-        self.on_save_tx(move |state, payload, _| f(state, payload))
-    }
-
-    pub(super) fn on_save_tx(
+    /// A drawer tied to one replaceable report or SQL draft.
+    pub(super) fn guarded_state(
         mut self,
-        f: impl Fn(&mut S, WidgetSaveVm, &mut rune::Tx) + 'static,
+        get: impl Fn(&mut S) -> Result<&mut WidgetEditorDrawerState, &mut rune::TextEdit> + 'static,
     ) -> Self {
-        self.on_save = Some(Rc::new(f));
+        self.state_fn = Some(Rc::new(get));
         self
+    }
+
+    crate::ui::tx_callbacks! {
+        /// React `onClose` (the header button and the footer cancel; React's
+        /// scrim has no handler).
+        on_close()
+        pub(super) on_close_tx;
+    }
+
+    crate::ui::callbacks! {
+        /// React `onOpenWorkflowEditor` (the open-workflow-editor link).
+        on_open_workflow_editor(&mut S);
+        /// The T146 card's authorize press (`change(false)`'s dispatch).
+        on_monitor_authorize(&mut S);
+        /// The T146 card's revoke press (`change(true)`'s dispatch).
+        on_monitor_revoke(&mut S);
+    }
+
+    crate::ui::tx_callbacks! {
+        /// React `onSave` — fires only with a valid payload (a blocked save
+        /// carries no action, React's early `return`).
+        on_save(value: WidgetSaveVm)
+        pub(super) on_save_tx;
     }
 
     pub(super) fn edit_modal(mut self, error: Option<&'static str>) -> Self {
@@ -406,21 +392,8 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         self
     }
 
-    pub(super) fn monitor_dirty(mut self, dirty: bool) -> Self {
-        self.monitor_dirty = dirty;
-        self
-    }
-
-    /// The T146 card's authorize press (`change(false)`'s dispatch).
-    pub fn on_monitor_authorize(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_monitor_authorize = Some(Rc::new(f));
-        self
-    }
-
-    /// The T146 card's revoke press (`change(true)`'s dispatch).
-    pub fn on_monitor_revoke(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_monitor_revoke = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        pub(super) monitor_dirty: bool;
     }
 
     /// Paints the drawer into `layer`; nothing at all while closed (React's
@@ -468,11 +441,14 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             let on_close = Rc::clone(on_close);
             close = close.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
         }
-        let close = close.build(k).key(if self.edit_modal {
-            "dashboard-widget-title-close".to_owned()
-        } else {
-            format!("{ROOT_KEY}-close")
-        });
+        let close = close.build_keyed(
+            k,
+            if self.edit_modal {
+                "dashboard-widget-title-close".to_owned()
+            } else {
+                format!("{ROOT_KEY}-close")
+            },
+        );
 
         let header = drawer_header(
             k,
@@ -506,9 +482,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The footer cancel: `variant="ghost" className="h-8 px-3 text-xs"`.
     fn cancel_button(&self, k: &Kit) -> El {
-        let mut cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large); // React h-8 (the area mapping)
+        let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost); // React h-8 (the area mapping)
         if let Some(on_close) = self.on_close.as_ref() {
             let on_close = Rc::clone(on_close);
             cancel = cancel.on_press_tx(move |s: &mut S, tx| on_close(s, tx));

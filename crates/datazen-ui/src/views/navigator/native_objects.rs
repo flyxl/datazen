@@ -6,7 +6,7 @@ use datazen_ui_api::native_navigator_objects::{
     Attachment, ObjectTarget, Operation, Pending, Reply, Request, SchemaObject,
 };
 use datazen_ui_api::{Catalog, ObjectKind as SchemaKind, TabKind};
-use rune::{col, El, PointerPress};
+use rune::{El, PointerPress};
 
 use super::build_flat_rows::{inputs::DatabaseObject, BuildFlatRowsParams};
 use super::types::NavigatorRow;
@@ -567,9 +567,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
         &mut children,
     );
     Some(
-        col()
-            .key("db-object-host")
-            .w_full()
+        crate::ui::layout::full_column("db-object-host")
             .h_full()
             .min_h(0.0)
             .children(children),

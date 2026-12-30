@@ -1,10 +1,9 @@
+use crate::commands::schema_diff::{
+    identity::{SchemaDiffObjectIdentityVm as Identity, SchemaDiffObjectKindVm},
+    selection::{CatalogLoadState, ObjectSelectionState, ObjectSide},
+};
 use crate::native_transfer_state::{NativeTool, NativeTransferState};
 use crate::state_def::AppState;
-use crate::views::schema_diff::{
-    schema_diff_object_identity::{SchemaDiffObjectIdentityVm as Identity, SchemaDiffObjectKindVm},
-    schema_diff_unified_objects_picker::PickerSide,
-    use_schema_diff_unified_objects::{CatalogLoadState, ObjectSide, UseSchemaDiffUnifiedObjects},
-};
 use datazen_ui_api::{
     native_schema_deploy::{ObjectCatalog, SchemaEndpoint, SchemaEndpoints, SchemaObject},
     native_transfer::TransferCatalog,
@@ -15,9 +14,9 @@ pub(crate) type ObjectSelection = (Vec<SchemaObject>, Vec<SchemaObject>);
 
 #[derive(Default)]
 pub(crate) struct SchemaObjectsForm {
-    pub picker: UseSchemaDiffUnifiedObjects,
+    pub picker: ObjectSelectionState,
     pub error: Option<String>,
-    pub kind_overrides: Vec<(PickerSide, SchemaDiffObjectKindVm)>,
+    pub kind_overrides: Vec<(ObjectSide, SchemaDiffObjectKindVm)>,
     pending: Option<u64>,
     installed: Option<SchemaEndpoints>,
     restore: Option<ObjectSelection>,

@@ -10,14 +10,11 @@ use crate::views::dashboard::dashboard_panel::{RefreshModeVm, RefreshPolicyVm};
 // ---- Refresh vocabulary (types/dashboard.ts, verbatim) ----------------------
 
 /// React `MIN_REFRESH_SEC`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub const MIN_REFRESH_SEC: u32 = 30;
 /// React `REFRESH_WARN_BELOW_SEC`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub const REFRESH_WARN_BELOW_SEC: u32 = 60;
 
 /// React `clampRefreshSec`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn clamp_refresh_sec(n: u32) -> u32 {
     n.max(MIN_REFRESH_SEC)
 }
@@ -25,7 +22,6 @@ pub fn clamp_refresh_sec(n: u32) -> u32 {
 /// React `normalizeRefreshPolicy`: an interval policy keeps a clamped
 /// `refreshSec` (the minimum standing in for a missing one); every other
 /// mode drops it.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn normalize_refresh_policy(refresh: &RefreshPolicyVm) -> RefreshPolicyVm {
     match refresh.mode {
         RefreshModeVm::Interval => RefreshPolicyVm {
@@ -42,7 +38,6 @@ pub fn normalize_refresh_policy(refresh: &RefreshPolicyVm) -> RefreshPolicyVm {
 }
 
 /// React `shouldWarnRefreshSec`: interval mode with a sub-warning interval.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn should_warn_refresh_sec(refresh: &RefreshPolicyVm) -> bool {
     matches!(refresh.mode, RefreshModeVm::Interval)
         && refresh
@@ -51,7 +46,6 @@ pub fn should_warn_refresh_sec(refresh: &RefreshPolicyVm) -> bool {
 }
 
 /// React's `RefreshPreset` — the preset vocabulary the refresh select shows.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefreshPreset {
     Manual,
@@ -61,26 +55,21 @@ pub enum RefreshPreset {
     Custom,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl RefreshPreset {
-    /// The select's option order (React's inline options array).
-    pub const ALL: [Self; 5] = [
-        Self::Manual,
-        Self::OnOpen,
-        Self::Daily,
-        Self::Hourly,
-        Self::Custom,
-    ];
-
-    /// The select's option value (React's wire spelling).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Manual => "manual",
-            Self::OnOpen => "onOpen",
-            Self::Daily => "daily",
-            Self::Hourly => "hourly",
-            Self::Custom => "custom",
+    crate::ui::choice_labels! {
+        /// The select's option value (React's wire spelling).
+        pub fn as_str;
+        /// The option's label key.
+        pub fn label_key;
+        {
+            Manual => ("manual", "dashboard.refreshMode.manual"),
+            OnOpen => ("onOpen", "dashboard.refreshMode.onOpen"),
+            Daily => ("daily", "dashboard.refreshPreset.daily"),
+            Hourly => ("hourly", "dashboard.refreshPreset.hourly"),
+            Custom => ("custom", "dashboard.refreshPreset.custom"),
         }
+        /// The select's option order (React's inline options array).
+        pub const ALL: [Self; 5];
     }
 
     /// Parse the select's value; unknown values fall back to `custom` (the
@@ -94,21 +83,9 @@ impl RefreshPreset {
             _ => Self::Custom,
         }
     }
-
-    /// The option's label key.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Manual => "dashboard.refreshMode.manual",
-            Self::OnOpen => "dashboard.refreshMode.onOpen",
-            Self::Daily => "dashboard.refreshPreset.daily",
-            Self::Hourly => "dashboard.refreshPreset.hourly",
-            Self::Custom => "dashboard.refreshPreset.custom",
-        }
-    }
 }
 
 /// React's `refreshPolicyToPreset`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn refresh_policy_to_preset(mode: RefreshModeVm, sec: Option<u32>) -> RefreshPreset {
     match mode {
         RefreshModeVm::Manual => RefreshPreset::Manual,
@@ -122,7 +99,6 @@ pub fn refresh_policy_to_preset(mode: RefreshModeVm, sec: Option<u32>) -> Refres
 }
 
 /// React's `IntervalUnit`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntervalUnit {
     Days,
@@ -131,18 +107,19 @@ pub enum IntervalUnit {
     Seconds,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl IntervalUnit {
-    /// The select's option order (React's inline options array).
-    pub const ALL: [Self; 4] = [Self::Days, Self::Hours, Self::Minutes, Self::Seconds];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Days => "days",
-            Self::Hours => "hours",
-            Self::Minutes => "minutes",
-            Self::Seconds => "seconds",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        /// The option's label key.
+        pub fn label_key;
+        {
+            Days => ("days", "dashboard.intervalUnit.days"),
+            Hours => ("hours", "dashboard.intervalUnit.hours"),
+            Minutes => ("minutes", "dashboard.intervalUnit.minutes"),
+            Seconds => ("seconds", "dashboard.intervalUnit.seconds"),
         }
+        /// The select's option order (React's inline options array).
+        pub const ALL: [Self; 4];
     }
 
     /// Parse the select's value; unknown values fall back to `seconds`.
@@ -152,16 +129,6 @@ impl IntervalUnit {
             "hours" => Self::Hours,
             "minutes" => Self::Minutes,
             _ => Self::Seconds,
-        }
-    }
-
-    /// The option's label key.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Days => "dashboard.intervalUnit.days",
-            Self::Hours => "dashboard.intervalUnit.hours",
-            Self::Minutes => "dashboard.intervalUnit.minutes",
-            Self::Seconds => "dashboard.intervalUnit.seconds",
         }
     }
 
@@ -178,7 +145,6 @@ impl IntervalUnit {
 
 /// React's `secToUnitAndValue`: the largest unit that divides the interval
 /// exactly (days → hours → minutes), else seconds.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn sec_to_unit_and_value(sec: u32) -> (IntervalUnit, u32) {
     if sec >= 86400 && sec % 86400 == 0 {
         (IntervalUnit::Days, sec / 86400)

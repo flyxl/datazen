@@ -8,45 +8,21 @@ use crate::{
     components::chart::{
         axis_configurator::AxisConfigurator,
         chart_toolbar::ExportFormat,
-        chart_view::{AREA_KEY, OVERLAY_AREA_KEY},
-        native_export::{prepare, save_destination, settle, ChartExportStatus},
+        native_export::{save_destination, settle, snapshot, ChartExportStatus},
         native_pipeline::NativeChartPipeline,
     },
-    AppState, Section,
+    AppState,
 };
 
 use super::step_result_utils::{StatementResult, StepExecutionResult};
 
-#[derive(PartialEq, Eq, Clone)]
-struct ChartOwner {
-    panel: Option<String>,
-    step: String,
-}
-
-impl ChartOwner {
-    fn is_current(&self, state: &AppState) -> bool {
-        state.active == Section::Workflows
-            && state.workflow_active_panel == self.panel
-            && state.workflow_step_chart.contains(&self.step)
-            && state
-                .active_workflow_panel()
-                .and_then(|panel| panel.execution_result())
-                .zip(state.workflow_active_step)
-                .and_then(|(result, index)| result.steps.get(index))
-                .is_some_and(|step| step.step_id == self.step)
-    }
-}
-
-pub(crate) struct ImageExport {
-    id: u64,
-    owner: ChartOwner,
-    status: ChartExportStatus,
-}
+use crate::components::chart::renderers::NativeChartRenderers;
+use crate::state_def::{WorkflowChartExport, WorkflowChartOwner};
 
 fn begin_export(
     state: &mut AppState,
     tx: &mut Tx,
-    owner: ChartOwner,
+    owner: WorkflowChartOwner,
     format: ExportFormat,
     svg: Option<String>,
 ) {
@@ -61,58 +37,32 @@ fn begin_export(
     state.workflow_chart_export_open.remove(&owner.step);
     state.workflow_chart_export_id = state.workflow_chart_export_id.wrapping_add(1);
     let id = state.workflow_chart_export_id;
-    let Some(svg) = svg else {
-        state.workflow_chart_image_export = Some(ImageExport {
-            id,
-            owner,
-            status: ChartExportStatus::Failed("The chart could not be prepared for export.".into()),
-        });
-        return;
-    };
-    state.workflow_chart_image_export = Some(ImageExport {
+    state.workflow_chart_image_export = Some(WorkflowChartExport {
         id,
-        owner: owner.clone(),
-        status: ChartExportStatus::ChoosingFile,
+        owner,
+        status: ChartExportStatus::prepared(&svg),
     });
+    let Some(svg) = svg else { return };
     tx.save_file(
         save_destination(format),
         move |state: &mut AppState, destination, _| {
-            if !state
-                .workflow_chart_image_export
-                .as_ref()
-                .is_some_and(|export| {
-                    export.id == id && matches!(export.status, ChartExportStatus::ChoosingFile)
-                })
-            {
+            let Some(export) = state.workflow_chart_image_export.take_if(|export| {
+                export.id == id && matches!(export.status, ChartExportStatus::ChoosingFile)
+            }) else {
                 return;
-            }
-            state.workflow_chart_image_export = if owner.is_current(state) {
-                settle(
-                    state,
+            };
+            if export.owner.is_current(state) {
+                state.workflow_chart_image_export = settle(
+                    state.desktop.as_mut(),
                     NativeChartExportOwner::Workflow(id),
                     format,
                     svg,
                     destination,
                 )
-                .map(|status| ImageExport { id, owner, status })
-            } else {
-                None
-            };
+                .map(|status| WorkflowChartExport { status, ..export });
+            }
         },
     );
-}
-
-pub(crate) fn finish_export(state: &mut AppState, id: u64, result: Result<(), String>) {
-    if let Some(export) = state
-        .workflow_chart_image_export
-        .as_mut()
-        .filter(|export| export.id == id && matches!(export.status, ChartExportStatus::Saving))
-    {
-        export.status = match result {
-            Ok(()) => ChartExportStatus::Saved,
-            Err(error) => ChartExportStatus::Failed(error),
-        };
-    }
 }
 
 pub(super) fn mount(
@@ -131,7 +81,7 @@ pub(super) fn mount(
     // The chart mirror of the step's statement result (the columns and rows
     // the pipeline reads; non-scalar cells ride as the chart value space's
     // null arm).
-    let chart_result = ChartStatementResult {
+    let chart_result = Rc::new(ChartStatementResult {
         columns: statement
             .columns
             .iter()
@@ -158,7 +108,7 @@ pub(super) fn mount(
                     .collect()
             })
             .collect(),
-    };
+    });
 
     let pipeline = NativeChartPipeline::new(&chart_result);
     let fields = pipeline.infer_fields(&chart_result);
@@ -169,20 +119,15 @@ pub(super) fn mount(
 
     let step_id = step.step_id.clone();
     let chart_key = (state.workflow_active_panel.clone(), step_id.clone());
-    let engines = {
-        let mut retained = state.workflow_chart_renderers.borrow_mut();
-        if retained.as_ref().is_none_or(|(key, _)| key != &chart_key) {
-            *retained = Some((chart_key, Default::default()));
-        }
-        retained
-            .as_ref()
-            .map(|(_, engines)| engines.clone())
-            .unwrap_or_default()
-    };
+    let engines = NativeChartRenderers::retained(
+        &state.workflow_chart_renderers,
+        chart_key,
+        Default::default,
+    );
     let expanded = state.workflow_chart_expanded.contains(&step_id);
     let split = state.workflow_chart_split.contains(&step_id);
     let export_open = state.workflow_chart_export_open.contains(&step_id);
-    let owner = ChartOwner {
+    let owner = WorkflowChartOwner {
         panel: state.workflow_active_panel.clone(),
         step: step_id.clone(),
     };
@@ -192,11 +137,7 @@ pub(super) fn mount(
     let status = export
         .filter(|export| export.owner == owner)
         .map(|export| &export.status);
-    let dimensions = rune::memo::layout_size(if expanded { OVERLAY_AREA_KEY } else { AREA_KEY });
-    let export_engines = engines.clone();
-    let export_result = chart_result.clone();
-    let export_config = config.clone();
-
+    let image = snapshot(&engines, &chart_result, &config, split, expanded, dark);
     let axes = Rc::new(RefCell::new(Vec::new()));
     let axis_layers = Rc::clone(&axes);
     let collapsed = state.workflow_chart_axes_collapsed;
@@ -272,16 +213,7 @@ pub(super) fn mount(
         });
     }
     view = view.on_export_tx(move |state, tx, format| {
-        let svg = dimensions.and_then(|size| {
-            prepare(
-                &export_engines,
-                &export_result,
-                &export_config,
-                split && !expanded,
-                dark,
-                size,
-            )
-        });
+        let svg = image();
         begin_export(state, tx, owner.clone(), format, svg);
     });
     {

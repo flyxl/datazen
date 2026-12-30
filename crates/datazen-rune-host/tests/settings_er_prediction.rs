@@ -1,7 +1,6 @@
 //! A real read-only SQLite attachment and the same Settings and ER views as the native app.
 use datazen::connection::{ConnectionRepository, ConnectionScope};
-use datazen_driver_api::{ConnectionConfig, DatabaseDriver};
-use datazen_driver_sqlite::SqliteDriver;
+use datazen_driver_api::ConnectionConfig;
 use datazen_rune_host::{FileConnectionRepository, LiveAdapter};
 use datazen_ui::{app_poll, start_shared_app_state, view, AppState};
 use rune::{Env, Runtime};
@@ -28,7 +27,7 @@ fn seed(root: &Path) {
         .build()
         .unwrap()
         .block_on(async {
-            let driver = SqliteDriver::new();
+            let driver = datazen_driver_bundle::file::driver();
             let handle = driver.connect(&config(false)).await.unwrap();
             for sql in [
                 "CREATE TABLE users(id INTEGER PRIMARY KEY)",

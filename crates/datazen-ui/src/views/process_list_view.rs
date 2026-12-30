@@ -12,13 +12,17 @@
 //! Navigator owns the live snapshot, confirmation and subsequent refresh.
 //! The standalone view exposes the keyed sort strip for the Rune table base.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, SortDir};
+use rune_kit::{ButtonVariant, SortDir};
 
 use crate::i18n::t;
 use crate::icons::{ICON_LOADER2, ICON_REFRESH, ICON_SKULL};
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::kit::kit;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
@@ -29,7 +33,6 @@ const TOOLBAR_HEIGHT: f32 = 36.0;
 const MIN_TABLE_WIDTH: f32 = 620.0;
 
 /// React `ProcessListCache.columns` / `ColumnInfo` projected into the view.
-#[allow(dead_code)] // VM mirror; supplied by the host result feed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessColumn {
     pub name: String,
@@ -37,7 +40,6 @@ pub struct ProcessColumn {
 }
 
 /// React `QueryResult` reduced to what the table paints.
-#[allow(dead_code)] // VM mirror; supplied by the host result feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProcessResult {
     pub columns: Vec<ProcessColumn>,
@@ -45,7 +47,6 @@ pub struct ProcessResult {
 }
 
 /// React's `PROCESS_COLUMN_LABELS` map (`lib/processListResult.ts`).
-#[allow(dead_code)] // pure mapping; consumed by the column builder and tests.
 pub fn column_label_key(name: &str) -> Option<&'static str> {
     match name {
         "pid" => Some("processList.colPid"),
@@ -60,7 +61,6 @@ pub fn column_label_key(name: &str) -> Option<&'static str> {
 }
 
 /// React `result.columns.findIndex(c => c.name.toLowerCase() === 'pid')`.
-#[allow(dead_code)] // pure helper; consumed by kill gating and tests.
 pub fn pid_column_index(result: &ProcessResult) -> Option<usize> {
     result
         .columns
@@ -71,7 +71,6 @@ pub fn pid_column_index(result: &ProcessResult) -> Option<usize> {
 impl ProcessResult {
     /// React `commandResultColumns(result.columns, t)` with the default set as
     /// fallback when the host supplied no columns.
-    #[allow(dead_code)] // pure helper; consumed by the table builder and tests.
     pub fn columns(&self) -> Vec<Column> {
         let source: Vec<ProcessColumn> = if self.columns.is_empty() {
             [
@@ -117,7 +116,6 @@ impl ProcessResult {
     }
 
     /// React `rows` as table cells; a null cell is shown as an em dash.
-    #[allow(dead_code)] // pure helper; consumed by the table builder and tests.
     pub fn table_rows(&self) -> Vec<Row> {
         let pid_column = pid_column_index(self);
         self.rows
@@ -156,7 +154,6 @@ impl ProcessResult {
 }
 
 /// The full view snapshot the host fills each frame.
-#[allow(dead_code)] // VM surface; owned by the connection-page host.
 #[derive(Clone, Debug, Default)]
 pub struct ProcessListViewVm {
     pub db_session_id: String,
@@ -172,7 +169,6 @@ pub struct ProcessListViewVm {
 
 impl ProcessListViewVm {
     /// React's kill gate: a parsed row, a selected row and a pid column.
-    #[allow(dead_code)] // pure helper; consumed by the kill button and tests.
     pub fn can_kill(&self) -> bool {
         !self.killing && self.highlighted_row.is_some() && self.pid_index().is_some()
     }
@@ -182,7 +178,6 @@ impl ProcessListViewVm {
     }
 
     /// The pid of the highlighted row, after mapping rendered → base order.
-    #[allow(dead_code)] // pure helper; consumed by the kill action and tests.
     pub fn highlighted_pid(&self) -> Option<i64> {
         let result = self.result.as_ref()?;
         let column = self.pid_index()?;
@@ -194,7 +189,6 @@ impl ProcessListViewVm {
 
 /// The rendered row order the table base computes, mirrored so selection maps
 /// back to the host's base-order rows.
-#[allow(dead_code)] // pure helper; consumed by selection and tests.
 pub fn rendered_order(result: &ProcessResult, sort: Option<(usize, SortDir)>) -> Vec<usize> {
     let mut order: Vec<usize> = (0..result.rows.len()).collect();
     if let Some((column, dir)) = sort {
@@ -225,7 +219,6 @@ pub fn rendered_order(result: &ProcessResult, sort: Option<(usize, SortDir)>) ->
 }
 
 /// Intents the host applies; the kill action carries React's confirm copy.
-#[allow(dead_code)] // host port; remove when the connection-page host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcessListAction {
     Refresh,
@@ -242,20 +235,7 @@ pub enum ProcessListAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, ProcessListAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: ProcessListAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Build the panel.
-#[allow(dead_code)] // consumer: the connection-page host (not landed).
 pub fn build<S: 'static>(vm: &ProcessListViewVm, on_action: Option<ActionFn<S>>, dark: bool) -> El {
     build_panel(vm, on_action, true, true, dark)
 }
@@ -323,9 +303,7 @@ fn build_panel<S: 'static>(
             message: kill_message,
             confirm_label: t("processList.kill").to_owned(),
         });
-    let mut kill = Button::new(t("processList.kill"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let mut kill = button::small(t("processList.kill"), ButtonVariant::Ghost)
         .icon(if vm.killing {
             &ICON_LOADER2
         } else {
@@ -335,22 +313,16 @@ fn build_panel<S: 'static>(
     if let (Some(callback), Some(action)) = (on_action.clone(), kill_action) {
         kill = kill.on_press(move |s: &mut S| callback(s, action.clone()));
     }
-    let kill = kill.build(k).key("process-list-kill");
+    let kill = kill.build_keyed(k, "process-list-kill");
 
-    let toolbar = row()
-        .key("process-list-toolbar")
-        .w_full()
+    let toolbar = layout::full_row("process-list-toolbar")
         .h(TOOLBAR_HEIGHT)
         .shrink()
         .px(12.0)
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
-        .child(
-            text(t("common.processList"))
-                .font(TextStyle::new(13.0, 600.0))
-                .color(k.c.text_base),
-        )
+        .child(k.base_text(t("common.processList"), TextStyle::new(13.0, 600.0)))
         .child(
             text(vm.connection_name.clone())
                 .key("process-list-connection")
@@ -364,10 +336,7 @@ fn build_panel<S: 'static>(
         .child(refresh)
         .child(kill);
 
-    let mut body = col()
-        .key("process-list-body")
-        .w_full()
-        .min_w(0.0)
+    let mut body = layout::flexible_column("process-list-body")
         .grow(1.0)
         .min_h(0.0)
         .gap(6.0);
@@ -375,9 +344,7 @@ fn build_panel<S: 'static>(
         body = body.child(CopyableError::new("process-list-error", vm.error.clone()).build::<S>(k));
     }
     if show_sort_controls && !columns.is_empty() {
-        let mut sort_strip = row()
-            .key("process-sort-strip")
-            .w_full()
+        let mut sort_strip = layout::full_row("process-sort-strip")
             .gap(6.0)
             .flex_wrap()
             .center_y();
@@ -411,10 +378,7 @@ fn build_panel<S: 'static>(
             table.on_select(move |s: &mut S, row| callback(s, ProcessListAction::SelectRow(row)));
     }
     body = body.child(
-        row()
-            .key("process-list-horizontal-scroll")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("process-list-horizontal-scroll")
             .min_h(0.0)
             .grow(1.0)
             .scroll_x()
@@ -427,9 +391,7 @@ fn build_panel<S: 'static>(
             ),
     );
 
-    col()
-        .key(ROOT)
-        .w_full()
+    layout::full_column(ROOT)
         .h_full()
         .min_h(0.0)
         .child(toolbar)
@@ -445,14 +407,12 @@ fn icon_button<S: 'static>(
     action: ProcessListAction,
     dark: bool,
 ) -> El {
-    let mut button = Button::new("")
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
+    let mut button = button::small("", ButtonVariant::Ghost)
         .icon(if disabled { &ICON_LOADER2 } else { glyph })
         .help(label)
         .disabled(disabled);
     if !disabled {
         button = button.on_press(emit(on_action, action));
     }
-    button.build(kit(dark)).key(key).label(label)
+    button.build_keyed(kit(dark), key).label(label)
 }

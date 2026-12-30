@@ -6,6 +6,8 @@ use crate::components::query::query_execution_status::{
 use crate::i18n::t;
 use crate::icons;
 use crate::state_def::AppState;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
 use crate::views::query::toolbar::refresh_completion_button;
 use rune::tok::{self, type_};
 use rune::{col, row, text, El, Tx};
@@ -31,9 +33,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
         )
     };
     if state.query_nl2sql.visible {
-        col()
-            .key("query-toolbar-and-nl2sql")
-            .w_full()
+        crate::ui::layout::full_column("query-toolbar-and-nl2sql")
             .min_h(0.0)
             .shrink()
             .child(toolbar)
@@ -44,8 +44,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
 }
 
 pub(super) fn toolbar_button(key: &'static str, label: &str, theme: tok::Theme) -> El {
-    crate::ui::toolbar::compact_action(key, theme)
-        .child(text(label.to_owned()).font(type_::LABEL).color(theme.text))
+    crate::ui::toolbar::compact_action(key, theme).child(typography::label(theme, label.to_owned()))
 }
 
 /// An icon does not replace the button's accessible name or visible-on-hover help.
@@ -238,10 +237,9 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     } else if run_disabled {
         icon.disabled(true).layer_opacity(0.5)
     } else {
-        crate::ui::dialog::focused_enter(
+        crate::ui::dialog::on_activate(
             icon.focusable(true)
-                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-                .on_press_tx(ordinary_run),
+                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark)),
             RUN_KEY.to_owned(),
             ordinary_run,
         )
@@ -290,11 +288,10 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .help(format!("{}: {label}", t("query.executionStrategy.title")));
         if state.query_loading.is_none() && state.native_query.is_none() {
             let toggle = |s: &mut AppState, _: &mut rune::Tx| s.toggle_query_ask();
-            bar = bar.child(crate::ui::dialog::focused_enter(
+            bar = bar.child(crate::ui::dialog::on_activate(
                 button
                     .focusable(true)
-                    .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-                    .on_press_tx(toggle),
+                    .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark)),
                 STRATEGY_KEY.to_owned(),
                 toggle,
             ));
@@ -321,11 +318,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         save
     } else {
         let action = |state: &mut AppState, tx: &mut Tx| state.save_query_file(tx);
-        crate::ui::dialog::focused_enter(
-            save.focusable(true).on_press_tx(action),
-            "editor-save-button".into(),
-            action,
-        )
+        crate::ui::dialog::on_activate(save.focusable(true), "editor-save-button".into(), action)
     });
     if state.has_query_favorite_shortcut_context() {
         bar = bar.child(
@@ -432,7 +425,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                 state.focus_query_tool_editor(tx);
             }
         };
-        bar = bar.child(crate::ui::dialog::focused_enter(
+        bar = bar.child(crate::ui::dialog::on_activate(
             crate::ui::toolbar::ToolbarButton::<AppState>::new(KEY, &label)
                 .icon(&icons::ICON_TERMINAL)
                 .icon_only(true)
@@ -440,8 +433,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                 .build(dark)
                 .size(28.0, 28.0)
                 .focusable(true)
-                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-                .on_press_tx(toggle.clone()),
+                .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark)),
             KEY.to_owned(),
             toggle,
         ));
@@ -492,7 +484,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                         .center_y()
                         .radius(4.0)
                         .fill(crate::ui::theme::colors(dark).accent.alpha(0.15))
-                        .child(text("TX".to_owned()).font(type_::LABEL).color(theme.text)),
+                        .child(typography::label(theme, "TX".to_owned())),
                 );
         } else {
             bar = bar.child(
@@ -519,11 +511,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         "Ctrl+F"
     };
     bar = bar.child(
-        row()
-            .key("sql-find-open")
-            .role("button")
-            .focusable(true)
-            .label(find_label)
+        crate::ui::button::action("sql-find-open", find_label)
             .help(format!("{find_label} ({chord})"))
             .w(28.0)
             .h(28.0)
@@ -555,24 +543,19 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     // those controls at the trailing edge on wide windows and scrollable on narrow ones.
     bar = bar
         .children(safe_mode)
-        .child(
-            row()
-                .key("query-toolbar-spacer")
-                .grow(1.0)
-                .min_w(0.0)
-                .a11y_hidden(),
-        )
+        .child(row().key("query-toolbar-spacer").flex_width().a11y_hidden())
         .child(query_library::controls(state, theme, dark));
     if state.native_query_selected() || state.query_loading_for_editor() {
         bar = bar.child(
-            text(if state.uses_alternate_execute_shortcut() {
-                t("query.nativeExecuteShortcut.runningModR")
-            } else {
-                "Command+Enter runs the statement at the cursor"
-            })
-            .key("query-running-shortcut-hint")
-            .font(type_::LABEL)
-            .color(theme.text_secondary),
+            typography::secondary_label(
+                theme,
+                if state.uses_alternate_execute_shortcut() {
+                    t("query.nativeExecuteShortcut.runningModR")
+                } else {
+                    "Command+Enter runs the statement at the cursor"
+                },
+            )
+            .key("query-running-shortcut-hint"),
         );
     }
     // Keep every existing action reachable on narrow panes instead of
@@ -580,16 +563,14 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
     row()
         .key("query-toolbar")
         .role("toolbar")
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .h(36.0)
         .fill(theme.control_track)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.separator)
         .child(
             row()
                 .key("query-toolbar-scroll")
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .h_full()
                 .scroll_x()
                 .child(bar),

@@ -13,32 +13,19 @@
 //! no-op kept only so the React call sites stay 1:1. The log bounds are the
 //! React ones verbatim — see [`MAX_PROGRESS_LOG_LINES`] and the in-file tests.
 
-// The production consumers (the backup window host) are not wired yet; until
-// they are, the component tests are the only callers, so silence dead_code
-// locally rather than with a crate-wide allow — the same note as the ui crate's
-// backup module.
-#![allow(dead_code)]
+pub use crate::BackupProgressPhase as BackupDumpPhase;
 
-/// React `BackupDumpPhase` (`'object' | 'writing' | 'done'`). `Object` is the
-/// default, the way an untouched `BackupProgressPayload` starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BackupDumpPhase {
-    #[default]
-    Object,
-    Writing,
-    Done,
-}
-
-/// React `BackupProgressPayload`. `current`/`total` are `i64` rather than the
-/// ui view's `u64` because React's `number` can be negative, and the ratio's
-/// `total <= 0` / `current <= 0` fallbacks are pinned by tests here.
+/// Host counters cover all of u64. The signed API also accepts negative
+/// values for unknown totals. Compare in i128 so neither loses precision.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BackupProgressPayload {
-    pub current: i64,
-    pub total: i64,
+pub struct BackupProgressValues<N> {
+    pub current: N,
+    pub total: N,
     pub object_name: String,
     pub phase: BackupDumpPhase,
 }
+
+pub type BackupProgressPayload = BackupProgressValues<i64>;
 
 /// The subset of i18n keys this file can ask for — the literal strings from
 /// `backupProgress.ts`. Exposed so hosts and tester can pin the exact contract.
@@ -75,18 +62,21 @@ where
 /// Branch order matters and is pinned: `writing` first, then `done`, then the
 /// object line only when `total > 0` **and** the object name is non-empty;
 /// otherwise the preparing fallback.
-pub fn format_backup_progress(payload: &BackupProgressPayload, t: &dyn Translate) -> String {
+pub fn format_backup_progress<N: Copy + Into<i128>>(
+    payload: &BackupProgressValues<N>,
+    t: &dyn Translate,
+) -> String {
     match payload.phase {
         BackupDumpPhase::Writing => t.translate(KEY_PROGRESS_WRITING, &[]),
         BackupDumpPhase::Done => t.translate(KEY_SUCCESS, &[]),
         BackupDumpPhase::Object => {
-            if payload.total > 0 && !payload.object_name.is_empty() {
+            if payload.total.into() > 0 && !payload.object_name.is_empty() {
                 t.translate(
                     KEY_PROGRESS_OBJECT,
                     &[
                         ("name", payload.object_name.clone()),
-                        ("current", payload.current.to_string()),
-                        ("total", payload.total.to_string()),
+                        ("current", payload.current.into().to_string()),
+                        ("total", payload.total.into().to_string()),
                     ],
                 )
             } else {
@@ -102,19 +92,19 @@ pub fn format_backup_progress(payload: &BackupProgressPayload, t: &dyn Translate
 /// ratio grows logarithmically with `current` (capped at `0.9`); with a real
 /// total it is `current / total` capped at `0.94` so the bar never reads full
 /// before the `writing`/`done` phase takes over.
-pub fn backup_progress_ratio(payload: &BackupProgressPayload) -> f64 {
+pub fn backup_progress_ratio<N: Copy + Into<i128>>(payload: &BackupProgressValues<N>) -> f64 {
     match payload.phase {
         BackupDumpPhase::Done => 1.0,
         BackupDumpPhase::Writing => 0.95,
         BackupDumpPhase::Object => {
-            if payload.total <= 0 {
-                if payload.current <= 0 {
-                    0.0
-                } else {
-                    (0.12 + (payload.current as f64 + 1.0).log10() / 5.0).min(0.9)
-                }
+            let current: i128 = payload.current.into();
+            let total: i128 = payload.total.into();
+            if total > 0 {
+                (current as f64 / total as f64).min(0.94)
+            } else if current > 0 {
+                (0.12 + (current as f64 + 1.0).log10() / 5.0).min(0.9)
             } else {
-                (payload.current as f64 / payload.total as f64).min(0.94)
+                0.0
             }
         }
     }
@@ -125,14 +115,17 @@ pub fn backup_progress_ratio(payload: &BackupProgressPayload) -> f64 {
 /// Unlike the backup form, an object line is emitted whenever the object name
 /// is non-empty, and an unknown total renders as the single char `…` (React's
 /// `total: '…'` branch) rather than falling back to the preparing key.
-pub fn format_restore_progress(payload: &BackupProgressPayload, t: &dyn Translate) -> String {
+pub fn format_restore_progress<N: Copy + Into<i128>>(
+    payload: &BackupProgressValues<N>,
+    t: &dyn Translate,
+) -> String {
     match payload.phase {
         BackupDumpPhase::Done => t.translate(KEY_RESTORE_SUCCESS, &[]),
         BackupDumpPhase::Writing => t.translate(KEY_RESTORE_PREPARING, &[]),
         BackupDumpPhase::Object => {
             if !payload.object_name.is_empty() {
-                let total = if payload.total > 0 {
-                    payload.total.to_string()
+                let total = if payload.total.into() > 0 {
+                    payload.total.into().to_string()
                 } else {
                     "…".to_owned()
                 };
@@ -140,7 +133,7 @@ pub fn format_restore_progress(payload: &BackupProgressPayload, t: &dyn Translat
                     KEY_RESTORE_PROGRESS,
                     &[
                         ("name", payload.object_name.clone()),
-                        ("current", payload.current.to_string()),
+                        ("current", payload.current.into().to_string()),
                         ("total", total),
                     ],
                 )
@@ -240,7 +233,7 @@ fn trim_progress_log(lines: Vec<String>, t: Option<&dyn Translate>) -> Vec<Strin
     if omitted > 0 {
         for line in &lines[head_end..tail_start] {
             if let Some(n) = omitted_count(line) {
-                omitted += n - 1;
+                omitted = omitted.saturating_add(n.saturating_sub(1));
             }
         }
     }
@@ -307,6 +300,35 @@ impl ProgressLogPump {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsigned_host_counts_keep_their_full_range() {
+        let progress = crate::BackupProgress {
+            current: 1_u64 << 63,
+            total: u64::MAX,
+            object_name: "客户".into(),
+            phase: BackupDumpPhase::Object,
+        };
+        assert_eq!(backup_progress_ratio(&progress), 0.5);
+        let show = |_: &str, args: &[(&str, String)]| format!("{}/{}", args[1].1, args[2].1);
+        let label = "9223372036854775808/18446744073709551615";
+        assert_eq!(format_backup_progress(&progress, &show), label);
+        assert_eq!(format_restore_progress(&progress, &show), label);
+    }
+
+    #[test]
+    fn invalid_omission_counts_in_log_entries_cannot_overflow() {
+        let mut lines = vec![String::from("entry"); MAX_PROGRESS_LOG_LINES];
+        lines[LOG_HEAD_KEEP] = String::from("… 0 skipped …");
+        lines[LOG_HEAD_KEEP + 1] = format!("… {} skipped …", usize::MAX);
+        let retained = append_progress_log(&lines, "final", None);
+        assert_eq!(retained.len(), MAX_PROGRESS_LOG_LINES);
+        assert_eq!(
+            retained[LOG_HEAD_KEEP],
+            format!("… {} lines omitted …", usize::MAX)
+        );
+        assert_eq!(retained.last().map(String::as_str), Some("final"));
+    }
 
     /// A `Translate` that records each `(key, params)` call in a shared buffer
     /// and echoes the key. Its `backup.logOmitted` arm returns React's English

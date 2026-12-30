@@ -4,13 +4,15 @@
 //! backing field is absent. Each chart consumes the real sampled history via
 //! the shared line or area renderer.
 
+use crate::ui::layout;
+use crate::ui::typography;
 use std::collections::BTreeMap;
 
 use crate::components::chart::{
     chart_canvas::{ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue},
     renderers::NativeChartRenderers,
 };
-use rune::{col, icon, row, text, El};
+use rune::{col, icon, row, El};
 use rune_kit::Kit;
 
 use crate::i18n::t;
@@ -18,7 +20,7 @@ use crate::icons::{
     ICON_ACTIVITY, ICON_ALERT_TRIANGLE, ICON_ARROW_DOWN_RIGHT, ICON_ARROW_UP_RIGHT, ICON_CLOCK,
     ICON_CONNECTIONS, ICON_FILES, ICON_GAUGE, ICON_HARD_DRIVE, ICON_USERS, ICON_ZAP,
 };
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 use super::format::{
     card_rate_from_history, format_byte_rate, format_bytes, format_uptime, latest_series_value,
@@ -26,7 +28,6 @@ use super::format::{
 };
 use super::{ServerStatusVm, StatusValue, TrendPointVm};
 
-#[allow(dead_code)] // render VM; consumed by the card grid and tests.
 pub struct MetricCardVm {
     pub key: &'static str,
     pub label: String,
@@ -36,7 +37,6 @@ pub struct MetricCardVm {
 }
 
 /// React `cards`: 11 definitions, filtered to those with backing data.
-#[allow(dead_code)] // pure projection; consumed by the overview and tests.
 pub fn metric_cards(vm: &ServerStatusVm) -> Vec<MetricCardVm> {
     let status = match &vm.status {
         Some(status) => status,
@@ -170,7 +170,6 @@ fn fmt_num(value: f64) -> String {
     }
 }
 
-#[allow(dead_code)] // render VM; consumed by the chart grid and tests.
 pub struct ChartCardVm {
     pub key: &'static str,
     pub label: String,
@@ -180,161 +179,123 @@ pub struct ChartCardVm {
     pub full_width: bool,
 }
 
-fn has_series(vm: &ServerStatusVm, keys: &[&str]) -> bool {
-    keys.iter().any(|key| {
-        vm.history
-            .get(*key)
-            .is_some_and(|series| !series.is_empty())
-    })
-}
-
-/// React `chartCards`: 9 definitions gated by backing history series, in React's
-/// push order. Command labels come from `serverStatus.cmd{cap(c)}`.
-#[allow(dead_code)] // pure projection; consumed by the overview and tests.
+/// Keep series keys paired with their legend labels. When only one series has
+/// samples the whole chart still mounts, including its other legend entries.
 pub fn chart_cards(vm: &ServerStatusVm) -> Vec<ChartCardVm> {
     let mut cards = Vec::new();
-    if has_series(vm, &["qps"]) {
+    let mut add = |key, label: &str, chart_type, full_width, series: &[(&str, &str)]| {
+        if !series
+            .iter()
+            .any(|(id, _)| vm.history.get(*id).is_some_and(|points| !points.is_empty()))
+        {
+            return;
+        }
+        let (series_keys, series_labels) = series
+            .iter()
+            .map(|(id, label)| ((*id).to_owned(), t(label).to_owned()))
+            .unzip();
         cards.push(ChartCardVm {
-            key: "transactions",
-            label: t("common.queriesPerSec").to_owned(),
-            series_keys: vec!["qps".to_owned()],
-            series_labels: vec![t("serverStatus.trendTotal").to_owned()],
-            chart_type: "area",
-            full_width: false,
+            key,
+            label: t(label).to_owned(),
+            series_keys,
+            series_labels,
+            chart_type,
+            full_width,
         });
-    }
-    if has_series(vm, &["sessionTotal", "sessionActive", "sessionIdle"]) {
-        cards.push(ChartCardVm {
-            key: "sessionsState",
-            label: t("serverStatus.chartServerSessions").to_owned(),
-            series_keys: ["sessionTotal", "sessionActive", "sessionIdle"]
-                .map(str::to_owned)
-                .to_vec(),
-            series_labels: [
-                t("serverStatus.trendTotal"),
-                t("serverStatus.trendActive"),
-                t("serverStatus.trendIdle"),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["sessions"]) {
-        cards.push(ChartCardVm {
-            key: "sessions",
-            label: t("serverStatus.chartSessions").to_owned(),
-            series_keys: vec!["sessions".to_owned()],
-            series_labels: vec![t("serverStatus.chartSessions").to_owned()],
-            chart_type: "area",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["netIn", "netOut"]) {
-        cards.push(ChartCardVm {
-            key: "netTraffic",
-            label: t("serverStatus.chartNetIn").to_owned(),
-            series_keys: ["netIn", "netOut"].map(str::to_owned).to_vec(),
-            series_labels: [t("serverStatus.networkIn"), t("serverStatus.networkOut")]
-                .map(str::to_owned)
-                .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(
-        vm,
-        &["cmd_select", "cmd_insert", "cmd_update", "cmd_delete"],
-    ) {
-        cards.push(ChartCardVm {
-            key: "commands",
-            label: t("serverStatus.chartCommands").to_owned(),
-            series_keys: ["select", "insert", "update", "delete"]
-                .map(|s| format!("cmd_{s}"))
-                .to_vec(),
-            series_labels: ["select", "insert", "update", "delete"]
-                .map(|s| {
-                    let mut capitalized = s.to_owned();
-                    if let Some(first) = capitalized.get_mut(0..1) {
-                        first.make_ascii_uppercase();
-                    }
-                    t(&format!("serverStatus.cmd{capitalized}")).to_owned()
-                })
-                .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["blksRead", "blksHit"]) {
-        cards.push(ChartCardVm {
-            key: "blockIO",
-            label: t("serverStatus.chartBlockIO").to_owned(),
-            series_keys: ["blksRead", "blksHit"].map(str::to_owned).to_vec(),
-            series_labels: [
-                t("serverStatus.trendBlockRead"),
-                t("serverStatus.trendBlockHit"),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["tupInserted", "tupUpdated", "tupDeleted"]) {
-        cards.push(ChartCardVm {
-            key: "tupleWrite",
-            label: t("serverStatus.chartTupleWrite").to_owned(),
-            series_keys: ["tupInserted", "tupUpdated", "tupDeleted"]
-                .map(str::to_owned)
-                .to_vec(),
-            series_labels: [
-                t("serverStatus.cmdInsert"),
-                t("serverStatus.cmdUpdate"),
-                t("serverStatus.cmdDelete"),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["tupFetched", "tupReturned"]) {
-        cards.push(ChartCardVm {
-            key: "tupleRead",
-            label: t("serverStatus.chartTupleRead").to_owned(),
-            series_keys: ["tupFetched", "tupReturned"].map(str::to_owned).to_vec(),
-            series_labels: [
-                t("serverStatus.trendFetched"),
-                t("serverStatus.trendReturned"),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            chart_type: "line",
-            full_width: false,
-        });
-    }
-    if has_series(vm, &["commits", "rollbacks"]) {
-        cards.push(ChartCardVm {
-            key: "txRate",
-            label: t("serverStatus.chartTransactions").to_owned(),
-            series_keys: ["commits", "rollbacks"].map(str::to_owned).to_vec(),
-            series_labels: [
-                t("serverStatus.trendCommit"),
-                t("serverStatus.trendRollback"),
-            ]
-            .map(str::to_owned)
-            .to_vec(),
-            chart_type: "area",
-            full_width: true,
-        });
-    }
+    };
+    add(
+        "transactions",
+        "common.queriesPerSec",
+        "area",
+        false,
+        &[("qps", "serverStatus.trendTotal")],
+    );
+    add(
+        "sessionsState",
+        "serverStatus.chartServerSessions",
+        "line",
+        false,
+        &[
+            ("sessionTotal", "serverStatus.trendTotal"),
+            ("sessionActive", "serverStatus.trendActive"),
+            ("sessionIdle", "serverStatus.trendIdle"),
+        ],
+    );
+    add(
+        "sessions",
+        "serverStatus.chartSessions",
+        "area",
+        false,
+        &[("sessions", "serverStatus.chartSessions")],
+    );
+    add(
+        "netTraffic",
+        "serverStatus.chartNetIn",
+        "line",
+        false,
+        &[
+            ("netIn", "serverStatus.networkIn"),
+            ("netOut", "serverStatus.networkOut"),
+        ],
+    );
+    add(
+        "commands",
+        "serverStatus.chartCommands",
+        "line",
+        false,
+        &[
+            ("cmd_select", "serverStatus.cmdSelect"),
+            ("cmd_insert", "serverStatus.cmdInsert"),
+            ("cmd_update", "serverStatus.cmdUpdate"),
+            ("cmd_delete", "serverStatus.cmdDelete"),
+        ],
+    );
+    add(
+        "blockIO",
+        "serverStatus.chartBlockIO",
+        "line",
+        false,
+        &[
+            ("blksRead", "serverStatus.trendBlockRead"),
+            ("blksHit", "serverStatus.trendBlockHit"),
+        ],
+    );
+    add(
+        "tupleWrite",
+        "serverStatus.chartTupleWrite",
+        "line",
+        false,
+        &[
+            ("tupInserted", "serverStatus.cmdInsert"),
+            ("tupUpdated", "serverStatus.cmdUpdate"),
+            ("tupDeleted", "serverStatus.cmdDelete"),
+        ],
+    );
+    add(
+        "tupleRead",
+        "serverStatus.chartTupleRead",
+        "line",
+        false,
+        &[
+            ("tupFetched", "serverStatus.trendFetched"),
+            ("tupReturned", "serverStatus.trendReturned"),
+        ],
+    );
+    add(
+        "txRate",
+        "serverStatus.chartTransactions",
+        "area",
+        true,
+        &[
+            ("commits", "serverStatus.trendCommit"),
+            ("rollbacks", "serverStatus.trendRollback"),
+        ],
+    );
     cards
 }
 
 /// Point count a chart would receive from `toChartData` (the union of sample
 /// timestamps across its series).
-#[allow(dead_code)] // pure helper; consumed by the chart grid and tests.
 pub fn chart_point_count(vm: &ServerStatusVm, card: &ChartCardVm) -> usize {
     let mut stamps = std::collections::BTreeSet::new();
     for key in &card.series_keys {
@@ -354,18 +315,11 @@ pub(super) fn build<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut body = col()
-        .key("server-status-dashboard")
-        .w_full()
-        .min_w(0.0)
-        .gap(12.0);
+    let mut body = layout::flexible_stack("server-status-dashboard", 12.0);
 
     let cards = metric_cards(vm);
     if !cards.is_empty() {
-        let mut grid = row()
-            .key("server-status-cards")
-            .w_full()
-            .min_w(0.0)
+        let mut grid = layout::flexible_row("server-status-cards")
             .gap(12.0)
             .equal_columns(4);
         for card in cards {
@@ -377,23 +331,11 @@ pub(super) fn build<S: 'static>(
     let chart_cards = chart_cards(vm);
     if !chart_cards.is_empty() {
         body = body.child(
-            row()
-                .key("server-status-chart-title")
-                .w_full()
-                .gap(6.0)
-                .center_y()
+            layout::aligned_row("server-status-chart-title", 6.0)
                 .child(icon(&ICON_ACTIVITY, 14.0).color(k.c.text_muted))
-                .child(
-                    text(t("serverStatus.chartTitle"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base),
-                ),
+                .child(typography::body(k, t("serverStatus.chartTitle"))),
         );
-        let mut grid = col()
-            .key("server-status-charts")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0);
+        let mut grid = layout::flexible_stack("server-status-charts", 12.0);
         let (wide, normal): (Vec<_>, Vec<_>) = chart_cards.iter().partition(|card| card.full_width);
         let render = |card: &ChartCardVm| {
             chart_card::<S>(
@@ -419,15 +361,10 @@ pub(super) fn build<S: 'static>(
 }
 
 fn metric_card(card: &MetricCardVm, k: &Kit) -> El {
-    row()
-        .key(format!("server-status-card-{}", card.key))
-        .w_full()
-        .min_w(0.0)
+    layout::flexible_row(format!("server-status-card-{}", card.key))
         .gap(10.0)
         .padding(12.0)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(8.0)
+        .framed(k, 8.0, k.c.layer_01)
         .child(
             icon(card.glyph, 16.0)
                 .color(rune::color::hex(card.color).unwrap_or(k.c.icon_accent))
@@ -438,17 +375,10 @@ fn metric_card(card: &MetricCardVm, k: &Kit) -> El {
             col()
                 .min_w(0.0)
                 .gap(2.0)
+                .child(typography::caption(k, card.label.clone()).truncate())
                 .child(
-                    text(card.label.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .truncate(),
-                )
-                .child(
-                    text(card.value.clone())
+                    typography::code(k, card.value.clone())
                         .key(format!("server-status-card-value-{}", card.key))
-                        .font(k.ty.mono)
-                        .color(k.c.text_base)
                         .truncate(),
                 ),
         )
@@ -462,30 +392,17 @@ fn chart_card<S: 'static>(
     k: &Kit,
     dark: bool,
 ) -> El {
-    let panel = col()
-        .key(format!("server-status-chart-{}", card.key))
-        .w_full()
-        .min_w(0.0)
+    let panel = layout::flexible_column(format!("server-status-chart-{}", card.key))
         .min_h(244.0)
         .gap(6.0)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(8.0)
+        .framed(k, 8.0, k.c.layer_01)
         .child(
-            row()
-                .key(format!("server-status-chart-head-{}", card.key))
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row(format!("server-status-chart-head-{}", card.key), 8.0)
                 .px(12.0)
                 .h(38.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
                 .child(icon(&ICON_GAUGE, 14.0).color(k.c.text_muted))
-                .child(
-                    text(card.label.clone())
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base),
-                ),
+                .child(typography::body(k, card.label.clone())),
         );
     let mut points = BTreeMap::<i64, ChartDataPoint>::new();
     for (key, label) in card.series_keys.iter().zip(&card.series_labels) {
@@ -531,7 +448,6 @@ fn chart_card<S: 'static>(
 }
 
 /// React `toChartData` union length, exposed for the pure tests.
-#[allow(dead_code)] // pure helper; consumed by tests.
 pub fn to_chart_point_count(
     keys: &[String],
     history: &std::collections::BTreeMap<String, Vec<TrendPointVm>>,

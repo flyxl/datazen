@@ -1,5 +1,9 @@
 //! Quick Look for the owned table grid and row detail routes.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::kit::KitBorder;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use rune::{col, text, text_input, El, TextEdit, TextStyle, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
@@ -10,10 +14,7 @@ use super::{
 use crate::{
     components::data_table::detail_panel::{owned_quick_look_key, OwnedValue},
     i18n::t,
-    ui::{
-        dialog::{focused_enter, Dialog},
-        kit::kit,
-    },
+    ui::dialog::{on_activate, Dialog},
     AppState,
 };
 
@@ -420,10 +421,7 @@ pub(super) fn mount<S: 'static>(
     };
     let ticket = look.ticket();
     let modal = modal_key(look.owner.field.source);
-    let mut appearance = kit(dark).clone();
-    appearance.c.bg_base = appearance.c.surface_weak;
-    appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-    appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+    let appearance = crate::ui::kit::dialog_kit(dark);
     let k = &appearance;
     let on_cancel = request_close.clone();
     let plain = |raw: &str| {
@@ -431,28 +429,20 @@ pub(super) fn mount<S: 'static>(
             .w_full()
             .min_w(0.0)
             .padding(12.0)
-            .radius(9.0)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, 9.0, k.c.surface_base)
             .child(
-                text(raw.to_owned())
+                k.base_text(raw.to_owned(), k.ty.mono)
                     .key(format!("{modal}-content"))
                     .min_w(0.0)
-                    .font(k.ty.mono)
-                    .color(k.c.text_base)
                     .wrap(),
             )
     };
     let edit = look.edit.as_ref().filter(|_| editable);
     let body = if let Some(edit) = edit {
         let newline = edit_target.clone();
-        col()
-            .key(format!("{modal}-editor"))
-            .w_full()
+        crate::ui::layout::full_column(format!("{modal}-editor"))
             .h(224.0)
-            .radius(9.0)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, 9.0, k.c.surface_base)
             .focus_within_ring(1.0, -1.0, k.c.border_focus)
             .scroll_xy()
             .child(
@@ -565,18 +555,15 @@ fn modal_button<S: 'static>(
         .disabled(disabled)
         .control_size(ControlSize::Large)
         .label_with(move |_, ink| {
-            text(label_text)
-                .font(TextStyle::new(13.0, 600.0).lh(20.0))
-                .color(ink)
+            styled_text(label_text, TextStyle::new(13.0, 600.0).lh(20.0), ink)
         })
-        .build(k)
-        .key(key.clone())
+        .build_keyed(k, key.clone())
         .h(36.0)
         .px(18.0);
     if disabled {
         return button;
     }
-    focused_enter(button.on_press_tx(activate.clone()), key, activate)
+    on_activate(button, key, activate)
 }
 
 #[cfg(test)]

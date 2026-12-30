@@ -56,7 +56,6 @@
 
 // The production consumer is the DataTable wiring task; until then the
 // state is exercised by `tests/column_presentation_dialog_s2.rs` only.
-#![allow(dead_code)]
 
 use rune::TextEdit;
 
@@ -148,7 +147,7 @@ pub struct ColumnPresentationDraftPatch {
 }
 
 /// 对话框里四个 Select 的开合（kit `Select` 的 `open` 状态由应用持有）。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColumnPresentationSelect {
     Interpretation,
     Format,
@@ -168,10 +167,7 @@ pub struct ColumnPresentationDialogState {
     /// IANA 名输入框（见模块头：名字以这两个 `TextEdit` 为准）。
     display_iana_name: TextEdit,
     source_iana_name: TextEdit,
-    interpretation_open: bool,
-    format_open: bool,
-    display_time_zone_open: bool,
-    source_time_zone_open: bool,
+    open_selects: std::collections::HashSet<ColumnPresentationSelect>,
     error: Option<String>,
     saving: bool,
     enabling: bool,
@@ -194,10 +190,7 @@ impl ColumnPresentationDialogState {
             open: false,
             open_epoch: 0,
             draft,
-            interpretation_open: false,
-            format_open: false,
-            display_time_zone_open: false,
-            source_time_zone_open: false,
+            open_selects: Default::default(),
             error: None,
             saving: false,
             enabling: false,
@@ -260,20 +253,14 @@ impl ColumnPresentationDialogState {
     }
 
     pub fn is_select_open(&self, which: ColumnPresentationSelect) -> bool {
-        match which {
-            ColumnPresentationSelect::Interpretation => self.interpretation_open,
-            ColumnPresentationSelect::Format => self.format_open,
-            ColumnPresentationSelect::DisplayTimeZone => self.display_time_zone_open,
-            ColumnPresentationSelect::SourceTimeZone => self.source_time_zone_open,
-        }
+        self.open_selects.contains(&which)
     }
 
     pub fn set_select_open(&mut self, which: ColumnPresentationSelect, open: bool) {
-        match which {
-            ColumnPresentationSelect::Interpretation => self.interpretation_open = open,
-            ColumnPresentationSelect::Format => self.format_open = open,
-            ColumnPresentationSelect::DisplayTimeZone => self.display_time_zone_open = open,
-            ColumnPresentationSelect::SourceTimeZone => self.source_time_zone_open = open,
+        if open {
+            self.open_selects.insert(which);
+        } else {
+            self.open_selects.remove(&which);
         }
     }
 
@@ -285,33 +272,22 @@ impl ColumnPresentationDialogState {
     /// Select 选中一个值：先过 S1 的守卫（非法值忽略，与 React 的
     /// `is*` 守卫一致），合法时更新草稿、清错、合上列表框。
     pub fn choose_select(&mut self, which: ColumnPresentationSelect, value: &str) {
+        use ColumnPresentationSelect as Field;
         let mut patch = ColumnPresentationDraftPatch::default();
         match which {
-            ColumnPresentationSelect::Interpretation => {
-                match InterpretationChoice::from_str(value) {
-                    Some(choice) => patch.interpretation = Some(choice),
-                    None => return,
-                }
+            Field::Interpretation => patch.interpretation = InterpretationChoice::from_str(value),
+            Field::Format => patch.format = TimestampOutputFormat::from_str(value),
+            Field::DisplayTimeZone => {
+                patch.display_time_zone_kind = TimeZoneKindChoice::from_str(value)
             }
-            ColumnPresentationSelect::Format => match TimestampOutputFormat::from_str(value) {
-                Some(format) => patch.format = Some(format),
-                None => return,
-            },
-            ColumnPresentationSelect::DisplayTimeZone => {
-                match TimeZoneKindChoice::from_str(value) {
-                    Some(kind) => patch.display_time_zone_kind = Some(kind),
-                    None => return,
-                }
-            }
-            ColumnPresentationSelect::SourceTimeZone => {
-                match SourceTimeZoneChoice::from_str(value) {
-                    Some(kind) => patch.source_time_zone_kind = Some(kind),
-                    None => return,
-                }
+            Field::SourceTimeZone => {
+                patch.source_time_zone_kind = SourceTimeZoneChoice::from_str(value)
             }
         }
-        self.set_select_open(which, false);
-        self.update_draft(patch);
+        if patch != ColumnPresentationDraftPatch::default() {
+            self.set_select_open(which, false);
+            self.update_draft(patch);
+        }
     }
 
     pub fn error(&self) -> Option<&str> {

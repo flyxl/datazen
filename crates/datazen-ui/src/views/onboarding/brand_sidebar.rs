@@ -60,6 +60,7 @@
 //! maps to −0.025em in points; the radial radius is nominal for the
 //! default window.
 
+use crate::ui::typography::KitText;
 use rune::{col, icon, row, text, Color, El, TextStyle};
 use rune_kit::Kit;
 
@@ -77,18 +78,15 @@ pub use super::onboarding_layout::{
 };
 
 /// The sidebar's fixed width (`w-[352px]`, 352px → 264pt).
-#[allow(dead_code)] // reusable port; wired by the onboarding wizard track
 pub const ASIDE_WIDTH: f32 = 352.0;
 
 /// React `v{version}` — the version footer's label text, this file's only
 /// logic (the `useState('…')` default is the caller's).
-#[allow(dead_code)] // reusable port; wired by the onboarding wizard track
 pub fn version_label(version: &str) -> String {
     format!("v{version}")
 }
 
 /// The brand sidebar. Purely presentational; the version is host-delivered.
-#[allow(dead_code)] // reusable port; wired by the onboarding wizard track
 pub struct BrandSidebar {
     version: String,
     width: Option<f32>,
@@ -102,7 +100,6 @@ impl Default for BrandSidebar {
 
 impl BrandSidebar {
     /// React's `useState('…')` start.
-    #[allow(dead_code)] // reusable port; wired by the onboarding wizard track
     pub fn new() -> Self {
         Self {
             version: "…".to_owned(),
@@ -110,20 +107,13 @@ impl BrandSidebar {
         }
     }
 
-    /// The host-delivered app version (`hostSettings.getAppVersion()`).
-    #[allow(dead_code)] // reusable port; wired by the onboarding wizard track
-    pub fn version(mut self, version: impl Into<String>) -> Self {
-        self.version = version.into();
-        self
-    }
-
-    pub(crate) fn width(mut self, width: f32) -> Self {
-        self.width = Some(width);
-        self
+    crate::ui::setters! {
+        /// The host-delivered app version (`hostSettings.getAppVersion()`).
+        pub version: impl Into<String> => Into::into;
+        pub(crate) width: f32 => Some;
     }
 
     /// Paint the themed sidebar with the shared brand tint.
-    #[allow(dead_code)] // reusable port; wired by the onboarding wizard track
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
         let width = self.width.unwrap_or(ASIDE_WIDTH);
@@ -167,10 +157,7 @@ impl BrandSidebar {
             .pt(40.0) // React pt-[40px]
             // Brand row (React mb-[38px], gap-2.5).
             .child(
-                row()
-                    .key("onboarding-sidebar-brand")
-                    .gap(10.0)
-                    .center_y()
+                crate::ui::layout::control_group("onboarding-sidebar-brand", 10.0)
                     .mb(38.0)
                     .child(icon(&ICON_CONNECTIONS, 21.0).color(k.c.text_accent))
                     .child(
@@ -182,13 +169,14 @@ impl BrandSidebar {
             )
             // Heading (React text-[26px] font-bold leading-tight, mb-3).
             .child(
-                text(t("onboarding.sidebar.heading").to_owned())
-                    .key("onboarding-sidebar-heading")
-                    .w_full()
-                    .wrap()
-                    .font(TextStyle::new(26.0, 700.0).tracking(-0.65).lh(32.5))
-                    .mb(12.0)
-                    .color(k.c.text_base),
+                k.base_text(
+                    t("onboarding.sidebar.heading").to_owned(),
+                    TextStyle::new(26.0, 700.0).tracking(-0.65).lh(32.5),
+                )
+                .key("onboarding-sidebar-heading")
+                .w_full()
+                .wrap()
+                .mb(12.0),
             )
             // Description (React text-[13.5px] leading-[1.65], mb-[34px]).
             .child(
@@ -214,10 +202,8 @@ impl BrandSidebar {
                     .shrink()
                     .center_y()
                     .child(
-                        text(version_label(&self.version))
-                            .key("onboarding-version-label")
-                            .font(chrome_text())
-                            .color(k.c.text_faint),
+                        k.faint_text(version_label(&self.version), chrome_text())
+                            .key("onboarding-version-label"),
                     ),
             )
     }
@@ -226,7 +212,7 @@ impl BrandSidebar {
 /// The three feature rows, in React's order; the first row has no top
 /// border and no top padding (`first:border-t-0 first:pt-0`).
 fn feature_list(k: &Kit, features: &[(&'static rune::Icon, &'static str, &'static str)]) -> El {
-    let mut list = col().key("onboarding-sidebar-features").w_full();
+    let mut list = crate::ui::layout::full_column("onboarding-sidebar-features");
     for (index, (icon_id, title_key, desc_key)) in features.iter().enumerate() {
         list = list.child(feature_item(k, index, icon_id, title_key, desc_key));
     }

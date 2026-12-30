@@ -4,7 +4,7 @@ use std::{ops::Range, rc::Rc};
 use datazen_ui_api::{native_navigator_objects::Attachment, NativeQueryDatabase};
 use rune::{El, Tx};
 
-use super::QueryEditorViewport;
+use super::{OneShot, QueryEditorViewport};
 use crate::{
     sql_editor::Selection,
     views::query::execution_strategy_ask_modal::{
@@ -15,7 +15,7 @@ use crate::{
 
 mod plan;
 pub(crate) use plan::canonical_ranges;
-use plan::{display_lines, entry, plan, supports_exact_ranges, Entry, OneShot};
+use plan::{display_lines, entry, plan, supports_exact_ranges, Entry};
 
 pub(crate) const RUN_KEY: &str = "sql-run";
 pub(crate) const STRATEGY_KEY: &str = "editor-execution-strategy-button";

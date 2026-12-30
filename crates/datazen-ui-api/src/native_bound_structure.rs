@@ -17,6 +17,12 @@ pub enum NativeRelationKind {
     MaterializedView,
 }
 
+/// Reserved schema names that destructive navigator actions must always reject.
+/// The confirmation UI and live adapter both enforce this minimum protection.
+pub fn protected_schema(schema: &str) -> bool {
+    schema.starts_with("pg_") || schema == "information_schema"
+}
+
 impl NativeStructureTarget {
     pub fn is_present_in(&self, catalog: &crate::Catalog) -> bool {
         self.view_kind(catalog).is_some()

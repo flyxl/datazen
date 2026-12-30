@@ -22,11 +22,21 @@ struct HistoryAdapter {
     can_clear: bool,
 }
 
-impl DesktopAdapter for HistoryAdapter {
+datazen_ui_api::default_desktop_ports!(HistoryAdapter, except AiPort, WorkflowPort);
+
+impl datazen_ui_api::ports::AiPort for HistoryAdapter {
+    fn check_native_ai_workflow_history(&self, _connection_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl datazen_ui_api::ports::ConnectionPort for HistoryAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(Vec::new())
     }
+}
 
+impl datazen_ui_api::ports::TablePort for HistoryAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -41,7 +51,9 @@ impl DesktopAdapter for HistoryAdapter {
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err("unavailable in the workflow history fixture".into())
     }
+}
 
+impl datazen_ui_api::ports::WorkflowPort for HistoryAdapter {
     fn list_native_workflow_history(&self) -> Result<Vec<WorkflowRunListItem>, String> {
         Ok(if self.history.borrow().cleared {
             Vec::new()
@@ -59,10 +71,6 @@ impl DesktopAdapter for HistoryAdapter {
 
     fn supports_native_workflow_history_clear(&self) -> bool {
         self.can_clear
-    }
-
-    fn check_native_ai_workflow_history(&self, _connection_id: &str) -> Result<(), String> {
-        Ok(())
     }
 
     fn clear_native_workflow_history(&mut self) -> Result<(), String> {
@@ -104,6 +112,8 @@ impl DesktopAdapter for HistoryAdapter {
         Ok(())
     }
 }
+
+impl DesktopAdapter for HistoryAdapter {}
 
 fn runtime(can_clear: bool, configured: bool) -> (Runtime<AppState>, Rc<RefCell<History>>) {
     let history = Rc::new(RefCell::new(History::default()));

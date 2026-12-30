@@ -131,62 +131,40 @@ pub type DatabaseType = String;
 // from `@datazen/extension-points`.
 // ---------------------------------------------------------------------------
 
-/// React `SslMode = 'disable' | 'prefer' | 'require' | 'verifyCa' |
-/// 'verifyFull'` — the TLS posture a connection asks for.
-///
-/// The shared UI uses the same five camelCase literals as the driver's `SslMode`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SslMode {
-    Disable,
-    Prefer,
-    Require,
-    VerifyCa,
-    VerifyFull,
-}
-
-impl SslMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Disable => "disable",
-            Self::Prefer => "prefer",
-            Self::Require => "require",
-            Self::VerifyCa => "verifyCa",
-            Self::VerifyFull => "verifyFull",
-        }
+wire_enum! {
+    /// React `SslMode = 'disable' | 'prefer' | 'require' | 'verifyCa' |
+    /// 'verifyFull'` — the TLS posture a connection asks for.
+    ///
+    /// The shared UI uses the same five camelCase literals as the driver's `SslMode`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum SslMode {
+        Disable => "disable",
+        Prefer => "prefer",
+        Require => "require",
+        VerifyCa => "verifyCa",
+        VerifyFull => "verifyFull",
     }
 }
 
-/// React `DatabaseObjectKind = 'function' | 'procedure' | 'trigger' |
-/// 'sequence' | 'type'` — the non-relation catalog objects a driver can
-/// list/open.
-///
-/// Thin mirror of extension-points' union. Driver-api's
-/// `schema_objects::ObjectKind` is the superset (it adds `table`/`view` for
-/// relation-scoped work) and this crate's `connection_views::ObjectKind`
-/// carries the same five literals under connection-view's local name; the
-/// facade's own name and closed set are mirrored here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum DatabaseObjectKind {
-    Function,
-    Procedure,
-    Trigger,
-    Sequence,
-    Type,
-}
-
-impl DatabaseObjectKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Function => "function",
-            Self::Procedure => "procedure",
-            Self::Trigger => "trigger",
-            Self::Sequence => "sequence",
-            Self::Type => "type",
-        }
+wire_enum! {
+    /// React `DatabaseObjectKind = 'function' | 'procedure' | 'trigger' |
+    /// 'sequence' | 'type'` — the non-relation catalog objects a driver can
+    /// list/open.
+    ///
+    /// Thin mirror of extension-points' union. Driver-api's
+    /// `schema_objects::ObjectKind` is the superset (it adds `table`/`view` for
+    /// relation-scoped work) and this crate's `connection_views::ObjectKind`
+    /// carries the same five literals under connection-view's local name; the
+    /// facade's own name and closed set are mirrored here.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum DatabaseObjectKind {
+        Function => "function",
+        Procedure => "procedure",
+        Trigger => "trigger",
+        Sequence => "sequence",
+        Type => "type",
     }
 }
 
@@ -197,28 +175,19 @@ impl DatabaseObjectKind {
 // see the module docs' inventory table.
 // ---------------------------------------------------------------------------
 
-/// React `SshAuthMethod = 'password' | 'private_key' | 'agent'` — how an SSH
-/// tunnel leg authenticates.
-///
-/// Exists nowhere in Rust yet (driver-api's native `SshTunnelConfig` spells
-/// `authMethod` as a plain `String` with a `"password"` serde default), so
-/// this mirror is the canonical closed union until that side narrows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SshAuthMethod {
-    Password,
-    PrivateKey,
-    Agent,
-}
-
-impl SshAuthMethod {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Password => "password",
-            Self::PrivateKey => "private_key",
-            Self::Agent => "agent",
-        }
+wire_enum! {
+    /// React `SshAuthMethod = 'password' | 'private_key' | 'agent'` — how an SSH
+    /// tunnel leg authenticates.
+    ///
+    /// Exists nowhere in Rust yet (driver-api's native `SshTunnelConfig` spells
+    /// `authMethod` as a plain `String` with a `"password"` serde default), so
+    /// this mirror is the canonical closed union until that side narrows.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum SshAuthMethod {
+        Password => "password",
+        PrivateKey => "private_key",
+        Agent => "agent",
     }
 }
 
@@ -263,43 +232,27 @@ impl TunnelKind {
     }
 }
 
-/// React `HttpProxyTunnelConfig.scheme`'s inline union `'http' | 'https'` —
-/// transport to the proxy itself. React declares it inline with no exported
-/// name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum HttpProxyScheme {
-    Http,
-    Https,
-}
-
-impl HttpProxyScheme {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Http => "http",
-            Self::Https => "https",
-        }
+wire_enum! {
+    /// React `HttpProxyTunnelConfig.scheme`'s inline union `'http' | 'https'` —
+    /// transport to the proxy itself. React declares it inline with no exported
+    /// name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum HttpProxyScheme {
+        Http => "http",
+        Https => "https",
     }
 }
 
-/// React `WebSocketTunnelConfig.mode`'s inline union `'datazen_v1' |
-/// 'raw_binary'` — the relay protocol. React declares it inline with no
-/// exported name; the mirror gives it one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WebSocketMode {
-    DatazenV1,
-    RawBinary,
-}
-
-impl WebSocketMode {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::DatazenV1 => "datazen_v1",
-            Self::RawBinary => "raw_binary",
-        }
+wire_enum! {
+    /// React `WebSocketTunnelConfig.mode`'s inline union `'datazen_v1' |
+    /// 'raw_binary'` — the relay protocol. React declares it inline with no
+    /// exported name; the mirror gives it one.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum WebSocketMode {
+        DatazenV1 => "datazen_v1",
+        RawBinary => "raw_binary",
     }
 }
 
@@ -533,29 +486,19 @@ pub struct DriverCapabilities {
     pub has_schema_level: bool,
 }
 
-/// React `TableType = 'table' | 'view' | 'materializedView' |
-/// 'systemTable'` — the relation kinds a catalog lists.
-///
-/// Thin mirror of driver-api's root-exported `TableType` (same four
-/// literals, same camelCase wire).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TableType {
-    Table,
-    View,
-    MaterializedView,
-    SystemTable,
-}
-
-impl TableType {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Table => "table",
-            Self::View => "view",
-            Self::MaterializedView => "materializedView",
-            Self::SystemTable => "systemTable",
-        }
+wire_enum! {
+    /// React `TableType = 'table' | 'view' | 'materializedView' |
+    /// 'systemTable'` — the relation kinds a catalog lists.
+    ///
+    /// Thin mirror of driver-api's root-exported `TableType` (same four
+    /// literals, same camelCase wire).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum TableType {
+        Table => "table",
+        View => "view",
+        MaterializedView => "materializedView",
+        SystemTable => "systemTable",
     }
 }
 
@@ -667,29 +610,19 @@ pub struct IndexInfo {
     pub index_type: Option<String>,
 }
 
-/// React `ForeignKeyInfo.deferrability`'s inline union `'unknown' |
-/// 'notDeferrable' | 'deferrableInitiallyImmediate' |
-/// 'deferrableInitiallyDeferred'` — the constraint's deferral behavior.
-/// React declares it inline with no exported name; the mirror gives it
-/// one. Content twin of driver-api's `ForeignKeyDeferrability`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ForeignKeyDeferrability {
-    Unknown,
-    NotDeferrable,
-    DeferrableInitiallyImmediate,
-    DeferrableInitiallyDeferred,
-}
-
-impl ForeignKeyDeferrability {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::NotDeferrable => "notDeferrable",
-            Self::DeferrableInitiallyImmediate => "deferrableInitiallyImmediate",
-            Self::DeferrableInitiallyDeferred => "deferrableInitiallyDeferred",
-        }
+wire_enum! {
+    /// React `ForeignKeyInfo.deferrability`'s inline union `'unknown' |
+    /// 'notDeferrable' | 'deferrableInitiallyImmediate' |
+    /// 'deferrableInitiallyDeferred'` — the constraint's deferral behavior.
+    /// React declares it inline with no exported name; the mirror gives it
+    /// one. Content twin of driver-api's `ForeignKeyDeferrability`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ForeignKeyDeferrability {
+        Unknown => "unknown",
+        NotDeferrable => "notDeferrable",
+        DeferrableInitiallyImmediate => "deferrableInitiallyImmediate",
+        DeferrableInitiallyDeferred => "deferrableInitiallyDeferred",
     }
 }
 
@@ -2094,3 +2027,8 @@ mod tests {
         assert_eq!(info.table_type, crate::TableType::View);
     }
 }
+
+/// Navigator group identities shared with the saved-folder repository.
+pub const RECENT_CONNECTION_LIMIT: usize = 5;
+pub const RECENT_GROUP_KEY: &str = "__recent__";
+pub const PINNED_GROUP_KEY: &str = "__pinned__";

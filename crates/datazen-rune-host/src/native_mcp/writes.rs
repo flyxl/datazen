@@ -110,13 +110,9 @@ impl WriteTool {
         let dialect = SqlScopeDialect::from_driver_id(profile.database_type.as_str())
             .ok_or("The saved connection does not use a supported SQL dialect.")?;
         dialect.verify_single_mutation(&args.sql)?;
-        // SQLite's profile database is a sensitive file location; the SQL
-        // namespace for this isolated connection is always "main".
-        let database = if dialect == SqlScopeDialect::Sqlite {
-            Some("main")
-        } else {
-            profile.database.as_deref()
-        };
+        // A file-backed profile contains a sensitive path, never a SQL catalog.
+        let fixed_catalog = dialect.fixed_catalog();
+        let database = fixed_catalog.or(profile.database.as_deref());
         let namespace = if dialect.has_namespace_level() {
             profile.schema.as_deref()
         } else {
@@ -136,13 +132,14 @@ impl WriteTool {
         if !plan.requires_approval {
             return Err("The MCP query tool accepts one INSERT, UPDATE, or DELETE.");
         }
-        let sqlite_scope = ["main".to_owned()];
-        let databases =
-            if dialect == SqlScopeDialect::Sqlite && settings.mcp_allowed_databases.is_empty() {
-                &sqlite_scope[..]
-            } else {
-                &settings.mcp_allowed_databases
-            };
+        let fixed_scope;
+        let databases = match fixed_catalog {
+            Some(catalog) if settings.mcp_allowed_databases.is_empty() => {
+                fixed_scope = [catalog.to_owned()];
+                &fixed_scope[..]
+            }
+            _ => &settings.mcp_allowed_databases,
+        };
         let namespaces = &settings.mcp_allowed_namespaces;
         if !databases.is_empty() || !namespaces.is_empty() {
             // The PostgreSQL search path can fall back to another schema.

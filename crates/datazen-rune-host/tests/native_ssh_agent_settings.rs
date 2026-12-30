@@ -84,8 +84,9 @@ fn mounted_ssh_agent_create_cancel_edit_and_reopen() {
     assert!(!catalog.exists());
     press(&mut rt, "tunnel-ssh-create");
     field(&mut rt, "tunnel-ssh-name", "Fixture");
-    field(&mut rt, "tunnel-ssh-host", "localhost");
-    field(&mut rt, "tunnel-ssh-user", "synthetic");
+    field(&mut rt, "new-conn-ssh-host", "localhost");
+    field(&mut rt, "new-conn-ssh-username", "synthetic");
+    press(&mut rt, "new-conn-ssh-auth-agent");
     press(&mut rt, "tunnel-ssh-save");
     assert!(rt.find("tunnel-ssh-dialog").is_none());
     let rows = rt.state.desktop.native_saved_tunnel_summaries().unwrap();

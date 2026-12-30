@@ -182,28 +182,21 @@ mod tests {
     use rune::{Env, Runtime};
 
     struct ReadOnly;
-    impl DesktopAdapter for ReadOnly {
+    datazen_ui_api::default_desktop_ports!(ReadOnly, except SchemaPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for ReadOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            panic!("bare page")
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("write")
-        }
+
         fn native_navigator_objects_attachment(
             &self,
         ) -> Option<datazen_ui_api::native_navigator_objects::Attachment> {
             Some(owner())
         }
+    }
+
+    impl datazen_ui_api::ports::SchemaPort for ReadOnly {
         fn native_er_table_target(
             &self,
             attachment: &datazen_ui_api::native_navigator_objects::Attachment,
@@ -228,6 +221,26 @@ mod tests {
                 table: id.table.clone(),
             })
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for ReadOnly {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("bare page")
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("write")
+        }
+    }
+
+    impl DesktopAdapter for ReadOnly {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             assert!(matches!(
                 job,
@@ -249,7 +262,7 @@ mod tests {
             database_counts: false,
             relation_reads: true,
             batch_export: false,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             server_status: false,
             process_list: false,
             terminate_process: false,

@@ -39,8 +39,6 @@
 //!   *falsy* `pageId` (`undefined` or the empty string) opens the wapp's
 //!   first page.
 
-#![allow(dead_code)] // reusable port; wired by the workspace host tracks
-
 use std::rc::Rc;
 
 use crate::views::wapp_page_shell::WorkspaceTabVm;

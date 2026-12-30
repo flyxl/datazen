@@ -26,7 +26,6 @@
 
 // Carried by the T474 section; this crate's tests are the callers
 // meanwhile.
-#![allow(dead_code)]
 
 use serde_json::{json, Value};
 
@@ -38,7 +37,7 @@ use crate::support::value_presentation::contracts::{
 use crate::support::value_presentation::settings::StoredValuePresentationSettings;
 use crate::support::value_presentation::timestamp_config::{
     validate_timestamp_options, FormatSerde, TimestampInterpretation, TimestampOptions,
-    TimestampOptionsValidation, UnixUnitSerde,
+    TimestampOptionsValidation,
 };
 use crate::support::value_presentation::timestamp_contribution::TIMESTAMP_CONTRIBUTION_ID;
 use crate::support::value_presentation::timestamp_format::TimeZoneSpec;
@@ -116,37 +115,18 @@ pub fn build_preview_options(
     draft: &TimestampOptions,
     preview: InterpretationChoice,
 ) -> TimestampOptions {
-    let format = draft.format;
-    let display_time_zone = draft.display_time_zone.clone();
-    match preview {
-        InterpretationChoice::Native => TimestampOptions {
-            interpretation: TimestampInterpretation::Native,
-            format,
-            display_time_zone,
-            source_time_zone: draft.source_time_zone.clone(),
-        },
-        InterpretationChoice::UnixSeconds => TimestampOptions {
-            interpretation: TimestampInterpretation::Unix {
-                unit: UnixUnitSerde::Seconds,
-            },
-            format,
-            display_time_zone,
-            source_time_zone: None,
-        },
-        InterpretationChoice::UnixMilliseconds => TimestampOptions {
-            interpretation: TimestampInterpretation::Unix {
-                unit: UnixUnitSerde::Milliseconds,
-            },
-            format,
-            display_time_zone,
-            source_time_zone: None,
-        },
-        InterpretationChoice::Text => TimestampOptions {
-            interpretation: TimestampInterpretation::Text,
-            format,
-            display_time_zone,
-            source_time_zone: Some(draft.source_time_zone.clone().unwrap_or(TimeZoneSpec::Utc)),
-        },
+    let source_time_zone = match preview {
+        InterpretationChoice::Native => draft.source_time_zone.clone(),
+        InterpretationChoice::Text => {
+            Some(draft.source_time_zone.clone().unwrap_or(TimeZoneSpec::Utc))
+        }
+        InterpretationChoice::UnixSeconds | InterpretationChoice::UnixMilliseconds => None,
+    };
+    TimestampOptions {
+        interpretation: preview.into(),
+        format: draft.format,
+        display_time_zone: draft.display_time_zone.clone(),
+        source_time_zone,
     }
 }
 

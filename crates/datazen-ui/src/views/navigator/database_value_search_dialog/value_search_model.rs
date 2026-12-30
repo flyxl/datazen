@@ -16,23 +16,15 @@ pub enum ValueSearchMode {
 }
 
 impl ValueSearchMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Contains => "contains",
-            Self::NotContains => "notContains",
-            Self::Exact => "exact",
-            Self::Prefix => "prefix",
-            Self::Suffix => "suffix",
-        }
-    }
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Contains => "valueSearch.mode.contains",
-            Self::NotContains => "valueSearch.mode.notContains",
-            Self::Exact => "valueSearch.mode.exact",
-            Self::Prefix => "valueSearch.mode.prefix",
-            Self::Suffix => "valueSearch.mode.suffix",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        pub fn label_key;
+        {
+            Contains => ("contains", "valueSearch.mode.contains"),
+            NotContains => ("notContains", "valueSearch.mode.notContains"),
+            Exact => ("exact", "valueSearch.mode.exact"),
+            Prefix => ("prefix", "valueSearch.mode.prefix"),
+            Suffix => ("suffix", "valueSearch.mode.suffix"),
         }
     }
 }
@@ -65,21 +57,14 @@ pub enum TypeScope {
 }
 
 impl TypeScope {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::TextNumber => "text+number",
-            Self::TextDatetime => "text+datetime",
-            Self::TextNumberDatetime => "text+number+datetime",
-        }
-    }
-
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Text => "valueSearch.types.text",
-            Self::TextNumber => "valueSearch.types.textNumber",
-            Self::TextDatetime => "valueSearch.types.textDatetime",
-            Self::TextNumberDatetime => "valueSearch.types.textNumberDatetime",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        pub fn label_key;
+        {
+            Text => ("text", "valueSearch.types.text"),
+            TextNumber => ("text+number", "valueSearch.types.textNumber"),
+            TextDatetime => ("text+datetime", "valueSearch.types.textDatetime"),
+            TextNumberDatetime => ("text+number+datetime", "valueSearch.types.textNumberDatetime"),
         }
     }
 }
@@ -162,7 +147,7 @@ pub struct SearchTarget {
 }
 
 /// React `targetKey` — the schema-qualified identity.
-#[allow(dead_code)] // pure rule; pinned by the dialog tests.
+// pure rule; pinned by the dialog tests.
 pub fn target_key(target: &SearchTarget) -> String {
     match target.schema.as_deref() {
         Some(schema) if !schema.is_empty() => format!("{schema}.{}", target.table),
@@ -219,7 +204,7 @@ pub fn with_hits(results: &[SearchResult]) -> Vec<SearchResult> {
 }
 
 /// React `rankTables` — the three highest hit counts first.
-#[allow(dead_code)] // pure rule; pinned by the dialog tests.
+// pure rule; pinned by the dialog tests.
 pub fn rank_tables(results: &[SearchResult], limit: usize) -> Vec<SearchResult> {
     with_hits(results).into_iter().take(limit).collect()
 }
@@ -246,86 +231,46 @@ pub struct StartRequest {
     pub cell_types: BTreeSet<&'static str>,
 }
 
-pub struct ValueSearchHostPort<S> {
-    pub on_close: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
-    pub on_start: Option<Rc<dyn Fn(&mut S, StartRequest) + 'static>>,
-    pub on_pause: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_resume: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_cancel: Option<Rc<dyn Fn(&mut S) + 'static>>,
-    pub on_locate: Option<Rc<dyn Fn(&mut S, LocateIntent) + 'static>>,
-    pub on_mode: Option<Rc<dyn Fn(&mut S, ValueSearchMode) + 'static>>,
-    pub on_scope: Option<Rc<dyn Fn(&mut S, SearchScope) + 'static>>,
-    pub on_type_scope: Option<Rc<dyn Fn(&mut S, TypeScope) + 'static>>,
-    pub on_toggle_target: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
-    pub on_toggle_summary: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
-    pub value_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-    pub picker_filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-    pub select_open: Option<Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut bool + 'static>>,
-}
-
-impl<S> Default for ValueSearchHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_close: None,
-            on_start: None,
-            on_pause: None,
-            on_resume: None,
-            on_cancel: None,
-            on_locate: None,
-            on_mode: None,
-            on_scope: None,
-            on_type_scope: None,
-            on_toggle_target: None,
-            on_toggle_summary: None,
-            value_edit: None,
-            picker_filter_edit: None,
-            select_open: None,
-        }
+crate::defaults::state_with_defaults! {
+    pub struct ValueSearchHostPort<S> {
+        pub on_close: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
+        pub on_start: Option<Rc<dyn Fn(&mut S, StartRequest) + 'static>>,
+        pub on_pause: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_resume: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_cancel: Option<Rc<dyn Fn(&mut S) + 'static>>,
+        pub on_locate: Option<Rc<dyn Fn(&mut S, LocateIntent) + 'static>>,
+        pub on_mode: Option<Rc<dyn Fn(&mut S, ValueSearchMode) + 'static>>,
+        pub on_scope: Option<Rc<dyn Fn(&mut S, SearchScope) + 'static>>,
+        pub on_type_scope: Option<Rc<dyn Fn(&mut S, TypeScope) + 'static>>,
+        pub on_toggle_target: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
+        pub on_toggle_summary: Option<Rc<dyn Fn(&mut S, bool) + 'static>>,
+        pub value_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
+        pub picker_filter_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
+        pub select_open: Option<Rc<dyn for<'b> Fn(&'b mut S, &str) -> &'b mut bool + 'static>>,
     }
 }
 
-/// The dialog's observable state (React's `useState` values).
-#[derive(Clone, Debug)]
-pub struct ValueSearchVm {
-    pub open: bool,
-    pub db_session_id: String,
-    pub database: String,
-    pub driver_type: Option<String>,
-    pub tables: Vec<TableVm>,
-    pub value: TextEdit,
-    pub mode: ValueSearchMode,
-    pub scope: SearchScope,
-    pub selected_keys: BTreeSet<String>,
-    pub picker_filter: TextEdit,
-    pub type_scope: TypeScope,
-    pub progress: Option<SearchProgress>,
-    /// The question the last run actually asked (never the editable input).
-    pub last_run: Option<(String, ValueSearchMode)>,
-    pub select_open_values: BTreeMap<String, bool>,
-    pub zero_expanded: bool,
-    pub errors_expanded: bool,
-}
-
-impl Default for ValueSearchVm {
-    fn default() -> Self {
-        Self {
-            open: false,
-            db_session_id: String::new(),
-            database: String::new(),
-            driver_type: None,
-            tables: Vec::new(),
-            value: TextEdit::new(String::new()),
-            mode: ValueSearchMode::Contains,
-            scope: SearchScope::All,
-            selected_keys: BTreeSet::new(),
-            picker_filter: TextEdit::new(String::new()),
-            type_scope: TypeScope::Text,
-            progress: None,
-            last_run: None,
-            select_open_values: BTreeMap::new(),
-            zero_expanded: false,
-            errors_expanded: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// The dialog's observable state (React's `useState` values).
+    #[derive(Clone, Debug)]
+    pub struct ValueSearchVm {
+        pub open: bool,
+        pub db_session_id: String,
+        pub database: String,
+        pub driver_type: Option<String>,
+        pub tables: Vec<TableVm>,
+        pub value: TextEdit = TextEdit::new(String::new()),
+        pub mode: ValueSearchMode = ValueSearchMode::Contains,
+        pub scope: SearchScope = SearchScope::All,
+        pub selected_keys: BTreeSet<String> = BTreeSet::new(),
+        pub picker_filter: TextEdit = TextEdit::new(String::new()),
+        pub type_scope: TypeScope = TypeScope::Text,
+        pub progress: Option<SearchProgress>,
+        /// The question the last run actually asked (never the editable input).
+        pub last_run: Option<(String, ValueSearchMode)>,
+        pub select_open_values: BTreeMap<String, bool> = BTreeMap::new(),
+        pub zero_expanded: bool,
+        pub errors_expanded: bool,
     }
 }
 

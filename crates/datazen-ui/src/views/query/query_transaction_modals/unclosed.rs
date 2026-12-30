@@ -1,6 +1,6 @@
 //! The unclosed-transaction confirm dialog (React `txUnclosedOpen` branch).
 
-use rune::{text, El};
+use rune::El;
 use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
@@ -31,12 +31,7 @@ pub fn build<S: 'static>(
         .width(576.0)
         .footer_height(62.0)
         .body_max_height(240.0)
-        .child(
-            text(t("query.inTransaction"))
-                .key(BODY_KEY)
-                .font(k.ty.text_small)
-                .color(k.c.text_muted),
-        )
+        .child(crate::ui::typography::secondary(k, t("query.inTransaction")).key(BODY_KEY))
         .footer(footer_button(
             CANCEL_KEY,
             "query.txUnclosedCancel",

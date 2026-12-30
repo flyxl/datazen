@@ -6,7 +6,7 @@
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::db_type_badge::{badge_tone_fill, corner_font_size, db_badge_meta};
-use datazen_ui::components::error_boundary::ErrorBoundaryState;
+
 use datazen_ui::components::export::export_column_picker::{
     ExportColumnPicker, ExportColumnPickerColumn,
 };
@@ -125,21 +125,6 @@ fn corner_font_size_rounds_half_up_like_js_math_round() {
     assert_eq!(corner_font_size(25.0), 10.0);
     assert_eq!(corner_font_size(30.0), 11.0);
 }
-
-#[test]
-fn a_second_capture_replaces_the_first_error() {
-    let mut state = ErrorBoundaryState::default();
-    state.capture("first", Some("stack-one".to_string()));
-    state.capture("second", Some("stack-two".to_string()));
-    assert!(state.has_error);
-    assert_eq!(state.display_message(), "second");
-    assert_eq!(state.copy_text(), "stack-two");
-    // Replacing with a message-only error drops the old stack.
-    state.capture("third", None);
-    assert_eq!(state.copy_text(), "third");
-}
-
-// ---- picker: PK chip and type label must not toggle ----
 
 #[derive(Default)]
 struct Scene {

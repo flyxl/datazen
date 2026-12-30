@@ -23,7 +23,10 @@ fn hex(color: &str) -> rune::Color {
 
 #[test]
 fn every_preset_label_is_the_react_string() {
-    let labels: Vec<&str> = SQL_SYNTAX_PRESETS.iter().map(|preset| preset.label).collect();
+    let labels: Vec<&str> = SQL_SYNTAX_PRESETS
+        .iter()
+        .map(|preset| preset.label)
+        .collect();
     assert_eq!(
         labels,
         vec![
@@ -41,7 +44,7 @@ fn every_preset_label_is_the_react_string() {
 #[test]
 fn the_background_and_foreground_presence_matches_the_react_table() {
     for preset in SQL_SYNTAX_PRESETS.iter() {
-        let (bg, fg) = (&preset.dark.background, &preset.dark.foreground);
+        let (bg, fg) = (preset.dark.get("background"), preset.dark.get("foreground"));
         match preset.id {
             // The default relies on both fallbacks.
             "default" => assert!(bg.is_none() && fg.is_none()),
@@ -49,19 +52,23 @@ fn the_background_and_foreground_presence_matches_the_react_table() {
             // background of its own (the theme sets only ink colours).
             "vscode-dark" => assert!(bg.is_none() && fg.is_some()),
             // Every other preset paints its own surface.
-            _ => assert!(bg.is_some() && fg.is_some(), "{} paints its own surface", preset.id),
+            _ => assert!(
+                bg.is_some() && fg.is_some(),
+                "{} paints its own surface",
+                preset.id
+            ),
         }
         // Every light half matches its dark half's presence (the table
         // never halves a preset).
         assert_eq!(
-            preset.light.background.is_some(),
-            preset.dark.background.is_some(),
+            preset.light.get("background").is_some(),
+            preset.dark.get("background").is_some(),
             "{}: the light half keeps the dark's presence",
             preset.id
         );
         assert_eq!(
-            preset.light.foreground.is_some(),
-            preset.dark.foreground.is_some(),
+            preset.light.get("foreground").is_some(),
+            preset.dark.get("foreground").is_some(),
             "{}: the light half keeps the dark's ink presence",
             preset.id
         );
@@ -75,10 +82,18 @@ fn the_solarized_twins_carry_identical_halves() {
     // the two entries differ only in name.
     let dark = preset_for("solarized-dark");
     let light = preset_for("solarized-light");
-    assert_eq!(dark.dark.background, light.dark.background);
-    assert_eq!(dark.light.background, light.light.background);
-    assert_eq!(foreground_of(&dark.dark, true), foreground_of(&light.dark, true));
-    assert_eq!(foreground_of(&dark.light, false), foreground_of(&light.light, false));
+    assert_eq!(dark.dark, light.dark);
+    assert_eq!(dark.light, light.light);
+    assert_eq!(dark.dark.get("background"), light.dark.get("background"));
+    assert_eq!(dark.light.get("background"), light.light.get("background"));
+    assert_eq!(
+        foreground_of(&dark.dark, true),
+        foreground_of(&light.dark, true)
+    );
+    assert_eq!(
+        foreground_of(&dark.light, false),
+        foreground_of(&light.light, false)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +132,10 @@ fn the_spans_tile_by_byte_range_with_the_leading_comment_pair_italic() {
     assert!(!spans.iter().skip(2).any(|span| span.italic));
     // The tiling's byte arithmetic: each span ends where the next
     // begins, and the pair (2, 3) covers the comment's own text.
-    assert_eq!(&source[spans[0].start as usize..spans[1].end as usize], "-- Sample query preview");
+    assert_eq!(
+        &source[spans[0].start as usize..spans[1].end as usize],
+        "-- Sample query preview"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -138,7 +156,15 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
@@ -156,20 +182,30 @@ fn an_unknown_theme_mounts_the_default_palette() {
     // may hold a stale id and the preview still paints (React's `??
     // SQL_SYNTAX_PRESETS[0]`).
     let rt = runtime(
-        Scene { theme_id: "legacy-theme".to_owned(), dark: true },
+        Scene {
+            theme_id: "legacy-theme".to_owned(),
+            dark: true,
+        },
         (700.0, 520.0),
     );
     let root = element(&rt, "sql-syntax-preview");
     assert_eq!(root.fill, hex("#1e1e1e"), "the fallback background");
     let pre = element(&rt, "sql-syntax-preview-pre");
-    assert_eq!(pre.text_color, Some(hex("#d4d4d4")), "the fallback foreground");
+    assert_eq!(
+        pre.text_color,
+        Some(hex("#d4d4d4")),
+        "the fallback foreground"
+    );
 }
 
 #[test]
 fn the_github_dark_preview_paints_its_own_surface_in_both_palettes() {
     for dark in [false, true] {
         let rt = runtime(
-            Scene { theme_id: "github-dark".to_owned(), dark },
+            Scene {
+                theme_id: "github-dark".to_owned(),
+                dark,
+            },
             (700.0, 520.0),
         );
         let root = element(&rt, "sql-syntax-preview");
@@ -190,15 +226,28 @@ fn the_sample_wraps_at_a_narrow_surface_instead_of_clipping_wide() {
     // inside the clipped rounded root, so every line stays visible
     // on a narrow surface too.
     let rt = runtime(
-        Scene { theme_id: "monokai".to_owned(), dark: true },
+        Scene {
+            theme_id: "monokai".to_owned(),
+            dark: true,
+        },
         (240.0, 600.0),
     );
     let pre = element(&rt, "sql-syntax-preview-pre");
     let root = element(&rt, "sql-syntax-preview");
     let text = pre.text.clone().unwrap_or_default();
-    assert!(text.contains("ORDER BY total DESC;"), "the whole query is one text");
+    assert!(
+        text.contains("ORDER BY total DESC;"),
+        "the whole query is one text"
+    );
     // The wrapped pre grows taller than the five 20.4pt lines.
-    assert!(pre.rect[3] > 5.0 * 20.4 + 24.0, "the wrap grows the pre: {}", pre.rect[3]);
+    assert!(
+        pre.rect[3] > 5.0 * 20.4 + 24.0,
+        "the wrap grows the pre: {}",
+        pre.rect[3]
+    );
     // And it stays inside the clipped root.
-    assert!(pre.rect[2] <= root.rect[2] + 0.5, "the pre stays inside the root");
+    assert!(
+        pre.rect[2] <= root.rect[2] + 0.5,
+        "the pre stays inside the root"
+    );
 }

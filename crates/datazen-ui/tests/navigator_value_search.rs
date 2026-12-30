@@ -27,7 +27,9 @@ struct SearchAdapter {
     jobs: Rc<RefCell<Vec<Search>>>,
 }
 
-impl DesktopAdapter for SearchAdapter {
+datazen_ui_api::default_desktop_ports!(SearchAdapter);
+
+impl datazen_ui_api::ports::ConnectionPort for SearchAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         Ok(vec![ConnectionProfile {
             id: "profile-a".into(),
@@ -51,7 +53,7 @@ impl DesktopAdapter for SearchAdapter {
             object_databases: Vec::new(),
             relation_reads: true,
             batch_export: true,
-            sqlite_csv_import: false,
+            file_csv_import: false,
             database_counts: false,
             server_status: false,
             process_list: false,
@@ -84,7 +86,9 @@ impl DesktopAdapter for SearchAdapter {
         self.jobs.borrow_mut().push((target, mode, value, reply));
         Ok(pending)
     }
+}
 
+impl datazen_ui_api::ports::TablePort for SearchAdapter {
     fn read_table_page(
         &mut self,
         _: &str,
@@ -100,6 +104,8 @@ impl DesktopAdapter for SearchAdapter {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
 }
+
+impl DesktopAdapter for SearchAdapter {}
 
 fn press(rt: &mut Runtime<AppState>, key: &str) {
     // A scripted click must target the user's settled control: find() also

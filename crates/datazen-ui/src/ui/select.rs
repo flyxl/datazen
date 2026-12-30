@@ -11,10 +11,6 @@
 //! listbox, and the keyboard only walks into the rows once that layer is up. A select with
 //! `on_toggle` but no `on_close` is mouse-only, which no DataZen view wants.
 
-// The views that call this land in later migration tasks; `tests/components.rs` is the only
-// caller today, so the lib target would otherwise warn about every item.
-#![allow(dead_code)]
-
 use rune::{El, Tx};
 use rune_kit::{Kit, Placement, Select as KitSelect, SelectAppearance};
 
@@ -62,6 +58,11 @@ pub struct Select {
     choose: Option<Choose>,
 }
 
+/// Only one menu in a group can be open. A second press closes its trigger.
+pub(crate) fn toggled_menu<T: Eq>(active: Option<T>, menu: T) -> Option<T> {
+    (active.as_ref() != Some(&menu)).then_some(menu)
+}
+
 impl Select {
     /// `Select::new("engine", &["sqlite", "postgres"])`.
     pub fn new<S: AsRef<str>>(key: impl Into<String>, options: &[S]) -> Select {
@@ -84,6 +85,103 @@ impl Select {
         }
     }
 
+    /// Build the visible options and their wire values together, in display order.
+    pub(crate) fn from_pairs<V: Into<String>, L: Into<String>>(
+        key: impl Into<String>,
+        choices: impl IntoIterator<Item = (V, L)>,
+    ) -> Self {
+        let (values, options) = choices
+            .into_iter()
+            .map(|(value, label)| (value.into(), label.into()))
+            .unzip();
+        Self {
+            values: Some(values),
+            options,
+            ..Self::new::<&str>(key, &[])
+        }
+    }
+
+    /// Show the first matching label, keeping an unrecognized saved value visible.
+    pub(crate) fn selected(self, value: &str) -> Self {
+        self.selected_or(value, Some(value))
+    }
+
+    /// Select the first matching wire value. Missing values use the given
+    /// caption, or leave the trigger empty so the placeholder is visible.
+    pub(crate) fn selected_or(mut self, value: &str, fallback: Option<&str>) -> Self {
+        self.current = self
+            .values
+            .as_ref()
+            .and_then(|values| values.iter().position(|v| v == value))
+            .and_then(|i| self.options.get(i))
+            .cloned()
+            .or_else(|| fallback.map(str::to_owned));
+        self
+    }
+
+    /// A named default is always the first menu item. Only data entries
+    /// participate in matching, even when an ID equals the default's ID.
+    pub(crate) fn with_default_choice<V: Into<String>, L: Into<String>>(
+        key: impl Into<String>,
+        default: (&str, &str),
+        choices: impl IntoIterator<Item = (V, L)>,
+        selected: Option<&str>,
+    ) -> Self {
+        let mut field = Self::from_pairs(key, choices);
+        field = match selected {
+            Some(value) => field.selected_or(value, Some(default.1)),
+            None => field.current(Some(default.1)),
+        };
+        field.options.insert(0, default.1.to_owned());
+        if let Some(values) = &mut field.values {
+            values.insert(0, default.0.to_owned());
+        }
+        field
+    }
+
+    /// Start with a choice for "no selection", then add the available values and
+    /// their labels together. Only a real choice can match the selected value.
+    pub(crate) fn with_choices<V: Into<String>, L: Into<String>>(
+        key: impl Into<String>,
+        empty_label: &str,
+        choices: impl IntoIterator<Item = (V, L)>,
+        selected: Option<&str>,
+    ) -> Self {
+        let mut field = Self::new(key, &[empty_label]);
+        let mut values = vec![String::new()];
+        for (value, label) in choices {
+            let value = value.into();
+            let label = label.into();
+            if selected == Some(value.as_str()) {
+                field.current = Some(label.clone());
+            }
+            values.push(value);
+            field.options.push(label);
+        }
+        field.values = Some(values);
+        field
+    }
+
+    /// Keep one listbox open for a group of controlled selects. Read the current
+    /// owner again on a toggle, since another control may have opened this frame.
+    pub(crate) fn exclusive<S: 'static, Id: Copy + Eq + 'static>(
+        self,
+        state: &S,
+        id: Id,
+        owner: fn(&S) -> Option<Id>,
+        set_owner: fn(&mut S, Option<Id>),
+        choose: impl Fn(&mut S, &str) + Clone + 'static,
+    ) -> Self {
+        let open = !self.disabled && owner(state) == Some(id);
+        self.open(open)
+            .on_toggle(move |s: &mut S| set_owner(s, toggled_menu(owner(s), id)))
+            .on_close(move |s: &mut S| set_owner(s, None))
+            .on_choose(move |s: &mut S, value, _| {
+                choose(s, value);
+                set_owner(s, None);
+            })
+    }
+
     /// The value behind each label, in the same order as the options: a listbox shows the
     /// label but `on_choose` hands back the value (`{value: "558:presto", label: "presto"}`).
     /// Labels must be unique, since the kit answers with the label.
@@ -98,28 +196,15 @@ impl Select {
         self
     }
 
-    /// Shown while nothing is chosen.
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Select {
-        self.placeholder = Some(placeholder.into());
-        self
-    }
-
-    /// The accessible name ("Model"). The chosen option is the a11y value.
-    pub fn label(mut self, label: impl Into<String>) -> Select {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// A fixed width; without it the field fills its parent.
-    pub fn width(mut self, width: f32) -> Select {
-        self.width = Some(width);
-        self
-    }
-
-    /// The trigger height, for a platform mapping of the shared React field.
-    pub fn height(mut self, height: f32) -> Select {
-        self.height = Some(height);
-        self
+    crate::ui::setters! {
+        /// Shown while nothing is chosen.
+        pub placeholder: impl Into<String> => Into::into => Some;
+        /// The accessible name ("Model"). The chosen option is the a11y value.
+        pub label: impl Into<String> => Into::into => Some;
+        /// A fixed width; without it the field fills its parent.
+        pub width: f32 => Some;
+        /// The trigger height, for a platform mapping of the shared React field.
+        pub height: f32 => Some;
     }
 
     /// Allow a full-width field to shrink beside a label in a horizontal row.
@@ -133,15 +218,10 @@ impl Select {
         self
     }
 
-    /// Whether the app's state has the listbox open.
-    pub fn open(mut self, open: bool) -> Select {
-        self.open = open;
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Select {
-        self.disabled = disabled;
-        self
+    crate::ui::setters! {
+        /// Whether the app's state has the listbox open.
+        pub open: bool;
+        pub disabled: bool;
     }
 
     /// The trigger's press: open or close the listbox.
@@ -169,11 +249,10 @@ impl Select {
                     Some(values) => values
                         .iter()
                         .find(|(shown, _)| shown == label)
-                        .map(|(_, value)| value.clone())
-                        .unwrap_or_else(|| label.to_owned()),
-                    None => label.to_owned(),
+                        .map_or(label, |(_, value)| value.as_str()),
+                    None => label,
                 };
-                f(state, &picked, tx);
+                f(state, picked, tx);
             })
         }));
         self
@@ -203,15 +282,10 @@ impl Select {
         if let Some(label) = self.label.as_deref() {
             kit = kit.label(label);
         }
-        let values = match (&self.values, self.options.len()) {
+        let values = match (self.values, self.options.len()) {
             (Some(values), options) => {
                 debug_assert_eq!(values.len(), options, "a select needs one value per option");
-                let pairs: Vec<(String, String)> = self
-                    .options
-                    .iter()
-                    .cloned()
-                    .zip(values.iter().cloned())
-                    .collect();
+                let pairs: Vec<(String, String)> = self.options.into_iter().zip(values).collect();
                 debug_assert_eq!(
                     pairs.len(),
                     pairs
@@ -241,5 +315,38 @@ impl Select {
             Some(height) => trigger.h(height),
             None => trigger,
         }
+    }
+}
+
+#[cfg(test)]
+mod paired_choices {
+    use super::*;
+
+    #[test]
+    fn saved_values_keep_the_first_matching_label_and_unknown_values_stay_visible() {
+        let field = Select::from_pairs("mode", [("one", "一"), ("two", "二"), ("one", "其他")])
+            .selected("one");
+        assert_eq!(field.options, ["一", "二", "其他"]);
+        assert_eq!(field.values.as_ref().unwrap(), &["one", "two", "one"]);
+        assert_eq!(field.current.as_deref(), Some("一"));
+        assert_eq!(field.selected("new").current.as_deref(), Some("new"));
+        let empty = Select::from_pairs("empty", Vec::<(String, String)>::new());
+        assert_eq!(empty.current, None);
+        assert_eq!(empty.selected("old").current.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn missing_choices_keep_the_requested_fallback_and_default_order() {
+        let choices = [("first", "First"), ("first", "Duplicate"), ("*", "Real")];
+        let field = Select::from_pairs("mode", choices);
+        assert_eq!(field.selected_or("old", None).current, None);
+        let picker = |current| Select::with_default_choice("mode", ("*", "All"), choices, current);
+        let empty = picker(None);
+        assert_eq!(empty.current.as_deref(), Some("All"));
+        assert_eq!(empty.options, ["All", "First", "Duplicate", "Real"]);
+        assert_eq!(empty.values.unwrap(), ["*", "first", "first", "*"]);
+        assert_eq!(picker(Some("old")).current.as_deref(), Some("All"));
+        assert_eq!(picker(Some("first")).current.as_deref(), Some("First"));
+        assert_eq!(picker(Some("*")).current.as_deref(), Some("Real"));
     }
 }

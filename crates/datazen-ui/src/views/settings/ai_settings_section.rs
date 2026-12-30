@@ -70,9 +70,12 @@
 
 #![allow(dead_code)] // reusable port; the settings view track wires the "ai" section
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, tok, El, TextEdit, TextStyle, Tx};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use rune::{icon, row, tok, El, TextEdit, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
@@ -80,7 +83,7 @@ use crate::i18n::t;
 use crate::icons::{ICON_FOLDER_OPEN, ICON_PLUS, ICON_SPARKLES};
 use crate::ui::confirm_dialog::ConfirmKind;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::tooltip::Tooltip;
 use crate::views::settings::ai::model_profile_list_item::ModelProfileListItem;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
@@ -89,10 +92,6 @@ use datazen_ui_api::{AiModelProfile, AiSettingsConfig};
 /// React's `setTimeout(() => setSaved(false), 2000)` — the context-dir
 /// save feedback window, in seconds.
 pub const CONTEXT_DIR_SAVED_WINDOW: f64 = 2.0;
-
-type Act<S> = Rc<dyn Fn(&mut S)>;
-type IdAct<S> = Rc<dyn Fn(&mut S, String)>;
-type ProfileAct<S> = Rc<dyn Fn(&mut S, AiModelProfile)>;
 
 // ---------------------------------------------------------------------------
 // The section state (React's useState fields, owned)
@@ -265,19 +264,40 @@ pub struct AiSettingsSection<'a, S: 'static> {
     model_dialog: Option<Rc<dyn Fn(&S, bool, &mut Vec<El>)>>,
     // callbacks
     context_dir_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-    on_save_context_dir: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_browse_context_dir: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_open_context_dir: Option<Act<S>>,
-    on_add_model: Option<Act<S>>,
-    on_edit_model: Option<ProfileAct<S>>,
-    on_duplicate_model: Option<ProfileAct<S>>,
-    on_set_default: Option<ProfileAct<S>>,
-    on_delete_model: Option<IdAct<S>>,
-    on_toggle_strict_egress: Option<Rc<dyn Fn(&mut S, bool, String, String)>>,
-    /// The relaxed-egress confirm's resolution: resolve the pending
-    /// request (`state.resolve_egress_confirm(result)`) and apply the
-    /// write on OK.
-    on_egress_confirm_resolved: Option<Rc<dyn Fn(&mut S, bool)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiSettingsSection<'_, S> {
+        /// The context-dir save press: persist
+        /// `{...settings, contextDir: draft}`, arm the 2s feedback and
+        /// `tx.wake_after` it.
+        on_save_context_dir(&mut S, &mut Tx);
+        /// The `PathInput`'s browse (`pickPath` — the folder dialog; T571's
+        /// seam).
+        on_browse_context_dir(&mut S, &mut Tx);
+        /// `settingsCommands.openContextDir()` (T388's seam).
+        on_open_context_dir(&mut S);
+        /// The header's add-model press (`handleAddModel`).
+        on_add_model(&mut S);
+        /// A row's edit press (`handleEditModel`).
+        on_edit_model(&mut S, AiModelProfile);
+        /// A row's duplicate press (`handleDuplicateModel`: the host builds
+        /// the copy — new uuid, `` `${name || model} (Copy)` ``, default
+        /// false — and saves it).
+        on_duplicate_model(&mut S, AiModelProfile);
+        /// A row's set-default press (`handleSetDefault`: save with
+        /// `isDefault: true`, then `setActiveProfile(id)`).
+        on_set_default(&mut S, AiModelProfile);
+        /// A row's delete press (`handleDeleteModel`).
+        on_delete_model(&mut S, String);
+        /// The strict-egress toggle's press (the decision runs in the
+        /// section state; the host applies the direct branch).
+        on_toggle_strict_egress(&mut S, bool, String, String);
+        /// The relaxed-egress confirm's resolution: clear the pending
+        /// request and apply the write on OK.
+        on_egress_confirm_resolved(&mut S, bool);
+    }
 }
 
 impl<'a, S: 'static> AiSettingsSection<'a, S> {
@@ -298,29 +318,29 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             tool_bridge_section: None,
             model_dialog: None,
             context_dir_edit: None,
-            on_save_context_dir: None,
-            on_browse_context_dir: None,
-            on_open_context_dir: None,
-            on_add_model: None,
-            on_edit_model: None,
-            on_duplicate_model: None,
-            on_set_default: None,
-            on_delete_model: None,
-            on_toggle_strict_egress: None,
-            on_egress_confirm_resolved: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// The store's `settingsConfig` projection.
-    pub fn settings_config(mut self, config: Option<&'a AiSettingsConfig>) -> Self {
-        self.settings_config = config;
-        self
-    }
-
-    /// `isConfigured` — the header badge's text.
-    pub fn is_configured(mut self, configured: bool) -> Self {
-        self.is_configured = configured;
-        self
+    crate::ui::setters! {
+        /// The store's `settingsConfig` projection.
+        pub settings_config: Option<&'a AiSettingsConfig>;
+        /// `isConfigured` — the header badge's text.
+        pub is_configured: bool;
+        /// `configError` — the red line under the models header.
+        pub config_error: Option<&'a str>;
+        /// Whether the context-dir save feedback window is still open.
+        pub context_dir_saved: bool;
+        /// The AiContextSettings section (T015), prebuilt; gated on
+        /// `settingsConfig` exactly as React's `{settingsConfig && …}`.
+        pub context_settings: Option<El>;
+        /// The SkillsSection (T408's seam; `None` until it lands).
+        pub skills_section: Option<El>;
+        /// The MemorySection (T360's seam; `None` until it lands).
+        pub memory_section: Option<El>;
+        /// The AiToolBridgeSection (T198's seam; `None` until it lands).
+        /// React mounts it unconditionally — no `settingsConfig` gate.
+        pub tool_bridge_section: Option<El>;
     }
 
     /// Render the model profile controls without unrelated settings ports.
@@ -329,48 +349,10 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         self
     }
 
-    /// `configError` — the red line under the models header.
-    pub fn config_error(mut self, error: Option<&'a str>) -> Self {
-        self.config_error = error;
-        self
-    }
-
     /// `settings.aiStrictEgress` — `None` is React's undefined.
     pub fn strict_egress(mut self, value: Option<bool>) -> Self {
         self.strict_egress = value;
         self.show_global_egress = true;
-        self
-    }
-
-    /// Whether the context-dir save feedback window is still open.
-    pub fn context_dir_saved(mut self, saved: bool) -> Self {
-        self.context_dir_saved = saved;
-        self
-    }
-
-    /// The AiContextSettings section (T015), prebuilt; gated on
-    /// `settingsConfig` exactly as React's `{settingsConfig && …}`.
-    pub fn context_settings(mut self, section: Option<El>) -> Self {
-        self.context_settings = section;
-        self
-    }
-
-    /// The SkillsSection (T408's seam; `None` until it lands).
-    pub fn skills_section(mut self, section: Option<El>) -> Self {
-        self.skills_section = section;
-        self
-    }
-
-    /// The MemorySection (T360's seam; `None` until it lands).
-    pub fn memory_section(mut self, section: Option<El>) -> Self {
-        self.memory_section = section;
-        self
-    }
-
-    /// The AiToolBridgeSection (T198's seam; `None` until it lands).
-    /// React mounts it unconditionally — no `settingsConfig` gate.
-    pub fn tool_bridge_section(mut self, section: Option<El>) -> Self {
-        self.tool_bridge_section = section;
         self
     }
 
@@ -388,77 +370,6 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
     ) -> Self {
         self.context_dir_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The context-dir save press: persist
-    /// `{...settings, contextDir: draft}`, arm the 2s feedback and
-    /// `tx.wake_after` it.
-    pub fn on_save_context_dir(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_save_context_dir = Some(Rc::new(f));
-        self
-    }
-
-    /// The `PathInput`'s browse (`pickPath` — the folder dialog; T571's
-    /// seam).
-    pub fn on_browse_context_dir(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_browse_context_dir = Some(Rc::new(f));
-        self
-    }
-
-    /// `settingsCommands.openContextDir()` (T388's seam).
-    pub fn on_open_context_dir(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_context_dir = Some(Rc::new(f));
-        self
-    }
-
-    /// The header's add-model press (`handleAddModel`).
-    pub fn on_add_model(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_add_model = Some(Rc::new(f));
-        self
-    }
-
-    /// A row's edit press (`handleEditModel`).
-    pub fn on_edit_model(mut self, f: impl Fn(&mut S, AiModelProfile) + 'static) -> Self {
-        self.on_edit_model = Some(Rc::new(f));
-        self
-    }
-
-    /// A row's duplicate press (`handleDuplicateModel`: the host builds
-    /// the copy — new uuid, `` `${name || model} (Copy)` ``, default
-    /// false — and saves it).
-    pub fn on_duplicate_model(mut self, f: impl Fn(&mut S, AiModelProfile) + 'static) -> Self {
-        self.on_duplicate_model = Some(Rc::new(f));
-        self
-    }
-
-    /// A row's set-default press (`handleSetDefault`: save with
-    /// `isDefault: true`, then `setActiveProfile(id)`).
-    pub fn on_set_default(mut self, f: impl Fn(&mut S, AiModelProfile) + 'static) -> Self {
-        self.on_set_default = Some(Rc::new(f));
-        self
-    }
-
-    /// A row's delete press (`handleDeleteModel`).
-    pub fn on_delete_model(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_delete_model = Some(Rc::new(f));
-        self
-    }
-
-    /// The strict-egress toggle's press (the decision runs in the
-    /// section state; the host applies the direct branch).
-    pub fn on_toggle_strict_egress(
-        mut self,
-        f: impl Fn(&mut S, bool, String, String) + 'static,
-    ) -> Self {
-        self.on_toggle_strict_egress = Some(Rc::new(f));
-        self
-    }
-
-    /// The relaxed-egress confirm's resolution: clear the pending
-    /// request and apply the write on OK.
-    pub fn on_egress_confirm_resolved(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_egress_confirm_resolved = Some(Rc::new(f));
         self
     }
 
@@ -480,7 +391,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             .map(|c| c.active_profile_id.as_str())
             .unwrap_or("");
 
-        let mut section = col().key(key.to_owned()).w_full().gap(24.0);
+        let mut section = layout::stack(key.to_owned(), 24.0);
 
         if !self.models_only {
             // React's first SectionTitle is t('context.openDir') — verbatim,
@@ -494,7 +405,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             ));
 
             // ContextDirSetting: PathInput (grow) + save + open-dir.
-            let mut dir_row = row().key(format!("{key}-dir")).w_full().gap(8.0).center_y();
+            let mut dir_row = layout::aligned_row(format!("{key}-dir"), 8.0);
             let mut field = TextField::new(format!("{key}-dir-input"), &state.context_dir_draft)
                 .height(40.0)
                 .grow();
@@ -508,13 +419,10 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .clone()
                 .unwrap_or_else(|| t("context.dirSettingDesc").to_owned());
             field = field.placeholder(placeholder);
-            let mut path_input = row()
-                .key(format!("{key}-dir-path-input"))
-                .gap(4.0)
-                .center_y()
+            let mut path_input = layout::control_group(format!("{key}-dir-path-input"), 4.0)
                 .grow(1.0)
                 .child(field.build(dark));
-            if let Some(on_browse) = &self.on_browse_context_dir {
+            if let Some(on_browse) = &self.callbacks.on_browse_context_dir {
                 let on_browse = Rc::clone(on_browse);
                 path_input = path_input.child(
                     IconButton::new(&ICON_FOLDER_OPEN)
@@ -522,8 +430,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                         .control_size(ControlSize::ExtraLarge)
                         .label(t("common.browse"))
                         .on_press_tx(move |s: &mut S, tx| on_browse(s, tx))
-                        .build(&k)
-                        .key(format!("{key}-dir-browse")),
+                        .build_keyed(&k, format!("{key}-dir-browse")),
                 );
             }
             dir_row = dir_row.child(path_input);
@@ -536,21 +443,21 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             let mut save_button = Button::new(save_label)
                 .variant(ButtonVariant::Outline) // React secondary (T022 mapping)
                 .control_size(ControlSize::ExtraLarge);
-            if let Some(on_save) = &self.on_save_context_dir {
+            if let Some(on_save) = &self.callbacks.on_save_context_dir {
                 let on_save = Rc::clone(on_save);
                 save_button = save_button.on_press_tx(move |s: &mut S, tx: &mut Tx| on_save(s, tx));
             }
-            dir_row = dir_row.child(save_button.build(&k).key(format!("{key}-dir-save")));
+            dir_row = dir_row.child(save_button.build_keyed(&k, format!("{key}-dir-save")));
 
             let mut open_button = IconButton::new(&ICON_FOLDER_OPEN)
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::ExtraLarge)
                 .label(t("context.openDir")); // React's title + aria-label
-            if let Some(on_open) = &self.on_open_context_dir {
+            if let Some(on_open) = &self.callbacks.on_open_context_dir {
                 let on_open = Rc::clone(on_open);
                 open_button = open_button.on_press(move |s: &mut S| on_open(s));
             }
-            dir_row = dir_row.child(open_button.build(&k).key(format!("{key}-dir-open")));
+            dir_row = dir_row.child(open_button.build_keyed(&k, format!("{key}-dir-open")));
             section = section.child(dir_row);
         }
 
@@ -580,44 +487,38 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             t("settings.ai.modelsTitle"),
             t("settings.ai.description"),
         );
-        let badge = text(
-            if self.is_configured {
-                t("settings.ai.configured")
-            } else {
-                t("settings.ai.notConfigured")
-            }
-            .to_owned(),
-        )
-        .font(tok::type_::LABEL)
-        .color(k.c.text_muted)
-        .key(format!("{key}-configured"));
+        let badge = k
+            .muted_text(
+                if self.is_configured {
+                    t("settings.ai.configured")
+                } else {
+                    t("settings.ai.notConfigured")
+                }
+                .to_owned(),
+                tok::type_::LABEL,
+            )
+            .key(format!("{key}-configured"));
         let mut add_button = Button::new(t("settings.ai.addModel"))
             .variant(ButtonVariant::Submit) // React primary (T022 mapping)
             .control_size(ControlSize::Large)
             .icon(&ICON_PLUS);
-        if let Some(on_add) = &self.on_add_model {
+        if let Some(on_add) = &self.callbacks.on_add_model {
             let on_add = Rc::clone(on_add);
             add_button = add_button.on_press(move |s: &mut S| on_add(s));
         }
         section = section.child(
-            row()
-                .key(format!("{key}-models-header"))
-                .w_full()
-                .gap(12.0)
-                .center_y()
+            layout::aligned_row(format!("{key}-models-header"), 12.0)
                 .pb(13.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base.alpha(0.6))
                 .child(header_title.w(0.0).min_w(0.0).grow(1.0))
                 .child(badge)
-                .child(add_button.build(&k).key("add-ai-model-button")),
+                .child(add_button.build_keyed(&k, "add-ai-model-button")),
         );
 
         // The error line (React text-red-500).
         if let Some(error) = self.config_error {
             section = section.child(
-                text(error.to_owned())
-                    .font(tok::type_::LABEL)
-                    .color(k.c.danger.fg)
+                k.error_text(error.to_owned(), tok::type_::LABEL)
                     .selectable(true)
                     .key(format!("{key}-error")),
             );
@@ -629,31 +530,26 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .variant(ButtonVariant::Outline) // React secondary
                 .control_size(ControlSize::Large)
                 .icon(&ICON_PLUS);
-            if let Some(on_add) = &self.on_add_model {
+            if let Some(on_add) = &self.callbacks.on_add_model {
                 let on_add = Rc::clone(on_add);
                 empty_add = empty_add.on_press(move |s: &mut S| on_add(s));
             }
             section = section.child(
-                col()
-                    .key("ai-models-empty")
-                    .w_full()
-                    .gap(12.0)
+                layout::stack("ai-models-empty", 12.0)
                     .center()
                     .px(32.0)
                     .py(33.0)
-                    .radius(12.0)
-                    .border(1.0, k.c.border_base)
+                    .outlined(k, 12.0)
                     .fill(k.c.surface_base.alpha(0.5))
                     .child(icon(&ICON_SPARKLES, 32.0).color(k.c.text_muted))
-                    .child(
-                        text(t("settings.ai.noModels").to_owned())
-                            .font(TextStyle::new(14.0, 400.0).lh(20.0))
-                            .color(k.c.text_muted),
-                    )
+                    .child(k.muted_text(
+                        t("settings.ai.noModels").to_owned(),
+                        crate::ui::typography::BODY,
+                    ))
                     .child(row().center().pt(4.0).child(empty_add.build(&k))),
             );
         } else {
-            let mut list = col().key("ai-models-list").w_full();
+            let mut list = layout::full_column("ai-models-list");
             for profile in profiles {
                 let mut item = ModelProfileListItem::<S>::new(profile)
                     .is_default(profile.is_default == Some(true) || profile.id == active_profile_id)
@@ -661,26 +557,26 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 // The callback slots are `+ 'static` (Rc<dyn Fn>), so the
                 // row's payload is cloned out of the borrow before each
                 // capture — the press hands the host an owned profile.
-                if let Some(on_set_default) = &self.on_set_default {
+                if let Some(on_set_default) = &self.callbacks.on_set_default {
                     let on_set_default = Rc::clone(on_set_default);
                     let owned = profile.clone();
                     item = item.on_set_default(move |s: &mut S| {
                         on_set_default(s, owned.clone());
                     });
                 }
-                if let Some(on_edit) = &self.on_edit_model {
+                if let Some(on_edit) = &self.callbacks.on_edit_model {
                     let on_edit = Rc::clone(on_edit);
                     let owned = profile.clone();
                     item = item.on_edit(move |s: &mut S| on_edit(s, owned.clone()));
                 }
-                if let Some(on_duplicate) = &self.on_duplicate_model {
+                if let Some(on_duplicate) = &self.callbacks.on_duplicate_model {
                     let on_duplicate = Rc::clone(on_duplicate);
                     let owned = profile.clone();
                     item = item.on_duplicate(move |s: &mut S| {
                         on_duplicate(s, owned.clone());
                     });
                 }
-                if let Some(on_delete) = &self.on_delete_model {
+                if let Some(on_delete) = &self.callbacks.on_delete_model {
                     let on_delete = Rc::clone(on_delete);
                     let id = profile.id.clone();
                     item = item.on_delete(move |s: &mut S| on_delete(s, id.clone()));
@@ -693,7 +589,11 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         // The global strict-egress safeguard (checked = `!== false`).
         if !self.models_only || self.show_global_egress {
             let checked = self.strict_egress != Some(false);
-            let on_toggle = self.on_toggle_strict_egress.as_ref().map(Rc::clone);
+            let on_toggle = self
+                .callbacks
+                .on_toggle_strict_egress
+                .as_ref()
+                .map(Rc::clone);
             let title = t("settings.ai.strictEgressDisableTitle").to_owned();
             let message = t("settings.ai.strictEgressDisableMessage").to_owned();
             let egress = toggle_row::<S>(
@@ -713,9 +613,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 }),
             );
             section = section.child(
-                col()
-                    .key(format!("{key}-egress-section"))
-                    .w_full()
+                layout::full_column(format!("{key}-egress-section"))
                     .pt(16.0)
                     .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base.alpha(0.6))
                     .child(egress),
@@ -734,7 +632,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
         // `{confirmRelaxedEgressDialog}`).
         let mut confirm_host =
             ConfirmDialogHost::<S>::new(&state.egress_confirm).settings_warning_style();
-        if let Some(on_resolved) = &self.on_egress_confirm_resolved {
+        if let Some(on_resolved) = &self.callbacks.on_egress_confirm_resolved {
             let on_resolved = Rc::clone(on_resolved);
             confirm_host = confirm_host.on_resolved(move |s: &mut S, result: bool| {
                 on_resolved(s, result);
@@ -750,29 +648,18 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
 /// muted, the hint as a "?" tooltip trigger — the `ai_context_settings`
 /// precedent, verbatim. Shared by the settings subtree's sections.
 pub fn section_title(k: &Kit, layer: &mut Vec<El>, key: String, title: &str, hint: &str) -> El {
-    let mut heading = row()
-        .key(key.clone())
-        .w_full()
+    let mut heading = layout::full_row(key.clone())
         .min_h(20.0)
         .gap(4.0)
         .center_y()
-        .child(
-            text(title.to_owned())
-                .font(tok::type_::TITLE)
-                .color(k.c.text_muted),
-        );
+        .child(k.muted_text(title.to_owned(), tok::type_::TITLE));
     if !hint.is_empty() {
         let mark = row()
             .key(format!("{key}-mark"))
             .size(16.0, 16.0)
             .center()
-            .radius(8.0)
-            .border(1.0, k.c.border_base)
-            .child(
-                text("?".to_owned())
-                    .font(tok::type_::LABEL)
-                    .color(k.c.text_muted),
-            );
+            .outlined(k, 8.0)
+            .child(k.muted_text("?".to_owned(), tok::type_::LABEL));
         heading = heading.child(
             Tooltip::new(format!("{key}-hint"))
                 .trigger(mark)

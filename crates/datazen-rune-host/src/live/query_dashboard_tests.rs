@@ -1,3 +1,4 @@
+use datazen_ui_api::ports::{DashboardEditorPort, DashboardPort, DashboardQueryPort};
 use std::time::Duration;
 
 use super::tests::opened_sqlite_adapter;
@@ -181,6 +182,8 @@ fn mounted_retained_dashboard_history_and_expand_keep_exact_real_capture() {
         }
     }
     fn click(rt: &mut Runtime<AppState>, key: &str) {
+        settle(rt);
+        rt.update(|_, tx| tx.scroll_into_view(key));
         settle(rt);
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
         rt.pointer_move(x, y);

@@ -23,7 +23,6 @@ use super::refresh::{
 // ---- View models ------------------------------------------------------------
 
 /// React `AlertOperator` (`'>' | '>=' | '<' | '<=' | '==' | '!=').
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlertOperatorVm {
     Gt,
@@ -34,7 +33,6 @@ pub enum AlertOperatorVm {
     Neq,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl AlertOperatorVm {
     /// The wire spelling (also the select's label, React's `ALERT_OPS`).
     pub fn as_str(self) -> &'static str {
@@ -64,7 +62,6 @@ impl AlertOperatorVm {
 
 /// React `AlertMetric` — `kind` / `agg` ride along unedited (the form only
 /// writes `column`).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertMetricVm {
     /// `'column' | 'aggregation'` (the wire spelling).
@@ -75,7 +72,6 @@ pub struct AlertMetricVm {
 }
 
 /// React `AlertRule`; `cooldownSec` / `channels` ride along unedited.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertRuleVm {
     pub metric: AlertMetricVm,
@@ -86,7 +82,6 @@ pub struct AlertRuleVm {
 }
 
 /// React's `DEFAULT_ALERT`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn default_alert() -> AlertRuleVm {
     AlertRuleVm {
         metric: AlertMetricVm {
@@ -105,7 +100,6 @@ pub fn default_alert() -> AlertRuleVm {
 /// `PanelWidgetVm` fields plus the `alert` rule T112 left out (the tile
 /// never reads it). This is both the `widget` prop's shape (the host
 /// converts) and the draft's.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetDraftVm {
     pub id: String,
@@ -119,7 +113,6 @@ pub struct WidgetDraftVm {
     pub alert: Option<AlertRuleVm>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl WidgetDraftVm {
     /// From the panel's widget flavour (the host supplies the alert the
     /// panel does not carry).
@@ -155,7 +148,6 @@ impl WidgetDraftVm {
 /// React's `emptyDraft()` — the fallback when `widget` is null (the panel
 /// always passes its own draft, whose layout `nextWidgetLayout` placed).
 /// The `crypto.randomUUID()` id is the host's (`new_widget_id`).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
     WidgetDraftVm {
         id: new_widget_id.to_owned(),
@@ -181,7 +173,6 @@ pub fn empty_draft(new_widget_id: &str) -> WidgetDraftVm {
 
 /// The hidden-SQL drawer's seed when the prop is absent (React's inline
 /// default).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub fn default_hidden_sql() -> HiddenSqlVm {
     HiddenSqlVm {
         connection_id: String::new(),
@@ -191,7 +182,6 @@ pub fn default_hidden_sql() -> HiddenSqlVm {
 
 /// The slice of the connection-store entry the drawer reads (id + name; the
 /// SQL editor's `databaseType` is the host's seam-side lookup).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConnectionOptionVm {
     pub id: String,
@@ -201,7 +191,6 @@ pub struct ConnectionOptionVm {
 /// `handleSave`'s payload: the normalized widget (trimmed title, clamped
 /// refresh) plus its alert rule, and the hidden-SQL pair when the drawer
 /// edits a hidden SQL widget.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetSaveVm {
     pub widget: PanelWidgetVm,
@@ -212,7 +201,6 @@ pub struct WidgetSaveVm {
 /// Which of the drawer's listboxes is open (one at a time — React's
 /// `ui/Select` keeps its own open state; closing on a choice is the choose
 /// handler's job, reproduced by every `set_*` method below).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WidgetEditorSelect {
     Connection,
@@ -228,73 +216,50 @@ pub enum WidgetEditorSelect {
 
 // ---- State ------------------------------------------------------------------
 
-/// Every `useState` of the React component, the open-time props the dirty
-/// guard and the monitor card read, the `TextEdit` editing surfaces, and
-/// the nested T146 card state — kept in the owning state `S`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-#[derive(Clone, Debug)]
-pub struct WidgetEditorDrawerState {
-    /// React's `open` prop; `false` builds nothing at all.
-    pub open: bool,
-    /// React's `widget` prop at open — the effect's seed, the dirty guard's
-    /// reference and the monitor card's id pair. `None` is React's `null`.
-    pub original: Option<WidgetDraftVm>,
-    /// React's `hiddenSql` prop at open; `None` when the drawer edits a
-    /// workflow-bound widget ([`Self::hidden_mode`]).
-    pub original_hidden_sql: Option<HiddenSqlVm>,
-    /// React's `isNew` prop.
-    pub is_new: bool,
-    /// React's `dashboardId` prop, landed at open (the panel never switches
-    /// boards under an open editor).
-    pub dashboard_id: Option<String>,
-    /// React's `draft`.
-    pub draft: WidgetDraftVm,
-    /// React's `hiddenSql`.
-    pub hidden_sql: HiddenSqlVm,
-    /// React's `forceCustomRefresh`.
-    pub force_custom_refresh: bool,
-    // ---- the controlled inputs' TextEdits ----
-    pub title_edit: TextEdit,
-    /// The read-only workflow field's display (seeded at open; the branch
-    /// with no workflows cannot change the id).
-    pub workflow_readonly_edit: TextEdit,
-    pub interval_edit: TextEdit,
-    pub y_axes_edit: TextEdit,
-    pub alert_column_edit: TextEdit,
-    pub threshold_edit: TextEdit,
-    /// The one open listbox.
-    pub open_select: Option<WidgetEditorSelect>,
-    /// The connection store's `connections` entry.
-    pub connections: Vec<ConnectionOptionVm>,
-    /// The nested T146 card state.
-    pub monitor: MonitorScheduleAuthorizationState,
-}
-
-impl Default for WidgetEditorDrawerState {
-    fn default() -> Self {
-        Self {
-            open: false,
-            original: None,
-            original_hidden_sql: None,
-            is_new: false,
-            dashboard_id: None,
-            draft: empty_draft(""),
-            hidden_sql: default_hidden_sql(),
-            force_custom_refresh: false,
-            title_edit: TextEdit::new(String::new()),
-            workflow_readonly_edit: TextEdit::new(String::new()),
-            interval_edit: TextEdit::new(String::new()),
-            y_axes_edit: TextEdit::new(String::new()),
-            alert_column_edit: TextEdit::new(String::new()),
-            threshold_edit: TextEdit::new(String::new()),
-            open_select: None,
-            connections: Vec::new(),
-            monitor: MonitorScheduleAuthorizationState::default(),
-        }
+crate::defaults::state_with_defaults! {
+    /// Every `useState` of the React component, the open-time props the dirty
+    /// guard and the monitor card read, the `TextEdit` editing surfaces, and
+    /// the nested T146 card state — kept in the owning state `S`.
+    #[derive(Clone, Debug)]
+    pub struct WidgetEditorDrawerState {
+        /// React's `open` prop; `false` builds nothing at all.
+        pub open: bool,
+        /// React's `widget` prop at open — the effect's seed, the dirty guard's
+        /// reference and the monitor card's id pair. `None` is React's `null`.
+        pub original: Option<WidgetDraftVm>,
+        /// React's `hiddenSql` prop at open; `None` when the drawer edits a
+        /// workflow-bound widget ([`Self::hidden_mode`]).
+        pub original_hidden_sql: Option<HiddenSqlVm>,
+        /// React's `isNew` prop.
+        pub is_new: bool,
+        /// React's `dashboardId` prop, landed at open (the panel never switches
+        /// boards under an open editor).
+        pub dashboard_id: Option<String>,
+        /// React's `draft`.
+        pub draft: WidgetDraftVm = empty_draft(""),
+        /// React's `hiddenSql`.
+        pub hidden_sql: HiddenSqlVm = default_hidden_sql(),
+        /// React's `forceCustomRefresh`.
+        pub force_custom_refresh: bool,
+        // ---- the controlled inputs' TextEdits ----
+        pub title_edit: TextEdit = TextEdit::new(String::new()),
+        /// The read-only workflow field's display (seeded at open; the branch
+        /// with no workflows cannot change the id).
+        pub workflow_readonly_edit: TextEdit = TextEdit::new(String::new()),
+        pub interval_edit: TextEdit = TextEdit::new(String::new()),
+        pub y_axes_edit: TextEdit = TextEdit::new(String::new()),
+        pub alert_column_edit: TextEdit = TextEdit::new(String::new()),
+        pub threshold_edit: TextEdit = TextEdit::new(String::new()),
+        /// The one open listbox.
+        pub open_select: Option<WidgetEditorSelect>,
+        /// The connection store's `connections` entry.
+        pub connections: Vec<ConnectionOptionVm>,
+        /// The nested T146 card state.
+        pub monitor: MonitorScheduleAuthorizationState =
+            MonitorScheduleAuthorizationState::default(),
     }
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl WidgetEditorDrawerState {
     /// Whether the drawer edits a hidden SQL widget (React's
     /// `hiddenSqlProp != null`).
@@ -530,13 +495,31 @@ impl WidgetEditorDrawerState {
 
     // ---- listbox plumbing ----
 
+    pub(super) fn choose(&mut self, field: WidgetEditorSelect, value: &str) {
+        use WidgetEditorSelect as Field;
+        match field {
+            Field::Connection => self.set_hidden_connection(value),
+            Field::Workflow => self.set_workflow(value),
+            Field::RefreshPreset => self.set_refresh_preset(RefreshPreset::from_str(value)),
+            Field::IntervalUnit => self.set_interval_unit(IntervalUnit::from_str(value)),
+            Field::ChartType => self.set_chart_type(ChartType::from_str(value)),
+            Field::ViewMode => self.set_view_mode(TileViewMode::from_str(value)),
+            Field::AlertOperator => self.set_alert_operator(AlertOperatorVm::from_str(value)),
+            Field::ChartX | Field::ChartY => {
+                let config = self.draft.chart_config.get_or_insert_with(Default::default);
+                if field == Field::ChartX {
+                    config.x_axis = Some(value.to_owned());
+                } else {
+                    config.y_axes = vec![value.to_owned()];
+                }
+                self.close_select();
+            }
+        }
+    }
+
     /// A select trigger's press: flip the one open listbox.
     pub fn toggle_select(&mut self, which: WidgetEditorSelect) {
-        self.open_select = if self.open_select == Some(which) {
-            None
-        } else {
-            Some(which)
-        };
+        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
     }
 
     /// Outside press / Escape while a listbox is open.

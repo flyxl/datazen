@@ -26,25 +26,22 @@ impl NativeSqlFormatLanguage {
     /// direct language wins over a registered MySQL family fallback.
     pub fn for_driver(driver: &str, registered_dialect: Option<&str>) -> Self {
         fn lookup(key: &str) -> Option<NativeSqlFormatLanguage> {
-            use NativeSqlFormatLanguage::*;
-            Some(
-                match crate::sql_format::LANGUAGE_MAP
-                    .iter()
-                    .find(|(name, _)| *name == key)?
-                    .1
-                {
-                    "postgresql" => PostgreSql,
-                    "mysql" => MySql,
-                    "mariadb" => MariaDb,
-                    "sqlite" => Sqlite,
-                    "transactsql" => TransactSql,
-                    _ => return None,
-                },
-            )
+            let (_, name) = crate::sql_format::LANGUAGE_MAP
+                .iter()
+                .find(|(id, _)| *id == key)?;
+            NativeSqlFormatLanguage::from_wire(name)
         }
         lookup(driver)
             .or_else(|| registered_dialect.and_then(lookup))
             .unwrap_or(Self::Sql)
+    }
+
+    /// The wire contract accepts canonical names only, never driver aliases.
+    pub fn from_wire(name: &str) -> Option<Self> {
+        use NativeSqlFormatLanguage::*;
+        [Sql, PostgreSql, MySql, MariaDb, Sqlite, TransactSql]
+            .into_iter()
+            .find(|language| language.wire() == name)
     }
 
     pub fn wire(self) -> &'static str {

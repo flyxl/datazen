@@ -68,7 +68,6 @@
 // The onboarding wizard host (T114's `welcome` seat) is the production
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
@@ -138,35 +137,21 @@ impl<S: 'static> WelcomeStep<S> {
         }
     }
 
-    /// `detectedApp` — the detected client whose config seeds the import
-    /// card's sub-line.
-    pub fn detected_app(mut self, app: ImportApp) -> Self {
-        self.detected_app = Some(app);
-        self
+    crate::ui::setters! {
+        /// `detectedApp` — the detected client whose config seeds the import
+        /// card's sub-line.
+        pub detected_app: ImportApp => Some;
+        /// `selectedEntry`.
+        pub selected_entry: Entry;
     }
 
-    /// `selectedEntry`.
-    pub fn selected_entry(mut self, entry: Entry) -> Self {
-        self.selected_entry = entry;
-        self
-    }
-
-    /// `onImport` → the host's `ENTER_IMPORT` dispatch.
-    pub fn on_import(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_import = Some(Rc::new(f));
-        self
-    }
-
-    /// `onManual` → the host's `ENTER_MANUAL` dispatch.
-    pub fn on_manual(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_manual = Some(Rc::new(f));
-        self
-    }
-
-    /// `onSample` → the host's `ENTER_SAMPLE` dispatch.
-    pub fn on_sample(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_sample = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// `onImport` → the host's `ENTER_IMPORT` dispatch.
+        on_import(&mut S);
+        /// `onManual` → the host's `ENTER_MANUAL` dispatch.
+        on_manual(&mut S);
+        /// `onSample` → the host's `ENTER_SAMPLE` dispatch.
+        on_sample(&mut S);
     }
 
     /// Paint the step. `dark` drives the kit tokens (and the cards'
@@ -202,10 +187,7 @@ impl<S: 'static> WelcomeStep<S> {
             )
             // The three cards: flex flex-col gap-3.
             .child(
-                col()
-                    .key("onboarding-step-s0-cards")
-                    .w_full()
-                    .gap(12.0)
+                crate::ui::layout::stack("onboarding-step-s0-cards", 12.0)
                     // Import — the primary card (accent chrome, the FASTEST
                     // pill, the detected-client sub-line).
                     .child(entry_card(

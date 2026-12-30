@@ -1,39 +1,19 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
-use rune::{col, El, Tx};
+use rune::{El, Tx};
 
 use crate::components::chart::{
     axis_configurator::AxisConfigurator,
-    chart_canvas::{AggregationType, ChartConfig, ChartSort},
+    chart_canvas::{AggregationType, ChartSort},
     chart_toolbar::ExportFormat,
-    chart_view::{
-        sync_config, ChartPipeline, ChartView, ColumnInfo, StatementCell, StatementResult,
-        MAX_CHART_ROWS,
-    },
-    native_export::{prepare, save_destination, settle, ChartExportStatus},
+    chart_view::{sync_config, ChartPipeline, ChartView, MAX_CHART_ROWS},
+    native_export::{save_destination, settle, snapshot, ChartExportStatus},
     native_pipeline::NativeChartPipeline,
 };
 use crate::{data_grid::DataGrid, types::ResultView, AppState};
 
-#[derive(Debug, Default)]
-pub(crate) struct ChartState {
-    pub(crate) view: ResultView,
-    config: Option<ChartConfig>,
-    expanded: bool,
-    split: bool,
-    axes_collapsed: bool,
-    axis_open: HashMap<String, bool>,
-    export_open: bool,
-    export: Option<ChartExportStatus>,
-}
-
-impl ChartState {
-    pub(crate) fn dismiss_overlays(&mut self) {
-        self.expanded = false;
-        self.export_open = false;
-        self.axis_open.clear();
-    }
-}
+use crate::components::chart::renderers::NativeChartRenderers;
+use crate::state_def::ChartState;
 
 fn active_chart(state: &mut AppState, id: u32) -> Option<&mut ChartState> {
     if state.active != crate::Section::Workspace
@@ -43,39 +23,7 @@ fn active_chart(state: &mut AppState, id: u32) -> Option<&mut ChartState> {
     {
         return None;
     }
-    state
-        .query_result_tabs
-        .iter_mut()
-        .find(|tab| tab.id == id)
-        .map(|tab| &mut tab.chart)
-}
-
-fn statement(grid: &DataGrid, max_rows: usize) -> StatementResult {
-    let columns = (0..grid.cols)
-        .map(|index| ColumnInfo {
-            name: grid.column_name(index).unwrap_or_default().to_owned(),
-            data_type: grid.query_column_type(index).unwrap_or_default().to_owned(),
-        })
-        .collect::<Vec<_>>();
-    let rows = (0..grid.total_rows().min(max_rows as u32))
-        .map(|row| {
-            columns
-                .iter()
-                .enumerate()
-                .map(|(index, _)| {
-                    if grid.is_result_null(row as usize, index as u32) {
-                        return StatementCell::Null;
-                    }
-                    StatementCell::Text(grid.unfiltered_cell(row as usize, index as u32))
-                })
-                .collect()
-        })
-        .collect();
-    StatementResult { columns, rows }
-}
-
-pub(crate) fn available(grid: &DataGrid) -> bool {
-    grid.total_rows() > 0 && NativeChartPipeline::is_chartable(&statement(grid, 50))
+    state.selected_result_mut().map(|tab| &mut tab.chart)
 }
 
 pub(crate) fn build(
@@ -85,48 +33,33 @@ pub(crate) fn build(
     layer: &mut Vec<El>,
 ) -> (El, Option<El>) {
     let id = state.selected_query_result;
-    let tab = state
-        .query_result_tabs
-        .iter()
-        .find(|tab| Some(tab.id) == id);
+    let tab = state.selected_result();
     let defaults = ChartState::default();
     let chart = tab.map_or(&defaults, |tab| &tab.chart);
-    let result = statement(grid, MAX_CHART_ROWS);
+    let result = Rc::new(ChartState::statement(grid, MAX_CHART_ROWS));
     let pipeline = NativeChartPipeline::new(&result);
     let fields = pipeline.infer_fields(&result);
     let recommendation = pipeline.recommend(&fields, grid.total_rows() as usize);
     let axis_recommendation = pipeline.axis_recommendation(grid.total_rows() as usize);
     let config = sync_config(chart.config.as_ref(), recommendation.as_ref(), &fields).config;
-    let renderers = {
-        let mut current = state.query_chart_renderers.borrow_mut();
-        let key = id.unwrap_or(0);
-        if current.as_ref().is_none_or(|(owner, _)| key != *owner) {
-            *current = Some((
-                key,
-                crate::components::chart::renderers::NativeChartRenderers::default()
-                    .with_local_clock(),
-            ));
-        }
-        current
-            .as_ref()
-            .map(|(_, renderers)| renderers.clone())
-            .unwrap_or_default()
-    };
+    let renderers =
+        NativeChartRenderers::retained(&state.query_chart_renderers, id.unwrap_or(0), || {
+            NativeChartRenderers::default().with_local_clock()
+        });
     let overlays = Rc::new(RefCell::new(Vec::new()));
     let axis_layers = Rc::clone(&overlays);
     let expanded = chart.expanded;
     let axis_open = chart.axis_open.clone();
     let collapsed = chart.axes_collapsed;
     let id = id.unwrap_or(0);
-    let width_and_height = rune::memo::layout_size(if expanded {
-        crate::components::chart::chart_view::OVERLAY_AREA_KEY
-    } else {
-        crate::components::chart::chart_view::AREA_KEY
-    });
-    let export_renderers = renderers.clone();
-    let is_split = chart.split && !expanded && config.y_axes.len() > 1;
-    let export_config = config.clone();
-    let export_result = Rc::new(result.clone());
+    let image = snapshot(
+        &renderers,
+        &result,
+        &config,
+        chart.split && config.y_axes.len() > 1,
+        expanded,
+        dark,
+    );
     let can_export =
         !config.y_axes.is_empty() && !chart.export.as_ref().is_some_and(ChartExportStatus::busy);
     let mut view = ChartView::<AppState>::new(&result, &pipeline, &config)
@@ -151,23 +84,10 @@ pub(crate) fn build(
                 return;
             }
             chart.export_open = false;
-            let svg = width_and_height.and_then(|size| {
-                prepare(
-                    &export_renderers,
-                    &export_result,
-                    &export_config,
-                    is_split,
-                    dark,
-                    size,
-                )
-            });
+            let svg = image();
+            chart.export = Some(ChartExportStatus::prepared(&svg));
             if let Some(svg) = svg {
-                chart.export = Some(ChartExportStatus::ChoosingFile);
                 choose_export_path(tx, id, format, svg);
-            } else {
-                chart.export = Some(ChartExportStatus::Failed(
-                    "The chart could not be prepared for export.".into(),
-                ));
             }
         })
         .modal_expansion(true)
@@ -237,11 +157,7 @@ pub(crate) fn build(
     layer.extend(chart_layers);
     layer.append(&mut overlays.borrow_mut());
     let action = crate::views::dashboard::native_attach::query_trigger(state, &config, dark);
-    let surface = col()
-        .key("result-chart")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let surface = crate::ui::layout::pane("result-chart")
         .children(chart.export.as_ref().and_then(|status| status.view(dark)))
         .child(body);
     (surface, action)
@@ -253,7 +169,9 @@ fn choose_export_path(tx: &mut Tx, id: u32, format: ExportFormat, svg: String) {
         move |state: &mut AppState, result, _| {
             let Some(chart) = active_chart(state, id) else {
                 if let Some(tab) = state.retained_query_result_mut(id) {
-                    tab.chart.export = None;
+                    tab.chart
+                        .export
+                        .take_if(|status| matches!(status, ChartExportStatus::ChoosingFile));
                 }
                 return;
             };
@@ -261,7 +179,7 @@ fn choose_export_path(tx: &mut Tx, id: u32, format: ExportFormat, svg: String) {
                 return;
             }
             let status = settle(
-                state,
+                state.desktop.as_mut(),
                 datazen_ui_api::NativeChartExportOwner::Query(id),
                 format,
                 svg,
@@ -272,15 +190,4 @@ fn choose_export_path(tx: &mut Tx, id: u32, format: ExportFormat, svg: String) {
             }
         },
     );
-}
-
-pub(crate) fn finish_export(state: &mut AppState, id: u32, result: Result<(), String>) {
-    if let Some(tab) = state.retained_query_result_mut(id) {
-        if matches!(tab.chart.export, Some(ChartExportStatus::Saving)) {
-            tab.chart.export = Some(match result {
-                Ok(()) => ChartExportStatus::Saved,
-                Err(error) => ChartExportStatus::Failed(error),
-            });
-        }
-    }
 }

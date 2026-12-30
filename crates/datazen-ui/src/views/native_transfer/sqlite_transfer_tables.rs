@@ -51,10 +51,15 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     struct CatalogOnly(Rc<RefCell<Vec<AdapterJob>>>);
-    impl DesktopAdapter for CatalogOnly {
+    datazen_ui_api::default_desktop_ports!(CatalogOnly);
+
+    impl datazen_ui_api::ports::ConnectionPort for CatalogOnly {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(vec![])
         }
+    }
+
+    impl datazen_ui_api::ports::TablePort for CatalogOnly {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -65,14 +70,15 @@ mod tests {
         ) -> Result<TablePage, String> {
             panic!("no row reads")
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             panic!("no writes")
         }
+    }
+
+    impl DesktopAdapter for CatalogOnly {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(matches!(
-                job,
-                AdapterJob::ReadNamedSqliteTransferTable { .. }
-            ));
+            assert!(matches!(job, AdapterJob::ReadNamedFileTransferTable { .. }));
             self.0.borrow_mut().push(job);
             true
         }
@@ -141,7 +147,7 @@ mod tests {
         let list = jobs.borrow();
         assert_eq!(list.len(), 1);
         let epoch = match &list[0] {
-            AdapterJob::ReadNamedSqliteTransferTable {
+            AdapterJob::ReadNamedFileTransferTable {
                 epoch,
                 side: TransferSide::Source,
                 choice,

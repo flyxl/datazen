@@ -14,14 +14,14 @@ pub struct NamedViewScope {
     pub table: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NamedView {
+pub struct NamedView<F = FilterCondition, L = String> {
     pub id: String,
     pub name: String,
     pub scope: NamedViewScope,
-    pub filters: Vec<FilterCondition>,
-    pub filter_logic: String,
+    pub filters: Vec<F>,
+    pub filter_logic: L,
     pub raw_where: Option<String>,
     pub sorts: Vec<SortCondition>,
     pub visible_columns: Option<Vec<String>>,
@@ -29,6 +29,27 @@ pub struct NamedView {
     pub is_default: bool,
     pub created_at: String,
     pub updated_at: Option<String>,
+}
+
+impl<F, L> NamedView<F, L> {
+    /// The menu can preserve unknown operator identifiers. The saved form
+    /// requires typed operators. The rest of the record passes through intact.
+    pub fn with_filters<T, U>(self, filters: Vec<T>, filter_logic: U) -> NamedView<T, U> {
+        NamedView {
+            id: self.id,
+            name: self.name,
+            scope: self.scope,
+            filters,
+            filter_logic,
+            raw_where: self.raw_where,
+            sorts: self.sorts,
+            visible_columns: self.visible_columns,
+            column_order: self.column_order,
+            is_default: self.is_default,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

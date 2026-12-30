@@ -103,6 +103,7 @@
 //! half of the React component (the run-index column, the entry rows, the
 //! view switch and the loaded run's states).
 
+use crate::ui::button::KeyedButton;
 mod body;
 
 use std::rc::Rc;
@@ -123,7 +124,6 @@ use crate::views::dashboard::chart_widget_tile::{
 // ---- Geometry (Tailwind, verbatim) ------------------------------------------
 
 /// React's `HISTORY_LIMIT` — the `listWidgetRuns` page size the host passes.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub const HISTORY_LIMIT: usize = 50;
 /// React `max-w-3xl` on the aside.
 pub(super) const DRAWER_MAX_W: f32 = 768.0;
@@ -168,7 +168,6 @@ const VIEW_TOGGLE_KEY: &str = "run-history-view-toggle";
 
 /// The slice of React's `RunIndexEntry` the drawer reads (the host converts
 /// the wire type; `started_at` stays the raw ISO text for the formatter).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunIndexEntryVm {
     pub id: String,
@@ -177,7 +176,6 @@ pub struct RunIndexEntryVm {
     pub alert_fired: bool,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl RunIndexEntryVm {
     /// Build from the wire fields (`status` is the wire string; unknown
     /// values fall back to `error`, the tile's stance, so a malformed
@@ -194,59 +192,39 @@ impl RunIndexEntryVm {
 
 // ---- State ------------------------------------------------------------------
 
-/// Every `useState` of the React component plus the open flag and the two
-/// fetch tokens, kept in the owning state `S`.
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
-#[derive(Clone, Debug)]
-pub struct RunHistoryDrawerState {
-    /// React's `open` prop; `false` builds nothing at all.
-    pub open: bool,
-    /// Bumped on each resync; the index fetch's cancel token.
-    pub index_epoch: u64,
-    /// Bumped on each run fetch (and by resync/close); the run fetch's
-    /// cancel token.
-    pub run_epoch: u64,
-    /// The pair the current index epoch was issued for (React's dep array);
-    /// the host compares through [`Self::needs_resync`].
-    pub dashboard_id: String,
-    pub widget_id: String,
-    /// React's `index`.
-    pub index: Vec<RunIndexEntryVm>,
-    /// React's `selectedId` (`None` = nothing selected).
-    pub selected_id: Option<String>,
-    /// React's `loadedRun`.
-    pub loaded_run: Option<WidgetRunVm>,
-    pub loading_index: bool,
-    pub loading_run: bool,
-    pub index_error: Option<String>,
-    pub run_error: Option<String>,
-    /// React's `viewMode`, seeded from the widget on every open.
-    pub view_mode: TileViewMode,
-}
-
-impl Default for RunHistoryDrawerState {
-    fn default() -> Self {
-        Self {
-            open: false,
-            index_epoch: 0,
-            run_epoch: 0,
-            dashboard_id: String::new(),
-            widget_id: String::new(),
-            index: Vec::new(),
-            selected_id: None,
-            loaded_run: None,
-            loading_index: false,
-            loading_run: false,
-            index_error: None,
-            run_error: None,
-            // Unused before `begin_resync` seeds it; React's literal default
-            // is the widget's view mode.
-            view_mode: TileViewMode::Chart,
-        }
+crate::defaults::state_with_defaults! {
+    /// Every `useState` of the React component plus the open flag and the two
+    /// fetch tokens, kept in the owning state `S`.
+    #[derive(Clone, Debug)]
+    pub struct RunHistoryDrawerState {
+        /// React's `open` prop; `false` builds nothing at all.
+        pub open: bool,
+        /// Bumped on each resync; the index fetch's cancel token.
+        pub index_epoch: u64,
+        /// Bumped on each run fetch (and by resync/close); the run fetch's
+        /// cancel token.
+        pub run_epoch: u64,
+        /// The pair the current index epoch was issued for (React's dep array);
+        /// the host compares through [`Self::needs_resync`].
+        pub dashboard_id: String,
+        pub widget_id: String,
+        /// React's `index`.
+        pub index: Vec<RunIndexEntryVm>,
+        /// React's `selectedId` (`None` = nothing selected).
+        pub selected_id: Option<String>,
+        /// React's `loadedRun`.
+        pub loaded_run: Option<WidgetRunVm>,
+        pub loading_index: bool,
+        pub loading_run: bool,
+        pub index_error: Option<String>,
+        pub run_error: Option<String>,
+        /// React's `viewMode`, seeded from the widget on every open.
+        // Unused before `begin_resync` seeds it; React's literal default
+        // is the widget's view mode.
+        pub view_mode: TileViewMode = TileViewMode::Chart,
     }
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl RunHistoryDrawerState {
     /// React's dep-array check for the index effect: `[open, dashboardId,
     /// widget]` changed — the drawer is closed, or the id pair differs (the
@@ -410,7 +388,6 @@ type ViewModeFn<S> = Rc<dyn Fn(&mut S, TileViewMode) + 'static>;
 
 /// Builder for the drawer, generic over the app state `S` that owns the
 /// state slice (the ported-dialog pattern of T018/T069/T146).
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 pub struct RunHistoryDrawer<'a, S: 'static> {
     state: &'a RunHistoryDrawerState,
     widget: &'a ChartWidgetVm,
@@ -424,7 +401,6 @@ pub struct RunHistoryDrawer<'a, S: 'static> {
     on_view_mode_change: Option<ViewModeFn<S>>,
 }
 
-#[allow(dead_code)] // reusable port; wired by the dashboard host track
 impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     pub fn new(state: &'a RunHistoryDrawerState, widget: &'a ChartWidgetVm) -> Self {
         Self {
@@ -439,12 +415,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         }
     }
 
-    /// The `chartData` memo for `widget.chartConfig` over the loaded run
-    /// (the transform seam; `None` while no run is loaded or the widget
-    /// carries no config, which is React's memo returning null).
-    pub(super) fn typed_table(mut self, render: &'a dyn Fn(&Kit) -> El) -> Self {
-        self.typed_table = Some(render);
-        self
+    crate::ui::setters! {
+        /// The `chartData` memo for `widget.chartConfig` over the loaded run
+        /// (the transform seam; `None` while no run is loaded or the widget
+        /// carries no config, which is React's memo returning null).
+        pub(super) typed_table: &'a dyn Fn(&Kit) -> El => Some;
     }
 
     pub(super) fn with_typed_view_toggle(mut self) -> Self {
@@ -452,29 +427,19 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         self
     }
 
-    pub fn chart_data(mut self, data: Option<&'a [ChartDataPoint]>) -> Self {
-        self.chart_data = data;
-        self
+    crate::ui::setters! {
+        pub chart_data: Option<&'a [ChartDataPoint]>;
     }
 
-    /// React `onClose` (the header button; React's scrim has no handler).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
-    }
-
-    /// An index entry pressed — React's `handleSelect(entry.id)`. The host
-    /// applies [`RunHistoryDrawerState::select`] (which arms the run fetch
-    /// when the id changed) and dispatches `getWidgetRun` for the due epoch.
-    pub fn on_select(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
-    }
-
-    /// The view switch's `setViewMode` half (host-applied).
-    pub fn on_view_mode_change(mut self, f: impl Fn(&mut S, TileViewMode) + 'static) -> Self {
-        self.on_view_mode_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React `onClose` (the header button; React's scrim has no handler).
+        on_close(&mut S);
+        /// An index entry pressed — React's `handleSelect(entry.id)`. The host
+        /// applies [`RunHistoryDrawerState::select`] (which arms the run fetch
+        /// when the id changed) and dispatches `getWidgetRun` for the due epoch.
+        on_select(&mut S, String);
+        /// The view switch's `setViewMode` half (host-applied).
+        on_view_mode_change(&mut S, TileViewMode);
     }
 
     /// Paints the drawer into `layer`; nothing at all while closed (React's
@@ -540,11 +505,9 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             let on_close = Rc::clone(on_close);
             close = close.on_press(move |s: &mut S| on_close(s));
         }
-        let close = close.build(k).key(format!("{ROOT_KEY}-close"));
+        let close = close.build_keyed(k, format!("{ROOT_KEY}-close"));
 
-        row()
-            .key(format!("{ROOT_KEY}-header"))
-            .w_full()
+        crate::ui::layout::full_row(format!("{ROOT_KEY}-header"))
             .items_center()
             .justify_between()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base) // border-b

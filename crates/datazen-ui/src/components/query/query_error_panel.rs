@@ -49,11 +49,11 @@
 //!
 //! The query workspace mounts it on a failed execution. Unsupported AI
 //! actions remain absent until the host provides a real implementation.
-#![allow(dead_code)]
 
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Tx};
+use crate::ui::typography::KitText;
+use rune::{col, icon, text, El, Tx};
 use rune_kit::ControlSize;
 
 use crate::i18n::t;
@@ -72,13 +72,21 @@ pub const COPIED_FEEDBACK_MS: u64 = 1500;
 pub struct QueryErrorPanel<'a, S: 'static> {
     message: &'a str,
     copied: bool,
-    on_diagnose: Option<Rc<dyn Fn(&mut S)>>,
-    on_explain: Option<Rc<dyn Fn(&mut S)>>,
-    on_fix_sql: Option<Rc<dyn Fn(&mut S)>>,
-    on_retry: Option<Rc<dyn Fn(&mut S)>>,
     retry_key: &'static str,
-    on_ask_in_chat: Option<Rc<dyn Fn(&mut S)>>,
     on_copy: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for QueryErrorPanel<'_, S> {
+        /// React's `onDiagnose` — the explain fallback.
+        on_diagnose(&mut S);
+        /// React's `onExplain`.
+        on_explain(&mut S);
+        on_fix_sql(&mut S);
+        on_retry(&mut S);
+        on_ask_in_chat(&mut S);
+    }
 }
 
 impl<'a, S: 'static> QueryErrorPanel<'a, S> {
@@ -86,55 +94,19 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
         Self {
             message,
             copied: false,
-            on_diagnose: None,
-            on_explain: None,
-            on_fix_sql: None,
-            on_retry: None,
+            callbacks: Default::default(),
             retry_key: "query-retry",
-            on_ask_in_chat: None,
             on_copy: None,
         }
     }
 
-    /// Show `common.copied` + the check glyph instead of `common.copy`:
-    /// the caller's `copied_until > now` evaluation.
-    pub fn copied(mut self, copied: bool) -> Self {
-        self.copied = copied;
-        self
-    }
-
-    /// React's `onDiagnose` — the explain fallback.
-    pub fn on_diagnose(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_diagnose = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onExplain`.
-    pub fn on_explain(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_explain = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_fix_sql(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_fix_sql = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_retry(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_retry = Some(Rc::new(f));
-        self
-    }
-
-    /// A host may retain a stable local key for a retry entry point while
-    /// the default remains React's `query-retry` test id.
-    pub fn retry_key(mut self, key: &'static str) -> Self {
-        self.retry_key = key;
-        self
-    }
-
-    pub fn on_ask_in_chat(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_ask_in_chat = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// Show `common.copied` + the check glyph instead of `common.copy`:
+        /// the caller's `copied_until > now` evaluation.
+        pub copied: bool;
+        /// A host may retain a stable local key for a retry entry point while
+        /// the default remains React's `query-retry` test id.
+        pub retry_key: &'static str;
     }
 
     /// React's `onCopy`, invoked after the clipboard write and the wake.
@@ -151,11 +123,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
 
         // The header: the uppercase danger label grows, the copy control
         // sits at the right (`flex items-center gap-2`).
-        let header = row()
-            .key("query-error-header")
-            .w_full()
-            .items_center()
-            .gap(8.0)
+        let header = crate::ui::layout::aligned_row("query-error-header", 8.0)
             .child(
                 text(t("common.executionFailed"))
                     .key("query-error-title")
@@ -179,9 +147,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                 .wrap(),
         );
 
-        let mut panel = col()
-            .key("query-error-panel")
-            .w_full()
+        let mut panel = crate::ui::layout::full_column("query-error-panel")
             .px(16.0)
             .py(12.0)
             .radius(k.radius.sm)
@@ -217,22 +183,20 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
     /// accent row per provided action. Absent when no action is provided.
     fn action_row(&self, dark: bool) -> Option<El> {
         // React's `explain = onExplain ?? onDiagnose`.
-        let explain = match (&self.on_explain, &self.on_diagnose) {
+        let explain = match (&self.callbacks.on_explain, &self.callbacks.on_diagnose) {
             (Some(f), _) => Some((Rc::clone(f), true)),
             (None, Some(f)) => Some((Rc::clone(f), false)),
             (None, None) => None,
         };
         if explain.is_none()
-            && self.on_fix_sql.is_none()
-            && self.on_retry.is_none()
-            && self.on_ask_in_chat.is_none()
+            && self.callbacks.on_fix_sql.is_none()
+            && self.callbacks.on_retry.is_none()
+            && self.callbacks.on_ask_in_chat.is_none()
         {
             return None;
         }
         let k = kit(dark);
-        let mut row = row()
-            .key("query-error-actions")
-            .w_full()
+        let mut row = crate::ui::layout::full_row("query-error-actions")
             .mt(12.0)
             .items_center()
             .flex_wrap()
@@ -249,7 +213,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                 &k,
             ));
         }
-        if let Some(on_fix_sql) = &self.on_fix_sql {
+        if let Some(on_fix_sql) = &self.callbacks.on_fix_sql {
             row = row.child(action_button(
                 "query-fix-sql",
                 (&ICON_WAND_SPARKLES, t("query.fixSql").to_string()),
@@ -257,7 +221,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                 &k,
             ));
         }
-        if let Some(on_retry) = &self.on_retry {
+        if let Some(on_retry) = &self.callbacks.on_retry {
             row = row.child(action_button(
                 self.retry_key,
                 (&ICON_ROTATE_CCW, t("common.retry").to_string()),
@@ -265,7 +229,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                 &k,
             ));
         }
-        if let Some(on_ask_in_chat) = &self.on_ask_in_chat {
+        if let Some(on_ask_in_chat) = &self.callbacks.on_ask_in_chat {
             row = row
                 .child(action_button(
                     "query-ask-in-chat",
@@ -294,12 +258,7 @@ fn action_button<S: 'static>(
 ) -> El {
     let click = Rc::clone(&on_press);
     let enter = Rc::clone(&on_press);
-    let button = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .help(label.clone())
-        .focusable(true)
+    let button = crate::ui::button::hinted_action(key, label.clone())
         .focus_ring(2.0, 0.0, k.c.bg_accent)
         .items_center()
         .gap(4.0)
@@ -313,12 +272,7 @@ fn action_button<S: 'static>(
                 .color(k.c.text_accent)
                 .a11y_hidden(),
         )
-        .child(
-            text(label)
-                .key("label")
-                .font(k.ty.small.lh(16.0))
-                .color(k.c.text_accent),
-        )
+        .child(k.accent_text(label, k.ty.small.lh(16.0)).key("label"))
         .on_press(move |s: &mut S| click(s));
     crate::ui::dialog::focused_enter(button, key.to_owned(), move |s: &mut S, _| enter(s))
 }

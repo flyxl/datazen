@@ -36,7 +36,6 @@ pub use body::build_body;
 pub(crate) use body::build_body_with_filter;
 
 /// React `ActiveTab`.
-#[allow(dead_code)] // VM surface; consumed by the body and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DocTab {
     #[default]
@@ -45,7 +44,6 @@ pub enum DocTab {
 }
 
 /// One loaded statement result, reduced to what the table shows.
-#[allow(dead_code)] // VM surface; supplied by the host result feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocResult {
     pub columns: Vec<String>,
@@ -55,7 +53,6 @@ pub struct DocResult {
 }
 
 /// The embedded query panel's VM (React `useQueryExec`).
-#[allow(dead_code)] // VM surface; supplied by the host result feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryVm {
     pub sql: String,
@@ -67,7 +64,6 @@ pub struct QueryVm {
 }
 
 /// The full view snapshot the host fills each frame.
-#[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DocumentViewVm {
     pub connection_name: String,
@@ -131,7 +127,6 @@ impl DocumentViewVm {
     }
 
     /// React `initialDatabase ?? databases[0]` when a database must be picked.
-    #[allow(dead_code)] // consumer: the document-view host wiring (not landed); remove when wired.
     pub fn initial_database_choice(&self) -> Option<&str> {
         self.initial_database
             .as_deref()
@@ -148,7 +143,6 @@ pub fn document_id(json: &str) -> Option<serde_json::Value> {
 }
 
 /// Host calls the view emits. No SQL is built here.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocAction {
     Refresh,
@@ -168,7 +162,6 @@ pub enum DocAction {
 }
 
 /// Host answers fed back into the VM.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DocEvent {
     SchemaLoaded(Result<Vec<String>, String>),
@@ -180,7 +173,6 @@ pub enum DocEvent {
 
 impl DocumentViewVm {
     /// React `handleSelectDb` + `handleSelectCollection` reset rules.
-    #[allow(dead_code)] // consumer: the document-view host wiring (not landed); remove when wired.
     pub fn select_db(&mut self, db: String) {
         self.selected_db = Some(db);
         self.selected_collection = None;
@@ -192,7 +184,6 @@ impl DocumentViewVm {
         self.docs_error.clear();
     }
 
-    #[allow(dead_code)] // consumer: the document-view host wiring (not landed); remove when wired.
     pub fn select_collection(&mut self, name: String) {
         self.selected_collection = Some(name);
         self.insert_mode = false;
@@ -200,7 +191,6 @@ impl DocumentViewVm {
         self.edit_error.clear();
     }
 
-    #[allow(dead_code)] // consumer: the document-view host wiring (not landed); remove when wired.
     pub fn open_insert(&mut self) {
         self.selected_row_idx = None;
         self.insert_mode = true;
@@ -208,7 +198,6 @@ impl DocumentViewVm {
         self.edit_error.clear();
     }
 
-    #[allow(dead_code)] // consumer: the document-view host wiring (not landed); remove when wired.
     pub fn close_editor(&mut self) {
         self.selected_row_idx = None;
         self.insert_mode = false;
@@ -217,7 +206,6 @@ impl DocumentViewVm {
     }
 
     /// A load answer. React classifies filter-JSON failures separately.
-    #[allow(dead_code)] // consumer: the document-view host result feed (not landed); remove when wired.
     pub fn apply_documents(&mut self, answer: Result<Option<DocResult>, String>) {
         self.docs_loading = false;
         self.filter_error.clear();
@@ -242,7 +230,6 @@ impl DocumentViewVm {
     }
 
     /// Resolve any host event into the next VM state.
-    #[allow(dead_code)] // consumer: the document-view host result feed (not landed); remove when wired.
     pub fn apply_event(&mut self, event: DocEvent) {
         match event {
             DocEvent::SchemaLoaded(Ok(databases)) => {
@@ -282,7 +269,6 @@ impl DocumentViewVm {
 }
 
 /// Render the composed document view into `layer`.
-#[allow(dead_code)] // consumer: connection_page composition (wired by T337).
 pub fn build<S: 'static>(
     vm: &DocumentViewVm,
     on_action: Option<Rc<dyn Fn(&mut S, DocAction) + 'static>>,

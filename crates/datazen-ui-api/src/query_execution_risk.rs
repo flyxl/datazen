@@ -1,37 +1,21 @@
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlRiskClassification {
-    Read,
-    Mutation,
-    Unknown,
-}
-
-impl SqlRiskClassification {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlRiskClassification::Read => "read",
-            SqlRiskClassification::Mutation => "mutation",
-            SqlRiskClassification::Unknown => "unknown",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlRiskClassification {
+        Read => "read",
+        Mutation => "mutation",
+        Unknown => "unknown",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SqlRiskFindingType {
-    Drop,
-    Truncate,
-    NoWhere,
-}
-
-impl SqlRiskFindingType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SqlRiskFindingType::Drop => "drop",
-            SqlRiskFindingType::Truncate => "truncate",
-            SqlRiskFindingType::NoWhere => "no-where",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SqlRiskFindingType {
+        Drop => "drop",
+        Truncate => "truncate",
+        NoWhere => "no-where",
     }
 }
 
@@ -79,18 +63,11 @@ pub struct ExecutionRiskMode {
     pub confirm_dangerous: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HardBlockReason {
-    ReadOnly,
-    SafeMode,
-}
-
-impl HardBlockReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            HardBlockReason::ReadOnly => "readOnly",
-            HardBlockReason::SafeMode => "safeMode",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum HardBlockReason {
+        ReadOnly => "readOnly",
+        SafeMode => "safeMode",
     }
 }
 

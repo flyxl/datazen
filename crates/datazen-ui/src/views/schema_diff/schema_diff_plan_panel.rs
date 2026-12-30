@@ -47,6 +47,8 @@ mod requirements;
 mod rollback_status;
 mod type_suggestions;
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, row, text, El, ScrollSpec, Span, TextEdit, TextStyle};
@@ -64,8 +66,6 @@ use requirements::plan_requirements;
 use rollback_status::plan_rollback_status;
 use type_suggestions::TypeSuggestionsNotice;
 
-type ToggleFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-
 /// The host's per-suggestion edit slot: `(table, column, initial)` → the
 /// mutable [`TextEdit`] the input binds to (entry-or-insert). See the
 /// type-suggestions submodule for the derived-value contract.
@@ -80,11 +80,24 @@ pub struct SchemaDiffPlanPanel<'a, S: 'static> {
     regenerating: bool,
     type_overrides: &'a [ColumnTypeOverrideVm],
     override_edits: Option<&'a std::collections::HashMap<String, TextEdit>>,
-    on_override_edit: Option<OverrideEditFn<S>>,
-    on_allow_destructive: Option<ToggleFn<S>>,
-    on_include_indexes: Option<ToggleFn<S>>,
-    on_regenerate: Option<ToggleFn<S>>,
-    on_apply_type_overrides: Option<ToggleFn<S>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for SchemaDiffPlanPanel<'_, S> {
+        /// React's `onTypeOverrideChange` landing (the per-suggestion edit
+        /// slot accessor).
+        on_override_edit<'b, 'c>(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit;
+        /// React's `onAllowDestructiveChange` (the host flips its own flag —
+        /// the new value is the flipped one).
+        on_allow_destructive(&mut S);
+        /// React's `onIncludeIndexesChange`.
+        on_include_indexes(&mut S);
+        /// React's `onRegenerate`.
+        on_regenerate(&mut S);
+        /// React's `onApplyTypeOverrides`.
+        on_apply_type_overrides(&mut S);
+    }
 }
 
 impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
@@ -97,79 +110,25 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             regenerating: false,
             type_overrides: &[],
             override_edits: None,
-            on_override_edit: None,
-            on_allow_destructive: None,
-            on_include_indexes: None,
-            on_regenerate: None,
-            on_apply_type_overrides: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// React's `regenerating` (the Regenerate link's disabled state and
-    /// the Apply button's).
-    pub fn regenerating(mut self, regenerating: bool) -> Self {
-        self.regenerating = regenerating;
-        self
-    }
-
-    /// React's `typeOverrides`.
-    pub fn type_overrides(mut self, overrides: &'a [ColumnTypeOverrideVm]) -> Self {
-        self.type_overrides = overrides;
-        self
-    }
-
-    /// The host-mirrored override edit slots (see the type-suggestions
-    /// submodule).
-    pub fn override_edits(
-        mut self,
-        edits: Option<&'a std::collections::HashMap<String, TextEdit>>,
-    ) -> Self {
-        self.override_edits = edits;
-        self
-    }
-
-    /// React's `onTypeOverrideChange` landing (the per-suggestion edit
-    /// slot accessor).
-    pub fn on_override_edit(
-        mut self,
-        f: impl for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_override_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onAllowDestructiveChange` (the host flips its own flag —
-    /// the new value is the flipped one).
-    pub fn on_allow_destructive(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_allow_destructive = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onIncludeIndexesChange`.
-    pub fn on_include_indexes(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_include_indexes = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onRegenerate`.
-    pub fn on_regenerate(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_regenerate = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onApplyTypeOverrides`.
-    pub fn on_apply_type_overrides(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_apply_type_overrides = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// React's `regenerating` (the Regenerate link's disabled state and
+        /// the Apply button's).
+        pub regenerating: bool;
+        /// React's `typeOverrides`.
+        pub type_overrides: &'a [ColumnTypeOverrideVm];
+        /// The host-mirrored override edit slots (see the type-suggestions
+        /// submodule).
+        pub override_edits: Option<&'a std::collections::HashMap<String, TextEdit>>;
     }
 
     /// Paint the panel (React's `space-y-3` column).
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        let mut panel = col()
-            .key("schema-diff-plan")
-            .w_full()
-            .gap(12.0) // React space-y-3
+        let mut panel = layout::stack("schema-diff-plan", 12.0) // React space-y-3
             .font(type_sm());
 
         // --- The options row. ---
@@ -178,10 +137,8 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         // --- The cross-dialect note. ---
         if !self.plan.same_dialect {
             panel = panel.child(
-                text(t("schemaDiff.crossDialectNote").to_owned())
-                    .key("schema-diff-cross-dialect-note")
-                    .font(type_sm())
-                    .color(k.c.warning.fg),
+                k.warning_text(t("schemaDiff.crossDialectNote").to_owned(), type_sm())
+                    .key("schema-diff-cross-dialect-note"),
             );
         }
 
@@ -198,20 +155,15 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
 
         // --- The warnings box. ---
         if !self.plan.warnings.is_empty() {
-            let mut warnings = col()
-                .key("schema-diff-plan-warnings")
-                .w_full()
-                .gap(2.0)
+            let mut warnings = layout::stack("schema-diff-plan-warnings", 2.0)
                 .padding(6.0) // React p-2
                 .radius(3.0) // React rounded
                 .border(0.75, k.alpha(k.c.warning.fg, 0.40)) // border-warning/40
                 .fill(k.c.layer_01) // bg-surface-alt
                 .font(type_xs())
                 .child(
-                    text(t("schemaDiff.warnings").to_owned())
+                    k.warning_text(t("schemaDiff.warnings").to_owned(), type_xs_medium())
                         .key("schema-diff-plan-warnings-title")
-                        .font(type_xs_medium())
-                        .color(k.c.warning.fg)
                         .mb(3.0), // React mb-1
                 );
             for warning in &self.plan.warnings {
@@ -226,16 +178,17 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
 
         // --- The dialect/statements line. ---
         panel = panel.child(
-            text(format!(
-                "{} → {} · {} {}",
-                self.plan.source_dialect,
-                self.plan.target_dialect,
-                self.plan.statements.len(),
-                t("schemaDiff.statements")
-            ))
-            .key("schema-diff-plan-dialects")
-            .font(type_xs())
-            .color(k.c.text_muted),
+            k.muted_text(
+                format!(
+                    "{} → {} · {} {}",
+                    self.plan.source_dialect,
+                    self.plan.target_dialect,
+                    self.plan.statements.len(),
+                    t("schemaDiff.statements")
+                ),
+                type_xs(),
+            )
+            .key("schema-diff-plan-dialects"),
         );
 
         // --- The requirements section. ---
@@ -244,10 +197,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         }
 
         // --- The statement cards (or the empty-plan line). ---
-        let mut statements = col()
-            .key("schema-diff-plan-statements")
-            .w_full()
-            .gap(8.0) // React space-y-2
+        let mut statements = layout::stack("schema-diff-plan-statements", 8.0) // React space-y-2
             .max_h(192.0) // React max-h-64 (256px converted to native points).
             .min_h(0.0)
             .scroll(ScrollSpec {
@@ -255,9 +205,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             }); // overflow-auto
         if self.plan.statements.is_empty() {
             statements = statements.child(
-                col()
-                    .key("schema-diff-empty-plan")
-                    .w_full()
+                layout::full_column("schema-diff-empty-plan")
                     .pl(13.0)
                     .pr(13.0)
                     .pt(9.0)
@@ -266,14 +214,15 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                     .border(0.75, k.c.border_base)
                     .fill(k.c.layer_01)
                     .child(
-                        text(if self.plan.warnings.is_empty() {
-                            t("schemaDiff.emptyPlanNoDiff").to_owned()
-                        } else {
-                            t("schemaDiff.emptyPlanSkipped").to_owned()
-                        })
-                        .key("schema-diff-empty-plan-text")
-                        .font(type_sm())
-                        .color(k.c.text_muted),
+                        k.muted_text(
+                            if self.plan.warnings.is_empty() {
+                                t("schemaDiff.emptyPlanNoDiff").to_owned()
+                            } else {
+                                t("schemaDiff.emptyPlanSkipped").to_owned()
+                            },
+                            type_sm(),
+                        )
+                        .key("schema-diff-empty-plan-text"),
                     ),
             );
         } else {
@@ -293,9 +242,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
     /// The options row: two labeled checkboxes and the Regenerate link.
     fn options_row(&self, dark: bool) -> El {
         let k = kit(dark);
-        let mut options = row()
-            .key("schema-diff-plan-options")
-            .w_full()
+        let mut options = layout::full_row("schema-diff-plan-options")
             .flex_wrap() // React flex-wrap
             .center_y()
             .gap(16.0) // React gap-4
@@ -303,7 +250,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
 
         let mut allow = Checkbox::new("schema-diff-allow-destructive", self.allow_destructive)
             .labelled_by("schema-diff-allow-destructive-text");
-        if let Some(on_allow) = &self.on_allow_destructive {
+        if let Some(on_allow) = &self.callbacks.on_allow_destructive {
             let on_allow = Rc::clone(on_allow);
             allow = allow.on_toggle(move |s: &mut S| on_allow(s));
         }
@@ -314,30 +261,23 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                 .center_y()
                 .child(allow.build(k))
                 .child(
-                    text(t("schemaDiff.allowDestructive").to_owned())
-                        .key("schema-diff-allow-destructive-text")
-                        .font(type_sm())
-                        .color(k.c.text_base),
+                    k.base_text(t("schemaDiff.allowDestructive").to_owned(), type_sm())
+                        .key("schema-diff-allow-destructive-text"),
                 ),
         );
 
         let mut include = Checkbox::new("schema-diff-include-indexes", self.include_indexes)
             .labelled_by("schema-diff-include-indexes-text");
-        if let Some(on_include) = &self.on_include_indexes {
+        if let Some(on_include) = &self.callbacks.on_include_indexes {
             let on_include = Rc::clone(on_include);
             include = include.on_toggle(move |s: &mut S| on_include(s));
         }
         options = options.child(
-            row()
-                .key("schema-diff-include-indexes-label")
-                .gap(8.0)
-                .center_y()
+            layout::control_group("schema-diff-include-indexes-label", 8.0)
                 .child(include.build(k))
                 .child(
-                    text(t("schemaDiff.includeIndexes").to_owned())
-                        .key("schema-diff-include-indexes-text")
-                        .font(type_sm())
-                        .color(k.c.text_base),
+                    k.base_text(t("schemaDiff.includeIndexes").to_owned(), type_sm())
+                        .key("schema-diff-include-indexes-text"),
                 ),
         );
 
@@ -348,14 +288,12 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             .role("button")
             .disabled(self.regenerating)
             .child(
-                text(label.to_owned())
+                k.accent_text(label.to_owned(), type_sm())
                     .key("schema-diff-regenerate-text")
-                    .font(type_sm())
-                    .color(k.c.text_accent)
                     .spans(vec![Span::new(0, label.len()).underline(k.c.text_accent)]),
             );
         if !self.regenerating {
-            if let Some(on_regenerate) = &self.on_regenerate {
+            if let Some(on_regenerate) = &self.callbacks.on_regenerate {
                 let on_regenerate = Rc::clone(on_regenerate);
                 regenerate = regenerate.on_press(move |s: &mut S| on_regenerate(s));
             }
@@ -374,14 +312,14 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         if let Some(edits) = self.override_edits {
             notice = notice.override_edits(Some(edits));
         }
-        if let Some(accessor) = &self.on_override_edit {
+        if let Some(accessor) = &self.callbacks.on_override_edit {
             let accessor = Rc::clone(accessor);
             // Re-wrap through the plain-fn bound the builder takes.
             notice = notice.on_override_edit(move |s, table, column, initial| {
                 accessor(s, table, column, initial)
             });
         }
-        if let Some(on_apply) = &self.on_apply_type_overrides {
+        if let Some(on_apply) = &self.callbacks.on_apply_type_overrides {
             let on_apply = Rc::clone(on_apply);
             notice = notice.on_apply(move |s: &mut S| on_apply(s));
         }
@@ -424,11 +362,12 @@ fn statement_card(
             ),
     );
     card.child(
-        text(stmt.sql.clone())
-            .key(format!("{index}-{}-sql", stmt.summary))
-            .font(TextStyle::new(11.0, 400.0).lh(16.0).mono())
-            .color(k.c.text_muted)
-            .wrap(), // whitespace-pre-wrap
+        k.muted_text(
+            stmt.sql.clone(),
+            TextStyle::new(11.0, 400.0).lh(16.0).mono(),
+        )
+        .key(format!("{index}-{}-sql", stmt.summary))
+        .wrap(), // whitespace-pre-wrap
     )
 }
 
@@ -439,10 +378,10 @@ fn type_sm() -> TextStyle {
 
 /// React `text-xs` (12px → 9pt).
 fn type_xs() -> TextStyle {
-    TextStyle::new(12.0, 400.0).lh(16.0)
+    crate::ui::typography::SMALL
 }
 
 /// `text-xs font-medium` (9pt, weight 500).
 fn type_xs_medium() -> TextStyle {
-    TextStyle::new(12.0, 500.0).lh(16.0)
+    crate::ui::typography::SMALL_MEDIUM
 }

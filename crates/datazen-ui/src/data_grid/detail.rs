@@ -963,6 +963,7 @@ mod space_hint_tests {
     #[test]
     fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
         let mut state = AppState::default();
+        state.desktop = Box::new(crate::data_grid::tests::FileGrid);
         state.active = Section::Workspace;
         state.table_view = TableView::Data;
         state.desktop_connection = Some("fixture".into());

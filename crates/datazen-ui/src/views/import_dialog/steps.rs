@@ -3,12 +3,17 @@
 //! mapping table/warnings, and the conflict-strategy / commit-mode settings.
 //! Preview, progress and result live in [`super::preview`].
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
 use rune::{col, icon, row, text, tok, El, ScrollSpec, TextCase};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use super::{
-    emit, make_select, ImportAction, ImportActionFn, ImportDialogVm, ImportVmFn, MappingMode,
-    OpenSelect, ROOT, SAMPLE_ROWS,
+    emit, make_select, Delimiter, EmptyUnquotedAs, ImportAction, ImportActionFn, ImportDialogVm,
+    ImportVmFn, MappingMode, OpenSelect, ROOT, SAMPLE_ROWS,
 };
 use crate::components::connection::connection_import_fields::import_file_display_name;
 use crate::i18n::t;
@@ -22,8 +27,56 @@ use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
 /// React's `IMPORT_ENCODINGS` (`lib/importData.ts`).
 const ENCODINGS: [&str; 6] = ["utf-8", "gbk", "gb18030", "big5", "shift_jis", "latin1"];
 
-fn strings(values: &[&str]) -> Vec<String> {
-    values.iter().map(|value| (*value).to_owned()).collect()
+/// Reuse the same open-state and action wiring across format fields. Each
+/// option carries its value with its label, including localized enum choices.
+struct Fields<'a, S> {
+    vm: &'a ImportDialogVm,
+    on_action: &'a Option<ImportActionFn<S>>,
+    dark: bool,
+    layer: &'a mut Vec<El>,
+}
+
+impl<S: 'static> Fields<'_, S> {
+    fn field<'a>(
+        &mut self,
+        kind: OpenSelect,
+        control: (&str, &str, f32),
+        choices: impl IntoIterator<Item = (&'a str, &'a str)>,
+        current: &str,
+        choose: impl Fn(&str) -> ImportAction + Clone + 'static,
+    ) -> El {
+        let (suffix, title, width) = control;
+        let (values, labels): (Vec<_>, Vec<_>) = choices
+            .into_iter()
+            .map(|(value, label)| (value.to_owned(), label.to_owned()))
+            .unzip();
+        let label = t(title);
+        let select = make_select(
+            &format!("{ROOT}-{suffix}"),
+            &labels,
+            &values,
+            current,
+            label,
+            width,
+            self.vm.open_select == kind,
+            kind,
+            self.on_action,
+            choose,
+            self.dark,
+            self.layer,
+        );
+        labelled(label, select, self.dark)
+    }
+
+    fn encoding(&mut self) -> El {
+        self.field(
+            OpenSelect::Encoding,
+            ("encoding", "import.encoding", 112.0),
+            ENCODINGS.map(|v| (v, v)),
+            &self.vm.encoding,
+            |v| ImportAction::SetEncoding(v.to_owned()),
+        )
+    }
 }
 
 /// File row + the format-specific option row. Only one format cluster mounts,
@@ -41,9 +94,7 @@ pub fn build_file_and_format<S: 'static>(
         .as_ref()
         .map(|file| import_file_display_name(&file.name).to_owned())
         .unwrap_or_else(|| t("import.selectFile").to_owned());
-    let mut pick = Button::new(file_name)
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Large)
+    let mut pick = button::large(file_name, ButtonVariant::Neutral)
         .icon(&ICON_FILE_TEXT)
         .disabled(busy)
         .on_press(emit(on_action, ImportAction::PickFile));
@@ -51,14 +102,12 @@ pub fn build_file_and_format<S: 'static>(
         pick = pick.help(vm.parse_error_message.clone());
     }
     let pick_key = format!("{ROOT}-select-file");
-    let mut pick = pick.build(k).key(pick_key.clone());
+    let mut pick = pick.build_keyed(k, pick_key.clone());
     if !busy {
         let choose = emit(on_action, ImportAction::PickFile);
         pick = focused_enter(pick, pick_key, move |state, _| choose(state));
     }
-    let mut file_row = row()
-        .key(format!("{ROOT}-file-row"))
-        .w_full()
+    let mut file_row = layout::full_row(format!("{ROOT}-file-row"))
         .gap(8.0)
         .flex_wrap()
         .center_y()
@@ -66,10 +115,8 @@ pub fn build_file_and_format<S: 'static>(
 
     if let Some(format) = vm.format() {
         file_row = file_row.child(
-            text(format.as_str())
+            styled_text(format.as_str(), tok::type_::LABEL, k.c.text_weak)
                 .key(format!("{ROOT}-format"))
-                .font(tok::type_::LABEL)
-                .color(k.c.text_weak)
                 .text_case(TextCase::Uppercase)
                 .px(8.0)
                 .py(2.0)
@@ -77,13 +124,10 @@ pub fn build_file_and_format<S: 'static>(
                 .fill(k.c.layer_02),
         );
         let replace_key = format!("{ROOT}-replace-file");
-        let mut replace = Button::new(t("import.replaceFile"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::Large)
+        let mut replace = button::large(t("import.replaceFile"), ButtonVariant::Neutral)
             .disabled(busy)
             .on_press(emit(on_action, ImportAction::PickFile))
-            .build(k)
-            .key(replace_key.clone());
+            .build_keyed(k, replace_key.clone());
         if !busy {
             let choose = emit(on_action, ImportAction::PickFile);
             replace = focused_enter(replace, replace_key, move |state, _| choose(state));
@@ -91,143 +135,54 @@ pub fn build_file_and_format<S: 'static>(
         file_row = file_row.child(replace);
     }
 
-    let options = match vm.format() {
-        Some(super::ImportFormat::Csv) => Some(csv_options(vm, on_action, dark, layer)),
-        Some(super::ImportFormat::Json) => Some(encoding_only(vm, on_action, dark, layer)),
-        Some(super::ImportFormat::Xlsx) => Some(sheet_only(vm, on_action, dark, layer)),
-        None => None,
+    let mut fields = Fields {
+        vm,
+        on_action,
+        dark,
+        layer,
     };
-    col()
-        .key(format!("{ROOT}-file-section"))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let options = vm.format().map(|format| match format {
+        super::ImportFormat::Csv => csv_options(&mut fields),
+        super::ImportFormat::Json => {
+            layout::aligned_row(format!("{ROOT}-json-options"), 8.0).child(fields.encoding())
+        }
+        super::ImportFormat::Xlsx => sheet_only(&mut fields),
+    });
+    layout::flexible_stack(format!("{ROOT}-file-section"), 8.0)
         .child(file_row)
         .children(options)
 }
 
-fn csv_options<S: 'static>(
-    vm: &ImportDialogVm,
-    on_action: &Option<ImportActionFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
-    let k = kit(dark);
-    let encodings = strings(&ENCODINGS);
-    let delimiters = strings(&["auto", ",", ";", "\t"]);
-    let delimiter_labels = vec![
-        t("import.delimiter.auto").to_owned(),
-        t("import.delimiter.comma").to_owned(),
-        t("import.delimiter.semicolon").to_owned(),
-        t("import.delimiter.tab").to_owned(),
-    ];
-    let quotes = strings(&["\"", "'"]);
-    let empties = strings(&["null", "empty"]);
-    let empty_labels = vec![
-        t("import.emptyUnquotedAs.null").to_owned(),
-        t("import.emptyUnquotedAs.empty").to_owned(),
-    ];
-
-    let mut options = row()
-        .key(format!("{ROOT}-csv-options"))
-        .w_full()
+fn csv_options<S: 'static>(fields: &mut Fields<'_, S>) -> El {
+    let vm = fields.vm;
+    let options = layout::full_row(format!("{ROOT}-csv-options"))
         .gap(8.0)
         .flex_wrap()
-        .center_y();
-
-    options = options.child(labelled(
-        t("import.encoding"),
-        make_select(
-            &format!("{ROOT}-encoding"),
-            &encodings,
-            &encodings,
-            &vm.encoding,
-            t("import.encoding"),
-            112.0,
-            vm.open_select == OpenSelect::Encoding,
-            OpenSelect::Encoding,
-            on_action,
-            |value| ImportAction::SetEncoding(value.to_owned()),
-            dark,
-            layer,
-        ),
-        dark,
-    ));
-    options = options.child(labelled(
-        t("import.delimiter"),
-        make_select(
-            &format!("{ROOT}-delimiter"),
-            &delimiter_labels,
-            &delimiters,
-            match vm.delimiter {
-                super::Delimiter::Auto => "auto",
-                super::Delimiter::Comma => ",",
-                super::Delimiter::Semicolon => ";",
-                super::Delimiter::Tab => "\t",
-            },
-            t("import.delimiter"),
-            112.0,
-            vm.open_select == OpenSelect::Delimiter,
+        .center_y()
+        .child(fields.encoding())
+        .child(fields.field(
             OpenSelect::Delimiter,
-            on_action,
-            |value| {
-                ImportAction::SetDelimiter(match value {
-                    "," => super::Delimiter::Comma,
-                    ";" => super::Delimiter::Semicolon,
-                    "\t" => super::Delimiter::Tab,
-                    _ => super::Delimiter::Auto,
-                })
-            },
-            dark,
-            layer,
-        ),
-        dark,
-    ));
-    options = options.child(labelled(
-        t("import.quoteChar"),
-        make_select(
-            &format!("{ROOT}-quote"),
-            &quotes,
-            &quotes,
-            &vm.quote_char,
-            t("import.quoteChar"),
-            64.0,
-            vm.open_select == OpenSelect::Quote,
+            ("delimiter", "import.delimiter", 112.0),
+            Delimiter::choices(),
+            vm.delimiter.value(),
+            |v| ImportAction::SetDelimiter(Delimiter::from_value(v)),
+        ))
+        .child(fields.field(
             OpenSelect::Quote,
-            on_action,
-            |value| ImportAction::SetQuoteChar(value.to_owned()),
-            dark,
-            layer,
-        ),
-        dark,
-    ));
-    options = options.child(labelled(
-        t("import.emptyUnquotedAs"),
-        make_select(
-            &format!("{ROOT}-empty"),
-            &empty_labels,
-            &empties,
-            match vm.empty_unquoted_as {
-                super::EmptyUnquotedAs::Null => "null",
-                super::EmptyUnquotedAs::Empty => "empty",
-            },
-            t("import.emptyUnquotedAs"),
-            160.0,
-            vm.open_select == OpenSelect::Empty,
+            ("quote", "import.quoteChar", 64.0),
+            ["\"", "'"].map(|v| (v, v)),
+            &vm.quote_char,
+            |v| ImportAction::SetQuoteChar(v.to_owned()),
+        ))
+        .child(fields.field(
             OpenSelect::Empty,
-            on_action,
-            |value| {
-                ImportAction::SetEmptyUnquotedAs(match value {
-                    "empty" => super::EmptyUnquotedAs::Empty,
-                    _ => super::EmptyUnquotedAs::Null,
-                })
-            },
-            dark,
-            layer,
-        ),
-        dark,
-    ));
-
+            ("empty", "import.emptyUnquotedAs", 160.0),
+            EmptyUnquotedAs::choices(),
+            vm.empty_unquoted_as.value(),
+            |v| ImportAction::SetEmptyUnquotedAs(EmptyUnquotedAs::from_value(v)),
+        ));
+    let on_action = fields.on_action;
+    let k = kit(fields.dark);
     let first_row = vm.first_row_is_header;
     let mut header = Checkbox::new(format!("{ROOT}-first-row-header"), first_row)
         .disabled(on_action.is_none())
@@ -239,78 +194,24 @@ fn csv_options<S: 'static>(
     options.child(header.build(k))
 }
 
-fn encoding_only<S: 'static>(
-    vm: &ImportDialogVm,
-    on_action: &Option<ImportActionFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
-    let encodings = strings(&ENCODINGS);
-    row()
-        .key(format!("{ROOT}-json-options"))
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(labelled(
-            t("import.encoding"),
-            make_select(
-                &format!("{ROOT}-encoding"),
-                &encodings,
-                &encodings,
-                &vm.encoding,
-                t("import.encoding"),
-                112.0,
-                vm.open_select == OpenSelect::Encoding,
-                OpenSelect::Encoding,
-                on_action,
-                |value| ImportAction::SetEncoding(value.to_owned()),
-                dark,
-                layer,
-            ),
-            dark,
-        ))
-}
-
-fn sheet_only<S: 'static>(
-    vm: &ImportDialogVm,
-    on_action: &Option<ImportActionFn<S>>,
-    dark: bool,
-    layer: &mut Vec<El>,
-) -> El {
-    let Some(parsed) = vm.parsed.as_ref() else {
+fn sheet_only<S: 'static>(fields: &mut Fields<'_, S>) -> El {
+    let vm = fields.vm;
+    let Some(sheets) = vm
+        .parsed
+        .as_ref()
+        .map(|p| &p.sheet_names)
+        .filter(|v| !v.is_empty())
+    else {
         return row().key(format!("{ROOT}-no-sheets"));
     };
-    if parsed.sheet_names.is_empty() {
-        return row().key(format!("{ROOT}-no-sheets"));
-    }
-    let current = vm
-        .sheet_name
-        .clone()
-        .or_else(|| parsed.sheet_names.first().cloned())
-        .unwrap_or_default();
-    row()
-        .key(format!("{ROOT}-xlsx-options"))
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(labelled(
-            t("import.sheet"),
-            make_select(
-                &format!("{ROOT}-sheet"),
-                &parsed.sheet_names,
-                &parsed.sheet_names,
-                &current,
-                t("import.sheet"),
-                176.0,
-                vm.open_select == OpenSelect::Sheet,
-                OpenSelect::Sheet,
-                on_action,
-                |value| ImportAction::SetSheetName(value.to_owned()),
-                dark,
-                layer,
-            ),
-            dark,
-        ))
+    let current = vm.sheet_name.as_ref().unwrap_or(&sheets[0]);
+    layout::aligned_row(format!("{ROOT}-xlsx-options"), 8.0).child(fields.field(
+        OpenSelect::Sheet,
+        ("sheet", "import.sheet", 176.0),
+        sheets.iter().map(|v| (v.as_str(), v.as_str())),
+        current,
+        |v| ImportAction::SetSheetName(v.to_owned()),
+    ))
 }
 
 fn labelled(label: &str, control: El, dark: bool) -> El {
@@ -318,7 +219,7 @@ fn labelled(label: &str, control: El, dark: bool) -> El {
     row()
         .gap(6.0)
         .center_y()
-        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_weak))
+        .child(styled_text(label, k.ty.text_xsmall, k.c.text_weak))
         .child(control)
 }
 
@@ -341,26 +242,13 @@ pub fn build_target_and_mapping<S: 'static>(
         return row().key(format!("{ROOT}-no-target"));
     }
 
-    let mut section = col()
-        .key(format!("{ROOT}-target-section"))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
-        .child(build_target_controls(
-            vm,
-            on_action,
-            vm_edit,
-            target_field,
-            dark,
-            layer,
-        ));
+    let mut section = layout::flexible_stack(format!("{ROOT}-target-section"), 8.0).child(
+        build_target_controls(vm, on_action, vm_edit, target_field, dark, layer),
+    );
 
     if vm.targets.loading {
         section = section.child(
-            row()
-                .key(format!("{ROOT}-loading-targets"))
-                .gap(8.0)
-                .center_y()
+            layout::control_group(format!("{ROOT}-loading-targets"), 8.0)
                 .child(icon(&ICON_LOADER2, 12.0))
                 .child(text(t("import.loadingTargets")).color(k.c.text_weak)),
         );
@@ -380,7 +268,8 @@ pub fn build_target_and_mapping<S: 'static>(
             vm, &plan, targets, on_action, dark, layer,
         ));
         section = section.child(
-            text(
+            typography::caption(
+                k,
                 t("import.summary")
                     .replace(
                         "{sources}",
@@ -394,8 +283,6 @@ pub fn build_target_and_mapping<S: 'static>(
                     .replace("{unwritten}", &plan.untargeted.len().to_string()),
             )
             .key("import-summary")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted)
             .wrap(),
         );
         if !plan.conflicts.is_empty() {
@@ -444,10 +331,11 @@ pub fn build_target_and_mapping<S: 'static>(
     if let Some(plan) = vm.mapping_plan() {
         if !plan.unmapped.is_empty() {
             section = section.child(
-                text(t("import.unmappedColumns").replace("{columns}", &plan.unmapped.join(", ")))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .wrap(),
+                typography::caption(
+                    k,
+                    t("import.unmappedColumns").replace("{columns}", &plan.unmapped.join(", ")),
+                )
+                .wrap(),
             );
         }
     }
@@ -462,9 +350,7 @@ fn build_target_controls<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let mut row = row()
-        .key(format!("{ROOT}-target-controls"))
-        .w_full()
+    let mut row = layout::full_row(format!("{ROOT}-target-controls"))
         .gap(8.0)
         .flex_wrap()
         .center_y();
@@ -474,7 +360,6 @@ fn build_target_controls<S: 'static>(
             if vm.table_options.is_empty() {
                 let mut field =
                     TextField::new(format!("{ROOT}-target-table"), &vm.target_table_edit)
-                        .height(28.0)
                         .width(224.0)
                         .placeholder(t("import.tableNamePlaceholder"));
                 if let Some(vm_edit) = vm_edit.clone() {
@@ -513,39 +398,18 @@ fn build_target_controls<S: 'static>(
         }),
         dark,
     ));
-    let modes = strings(&["auto", "name", "position"]);
-    let mode_labels = vec![
-        t("import.matchMode.auto").to_owned(),
-        t("import.matchMode.name").to_owned(),
-        t("import.matchMode.position").to_owned(),
-    ];
-    row.child(labelled(
-        t("import.matchMode"),
-        make_select(
-            &format!("{ROOT}-match-mode"),
-            &mode_labels,
-            &modes,
-            match vm.mapping_mode {
-                MappingMode::Auto => "auto",
-                MappingMode::Name => "name",
-                MappingMode::Position => "position",
-            },
-            t("import.matchMode"),
-            176.0,
-            vm.open_select == OpenSelect::MatchMode,
-            OpenSelect::MatchMode,
-            on_action,
-            |value| {
-                ImportAction::SetMappingMode(match value {
-                    "name" => MappingMode::Name,
-                    "position" => MappingMode::Position,
-                    _ => MappingMode::Auto,
-                })
-            },
-            dark,
-            layer,
-        ),
+    let mut fields = Fields {
+        vm,
+        on_action,
         dark,
+        layer,
+    };
+    row.child(fields.field(
+        OpenSelect::MatchMode,
+        ("match-mode", "import.matchMode", 176.0),
+        MappingMode::choices(),
+        vm.mapping_mode.value(),
+        |v| ImportAction::SetMappingMode(MappingMode::from_value(v)),
     ))
 }
 
@@ -558,10 +422,7 @@ fn build_mapping_table<S: 'static>(
     layer: &mut Vec<El>,
 ) -> El {
     let k = kit(dark);
-    let mut table = col()
-        .key("import-mapping-table")
-        .w_full()
-        .min_w(0.0)
+    let mut table = layout::flexible_column("import-mapping-table")
         .border(1.0, k.c.border_muted)
         .radius(6.0)
         .max_h(224.0)
@@ -569,9 +430,7 @@ fn build_mapping_table<S: 'static>(
             stick_bottom: false,
         });
     table = table.child(
-        row()
-            .key(format!("{ROOT}-mapping-header"))
-            .w_full()
+        layout::full_row(format!("{ROOT}-mapping-header"))
             .h(28.0)
             .center_y()
             .fill(k.c.layer_02)
@@ -630,9 +489,7 @@ fn build_mapping_table<S: 'static>(
             layer,
         );
         table = table.child(
-            row()
-                .key(format!("{ROOT}-mapping-row-{}", entry.source))
-                .w_full()
+            layout::full_row(format!("{ROOT}-mapping-row-{}", entry.source))
                 .h(32.0)
                 .opacity(if entry.target.is_some() { 1.0 } else { 0.6 })
                 .center_y()
@@ -656,17 +513,13 @@ fn mapping_cell(content: impl Into<String>, width: f32, header: bool, dark: bool
         .w_frac(width)
         .min_w(0.0)
         .px(8.0)
-        .child(text(content).w_full().font(font).color(ink).truncate())
+        .child(styled_text(content, font, ink).w_full().truncate())
 }
 
 /// Warning banners use the theme's warning tokens and the shared alert glyph.
 fn warning(key: &str, message: String, dark: bool) -> El {
     let k = kit(dark);
-    row()
-        .key(key)
-        .w_full()
-        .gap(8.0)
-        .center_y()
+    layout::aligned_row(key, 8.0)
         .border(1.0, k.c.warning.border)
         .radius(6.0)
         .child(icon(&ICON_ALERT_TRIANGLE, 14.0).color(k.c.warning.icon))
@@ -745,23 +598,15 @@ pub fn build_execution<S: 'static>(
     } else {
         "import.autocommitNote"
     });
-    row()
-        .key(format!("{ROOT}-execution"))
-        .w_full()
+    layout::full_row(format!("{ROOT}-execution"))
         .gap(12.0)
-        .child(on_error.build(k).grow(1.0).min_w(0.0))
+        .child(on_error.build(k).flex_width())
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(4.0)
                 .child(commit.build(k))
-                .child(
-                    text(note)
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted)
-                        .wrap(),
-                ),
+                .child(typography::caption(k, note).wrap()),
         )
 }
 

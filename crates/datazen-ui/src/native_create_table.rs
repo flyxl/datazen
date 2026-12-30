@@ -8,15 +8,17 @@ use crate::structure_editor::{
     PlanStatement, StatementRisk, StructureCapabilities, StructureChangePlan,
     StructureEditorUiConfig,
 };
+use crate::ui::button::KeyedButton;
 use crate::views::table_structure_editor::{
     self as editor, StructureEditorAction, StructureEditorActionFn, StructureEditorVm,
 };
+use crate::worker_reply;
 use datazen_ui_api::{
     native_create_table::{Column, Index, Preview, Reply, Request, SetupReply},
     NativeQueryToolTarget, TabKind,
 };
-use rune::{col, row, El, Tx};
-use std::{rc::Rc, sync::mpsc::TryRecvError, time::Duration};
+use rune::{El, Tx};
+use std::rc::Rc;
 
 #[derive(Default)]
 pub(crate) struct CreateTable {
@@ -72,14 +74,14 @@ pub(crate) fn open_from_navigator(state: &mut AppState, database: &str, schema: 
     if !navigator_available(state, database, schema.as_deref()) {
         return;
     }
-    // SQLite's tree uses the database name as its display namespace.
-    // The driver expects no schema qualifier for that database.
+    // The file catalog uses its database name as a display namespace,
+    // not as a schema qualifier for the driver.
     let schema = schema.filter(|name| {
         name != database
             || !state
                 .desktop
                 .native_query_tool_target()
-                .is_some_and(|target| target.engine.eq_ignore_ascii_case("sqlite"))
+                .is_some_and(|target| state.file_catalog(&target.engine).is_some())
     });
     open_editor(state, schema);
 }
@@ -140,116 +142,79 @@ fn open_editor(state: &mut AppState, requested_schema: Option<String>) {
 
 pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     let flow = &mut state.create_table;
-    if flow.tab.is_none() {
+    let Some(tab) = flow.tab else {
         return false;
-    }
+    };
     if flow.target != state.desktop.native_query_tool_target() {
-        if let Some(tab) = flow.tab {
-            return state.close_tab_now(tab);
-        }
+        return state.close_tab_now(tab);
     }
-    if let Some(reply) = &flow.setup {
-        match reply.try_recv() {
-            Ok(result) => {
-                flow.setup = None;
-                flow.draft.loading = false;
-                match result {
-                    Ok(setup) => {
-                        flow.schemas = setup.schemas;
-                        if let Some(requested) = &flow.requested_schema {
-                            if !flow.schemas.contains(requested) {
-                                flow.draft.error =
-                                    crate::i18n::t("schemaDiff.selectSchema").to_owned();
-                                return true;
-                            }
-                            flow.schemas.retain(|schema| schema == requested);
-                        }
-                        if flow.schemas.len() == 1 {
-                            flow.schema = flow.schemas.first().cloned();
-                        }
-                        flow.draft.caps = Some(StructureCapabilities {
-                            create_table: true,
-                            alter_primary_key: setup.primary_key,
-                            create_index: setup.unique,
-                            index_type: !setup.index_methods.is_empty(),
-                            index_methods: setup.index_methods,
-                            comment: setup.comment,
-                            ..Default::default()
-                        });
-                        if let Some(config) = &flow.draft.ui_config {
-                            flow.draft.columns = default_create_columns(config);
-                        }
+    if let Some(result) = worker_reply::structure(&mut flow.setup, tx) {
+        flow.draft.loading = false;
+        match result {
+            Ok(setup) => {
+                flow.schemas = setup.schemas;
+                if let Some(requested) = &flow.requested_schema {
+                    if !flow.schemas.contains(requested) {
+                        flow.draft.error = crate::i18n::t("schemaDiff.selectSchema").to_owned();
+                        return true;
                     }
-                    Err(message) => flow.draft.error = message,
-                };
-                return true;
+                    flow.schemas.retain(|schema| schema == requested);
+                }
+                if flow.schemas.len() == 1 {
+                    flow.schema = flow.schemas.first().cloned();
+                }
+                flow.draft.caps = Some(StructureCapabilities {
+                    create_table: true,
+                    alter_primary_key: setup.primary_key,
+                    create_index: setup.unique,
+                    index_type: !setup.index_methods.is_empty(),
+                    index_methods: setup.index_methods,
+                    comment: setup.comment,
+                    ..Default::default()
+                });
+                if let Some(config) = &flow.draft.ui_config {
+                    flow.draft.columns = default_create_columns(config);
+                }
             }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(25)),
-            Err(TryRecvError::Disconnected) => {
-                flow.setup = None;
-                flow.draft.loading = false;
-                flow.draft.error = "The structure worker stopped.".into();
-                return true;
-            }
-        }
+            Err(message) => flow.draft.error = message,
+        };
+        return true;
     }
-    if let Some(reply) = &flow.submit {
-        match reply.try_recv() {
-            Ok(Ok(())) => {
+    if let Some(result) = worker_reply::structure(&mut flow.submit, tx) {
+        match result {
+            Ok(()) => {
                 let name = flow.draft.table_name.trim().to_owned();
                 close(state);
                 state.show_result_message(crate::ui::result_message::MessageKind::Success, name);
-                return true;
             }
-            Ok(Err(message)) => {
-                flow.submit = None;
+            Err(message) => {
                 flow.draft.executing = false;
                 flow.draft.preview_plan = None;
                 flow.draft.error = message;
-                return true;
-            }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(25)),
-            Err(TryRecvError::Disconnected) => {
-                flow.submit = None;
-                flow.draft.executing = false;
-                flow.draft.preview_plan = None;
-                flow.draft.error = "The structure worker stopped.".into();
-                return true;
             }
         }
+        return true;
     }
-    if let Some(reply) = &flow.preview {
-        match reply.try_recv() {
-            Ok(result) => {
-                flow.preview = None;
-                flow.draft.previewing = false;
-                match result {
-                    Ok(plan) => {
-                        flow.draft.preview_plan = Some(StructureChangePlan {
-                            statements: plan
-                                .statements
-                                .into_iter()
-                                .map(|sql| PlanStatement {
-                                    sql,
-                                    summary: crate::i18n::t("structEditor.createTable").to_owned(),
-                                    risk: StatementRisk::Additive,
-                                })
-                                .collect(),
-                            warnings: Some(plan.warnings),
+    if let Some(result) = worker_reply::structure(&mut flow.preview, tx) {
+        flow.draft.previewing = false;
+        match result {
+            Ok(plan) => {
+                flow.draft.preview_plan = Some(StructureChangePlan {
+                    statements: plan
+                        .statements
+                        .into_iter()
+                        .map(|sql| PlanStatement {
+                            sql,
+                            summary: crate::i18n::t("structEditor.createTable").to_owned(),
+                            risk: StatementRisk::Additive,
                         })
-                    }
-                    Err(message) => flow.draft.error = message,
-                };
-                return true;
+                        .collect(),
+                    warnings: Some(plan.warnings),
+                })
             }
-            Err(TryRecvError::Empty) => tx.wake_after(Duration::from_millis(25)),
-            Err(TryRecvError::Disconnected) => {
-                flow.preview = None;
-                flow.draft.previewing = false;
-                flow.draft.error = "The structure worker stopped.".into();
-                return true;
-            }
-        }
+            Err(message) => flow.draft.error = message,
+        };
+        return true;
     }
     false
 }
@@ -384,30 +349,29 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
         return None;
     }
     let k = crate::ui::kit::kit(dark);
-    let mut schemas = row()
-        .key("create-table-schemas")
-        .w_full()
+    let mut schemas = crate::ui::layout::full_row("create-table-schemas")
         .gap(4.0)
         .flex_wrap();
     for schema in &flow.schemas {
         let id = schema.clone();
         schemas = schemas.child(
-            rune_kit::Button::new(schema.clone())
-                .variant(if flow.schema.as_ref() == Some(schema) {
+            crate::ui::button::regular(
+                schema.clone(),
+                if flow.schema.as_ref() == Some(schema) {
                     rune_kit::ButtonVariant::Neutral
                 } else {
                     rune_kit::ButtonVariant::Ghost
-                })
-                .disabled(flow.draft.previewing || flow.draft.executing)
-                .on_press(move |state: &mut AppState| {
-                    if state.create_table.tab == Some(tab) && !state.create_table.draft.previewing {
-                        state.create_table.schema = Some(id.clone());
-                        state.create_table.draft.preview_plan = None;
-                        state.create_table.draft.error.clear();
-                    }
-                })
-                .build(k)
-                .key(format!("create-table-schema-{schema}")),
+                },
+            )
+            .disabled(flow.draft.previewing || flow.draft.executing)
+            .on_press(move |state: &mut AppState| {
+                if state.create_table.tab == Some(tab) && !state.create_table.draft.previewing {
+                    state.create_table.schema = Some(id.clone());
+                    state.create_table.draft.preview_plan = None;
+                    state.create_table.draft.error.clear();
+                }
+            })
+            .build_keyed(k, format!("create-table-schema-{schema}")),
         );
     }
     let on_action: Option<StructureEditorActionFn<AppState>> =
@@ -427,9 +391,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
         &mut views,
     );
     Some(
-        col()
-            .key("native-create-table")
-            .w_full()
+        crate::ui::layout::full_column("native-create-table")
             .h_full()
             .min_h(0.0)
             .children((!flow.schemas.is_empty()).then_some(schemas))

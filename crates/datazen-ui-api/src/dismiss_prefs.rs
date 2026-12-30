@@ -1,6 +1,11 @@
 use std::rc::Rc;
 
-use crate::SessionLocalStorage;
+/// Browser-compatible key/value storage for dismissed preferences.
+pub trait SessionLocalStorage {
+    fn get(&self, key: &str) -> Result<Option<String>, String>;
+    fn set(&self, key: &str, value: &str) -> Result<(), String>;
+    fn remove(&self, key: &str) -> Result<(), String>;
+}
 
 pub struct DismissPrefs {
     is_dismissed: Box<dyn Fn() -> bool>,

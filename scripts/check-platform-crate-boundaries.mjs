@@ -244,6 +244,10 @@ export const RULES = Object.freeze([
     subjects: ['ui', 'ui-api', 'ui-runtime'],
     subjectsFromSpec: true,
     allowedLayers: ['ui', 'ui-api', 'ui-runtime', 'sql'],
+    forbiddenBySubject: {
+      'ui-api': ['ui', 'ui-runtime'],
+      'ui-runtime': ['ui', 'ui-api'],
+    },
     forbiddenCrates: 'spec',
     specTokens: [
       'crates/datazen-ui',
@@ -274,8 +278,27 @@ export const RULES = Object.freeze([
     allowedLayers: [],
     forbiddenCrates: 'spec',
     specTokens: ['crates/datazen-regex-worker'],
-    specCrates: ['tauri*', 'axum', 'react', 'rquickjs*', 'libquickjs-sys', 'quick-js', 'boa_engine', 'v8', 'deno_core'],
+    specCrates: [
+      'tauri*',
+      'axum',
+      'react',
+      'rquickjs*',
+      'libquickjs-sys',
+      'quick-js',
+      'boa_engine',
+      'v8',
+      'deno_core',
+    ],
     note: 'isolated Native regex helper cannot import the application, web framework or a JS engine',
+  },
+  {
+    id: 'F-18',
+    subjects: ['host'],
+    directSubject: 'crates/datazen-rune-host',
+    directLayer: 'driver',
+    via: 'crates/drivers/bundle',
+    specTokens: ['crates/datazen-rune-host', 'crates/drivers/bundle'],
+    note: 'Rune must get concrete database services through the driver bundle',
   },
 ]);
 
@@ -634,6 +657,28 @@ export function checkPlatformCrateBoundaries(options) {
       continue;
     }
 
+    // A bundle necessarily links concrete drivers transitively. Check the
+    // immediate edges, including renamed, dev and never-enabled optional deps.
+    if (rule.directSubject) {
+      for (const member of subjects.filter((m) => m.relDir === rule.directSubject)) {
+        evaluated.push({ rule: rule.id, subjects: [member.name] });
+        const direct = new Set(
+          (index.byId.get(member.id)?.dependencies ?? []).map((dep) => dep.name),
+        );
+        for (const dep of index.nodeById.get(member.id)?.deps ?? []) {
+          direct.add(index.byId.get(dep.pkg)?.name);
+        }
+        for (const pkg of membersByLayer.get(rule.directLayer) ?? []) {
+          if (pkg.relDir !== rule.via && direct.has(pkg.name)) {
+            violations.push(
+              `${rule.id}  ${member.name} (${member.relDir}/Cargo.toml) → ${pkg.name}: ${rule.note}.`,
+            );
+          }
+        }
+      }
+      continue;
+    }
+
     const forbiddenNames = new Set();
     if (rule.allowedLayers) {
       // Fail-closed inversion: everything not explicitly allowed is forbidden.
@@ -711,7 +756,9 @@ export function checkPlatformCrateBoundaries(options) {
         if (pkgId === member.id) continue;
         const pkg = index.byId.get(pkgId);
         if (!pkg) continue;
-        const viaLayer = forbiddenNames.has(pkg.name);
+        const viaLayer =
+          forbiddenNames.has(pkg.name) ||
+          rule.forbiddenBySubject?.[member.layer]?.includes(index.members.get(pkgId)?.layer);
         const family = familyTokens.find((f) => matchesCrateFamily(pkg.name, f));
         const viaFamily = family !== undefined;
         if (!viaLayer && !viaFamily) continue;

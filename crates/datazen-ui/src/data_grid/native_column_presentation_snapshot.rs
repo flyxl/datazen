@@ -48,39 +48,16 @@ pub(super) fn build(
             )
         })
         .collect::<HashMap<_, _>>();
-    let overrides = merged
-        .overrides
-        .iter()
-        .map(|(key, value)| (key.clone(), component_override(value)))
-        .collect::<HashMap<_, _>>();
+    let overrides = merged.overrides.into_iter().collect();
     let rules = merged.rules.iter().filter_map(component_rule).collect();
 
     dialog::ValuePresentationSnapshot {
         revision: merged.revision,
-        environment: dialog_plan::PresentationEnvironment::new(
-            environment.locale,
-            environment.local_time_zone,
-        ),
+        environment,
         configs,
         enabled_renderer_ids: merged.enabled_renderer_ids,
         overrides,
         rules,
-    }
-}
-
-fn component_override(
-    value: &runtime::ColumnPresentationOverride,
-) -> dialog::ColumnPresentationOverride {
-    match value {
-        runtime::ColumnPresentationOverride::Inherit => dialog::ColumnPresentationOverride::Inherit,
-        runtime::ColumnPresentationOverride::Raw => dialog::ColumnPresentationOverride::Raw,
-        runtime::ColumnPresentationOverride::Custom {
-            renderer_id,
-            options,
-        } => dialog::ColumnPresentationOverride::Custom {
-            renderer_id: renderer_id.clone(),
-            options: options.clone(),
-        },
     }
 }
 
@@ -131,44 +108,17 @@ pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {
         let column = runtime::PresentationColumnContext {
             column_name: "column-presentation-preview",
             database_type_name: None,
-            semantic_kind: runtime_semantic_kind(semantic_kind),
+            semantic_kind,
             source: None,
-        };
-        let environment = runtime::PresentationEnvironment {
-            locale: &environment.locale,
-            local_time_zone: &environment.local_time_zone,
         };
         let prepared = contribution.prepare(&runtime::PresentationPrepareInput {
             config: &config,
             column_override: None,
             column,
-            environment,
+            environment: environment.borrowed(),
         });
-        match prepared.present(value) {
-            runtime::PresentationResult::Text {
-                text,
-                interpretation,
-            } => dialog_plan::PresentationResult::Text {
-                text,
-                interpretation,
-            },
-            runtime::PresentationResult::Unchanged { reason } => {
-                dialog_plan::PresentationResult::Unchanged { reason }
-            }
-        }
+        prepared.present(value)
     })
-}
-
-fn runtime_semantic_kind(kind: dialog::PresentationSemanticKind) -> runtime::SemanticKind {
-    match kind {
-        dialog::PresentationSemanticKind::Instant => runtime::SemanticKind::Instant,
-        dialog::PresentationSemanticKind::LocalDatetime => runtime::SemanticKind::LocalDatetime,
-        dialog::PresentationSemanticKind::Date => runtime::SemanticKind::Date,
-        dialog::PresentationSemanticKind::Time => runtime::SemanticKind::Time,
-        dialog::PresentationSemanticKind::Number => runtime::SemanticKind::Number,
-        dialog::PresentationSemanticKind::Text => runtime::SemanticKind::Text,
-        dialog::PresentationSemanticKind::Other => runtime::SemanticKind::Other,
-    }
 }
 
 pub(super) fn is_known_time_zone(name: &str) -> bool {
@@ -222,5 +172,99 @@ mod tests {
             snapshot.overrides.values().next(),
             Some(dialog::ColumnPresentationOverride::Raw)
         ));
+    }
+
+    #[test]
+    fn preview_and_runtime_require_all_supplied_column_conditions() {
+        use runtime_rules::{ValuePresentationNamePattern::Exact, ValuePresentationRuleContext};
+        let rule = runtime_rules::ValuePresentationRuleMatch {
+            connection_id: Some("local".into()),
+            database: Some("db".into()),
+            namespace: Some("main".into()),
+            table: Some(Exact {
+                value: "orders".into(),
+            }),
+            column: Some(Exact {
+                value: "placed_at".into(),
+            }),
+            database_type_name: Some(Exact {
+                value: "TEXT".into(),
+            }),
+        };
+        let preview = dialog_rules::ValuePresentationRuleMatch {
+            connection_id: rule.connection_id.clone(),
+            database: rule.database.clone(),
+            namespace: rule.namespace.clone(),
+            table: rule.table.as_ref().map(component_pattern),
+            column: rule.column.as_ref().map(component_pattern),
+            database_type_name: rule.database_type_name.as_ref().map(component_pattern),
+        };
+        let ctx = ValuePresentationRuleContext {
+            connection_id: Some("local"),
+            database: Some("db"),
+            namespace: Some("main"),
+            table: Some("orders"),
+            column: "placed_at",
+            database_type_name: Some("TEXT"),
+        };
+        for (context, expected) in [
+            (ctx, true),
+            (
+                ValuePresentationRuleContext {
+                    connection_id: None,
+                    ..ctx
+                },
+                false,
+            ),
+            (
+                ValuePresentationRuleContext {
+                    database: Some("other"),
+                    ..ctx
+                },
+                false,
+            ),
+            (
+                ValuePresentationRuleContext {
+                    namespace: None,
+                    ..ctx
+                },
+                false,
+            ),
+            (ValuePresentationRuleContext { table: None, ..ctx }, false),
+            (
+                ValuePresentationRuleContext {
+                    column: "id",
+                    ..ctx
+                },
+                false,
+            ),
+            (
+                ValuePresentationRuleContext {
+                    database_type_name: None,
+                    ..ctx
+                },
+                false,
+            ),
+        ] {
+            assert_eq!(
+                rule.matches(&context, runtime_rules::match_name_pattern),
+                expected
+            );
+            assert_eq!(
+                preview.matches(&context, dialog_rules::match_name_pattern),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn shared_conditions_preserve_each_regex_engine() {
+        let pattern = runtime_rules::ValuePresentationNamePattern::Regex {
+            source: "^é$".into(),
+            flags: Some("i".into()),
+        };
+        let preview = component_pattern(&pattern);
+        assert!(runtime_rules::match_name_pattern(&pattern, "É"));
+        assert!(!dialog_rules::match_name_pattern(&preview, "É"));
     }
 }

@@ -45,9 +45,11 @@
 //! Typography and padding use the same logical sizes as the wizard's
 //! React window, so the table inventory remains readable on narrow windows.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
+use rune::{row, text, El, TextStyle};
 
 use crate::i18n::t;
 use crate::ui::kit::kit;
@@ -81,22 +83,13 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
         }
     }
 
-    /// React's `onToggle(name)`.
-    pub fn on_toggle(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onSelectAll`.
-    pub fn on_select_all(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_select_all = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onSelectNone`.
-    pub fn on_select_none(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_select_none = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onToggle(name)`.
+        on_toggle(&mut S, String);
+        /// React's `onSelectAll`.
+        on_select_all(&mut S);
+        /// React's `onSelectNone`.
+        on_select_none(&mut S);
     }
 
     /// Paint the step (React's three branches).
@@ -105,9 +98,7 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
 
         // --- The loading branch: a centered 2xl accent spinner. ---
         if self.loading {
-            return row()
-                .key("schema-diff-objects-panel")
-                .w_full()
+            return layout::full_row("schema-diff-objects-panel")
                 .py(48.0) // React py-12
                 .justify_center()
                 .child(
@@ -120,9 +111,7 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
 
         // --- The empty branch: the bordered no-tables card. ---
         if self.tables.is_empty() {
-            return col()
-                .key("schema-diff-objects-panel")
-                .w_full()
+            return layout::full_column("schema-diff-objects-panel")
                 .px(16.0) // React px-4
                 .py(32.0) // React py-8
                 .center_y() // text-center on the cross axis
@@ -130,24 +119,17 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
                 .border(1.0, k.c.border_base)
                 .fill(k.c.layer_01) // bg-surface-alt
                 .child(
-                    text(t("schemaDiff.noTablesFound").to_owned())
-                        .key("schema-diff-objects-empty")
-                        .font(type_sm())
-                        .color(k.c.text_muted),
+                    k.muted_text(t("schemaDiff.noTablesFound").to_owned(), type_sm())
+                        .key("schema-diff-objects-empty"),
                 );
         }
 
         // --- The list branch. ---
         let enabled_count = self.tables.iter().filter(|row| row.enabled).count();
-        let mut panel = col()
-            .key("schema-diff-objects-panel")
-            .w_full()
-            .gap(12.0) // React space-y-3
+        let mut panel = layout::stack("schema-diff-objects-panel", 12.0) // React space-y-3
             .child(self.header_row(dark, enabled_count));
 
-        let mut list = col()
-            .key("schema-diff-objects-list")
-            .w_full()
+        let mut list = layout::full_column("schema-diff-objects-list")
             .radius(8.0) // React rounded-lg
             .border(1.0, k.c.border_base)
             .fill(k.c.layer_01); // bg-surface-alt
@@ -161,22 +143,19 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
     /// The "selected n / total" line with the two link buttons.
     fn header_row(&self, dark: bool, enabled_count: usize) -> El {
         let k = kit(dark);
-        let mut header = row()
-            .key("schema-diff-objects-header")
-            .w_full()
+        let header = layout::full_row("schema-diff-objects-header")
             .center_y()
             .justify_between()
             .flex_wrap()
             .gap(8.0) // React gap-2
             .child(
-                text(
+                k.muted_text(
                     t("schemaDiff.objectsSelected")
                         .replace("{count}", &enabled_count.to_string())
                         .replace("{total}", &self.tables.len().to_string()),
+                    type_sm(),
                 )
-                .key("schema-diff-objects-count")
-                .font(type_sm())
-                .color(k.c.text_muted),
+                .key("schema-diff-objects-count"),
             );
 
         let mut buttons = row().key("schema-diff-objects-header-buttons").gap(8.0); // React gap-2
@@ -193,19 +172,13 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
             ),
         ] {
             let button = row().key(key).role("button").child(
-                text(t(label))
-                    .key(format!("{key}-label"))
-                    .font(type_xs())
-                    .color(k.c.text_accent),
+                k.accent_text(t(label), type_xs())
+                    .key(format!("{key}-label")),
             );
             let button = match callback {
                 Some(callback) => {
                     let press = move |state: &mut S, _: &mut rune::Tx| callback(state);
-                    crate::ui::dialog::focused_enter(
-                        button.focusable(true).on_press_tx(press.clone()),
-                        key.to_owned(),
-                        press,
-                    )
+                    crate::ui::dialog::on_activate(button.focusable(true), key.to_owned(), press)
                 }
                 None => button,
             };
@@ -217,11 +190,7 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
     /// One table pick row: checkbox + mono name + origin badge.
     fn table_row(&self, index: usize, pick: &SchemaDiffTablePickVm, dark: bool) -> El {
         let k = kit(dark);
-        let mut row_el = row()
-            .key(format!("schema-diff-table-row-{}", pick.name))
-            .w_full()
-            .center_y()
-            .gap(8.0) // React gap-2
+        let mut row_el = layout::aligned_row(format!("schema-diff-table-row-{}", pick.name), 8.0) // React gap-2
             .pl(12.0)
             .pr(12.0)
             .pt(5.0)
@@ -278,10 +247,10 @@ fn badge_type() -> TextStyle {
 
 /// React `text-sm`.
 fn type_sm() -> TextStyle {
-    TextStyle::new(14.0, 400.0).lh(20.0)
+    crate::ui::typography::BODY
 }
 
 /// React `text-xs`.
 fn type_xs() -> TextStyle {
-    TextStyle::new(12.0, 400.0).lh(16.0)
+    crate::ui::typography::SMALL
 }

@@ -1,3 +1,4 @@
+use datazen_driver_bundle::file as local_db;
 use std::{collections::HashSet, sync::Arc};
 
 use datazen::{
@@ -28,7 +29,8 @@ impl ReadSide {
         let mut config = match &endpoint.sql_scope {
             None => super::super::live_transfer::profile(service, &endpoint.connection_id).await?,
             Some(_) => {
-                super::super::live_transfer::read_profile(service, &endpoint.connection_id).await?
+                super::super::transfer_support::read_profile(service, &endpoint.connection_id)
+                    .await?
             }
         };
         crate::live_tunnels::require_direct_native_connection(&config)?;
@@ -41,13 +43,15 @@ impl ReadSide {
             .await
             .ok_or("The Data Sync driver is unavailable.")?;
         let (database, schema) = match &endpoint.sql_scope {
-            Some(_) if engine != "sqlite" => {
+            Some(_) if !local_db::supports(&engine) => {
                 let current = reviewed_server_scope(driver.as_ref(), &config, endpoint)?;
                 config.database = Some(current.database.clone());
                 config.schema.clone_from(&current.schema);
                 (current.database, current.schema)
             }
-            None if engine == "sqlite" && !endpoint.explicit_scope => ("main".into(), None),
+            None if local_db::supports(&engine) && !endpoint.explicit_scope => {
+                (local_db::CATALOG.into(), None)
+            }
             _ => return Err("Select a database and schema for Data Sync.".into()),
         };
         let read_only = config.read_only;
@@ -164,8 +168,8 @@ pub(super) fn table_keys(
 }
 
 pub(super) fn comparison_family(source: &ReadSide, target: &ReadSide) -> Result<String, String> {
-    if source.engine == "sqlite" && target.engine == "sqlite" {
-        Ok("sqlite".into())
+    if local_db::supports(&source.engine) && local_db::supports(&target.engine) {
+        Ok(local_db::ENGINE.into())
     } else {
         require_data_sync_family(&source.engine, &target.engine)
             .map_err(|_| "Choose two databases from the same supported Data Sync family.".into())

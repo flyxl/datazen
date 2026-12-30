@@ -1,9 +1,4 @@
-//! T216 independent audit: `filterValues` / `filterLabels` / `FilterColumn`.
-//!
-//! Probes React boundary cases the coder's suite does not pin, especially the
-//! `formatCell` path of `conditionSummary` when the stored value shape does not
-//! match the operator's value kind (a legacy draft), plus source guards that
-//! no T056/T166 test or API was deleted or weakened.
+//! Shared filter values, labels and the mounted editor's column type.
 
 use datazen_ui::components::filter::{
     condition_summary, op_label, to_pair, to_tokens, FilterColumn, FilterCondition, FilterValue,
@@ -16,7 +11,11 @@ use datazen_ui::i18n::t;
 /// `formatCell(f.value)`.
 #[test]
 fn condition_summary_single_kind_with_array_value_uses_format_cell() {
-    let tokens = FilterCondition::new("name", "eq", FilterValue::Tokens(vec!["a".to_owned(), "b".to_owned()]));
+    let tokens = FilterCondition::new(
+        "name",
+        "eq",
+        FilterValue::Tokens(vec!["a".to_owned(), "b".to_owned()]),
+    );
     let expected = format!("name {} [\"a\",\"b\"]", t("filter.eq"));
     assert_eq!(
         condition_summary(&tokens),
@@ -24,7 +23,11 @@ fn condition_summary_single_kind_with_array_value_uses_format_cell() {
         "React formatCell(array) is JSON.stringify, not a comma join"
     );
 
-    let pair = FilterCondition::new("score", "eq", FilterValue::Pair("10".to_owned(), "20".to_owned()));
+    let pair = FilterCondition::new(
+        "score",
+        "eq",
+        FilterValue::Pair("10".to_owned(), "20".to_owned()),
+    );
     let expected_pair = format!("score {} [\"10\",\"20\"]", t("filter.eq"));
     assert_eq!(condition_summary(&pair), expected_pair);
 }
@@ -33,7 +36,10 @@ fn condition_summary_single_kind_with_array_value_uses_format_cell() {
 /// without trimming (React `String(value)`).
 #[test]
 fn to_pair_preserves_react_scalar_and_first_comma_rules() {
-    assert_eq!(to_pair(&FilterValue::Single("  x  ".to_owned())), ("  x  ".to_owned(), String::new()));
+    assert_eq!(
+        to_pair(&FilterValue::Single("  x  ".to_owned())),
+        ("  x  ".to_owned(), String::new())
+    );
     assert_eq!(
         to_pair(&FilterValue::Single("10,20,30".to_owned())),
         ("10".to_owned(), "20,30".to_owned())
@@ -56,17 +62,34 @@ fn to_tokens_keeps_array_entries_and_splits_strings() {
         to_tokens(&FilterValue::Pair(String::new(), "hi".to_owned())),
         vec![String::new(), "hi".to_owned()]
     );
-    assert_eq!(to_tokens(&FilterValue::Single("123".to_owned())), vec!["123".to_owned()]);
-    assert_eq!(to_tokens(&FilterValue::Single(",".to_owned())), Vec::<String>::new());
+    assert_eq!(
+        to_tokens(&FilterValue::Single("123".to_owned())),
+        vec!["123".to_owned()]
+    );
+    assert_eq!(
+        to_tokens(&FilterValue::Single(",".to_owned())),
+        Vec::<String>::new()
+    );
 }
 
 /// A `none`-kind operator ignores its value entirely (React returns early).
 #[test]
 fn none_kind_ignores_the_value_shape() {
-    let with_tokens = FilterCondition::new("age", "isNull", FilterValue::Tokens(vec!["x".to_owned()]));
-    assert_eq!(condition_summary(&with_tokens), format!("age {}", t("filter.isNull")));
-    let with_pair = FilterCondition::new("age", "isNotNull", FilterValue::Pair("1".to_owned(), "2".to_owned()));
-    assert_eq!(condition_summary(&with_pair), format!("age {}", t("filter.isNotNull")));
+    let with_tokens =
+        FilterCondition::new("age", "isNull", FilterValue::Tokens(vec!["x".to_owned()]));
+    assert_eq!(
+        condition_summary(&with_tokens),
+        format!("age {}", t("filter.isNull"))
+    );
+    let with_pair = FilterCondition::new(
+        "age",
+        "isNotNull",
+        FilterValue::Pair("1".to_owned(), "2".to_owned()),
+    );
+    assert_eq!(
+        condition_summary(&with_pair),
+        format!("age {}", t("filter.isNotNull"))
+    );
 }
 
 /// The typed literal `NULL` is a value the user typed and is not elided; only
@@ -74,7 +97,10 @@ fn none_kind_ignores_the_value_shape() {
 #[test]
 fn literal_null_text_is_not_elided() {
     let value = FilterCondition::new("name", "eq", FilterValue::Single("NULL".to_owned()));
-    assert_eq!(condition_summary(&value), format!("name {} NULL", t("filter.eq")));
+    assert_eq!(
+        condition_summary(&value),
+        format!("name {} NULL", t("filter.eq"))
+    );
     let empty = FilterCondition::new("name", "eq", FilterValue::Single(String::new()));
     assert!(condition_summary(&empty).ends_with('…'));
 }
@@ -87,14 +113,16 @@ fn op_label_builds_the_exact_key_without_invention() {
     assert_eq!(FilterColumn::new("c", None).data_type, None);
 }
 
-/// Source guards: the single definitions are the real ones, and the prior
-/// tracks' test files still carry their key assertions (not deleted/weakened).
+/// Check the mounted shell and the shared helpers that it consumes.
 #[test]
 fn no_duplicate_definitions_and_prior_tests_intact() {
     let chip = include_str!("../src/components/filter/filter_condition_chip.rs");
-    let editor = include_str!("../src/components/filter/filter_condition_editor.rs");
+    let editor = include_str!("../src/components/filter_editor.rs");
     let values = include_str!("../src/components/filter/filter_values.rs");
-    assert!(!editor.contains("struct FilterColumn"), "T056 local FilterColumn gone");
+    assert!(
+        !editor.contains("struct FilterColumn"),
+        "the mounted editor uses the shared FilterColumn"
+    );
     assert!(
         chip.contains("super::filter_labels::condition_summary(filter)"),
         "chip delegates to the single definition"
@@ -114,14 +142,49 @@ fn no_duplicate_definitions_and_prior_tests_intact() {
         "one definition of to_pair"
     );
 
-    let token_tests = include_str!("filter_token_value_input.rs");
-    assert!(
-        token_tests.contains("fn value_input_keeps_its_key_placeholder_and_commits_on_enter"),
-        "T166 value-input test retained"
-    );
-    let editor_tests = include_str!("filter_condition_editor.rs");
-    assert!(
-        editor_tests.contains("T056: `components/filter/FilterConditionEditor.tsx`"),
-        "T056 editor test file retained"
-    );
+    let editor_tests = include_str!("filter_editor.rs");
+    assert!(editor_tests.contains("fn the_any_column_pane_applies_the_draft_and_scopes_it"));
+    let mounted = include_str!("../src/data_grid/freeze/tests/filters.rs");
+    assert!(mounted.contains("fn raw_predicate_enter_requests_preview_without_reading_the_table"));
+}
+
+#[test]
+fn editing_and_submission_share_input_rules_but_handle_stale_shapes_separately() {
+    use datazen_ui::components::filter::{is_complete_filter, value_input_for};
+    use datazen_ui::table_data_filter_utils as table;
+
+    for op in [
+        "eq",
+        "in",
+        "isEmpty",
+        "between",
+        "notBetween",
+        "unrecognized",
+    ] {
+        assert_eq!(value_input_for(op), table::value_input_for(op));
+    }
+    // A column change can leave an old control's value in an editing draft.
+    // Check both public entry points on that same draft before and after repair.
+    for (op, value) in [
+        ("eq", FilterValue::Tokens(Vec::new())),
+        ("in", FilterValue::Pair(String::new(), String::new())),
+        ("eq", FilterValue::Pair("1".into(), "  ".into())),
+    ] {
+        let mut draft = FilterCondition::new("n", op, value);
+        assert!(is_complete_filter(&draft));
+        assert!(!table::is_complete_filter(&draft));
+        draft.value = FilterValue::Single("1".into());
+        assert!(is_complete_filter(&draft));
+        assert!(table::is_complete_filter(&draft));
+    }
+    for (value, valid) in [
+        ("1,2", true),
+        ("1,", false),
+        (" ,2", false),
+        ("1,2,3", false),
+    ] {
+        let range = FilterCondition::new("n", "between", FilterValue::Single(value.into()));
+        assert_eq!(is_complete_filter(&range), valid);
+        assert_eq!(table::is_complete_filter(&range), valid);
+    }
 }

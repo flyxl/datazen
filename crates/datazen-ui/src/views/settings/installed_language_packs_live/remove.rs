@@ -1,8 +1,9 @@
+use crate::ui::button;
 use std::rc::Rc;
 
 use datazen_ui_api::{NativeInstalledLanguagePack, NativeLanguagePackRemovalError as Error};
 use rune::{El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use super::general_is_active;
 use crate::{
@@ -11,7 +12,7 @@ use crate::{
     icons::ICON_TRASH,
     ui::{
         copyable::CopyableError,
-        dialog::{focused_enter, Dialog},
+        dialog::Dialog,
         kit::{kit, solid_danger},
     },
     views::settings::setting_hint::SettingHint,
@@ -84,14 +85,9 @@ pub(super) fn row_action(pack: &NativeInstalledLanguagePack, active: bool, dark:
         };
         tx.focus(CLOSE, tx.by_keys());
     };
-    focused_enter(
-        Button::new(t("settings.languagePacks.remove"))
-            .icon(&ICON_TRASH)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .on_press_tx(open.clone())
-            .build(&kit(dark))
-            .key(key.clone()),
+    button::activated(
+        button::small(t("settings.languagePacks.remove"), ButtonVariant::Ghost).icon(&ICON_TRASH),
+        &kit(dark),
         key,
         open,
     )
@@ -232,25 +228,17 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     }
                 }),
         )
-        .footer(focused_enter(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::ExtraLarge)
-                .on_press_tx(cancel.clone())
-                .build(k)
-                .key(CANCEL),
-            CANCEL.to_owned(),
+        .footer(button::activated(
+            button::extra_large(t("common.cancel"), ButtonVariant::Ghost),
+            k,
+            CANCEL,
             cancel.clone(),
         ))
-        .footer(focused_enter(
-            Button::new(t("settings.languagePacks.remove"))
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(removal.error == Some(Error::StaleReview))
-                .on_press_tx(remove.clone())
-                .build(&solid_danger(k))
-                .key(CONFIRM),
-            CONFIRM.to_owned(),
+        .footer(button::activated(
+            button::extra_large(t("settings.languagePacks.remove"), ButtonVariant::Danger)
+                .disabled(removal.error == Some(Error::StaleReview)),
+            &solid_danger(k),
+            CONFIRM,
             remove,
         ))
         .on_close_tx_with_focused_enter(cancel);

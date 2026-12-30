@@ -55,20 +55,30 @@
 //!   — the React comment's own point: forcing it through the error
 //!   component would mislabel it.
 
+use crate::ui::button;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, row, El};
+use rune_kit::{ButtonVariant, Kit};
 
-use crate::ai_store::FilterCondition;
 use crate::hooks::use_ai_keyboard::AiKeyboardInput;
 use crate::i18n::t;
 use crate::icons::{ICON_SPARKLES, ICON_X};
 use crate::table_data_connection_state::ColumnSchema;
 use crate::ui::banner::{Banner, BannerVariant};
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
+
+/// Text-only projection of one smart filter for the preview and validation steps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilterCondition {
+    pub column: String,
+    pub operator: String,
+    pub value: String,
+}
 
 /// The panel's data: the store slices the input reads (the host
 /// copies them), the panel's columns, and the two local cells.
@@ -193,14 +203,32 @@ pub struct NlFilterInput<'a, S: 'static> {
     /// The AI keyboard map's state (the T124 port).
     keyboard: Option<&'a AiKeyboardInput>,
     dark: bool,
-    on_input_edit: Option<Rc<dyn Fn(&mut S) -> &mut rune::TextEdit>>,
-    on_key: Option<Rc<dyn Fn(&mut S, rune::Key, bool)>>,
-    on_composition_start: Option<Rc<dyn Fn(&mut S)>>,
-    on_composition_end: Option<Rc<dyn Fn(&mut S)>>,
-    on_expand: Option<Rc<dyn Fn(&mut S)>>,
-    on_parse: Option<Rc<dyn Fn(&mut S)>>,
-    on_clear: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_ai_settings: Option<Rc<dyn Fn(&mut S)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for NlFilterInput<'_, S> {
+        /// The input's edit accessor (the `TextField::on_edit` contract).
+        on_input_edit(&mut S) -> &mut rune::TextEdit;
+        /// The AI keyboard map's key feed (`on_key` — the Enter the
+        /// keyboard map swallows reports the submit to the host).
+        on_key(&mut S, rune::Key, bool);
+        /// `onCompositionStart` / `onCompositionEnd` (the keyboard map's
+        /// own pair).
+        on_composition_start(&mut S);
+        on_composition_end(&mut S);
+        /// The collapsed toggle's press (`setExpanded(true)`).
+        on_expand(&mut S);
+        /// `handleParse` — the parse press (and the input's Enter through
+        /// the keyboard map): the host drives the store's parse seams and
+        /// applies [`parsed_filter_outcome`].
+        on_parse(&mut S);
+        /// `handleClear` + collapse (159-166): the host clears the store's
+        /// nl slice and the panel's filters, then the input collapses.
+        on_clear(&mut S);
+        /// `openSettingsWindow('ai')` — the unconfigured notice's press.
+        on_open_ai_settings(&mut S);
+    }
 }
 
 impl<'a, S: 'static> NlFilterInput<'a, S> {
@@ -211,84 +239,17 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             input_edit: None,
             keyboard: None,
             dark: true,
-            on_input_edit: None,
-            on_key: None,
-            on_composition_start: None,
-            on_composition_end: None,
-            on_expand: None,
-            on_parse: None,
-            on_clear: None,
-            on_open_ai_settings: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// The input's edit buffer (the controlled value's host cell).
-    pub fn input_edit(mut self, edit: &'a rune::TextEdit) -> Self {
-        self.input_edit = Some(edit);
-        self
-    }
-
-    /// The AI keyboard map's state.
-    pub fn keyboard(mut self, keyboard: &'a AiKeyboardInput) -> Self {
-        self.keyboard = Some(keyboard);
-        self
-    }
-
-    /// The theme.
-    pub fn dark(mut self, dark: bool) -> Self {
-        self.dark = dark;
-        self
-    }
-
-    /// The input's edit accessor (the `TextField::on_edit` contract).
-    pub fn on_input_edit(mut self, f: impl Fn(&mut S) -> &mut rune::TextEdit + 'static) -> Self {
-        self.on_input_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The AI keyboard map's key feed (`on_key` — the Enter the
-    /// keyboard map swallows reports the submit to the host).
-    pub fn on_key(mut self, f: impl Fn(&mut S, rune::Key, bool) + 'static) -> Self {
-        self.on_key = Some(Rc::new(f));
-        self
-    }
-
-    /// `onCompositionStart` / `onCompositionEnd` (the keyboard map's
-    /// own pair).
-    pub fn on_composition_start(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_composition_start = Some(Rc::new(f));
-        self
-    }
-    pub fn on_composition_end(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_composition_end = Some(Rc::new(f));
-        self
-    }
-
-    /// The collapsed toggle's press (`setExpanded(true)`).
-    pub fn on_expand(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_expand = Some(Rc::new(f));
-        self
-    }
-
-    /// `handleParse` — the parse press (and the input's Enter through
-    /// the keyboard map): the host drives the store's parse seams and
-    /// applies [`parsed_filter_outcome`].
-    pub fn on_parse(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_parse = Some(Rc::new(f));
-        self
-    }
-
-    /// `handleClear` + collapse (159-166): the host clears the store's
-    /// nl slice and the panel's filters, then the input collapses.
-    pub fn on_clear(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_clear = Some(Rc::new(f));
-        self
-    }
-
-    /// `openSettingsWindow('ai')` — the unconfigured notice's press.
-    pub fn on_open_ai_settings(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_ai_settings = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The input's edit buffer (the controlled value's host cell).
+        pub input_edit: &'a rune::TextEdit => Some;
+        /// The AI keyboard map's state.
+        pub keyboard: &'a AiKeyboardInput => Some;
+        /// The theme.
+        pub dark: bool;
     }
 
     /// The input. The caller roots it once.
@@ -304,10 +265,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             return self.collapsed_toggle(k);
         }
         // React 129-196: the expanded composer.
-        let mut root = col()
-            .key("nl-filter-input")
-            .min_w(0.0)
-            .grow(1.0)
+        let mut root = crate::ui::layout::split_column("nl-filter-input")
             .gap(4.0)
             .child(self.input_row(k));
         // The parse error banner (the plain variant — the filter
@@ -324,11 +282,9 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         // The validation warning — a plain warning line, `role=alert`.
         if let Some(warning) = vm.validation_error.clone() {
             root = root.child(
-                text(warning)
+                k.warning_text(warning, k.ty.text_xsmall)
                     .key("nl-filter-input-validation")
                     .role("alert")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.warning.fg)
                     .wrap()
                     .min_w(0.0),
             );
@@ -337,10 +293,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         if let Some(filters) = &vm.parsed_filters {
             if filters.is_empty() {
                 root = root.child(
-                    text(t("smartFilter.noFilters"))
-                        .key("nl-filter-input-empty")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("smartFilter.noFilters")).key("nl-filter-input-empty"),
                 );
             }
         }
@@ -349,11 +302,9 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             if !filters.is_empty() && vm.validation_error.is_none() {
                 let word = t("smartFilter.parsed").replace("{count}", &filters.len().to_string());
                 root = root.child(
-                    text(word)
+                    k.success_text(word, k.ty.text_xsmall)
                         .key("nl-filter-input-parsed")
                         .role("status")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.success.fg)
                         .pl(36.0)
                         .wrap()
                         .min_w(0.0),
@@ -366,12 +317,10 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
     /// React 96-111: the unconfigured notice.
     fn not_configured(&self, k: &Kit) -> El {
         let word = t("common.aiNotConfigured");
-        let mut button = Button::new(word)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+        let mut button = button::regular(word, ButtonVariant::Ghost)
             .icon(&ICON_SPARKLES)
             .help(t("common.aiNotConfigured"));
-        if let Some(on_open) = &self.on_open_ai_settings {
+        if let Some(on_open) = &self.callbacks.on_open_ai_settings {
             let action = Rc::clone(on_open);
             button = button.on_press(move |s: &mut S| action(s));
         }
@@ -388,26 +337,17 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
     /// React 113-127: the collapsed sparkle toggle.
     fn collapsed_toggle(&self, k: &Kit) -> El {
         let label = t("smartFilter.title");
-        let mut toggle = row()
-            .key("smart-filter-toggle")
-            .role("button")
-            .label(label)
-            .help(label)
+        let mut toggle = crate::ui::button::hinted_action("smart-filter-toggle", label)
             .size(28.0, 28.0)
             .center()
             .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.surface_raised)
-            .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .child(rune::icon(&ICON_SPARKLES, 14.0).color(k.c.text_faint));
-        if let Some(on_expand) = &self.on_expand {
+        if let Some(on_expand) = &self.callbacks.on_expand {
             let action = Rc::clone(on_expand);
             let expand = move |s: &mut S, _: &mut rune::Tx| action(s);
-            toggle = crate::ui::dialog::focused_enter(
-                toggle.on_press_tx(expand.clone()),
-                "smart-filter-toggle".into(),
-                expand,
-            );
+            toggle = crate::ui::dialog::on_activate(toggle, "smart-filter-toggle".into(), expand);
         }
         toggle
     }
@@ -417,9 +357,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
     /// spinner, and the clear `×`.
     fn input_row(&self, k: &Kit) -> El {
         let vm = self.vm;
-        let mut line = row()
-            .key("nl-filter-input-row")
-            .w_full()
+        let mut line = crate::ui::layout::full_row("nl-filter-input-row")
             .h(28.0)
             .min_w(0.0)
             .items_center()
@@ -437,37 +375,28 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         let input_el = match self.input_edit {
             Some(edit) => {
                 let mut field = crate::ui::field::TextField::new("nl-filter-input-field", edit)
-                    .height(28.0)
                     .pad_x(0.0)
                     .border(0.0, k.c.border_base)
                     .fill(rune::Color::TRANSPARENT)
                     .placeholder(t("smartFilter.placeholder"))
                     .disabled(vm.is_parsing);
-                if let Some(on_input_edit) = &self.on_input_edit {
+                if let Some(on_input_edit) = &self.callbacks.on_input_edit {
                     let accessor = Rc::clone(on_input_edit);
                     field = field.on_edit(move |s: &mut S| accessor(s));
                 }
-                if let Some(on_parse) = &self.on_parse {
+                if let Some(on_parse) = &self.callbacks.on_parse {
                     let action = Rc::clone(on_parse);
                     field = field.on_submit(move |s: &mut S, _| action(s));
                 }
                 field.build(self.dark)
             }
-            None => text(vm.input.clone())
+            None => typography::body(k, vm.input.clone())
                 .key("nl-filter-input-field")
-                .font(k.ty.text_small)
-                .color(k.c.text_base)
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
         };
-        line = line.child(
-            col()
-                .key("nl-filter-input-slot")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(input_el),
-        );
+        line = line.child(crate::ui::layout::split_column("nl-filter-input-slot").child(input_el));
 
         // React 143-158: the parsing swap.
         if vm.is_parsing {
@@ -482,11 +411,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                             .size(SpinnerSize::Sm)
                             .build(self.dark),
                     )
-                    .child(
-                        text(t("smartFilter.parsing"))
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    ),
+                    .child(typography::caption(k, t("smartFilter.parsing"))),
             );
         } else {
             let label = t("smartFilter.parse");
@@ -507,16 +432,12 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
                 .focusable(!disabled)
                 .opacity(if disabled { 0.5 } else { 1.0 })
                 .focus_ring(2.0, 1.0, k.c.border_focus)
-                .child(text(label).font(k.ty.text_xsmall).color(k.c.submit_fg));
-            if let Some(on_parse) = &self.on_parse {
+                .child(styled_text(label, k.ty.text_xsmall, k.c.submit_fg));
+            if let Some(on_parse) = &self.callbacks.on_parse {
                 if !disabled {
                     let action = Rc::clone(on_parse);
                     let run = move |s: &mut S, _: &mut rune::Tx| action(s);
-                    parse = crate::ui::dialog::focused_enter(
-                        parse.on_press_tx(run.clone()),
-                        key.into(),
-                        run,
-                    );
+                    parse = crate::ui::dialog::on_activate(parse, key.into(), run);
                 }
             }
             line = line.child(parse);
@@ -524,19 +445,14 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
 
         // The clear `×` (React 159-170).
         let label = t("smartFilter.clear");
-        let mut clear = row()
-            .key("nl-filter-input-clear")
-            .role("button")
+        let mut clear = crate::ui::button::hinted_action("nl-filter-input-clear", label)
             .radius(crate::ui::BUTTON_RADIUS)
-            .label(label)
-            .help(label)
             .size(22.0, 28.0)
             .center()
-            .focusable(true)
             .focus_ring(2.0, 1.0, k.c.border_focus)
             .hover(k.c.surface_raised)
             .child(rune::icon(&ICON_X, 14.0).color(k.c.text_faint));
-        if let Some(on_clear) = &self.on_clear {
+        if let Some(on_clear) = &self.callbacks.on_clear {
             let action = Rc::clone(on_clear);
             clear = clear.on_press(move |s: &mut S| action(s));
         }

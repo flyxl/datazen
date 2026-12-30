@@ -32,30 +32,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::connection_types::SavedTunnelKind;
 
-/// React `TunnelSource = 'none' | 'saved' | 'inline'` — which control owns
-/// the tunnel reference in the connection form.
-///
-/// Single source of truth replacing the previous "kind select + saved
-/// select" pair that overwrote each other (the driver-sdk comment's own
-/// story): `none` → direct connection, `saved` → references a
-/// `SavedTunnel` by `tunnelId`, `inline` → one-off tunnel configured in the
-/// form itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum TunnelSource {
-    None,
-    Saved,
-    Inline,
-}
-
-impl TunnelSource {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Saved => "saved",
-            Self::Inline => "inline",
-        }
+wire_enum! {
+    /// React `TunnelSource = 'none' | 'saved' | 'inline'` — which control owns
+    /// the tunnel reference in the connection form.
+    ///
+    /// Single source of truth replacing the previous "kind select + saved
+    /// select" pair that overwrote each other (the driver-sdk comment's own
+    /// story): `none` → direct connection, `saved` → references a
+    /// `SavedTunnel` by `tunnelId`, `inline` → one-off tunnel configured in the
+    /// form itself.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum TunnelSource {
+        None => "none",
+        Saved => "saved",
+        Inline => "inline",
     }
 }
 

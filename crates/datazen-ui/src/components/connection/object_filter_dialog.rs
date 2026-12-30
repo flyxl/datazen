@@ -16,19 +16,22 @@
 //! React's only testid is `object-filter-dialog` (the panel). The controls use
 //! the `object-filter-*` prefix; every visible string is an exact locale key.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, text, El, Key, Mods, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, Key, Mods, TextEdit, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
+use crate::ui::bind_action as press;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::KitBorder;
 use crate::ui::toggle::Checkbox;
 
 /// The three editable preferences, mirroring React's `ObjectFilterPrefs`.
-#[allow(dead_code)] // VM surface; consumer: the connection navigator host.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ObjectFilterPrefs {
     pub hide_system_schemas: bool,
@@ -37,7 +40,6 @@ pub struct ObjectFilterPrefs {
 }
 
 /// The dialog's observable state.
-#[allow(dead_code)] // VM surface; consumer: the connection navigator host.
 #[derive(Clone, Debug)]
 pub struct ObjectFilterVm {
     pub open: bool,
@@ -49,7 +51,6 @@ pub struct ObjectFilterVm {
     pub saving: bool,
 }
 
-#[allow(dead_code)] // initial-state convenience; wired by the host view.
 impl Default for ObjectFilterVm {
     fn default() -> Self {
         Self {
@@ -62,7 +63,6 @@ impl Default for ObjectFilterVm {
     }
 }
 
-#[allow(dead_code)] // open/reset contract; wired by the host view.
 impl ObjectFilterVm {
     /// React's effect: seed the form from the connection's saved filter.
     pub fn open(&mut self, saved: &ObjectFilterPrefs) {
@@ -92,7 +92,6 @@ impl ObjectFilterVm {
 }
 
 /// The two user intents. The host performs the save command and closes.
-#[allow(dead_code)] // VM surface; consumer: the connection navigator host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectFilterAction {
     Close,
@@ -104,15 +103,6 @@ pub enum ObjectFilterAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, ObjectFilterAction)>;
 type DismissFn<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: ObjectFilterAction) -> impl Fn(&mut S) {
-    let f = f.clone();
-    move |s: &mut S| {
-        if let Some(cb) = &f {
-            cb(s, a.clone());
-        }
-    }
-}
-
 fn footer_button<S: 'static>(
     k: &Kit,
     key: &str,
@@ -122,20 +112,20 @@ fn footer_button<S: 'static>(
     action: ObjectFilterAction,
 ) -> El {
     let save = matches!(&action, ObjectFilterAction::Save(_));
-    let mut button = Button::new(label)
-        .variant(if save {
+    let mut button = crate::ui::button::regular(
+        label,
+        if save {
             ButtonVariant::Submit
         } else {
             ButtonVariant::Outline
-        })
-        .control_size(ControlSize::Regular)
-        .disabled(disabled);
+        },
+    )
+    .disabled(disabled);
     if !disabled {
         button = button.on_press(press(on_action, action.clone()));
     }
     let button = button
-        .build(k)
-        .key(key)
+        .build_keyed(k, key)
         .h(36.0)
         .min_w(if save { 66.0 } else { 82.0 })
         .px(16.0);
@@ -147,7 +137,6 @@ fn footer_button<S: 'static>(
 }
 
 /// Builder for the ported dialog.
-#[allow(dead_code)] // consumer: the connection navigator host (not landed).
 pub struct ObjectFilterDialog<'a, S: 'static> {
     vm: &'a ObjectFilterVm,
     error: Option<&'a str>,
@@ -156,7 +145,6 @@ pub struct ObjectFilterDialog<'a, S: 'static> {
     dismiss_tx: Option<DismissFn<S>>,
 }
 
-#[allow(dead_code)] // consumer: the connection navigator host (not landed).
 impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
     pub fn new(vm: &'a ObjectFilterVm) -> Self {
         Self {
@@ -168,22 +156,13 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         }
     }
 
-    pub fn error(mut self, error: Option<&'a str>) -> Self {
-        self.error = error;
-        self
+    crate::ui::setters! {
+        pub error: Option<&'a str>;
     }
 
-    pub fn on_vm(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut ObjectFilterVm + 'static,
-    ) -> Self {
-        self.on_vm = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_action(mut self, f: impl Fn(&mut S, ObjectFilterAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_vm<'b>(&'b mut S) -> &'b mut ObjectFilterVm;
+        on_action(&mut S, ObjectFilterAction);
     }
 
     /// Stock owned modal only: X, Enter on X, Escape and footer Cancel
@@ -195,12 +174,9 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let vm = self.vm;
-        let mut appearance = kit(dark).clone();
-        appearance.c.bg_base = appearance.c.surface_weak;
-        appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-        appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+        let appearance = crate::ui::kit::dialog_kit(dark);
         let k = &appearance;
-        let root = col().key("object-filter-dialog-root").w_full().h_full();
+        let root = layout::full_column("object-filter-dialog-root").h_full();
         if !vm.open {
             return root;
         }
@@ -220,15 +196,13 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             TextField::new(key, edit)
                 .height(40.0)
                 .pad_x(12.0)
-                .radius(9.0)
-                .fill(k.c.surface_raised_base)
-                .border(1.0, k.c.border_base)
+                .framed(k, 9.0, k.c.surface_raised_base)
                 .text_style(TextStyle {
                     size: 13.0,
                     ..k.ty.mono
                 })
         };
-        let label_style = TextStyle::new(12.0, 400.0).lh(16.0);
+        let label_style = crate::ui::typography::SMALL;
         let mut include = pattern_field("object-filter-include", &vm.table_name_include)
             .label(t("objectFilter.include"))
             .placeholder(t("objectFilter.includePlaceholder"));
@@ -250,7 +224,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         }
 
         let mut checkbox_appearance = k.clone();
-        checkbox_appearance.ty.text_xsmall = TextStyle::new(14.0, 400.0).lh(20.0);
+        checkbox_appearance.ty.text_xsmall = crate::ui::typography::BODY;
         checkbox_appearance.c.text_muted = k.c.text_base;
         let mut checkbox = toggle.build(&checkbox_appearance);
         if let Some(on_action) = self.on_action.as_ref().filter(|_| !vm.saving) {
@@ -270,51 +244,33 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
                 true
             });
         }
-        let body = col()
-            .key("object-filter-body")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0)
+        let body = layout::flexible_stack("object-filter-body", 12.0)
             .child(checkbox)
             .child(
-                col()
-                    .key("object-filter-include-block")
-                    .w_full()
-                    .gap(4.0)
+                layout::stack("object-filter-include-block", 4.0)
                     .child(
-                        text(t("objectFilter.include"))
-                            .key("object-filter-include-label")
-                            .font(label_style)
-                            .color(k.c.text_muted),
+                        k.muted_text(t("objectFilter.include"), label_style)
+                            .key("object-filter-include-label"),
                     )
                     .child(include.build(dark)),
             )
             .child(
-                col()
-                    .key("object-filter-exclude-block")
-                    .w_full()
-                    .gap(4.0)
+                layout::stack("object-filter-exclude-block", 4.0)
                     .child(
-                        text(t("objectFilter.exclude"))
-                            .key("object-filter-exclude-label")
-                            .font(label_style)
-                            .color(k.c.text_muted),
+                        k.muted_text(t("objectFilter.exclude"), label_style)
+                            .key("object-filter-exclude-label"),
                     )
                     .child(exclude.build(dark)),
             )
             .child(
-                text(t("objectFilter.hint"))
+                k.muted_text(t("objectFilter.hint"), label_style)
                     .key("object-filter-hint")
-                    .font(label_style)
-                    .color(k.c.text_muted)
                     .min_w(0.0)
                     .wrap(),
             )
             .children(self.error.map(|error| {
-                text(error)
+                crate::ui::typography::caption(k, error)
                     .key("object-filter-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .wrap()
             }));
 

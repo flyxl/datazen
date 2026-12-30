@@ -9,12 +9,7 @@ use crate::{
     GeneratedSqlType, SessionCapabilitiesEntry, TableSchema,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RelationRef {
-    pub database: String,
-    pub schema: Option<String>,
-    pub name: String,
-}
+use crate::relation_columns::RelationRef;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadColumnsValue {

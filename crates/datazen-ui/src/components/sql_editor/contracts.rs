@@ -1,40 +1,4 @@
-//! Port of `packages/frontend/src/components/sql-editor/contracts.ts`.
-//!
-//! The S6-D contract module: the props/handle vocabulary the SqlEditor
-//! assembly, its extensions and the workspace wiring share. The types
-//! first landed inlined in `sql_editor.rs` (T011's seam, its doc note
-//! promised this absorption); this module is their single source now.
-//!
-//! ## What maps where
-//!
-//! - `SqlSchema` is React's alias of `SqlNamespace` — same alias here.
-//! - `SqlEditorHandle` (the `useImperativeHandle` surface) is
-//!   [`SqlEditorState`][super::sql_editor::SqlEditorState]'s methods,
-//!   1:1 (T011's mapping table); no trait object — the handle and the
-//!   state are one thing in immediate mode.
-//! - The callback props are [`EditorEvent`][super::sql_editor::EditorEvent]
-//!   values (T011): `onChange`/`onSelectionChange`/`onQualifiedPath`/
-//!   `onExecute`/`onExecuteAll`/`onSaveQuery` map to its arms. The
-//!   extension-fed callbacks (`onContextMenu`, `onDropTable`,
-//!   `onNavigateTo*`) have no engine extensions yet; their payload
-//!   shapes ([`DroppedTablePayload`], the navigation targets) land here
-//!   so those tasks build on the contract, not on ad-hoc shapes.
-//! - `resolveCmDialect`: CodeMirror's dialect objects become
-//!   [`CmSqlDialect`] (the engine's highlighting is dialect-agnostic
-//!   today; the enum is the wiring point the highlight task keys on).
-//!   The `DB_REGISTRY` lookup (`meta?.sqlDialect` family, e.g. kiwi →
-//!   mysql) is the host seam — the resolved family rides in as
-//!   `registry_family`, exactly the `resolve_dialect_profile` precedent.
-//! - `className` has no Rune counterpart (styling is structural); the
-//!   omission is the documented decision, not an oversight.
-//!
-//! Known deltas: none behavioural — every field, arm and mapping key is
-//! the React file's verbatim.
-
-use crate::components::sql_editor::sql_namespace::SqlNamespace;
-
-/// React `SqlSchema` — the nested schema tree for SQL autocompletion.
-pub type SqlSchema = SqlNamespace;
+//! SQL highlighting, table drop and navigation contracts.
 
 // ---------------------------------------------------------------------------
 // The drop payload (SchemaTree → editor drag-and-drop)
@@ -42,7 +6,6 @@ pub type SqlSchema = SqlNamespace;
 
 /// One dropped table reference (`{ tableName, schema? }`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // wired by the drop-extension task
 pub struct DroppedTableRef {
     pub table_name: String,
     pub schema: Option<String>,
@@ -50,7 +13,6 @@ pub struct DroppedTableRef {
 
 /// React `DroppedTablePayload` — the `onDropTable` payload.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // wired by the drop-extension task
 pub struct DroppedTablePayload {
     pub tables: Vec<DroppedTableRef>,
     /// Cross-connection drop validation.
@@ -65,7 +27,6 @@ pub struct DroppedTablePayload {
 
 /// `executionStatus` from `contracts.ts`: `'idle' | 'running' | 'cancelling'`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the workspace view wiring
 pub enum ExecutionStatus {
     #[default]
     Idle,
@@ -75,7 +36,6 @@ pub enum ExecutionStatus {
 
 /// `'unquoted' | 'always' | 'both'` from `contracts.ts`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // reusable port; wired by the workspace view wiring
 pub enum CompletionQuotePolicy {
     #[default]
     Unquoted,
@@ -89,7 +49,6 @@ pub enum CompletionQuotePolicy {
 
 /// `onNavigateToTable`'s target (Mod+Click on a table name).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // wired by the navigation-extension task
 pub struct TableNavTarget {
     pub database: Option<String>,
     pub schema: Option<String>,
@@ -98,7 +57,6 @@ pub struct TableNavTarget {
 
 /// `onNavigateToStructure`'s target (Mod+Click on a column name).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)] // wired by the navigation-extension task
 pub struct StructureNavTarget {
     pub database: Option<String>,
     pub schema: Option<String>,
@@ -109,7 +67,6 @@ pub struct StructureNavTarget {
 /// `onNavigateToDdl`'s target (the hover action): the relation kind rides
 /// with the name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // wired by the hover-extension task
 pub struct DdlNavTarget {
     pub database: Option<String>,
     pub schema: Option<String>,
@@ -124,7 +81,6 @@ pub struct DdlNavTarget {
 
 /// CodeMirror's `SQLDialect` objects, as the engine's wiring enum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // keyed by the highlight task; resolveCmDialect returns it
 pub enum CmSqlDialect {
     PostgreSql,
     MySql,

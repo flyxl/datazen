@@ -23,8 +23,6 @@
 //!
 //! [`Tooltip`] delegates to kit `Tooltip` for rendering/placement/appearance.
 
-#![allow(dead_code)]
-
 use rune::{col, row, El};
 use rune_kit::{popover, Kit, Placement, Tooltip as KitTooltip, TooltipAppearance, TooltipStyle};
 
@@ -64,16 +62,11 @@ impl Tooltip {
         self
     }
 
-    /// Plain text content in the kit's font and ink for the chosen appearance.
-    pub fn text(mut self, text: impl Into<String>) -> Tooltip {
-        self.text = Some(text.into());
-        self
-    }
-
-    /// Plain text content in the style's font and ink, whichever style builds the tooltip.
-    pub fn label(mut self, label: impl Into<String>) -> Tooltip {
-        self.label = Some(label.into());
-        self
+    crate::ui::setters! {
+        /// Plain text content in the kit's font and ink for the chosen appearance.
+        pub text: impl Into<String> => Into::into => Some;
+        /// Plain text content in the style's font and ink, whichever style builds the tooltip.
+        pub label: impl Into<String> => Into::into => Some;
     }
 
     /// Any extra content (keybinds, spans). Confirm at first real call site.
@@ -82,19 +75,10 @@ impl Tooltip {
         self
     }
 
-    pub fn appearance(mut self, appearance: TooltipAppearance) -> Tooltip {
-        self.appearance = appearance;
-        self
-    }
-
-    pub fn placement(mut self, placement: Placement) -> Tooltip {
-        self.placement = placement;
-        self
-    }
-
-    pub fn open(mut self, open: bool) -> Tooltip {
-        self.open = open;
-        self
+    crate::ui::setters! {
+        pub appearance: TooltipAppearance;
+        pub placement: Placement;
+        pub open: bool;
     }
 
     /// Builds the trigger, pushing the tooltip into `layer` while `open`.
@@ -159,14 +143,9 @@ impl HoverCard {
         self
     }
 
-    pub fn placement(mut self, placement: Placement) -> HoverCard {
-        self.placement = placement;
-        self
-    }
-
-    pub fn open(mut self, open: bool) -> HoverCard {
-        self.open = open;
-        self
+    crate::ui::setters! {
+        pub placement: Placement;
+        pub open: bool;
     }
 
     /// Builds the trigger, pushing the card into `layer` while `open`.

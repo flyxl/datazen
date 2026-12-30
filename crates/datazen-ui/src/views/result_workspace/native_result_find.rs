@@ -1,8 +1,7 @@
 // React-style local filtering over the active, retained statement.
 use std::rc::Rc;
 
-use datazen_ui_api::TabKind;
-use rune::{icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{icon, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::data_grid::DataGrid;
 use crate::i18n::t;
@@ -11,12 +10,12 @@ use crate::state_def::AppState;
 use crate::types::{ResultView, Section};
 use crate::ui::kit::kit;
 
-use super::live_write;
 use super::result_find_bar::{
-    self, FindAction, FindHostPort, PlanItemVm, ResultFindBarVm, CLOSE_KEY, COLUMN_KEY,
-    MATCH_CASE_KEY, NEEDLE_KEY as INPUT, OPERATOR_KEY, REPLACEMENT_KEY,
+    self, FindAction, FindHostPort, ResultFindBarVm, CLOSE_KEY, COLUMN_KEY, MATCH_CASE_KEY,
+    NEEDLE_KEY as INPUT, OPERATOR_KEY, REPLACEMENT_KEY,
 };
-use super::result_table_view::cells::{plan_replacements, FindOperator, FindQuery};
+use super::result_table_view::cells::{apply_replacement, replace_plan};
+use crate::data_grid::FindQuery;
 
 const TOGGLE: &str = "result-find-toggle";
 
@@ -25,16 +24,12 @@ impl AppState {
         if self.active != Section::Workspace || self.effective_result_view() != ResultView::Table {
             return None;
         }
-        let query = self
-            .tabs
-            .selected()
-            .filter(|tab| tab.kind == TabKind::Query)?;
-        let result = self.selected_query_result?;
-        let tab = self.query_result_tabs.iter().find(|tab| tab.id == result)?;
+        let query = self.tabs.selected_query()?;
+        let tab = self.selected_result()?;
         self.result_grid
             .as_ref()
             .filter(|grid| !grid.is_editable() && tab.error_key.is_none())
-            .map(|_| (query.id, result))
+            .map(|_| (query.id, tab.id))
     }
 
     pub(crate) fn native_result_find_open(&self) -> bool {
@@ -70,7 +65,7 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     state.sql.focused = false;
     tx.instant();
     tx.scroll_to_y(
-        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        crate::ui::scrollbars::target_key("result-data-grid-scroll"),
         0.0,
     );
     tx.focus(INPUT, tx.by_keys());
@@ -85,7 +80,7 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     state.sql.focus();
     tx.instant();
     tx.scroll_to_y(
-        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        crate::ui::scrollbars::target_key("result-data-grid-scroll"),
         0.0,
     );
     tx.focus("sql-editor-scroll", tx.by_keys());
@@ -118,23 +113,18 @@ pub(crate) fn toggle(state: &AppState, dark: bool) -> Option<El> {
     state.native_result_find_scope()?;
     let k = kit(dark);
     Some(
-        row()
-            .key(TOGGLE)
+        crate::ui::button::action(TOGGLE, t("resultFind.open"))
             .h(24.0)
             .px(8.0)
             .gap(4.0)
             .center_y()
             .radius(crate::ui::BUTTON_RADIUS)
-            .role("button")
-            .label(t("resultFind.open"))
-            .focusable(true)
             .expanded(state.native_result_find_open())
             .child(icon(&ICON_SEARCH, 14.0).color(k.c.text_faint))
-            .child(
-                text(t("resultFind.openLabel"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_faint),
-            )
+            .child(crate::ui::typography::faint_caption(
+                k,
+                t("resultFind.openLabel"),
+            ))
             .on_press_tx(|state: &mut AppState, tx| {
                 if state.native_result_find_open() {
                     close(state, tx)
@@ -154,7 +144,7 @@ pub(crate) fn panel(
     if !state.native_result_find_open() {
         return None;
     }
-    let can_replace = live_write::writable(state);
+    let can_replace = state.query_result_writable();
     let vm = ResultFindBarVm {
         columns: (0..grid.cols)
             .filter_map(|col| grid.column_name(col).map(str::to_owned))
@@ -237,73 +227,14 @@ fn action(state: &mut AppState, action: FindAction, tx: &mut Tx) {
         }
         _ => return,
     }
-    if let Some(tab) = state
-        .query_result_tabs
-        .iter_mut()
-        .find(|tab| Some(tab.id) == state.selected_query_result)
-    {
+    if let Some(tab) = state.selected_result_mut() {
         tab.result_edits.dismiss();
     }
-    let query = find_query(&state.result_find_query);
     if let Some(grid) = state.result_grid.as_mut() {
-        grid.set_result_row_filter(&query);
+        grid.set_result_row_filter(&state.result_find_query);
     }
     tx.scroll_to_y(
-        crate::data_grid::scrollbars::target_key("result-data-grid-scroll"),
+        crate::ui::scrollbars::target_key("result-data-grid-scroll"),
         0.0,
     );
-}
-
-fn find_query(query: &result_find_bar::ResultFindQueryVm) -> FindQuery {
-    FindQuery {
-        needle: query.needle.clone(),
-        column: query.column.clone(),
-        match_case: query.match_case,
-        operator: match query.operator {
-            result_find_bar::FindOperator::Contains => FindOperator::Contains,
-            result_find_bar::FindOperator::NotContains => FindOperator::NotContains,
-            result_find_bar::FindOperator::Prefix => FindOperator::Prefix,
-            result_find_bar::FindOperator::Suffix => FindOperator::Suffix,
-        },
-    }
-}
-
-fn replace_plan(state: &AppState, grid: &DataGrid) -> Vec<PlanItemVm> {
-    let query = find_query(&state.result_find_query);
-    if !live_write::writable(state) || query.needle.is_empty() {
-        return Vec::new();
-    }
-    let columns: Vec<_> = (0..grid.cols)
-        .map(|col| grid.column_name(col).unwrap_or_default().to_owned())
-        .collect();
-    let rows: Vec<_> = (0..grid.rows)
-        .map(|row| (0..grid.cols).map(|col| grid.cell(row, col)).collect())
-        .collect();
-    plan_replacements(&rows, &columns, &query, &state.result_find_replace.text)
-        .into_iter()
-        .filter_map(|(row, column, value)| {
-            let raw = grid.column_index(&column)?;
-            if !live_write::editable_column(state, raw)
-                || live_write::pending_text(state, row as u32, raw).is_some()
-                || value == grid.cell(row as u32, raw)
-            {
-                return None;
-            }
-            Some(PlanItemVm {
-                row: grid.original_row(row as u32),
-                column,
-                value,
-            })
-        })
-        .collect()
-}
-
-fn apply_replacement(state: &mut AppState, item: PlanItemVm) {
-    if let Some(column) = state
-        .result_grid
-        .as_ref()
-        .and_then(|grid| grid.column_index(&item.column))
-    {
-        live_write::stage(state, item.row, column, &item.value);
-    }
 }

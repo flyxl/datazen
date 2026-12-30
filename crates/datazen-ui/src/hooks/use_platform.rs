@@ -39,7 +39,6 @@
 
 // No production consumer yet beyond the carried re-export (the host
 // track wires the probe); this crate's tests are the callers meanwhile.
-#![allow(dead_code)]
 
 /// React `Platform` — the OS dimension, orthogonal to the form factor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

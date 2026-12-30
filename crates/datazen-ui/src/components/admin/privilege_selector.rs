@@ -70,7 +70,8 @@
 //!   [`privilege_groups`]) and passes the groups. An empty group list
 //!   renders the empty root — the same nothing React renders.
 
-use rune::{col, row, text, El, TextCase, TextStyle};
+use crate::ui::layout;
+use rune::{text, El, TextCase, TextStyle};
 use rune_kit::Kit;
 use serde_json::Value;
 use std::rc::Rc;
@@ -90,13 +91,11 @@ const GROUP_LABEL_GAP: f32 = 6.0;
 /// a label ("" when the driver sent none) and its privileges, in
 /// driver order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub struct PrivilegeGroup {
     pub label: String,
     pub privileges: Vec<String>,
 }
 
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 impl PrivilegeGroup {
     pub fn new(
         label: impl Into<String>,
@@ -125,7 +124,6 @@ impl PrivilegeGroup {
 /// groups; a non-object entry is skipped; only string privileges are
 /// kept; a group with no privileges is dropped; a non-string label
 /// becomes `""`.
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub fn privilege_groups(input_schema: &Value) -> Vec<PrivilegeGroup> {
     let Some(raw) = input_schema
         .get("x-datazen")
@@ -169,7 +167,6 @@ pub fn privilege_groups(input_schema: &Value) -> Vec<PrivilegeGroup> {
 /// The groups the component renders: the parsed groups minus the
 /// empty ones (`privilegeGroups` already drops them at parse time; the
 /// filter keeps the rule true for groups built by hand, too).
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub fn visible_privilege_groups<'a>(groups: &'a [PrivilegeGroup]) -> Vec<&'a PrivilegeGroup> {
     groups
         .iter()
@@ -181,7 +178,6 @@ pub fn visible_privilege_groups<'a>(groups: &'a [PrivilegeGroup]) -> Vec<&'a Pri
 /// every visible group, flattened in group order — what
 /// `usePrivilegeOptions` returns as `all` for the callers'
 /// select-all / deselect-all buttons.
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub fn all_privileges(groups: &[PrivilegeGroup]) -> Vec<&str> {
     visible_privilege_groups(groups)
         .into_iter()
@@ -190,17 +186,14 @@ pub fn all_privileges(groups: &[PrivilegeGroup]) -> Vec<&str> {
 }
 
 /// React's `selected.has(privilege)` on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub type IsPrivilegeSelectedFn<S> = fn(&S, &str) -> bool;
 
 /// React's `onToggle(privilege)` on the app's `S`.
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub type TogglePrivilegeFn<S> = fn(&mut S, String);
 
 /// The privilege selector: one labelled section per group over a grid
 /// of checkbox rows. The host owns the groups and the selection; this
 /// component only renders them.
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 pub struct PrivilegeSelector<S: 'static> {
     key: String,
     groups: Vec<PrivilegeGroup>,
@@ -213,7 +206,6 @@ pub struct PrivilegeSelector<S: 'static> {
     item_gap: f32,
 }
 
-#[allow(dead_code)] // reusable component; wired by the grant dialogs
 impl<S: 'static> PrivilegeSelector<S> {
     /// React `<PrivilegeSelector definition={…} selected={…}
     /// onToggle={…} />` with the definition already parsed (see
@@ -260,39 +252,22 @@ impl<S: 'static> PrivilegeSelector<S> {
         }
     }
 
-    /// Override the key prefix (two selectors in one dialog need
-    /// distinct keys; the default is one fixed string).
-    pub fn key(mut self, key: impl Into<String>) -> Self {
-        self.key = key.into();
-        self
-    }
-
-    /// The grid's column count: React's `grid-cols-2` default,
-    /// `grid-cols-3` in `PrivilegeView`.
-    pub fn columns(mut self, columns: usize) -> Self {
-        self.columns = columns;
-        self
-    }
-
-    /// The grid's gap: React's `gap-2` default, `gap-1.5` in
-    /// `PrivilegeView`.
-    pub fn grid_gap(mut self, grid_gap: f32) -> Self {
-        self.grid_gap = grid_gap;
-        self
-    }
-
-    /// The item text size: React's `text-sm` (14pt) default,
-    /// `text-[11px]` in `PrivilegeView`.
-    pub fn item_font_size(mut self, item_font_size: f32) -> Self {
-        self.item_font_size = item_font_size;
-        self
-    }
-
-    /// The item's checkbox-to-name gap: React's `gap-2` default,
-    /// `gap-1.5` in `PrivilegeView`.
-    pub fn item_gap(mut self, item_gap: f32) -> Self {
-        self.item_gap = item_gap;
-        self
+    crate::ui::setters! {
+        /// Override the key prefix (two selectors in one dialog need
+        /// distinct keys; the default is one fixed string).
+        pub key: impl Into<String> => Into::into;
+        /// The grid's column count: React's `grid-cols-2` default,
+        /// `grid-cols-3` in `PrivilegeView`.
+        pub columns: usize;
+        /// The grid's gap: React's `gap-2` default, `gap-1.5` in
+        /// `PrivilegeView`.
+        pub grid_gap: f32;
+        /// The item text size: React's `text-sm` (14pt) default,
+        /// `text-[11px]` in `PrivilegeView`.
+        pub item_font_size: f32;
+        /// The item's checkbox-to-name gap: React's `gap-2` default,
+        /// `gap-1.5` in `PrivilegeView`.
+        pub item_gap: f32;
     }
 
     /// Builds the selector: one section per visible group, in group
@@ -311,7 +286,7 @@ impl<S: 'static> PrivilegeSelector<S> {
 
     fn build_with_state(self, state: Option<&S>, dark: bool) -> El {
         let k = kit(dark);
-        let mut root = col().key(self.key.clone()).w_full();
+        let mut root = layout::full_column(self.key.clone());
         for group in visible_privilege_groups(&self.groups) {
             root = root.child(self.group_el(state, group, &k));
         }
@@ -323,7 +298,7 @@ impl<S: 'static> PrivilegeSelector<S> {
     /// 6pt above the grid, 12pt below the section — over the grid.
     fn group_el(&self, state: Option<&S>, group: &PrivilegeGroup, k: &Kit) -> El {
         let gkey = format!("{}-group-{}", self.key, group.key());
-        let mut section = col().key(gkey.clone()).w_full().gap(GROUP_LABEL_GAP);
+        let mut section = layout::full_column(gkey.clone()).gap(GROUP_LABEL_GAP);
         if !group.label.is_empty() {
             section = section.mb(GROUP_MARGIN_BOTTOM).child(
                 text(group.label.clone())
@@ -340,9 +315,7 @@ impl<S: 'static> PrivilegeSelector<S> {
     /// privileges in order, filling `equal_columns` cells left to
     /// right, top to bottom.
     fn grid_el(&self, state: Option<&S>, group: &PrivilegeGroup, gkey: &str, k: &Kit) -> El {
-        let mut grid = row()
-            .key(format!("{gkey}-grid"))
-            .w_full()
+        let mut grid = layout::full_row(format!("{gkey}-grid"))
             .equal_columns(self.columns)
             .gap(self.grid_gap);
         for privilege in &group.privileges {
@@ -378,11 +351,7 @@ impl<S: 'static> PrivilegeSelector<S> {
 
         let name_toggle = Rc::clone(&self.on_toggle);
         let toggle_name = privilege.to_string();
-        row()
-            .key(base.clone())
-            .w_full()
-            .items_center()
-            .gap(self.item_gap)
+        layout::aligned_row(base.clone(), self.item_gap)
             .child(checkbox.build(k))
             .child(
                 text(privilege.to_string())

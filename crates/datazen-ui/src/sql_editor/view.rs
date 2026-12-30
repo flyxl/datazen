@@ -1,3 +1,4 @@
+use crate::ui::typography::styled_text;
 use rune::{col, row, text, El, Key, KeyEvent, Span, TextStyle, Tx};
 
 use crate::ui::palette;
@@ -132,28 +133,24 @@ pub(super) fn completion_list(
         let alias_serial = editor.alias_completion_serial();
         let label = item.clone();
         let identity = editor.identity.clone();
-        let mut option = row()
-            .key(format!("sql-completion-item-{index}"))
-            .w_full()
+        let mut option = crate::ui::layout::full_row(format!("sql-completion-item-{index}"))
             .h(row_height)
             .px(8.0)
             .gap(8.0)
             .center_y()
             .fill(if selected { sel_bg } else { bg })
-            .child(
-                text(item.clone())
-                    .font(TextStyle::new(size, 400.0))
-                    .color(ink),
-            );
+            .child(styled_text(item.clone(), TextStyle::new(size, 400.0), ink));
         if let Some(detail) = editor.completion_detail(index) {
             option = option.help(detail.to_owned()).child(
-                text(detail.to_owned())
-                    .key(format!("sql-completion-detail-{index}"))
-                    .font(TextStyle::new((size - 1.0).max(10.0), 400.0))
-                    .color(ink.alpha(0.75))
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate(),
+                styled_text(
+                    detail.to_owned(),
+                    TextStyle::new((size - 1.0).max(10.0), 400.0),
+                    ink.alpha(0.75),
+                )
+                .key(format!("sql-completion-detail-{index}"))
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
             );
         }
         list = list.child(option.on_press_tx(move |state: &mut crate::AppState, tx| {

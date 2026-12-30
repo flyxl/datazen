@@ -57,15 +57,9 @@
 //!   buffers (so unknown keys survive exactly as React's spread keeps
 //!   them), anything else ⇒ the stored blob unchanged.
 //! - `providerDefaults = useMemo(normalizeAiProviders(providers))` becomes
-//!   [`normalize_ai_providers`], rebuilt per call (React memoizes because
-//!   React; 18 entries are cheap). The needed slices of
-//!   `lib/aiProviders.ts` (PROVIDER_PRESETS, LOCAL_CLI_PROVIDER_TYPES,
-//!   PROVIDER_ORDER, `isLocalCliProvider`, `mergeProvider`,
-//!   `normalizeAiProviders`) and of `lib/aiSafetyPresets.ts`
-//!   (AI_SAFETY_PRESETS, `getDefaultSafetyGate`, `detectSafetyPreset`,
-//!   `isLocalEndpoint`) are carried here because no earlier port had them;
-//!   `ModelProfileListItem` (T143) reuses the provider-preset and
-//!   preset-detection halves.
+//!   [`normalize_ai_providers`]. The provider list, canonical metadata
+//!   and backend overrides are shared with other UI clients through
+//!   `datazen_ui_api`. The draft owns the local form and safety settings.
 //! - `performSave`'s await is host-side: [`ModelProfileDraft::request_save`]
 //!   returns [`SaveRequest`] — either the payload for the host's save
 //!   callback or the high-risk confirmation (React's `'confirming'`
@@ -96,7 +90,6 @@
 // The settings AI section (T172) and the first-run journey's AI step are the
 // production consumers; until they land the form/dialog/list-item ports and
 // this crate's tests are the only callers.
-#![allow(dead_code)]
 
 use std::time::Duration;
 
@@ -142,48 +135,37 @@ impl SafetyPresetKey {
 /// twelve-field gate of a named preset (a fresh clone every call, like the
 /// spread).
 pub fn default_safety_gate(kind: SafetyPresetKey) -> AiSafetyGateConfig {
+    let strict = AiSafetyGateConfig {
+        redact_credentials: true,
+        data_egress_level: AiDataEgressLevel::Strict,
+        max_sample_rows: 0,
+        db_tool_policy: AiToolPermissionPolicy::ReadOnly,
+        mcp_tool_policy: AiToolPermissionPolicy::Disabled,
+        require_sql_confirm: true,
+        max_context_bytes: 32000,
+        max_tool_rounds: 30,
+        max_tool_tokens: 48000,
+        max_tool_result_bytes: 8192,
+        max_tool_duration_secs: 300,
+        api_retries: 2,
+    };
     match kind {
-        SafetyPresetKey::CloudStrict => AiSafetyGateConfig {
-            redact_credentials: true,
-            data_egress_level: AiDataEgressLevel::Strict,
-            max_sample_rows: 0,
-            db_tool_policy: AiToolPermissionPolicy::ReadOnly,
-            mcp_tool_policy: AiToolPermissionPolicy::Disabled,
-            require_sql_confirm: true,
-            max_context_bytes: 32000,
-            max_tool_rounds: 30,
-            max_tool_tokens: 48000,
-            max_tool_result_bytes: 8192,
-            max_tool_duration_secs: 300,
-            api_retries: 2,
-        },
+        SafetyPresetKey::CloudStrict => strict,
         SafetyPresetKey::EnterpriseBalanced => AiSafetyGateConfig {
-            redact_credentials: true,
             data_egress_level: AiDataEgressLevel::SampleMasked,
             max_sample_rows: 3,
             db_tool_policy: AiToolPermissionPolicy::RequireConfirm,
             mcp_tool_policy: AiToolPermissionPolicy::RequireConfirm,
-            require_sql_confirm: true,
-            max_context_bytes: 32000,
-            max_tool_rounds: 30,
-            max_tool_tokens: 48000,
-            max_tool_result_bytes: 8192,
-            max_tool_duration_secs: 300,
-            api_retries: 2,
+            ..strict
         },
         SafetyPresetKey::LocalTrust => AiSafetyGateConfig {
-            redact_credentials: true,
             data_egress_level: AiDataEgressLevel::Unrestricted,
             max_sample_rows: 10,
             db_tool_policy: AiToolPermissionPolicy::Unrestricted,
             mcp_tool_policy: AiToolPermissionPolicy::Unrestricted,
             require_sql_confirm: false,
             max_context_bytes: 64000,
-            max_tool_rounds: 30,
-            max_tool_tokens: 48000,
-            max_tool_result_bytes: 8192,
-            max_tool_duration_secs: 300,
-            api_retries: 2,
+            ..strict
         },
     }
 }
@@ -219,43 +201,9 @@ pub fn is_local_endpoint(endpoint: &str) -> bool {
         || lower.contains(":11434")
 }
 
-// ---- lib/aiProviders.ts slice ----------------------------------------------
-
-/// React `LOCAL_CLI_PROVIDER_TYPES`: the eight local CLI agents, advertised
-/// after the ten API presets.
-pub const LOCAL_CLI_PROVIDER_TYPES: [AiProviderType; 8] = [
-    AiProviderType::ClaudeCode,
-    AiProviderType::Codex,
-    AiProviderType::Cursor,
-    AiProviderType::OpenCode,
-    AiProviderType::Grok,
-    AiProviderType::Qoder,
-    AiProviderType::CodeBuddy,
-    AiProviderType::Pi,
-];
-
-/// React `PROVIDER_ORDER`: the ten API presets in PRD order, then the local
-/// CLI agents.
-pub const PROVIDER_ORDER: [AiProviderType; 18] = [
-    AiProviderType::Anthropic,
-    AiProviderType::OpenAi,
-    AiProviderType::Gemini,
-    AiProviderType::DeepSeek,
-    AiProviderType::Qwen,
-    AiProviderType::MiniMax,
-    AiProviderType::Ollama,
-    AiProviderType::OpenAiCompatible,
-    AiProviderType::AnthropicCompatible,
-    AiProviderType::Custom,
-    AiProviderType::ClaudeCode,
-    AiProviderType::Codex,
-    AiProviderType::Cursor,
-    AiProviderType::OpenCode,
-    AiProviderType::Grok,
-    AiProviderType::Qoder,
-    AiProviderType::CodeBuddy,
-    AiProviderType::Pi,
-];
+pub use datazen_ui_api::{
+    normalize_ai_providers, provider_preset, LOCAL_CLI_PROVIDER_TYPES, PROVIDER_ORDER,
+};
 
 /// React `isLocalCliProvider(value)`.
 pub fn is_local_cli_provider(value: AiProviderType) -> bool {
@@ -267,147 +215,6 @@ pub fn is_local_cli_provider(value: AiProviderType) -> bool {
 /// answers `None`, where React would carry the bogus string).
 pub fn provider_type_from_str(value: &str) -> Option<AiProviderType> {
     PROVIDER_ORDER.into_iter().find(|t| t.as_str() == value)
-}
-
-/// React `PROVIDER_PRESETS[type]`: canonical metadata for one provider.
-/// The ten API presets first (PRD order), then the local CLI agents.
-pub fn provider_preset(provider_type: AiProviderType) -> ProviderListItem {
-    let both = |display: &str, endpoint: &str, protocol: &str, model: &str| ProviderListItem {
-        provider_type,
-        display_name: display.to_owned(),
-        supports_streaming: true,
-        supports_tools: true,
-        default_endpoint: endpoint.to_owned(),
-        default_protocol: protocol.to_owned(),
-        default_model: (!model.is_empty()).then(|| model.to_owned()),
-    };
-    let cli = |display: &str| ProviderListItem {
-        provider_type,
-        display_name: display.to_owned(),
-        supports_streaming: true,
-        supports_tools: false,
-        default_endpoint: String::new(),
-        default_protocol: "local_cli".to_owned(),
-        default_model: None,
-    };
-    match provider_type {
-        AiProviderType::Anthropic => both(
-            "Anthropic (Claude)",
-            "https://api.anthropic.com",
-            "anthropic_compatible",
-            "claude-sonnet-4-20250514",
-        ),
-        AiProviderType::OpenAi => both(
-            "OpenAI",
-            "https://api.openai.com/v1",
-            "open_ai_compatible",
-            "gpt-4o",
-        ),
-        AiProviderType::Gemini => both(
-            "Google Gemini",
-            "https://generativelanguage.googleapis.com/v1beta/openai/",
-            "open_ai_compatible",
-            "gemini-2.5-pro",
-        ),
-        AiProviderType::DeepSeek => both(
-            "DeepSeek",
-            "https://api.deepseek.com",
-            "open_ai_responses",
-            "deepseek-chat",
-        ),
-        AiProviderType::Qwen => both(
-            "Qwen",
-            "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            "open_ai_compatible",
-            "qwen-plus",
-        ),
-        AiProviderType::MiniMax => both(
-            "MiniMax",
-            "https://api.minimax.io/v1",
-            "open_ai_compatible",
-            "MiniMax-M3.1-Flash",
-        ),
-        AiProviderType::Ollama => both(
-            "Ollama",
-            "http://127.0.0.1:11434/v1",
-            "open_ai_compatible",
-            "llama3.2",
-        ),
-        AiProviderType::OpenAiCompatible => both("OpenAI Compatible", "", "open_ai_compatible", ""),
-        AiProviderType::AnthropicCompatible => {
-            both("Anthropic Compatible", "", "anthropic_compatible", "")
-        }
-        AiProviderType::Custom => both("Custom", "", "open_ai_compatible", ""),
-        AiProviderType::ClaudeCode => cli("Claude Code"),
-        AiProviderType::Codex => cli("Codex"),
-        AiProviderType::Cursor => cli("Cursor"),
-        AiProviderType::OpenCode => cli("OpenCode"),
-        AiProviderType::Grok => cli("Grok"),
-        AiProviderType::Qoder => cli("Qoder"),
-        AiProviderType::CodeBuddy => cli("CodeBuddy"),
-        AiProviderType::Pi => cli("Pi"),
-    }
-}
-
-/// React `mergeProvider`: the preset overlaid with the backend's entry —
-/// the backend's streaming/tool bits win outright (the `...provider`
-/// spread), while the identity strings fall back to the preset when the
-/// backend's are empty (JS `||`).
-fn merge_provider(provider: &ProviderListItem, preset: &ProviderListItem) -> ProviderListItem {
-    ProviderListItem {
-        provider_type: preset.provider_type,
-        display_name: (!provider.display_name.is_empty())
-            .then(|| provider.display_name.clone())
-            .unwrap_or_else(|| preset.display_name.clone()),
-        supports_streaming: provider.supports_streaming,
-        supports_tools: provider.supports_tools,
-        default_endpoint: (!provider.default_endpoint.is_empty())
-            .then(|| provider.default_endpoint.clone())
-            .unwrap_or_else(|| preset.default_endpoint.clone()),
-        default_protocol: (!provider.default_protocol.is_empty())
-            .then(|| provider.default_protocol.clone())
-            .unwrap_or_else(|| preset.default_protocol.clone()),
-        default_model: match provider.default_model.as_deref() {
-            Some(model) if !model.is_empty() => Some(model.to_owned()),
-            _ => preset.default_model.clone(),
-        },
-    }
-}
-
-/// React `normalizeAiProviders`: backend provider metadata normalized into
-/// the eighteen canonical presets. Unknown types are skipped; DeepSeek and
-/// Ollama always take the canonical preset (their backends historically
-/// shipped stale defaults); missing entries are filled from
-/// [`provider_preset`]; the result follows [`PROVIDER_ORDER`].
-pub fn normalize_ai_providers(providers: &[ProviderListItem]) -> Vec<ProviderListItem> {
-    let mut by_type: Vec<(AiProviderType, ProviderListItem)> = Vec::new();
-    for provider in providers {
-        // React's `isKnownProviderType` guard is vacuous on the typed mirror:
-        // the host's serde parse already rejected unknown wire literals.
-        let provider_type = provider.provider_type;
-        let preset = provider_preset(provider_type);
-        let merged = if provider_type == AiProviderType::DeepSeek
-            || provider_type == AiProviderType::Ollama
-        {
-            preset
-        } else {
-            merge_provider(provider, &preset)
-        };
-        match by_type.iter_mut().find(|(t, _)| *t == provider_type) {
-            Some(slot) => slot.1 = merged,
-            None => by_type.push((provider_type, merged)),
-        }
-    }
-    PROVIDER_ORDER
-        .into_iter()
-        .map(|t| {
-            by_type
-                .iter()
-                .find(|(known, _)| *known == t)
-                .map(|(_, item)| item.clone())
-                .unwrap_or_else(|| provider_preset(t))
-        })
-        .collect()
 }
 
 // ---- pure helpers -----------------------------------------------------------
@@ -489,59 +296,36 @@ pub enum SaveRequest {
     Save(AiModelProfile),
 }
 
-/// Every `useState` of the React hook, plus the draft profile's editable
-/// fields as `TextEdit` buffers (React's controlled inputs).
-#[derive(Clone, Debug)]
-pub struct ModelProfileDraft {
-    pub tab: DraftTab,
-    /// `draft.id` (the profile being edited, or the host's fresh uuid).
-    pub id: String,
-    pub name: TextEdit,
-    pub provider_type: AiProviderType,
-    pub api_key: TextEdit,
-    pub endpoint: TextEdit,
-    pub model: TextEdit,
-    /// The number input's buffer; [`Self::max_tokens_value`] applies the
-    /// `parseInt || 200000` rule.
-    pub max_tokens: TextEdit,
-    /// `draft.extra` passthrough (see [`Self::effective_extra`]).
-    pub extra: Option<Value>,
-    /// Buffers for `extra.executablePath` / `extra.workspaceDir`.
-    pub local_cli_path: TextEdit,
-    pub local_cli_workspace: TextEdit,
-    pub safety_gate: AiSafetyGateConfig,
-    pub is_default: bool,
-    pub custom_protocol: String,
-    pub manual_model_input: bool,
-    /// When the validate badge expires (`tx.clock() + 3.0`); read via
-    /// [`Self::validate_ok`].
-    pub validate_ok_until: Option<f64>,
-    pub show_high_risk_modal: bool,
-    pub saving: bool,
-}
-
-impl Default for ModelProfileDraft {
-    fn default() -> Self {
-        Self {
-            tab: DraftTab::Basic,
-            id: String::new(),
-            name: TextEdit::new(String::new()),
-            provider_type: AiProviderType::OpenAi,
-            api_key: TextEdit::new(String::new()),
-            endpoint: TextEdit::new(String::new()),
-            model: TextEdit::new(String::new()),
-            max_tokens: TextEdit::new(DEFAULT_MAX_TOKENS.to_string()),
-            extra: None,
-            local_cli_path: TextEdit::new(String::new()),
-            local_cli_workspace: TextEdit::new(String::new()),
-            safety_gate: default_safety_gate(SafetyPresetKey::CloudStrict),
-            is_default: false,
-            custom_protocol: "open_ai_compatible".to_owned(),
-            manual_model_input: false,
-            validate_ok_until: None,
-            show_high_risk_modal: false,
-            saving: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// Every `useState` of the React hook, plus the draft profile's editable
+    /// fields as `TextEdit` buffers (React's controlled inputs).
+    #[derive(Clone, Debug)]
+    pub struct ModelProfileDraft {
+        pub tab: DraftTab = DraftTab::Basic,
+        /// `draft.id` (the profile being edited, or the host's fresh uuid).
+        pub id: String,
+        pub name: TextEdit = TextEdit::new(String::new()),
+        pub provider_type: AiProviderType = AiProviderType::OpenAi,
+        pub api_key: TextEdit = TextEdit::new(String::new()),
+        pub endpoint: TextEdit = TextEdit::new(String::new()),
+        pub model: TextEdit = TextEdit::new(String::new()),
+        /// The number input's buffer; [`Self::max_tokens_value`] applies the
+        /// `parseInt || 200000` rule.
+        pub max_tokens: TextEdit = TextEdit::new(DEFAULT_MAX_TOKENS.to_string()),
+        /// `draft.extra` passthrough (see [`Self::effective_extra`]).
+        pub extra: Option<Value>,
+        /// Buffers for `extra.executablePath` / `extra.workspaceDir`.
+        pub local_cli_path: TextEdit = TextEdit::new(String::new()),
+        pub local_cli_workspace: TextEdit = TextEdit::new(String::new()),
+        pub safety_gate: AiSafetyGateConfig = default_safety_gate(SafetyPresetKey::CloudStrict),
+        pub is_default: bool,
+        pub custom_protocol: String = "open_ai_compatible".to_owned(),
+        pub manual_model_input: bool,
+        /// When the validate badge expires (`tx.clock() + 3.0`); read via
+        /// [`Self::validate_ok`].
+        pub validate_ok_until: Option<f64>,
+        pub show_high_risk_modal: bool,
+        pub saving: bool,
     }
 }
 

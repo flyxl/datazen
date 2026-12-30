@@ -1,5 +1,27 @@
 //! Keep the translation guards attached to the components that now own the labels.
 pub fn check() {
+    let cards = include_str!("../../src/views/home/connection_card_list.rs");
+    // The entire card opens the connection. Only the in-progress state has
+    // its own label. Keep the workspace status and the card contract separate.
+    for key in [
+        "connWin.home.status.connected",
+        "connWin.home.status.offline",
+        "connWin.home.connections.connect",
+    ] {
+        assert!(
+            !cards.contains(&format!("t(\"{key}\")")),
+            "obsolete card label {key}"
+        );
+    }
+    // The live status control selects its translation through the query phase.
+    let status = include_str!("../../src/components/query/query_execution_status.rs");
+    assert!(status
+        .lines()
+        .any(|line| line.trim() == r#"Self::Running => "query.running","#));
+    assert!(status.lines().any(|line| line
+        .trim_start()
+        .starts_with("text(t(vm.phase.label_key()))")));
+
     let sites: &[(&str, &[&str])] = &[
         (
             include_str!("../../src/sql_editor/find_dock.rs"),
@@ -18,19 +40,21 @@ pub fn check() {
             &["connWin.fields"],
         ),
         (
-            include_str!("../../src/views/home/connection_card_list.rs"),
+            include_str!("../../src/views/connection_workspace_home.rs"),
+            &["connWin.home.status.connected"],
+        ),
+        (
+            cards,
             &[
                 "connWin.home.connections.showing",
                 "connWin.home.connections.noMatch",
-                "connWin.home.status.connected",
                 "conn.connecting",
                 "common.importConnections",
-                "connWin.home.connections.connect",
+                "connWin.home.connections.clearFilter",
                 "connWin.home.connections.filter",
                 "connWin.home.connections.open",
                 "connWin.home.connections.showAll",
                 "connWin.home.connections.showLess",
-                "connWin.home.status.offline",
             ],
         ),
         (
@@ -49,10 +73,6 @@ pub fn check() {
         (
             include_str!("../../src/views/navigator/navigator_tree_row.rs"),
             &["main.noConnections", "schema.loadTablesFailed"],
-        ),
-        (
-            include_str!("../../src/views/query/query_editor_section/toolbar.rs"),
-            &["query.running"],
         ),
         (
             include_str!("../../src/views/result_workspace/native_result_find.rs"),

@@ -26,50 +26,30 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::driver_sdk::TableOptionsSnapshot;
 
-/// React `TableCompareStatus = 'identical' | 'different' | 'source_only' |
-/// 'target_only'` — how one object's presence compares across the two
-/// sides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TableCompareStatus {
-    Identical,
-    Different,
-    SourceOnly,
-    TargetOnly,
-}
-
-impl TableCompareStatus {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Identical => "identical",
-            Self::Different => "different",
-            Self::SourceOnly => "source_only",
-            Self::TargetOnly => "target_only",
-        }
+wire_enum! {
+    /// React `TableCompareStatus = 'identical' | 'different' | 'source_only' |
+    /// 'target_only'` — how one object's presence compares across the two
+    /// sides.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum TableCompareStatus {
+        Identical => "identical",
+        Different => "different",
+        SourceOnly => "source_only",
+        TargetOnly => "target_only",
     }
 }
 
-/// React `SyncObjectKind = 'table' | 'view' | 'function' | 'procedure'` —
-/// the object kinds a sync can pair across two sides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SyncObjectKind {
-    Table,
-    View,
-    Function,
-    Procedure,
-}
-
-impl SyncObjectKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Table => "table",
-            Self::View => "view",
-            Self::Function => "function",
-            Self::Procedure => "procedure",
-        }
+wire_enum! {
+    /// React `SyncObjectKind = 'table' | 'view' | 'function' | 'procedure'` —
+    /// the object kinds a sync can pair across two sides.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum SyncObjectKind {
+        Table => "table",
+        View => "view",
+        Function => "function",
+        Procedure => "procedure",
     }
 }
 

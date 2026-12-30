@@ -3,9 +3,6 @@
 
 use serde_json::{json, Value};
 
-use datazen_ui::support::cell_editor_kind::{
-    resolve_cell_editor_kind, CellEditorKind, CellEditorKindInput,
-};
 use datazen_ui::support::cell_types::{
     is_integer_cell_type, is_zoned_cell_type, is_zoned_cell_type_with_hints, resolve_cell_type,
     CellType, CellTypeHints,
@@ -22,36 +19,18 @@ fn rules_keep_the_load_bearing_react_order() {
     assert_eq!(resolve_cell_type(Some("point"), None), CellType::Text);
     assert_eq!(resolve_cell_type(Some("uint64"), None), CellType::Number);
     assert_eq!(resolve_cell_type(Some("text[]"), None), CellType::Json);
-    assert_eq!(resolve_cell_type(Some("timestamptz"), None), CellType::DateTime);
-    assert_eq!(resolve_cell_type(Some("USER-DEFINED"), None), CellType::Unknown);
+    assert_eq!(
+        resolve_cell_type(Some("timestamptz"), None),
+        CellType::DateTime
+    );
+    assert_eq!(
+        resolve_cell_type(Some("USER-DEFINED"), None),
+        CellType::Unknown
+    );
     assert!(is_zoned_cell_type("datetimeoffset"));
     assert!(!is_zoned_cell_type("timestamp"));
     assert!(is_integer_cell_type(Some("serial8"), None));
     assert!(!is_integer_cell_type(Some("decimal(10,2)"), None));
-}
-
-#[test]
-fn every_editor_kind_branch_matches_the_ts_switch() {
-    let input = |cell_type, zoned, long| CellEditorKindInput {
-        cell_type,
-        zoned,
-        has_candidates: false,
-        value_code_points: if long { 201 } else { 0 },
-        has_line_break: false,
-    };
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Bool, false, false)), CellEditorKind::Boolean);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Enum, false, false)), CellEditorKind::Enum);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Date, false, false)), CellEditorKind::Date);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Time, true, false)), CellEditorKind::Text);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Time, false, false)), CellEditorKind::Date);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::DateTime, true, false)), CellEditorKind::Text);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::DateTime, false, false)), CellEditorKind::Date);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Number, false, false)), CellEditorKind::Number);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Json, false, false)), CellEditorKind::Json);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Bytes, false, false)), CellEditorKind::Binary);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Text, false, true)), CellEditorKind::LongText);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Unknown, false, true)), CellEditorKind::LongText);
-    assert_eq!(resolve_cell_editor_kind(input(CellType::Uuid, false, true)), CellEditorKind::Text);
 }
 
 #[test]
@@ -69,12 +48,21 @@ fn colour_families_are_distinct_in_both_themes() {
         let mut seen = Vec::new();
         for family in families {
             let color = family_color(family, dark);
-            assert!(!seen.contains(&color), "{family:?} reuses a token in dark={dark}");
+            assert!(
+                !seen.contains(&color),
+                "{family:?} reuses a token in dark={dark}"
+            );
             seen.push(color);
         }
     }
-    assert_eq!(data_type_color(Some("int4"), None, true), family_color(DataTypeFamily::Number, true));
-    assert_eq!(data_type_color(Some("bytea"), None, true), family_color(DataTypeFamily::Binary, true));
+    assert_eq!(
+        data_type_color(Some("int4"), None, true),
+        family_color(DataTypeFamily::Number, true)
+    );
+    assert_eq!(
+        data_type_color(Some("bytea"), None, true),
+        family_color(DataTypeFamily::Binary, true)
+    );
 }
 
 #[test]
@@ -85,8 +73,14 @@ fn hints_stay_scoped_to_the_driver_that_supplied_them() {
         ..Default::default()
     };
     assert!(is_zoned_cell_type_with_hints("my-zoned", Some(&hints)));
-    assert_eq!(resolve_cell_type(Some("rowversion"), Some(&hints)), CellType::Unknown);
-    assert_eq!(resolve_cell_type(Some("timestamp"), Some(&hints)), CellType::DateTime);
+    assert_eq!(
+        resolve_cell_type(Some("rowversion"), Some(&hints)),
+        CellType::Unknown
+    );
+    assert_eq!(
+        resolve_cell_type(Some("timestamp"), Some(&hints)),
+        CellType::DateTime
+    );
 }
 
 #[test]
@@ -100,9 +94,18 @@ fn text_measurements_use_code_points_and_utf8_bytes() {
 
 #[test]
 fn timestamp_zone_less_text_is_never_reinterpreted() {
-    assert_eq!(format_timestamp(&json!("2026-03-01 00:15:30")), "2026-03-01 00:15:30");
-    assert_eq!(format_timestamp(&json!("2024-01-15T10:00:00+08:00")), "2024-01-15T02:00:00.000Z");
-    assert_eq!(format_timestamp(&json!(1_700_000_000_000i64)), "2023-11-14T22:13:20.000Z");
+    assert_eq!(
+        format_timestamp(&json!("2026-03-01 00:15:30")),
+        "2026-03-01 00:15:30"
+    );
+    assert_eq!(
+        format_timestamp(&json!("2024-01-15T10:00:00+08:00")),
+        "2024-01-15T02:00:00.000Z"
+    );
+    assert_eq!(
+        format_timestamp(&json!(1_700_000_000_000i64)),
+        "2023-11-14T22:13:20.000Z"
+    );
 }
 
 #[test]

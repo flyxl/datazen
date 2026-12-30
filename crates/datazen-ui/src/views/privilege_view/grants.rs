@@ -1,8 +1,9 @@
 //! Privilege tree rendering (by-user / by-object) and privilege pills.
 
-use std::rc::Rc;
+use crate::ui::layout;
+use crate::ui::typography;
 
-use rune::{col, icon, row, text, El};
+use rune::{icon, row, El};
 
 use crate::i18n::t;
 // The registry has no lucide Database/User glyph; the closest registered
@@ -37,7 +38,7 @@ fn pill<S: 'static>(
         .px(4.0)
         .radius(4.0)
         .fill(k.c.surface_raised)
-        .child(text(privilege).font(k.ty.text_xsmall).color(k.c.text_base));
+        .child(typography::compact(k, privilege));
     if let (Some(action), Some(on_action)) = (revoke, host.on_action.clone()) {
         let key = match &action {
             PrivilegeAction::RevokeTable(grant) => format!(
@@ -94,16 +95,13 @@ fn tree_node<S: 'static>(
     path.push(node.key.clone());
     let open = vm.expanded.contains(&path);
     let has_children = !node.children.is_empty();
-    let mut header = row()
-        .key(format!("priv-tree-node-{}", node.key))
-        .role("button")
-        .label(label(&node.label))
-        .w_full()
-        .h(22.0)
-        .pl(node.depth as f32 * 16.0 + 4.0)
-        .gap(4.0)
-        .center_y()
-        .focusable(true);
+    let mut header =
+        crate::ui::button::action(format!("priv-tree-node-{}", node.key), label(&node.label))
+            .w_full()
+            .h(22.0)
+            .pl(node.depth as f32 * 16.0 + 4.0)
+            .gap(4.0)
+            .center_y();
     if has_children {
         header = header.child(
             icon(
@@ -128,17 +126,11 @@ fn tree_node<S: 'static>(
     } else {
         &ICON_TABLE
     };
-    header = header.child(icon(glyph, 14.0).color(k.c.text_muted)).child(
-        text(label(&node.label))
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_base),
-    );
+    header = header
+        .child(icon(glyph, 14.0).color(k.c.text_muted))
+        .child(typography::compact(k, label(&node.label)));
     if let Some(count) = node.count {
-        header = header.child(
-            text(format!("({count})"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        header = header.child(typography::caption(k, format!("({count})")));
     }
     if supports_drop_user && !by_object && node.key.starts_with("user-") {
         if let Some(on_action) = host.on_action.clone() {
@@ -163,11 +155,7 @@ fn tree_node<S: 'static>(
         header = header
             .on_press(move |s: &mut S| on_action(s, PrivilegeAction::ToggleNode(key.clone())));
     }
-    let mut root = col()
-        .key(format!("priv-tree-{}", node.key))
-        .w_full()
-        .gap(2.0)
-        .child(header);
+    let mut root = layout::stack(format!("priv-tree-{}", node.key), 2.0).child(header);
     for (privilege, object) in &node.leaves {
         let revoke = effective_user.and_then(|username| {
             if vm.revoke_table_privilege {
@@ -194,9 +182,7 @@ fn tree_node<S: 'static>(
             }
         });
         root = root.child(
-            row()
-                .key(format!("priv-leaf-{}", privilege))
-                .w_full()
+            layout::full_row(format!("priv-leaf-{}", privilege))
                 .pl(node.depth as f32 * 16.0 + 16.0)
                 .child(pill(privilege, revoke, host, dark)),
         );
@@ -220,7 +206,6 @@ fn tree_node<S: 'static>(
 }
 
 /// The central tree region (by-user or by-object), with empty/error banners.
-#[allow(dead_code)] // view entry point; consumer: the privilege host (not wired).
 pub fn privilege_tree<S: 'static>(
     vm: &PrivilegeVm,
     dark: bool,
@@ -228,26 +213,16 @@ pub fn privilege_tree<S: 'static>(
     nodes: Vec<PrivilegeNode>,
 ) -> El {
     let k = kit(dark);
-    let mut root = col()
-        .key("privilege-view")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    let mut root = layout::pane("privilege-view")
         .gap(2.0)
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         });
     if let Some(message) = &vm.action_error {
         root = root.child(
-            row()
-                .key("priv-action-error")
-                .w_full()
+            layout::full_row("priv-action-error")
                 .gap(6.0)
-                .child(
-                    text(message.clone())
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.danger.fg),
-                )
+                .child(typography::error_caption(k, message.clone()))
                 .child({
                     let mut close = icon(&ICON_X, 12.0)
                         .color(k.c.danger.fg)
@@ -261,12 +236,7 @@ pub fn privilege_tree<S: 'static>(
         );
     }
     if nodes.is_empty() {
-        root = root.child(
-            text(t("privileges.empty"))
-                .key("priv-empty")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        root = root.child(typography::caption(k, t("privileges.empty")).key("priv-empty"));
     }
     let by_object = vm.view_mode == ViewMode::ByObject;
     let supports_drop_user = vm.supports_drop_user && !by_object;

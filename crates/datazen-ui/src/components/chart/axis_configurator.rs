@@ -25,17 +25,19 @@
 //! Replace it with the shared chart contract when that lands and drop the
 //! per-item allows.
 
+use crate::ui::layout;
+use crate::ui::typography;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, color::hex, icon, row, text, El, Icon, Tx};
+use rune::{col, color::hex, icon, row, El, Icon, Tx};
 
 use crate::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartField, ChartSort, ChartType, InferredFieldType,
 };
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_PLUS, ICON_X};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// The panel's fixed React width (`w-52` = 13rem).
@@ -290,15 +292,11 @@ fn icon_button<S: 'static>(
     action: Option<ActionFn<S>>,
 ) -> El {
     let k = kit(dark);
-    let mut button = row()
-        .key(key)
-        .role("button")
+    let mut button = crate::ui::button::action(key, accessible_name)
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(accessible_name)
         .w(20.0)
         .h(20.0)
         .center()
-        .focusable(true)
         .child(icon(glyph, 12.0).color(k.c.text_muted));
     if let Some(action) = action {
         button = button.on_press(move |s: &mut S| action(s));
@@ -346,10 +344,9 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         self
     }
 
-    /// React's local `collapsed` state at build time.
-    pub fn collapsed(mut self, collapsed: bool) -> Self {
-        self.collapsed = collapsed;
-        self
+    crate::ui::setters! {
+        /// React's local `collapsed` state at build time.
+        pub collapsed: bool;
     }
 
     pub fn on_collapsed(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
@@ -400,9 +397,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 }
             };
             let el = icon_button::<S>(key, glyph, t("chart.configPanel").to_owned(), dark, None)
-                .expanded(!collapsed)
-                .on_press_tx(press.clone());
-            crate::ui::dialog::focused_enter(el, key.to_owned(), press)
+                .expanded(!collapsed);
+            crate::ui::dialog::on_activate(el, key.to_owned(), press)
         };
         if collapsed {
             return toggle("chart-axis-config-toggle", &ICON_CHEVRON_RIGHT);
@@ -410,18 +406,14 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
 
         const VIEWPORT: &str = "chart-axis-config-scroll";
         const CONTENT: &str = "chart-axis-config-content";
-        let header = row()
-            .key("chart-axis-config-header")
-            .w_full()
+        let header = layout::full_row("chart-axis-config-header")
             .h(28.0)
             .gap(6.0)
             .center_y()
             .padding(8.0)
             .child(
-                text(t("chart.configPanel"))
+                typography::caption(k, t("chart.configPanel"))
                     .key("chart-axis-config-title")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .grow(1.0)
                     .truncate(),
             )
@@ -429,11 +421,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 (!self.embedded).then(|| toggle("chart-axis-config-collapse", &ICON_CHEVRON_DOWN)),
             );
 
-        let mut body = col()
-            .key("chart-axis-config-body")
-            .w_full()
-            .gap(12.0)
-            .padding(12.0);
+        let mut body = layout::stack("chart-axis-config-body", 12.0).padding(12.0);
 
         // X axis — every field plus the "auto (row index)" empty option.
         let numeric: Vec<&ChartField> = self.fields.iter().filter(|f| is_numeric(f)).collect();
@@ -461,16 +449,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             });
         });
         body = body.child(
-            col()
-                .key("chart-axis-x-block")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t("chart.xAxis"))
-                        .key("chart-axis-x-label")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
+            layout::stack("chart-axis-x-block", 4.0)
+                .child(typography::caption(k, t("chart.xAxis")).key("chart-axis-x-label"))
                 .child(select_el(
                     "chart-axis-x-select",
                     &all_labels,
@@ -490,12 +470,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         // when more than one series is selected (React's `length > 1`).
         let num_labels: Vec<String> = numeric.iter().map(|f| f.name.clone()).collect();
         let num_values: Vec<&str> = numeric.iter().map(|f| f.name.as_str()).collect();
-        let mut y_block = col().key("chart-axis-y-block").w_full().gap(4.0).child(
-            text(t("chart.yAxis"))
-                .key("chart-axis-y-label")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        let mut y_block = layout::stack("chart-axis-y-block", 4.0)
+            .child(typography::caption(k, t("chart.yAxis")).key("chart-axis-y-label"));
         for (idx, y_key) in self.config.y_axes.iter().enumerate() {
             let cb = self.on_change.clone();
             let base = self.config.clone();
@@ -506,9 +482,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                     }
                 });
             });
-            let mut row_el = row()
-                .key(format!("chart-axis-y-row-{idx}"))
-                .w_full()
+            let mut row_el = layout::full_row(format!("chart-axis-y-row-{idx}"))
                 .gap(4.0)
                 .child(select_el(
                     &format!("chart-axis-y-select-{idx}"),
@@ -552,19 +526,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 emit(&cb, &base, s, |c| c.y_axes.push(next.clone()));
             });
             y_block = y_block.child(
-                row()
-                    .key("chart-axis-add-series")
-                    .role("button")
+                crate::ui::button::action("chart-axis-add-series", t("chart.addSeries"))
                     .radius(crate::ui::BUTTON_RADIUS)
-                    .label(t("chart.addSeries"))
                     .gap(4.0)
-                    .focusable(true)
                     .child(icon(&ICON_PLUS, 12.0).color(k.c.text_accent))
                     .child(
-                        text(t("chart.addSeries"))
+                        typography::accent_caption(k, t("chart.addSeries"))
                             .key("chart-axis-add-series-label")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_accent)
                             .wrap(),
                     )
                     .on_press(move |s: &mut S| add(s)),
@@ -593,16 +561,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 });
             });
             body = body.child(
-                col()
-                    .key("chart-axis-group-block")
-                    .w_full()
-                    .gap(4.0)
-                    .child(
-                        text(t("chart.groupBy"))
-                            .key("chart-axis-group-label")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
-                    )
+                layout::stack("chart-axis-group-block", 4.0)
+                    .child(typography::caption(k, t("chart.groupBy")).key("chart-axis-group-label"))
                     .child(select_el(
                         "chart-axis-group-select",
                         &group_labels,
@@ -631,16 +591,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             emit(&cb, &base, s, |c| c.aggregation = from_aggregation(chosen));
         });
         body = body.child(
-            col()
-                .key("chart-axis-agg-block")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t("chart.aggregation"))
-                        .key("chart-axis-agg-label")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
+            layout::stack("chart-axis-agg-block", 4.0)
+                .child(typography::caption(k, t("chart.aggregation")).key("chart-axis-agg-label"))
                 .child(select_el(
                     "chart-axis-agg-select",
                     &agg_labels,
@@ -682,16 +634,8 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             ChartSort::YDesc => "chart.sort.yDesc",
         };
         body = body.child(
-            col()
-                .key("chart-axis-sort-block")
-                .w_full()
-                .gap(4.0)
-                .child(
-                    text(t("chart.sortBy"))
-                        .key("chart-axis-sort-label")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
-                )
+            layout::stack("chart-axis-sort-block", 4.0)
+                .child(typography::caption(k, t("chart.sortBy")).key("chart-axis-sort-label"))
                 .child(select_el(
                     "chart-axis-sort-select",
                     &sort_labels,
@@ -708,15 +652,9 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         );
 
         // Color scheme — one pressable swatch group per palette.
-        let mut palettes = col().key("chart-axis-color-block").w_full().gap(4.0).child(
-            text(t("chart.colorScheme"))
-                .key("chart-axis-color-label")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
-        let mut swatches = row()
-            .key("chart-axis-color-options")
-            .w_full()
+        let palettes = layout::stack("chart-axis-color-block", 4.0)
+            .child(typography::caption(k, t("chart.colorScheme")).key("chart-axis-color-label"));
+        let mut swatches = layout::full_row("chart-axis-color-options")
             .gap(6.0)
             .flex_wrap();
         for (name, colors) in COLOR_PALETTES {
@@ -727,23 +665,20 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             let choose: ActionFn<S> = Rc::new(move |s| {
                 emit(&cb, &base, s, |c| c.color_scheme = palette.clone());
             });
-            let mut button = row()
-                .key(format!("chart-axis-color-{name}"))
-                .role("button")
-                .label((*name).to_owned())
-                .gap(2.0)
-                .padding(4.0)
-                .radius(crate::ui::BUTTON_RADIUS)
-                .border(
-                    1.0,
-                    if selected {
-                        k.c.text_accent
-                    } else {
-                        k.c.border_base
-                    },
-                )
-                .focusable(true)
-                .on_press(move |s: &mut S| choose(s));
+            let mut button =
+                crate::ui::button::action(format!("chart-axis-color-{name}"), (*name).to_owned())
+                    .gap(2.0)
+                    .padding(4.0)
+                    .radius(crate::ui::BUTTON_RADIUS)
+                    .border(
+                        1.0,
+                        if selected {
+                            k.c.text_accent
+                        } else {
+                            k.c.border_base
+                        },
+                    )
+                    .on_press(move |s: &mut S| choose(s));
             for (i, color) in colors.iter().take(4).enumerate() {
                 button = button.child(
                     row()
@@ -762,54 +697,42 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         // registry has no lightbulb, and no new glyph is invented here.
         if let Some(recommendation) = self.recommendation {
             body = body.child(
-                col()
-                    .key("chart-axis-recommendation")
-                    .w_full()
-                    .gap(4.0)
+                layout::stack("chart-axis-recommendation", 4.0)
                     .padding(8.0)
-                    .radius(4.0)
-                    .border(1.0, k.c.border_base)
+                    .outlined(k, 4.0)
                     .child(
-                        text(t("chart.recommended"))
-                            .key("chart-axis-recommendation-label")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_accent),
+                        typography::accent_caption(k, t("chart.recommended"))
+                            .key("chart-axis-recommendation-label"),
                     )
                     .child(
-                        text(t(&recommendation.reason))
+                        typography::caption(k, t(&recommendation.reason))
                             .key("chart-axis-recommendation-reason")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
                             .wrap(),
                     ),
             );
         }
 
         if self.embedded {
-            return col()
-                .key("chart-axis-configurator")
-                .w_full()
+            return layout::full_column("chart-axis-configurator")
                 .shrink()
                 .min_w(0.0)
                 .child(header)
                 .child(body);
         }
-        let viewport = col()
-            .key(VIEWPORT)
-            .w_full()
+        let viewport = layout::full_column(VIEWPORT)
             .h_full()
             .min_h(0.0)
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             })
-            .child(col().key(CONTENT).w_full().child(header).child(body));
+            .child(layout::full_column(CONTENT).child(header).child(body));
         col()
             .key("chart-axis-configurator")
             .w(PANEL_WIDTH)
             .h_full()
             .min_h(0.0)
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .child(crate::data_grid::scrollbars::vertical_panel::<S>(
+            .child(crate::ui::scrollbars::vertical_panel::<S>(
                 viewport, VIEWPORT, CONTENT, k,
             ))
     }

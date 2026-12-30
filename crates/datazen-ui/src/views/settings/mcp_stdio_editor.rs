@@ -1,3 +1,4 @@
+use crate::ui::button::KeyedButton;
 use crate::{
     i18n::t,
     types::Section,
@@ -74,8 +75,7 @@ pub(super) fn add_button(dark: bool) -> El {
     row().child(
         Button::new(t("mcpClient.addServer"))
             .on_press(|s| open(s, None))
-            .build(kit(dark))
-            .key("mcp-stdio-add"),
+            .build_keyed(kit(dark), "mcp-stdio-add"),
     )
 }
 
@@ -83,11 +83,9 @@ pub(super) fn edit_button(dark: bool, id: &str) -> El {
     let key = format!("mcp-stdio-edit-{id}");
     let id = id.to_owned();
     row().child(
-        Button::new(t("mcpClient.edit"))
-            .variant(ButtonVariant::Ghost)
+        crate::ui::button::regular(t("mcpClient.edit"), ButtonVariant::Ghost)
             .on_press(move |s| open(s, Some(&id)))
-            .build(kit(dark))
-            .key(key),
+            .build_keyed(kit(dark), key),
     )
 }
 
@@ -153,11 +151,9 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
         );
     }
     let mut footer = row().gap(8.0).child(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Outline)
+        crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
             .on_press(|s: &mut AppState| s.mcp_stdio_editor = Editor::default())
-            .build(kit(dark))
-            .key("mcp-stdio-cancel"),
+            .build_keyed(kit(dark), "mcp-stdio-cancel"),
     );
     if !form.failed_open {
         footer = footer.child(
@@ -169,8 +165,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
                                 || form.command.text.trim().is_empty())),
                 )
                 .on_press(save)
-                .build(kit(dark))
-                .key("mcp-stdio-save"),
+                .build_keyed(kit(dark), "mcp-stdio-save"),
         );
     }
     body.child(footer)

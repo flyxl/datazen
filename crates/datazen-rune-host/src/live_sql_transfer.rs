@@ -1,25 +1,25 @@
-//! Read-only review and single-table, insert-only transfer between PostgreSQL and MySQL.
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! Read-only review and single-table, insert-only transfer for approved server pairs.
+#[path = "live_sql_transfer/side.rs"]
+mod side;
+use super::transfer_insert::{insert_job, Plan};
+use datazen_driver_bundle::operations as ops;
+pub(super) use side::Side;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::migration::data_transfer::metadata::load_target_character_metadata;
-use datazen::migration::data_transfer::model::{
-    ColumnMapping, Endpoint, TableMappingStatus, TransferOptions,
-};
+use datazen::migration::data_transfer::model::{Endpoint, TableMappingStatus, TransferOptions};
 use datazen::migration::data_transfer::plan_store::fingerprint_schemas;
 use datazen::migration::data_transfer::structure::enrich_source_types;
 use datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 use datazen::migration::data_transfer::{
-    build_preview, column_ir_types_by_source, enforce_transfer_pairing,
-    execute_transfer_data_with_write_observer, inspect_tables, source_schema_to_target_ir,
-    TableInspectResult, TableMapping, TransferJob, TransferMode, TransferPreviewAdapters,
-    ValueFormatter, WriteMode,
+    build_preview, enforce_transfer_pairing, inspect_tables, TransferPreviewAdapters,
 };
 use datazen_driver_api::{
-    ConnectionConfig, ConnectionHandle, DatabaseDriver, IRType, SyncSourceAdapter,
-    SyncTargetAdapter, TableInfo, TableSchema, TableType,
+    ConnectionConfig, ConnectionHandle, DatabaseDriver, IRType, SyncSourceAdapter, TableInfo,
+    TableSchema, TableType,
 };
 use datazen_ui_api::native_transfer::{
     NativeDatabaseTransferOptions, NativeSqlScope, NativeTransferRequest, NativeTransferReview,
@@ -27,31 +27,16 @@ use datazen_ui_api::native_transfer::{
 };
 
 pub(super) fn scope(config: &ConnectionConfig) -> Result<NativeSqlScope, String> {
-    let required = |value: &Option<String>, error: &str| {
-        value
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| error.to_owned())
-    };
-    let schema = match config.database_type.as_str() {
-        "postgresql" => Some(
-            config
-                .schema
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or("public")
-                .to_owned(),
-        ),
-        "mysql" => None,
-        _ => return Err("This connection is not supported by native SQL Data Transfer.".into()),
-    };
+    let server = ops::server(&config.database_type)
+        .ok_or("This connection is not supported by native SQL Data Transfer.")?;
     Ok(NativeSqlScope {
         engine: config.database_type.clone(),
-        database: required(
-            &config.database,
-            "Save an explicit database in the connection profile.",
-        )?,
-        schema,
+        database: config
+            .database
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or("Save an explicit database in the connection profile.")?,
+        schema: server.schema(config.schema.as_deref()).map(str::to_owned),
     })
 }
 
@@ -62,20 +47,14 @@ pub(super) fn scope_for_selection(
     if requested.engine != config.database_type || requested.database.trim().is_empty() {
         return Err("The selected database scope is unavailable.".into());
     }
-    let schema = match (requested.engine.as_str(), requested.schema.as_deref()) {
-        ("postgresql", Some(schema)) if !schema.trim().is_empty() => Some(schema.to_owned()),
-        ("postgresql", None) => Some(
-            config
-                .schema
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or("public")
-                .to_owned(),
-        ),
-        ("mysql", None) => None,
-        ("mysql", Some(schema)) if schema == requested.database => None,
-        _ => return Err("The selected database scope is unavailable.".into()),
-    };
+    let schema = ops::server(&requested.engine)
+        .ok_or("The selected database scope is unavailable.")?
+        .selected_schema(
+            config.schema.as_deref(),
+            &requested.database,
+            requested.schema.as_deref(),
+        )?
+        .map(str::to_owned);
     Ok(NativeSqlScope {
         schema,
         ..requested.clone()
@@ -122,7 +101,9 @@ async fn identity(
         .ok_or_else(|| "Could not verify the physical database identity.".into())
 }
 
-pub(super) async fn tables(
+// Keep views in the catalog for target name collision checks. The table
+// picker alone narrows the result to physical tables.
+async fn catalog_entries(
     driver: &dyn DatabaseDriver,
     handle: &ConnectionHandle,
     scope: &NativeSqlScope,
@@ -131,13 +112,19 @@ pub(super) async fn tables(
         .get_tables(handle, &scope.database, scope.schema.as_deref())
         .await
         .map_err(|_| "Could not read the selected table catalog.")?;
-    tables.retain(|table| {
-        matches!(table.table_type, TableType::Table)
-            && scope
-                .schema
-                .as_ref()
-                .is_none_or(|name| table.schema.as_ref() == Some(name))
-    });
+    if let Some(schema) = scope.schema.as_deref() {
+        tables.retain(|table| table.schema.as_deref() == Some(schema));
+    }
+    Ok(tables)
+}
+
+pub(super) async fn tables(
+    driver: &dyn DatabaseDriver,
+    handle: &ConnectionHandle,
+    scope: &NativeSqlScope,
+) -> Result<Vec<TableInfo>, String> {
+    let mut tables = catalog_entries(driver, handle, scope).await?;
+    tables.retain(|table| matches!(table.table_type, TableType::Table));
     tables.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(tables)
 }
@@ -215,161 +202,75 @@ pub(super) async fn catalog_in_scope(
     let read_only = config.read_only;
     let config = config_for_scope(config, &scope, true)?;
     let driver = driver(registry, &scope).await?;
-    let opened = driver
-        .connect(&config)
-        .await
-        .map_err(|_| "Could not open the database for catalog review.")?;
-    let result = async {
-        let identity = identity(driver.as_ref(), &opened, &scope).await?;
-        let (scope_databases, scope_schemas) = if discover_namespaces {
-            let (databases, schemas) = tokio::join!(
-                driver.get_databases(&opened),
-                driver.get_schemas(&opened, &scope.database),
-            );
-            let databases = databases.unwrap_or_default();
-            let schemas = schemas.ok().flatten().unwrap_or_default();
-            if let Some(requested) = &choice.requested_scope {
-                if let Some(schema) = &requested.schema {
-                    if scope.schema.is_some() && !schemas.contains(schema) {
-                        return Err("The selected schema is unavailable.".into());
-                    }
-                } else if scope
-                    .schema
-                    .as_ref()
-                    .is_some_and(|schema| !schemas.contains(schema))
-                {
-                    scope.schema = schemas
-                        .iter()
-                        .find(|schema| schema.as_str() == "public")
-                        .or_else(|| schemas.first())
-                        .cloned();
-                    if scope.schema.is_none() {
-                        return Err("The selected database has no available schema.".into());
+    super::transfer_support::with_connection(
+        driver.as_ref(),
+        &config,
+        "Could not open the database for catalog review.".into(),
+        async |opened| {
+            let identity = identity(driver.as_ref(), opened, &scope).await?;
+            let (scope_databases, scope_schemas) = if discover_namespaces {
+                let (databases, schemas) = tokio::join!(
+                    driver.get_databases(opened),
+                    driver.get_schemas(opened, &scope.database),
+                );
+                let databases = databases.unwrap_or_default();
+                let schemas = schemas.ok().flatten().unwrap_or_default();
+                if let Some(requested) = &choice.requested_scope {
+                    if let Some(schema) = &requested.schema {
+                        if scope.schema.is_some() && !schemas.contains(schema) {
+                            return Err("The selected schema is unavailable.".into());
+                        }
+                    } else if scope
+                        .schema
+                        .as_ref()
+                        .is_some_and(|schema| !schemas.contains(schema))
+                    {
+                        let preferred = ops::server(&scope.engine).and_then(|s| s.default_schema);
+                        scope.schema = schemas
+                            .iter()
+                            .find(|schema| Some(schema.as_str()) == preferred)
+                            .or_else(|| schemas.first())
+                            .cloned();
+                        if scope.schema.is_none() {
+                            return Err("The selected database has no available schema.".into());
+                        }
                     }
                 }
+                (databases, schemas)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let tables: Vec<_> = tables(driver.as_ref(), opened, &scope)
+                .await?
+                .into_iter()
+                .map(|table| table.name)
+                .collect();
+            let (columns, column_types, primary_keys) = super::transfer_support::selected_columns(
+                driver.as_ref(),
+                &mut choice,
+                &tables,
+                String::from("The selected table no longer exists."),
+                async |table| schema(driver.as_ref(), opened, &scope, table).await,
+            )
+            .await?;
+            if choice.requested_scope.is_some() {
+                choice.requested_scope = Some(scope.clone());
             }
-            (databases, schemas)
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        let tables: Vec<_> = tables(driver.as_ref(), &opened, &scope)
-            .await?
-            .into_iter()
-            .map(|table| table.name)
-            .collect();
-        if choice
-            .table
-            .as_ref()
-            .is_some_and(|table| !tables.contains(table))
-        {
-            return Err("The selected table no longer exists.".into());
-        }
-        choice.table = choice.table.or_else(|| tables.first().cloned());
-        let (columns, column_types, primary_keys) = match &choice.table {
-            Some(table) => {
-                let table = schema(driver.as_ref(), &opened, &scope, table).await?;
-                let keys = table.effective_primary_keys();
-                let types = super::live_transfer::transfer_column_types(driver.as_ref(), &table);
-                (
-                    table
-                        .columns
-                        .into_iter()
-                        .map(|column| column.name)
-                        .collect(),
-                    types,
-                    keys,
-                )
-            }
-            None => (Vec::new(), Vec::new(), Vec::new()),
-        };
-        if choice.requested_scope.is_some() {
-            choice.requested_scope = Some(scope.clone());
-        }
-        Ok(TransferCatalog {
-            scope_databases,
-            scope_schemas,
-            choice,
-            tables,
-            columns,
-            column_types,
-            primary_keys,
-            identity,
-            read_only,
-            sql_scope: Some(scope),
-        })
-    }
-    .await;
-    let _ = driver.disconnect(opened).await;
-    result
-}
-
-pub(super) struct Side {
-    pub(super) scope: NativeSqlScope,
-    pub(super) config: ConnectionConfig,
-    pub(super) driver: Arc<dyn DatabaseDriver>,
-    read_source: bool,
-}
-
-impl Side {
-    pub(super) async fn load(
-        service: &ConnectionService,
-        registry: &DriverRegistry,
-        reviewed: &TransferEndpoint,
-        side: TransferSide,
-    ) -> Result<Self, String> {
-        let config = super::live_transfer::read_profile(service, &reviewed.connection_id).await?;
-        let read_source = side == TransferSide::Source;
-        let scope = match (&reviewed.sql_scope, reviewed.explicit_scope) {
-            (Some(requested), true) if !read_source => transfer_target_scope(&config, requested)?,
-            (Some(requested), true) => scope_for_selection(&config, requested)?,
-            _ => scope(&config)?,
-        };
-        if Some(&scope) != reviewed.sql_scope.as_ref() {
-            return Err("The selected connection scope changed. Select the table again.".into());
-        }
-        let driver = driver(registry, &scope).await?;
-        Ok(Self {
-            scope,
-            config,
-            driver,
-            read_source,
-        })
-    }
-
-    pub(super) async fn open(
-        &self,
-        endpoint: &TransferEndpoint,
-        read_only: bool,
-    ) -> Result<ConnectionHandle, String> {
-        if self.read_source && !read_only {
-            return Err("The transfer source can only be opened read-only.".into());
-        }
-        let config = config_for_scope(self.config.clone(), &self.scope, read_only)?;
-        let handle = self
-            .driver
-            .connect(&config)
-            .await
-            .map_err(|_| "Could not open the selected database.")?;
-        if identity(self.driver.as_ref(), &handle, &self.scope)
-            .await
-            .as_deref()
-            != Ok(endpoint.identity.as_str())
-        {
-            let _ = self.driver.disconnect(handle).await;
-            return Err(
-                "The selected database identity could not be reverified. Select it again.".into(),
-            );
-        }
-        Ok(handle)
-    }
-
-    pub(super) fn endpoint(&self, handle: &ConnectionHandle) -> Endpoint {
-        Endpoint {
-            db_session_id: handle.id.clone(),
-            database: self.scope.database.clone(),
-            schema: self.scope.schema.clone(),
-        }
-    }
+            Ok(TransferCatalog {
+                scope_databases,
+                scope_schemas,
+                choice,
+                tables,
+                columns,
+                column_types,
+                primary_keys,
+                identity,
+                read_only,
+                sql_scope: Some(scope),
+            })
+        },
+    )
+    .await
 }
 
 pub(super) fn database_options(
@@ -384,23 +285,13 @@ pub(super) fn database_options(
     Ok(options)
 }
 
-struct Plan {
-    job: TransferJob,
-    inspected: Vec<TableInspectResult>,
-    source_schemas: HashMap<String, TableSchema>,
-    src_adapter: Arc<dyn SyncSourceAdapter>,
-    tgt_adapter: Arc<dyn SyncTargetAdapter>,
-    fingerprint: String,
-    scope: datazen::migration::data_transfer::recordset::SourceScope,
-}
-
-async fn prepare(
-    source: &Side,
-    sh: &ConnectionHandle,
-    target: &Side,
-    th: &ConnectionHandle,
+async fn prepare<'a>(
+    source: &'a Side,
+    sh: &'a ConnectionHandle,
+    target: &'a Side,
+    th: &'a ConnectionHandle,
     request: &NativeTransferRequest,
-) -> Result<Plan, String> {
+) -> Result<Plan<'a>, String> {
     let options = database_options(request.options)?;
     if target.config.read_only {
         return Err("The target is read-only.".into());
@@ -417,49 +308,21 @@ async fn prepare(
     let source_table = schema(src, sh, &source.scope, &request.source.table).await?;
     let mut target_table = schema(tgt, th, &target.scope, &request.target.table).await?;
     if target_table.table_options.supports_consistent_snapshot != Some(true) {
-        let engine = if target.scope.engine == "mysql" {
-            "MySQL"
-        } else {
-            "PostgreSQL"
-        };
+        let engine = ops::server(&target.scope.engine)
+            .ok_or("The selected database scope is unavailable.")?
+            .label;
         return Err(format!(
             "The selected {engine} table is not proven transactional."
         ));
     }
-    let mut seen_source = HashSet::new();
-    let mut seen_target = HashSet::new();
-    if request.columns.is_empty()
-        || request.columns.iter().any(|(left, right)| {
-            !seen_source.insert(left)
-                || !seen_target.insert(right)
-                || !source_table.columns.iter().any(|c| &c.name == left)
-                || !target_table.columns.iter().any(|c| &c.name == right)
-        })
-    {
-        return Err("Review the column mappings before transfer.".into());
-    }
-    let mut mapping = TableMapping::auto(request.source.table.clone());
-    mapping.target_table = request.target.table.clone();
-    mapping.column_mappings = request
-        .columns
-        .iter()
-        .map(|(left, right)| ColumnMapping {
-            source_column: left.clone(),
-            target_column: right.clone(),
-            skip: false,
-            target_native_type: None,
-        })
-        .collect();
-    super::live_transfer_scope::apply(&mut mapping, &request.source_selection)?;
-    let job = TransferJob {
-        source: source.endpoint(sh),
-        target: Some(target.endpoint(th)),
-        sql_file_target: None,
-        mode: TransferMode::Data,
-        write_mode: WriteMode::Insert,
-        tables: vec![mapping],
+    let job = insert_job(
+        request,
+        source.endpoint(sh),
+        target.endpoint(th),
+        &source_table,
+        &target_table,
         options,
-    };
+    )?;
     let adapters = SyncAdapterRegistry::new();
     adapters.ensure_pair(&source.scope.engine, &target.scope.engine)?;
     let src_adapter = adapters
@@ -478,8 +341,8 @@ async fn prepare(
     )
     .await
     .map_err(|_| "Could not verify the source column types.")?;
-    if target.scope.engine == "postgresql" {
-        // The regular Pg catalog suppresses typmods. Validate against the exact
+    if ops::server(&target.scope.engine).is_some_and(|s| s.verify_column_modifiers) {
+        // If the catalog suppresses type modifiers, validate against the exact
         // declaration, not an apparently unbounded numeric or varchar.
         let target_types = adapters
             .get_source(&target.scope.engine)
@@ -544,7 +407,7 @@ async fn prepare(
             .ok_or("Source table structure is unavailable.")?,
         src,
     )?;
-    let fingerprint = super::live_transfer::fingerprint(&(
+    let fingerprint = super::transfer_support::fingerprint(&(
         schema_fingerprint,
         &metadata,
         &job.tables,
@@ -589,11 +452,13 @@ async fn prepare(
             .unwrap_or_else(|| "The transfer plan cannot execute.".into()));
     }
     Ok(Plan {
+        source: (src, sh),
+        target: (tgt, th),
+        failed: "Data Transfer failed before reporting a commit.",
         job,
         inspected,
         source_schemas,
-        src_adapter,
-        tgt_adapter,
+        adapters: Some((src_adapter, tgt_adapter)),
         fingerprint,
         scope,
     })
@@ -675,13 +540,11 @@ async fn sides(
     }
     let from = request.source.sql_scope.as_ref().map(|s| s.engine.as_str());
     let to = request.target.sql_scope.as_ref().map(|s| s.engine.as_str());
-    if !matches!(
-        (from, to),
-        (Some("postgresql"), Some("mysql")) | (Some("mysql"), Some("postgresql"))
-    ) {
-        return Err(
-            "Server transfer currently supports PostgreSQL and MySQL in either direction.".into(),
-        );
+    if !from
+        .zip(to)
+        .is_some_and(|(source, target)| ops::server_transfer(source, target))
+    {
+        return Err(ops::UNSUPPORTED_SERVER_PAIR.into());
     }
     Ok((
         Side::load(service, registry, &request.source, TransferSide::Source).await?,
@@ -689,34 +552,21 @@ async fn sides(
     ))
 }
 
-pub(super) async fn review(
+async fn with_plan<T>(
     service: &ConnectionService,
     registry: &DriverRegistry,
-    request: NativeTransferRequest,
-) -> Result<NativeTransferReview, String> {
-    let (source, target) = sides(service, registry, &request).await?;
+    request: &NativeTransferRequest,
+    read_only: bool,
+    use_plan: impl AsyncFnOnce(Plan<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let (source, target) = sides(service, registry, request).await?;
     let sh = source.open(&request.source, true).await?;
     let result = async {
-        let th = target.open(&request.target, true).await?;
-        let result = async {
-            let plan = prepare(&source, &sh, &target, &th, &request).await?;
-            let source_selection = super::live_transfer_scope::summarize(
-                source.driver.as_ref(),
-                &sh,
-                &plan.job.source,
-                &plan.job.tables[0],
-                plan.scope,
-                plan.inspected
-                    .first()
-                    .and_then(|table| table.source_row_count),
-            )
-            .await?;
-            Ok(NativeTransferReview {
-                fingerprint: plan.fingerprint,
-                source_selection,
-            })
-        }
-        .await;
+        let th = target.open(&request.target, read_only).await?;
+        let result = match prepare(&source, &sh, &target, &th, request).await {
+            Ok(plan) => use_plan(plan).await,
+            Err(message) => Err(message),
+        };
         let _ = target.driver.disconnect(th).await;
         result
     }
@@ -725,65 +575,32 @@ pub(super) async fn review(
     result
 }
 
+pub(super) async fn review(
+    service: &ConnectionService,
+    registry: &DriverRegistry,
+    request: &NativeTransferRequest,
+) -> Result<NativeTransferReview, String> {
+    with_plan(service, registry, request, true, async |plan| {
+        plan.review().await
+    })
+    .await
+}
+
 pub(super) async fn run(
     service: &ConnectionService,
     registry: &DriverRegistry,
     request: NativeTransferRequest,
-    observation: &mut super::live_transfer::TransferObservation,
+    observation: &mut super::transfer_support::TransferObservation,
 ) -> Result<u64, String> {
     if request.reviewed_schema.is_none() {
         return Err("Review the transfer before inserting rows.".into());
     }
     // Recheck on a non-writing connection before opening the writable target.
-    review(service, registry, request.clone()).await?;
-    let (source, target) = sides(service, registry, &request).await?;
-    let sh = source.open(&request.source, true).await?;
-    let result = async {
-        let th = target.open(&request.target, false).await?;
-        let result = async {
-            let plan = prepare(&source, &sh, &target, &th, &request).await?;
-            let source_table = plan
-                .source_schemas
-                .get(&request.source.table)
-                .ok_or("Source table structure is unavailable.")?;
-            let ir = source_schema_to_target_ir(
-                plan.src_adapter.as_ref(),
-                source_table,
-                None,
-                &request.target.table,
-            );
-            let ir_types =
-                HashMap::from([(request.source.table.clone(), column_ir_types_by_source(&ir))]);
-            let formatter = ValueFormatter::Ir {
-                tgt_adapter: plan.tgt_adapter.as_ref(),
-                source_column_ir_types: &ir_types,
-            };
-            let result = execute_transfer_data_with_write_observer(
-                source.driver.as_ref(),
-                &sh,
-                target.driver.as_ref(),
-                &th,
-                &plan.job,
-                &plan.inspected,
-                &plan.source_schemas,
-                &formatter,
-                None,
-                false,
-                None,
-                None,
-                Some(observation.write_observer()),
-            )
-            .await
-            .map_err(|_| "Data Transfer failed before reporting a commit.")?;
-            observation.observe(result)
-        }
-        .await;
-        let _ = target.driver.disconnect(th).await;
-        result
-    }
-    .await;
-    let _ = source.driver.disconnect(sh).await;
-    result
+    review(service, registry, &request).await?;
+    with_plan(service, registry, &request, false, async |plan| {
+        plan.execute(observation).await
+    })
+    .await
 }
 
 #[cfg(test)]

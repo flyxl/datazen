@@ -4,12 +4,12 @@ use redis::{AsyncCommands, Value};
 use serde::Serialize;
 
 pub(crate) const COUNT: u32 = 16;
-const MAX_ROWS: usize = 512;
-const MAX_BYTES: usize = 256 * 1024;
-const OVER_LIMIT: &str =
+pub(crate) const MAX_ROWS: usize = 512;
+pub(crate) const MAX_BYTES: usize = 256 * 1024;
+pub(crate) const OVER_LIMIT: &str =
     "Redis member batch exceeds the browsing limit. Narrow the pattern and try again.";
-const BAD_SHAPE: &str = "Redis returned an invalid member scan reply.";
-const BAD_TEXT: &str = "Redis member browsing requires valid UTF-8 text.";
+pub(crate) const BAD_SHAPE: &str = "Redis returned an invalid member scan reply.";
+pub(crate) const BAD_TEXT: &str = "Redis member browsing requires valid UTF-8 text.";
 
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
@@ -166,29 +166,46 @@ struct HashEntry {
 }
 
 fn parse_hash(reply: &Value) -> Result<HashBatch, &'static str> {
-    let Value::Array(parts) = reply else { return Err(BAD_SHAPE) };
-    let [next, Value::Array(values)] = parts.as_slice() else { return Err(BAD_SHAPE) };
+    let Value::Array(parts) = reply else {
+        return Err(BAD_SHAPE);
+    };
+    let [next, Value::Array(values)] = parts.as_slice() else {
+        return Err(BAD_SHAPE);
+    };
     let cursor = cursor(next)?;
-    if values.len() > MAX_ROWS * 2 { return Err(OVER_LIMIT); }
-    if values.len() % 2 != 0 { return Err(BAD_SHAPE); }
+    if values.len() > MAX_ROWS * 2 {
+        return Err(OVER_LIMIT);
+    }
+    if values.len() % 2 != 0 {
+        return Err(BAD_SHAPE);
+    }
     let mut budget = MAX_BYTES;
-    let entries = values.chunks_exact(2).map(|pair| {
-        Ok(HashEntry {
-            field: member(&pair[0], &mut budget)?.to_owned(),
-            value: member(&pair[1], &mut budget)?.to_owned(),
+    let entries = values
+        .chunks_exact(2)
+        .map(|pair| {
+            Ok(HashEntry {
+                field: member(&pair[0], &mut budget)?.to_owned(),
+                value: member(&pair[1], &mut budget)?.to_owned(),
+            })
         })
-    }).collect::<Result<_, &'static str>>()?;
+        .collect::<Result<_, &'static str>>()?;
     Ok(HashBatch { cursor, entries })
 }
 
 pub(crate) async fn scan_hash<C>(
-    conn: &mut C, key: &str, cursor: u64, pattern: Option<&str>,
+    conn: &mut C,
+    key: &str,
+    cursor: u64,
+    pattern: Option<&str>,
 ) -> Result<HashBatch, String>
-where C: AsyncCommands + redis::aio::ConnectionLike + Send,
+where
+    C: AsyncCommands + redis::aio::ConnectionLike + Send,
 {
     let mut cmd = redis::cmd("HSCAN");
     cmd.arg(key).arg(cursor).arg("COUNT").arg(COUNT);
-    if let Some(pattern) = pattern { cmd.arg("MATCH").arg(pattern); }
+    if let Some(pattern) = pattern {
+        cmd.arg("MATCH").arg(pattern);
+    }
     let reply: Value = cmd.query_async(conn).await.map_err(|e| e.to_string())?;
     parse_hash(&reply).map_err(str::to_owned)
 }
@@ -230,27 +247,55 @@ mod tests {
 
     #[test]
     fn hash_scan_preserves_whole_exact_text_or_returns_no_cursor() {
-        let page = parse_hash(&reply(bulk("18446744073709551615"),
-            vec![bulk(" alpha "), bulk(" � "), bulk(""), bulk("")])).unwrap();
-        assert_eq!(serde_json::to_value(page).unwrap(), json!({
-            "cursor":u64::MAX,"entries":[{"field":" alpha ","value":" � "},{"field":"","value":""}]
-        }));
-        assert_eq!(parse_hash(&reply(Value::Int(-1), vec![])).unwrap_err(), BAD_SHAPE);
-        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("odd")])).unwrap_err(), BAD_SHAPE);
+        let page = parse_hash(&reply(
+            bulk("18446744073709551615"),
+            vec![bulk(" alpha "), bulk(" � "), bulk(""), bulk("")],
+        ))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            json!({
+                "cursor":u64::MAX,"entries":[{"field":" alpha ","value":" � "},{"field":"","value":""}]
+            })
+        );
+        assert_eq!(
+            parse_hash(&reply(Value::Int(-1), vec![])).unwrap_err(),
+            BAD_SHAPE
+        );
+        assert_eq!(
+            parse_hash(&reply(Value::Int(3), vec![bulk("odd")])).unwrap_err(),
+            BAD_SHAPE
+        );
         for pair in [
             [Value::BulkString(vec![0xff]), bulk("v")],
             [bulk("f"), Value::BulkString(vec![0xff])],
         ] {
-            assert_eq!(parse_hash(&reply(Value::Int(3), pair.into())).unwrap_err(), BAD_TEXT);
+            assert_eq!(
+                parse_hash(&reply(Value::Int(3), pair.into())).unwrap_err(),
+                BAD_TEXT
+            );
         }
-        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("x"); MAX_ROWS * 2 + 2])).unwrap_err(), OVER_LIMIT);
-        assert_eq!(parse_hash(&reply(Value::Int(3), vec![bulk("x"), bulk(&"x".repeat(MAX_BYTES))])).unwrap_err(), OVER_LIMIT);
+        assert_eq!(
+            parse_hash(&reply(Value::Int(3), vec![bulk("x"); MAX_ROWS * 2 + 2])).unwrap_err(),
+            OVER_LIMIT
+        );
+        assert_eq!(
+            parse_hash(&reply(
+                Value::Int(3),
+                vec![bulk("x"), bulk(&"x".repeat(MAX_BYTES))]
+            ))
+            .unwrap_err(),
+            OVER_LIMIT
+        );
     }
 
     #[test]
     fn cursor_is_unsigned_lossless_and_preserves_empty_continuations() {
         let page = parse(Kind::Set, &reply(bulk("18446744073709551615"), vec![])).unwrap();
-        assert_eq!(serde_json::to_value(page).unwrap(), json!({"cursor": u64::MAX, "members": []}));
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            json!({"cursor": u64::MAX, "members": []})
+        );
         assert_eq!(cursor(&Value::Int(-1)), Err(BAD_SHAPE));
         assert_eq!(cursor(&bulk("18446744073709551616")), Err(BAD_SHAPE));
         assert_eq!(cursor(&bulk("+1")), Err(BAD_SHAPE));
@@ -259,35 +304,101 @@ mod tests {
 
     #[test]
     fn valid_text_is_exact_and_invalid_utf8_rejects_entire_batch() {
-        let page = parse(Kind::Set, &reply(Value::Int(7), vec![bulk(""), bulk("�"), bulk(" a ")])).unwrap();
-        assert_eq!(serde_json::to_value(page).unwrap(), json!({"cursor":7, "members":["", "�", " a "]}));
+        let page = parse(
+            Kind::Set,
+            &reply(Value::Int(7), vec![bulk(""), bulk("�"), bulk(" a ")]),
+        )
+        .unwrap();
         assert_eq!(
-            parse(Kind::Set, &reply(Value::Int(7), vec![bulk("first"), Value::BulkString(vec![0xff])])).unwrap_err(),
+            serde_json::to_value(page).unwrap(),
+            json!({"cursor":7, "members":["", "�", " a "]})
+        );
+        assert_eq!(
+            parse(
+                Kind::Set,
+                &reply(
+                    Value::Int(7),
+                    vec![bulk("first"), Value::BulkString(vec![0xff])]
+                )
+            )
+            .unwrap_err(),
             BAD_TEXT
         );
-        assert_eq!(parse(Kind::Set, &reply(Value::Int(7), vec![Value::Nil])).unwrap_err(), BAD_SHAPE);
+        assert_eq!(
+            parse(Kind::Set, &reply(Value::Int(7), vec![Value::Nil])).unwrap_err(),
+            BAD_SHAPE
+        );
     }
 
     #[test]
     fn scores_never_invent_zero_for_bad_input_or_infinity() {
-        let page = parse(Kind::ZSet, &reply(Value::Int(0), vec![
-            bulk("finite"), bulk("-4.25"), bulk("unknown"), bulk("+inf"),
-        ])).unwrap();
-        assert_eq!(serde_json::to_value(page).unwrap(), json!({"cursor":0,"members":[
-            {"member":"finite","score":-4.25},{"member":"unknown","score":null}
-        ]}));
-        assert!(parse(Kind::ZSet, &reply(Value::Int(0), vec![Value::Array(vec![bulk("x"), Value::Double(f64::NEG_INFINITY)])])).is_ok());
+        let page = parse(
+            Kind::ZSet,
+            &reply(
+                Value::Int(0),
+                vec![bulk("finite"), bulk("-4.25"), bulk("unknown"), bulk("+inf")],
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(page).unwrap(),
+            json!({"cursor":0,"members":[
+                {"member":"finite","score":-4.25},{"member":"unknown","score":null}
+            ]})
+        );
+        assert!(parse(
+            Kind::ZSet,
+            &reply(
+                Value::Int(0),
+                vec![Value::Array(vec![
+                    bulk("x"),
+                    Value::Double(f64::NEG_INFINITY)
+                ])]
+            )
+        )
+        .is_ok());
         for bad_score in [bulk("broken"), bulk("NaN"), bulk("1e999"), Value::Nil] {
-            assert_eq!(parse(Kind::ZSet, &reply(Value::Int(7), vec![bulk("first"), bad_score])).unwrap_err(), BAD_SHAPE);
+            assert_eq!(
+                parse(
+                    Kind::ZSet,
+                    &reply(Value::Int(7), vec![bulk("first"), bad_score])
+                )
+                .unwrap_err(),
+                BAD_SHAPE
+            );
         }
-        assert_eq!(parse(Kind::ZSet, &reply(Value::Int(7), vec![bulk("odd")])).unwrap_err(), BAD_SHAPE);
+        assert_eq!(
+            parse(Kind::ZSet, &reply(Value::Int(7), vec![bulk("odd")])).unwrap_err(),
+            BAD_SHAPE
+        );
     }
 
     #[test]
     fn rejects_overwide_buckets_even_when_count_is_only_a_hint() {
         assert!(parse(Kind::Set, &reply(Value::Int(1), vec![bulk("x"); MAX_ROWS])).is_ok());
-        assert_eq!(parse(Kind::Set, &reply(Value::Int(1), vec![bulk("x"); MAX_ROWS + 1])).unwrap_err(), OVER_LIMIT);
-        assert_eq!(parse(Kind::Set, &reply(Value::Int(0), vec![bulk(&"x".repeat(MAX_BYTES)), bulk("y")])).unwrap_err(), OVER_LIMIT);
-        assert_eq!(parse(Kind::ZSet, &reply(Value::Int(0), vec![bulk(&"x".repeat(MAX_BYTES)), bulk("1")])).unwrap_err(), OVER_LIMIT);
+        assert_eq!(
+            parse(
+                Kind::Set,
+                &reply(Value::Int(1), vec![bulk("x"); MAX_ROWS + 1])
+            )
+            .unwrap_err(),
+            OVER_LIMIT
+        );
+        assert_eq!(
+            parse(
+                Kind::Set,
+                &reply(Value::Int(0), vec![bulk(&"x".repeat(MAX_BYTES)), bulk("y")])
+            )
+            .unwrap_err(),
+            OVER_LIMIT
+        );
+        assert_eq!(
+            parse(
+                Kind::ZSet,
+                &reply(Value::Int(0), vec![bulk(&"x".repeat(MAX_BYTES)), bulk("1")])
+            )
+            .unwrap_err(),
+            OVER_LIMIT
+        );
     }
 }

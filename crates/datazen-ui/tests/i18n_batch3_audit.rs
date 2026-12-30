@@ -46,8 +46,24 @@ const VIEWS: &[(&str, &str)] = &[
         include_str!("../src/views/structure.rs"),
     ),
     (
+        "../views/er/diagram.rs",
+        include_str!("../src/views/er/diagram.rs"),
+    ),
+    (
+        "../views/er/view.rs",
+        include_str!("../src/views/er/view.rs"),
+    ),
+    (
         "../views/settings.rs",
         include_str!("../src/views/settings.rs"),
+    ),
+    (
+        "../views/query_favorites.rs",
+        include_str!("../src/views/query_favorites.rs"),
+    ),
+    (
+        "../views/transfer_forms.rs",
+        include_str!("../src/views/transfer_forms.rs"),
     ),
     (
         "../views/tools_ops.rs",
@@ -59,7 +75,14 @@ const VIEWS: &[(&str, &str)] = &[
     ),
     (
         "../data_grid/view.rs",
-        include_str!("../src/data_grid/view.rs"),
+        concat!(
+            include_str!("../src/data_grid/view.rs"),
+            include_str!("../src/data_grid/view/sheet.rs"),
+            include_str!("../src/data_grid/view/feedback.rs"),
+            include_str!("../src/data_grid/view/filters.rs"),
+            include_str!("../src/data_grid/view/paging.rs"),
+            include_str!("../src/data_grid/view/cells.rs"),
+        ),
     ),
     (
         "../sql_editor/view.rs",
@@ -195,14 +218,14 @@ const PINNED: &[(&str, &str, usize)] = &[
         "keymap.action.formatSql",
         1,
     ),
-    ("../views/settings.rs", "common.back", 1),
-    ("../views/settings.rs", "common.stop", 1),
-    ("../views/settings.rs", "export.export", 2),
-    ("../views/settings.rs", "filter.view.rename", 1),
-    ("../views/settings.rs", "import.import", 1),
-    ("../views/settings.rs", "onboarding.common.finish", 1),
-    ("../views/settings.rs", "sync.next", 1),
-    ("../views/structure.rs", "common.close", 1),
+    ("../views/transfer_forms.rs", "common.back", 1),
+    ("../views/transfer_forms.rs", "common.stop", 1),
+    ("../views/transfer_forms.rs", "export.export", 2),
+    ("../views/query_favorites.rs", "filter.view.rename", 1),
+    ("../views/transfer_forms.rs", "import.import", 1),
+    ("../views/transfer_forms.rs", "onboarding.common.finish", 1),
+    ("../views/transfer_forms.rs", "sync.next", 1),
+    ("../views/er/view.rs", "common.close", 1),
     ("../views/structure.rs", "indexes.colName", 1),
     ("../views/structure.rs", "indexes.colUnique", 1),
     ("../views/structure.rs", "indexes.columns", 2),

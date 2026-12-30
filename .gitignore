@@ -100,6 +100,8 @@ crates/datazen-desktop/capabilities/default.json
 
 # Git-cloned / locally-linked drivers (not committed path builtins)
 /crates/drivers/*
+!/crates/drivers/bundle/
+!/crates/drivers/bundle/**
 !/crates/drivers/clickhouse/
 !/crates/drivers/clickhouse/**
 !/crates/drivers/duckdb/

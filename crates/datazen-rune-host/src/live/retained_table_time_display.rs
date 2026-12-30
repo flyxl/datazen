@@ -1,9 +1,9 @@
-//! Worker-only retained SQLite read. This layer returns a staged typed result
+//! Worker-only retained table read. This layer returns a staged typed result
 //! after closing the transaction; the separate port gates cache and export
 //! publication on the mounted UI's exact acknowledgement.
 
 use super::{
-    sqlite_close_owner, ApiError, ApiErrorCode, Cell, ConnectionHandle, ConnectionId, Counter,
+    file_close_owner, ApiError, ApiErrorCode, Cell, ConnectionHandle, ConnectionId, Counter,
     DatabaseDriver, ExecutionTarget, LiveSession, NativeTableDefaultOrder, RequestContext,
     RowChangeTableContext, TableReadRequest, TargetBinding,
 };
@@ -11,15 +11,13 @@ use crate::store::saved_delete::SavedDeleteTicket;
 use crate::FileConnectionRepository;
 use datazen::connection::domain::NamespaceTarget;
 use datazen::table_browsing::api::{
-    can_candidate_sqlite_retained_main, read_native_sqlite_retained_main_page,
-    RetainedSqliteMainPage, RetainedSqliteMainQueryResult, RetainedSqliteMainRunner,
+    can_read_retained_page, read_retained_page, RetainedTablePage, RetainedTablePlan,
+    RetainedTableReader, RetainedTableRows,
 };
-use datazen_driver_api::{
-    sqlite_retained_main::SqliteRetainedMainPlan, CountStrategy, QueryResult, TableSchema,
-};
-use datazen_driver_sqlite::{
-    SqliteRetainedMainPage as DriverPage, SqliteRetainedMainRead, SqliteRetainedTemporalCell,
-    SqliteRetainedTemporalDeclaration as Declaration,
+use datazen_driver_api::{CountStrategy, QueryResult, TableSchema};
+use datazen_driver_bundle::file as local_db;
+use datazen_driver_bundle::file::{
+    RetainedPage as DriverPage, RetainedRead, TemporalCell, TemporalDeclaration as Declaration,
 };
 use datazen_ui_api::native_sql_close::Owner as Attachment;
 use std::collections::HashSet;
@@ -80,7 +78,7 @@ pub(super) struct CellEvidence {
 /// cache/export operations, or transaction may escape with this result.
 pub(super) struct StagedRead {
     pub(super) scope: ReadScope,
-    pub(super) result: RetainedSqliteMainPage,
+    pub(super) result: RetainedTablePage,
     pub(super) evidence: Vec<CellEvidence>,
 }
 
@@ -111,8 +109,8 @@ fn source(
     let live = live.lock().map_err(|_| Refusal::Stale)?;
     if !live.is_open()
         || !live.read_only
-        || live.database.as_deref() != Some("main")
-        || sqlite_close_owner(&live).as_ref() != Some(attachment)
+        || live.database.as_deref() != Some(local_db::CATALOG)
+        || file_close_owner(&live).as_ref() != Some(attachment)
     {
         return Err(Refusal::Stale);
     }
@@ -121,20 +119,20 @@ fn source(
         .table_targets
         .resolve(table)
         .map_err(|_| Refusal::Stale)?;
-    if target.database != "main"
+    if target.database != local_db::CATALOG
         || target.schema.is_some()
         || live
             .table_targets
             .ordinary_structure_schema(table, &target)
             .as_deref()
-            != Some("main")
+            != Some(local_db::CATALOG)
     {
         return Err(Refusal::Unsupported);
     }
     Ok(Source {
         driver: live.driver.clone().ok_or(Refusal::Stale)?,
         handle: live.handle.clone().ok_or(Refusal::Stale)?,
-        physical_identity: live.sqlite_backup_identity.clone().ok_or(Refusal::Stale)?,
+        physical_identity: live.opened_file_identity.clone().ok_or(Refusal::Stale)?,
     })
 }
 
@@ -166,8 +164,8 @@ impl ReadScope {
             context: RowChangeTableContext {
                 connection_id: prior.attachment.connection_id.clone(),
                 db_session_id: "datazen-native".into(),
-                driver_type: "sqlite".into(),
-                database: Some("main".into()),
+                driver_type: local_db::ENGINE.into(),
+                database: Some(local_db::CATALOG.into()),
                 schema: None,
                 table: prior.schema.table_name.clone(),
             },
@@ -202,7 +200,7 @@ struct Runner {
 }
 
 struct RunnerState {
-    lease: SqliteRetainedMainRead,
+    lease: RetainedRead,
     evidence: Option<Vec<CellEvidence>>,
 }
 
@@ -215,7 +213,7 @@ impl Runner {
 }
 
 #[async_trait::async_trait]
-impl RetainedSqliteMainRunner for Runner {
+impl RetainedTableReader for Runner {
     async fn schema(
         &self,
         _: &RequestContext,
@@ -231,8 +229,8 @@ impl RetainedSqliteMainRunner for Runner {
         &self,
         _: &RequestContext,
         binding: &TargetBinding,
-        plan: SqliteRetainedMainPlan,
-    ) -> Result<RetainedSqliteMainQueryResult, ApiError> {
+        plan: RetainedTablePlan,
+    ) -> Result<RetainedTableRows, ApiError> {
         if !self.owns(binding) {
             return Err(api_refused());
         }
@@ -256,7 +254,7 @@ impl RetainedSqliteMainRunner for Runner {
             check_evidence(&self.schema, &page, &verified_sql_nulls, &temporal)
                 .map_err(|_| api_refused())?,
         );
-        Ok(RetainedSqliteMainQueryResult { page, exact_total })
+        Ok(RetainedTableRows { page, exact_total })
     }
 }
 
@@ -272,12 +270,12 @@ pub(super) async fn run(
     let request = scope.request()?;
     let initial = source(live, repo, opened, &scope.prior)?;
     let default_order = scope.prior.default_order;
-    if !can_candidate_sqlite_retained_main(initial.driver.as_ref(), &request, default_order) {
+    if !can_read_retained_page(initial.driver.as_ref(), &request, default_order) {
         return Err(Refusal::Unsupported);
     }
 
     let table = &scope.prior.schema.table_name;
-    let lease = SqliteRetainedMainRead::begin(&initial.driver, &initial.handle, table)
+    let lease = RetainedRead::begin(&initial.driver, &initial.handle, table)
         .await
         .map_err(|_| Refusal::ReadFailed)?;
     if lease.schema() != &scope.prior.schema {
@@ -292,7 +290,7 @@ pub(super) async fn run(
     let revision = Counter::new(1);
     let binding = ExecutionTarget::new(
         ConnectionId::new(scope.prior.attachment.connection_id.as_str()),
-        NamespaceTarget::database("main"),
+        NamespaceTarget::database(local_db::CATALOG),
     )
     .with_object(datazen::execution::domain::ObjectTarget::new(
         "table", table,
@@ -306,7 +304,7 @@ pub(super) async fn run(
             evidence: None,
         }),
     };
-    let result = read_native_sqlite_retained_main_page(
+    let result = read_retained_page(
         initial.driver.as_ref(),
         request,
         revision,
@@ -349,7 +347,7 @@ fn check_evidence(
     schema: &TableSchema,
     page: &QueryResult,
     nulls: &[Vec<bool>],
-    temporal: &[SqliteRetainedTemporalCell],
+    temporal: &[TemporalCell],
 ) -> Result<Vec<CellEvidence>, Refusal> {
     let width = schema.columns.len();
     if width == 0
@@ -393,7 +391,7 @@ fn check_evidence(
         {
             return Err(Refusal::InvalidResult);
         }
-        // SQLite TEXT must also have survived the unchanged legacy decoder
+        // A text value must also have survived the unchanged legacy decoder
         // as an exact String. Missing/unsupported typed slots stay raw.
         if let Some(Cell::String(raw_text)) = cell {
             if evidence.len() < MAX_EVIDENCE_CELLS

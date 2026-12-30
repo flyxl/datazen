@@ -80,23 +80,14 @@ pub struct AiWriteApplyReceipt {
     pub result: Value,
 }
 
-/// The closed half of React's audit `decision` union.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AiWriteAuditDecisionKind {
-    Proposal,
-    Applied,
-    Denied,
-}
-
-impl AiWriteAuditDecisionKind {
-    /// The wire spelling.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Proposal => "proposal",
-            Self::Applied => "applied",
-            Self::Denied => "denied",
-        }
+wire_enum! {
+    /// The closed half of React's audit `decision` union.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    pub enum AiWriteAuditDecisionKind {
+        Proposal => "proposal",
+        Applied => "applied",
+        Denied => "denied",
     }
 }
 

@@ -11,10 +11,9 @@
 //! * the host feeds command answers back with [`on_list`], [`on_save`],
 //!   [`on_remove`] and [`on_error`]. No fake async or thread is created.
 //!
-//! The pure helpers mirror `lib/namedViews.ts` (name normalization, scope key,
-//! sort, import-name dedupe, filter readout) so the menu and a future host port
-//! reach the same answers. They are local stand-ins: removal stage is when the
-//! Rust `namedViews` library and the `NamedView` backend-client DTO land.
+//! Scope identity, sorting, import names and filter parsing share the
+//! datazen-ui-api contract. The menu retains unrecognized operator IDs
+//! until the user can see an actionable error.
 //!
 //! ## Keys
 //!
@@ -32,10 +31,7 @@ use rune::TextEdit;
 
 use crate::i18n::t;
 
-use super::filter_operators::filter_operator_meta;
-
 /// React `MenuState`.
-#[allow(dead_code)] // VM surface; consumer: the filter table view (not landed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuState {
     Idle,
@@ -46,7 +42,7 @@ pub enum MenuState {
     Error,
 }
 
-#[allow(dead_code)] // matches React's `data-state`; delete with the host view.
+// matches React's `data-state`; delete with the host view.
 impl MenuState {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -69,43 +65,12 @@ pub use datazen_ui_api::{
     NamedViewScope, PortFilterCondition as ViewFilter, SortCondition as ViewSort,
 };
 
-#[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FilterLogic {
-    And,
-    Or,
-}
+pub use datazen_ui_api::FilterConnector as FilterLogic;
 
-#[allow(dead_code)] // matches React's logic strings; delete with the DTO.
-impl FilterLogic {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FilterLogic::And => "and",
-            FilterLogic::Or => "or",
-        }
-    }
-}
-
-/// React `NamedView` (the fields the menu reads/writes).
-#[allow(dead_code)] // DTO stand-in; delete when the backend-client DTO lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NamedView {
-    pub id: String,
-    pub name: String,
-    pub scope: NamedViewScope,
-    pub filters: Vec<ViewFilter>,
-    pub filter_logic: FilterLogic,
-    pub sorts: Vec<ViewSort>,
-    pub visible_columns: Option<Vec<String>>,
-    pub is_default: bool,
-    pub raw_where: Option<String>,
-    pub column_order: Option<Vec<String>>,
-    pub created_at: String,
-    pub updated_at: Option<String>,
-}
+/// Menu records retain textual operator IDs until validation.
+pub type NamedView = datazen_ui_api::NamedView<ViewFilter, FilterLogic>;
 
 /// The applied (and optionally draft) table state a view is taken from.
-#[allow(dead_code)] // VM surface; delete with the host view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ViewState {
     pub filters: Vec<ViewFilter>,
@@ -115,7 +80,6 @@ pub struct ViewState {
 }
 
 /// The complete observable state of the menu.
-#[allow(dead_code)] // VM surface; delete with the host view.
 #[derive(Clone, Debug)]
 pub struct NamedViewVm {
     pub state: MenuState,
@@ -132,106 +96,22 @@ pub struct NamedViewVm {
     pub draft: Option<ViewState>,
 }
 
-// ---- Pure helpers (stand-ins for `lib/namedViews.ts`) ------------------------------------------
+pub use datazen_ui_api::{
+    named_view_scope_key as scope_key, normalize_view_name, normalized_name_key, read_view_filters,
+    view_names_equal, ViewFilterReadout as FilterReadout,
+};
 
-/// Trim a name and collapse every run of whitespace into one space.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn normalize_view_name(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn normalized_name_key(name: &str) -> String {
-    normalize_view_name(name).to_lowercase()
-}
-
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn view_names_equal(left: &str, right: &str) -> bool {
-    normalized_name_key(left) == normalized_name_key(right)
-}
-
-/// The tagged, collision-free identity of a scope.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn scope_key(scope: &NamedViewScope) -> String {
-    let part = |value: &Option<String>| match value {
-        None => "n:".to_owned(),
-        Some(text) => format!("s:{text}"),
-    };
-    format!(
-        "c:{}|d:{}|s:{}|t:{}",
-        scope.connection_id,
-        part(&scope.database),
-        part(&scope.schema),
-        scope.table
-    )
-}
-
-/// Default view first, then by normalized name, raw name and id.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
 pub fn sort_named_views(views: &[NamedView]) -> Vec<NamedView> {
     let mut sorted = views.to_vec();
-    sorted.sort_by(|a, b| {
-        if a.is_default != b.is_default {
-            return if a.is_default {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Greater
-            };
-        }
-        normalized_name_key(&a.name)
-            .cmp(&normalized_name_key(&b.name))
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    sorted.sort_by(NamedView::compare);
     sorted
 }
 
-fn contains_name(taken: &[String], name: &str) -> bool {
-    let key = normalized_name_key(name);
-    taken
-        .iter()
-        .any(|existing| normalized_name_key(existing) == key)
-}
-
-/// `"Users"`, `"Users (2)"`, … for a name an import must not duplicate.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
 pub fn resolve_import_name(name: &str, taken: &[String]) -> String {
-    let base = normalize_view_name(name);
-    if base.is_empty() || !contains_name(taken, &base) {
-        return base;
-    }
-    for suffix in 2..100_000u32 {
-        let candidate = format!("{base} ({suffix})");
-        if !contains_name(taken, &candidate) {
-            return candidate;
-        }
-    }
-    format!("{base} (imported)")
-}
-
-/// What reading a view's filters found.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub struct FilterReadout {
-    pub unknown_operators: Vec<String>,
-}
-
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
-pub fn read_view_filters(filters: &[ViewFilter]) -> FilterReadout {
-    let mut unknown = Vec::new();
-    for condition in filters {
-        if filter_operator_meta(&condition.operator).is_none()
-            && !unknown.contains(&condition.operator)
-        {
-            unknown.push(condition.operator.clone());
-        }
-    }
-    FilterReadout {
-        unknown_operators: unknown,
-    }
+    datazen_ui_api::ImportNames::new(taken.iter().map(String::as_str)).reserve(name)
 }
 
 /// A view of this state — a new view carries an empty id for the host to mint.
-#[allow(dead_code)] // helper; delete when namedViews.ts is ported.
 pub fn view_from_state(scope: &NamedViewScope, state: &ViewState, name: &str) -> NamedView {
     NamedView {
         id: String::new(),
@@ -261,14 +141,12 @@ fn replace_in_list(views: &mut Vec<NamedView>, saved: &NamedView) {
     }
     views.retain(|entry| entry.id != saved.id);
     views.push(saved.clone());
-    let sorted = sort_named_views(views);
-    *views = sorted;
+    views.sort_by(NamedView::compare);
 }
 
 // ---- The state machine -------------------------------------------------------------------------
 
 /// What the menu asks its host to do. No command is performed by the widget.
-#[allow(dead_code)] // VM surface; consumer: the host toolbar (not landed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NamedViewEffect {
     List(NamedViewScope),
@@ -283,7 +161,6 @@ pub enum NamedViewEffect {
 }
 
 /// A user intent. The view binds these to kit presses and field keys.
-#[allow(dead_code)] // VM surface; consumer: the host toolbar (not landed).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NamedViewAction {
     Trigger,
@@ -308,14 +185,14 @@ fn find_view<'a>(views: &'a [NamedView], id: &str) -> Option<&'a NamedView> {
     views.iter().find(|view| view.id == id)
 }
 
-fn scoped(vm: &NamedViewVm) -> Vec<NamedView> {
-    sort_named_views(
-        &vm.views
-            .iter()
-            .filter(|view| view.scope == vm.scope)
-            .cloned()
-            .collect::<Vec<_>>(),
-    )
+fn scoped(vm: &NamedViewVm) -> Vec<&NamedView> {
+    let mut views: Vec<_> = vm
+        .views
+        .iter()
+        .filter(|view| view.scope == vm.scope)
+        .collect();
+    views.sort_by(|a, b| a.compare(b));
+    views
 }
 
 fn is_name_taken(vm: &NamedViewVm, name: &str) -> bool {
@@ -326,7 +203,6 @@ fn is_name_taken(vm: &NamedViewVm, name: &str) -> bool {
 
 /// Apply one action. Returns the effects the host must perform; the VM already
 /// holds every synchronous transition so the next frame paints the new state.
-#[allow(dead_code)] // state machine; consumer: the host toolbar (not landed).
 pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffect> {
     match action {
         NamedViewAction::Trigger => {
@@ -393,10 +269,10 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
             if name.is_empty() || view_names_equal(&view.name, &name) {
                 return Vec::new();
             }
-            let conflict = scoped(vm)
+            if scoped(vm)
                 .into_iter()
-                .find(|entry| entry.id != id && view_names_equal(&entry.name, &name));
-            if let Some(conflict) = conflict {
+                .any(|entry| entry.id != id && view_names_equal(&entry.name, &name))
+            {
                 return vec![NamedViewEffect::ConfirmOverwrite {
                     view,
                     new_name: name,
@@ -458,7 +334,7 @@ pub fn step(vm: &mut NamedViewVm, action: NamedViewAction) -> Vec<NamedViewEffec
                     .into_iter()
                     .find(|entry| entry.id != view.id && view_names_equal(&entry.name, &name));
                 let takeover_id = conflict
-                    .map(|entry| entry.id)
+                    .map(|entry| entry.id.clone())
                     .unwrap_or_else(|| view.id.clone());
                 return vec![
                     NamedViewEffect::Save(NamedView {
@@ -493,14 +369,15 @@ pub(crate) fn close(vm: &mut NamedViewVm) {
 }
 
 /// The list command answered.
-#[allow(dead_code)] // host result hook; delete with the host view.
+// host result hook; delete with the host view.
 pub fn on_list(vm: &mut NamedViewVm, views: Vec<NamedView>) {
-    vm.views = sort_named_views(&views);
+    vm.views = views;
+    vm.views.sort_by(NamedView::compare);
     vm.state = MenuState::List;
 }
 
 /// A save command answered.
-#[allow(dead_code)] // host result hook; delete with the host view.
+// host result hook; delete with the host view.
 pub fn on_save(vm: &mut NamedViewVm, saved: NamedView) {
     replace_in_list(&mut vm.views, &saved);
     vm.state = MenuState::List;
@@ -508,14 +385,15 @@ pub fn on_save(vm: &mut NamedViewVm, saved: NamedView) {
 }
 
 /// A remove command answered.
-#[allow(dead_code)] // host result hook; delete with the host view.
+// host result hook; delete with the host view.
 pub fn on_remove(vm: &mut NamedViewVm, remaining: Vec<NamedView>) {
-    vm.views = sort_named_views(&remaining);
+    vm.views = remaining;
+    vm.views.sort_by(NamedView::compare);
     vm.state = MenuState::List;
 }
 
 /// A command failed.
-#[allow(dead_code)] // host result hook; delete with the host view.
+// host result hook; delete with the host view.
 pub fn on_error(vm: &mut NamedViewVm, message: String) {
     let classified = if message.contains("grid.view.nameExists") {
         t("filter.view.errorNameExists").to_owned()
@@ -527,9 +405,10 @@ pub fn on_error(vm: &mut NamedViewVm, message: String) {
 }
 
 /// An import file was read: dedupe names and report what the host must save.
-#[allow(dead_code)] // host result hook; delete with the host view.
+// host result hook; delete with the host view.
 pub fn on_import(vm: &mut NamedViewVm, incoming: Vec<NamedView>) -> Vec<NamedViewEffect> {
-    let mut taken: Vec<String> = scoped(vm).into_iter().map(|view| view.name).collect();
+    let mut taken =
+        datazen_ui_api::ImportNames::new(scoped(vm).into_iter().map(|view| view.name.as_str()));
     let mut effects = Vec::new();
     let mut imported = 0usize;
     for entry in incoming {
@@ -545,8 +424,7 @@ pub fn on_import(vm: &mut NamedViewVm, incoming: Vec<NamedView>) -> Vec<NamedVie
             vm.state = MenuState::Error;
             return effects;
         }
-        let name = resolve_import_name(&entry.name, &taken);
-        taken.push(name.clone());
+        let name = taken.reserve(&entry.name);
         let record = NamedView {
             name,
             scope: vm.scope.clone(),
@@ -563,9 +441,3 @@ pub fn on_import(vm: &mut NamedViewVm, incoming: Vec<NamedView>) -> Vec<NamedVie
 mod view;
 
 pub use view::NamedViewMenu;
-
-// Leftover L1 (removal stage): when the filter table view mounts this menu,
-// keep the VM in its state slice, bind the two text accessors and translate the
-// effects to the host's named-view commands. No IPC, timer or thread is created
-// here. The export content is a deterministic stand-in until a Rust
-// `buildNamedViewExport` lands; the confirm dialogs are effects for the host.

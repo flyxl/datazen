@@ -1,11 +1,14 @@
 //! An optional, reviewed global settings write for the qualified Native
 //! renderer. No render, mount, departure or cancellation writes the setting.
-use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::on_activate};
 use datazen_ui_api::{
     native_table_time_display::{SettingsReview, SettingsSave, SettingsView, SettingsWriteError},
     BuiltinLanguage,
 };
-use rune::{col, row, text, El, Key, Mods, Tx};
+use rune::{row, El, Key, Mods, Tx};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 const START: &str = "settings-time-display-review";
@@ -173,12 +176,8 @@ fn action(
     if ghost {
         button = button.variant(ButtonVariant::Ghost);
     }
-    focused_enter(
-        button
-            .build(k)
-            .key(key)
-            .focusable(true)
-            .on_press_tx(callback),
+    on_activate(
+        button.build_keyed(k, key).focusable(true),
         key.to_owned(),
         callback,
     )
@@ -227,20 +226,15 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
         ),
     };
     let prose = |key: &'static str, value: &'static str| {
-        text(value)
+        k.muted_text(value, k.ty.ui_compact)
             .key(key)
-            .font(k.ty.ui_compact)
-            .color(k.c.text_muted)
             .w_full()
             .wrap()
     };
     let panel = &state.settings_content.native_time_display;
     let serial = panel.route_serial;
-    let mut body = col()
-        .key("settings-time-display")
-        .w_full()
-        .gap(8.0)
-        .child(text(title).font(k.ty.ui_medium).color(k.c.text_base))
+    let mut body = layout::stack("settings-time-display", 8.0)
+        .child(k.base_text(title, k.ty.ui_medium))
         .child(prose("settings-time-display-scope", scope));
     let SettingsView::Writable { enabled } = status else {
         let refused = match language {
@@ -267,10 +261,7 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
             (Zh, false) => "待保存：关闭时间显示。",
         };
         body = body.child(
-            col()
-                .key("settings-time-display-draft")
-                .w_full()
-                .gap(6.0)
+            layout::stack("settings-time-display-draft", 6.0)
                 .child(prose("settings-time-display-pending", draft).role("status"))
                 .child(
                     row()
@@ -370,30 +361,24 @@ mod tests {
         }
     }
 
-    impl DesktopAdapter for Port {
+    datazen_ui_api::default_desktop_ports!(Port, except PreferencesPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Port {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
-        fn read_table_page(
-            &mut self,
-            _: &str,
-            _: u32,
-            _: u32,
-            _: Option<&ColumnSort>,
-            _: Option<&ColumnFilter>,
-        ) -> Result<TablePage, String> {
-            Err("not used".into())
-        }
-        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-            panic!("Settings consent cannot write table cells")
-        }
+    }
+
+    impl datazen_ui_api::ports::PreferencesPort for Port {
         fn read_native_time_display_settings(&self) -> Option<SettingsView> {
             self.view.get()
         }
+
         fn refresh_native_time_display_settings(&mut self) -> Option<SettingsView> {
             self.calls.borrow_mut().push(Call::Refresh);
             self.view.get()
         }
+
         fn begin_native_time_display_settings_review(
             &mut self,
         ) -> Result<SettingsReview, SettingsWriteError> {
@@ -408,6 +393,7 @@ mod tests {
             self.calls.borrow_mut().push(Call::Review(revision));
             Ok(review)
         }
+
         fn retire_native_time_display_settings_review(&mut self, revision: SettingsRevision) {
             if self
                 .pending
@@ -418,6 +404,7 @@ mod tests {
                 self.calls.borrow_mut().push(Call::Retire(revision));
             }
         }
+
         fn write_native_time_display_settings(
             &mut self,
             revision: SettingsRevision,
@@ -436,6 +423,25 @@ mod tests {
             Ok(SettingsSave::Saved { enabled })
         }
     }
+
+    impl datazen_ui_api::ports::TablePort for Port {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err("not used".into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("Settings consent cannot write table cells")
+        }
+    }
+
+    impl DesktopAdapter for Port {}
 
     fn draw(rt: &mut Runtime<AppState>) {
         rt.invalidate();

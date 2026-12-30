@@ -22,6 +22,7 @@ mod native_column_presentation_snapshot;
 pub(crate) mod native_column_stats;
 pub(crate) mod native_export;
 pub(crate) mod quick_filter;
+pub(crate) mod result_edit;
 pub(crate) mod table_toolbar;
 pub(crate) use close_tab::clean_focused_table_close_target;
 
@@ -32,7 +33,6 @@ mod model;
 mod quick_look;
 mod quick_look_binary;
 mod quick_look_structured;
-pub(crate) mod scrollbars;
 mod view;
 mod view_grid_controls;
 
@@ -45,6 +45,7 @@ mod tests;
 
 pub use input::on_key;
 pub(crate) use input::on_table_key;
+pub use model::find::{FindOperator, FindQuery};
 pub use model::{DataGrid, COL_COUNT, COL_W, COL_WINDOW, GUTTER_W, ROW_COUNT, ROW_H};
 pub use view::{panel, result_panel, GridSlot};
 

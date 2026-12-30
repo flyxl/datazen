@@ -11,6 +11,7 @@ mod list;
 #[allow(unused_imports)]
 pub use exec::execute_redis_command;
 
+use crate::profile::requests::DATABASE_COUNTS;
 use datazen_driver_api::{
     execute_command_definition, query_command_definition, query_stream_command_definition,
     schema_catalog_command_definitions, CommandCategory, DriverCommandDefinition,
@@ -32,11 +33,11 @@ fn redis_command_metadata(id: &str) -> DriverCommandMetadata {
         }
         "dump_keys" | "restore_keys" => CommandCategory::Io,
         "flush_db" | "flush_all" | "slowlog_reset" => CommandCategory::Admin,
-        "scan_keys" | "get_key" | "get_key_raw" | "list_range" | "db_sizes" | "list_children"
-        | "info" | "memory_sample" | "slowlog_get" | "modules_list" | "cluster_nodes"
-        | "count_matching" | "key_probe" | "scan_values" | "scan_abort" | "decode_value"
-        | "monitor_start" | "monitor_stop" | "monitor_get_buffer" | "type_distribution"
-        | "key_object_info" => CommandCategory::Observe,
+        "scan_keys" | "get_key" | "get_key_raw" | "list_range" | DATABASE_COUNTS
+        | "list_children" | "info" | "memory_sample" | "slowlog_get" | "modules_list"
+        | "cluster_nodes" | "count_matching" | "key_probe" | "scan_values" | "scan_abort"
+        | "decode_value" | "monitor_start" | "monitor_stop" | "monitor_get_buffer"
+        | "type_distribution" | "key_object_info" => CommandCategory::Observe,
         _ => CommandCategory::Mutate,
     };
     let mut metadata = DriverCommandMetadata {
@@ -105,7 +106,7 @@ pub fn redis_command_definitions() -> Vec<DriverCommandDefinition> {
             ),
         ),
         cmd(
-            "db_sizes",
+            crate::profile::requests::DATABASE_COUNTS,
             "DB Sizes",
             "Fetch key counts for every database (SELECT + DBSIZE)",
             "redis:allow-info",

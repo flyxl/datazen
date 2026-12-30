@@ -1,6 +1,6 @@
 use datazen_ui_api::native_transfer::TransferSide;
 use datazen_ui_api::{resolve_action_note, ActivePairing, SyncPairingPath, TranslateFn};
-use rune::{col, text, El, TextStyle};
+use rune::{col, text, El};
 
 use crate::{
     components::migration::migration_endpoints_bar::{
@@ -14,14 +14,9 @@ use crate::{
 
 use super::{wizard_profiles, wizard_sql_file};
 
-pub(super) fn view(
-    state: &AppState,
-    prefix: &str,
-    dark: bool,
-    width: f32,
-    layer: &mut Vec<El>,
-) -> El {
+pub(super) fn view(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
     let transfer = &state.native_transfer;
+    let prefix = transfer.tool.wizard().prefix;
     let is_transfer = transfer.tool == NativeTool::Transfer;
     let profiles = super::available_profiles(state);
     let file = is_transfer && transfer.sql_file.active;
@@ -40,48 +35,29 @@ pub(super) fn view(
             EndpointOption::new(&profile.id, format!("{label} ({})", profile.engine))
         })
         .collect();
-    let sync_source = transfer
-        .source
-        .active
-        .as_ref()
-        .and_then(|choice| {
-            profiles
-                .iter()
-                .find(|profile| profile.id == choice.connection_id)
-        })
-        .filter(|_| is_sync);
+    let profile = |side| {
+        let choice = transfer.side(side).active.as_ref()?;
+        profiles
+            .iter()
+            .find(|profile| profile.id == choice.connection_id)
+    };
+    let source = profile(TransferSide::Source).filter(|_| is_sync);
     let supported_target = |engine: &str| {
-        sync_source.is_none_or(|source| {
+        source.is_none_or(|source| {
             state
                 .desktop
                 .supports_native_data_sync_pair(&source.engine, engine)
         })
     };
-    let action_note = if is_sync {
-        transfer
-            .source
-            .active
-            .as_ref()
-            .zip(transfer.target.active.as_ref())
-            .and_then(|(source, target)| {
-                let source = profiles
-                    .iter()
-                    .find(|profile| profile.id == source.connection_id)?;
-                let target = profiles
-                    .iter()
-                    .find(|profile| profile.id == target.connection_id)?;
-                let pairing = ActivePairing {
-                    supported: state
-                        .desktop
-                        .supports_native_data_sync_pair(&source.engine, &target.engine),
-                    path: SyncPairingPath::Direct,
-                };
-                let translate: &TranslateFn<'_> = &|key, _args| t(key).to_owned();
-                resolve_action_note(Some(&pairing), false, translate)
-            })
-    } else {
-        None
-    };
+    let action_note = source.and_then(|_| {
+        let target = profile(TransferSide::Target)?;
+        let pairing = ActivePairing {
+            supported: supported_target(&target.engine),
+            path: SyncPairingPath::Direct,
+        };
+        let translate: &TranslateFn<'_> = &|key, _args| t(key).to_owned();
+        resolve_action_note(Some(&pairing), false, translate)
+    });
     let target_options: Vec<_> = profiles
         .iter()
         .zip(&options)
@@ -195,7 +171,7 @@ pub(super) fn view(
         (transfer.source.loading || transfer.target.loading).then(|| {
             text(t("common.loading"))
                 .role("status")
-                .font(TextStyle::new(12.0, 400.0).lh(16.0))
+                .font(crate::ui::typography::SMALL)
                 .color(colors(dark).fg_muted)
         }),
     )

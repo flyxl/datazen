@@ -21,14 +21,17 @@
 //! `-success`, `-database`, `-privileges`, `-privilege-<n>`, `-select-all`,
 //! `-grant-option`, `-skip`, `-error`.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
 use std::rc::Rc;
 
 use rune::tok::Family;
-use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El, TextEdit, TextStyle, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::components::admin::{PrivilegeGroup, PrivilegeSelector};
 use crate::i18n::t;
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
@@ -44,7 +47,6 @@ const USER_FIELD_TEXT: TextStyle = TextStyle::new(13.0, 400.0)
     .family(Family::SystemMono);
 
 /// React's `step` state.
-#[allow(dead_code)] // VM surface; consumed by the host result feed (not landed).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CreateUserStep {
     #[default]
@@ -54,7 +56,6 @@ pub enum CreateUserStep {
 
 /// Host calls the two steps emit. The host owns `dbSessionId` and the command
 /// names; the actions carry only the form values.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CreateUserAction {
     Close,
@@ -77,7 +78,6 @@ pub enum CreateUserAction {
 }
 
 /// All `useState` values plus the host-supplied fact snapshot.
-#[allow(dead_code)] // VM surface; owned by the host until the driver definition lands.
 #[derive(Clone, Debug, Default)]
 pub struct CreateUserState {
     pub username: TextEdit,
@@ -104,7 +104,6 @@ pub struct CreateUserState {
 
 impl CreateUserState {
     /// React `resetForm`.
-    #[allow(dead_code)] // consumer: the dialog host result feed (not landed); remove when wired.
     pub fn reset(&mut self) {
         *self = Self {
             privileges: self.privileges.clone(),
@@ -156,7 +155,6 @@ impl CreateUserState {
     }
 
     /// Resolve the create answer: success advances to the grant step.
-    #[allow(dead_code)] // consumer: the host create-user result feed (not landed); remove when wired.
     pub fn apply_create(
         &mut self,
         result: Result<(), String>,
@@ -192,7 +190,6 @@ impl CreateUserState {
     }
 
     /// Resolve the grant answer: success resets and reports creation.
-    #[allow(dead_code)] // consumer: the host create-user result feed (not landed); remove when wired.
     pub fn apply_grant(&mut self, result: Result<(), String>) -> Vec<CreateUserAction> {
         self.running = false;
         match result {
@@ -228,20 +225,7 @@ impl CreateUserState {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, CreateUserAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: CreateUserAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Render the dialog into `layer`. The open gate is applied by the slot host.
-#[allow(dead_code)] // consumer: content_view_dialogs slot (wired by T286).
 pub fn build<S: 'static>(
     state: &CreateUserState,
     context: Option<&str>,
@@ -284,7 +268,7 @@ pub fn build<S: 'static>(
         }
     };
 
-    let mut root = col().key(ROOT).w_full().min_w(0.0).gap(12.0);
+    let mut root = crate::ui::layout::flexible_stack(ROOT, 12.0);
     if is_create {
         root = build_create_body(root, state, state_edit.clone(), &submit, dark);
     } else {
@@ -300,13 +284,7 @@ pub fn build<S: 'static>(
         .fit()
         .width(448.0)
         .body_max_height(320.0)
-        .child(
-            row()
-                .key(format!("{ROOT}-body"))
-                .w_full()
-                .min_w(0.0)
-                .child(root),
-        );
+        .child(crate::ui::layout::flexible_row(format!("{ROOT}-body")).child(root));
     if let Some(context) = context {
         dialog = dialog.child(text(context).key(format!("{ROOT}-context")).wrap());
     }
@@ -314,16 +292,11 @@ pub fn build<S: 'static>(
     let close = emit(&on_action, CreateUserAction::Close);
     if is_create {
         dialog = dialog.footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.cancel"), ButtonVariant::GhostMuted)
                 .on_press(close.clone())
-                .build(k)
-                .key(format!("{ROOT}-cancel")),
+                .build_keyed(k, format!("{ROOT}-cancel")),
         );
-        let mut confirm = Button::new(t("common.createUser"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::ExtraLarge)
+        let mut confirm = button::extra_large(t("common.createUser"), ButtonVariant::Neutral)
             .disabled(state.username.text.trim().is_empty() || state.running)
             .on_press(move |s: &mut S| submit(s));
         if state.running {
@@ -339,11 +312,7 @@ pub fn build<S: 'static>(
                     .child(text(t("common.createUser")).font(font).color(ink))
             });
         }
-        dialog = dialog.footer(
-            confirm
-                .build(&primary_kit(dark))
-                .key(format!("{ROOT}-confirm")),
-        );
+        dialog = dialog.footer(confirm.build_keyed(&primary_kit(dark), format!("{ROOT}-confirm")));
     } else {
         let skip = {
             let state_edit = state_edit.clone();
@@ -359,18 +328,14 @@ pub fn build<S: 'static>(
             }
         };
         dialog = dialog.footer(
-            Button::new(t("common.skip"))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.skip"), ButtonVariant::GhostMuted)
                 .on_press(skip)
-                .build(k)
-                .key(format!("{ROOT}-skip")),
+                .build_keyed(k, format!("{ROOT}-skip")),
         );
-        let mut confirm = Button::new(t("createUser.createAndGrant"))
-            .variant(ButtonVariant::Neutral)
-            .control_size(ControlSize::ExtraLarge)
-            .disabled(state.selected_privileges.is_empty() || state.running)
-            .on_press(move |s: &mut S| submit(s));
+        let mut confirm =
+            button::extra_large(t("createUser.createAndGrant"), ButtonVariant::Neutral)
+                .disabled(state.selected_privileges.is_empty() || state.running)
+                .on_press(move |s: &mut S| submit(s));
         if state.running {
             confirm = confirm.label_with(move |font, ink| {
                 row()
@@ -384,11 +349,7 @@ pub fn build<S: 'static>(
                     .child(text(t("createUser.createAndGrant")).font(font).color(ink))
             });
         }
-        dialog = dialog.footer(
-            confirm
-                .build(&primary_kit(dark))
-                .key(format!("{ROOT}-confirm")),
-        );
+        dialog = dialog.footer(confirm.build_keyed(&primary_kit(dark), format!("{ROOT}-confirm")));
     }
     dialog.on_close::<S>(close).build(k, layer);
 }
@@ -405,9 +366,7 @@ fn build_create_body<S: 'static>(
         .text_style(USER_FIELD_TEXT)
         .height(36.0)
         .pad_x(12.0)
-        .radius(9.0)
-        .fill(k.c.surface_raised_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 9.0, k.c.surface_raised_base)
         .placeholder("new_user")
         .label(t("createUser.username"));
     if let Some(state_edit) = state_edit.clone() {
@@ -438,9 +397,7 @@ fn build_create_body<S: 'static>(
         .text_style(USER_FIELD_TEXT)
         .height(36.0)
         .pad_x(12.0)
-        .radius(9.0)
-        .fill(k.c.surface_raised_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 9.0, k.c.surface_raised_base)
         .placeholder("••••••••")
         .label(t("createUser.password"))
         .secure();
@@ -513,9 +470,7 @@ fn build_grant_body<S: 'static>(
         .child(db_sel.build(&kit(dark), layer));
 
     if !state.privileges.is_empty() {
-        let mut privileges_row = row()
-            .key(format!("{ROOT}-privileges"))
-            .w_full()
+        let mut privileges_row = crate::ui::layout::full_row(format!("{ROOT}-privileges"))
             .child(text(t("createUser.privileges")).wrap());
         if let Some(state_edit) = state_edit.clone() {
             let select_all = {
@@ -563,7 +518,6 @@ fn build_grant_body<S: 'static>(
 }
 
 /// Snapshot entry point for the T223 slot: the host owns no form state there.
-#[allow(dead_code)] // consumer: content_view_dialogs slot; remove when the host wires form state.
 pub fn build_snapshot<S: 'static>(
     state: &CreateUserState,
     context: Option<&str>,

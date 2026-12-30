@@ -1,29 +1,6 @@
-//! The value shapes a filter condition carries, ported 1:1 from
-//! `packages/frontend/src/components/filter/filterValues.ts`.
-//!
-//! A condition's value is one shape per operator, but older drafts (and the
-//! back end's comma separated compatibility form) carry the same information in
-//! a string. The panel reads both forms, so the parsing lives in **one** place:
-//! the editor and the summary must never disagree about what a value says.
-//!
-//! ## Home
-//!
-//! This is T216's permanent home for the React `filterValues.ts` contract. The
-//! typed [`FilterValue`] mirror maps onto React's `Value` forms as follows:
-//!
-//! | React `Value`            | Rune `FilterValue`     |
-//! |--------------------------|------------------------|
-//! | `null` / `undefined`     | `None`                 |
-//! | scalar (`string`/number)  | `Single(text)`         |
-//! | array                     | `Tokens(..)` / `Pair(..)` |
-//!
-//! The two functions below preserve React's exact boundary behaviour: an array
-//! keeps every entry (including empty strings), a comma string is split,
-//! trimmed and has its empty parts dropped, and `null` is always empty.
+//! Value conversion used by both operator changes and summary labels.
 
-use super::filter_condition_chip::FilterValue;
-
-use super::filter_operators::split_tokens;
+use super::filter_types::FilterValue;
 
 /// The value of a set operator (`in` / `notIn`) as a list of strings.
 pub fn to_tokens(value: &FilterValue) -> Vec<String> {
@@ -31,7 +8,12 @@ pub fn to_tokens(value: &FilterValue) -> Vec<String> {
         FilterValue::Tokens(tokens) => tokens.clone(),
         // React treats an array as the list itself, whatever produced it.
         FilterValue::Pair(lower, upper) => vec![lower.clone(), upper.clone()],
-        FilterValue::Single(text) => split_tokens(text),
+        FilterValue::Single(text) => text
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect(),
         FilterValue::None => Vec::new(),
     }
 }

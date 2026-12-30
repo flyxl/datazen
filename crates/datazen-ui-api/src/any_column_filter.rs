@@ -29,21 +29,18 @@
 //!   string — never a cast, never a driver-specific expression. This is a
 //!   soft "match any column" question, not an irreversible hard filter.
 //! - `FilterCondition`, `ColumnSchema`, `Value`, `CellTypeHints` and the
-//!   scope/group vocabulary are reused from this crate's existing ports;
-//!   the small type-resolution projection this file needs lives in
-//!   [`cell_types`] because `cellTypes.ts`/`valueSearch.ts` have not landed
-//!   in this crate yet (see that submodule's ownership note).
+//!   scope/group vocabulary use the same type rules as the grid.
 //! - No production `unwrap`/`expect`: the lookup is an exhaustive `match`
 //!   on the closed scope enum, and all collection walks are plain loops.
 
-mod cell_types;
+mod scope;
 
+use crate::cell_types::{resolve_cell_type, CellTypeHints};
+#[cfg(test)]
+use crate::cell_types::{CellType, CellTypeMatch, CellTypeRule};
 use crate::connection_types::{ColumnSchema, Value};
 use crate::filter_types::{FilterCondition, FilterConnector, FilterOperator};
-pub use cell_types::{
-    resolve_cell_type, CellType, CellTypeHints, CellTypeMatch, CellTypeRule, ValueSearchTypeGroup,
-    ValueSearchTypeScope, DEFAULT_CELL_TYPE_RULES,
-};
+pub use scope::{ValueSearchTypeGroup, ValueSearchTypeScope};
 
 /// What the expansion produced: the conditions, and what it left out.
 // `FilterCondition` carries a `Value` (serde_json::Value, not `Eq` because
@@ -96,7 +93,7 @@ pub fn expand_any_column_filter(
     value: &str,
     options: &AnyColumnFilterOptions,
 ) -> AnyColumnExpansion {
-    let searchable = cell_types::cell_types_for_scope(scope_for_groups(&options.groups));
+    let searchable = scope::cell_types_for_scope(scope_for_groups(&options.groups));
     let trimmed = value.trim();
     let mut conditions = Vec::new();
     let mut searchable_columns = Vec::new();
@@ -147,6 +144,30 @@ mod tests {
             is_auto_increment: None,
             comment: None,
         }
+    }
+
+    #[test]
+    fn unicode_override_controls_searchability_in_any_column_filter() {
+        let columns = [column("status", " état ")];
+        let mut options = AnyColumnFilterOptions {
+            hints: Some(CellTypeHints {
+                overrides: vec![CellTypeRule {
+                    match_kind: CellTypeMatch::Exact,
+                    pattern: "ÉTAT",
+                    cell_type: CellType::Number,
+                }],
+                ..CellTypeHints::default()
+            }),
+            ..AnyColumnFilterOptions::default()
+        };
+        let text_only = expand_any_column_filter(&columns, "7", &options);
+        assert_eq!(text_only.skipped_columns, ["status"]);
+        assert!(text_only.conditions.is_empty());
+
+        options.groups.push(ValueSearchTypeGroup::Number);
+        let numeric = expand_any_column_filter(&columns, "7", &options);
+        assert_eq!(numeric.searchable_columns, ["status"]);
+        assert_eq!(numeric.conditions.len(), 1);
     }
 
     fn sample_columns() -> Vec<ColumnSchema> {

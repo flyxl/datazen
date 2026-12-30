@@ -14,10 +14,13 @@
 //! The Native Navigator host mounts the grant form and mutation confirmations
 //! in the shared modal layer so the privilege tree stays in the background.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_REFRESH};
@@ -51,7 +54,7 @@ pub fn privilege_view<S: 'static>(
     grant_db_edit: Option<EditFn<S>>,
 ) -> El {
     let k = kit(dark);
-    let mut root = col().key("privilege-view-root").w_full().h_full().gap(0.0);
+    let mut root = layout::full_column("privilege-view-root").h_full().gap(0.0);
 
     // Header: title, view-mode switch, grant and refresh actions.
     let by_user_active = vm.view_mode == ViewMode::ByUser;
@@ -123,26 +126,16 @@ pub fn privilege_view<S: 'static>(
             grant_action(s, PrivilegeAction::OpenGrantDialog(None));
             tx.focus("priv-grant-user", tx.by_keys());
         };
-        grant_button = crate::ui::dialog::focused_enter(
-            grant_button.on_press_tx(open.clone()),
-            "priv-grant-open".into(),
-            open,
-        );
+        grant_button = crate::ui::dialog::on_activate(grant_button, "priv-grant-open".into(), open);
         refresh_button =
             refresh_button.on_press(move |s: &mut S| on_action(s, PrivilegeAction::Load));
     }
     root = root.child(
-        row()
-            .key("priv-header")
-            .w_full()
+        layout::full_row("priv-header")
             .h(36.0)
             .gap(8.0)
             .center_y()
-            .child(
-                text(t("privileges.title"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_base),
-            )
+            .child(typography::body(k, t("privileges.title")))
             .child(row().grow(1.0))
             .child(
                 row()
@@ -157,20 +150,13 @@ pub fn privilege_view<S: 'static>(
 
     if vm.loading {
         root = root.child(
-            row().key("priv-loading").w_full().gap(6.0).child(
-                text(t("common.loading"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            ),
+            layout::full_row("priv-loading")
+                .gap(6.0)
+                .child(typography::caption(k, t("common.loading"))),
         );
     }
     if let Some(error) = &vm.error {
-        root = root.child(
-            text(error.clone())
-                .key("priv-error")
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg),
-        );
+        root = root.child(typography::error_caption(k, error.clone()).key("priv-error"));
     }
 
     if !vm.loading && vm.error.is_none() {
@@ -204,9 +190,7 @@ pub fn privilege_view<S: 'static>(
     if let Some(accessor) = sql_edit.clone() {
         sql_field = sql_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
     }
-    let mut execute = Button::new(t("query.execute"))
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::Small)
+    let mut execute = button::small(t("query.execute"), ButtonVariant::Contrast)
         .disabled(vm.running || vm.sql.text.trim().is_empty());
     if let Some(on_action) = host.on_action.clone() {
         let (sql, database) = (vm.sql.text.clone(), vm.database.clone());
@@ -221,26 +205,17 @@ pub fn privilege_view<S: 'static>(
         });
     }
     root = root.child(
-        col()
-            .key("priv-sql-box")
-            .w_full()
-            .gap(6.0)
-            .child(
-                text(t("privileges.sqlHint"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            )
+        layout::stack("priv-sql-box", 6.0)
+            .child(typography::caption(k, t("privileges.sqlHint")))
             .child(sql_field.build(dark))
             .child(
                 row()
                     .w_full()
                     .gap(8.0)
-                    .child(execute.build(k).key("priv-sql-execute"))
+                    .child(execute.build_keyed(k, "priv-sql-execute"))
                     .child(
-                        text(vm.run_message.clone().unwrap_or_default())
-                            .key("priv-run-message")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        typography::caption(k, vm.run_message.clone().unwrap_or_default())
+                            .key("priv-run-message"),
                     ),
             ),
     );

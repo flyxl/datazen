@@ -1,7 +1,10 @@
 //! Per-database driver resource close for the Native Navigator menu.
 
-use super::{LiveSession, QueuedSqlAdmission};
-use datazen_driver_api::{ConnectionHandle, DatabaseDriver, DriverCategory};
+use super::{
+    sql_jobs::{Access, SqlAction},
+    LiveSession, QueuedSqlAdmission,
+};
+use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
 use datazen_ui_api::NativeQueryToolTarget;
 use std::sync::{Arc, Mutex};
 
@@ -11,23 +14,6 @@ const CHANGED: &str = "The active database connection changed. Reopen the menu a
 const FAILED: &str =
     "The database connection could not be closed. Check the connection and try again.";
 
-fn admission_matches(admission: &QueuedSqlAdmission, session: &LiveSession) -> bool {
-    match admission {
-        QueuedSqlAdmission::Legacy => true,
-        QueuedSqlAdmission::Unavailable => false,
-        QueuedSqlAdmission::ExactSql(expected) => {
-            &QueuedSqlAdmission::snapshot(session) == expected
-        }
-        QueuedSqlAdmission::ExactAsk {
-            owner,
-            default_database,
-        } => {
-            QueuedSqlAdmission::snapshot(session).as_ref() == Some(owner)
-                && session.database.as_ref() == Some(default_database)
-        }
-    }
-}
-
 fn current_driver(
     live: &Mutex<LiveSession>,
     target: &NativeQueryToolTarget,
@@ -35,26 +21,11 @@ fn current_driver(
     admission: Option<&QueuedSqlAdmission>,
 ) -> Result<(Arc<dyn DatabaseDriver>, ConnectionHandle), &'static str> {
     let session = live.lock().map_err(|_| UNAVAILABLE)?;
-    if admission.is_some_and(|admission| !admission_matches(admission, &session)) {
-        return Err(CHANGED);
+    let driver = SqlAction {
+        unavailable: UNAVAILABLE,
+        changed: CHANGED,
     }
-    let driver = session.driver.as_ref().ok_or(UNAVAILABLE)?;
-    if session.kv.is_some() || driver.driver_category() != DriverCategory::Sql {
-        return Err(UNAVAILABLE);
-    }
-    if !session.is_open()
-        || database.trim().is_empty()
-        || session.generation != target.live_generation
-        || session.connection.as_deref() != Some(target.current.connection_id.as_str())
-        || session.database.as_deref() != Some(target.current.database.as_str())
-        || !session
-            .dashboard_databases
-            .iter()
-            .any(|known| known == database)
-        || !driver.driver_type().eq_ignore_ascii_case(&target.engine)
-    {
-        return Err(CHANGED);
-    }
+    .query_tool_driver(&session, admission, target, Some(database), Access::Close)?;
     Ok((Arc::clone(driver), session.handle.clone().ok_or(CHANGED)?))
 }
 

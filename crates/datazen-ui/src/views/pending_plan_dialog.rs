@@ -15,44 +15,22 @@
 //! `-warning-{i}`, ...) named after their React elements; the dialog base adds
 //! its own `-header` / `-body` / `-footer` keys.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{El, TextStyle, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
-use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::kit;
+use crate::ui::dialog::{on_activate, Dialog};
+use crate::ui::kit::{kit, KitBorder};
 
 pub const DIALOG_KEY: &str = "pending-plan-dialog";
 pub const CLOSE_KEY: &str = "pending-plan-close";
 
-/// React `PlannedStatement`, reduced to the two fields the preview reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlannedStatement {
-    pub sql_template: String,
-    pub parameter_summary: Vec<String>,
-}
-
-/// React `ChangeWarning`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ChangeWarning {
-    pub code: String,
-    pub message: String,
-}
-
-/// The `RowChangePlan` fields `PendingPlanDialog` reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RowChangePlanVm {
-    pub plan_id: String,
-    pub fingerprint: String,
-    /// `plan.table.table`.
-    pub table: String,
-    pub inserts: Vec<PlannedStatement>,
-    pub updates: Vec<PlannedStatement>,
-    pub deletes: Vec<PlannedStatement>,
-    pub warnings: Vec<ChangeWarning>,
-}
+pub use crate::state_def::result_edits::{ChangeWarning, PlannedStatement, RowChangePlanVm};
 
 impl RowChangePlanVm {
     /// React's `inserts ?? []` is always a list on the wire; the mirror is too.
@@ -121,8 +99,8 @@ pub(crate) fn mount<S: 'static>(
     let mut dialog_kit = kit(dark).clone();
     dialog_kit.c.bg_base = dialog_kit.c.layer_02;
     let k = &dialog_kit;
-    let text_xs = TextStyle::new(12.0, 400.0).lh(16.0);
-    let label_xs = TextStyle::new(12.0, 500.0).lh(16.0);
+    let text_xs = crate::ui::typography::SMALL;
+    let label_xs = crate::ui::typography::SMALL_MEDIUM;
     let mono_xs = TextStyle {
         size: 12.0,
         ..k.ty.mono
@@ -130,21 +108,14 @@ pub(crate) fn mount<S: 'static>(
     .lh(16.0);
 
     // ── Body: fingerprint, statement list and warnings ───────────────
-    let fingerprint = col()
-        .key("pending-plan-fingerprint-block")
-        .w_full()
-        .gap(4.0)
+    let fingerprint = layout::stack("pending-plan-fingerprint-block", 4.0)
         .child(
-            text(t("tableData.previewFingerprint"))
-                .key("pending-plan-fingerprint-label")
-                .font(label_xs)
-                .color(k.c.text_base),
+            k.base_text(t("tableData.previewFingerprint"), label_xs)
+                .key("pending-plan-fingerprint-label"),
         )
         .child(
-            text(plan.fingerprint.clone())
+            k.muted_text(plan.fingerprint.clone(), mono_xs)
                 .key("pending-plan-fingerprint")
-                .font(mono_xs)
-                .color(k.c.text_muted)
                 .w_full()
                 .px(8.0)
                 .py(4.0)
@@ -154,88 +125,65 @@ pub(crate) fn mount<S: 'static>(
         );
 
     let statements = plan.statements();
-    let mut sql_list = col().key("pending-plan-sql-list").w_full().gap(8.0);
+    let mut sql_list = layout::stack("pending-plan-sql-list", 8.0);
     if statements.is_empty() {
         sql_list = sql_list.child(
-            text(t("tableData.noPendingChanges"))
-                .key("pending-plan-no-changes")
-                .font(text_xs)
-                .color(k.c.text_muted),
+            k.muted_text(t("tableData.noPendingChanges"), text_xs)
+                .key("pending-plan-no-changes"),
         );
     }
     for (at, statement) in statements.iter().enumerate() {
-        let mut card = col()
-            .key(format!("pending-plan-statement-{at}"))
-            .w_full()
-            .min_w(0.0)
+        let mut card = layout::flexible_column(format!("pending-plan-statement-{at}"))
             .padding(8.0)
-            .radius(4.0)
-            .fill(k.c.page)
+            .framed(k, 4.0, k.c.page)
             .gap(4.0)
-            .border(1.0, k.c.border_base)
             .child(
-                text(statement.sql_template.clone())
+                k.muted_text(statement.sql_template.clone(), mono_xs)
                     .key(format!("pending-plan-statement-sql-{at}"))
-                    .font(mono_xs)
-                    .color(k.c.text_muted)
                     .wrap_anywhere()
                     .min_w(0.0),
             );
         if !statement.parameter_summary.is_empty() {
             card = card.child(
-                text(format!(
-                    "{}: {}",
-                    t("tableData.previewParameters"),
-                    statement.parameter_summary.join(", ")
-                ))
+                k.muted_text(
+                    format!(
+                        "{}: {}",
+                        t("tableData.previewParameters"),
+                        statement.parameter_summary.join(", ")
+                    ),
+                    text_xs,
+                )
                 .key(format!("pending-plan-statement-params-{at}"))
-                .font(text_xs)
-                .color(k.c.text_muted)
                 .wrap_anywhere()
                 .min_w(0.0),
             );
         }
         sql_list = sql_list.child(card);
     }
-    let sql_block = col()
-        .key("pending-plan-sql-block")
-        .w_full()
-        .gap(4.0)
+    let sql_block = layout::stack("pending-plan-sql-block", 4.0)
         .child(
-            text(t("tableData.previewSql"))
-                .key("pending-plan-sql-label")
-                .font(label_xs)
-                .color(k.c.text_base),
+            k.base_text(t("tableData.previewSql"), label_xs)
+                .key("pending-plan-sql-label"),
         )
         .child(sql_list);
 
-    let mut body = col()
-        .key("pending-plan-body-content")
-        .w_full()
-        .gap(12.0)
+    let mut body = layout::stack("pending-plan-body-content", 12.0)
         .child(fingerprint)
         .child(sql_block);
     if !plan.warnings.is_empty() {
-        let mut warnings = col()
-            .key("pending-plan-warnings")
-            .w_full()
-            .gap(4.0)
+        let mut warnings = layout::stack("pending-plan-warnings", 4.0)
             .padding(8.0)
             .radius(6.0)
             .fill(k.alpha(k.c.warning.fg, 0.10))
             .border(1.0, k.alpha(k.c.warning.fg, 0.30))
             .child(
-                text(t("tableData.previewWarnings"))
-                    .key("pending-plan-warnings-label")
-                    .font(label_xs)
-                    .color(k.c.warning.fg),
+                k.warning_text(t("tableData.previewWarnings"), label_xs)
+                    .key("pending-plan-warnings-label"),
             );
         for (at, warning) in plan.warnings.iter().enumerate() {
             warnings = warnings.child(
-                text(warning.message.clone())
+                k.warning_text(warning.message.clone(), label_xs)
                     .key(format!("pending-plan-warning-{at}"))
-                    .font(label_xs)
-                    .color(k.c.warning.fg)
                     .wrap_anywhere()
                     .min_w(0.0),
             );
@@ -243,14 +191,10 @@ pub(crate) fn mount<S: 'static>(
         body = body.child(warnings);
     }
 
-    let footer_close = focused_enter(
-        Button::new(t("common.close"))
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::Small)
-            .build(k)
-            .key(CLOSE_KEY)
-            .h(28.0)
-            .on_press_tx(close.clone()),
+    let footer_close = on_activate(
+        button::small(t("common.close"), ButtonVariant::Outline)
+            .build_keyed(k, CLOSE_KEY)
+            .h(28.0),
         CLOSE_KEY.into(),
         close.clone(),
     );

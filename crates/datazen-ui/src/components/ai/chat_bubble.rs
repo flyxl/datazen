@@ -93,19 +93,22 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use super::chat_actions::{activate, wire_button};
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, Key, KeyEvent, LoopSpec, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use rune::{col, text, Color, El, LoopSpec, TextEdit};
+use rune_kit::ButtonVariant;
 
 use super::ai_chat_panel::{AiQuestion, QuestionBlock, QuestionBlockState};
 use super::ai_message_content::{AiMessageCodeWiring, AiMessageContent};
 use crate::components::ai::ai_code_block_state::AiCodeBlockState;
 use crate::i18n::t;
 use crate::icons::{ICON_BOOK_OPEN, ICON_SPARKLES, ICON_TOOLS};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// React's `AiChatMessage` role (`types/ai.ts:446`).
@@ -117,44 +120,7 @@ pub enum AiChatRole {
     Tool,
 }
 
-/// React's `AiMemoryReference` (`types/ai.ts:286`): non-secret citation
-/// metadata for one memory injected into a chat run. Only `reference`,
-/// `subject`, `kind` and `scope` are displayed; `id` is kept because React
-/// keys the list rows `${id}-${reference}`, and `score` because a later
-/// slice may sort or filter on it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AiMemoryReference {
-    pub reference: String,
-    pub id: String,
-    pub subject: String,
-    pub kind: String,
-    pub scope: String,
-    pub score: f64,
-}
-
-impl AiMemoryReference {
-    pub fn new(
-        reference: impl Into<String>,
-        id: impl Into<String>,
-        subject: impl Into<String>,
-        kind: impl Into<String>,
-        scope: impl Into<String>,
-    ) -> Self {
-        Self {
-            reference: reference.into(),
-            id: id.into(),
-            subject: subject.into(),
-            kind: kind.into(),
-            scope: scope.into(),
-            score: 0.0,
-        }
-    }
-
-    pub fn score(mut self, score: f64) -> Self {
-        self.score = score;
-        self
-    }
-}
+pub use datazen_ui_api::AiMemoryReference;
 
 /// React's `AiChatMessage` (`types/ai.ts:446`): one chat turn. Only the
 /// fields `ChatBubble` reads are carried — `toolCalls`, `toolCallId`,
@@ -183,29 +149,12 @@ impl AiChatMessage {
         }
     }
 
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
-    }
-
-    pub fn reasoning(mut self, reasoning: impl Into<String>) -> Self {
-        self.reasoning = Some(reasoning.into());
-        self
-    }
-
-    pub fn questions(mut self, questions: Vec<AiQuestion>) -> Self {
-        self.questions = questions;
-        self
-    }
-
-    pub fn cancelled(mut self, cancelled: bool) -> Self {
-        self.cancelled = cancelled;
-        self
-    }
-
-    pub fn memory_used(mut self, memory_used: Vec<AiMemoryReference>) -> Self {
-        self.memory_used = memory_used;
-        self
+    crate::ui::setters! {
+        pub id: impl Into<String> => Into::into => Some;
+        pub reasoning: impl Into<String> => Into::into => Some;
+        pub questions: Vec<AiQuestion>;
+        pub cancelled: bool;
+        pub memory_used: Vec<AiMemoryReference>;
     }
 }
 
@@ -388,25 +337,48 @@ pub struct ChatBubble<'a, S: 'static> {
     is_streaming: bool,
     is_last_assistant: bool,
     sql_dialect: Option<String>,
-    on_insert_sql: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_run_code: Option<Rc<dyn Fn(&mut S, &str, &str)>>,
-    on_new_query: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_toggle_reasoning: Option<Rc<dyn Fn(&mut S)>>,
-    on_toggle_tool: Option<Rc<dyn Fn(&mut S)>>,
-    on_toggle_memory: Option<Rc<dyn Fn(&mut S)>>,
-    on_cite_memory: Option<Rc<dyn Fn(&mut S, &str)>>,
-    on_remember: Option<Rc<dyn Fn(&mut S, &AiChatMessage)>>,
     questions: Option<ChatBubbleQuestions<'a, S>>,
     /// T167: the `AiCodeBlock` event wiring for the message content's
     /// code segments. Without it the assistant content stays the plain
     /// placeholder (the panel wiring provides it in production).
     code_wiring: Option<AiMessageCodeWiring<S>>,
-    /// The host's clipboard write starter for a code segment's copy
-    /// button; forwarded to `AiMessageContent`'s `on_copy_code`.
-    on_copy_code: Option<Rc<dyn Fn(&mut S, String, u64)>>,
-    /// A markdown link press in the content; React's browser navigates
-    /// the `href`, the host decides here.
-    on_open_link: Option<Rc<dyn Fn(&mut S, String)>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for ChatBubble<'_, S> {
+        /// `AiMessageContent`'s `onInsertSql` (T169). Stored only; nothing in
+        /// this slice renders SQL or calls it.
+        on_insert_sql(&mut S, &str);
+        /// `AiMessageContent`'s `onRunCode` (T169). Stored only.
+        on_run_code(&mut S, &str, &str);
+        /// `AiMessageContent`'s `onNewQuery` (T169). Stored only.
+        on_new_query(&mut S, &str);
+        /// Called when the reasoning toggle is pressed; the caller drives
+        /// [`ChatBubbleState::toggle_reasoning`].
+        on_toggle_reasoning(&mut S);
+        /// Called when the tool-role toggle is pressed; the caller drives
+        /// [`ChatBubbleState::toggle_tool`].
+        on_toggle_tool(&mut S);
+        /// Called when the memory chip is pressed; the caller drives
+        /// [`ChatBubbleState::toggle_memory`].
+        on_toggle_memory(&mut S);
+        /// Called with a memory `reference` when a `#memory-<reference>`
+        /// citation inside the content is activated; the caller drives
+        /// [`ChatBubbleState::open_memory_citation`]. No element calls this
+        /// yet — the placeholder content has no links (see the module docs).
+        on_cite_memory(&mut S, &str);
+        /// Called with the message when the remember button is pressed; the
+        /// caller owns memory creation / persistence.
+        on_remember(&mut S, &AiChatMessage);
+        /// The host's clipboard write starter for a code segment's copy
+        /// button (React's `navigator.clipboard`); without it the copy button
+        /// renders but does nothing.
+        on_copy_code(&mut S, String, u64);
+        /// A markdown link press in the content (React's browser navigates
+        /// the `href`; the host opens it).
+        on_open_link(&mut S, String);
+    }
 }
 
 impl<'a, S: 'static> ChatBubble<'a, S> {
@@ -417,18 +389,9 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             is_streaming: false,
             is_last_assistant: false,
             sql_dialect: None,
-            on_insert_sql: None,
-            on_run_code: None,
-            on_new_query: None,
-            on_toggle_reasoning: None,
-            on_toggle_tool: None,
-            on_toggle_memory: None,
-            on_cite_memory: None,
-            on_remember: None,
+            callbacks: Default::default(),
             questions: None,
             code_wiring: None,
-            on_copy_code: None,
-            on_open_link: None,
         }
     }
 
@@ -442,92 +405,16 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         self
     }
 
-    /// The SQL dialect for `AiMessageContent`'s code blocks (T169). Stored
-    /// only until that slice lands.
-    pub fn sql_dialect(mut self, sql_dialect: impl Into<String>) -> Self {
-        self.sql_dialect = Some(sql_dialect.into());
-        self
-    }
-
-    /// `AiMessageContent`'s `onInsertSql` (T169). Stored only; nothing in
-    /// this slice renders SQL or calls it.
-    pub fn on_insert_sql(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_insert_sql = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onRunCode` (T169). Stored only.
-    pub fn on_run_code(mut self, f: impl Fn(&mut S, &str, &str) + 'static) -> Self {
-        self.on_run_code = Some(Rc::new(f));
-        self
-    }
-
-    /// `AiMessageContent`'s `onNewQuery` (T169). Stored only.
-    pub fn on_new_query(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_new_query = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the reasoning toggle is pressed; the caller drives
-    /// [`ChatBubbleState::toggle_reasoning`].
-    pub fn on_toggle_reasoning(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_reasoning = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the tool-role toggle is pressed; the caller drives
-    /// [`ChatBubbleState::toggle_tool`].
-    pub fn on_toggle_tool(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_tool = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the memory chip is pressed; the caller drives
-    /// [`ChatBubbleState::toggle_memory`].
-    pub fn on_toggle_memory(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_memory = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with a memory `reference` when a `#memory-<reference>`
-    /// citation inside the content is activated; the caller drives
-    /// [`ChatBubbleState::open_memory_citation`]. No element calls this
-    /// yet — the placeholder content has no links (see the module docs).
-    pub fn on_cite_memory(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_cite_memory = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the message when the remember button is pressed; the
-    /// caller owns memory creation / persistence.
-    pub fn on_remember(mut self, f: impl Fn(&mut S, &AiChatMessage) + 'static) -> Self {
-        self.on_remember = Some(Rc::new(f));
-        self
-    }
-
-    /// T167: the `AiCodeBlock` event wiring for the content's code
-    /// segments (`AiMessageCodeWiring`). With this set, the assistant
-    /// content renders through `AiMessageContent` (the placeholder goes
-    /// away); without it the placeholder stays, so un-wired callers
-    /// keep the exact pre-T167 rendering.
-    pub fn code_wiring(mut self, wiring: AiMessageCodeWiring<S>) -> Self {
-        self.code_wiring = Some(wiring);
-        self
-    }
-
-    /// The host's clipboard write starter for a code segment's copy
-    /// button (React's `navigator.clipboard`); without it the copy button
-    /// renders but does nothing.
-    pub fn on_copy_code(mut self, f: impl Fn(&mut S, String, u64) + 'static) -> Self {
-        self.on_copy_code = Some(Rc::new(f));
-        self
-    }
-
-    /// A markdown link press in the content (React's browser navigates
-    /// the `href`; the host opens it).
-    pub fn on_open_link(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_open_link = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The SQL dialect for `AiMessageContent`'s code blocks (T169). Stored
+        /// only until that slice lands.
+        pub sql_dialect: impl Into<String> => Into::into => Some;
+        /// T167: the `AiCodeBlock` event wiring for the content's code
+        /// segments (`AiMessageCodeWiring`). With this set, the assistant
+        /// content renders through `AiMessageContent` (the placeholder goes
+        /// away); without it the placeholder stays, so un-wired callers
+        /// keep the exact pre-T167 rendering.
+        pub code_wiring: AiMessageCodeWiring<S> => Some;
     }
 
     /// Wire S1's `QuestionBlock` under the bubble. The caller supplies the
@@ -548,27 +435,6 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             on_submit: Rc::new(on_submit),
         });
         self
-    }
-
-    /// Wire Space (kit `on_press`) and Enter on a built button element, the
-    /// way S1's chip and option buttons do — kit buttons fire on Space,
-    /// React's `<button>` fires on Enter too.
-    fn wire_button(el: El, action: &Option<Rc<dyn Fn(&mut S)>>) -> El {
-        let Some(action) = action else {
-            return el;
-        };
-        let press = Rc::clone(action);
-        let keyed = Rc::clone(action);
-        el.on_press(move |state: &mut S| press(state)).on_key(
-            move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                if event.key == Key::Enter {
-                    keyed(state);
-                    true
-                } else {
-                    false
-                }
-            },
-        )
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
@@ -593,23 +459,15 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             })
         );
         let label_text = label.clone();
-        let toggle = Self::wire_button(
-            Button::new(label)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+        let toggle = wire_button(
+            button::small(label, ButtonVariant::Ghost)
                 .icon(&ICON_TOOLS)
                 .expanded(!collapsed)
-                .label_with(move |font, _ink| text(label_text).font(font).color(k.c.text_muted))
-                .build(k)
-                .key("tool-role-toggle"),
-            &self.on_toggle_tool,
+                .label_with(move |font, _ink| k.muted_text(label_text, font))
+                .build_keyed(k, "tool-role-toggle"),
+            &self.callbacks.on_toggle_tool,
         );
-        let mut root = col()
-            .key("chat-bubble")
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
-            .child(toggle);
+        let mut root = crate::ui::layout::flexible_stack("chat-bubble", 4.0).child(toggle);
         if !collapsed {
             root = root.child(
                 col()
@@ -620,14 +478,10 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                     .gap(4.0)
                     .px(12.0)
                     .py(8.0)
-                    .radius(k.radius.md)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.layer_01)
+                    .framed(k, k.radius.md, k.c.layer_01)
                     .child(
-                        text(self.message.content.clone())
+                        typography::caption(k, self.message.content.clone())
                             .key("chat-bubble-tool-content-text")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
                             .wrap(),
                     ),
             );
@@ -685,7 +539,7 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             message,
             self.is_streaming,
             self.is_last_assistant,
-            self.on_remember.is_some(),
+            self.callbacks.on_remember.is_some(),
         ) {
             body = body.child(self.remember_button(dark));
         }
@@ -705,15 +559,11 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         }
 
         if message.cancelled {
-            body = body.child(
-                text(t("chat.cancelled"))
-                    .key("chat-message-cancelled")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
-            );
+            body = body
+                .child(typography::caption(k, t("chat.cancelled")).key("chat-message-cancelled"));
         }
 
-        let mut row_el = row().key("chat-bubble-row").w_full().min_w(0.0);
+        let mut row_el = crate::ui::layout::flexible_row("chat-bubble-row");
         if is_user {
             row_el = row_el.justify_end();
         }
@@ -725,7 +575,7 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                 .child(body),
         );
 
-        let mut root = col().key("chat-bubble").w_full().min_w(0.0).gap(8.0);
+        let mut root = crate::ui::layout::flexible_stack("chat-bubble", 8.0);
         root = root.child(row_el);
 
         if ChatBubbleState::has_questions(message, self.is_streaming) && self.is_last_assistant {
@@ -752,16 +602,13 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         let k = kit(dark);
         let open = self.state.reasoning_open;
         let label = t("chat.reasoning").to_string();
-        let toggle = Self::wire_button(
-            Button::new(label.clone())
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+        let toggle = wire_button(
+            button::small(label.clone(), ButtonVariant::Ghost)
                 .icon(&ICON_SPARKLES)
                 .expanded(open)
-                .label_with(move |font, _ink| text(label).font(font).color(k.c.text_muted))
-                .build(k)
-                .key("chat-bubble-reasoning"),
-            &self.on_toggle_reasoning,
+                .label_with(move |font, _ink| k.muted_text(label, font))
+                .build_keyed(k, "chat-bubble-reasoning"),
+            &self.callbacks.on_toggle_reasoning,
         );
         let mut section = col()
             .key("chat-bubble-reasoning-section")
@@ -779,10 +626,8 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                     .ml(4.0)
                     .pl(8.0)
                     .child(
-                        text(reasoning)
+                        typography::caption(k, reasoning)
                             .key("chat-bubble-reasoning-text")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted)
                             .wrap(),
                     ),
             );
@@ -827,30 +672,30 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             if !references.is_empty() {
                 builder = builder.memory_references(references);
             }
-            if let Some(on_insert_sql) = self.on_insert_sql.clone() {
+            if let Some(on_insert_sql) = self.callbacks.on_insert_sql.clone() {
                 builder =
                     builder.on_insert_sql(move |s: &mut S, code: String| on_insert_sql(s, &code));
             }
-            if let Some(on_run_code) = self.on_run_code.clone() {
+            if let Some(on_run_code) = self.callbacks.on_run_code.clone() {
                 builder = builder.on_run_code(move |s: &mut S, code: String, language: String| {
                     on_run_code(s, &code, &language);
                 });
             }
-            if let Some(on_new_query) = self.on_new_query.clone() {
+            if let Some(on_new_query) = self.callbacks.on_new_query.clone() {
                 builder =
                     builder.on_new_query(move |s: &mut S, code: String| on_new_query(s, &code));
             }
-            if let Some(on_copy_code) = self.on_copy_code.clone() {
+            if let Some(on_copy_code) = self.callbacks.on_copy_code.clone() {
                 builder = builder.on_copy_code(move |s: &mut S, code: String, request: u64| {
                     on_copy_code(s, code, request);
                 });
             }
-            if let Some(on_cite_memory) = self.on_cite_memory.clone() {
+            if let Some(on_cite_memory) = self.callbacks.on_cite_memory.clone() {
                 builder = builder.on_cite_memory(move |s: &mut S, reference: String| {
                     on_cite_memory(s, &reference);
                 });
             }
-            if let Some(on_open_link) = self.on_open_link.clone() {
+            if let Some(on_open_link) = self.callbacks.on_open_link.clone() {
                 builder = builder.on_open_link(move |s: &mut S, url: String| on_open_link(s, url));
             }
             return builder.build(self.state.code_blocks(), dark, layer);
@@ -871,16 +716,13 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         let count = self.message.memory_used.len();
         let label = t("chat.memory.used").replacen("{count}", &count.to_string(), 1);
         let label_text = label.clone();
-        let chip = Self::wire_button(
-            Button::new(label)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
+        let chip = wire_button(
+            button::small(label, ButtonVariant::Ghost)
                 .icon(&ICON_BOOK_OPEN)
                 .expanded(open)
-                .label_with(move |font, _ink| text(label_text).font(font).color(k.c.text_muted))
-                .build(k)
-                .key("ai-memory-chip"),
-            &self.on_toggle_memory,
+                .label_with(move |font, _ink| k.muted_text(label_text, font))
+                .build_keyed(k, "ai-memory-chip"),
+            &self.callbacks.on_toggle_memory,
         );
         // No single-side top border in Rune (see the module docs); the
         // section is spaced from the content above it by the body's gap.
@@ -897,41 +739,35 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
                 let reference = format!("[{}]", memory.reference);
                 let detail = format!("{} · {}", memory.kind, memory.scope);
                 list = list.child(
-                    row()
-                        .key(format!("ai-memory-item-{}", memory.reference))
-                        .center_y()
-                        .gap(4.0)
-                        .min_w(0.0)
-                        .px(6.0)
-                        .py(4.0)
-                        .radius(k.radius.sm)
-                        .focus_selected(focused)
-                        .fill(if focused {
-                            k.alpha(k.c.text_accent, 0.15)
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .child(
-                            text(reference)
-                                .key(format!("ai-memory-item-{}-reference", memory.reference))
-                                .font(k.ty.mono)
-                                .color(k.c.text_muted),
-                        )
-                        .child(
-                            text(memory.subject.clone())
-                                .key(format!("ai-memory-item-{}-subject", memory.reference))
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_base)
-                                .wrap()
-                                .min_w(0.0)
-                                .shrink(),
-                        )
-                        .child(
-                            text(detail)
-                                .key(format!("ai-memory-item-{}-detail", memory.reference))
-                                .font(k.ty.text_xsmall)
-                                .color(k.c.text_faint),
-                        ),
+                    crate::ui::layout::control_group(
+                        format!("ai-memory-item-{}", memory.reference),
+                        4.0,
+                    )
+                    .min_w(0.0)
+                    .px(6.0)
+                    .py(4.0)
+                    .radius(k.radius.sm)
+                    .focus_selected(focused)
+                    .fill(if focused {
+                        k.alpha(k.c.text_accent, 0.15)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .child(
+                        typography::muted_code(k, reference)
+                            .key(format!("ai-memory-item-{}-reference", memory.reference)),
+                    )
+                    .child(
+                        typography::compact(k, memory.subject.clone())
+                            .key(format!("ai-memory-item-{}-subject", memory.reference))
+                            .wrap()
+                            .min_w(0.0)
+                            .shrink(),
+                    )
+                    .child(
+                        typography::faint_caption(k, detail)
+                            .key(format!("ai-memory-item-{}-detail", memory.reference)),
+                    ),
                 );
             }
             section = section.child(list);
@@ -947,31 +783,18 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
         let k = kit(dark);
         let label = t("chat.rememberThis").to_string();
         let label_text = label.clone();
-        let message = self.message.clone();
-        let message_keyed = self.message.clone();
         // Unreachable through `build_message` — `show_remember` already
         // requires the callback — but keep the fallback unkeyed so a
         // future caller can never observe a phantom `ai-memory-remember`.
-        let Some(on_remember) = &self.on_remember else {
+        let Some(on_remember) = &self.callbacks.on_remember else {
             return col().min_w(0.0);
         };
-        let press = Rc::clone(on_remember);
-        let keyed = Rc::clone(on_remember);
-        Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let remember = Rc::clone(on_remember);
+        let message = self.message.clone();
+        let button = button::small(label, ButtonVariant::Ghost)
             .icon(&ICON_BOOK_OPEN)
-            .label_with(move |font, _ink| text(label_text).font(font).color(k.c.text_muted))
-            .build(k)
-            .key("ai-memory-remember")
-            .on_press(move |state: &mut S| press(state, &message))
-            .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-                if event.key == Key::Enter {
-                    keyed(state, &message_keyed);
-                    true
-                } else {
-                    false
-                }
-            })
+            .label_with(move |font, _ink| k.muted_text(label_text, font))
+            .build_keyed(k, "ai-memory-remember");
+        activate(button, move |s, _| remember(s, &message))
     }
 }

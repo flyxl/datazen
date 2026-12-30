@@ -20,27 +20,29 @@
 //! plan. Every reusable item carries a per-item `#[allow(dead_code)]` with
 //! removal stage "drop when the structure editor host wires this preview".
 
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
+use rune::{text, El};
 
 use crate::i18n::t;
 use crate::structure_editor::{PlanStatement, StatementRisk, StructureChangePlan};
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub const ROOT_KEY: &str = "struct-plan-preview";
 
 /// A host-owned projection: the plan plus a loading flag the React parent
 /// controls by mounting or not mounting this component.
-#[allow(dead_code)] // VM surface; remove when the host wires the preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructurePlanPreviewVm {
     pub plan: StructureChangePlan,
     pub loading: bool,
 }
 
-#[allow(dead_code)] // VM surface; remove when the host wires the preview.
 impl Default for StructurePlanPreviewVm {
     fn default() -> Self {
         Self {
@@ -53,7 +55,6 @@ impl Default for StructurePlanPreviewVm {
     }
 }
 
-#[allow(dead_code)] // VM helper; remove with the host.
 impl StructurePlanPreviewVm {
     /// React's warnings block gate.
     pub fn has_warnings(&self) -> bool {
@@ -79,17 +80,14 @@ impl StructurePlanPreviewVm {
 }
 
 /// The sole React callback (`onClose`).
-#[allow(dead_code)] // host port; remove when the host wires the preview.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructurePlanAction {
     Close,
 }
 
-#[allow(dead_code)] // host port; remove when the host wires the preview.
 pub type StructurePlanActionFn<S> = Rc<dyn Fn(&mut S, StructurePlanAction) + 'static>;
 
 /// Build the preview into `layer`.
-#[allow(dead_code)] // view entry; remove when the host wires the preview.
 pub fn build<S: 'static>(
     vm: &StructurePlanPreviewVm,
     on_action: &Option<StructurePlanActionFn<S>>,
@@ -97,14 +95,10 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = col().key(ROOT_KEY).w_full().min_w(0.0).fill(k.c.layer_02);
+    let mut root = layout::flexible_column(ROOT_KEY).fill(k.c.layer_02);
     if vm.loading {
         root = root.child(
-            row()
-                .key("struct-plan-loading")
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row("struct-plan-loading", 8.0)
                 .px(16.0)
                 .py(8.0)
                 .child(
@@ -113,10 +107,7 @@ pub fn build<S: 'static>(
                         .build(dark),
                 )
                 .child(
-                    text(t("common.loading"))
-                        .key("struct-plan-loading-text")
-                        .font(k.ty.text_small)
-                        .color(k.c.text_muted),
+                    typography::secondary(k, t("common.loading")).key("struct-plan-loading-text"),
                 ),
         );
         layer.push(root);
@@ -134,47 +125,31 @@ pub fn build<S: 'static>(
         close = close.on_press(move |s: &mut S| callback(s, StructurePlanAction::Close));
     }
     root = root.child(
-        row()
-            .key("struct-plan-header")
-            .w_full()
-            .min_w(0.0)
+        layout::flexible_row("struct-plan-header")
             .center_y()
             .justify_between()
             .px(16.0)
             .py(8.0)
-            .child(
-                text(t("common.sqlPreview"))
-                    .key("struct-plan-title")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+            .child(typography::secondary(k, t("common.sqlPreview")).key("struct-plan-title"))
             .child(close),
     );
 
     if vm.has_warnings() {
         let warnings = vm.plan.warnings.as_ref().map_or(&[][..], |w| w.as_slice());
-        let mut block = col()
-            .key("struct-plan-warnings")
-            .w_full()
-            .min_w(0.0)
-            .gap(4.0)
+        let mut block = layout::flexible_stack("struct-plan-warnings", 4.0)
             .mb(8.0)
             .px(16.0)
             .py(8.0)
             .radius(6.0)
             .fill(k.alpha(k.c.warning.fg, 0.10))
             .child(
-                text(t("structEditor.warnings"))
-                    .key("struct-plan-warnings-title")
-                    .font(k.ty.text_small)
-                    .color(k.c.warning.fg),
+                k.warning_text(t("structEditor.warnings"), k.ty.text_small)
+                    .key("struct-plan-warnings-title"),
             );
         for (at, warning) in warnings.iter().enumerate() {
             block = block.child(
-                text(warning.clone())
+                k.warning_text(warning.clone(), k.ty.text_small)
                     .key(format!("struct-plan-warning-{at}"))
-                    .font(k.ty.text_small)
-                    .color(k.c.warning.fg)
                     .wrap_anywhere(),
             );
         }
@@ -182,32 +157,19 @@ pub fn build<S: 'static>(
     }
 
     root = root.child(
-        row()
-            .key("struct-plan-count")
-            .w_full()
+        layout::full_row("struct-plan-count")
             .px(16.0)
             .pb(4.0)
-            .child(
-                text(vm.count_text())
-                    .key("struct-plan-count-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            ),
+            .child(typography::secondary(k, vm.count_text()).key("struct-plan-count-text")),
     );
 
-    let mut list = col()
-        .key("struct-plan-statements")
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let mut list = layout::flexible_stack("struct-plan-statements", 8.0)
         .px(16.0)
         .pb(12.0);
     if vm.plan.statements.is_empty() {
         list = list.child(
-            text(t("structEditor.emptyPlan"))
-                .key("struct-plan-empty")
-                .font(k.ty.body)
-                .color(k.c.text_muted),
+            k.muted_text(t("structEditor.emptyPlan"), k.ty.body)
+                .key("struct-plan-empty"),
         );
     }
     for (at, stmt) in vm.plan.statements.iter().enumerate() {
@@ -223,39 +185,23 @@ fn statement_row(stmt: &PlanStatement, at: usize, dark: bool) -> El {
         StatementRisk::Destructive => k.c.danger.fg,
         StatementRisk::Rewrite => k.c.warning.fg,
     };
-    col()
-        .key(format!("struct-plan-statement-{at}"))
-        .w_full()
-        .min_w(0.0)
-        .gap(4.0)
+    layout::flexible_stack(format!("struct-plan-statement-{at}"), 4.0)
         .padding(8.0)
-        .radius(6.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .framed(k, 6.0, k.c.surface_base)
         .child(
-            row()
-                .key(format!("struct-plan-risk-{at}"))
-                .w_full()
-                .gap(8.0)
-                .center_y()
+            layout::aligned_row(format!("struct-plan-risk-{at}"), 8.0)
                 .child(
-                    text(stmt.risk.as_str())
-                        .key(format!("struct-plan-risk-text-{at}"))
-                        .font(k.ty.text_xsmall)
-                        .color(risk_color),
+                    styled_text(stmt.risk.as_str(), k.ty.text_xsmall, risk_color)
+                        .key(format!("struct-plan-risk-text-{at}")),
                 )
                 .child(
-                    text(stmt.summary.clone())
-                        .key(format!("struct-plan-summary-{at}"))
-                        .font(k.ty.text_small)
-                        .color(k.c.text_base),
+                    typography::body(k, stmt.summary.clone())
+                        .key(format!("struct-plan-summary-{at}")),
                 ),
         )
         .child(
-            text(stmt.sql.clone())
+            typography::muted_code(k, stmt.sql.clone())
                 .key(format!("struct-plan-sql-{at}"))
-                .font(k.ty.mono)
-                .color(k.c.text_muted)
                 .wrap_anywhere()
                 .min_w(0.0),
         )

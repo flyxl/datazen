@@ -1,35 +1,33 @@
 //! Entry list and read-only organization memory layout.
 
 use super::*;
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography::KitText;
+use crate::views::settings::settings_ui::plain_title;
 
 impl<'a, S: 'static> MemorySection<'a, S> {
     /// The read-only organization list.
     pub(super) fn org_block(&self, k: &Kit) -> El {
         let state = self.state;
 
-        let mut block = col().key("ai-org-memory-section").w_full().gap(8.0);
-        block = block.child(section_title(
+        let mut block = layout::stack("ai-org-memory-section", 8.0);
+        block = block.child(plain_title(
             k,
-            &mut Vec::new(),
-            "ai-org-memory-title".to_owned(),
+            "ai-org-memory-title",
             t("settings.ai.memory.orgTitle"),
-            None,
         ));
         block = block.child(
-            text(t("settings.ai.memory.orgReadOnly"))
-                .key("ai-org-memory-note")
-                .font(TEXT_11)
-                .color(k.c.text_muted),
+            k.muted_text(t("settings.ai.memory.orgReadOnly"), TEXT_11)
+                .key("ai-org-memory-note"),
         );
         if state.organization_entries.is_empty() {
             block = block.child(
-                text(t("settings.ai.memory.orgEmpty"))
-                    .key("ai-org-memory-empty")
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted),
+                k.muted_text(t("settings.ai.memory.orgEmpty"), TEXT_XS)
+                    .key("ai-org-memory-empty"),
             );
         } else {
-            let mut list = col().key("ai-org-memory-list").w_full().gap(6.0);
+            let mut list = layout::stack("ai-org-memory-list", 6.0);
             for entry in &state.organization_entries {
                 list = list.child(org_row(k, entry));
             }
@@ -43,27 +41,21 @@ impl<'a, S: 'static> MemorySection<'a, S> {
     pub(super) fn list_block(&self, k: &Kit, layer: &mut Vec<El>, dark: bool) -> El {
         let state = self.state;
 
-        let mut block = col().key("ai-memory-list-block").w_full().gap(8.0);
+        let mut block = layout::stack("ai-memory-list-block", 8.0);
 
         // The heading + the export pair.
-        let mut head = row()
-            .key("ai-memory-list-head")
-            .w_full()
-            .gap(8.0)
-            .center_y()
-            .justify_between();
-        head = head.child(
-            row().key("ai-memory-list-title").gap(4.0).center_y().child(
-                text(t("settings.ai.memory.listTitle").to_uppercase())
-                    .font(TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65))
-                    .color(k.c.text_faint),
+        let mut head = layout::aligned_row("ai-memory-list-head", 8.0).justify_between();
+        head = head.child(row().key("ai-memory-list-title").gap(4.0).center_y().child(
+            k.faint_text(
+                t("settings.ai.memory.listTitle").to_uppercase(),
+                TextStyle::new(13.0, 600.0).lh(19.5).tracking(0.65),
             ),
-        );
+        ));
         let mut export_json = Button::new("JSON")
             .icon(&ICON_DOWNLOAD)
             .variant(ButtonVariant::Outline) // React secondary
             .control_size(ControlSize::Large);
-        if let Some(f) = &self.on_export {
+        if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
             export_json =
                 export_json.on_press_tx(move |s: &mut S, tx| f(s, tx, MemoryExportFormat::Json));
@@ -72,7 +64,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .icon(&ICON_DOWNLOAD)
             .variant(ButtonVariant::Outline) // React secondary
             .control_size(ControlSize::Large);
-        if let Some(f) = &self.on_export {
+        if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
             export_md =
                 export_md.on_press_tx(move |s: &mut S, tx| f(s, tx, MemoryExportFormat::Markdown));
@@ -81,16 +73,14 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             row()
                 .key("ai-memory-exports")
                 .gap(4.0)
-                .child(export_json.build(k).key("ai-memory-export-json"))
-                .child(export_md.build(k).key("ai-memory-export-markdown")),
+                .child(export_json.build_keyed(k, "ai-memory-export-json"))
+                .child(export_md.build_keyed(k, "ai-memory-export-markdown")),
         );
         block = block.child(head);
 
         block = block.child(
-            text(t("settings.ai.memory.exportWarning"))
-                .key("ai-memory-export-notice")
-                .font(TEXT_11)
-                .color(k.c.text_muted),
+            k.muted_text(t("settings.ai.memory.exportWarning"), TEXT_11)
+                .key("ai-memory-export-notice"),
         );
 
         // React's flex-wrap filter group places its full-width Select fields
@@ -102,131 +92,81 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .w_full()
             .min_width(180.0)
             .on_edit::<S>(move |s: &mut S| search_lens(s));
-        let mut filters = col()
-            .key("ai-memory-filters")
-            .w_full()
-            .gap(8.0)
-            .child(search_field.build(dark));
+        let mut filters = layout::stack("ai-memory-filters", 8.0).child(search_field.build(dark));
 
-        // Connection select: the all option + the union of known
-        // connections and the entries' unknown ids.
-        let options = state.connection_options(self.connections);
-        let mut conn_labels = vec![t("settings.ai.memory.allConnections").to_owned()];
-        let mut conn_values = vec![String::new()];
-        for (id, name) in &options {
-            conn_labels.push(name.clone());
-            conn_values.push(id.clone());
-        }
-        let conn_current = options
+        let mut filter = |field: Select, which, choose: &Option<Rc<dyn Fn(&mut S, String)>>| {
+            let mut field = wire_select_toggle(
+                field.height(36.0).open(state.open_select == Some(which)),
+                which,
+                &self.callbacks.on_select_toggle,
+                &self.callbacks.on_select_close,
+            );
+            if let Some(f) = choose.clone() {
+                field = field.on_choose(move |s: &mut S, value, _| f(s, value.to_owned()));
+            }
+            field.build(k, layer)
+        };
+
+        // The first known connection wins, including for an unknown id from a saved entry.
+        let connections = state.connection_options(self.connections);
+        let all = t("settings.ai.memory.allConnections");
+        let current = connections
             .iter()
             .find(|(id, _)| *id == state.connection_filter)
-            .map(|(_, name)| name.clone())
-            .unwrap_or_else(|| t("settings.ai.memory.allConnections").to_owned());
-        let mut conn_select = Select::new("ai-memory-filter-connection", &conn_labels)
-            .values(&conn_values)
-            .current(Some(&conn_current))
-            .label(t("settings.ai.memory.allConnections"))
-            .height(36.0)
-            .open(state.open_select == Some(MemorySelect::Connection));
-        conn_select = wire_select_toggle(
-            conn_select,
+            .map_or(all, |(_, name)| name.as_str())
+            .to_owned();
+        let options = [(String::new(), all.to_owned())]
+            .into_iter()
+            .chain(connections);
+        let field = Select::from_pairs("ai-memory-filter-connection", options)
+            .current(Some(&current))
+            .label(all);
+        filters = filters.child(filter(
+            field,
             MemorySelect::Connection,
-            &self.on_select_toggle,
-            &self.on_select_close,
-        );
-        if let Some(f) = &self.on_set_connection_filter {
-            let f = Rc::clone(f);
-            conn_select =
-                conn_select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                    f(s, value.to_owned());
-                });
-        }
-        filters = filters.child(conn_select.build(k, layer));
+            &self.callbacks.on_set_connection_filter,
+        ));
 
-        // Kind select.
-        let mut kind_labels = vec![t("settings.ai.memory.allKinds").to_owned()];
-        let mut kind_values = vec![String::new()];
-        for kind in MEMORY_KINDS {
-            kind_labels.push(t(kind_key(kind)).to_owned());
-            kind_values.push(kind.as_str().to_owned());
-        }
-        let kind_current = if state.kind_filter.is_empty() {
-            t("settings.ai.memory.allKinds").to_owned()
-        } else {
-            MEMORY_KINDS
+        let kinds = MEMORY_KINDS.map(|kind| (kind.as_str(), t(kind_key(kind))));
+        let statuses = MEMORY_STATUSES.map(|status| (status.as_str(), t(status_key(status))));
+        for (key, which, label, choices, current, choose) in [
+            (
+                "ai-memory-filter-kind",
+                MemorySelect::Kind,
+                t("settings.ai.memory.allKinds"),
+                kinds.as_slice(),
+                &state.kind_filter,
+                &self.callbacks.on_set_kind_filter,
+            ),
+            (
+                "ai-memory-filter-status",
+                MemorySelect::Status,
+                t("settings.ai.memory.allStatuses"),
+                statuses.as_slice(),
+                &state.status_filter,
+                &self.callbacks.on_set_status_filter,
+            ),
+        ] {
+            // An unknown saved filter is blank; only the empty value means "all".
+            let selected = choices
                 .iter()
-                .find(|k| k.as_str() == state.kind_filter)
-                .map(|k| t(kind_key(*k)).to_owned())
-                .unwrap_or_default()
-        };
-        let mut kind_select = Select::new("ai-memory-filter-kind", &kind_labels)
-            .values(&kind_values)
-            .current(Some(&kind_current))
-            .label(t("settings.ai.memory.allKinds"))
-            .height(36.0)
-            .open(state.open_select == Some(MemorySelect::Kind));
-        kind_select = wire_select_toggle(
-            kind_select,
-            MemorySelect::Kind,
-            &self.on_select_toggle,
-            &self.on_select_close,
-        );
-        if let Some(f) = &self.on_set_kind_filter {
-            let f = Rc::clone(f);
-            kind_select =
-                kind_select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                    f(s, value.to_owned());
-                });
+                .find(|(v, _)| *v == current)
+                .map_or("", |(_, label)| *label);
+            let options = [("", label)].into_iter().chain(choices.iter().copied());
+            let field = Select::from_pairs(key, options)
+                .current(Some(if current.is_empty() { label } else { selected }))
+                .label(label);
+            filters = filters.child(filter(field, which, choose));
         }
-        filters = filters.child(kind_select.build(k, layer));
 
-        // Status select.
-        let mut status_labels = vec![t("settings.ai.memory.allStatuses").to_owned()];
-        let mut status_values = vec![String::new()];
-        for status in MEMORY_STATUSES {
-            status_labels.push(t(status_key(status)).to_owned());
-            status_values.push(status.as_str().to_owned());
-        }
-        let status_current = if state.status_filter.is_empty() {
-            t("settings.ai.memory.allStatuses").to_owned()
-        } else {
-            MEMORY_STATUSES
-                .iter()
-                .find(|s| s.as_str() == state.status_filter)
-                .map(|s| t(status_key(*s)).to_owned())
-                .unwrap_or_default()
-        };
-        let mut status_select = Select::new("ai-memory-filter-status", &status_labels)
-            .values(&status_values)
-            .current(Some(&status_current))
-            .label(t("settings.ai.memory.allStatuses"))
-            .height(36.0)
-            .open(state.open_select == Some(MemorySelect::Status));
-        status_select = wire_select_toggle(
-            status_select,
-            MemorySelect::Status,
-            &self.on_select_toggle,
-            &self.on_select_close,
-        );
-        if let Some(f) = &self.on_set_status_filter {
-            let f = Rc::clone(f);
-            status_select =
-                status_select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                    f(s, value.to_owned());
-                });
-        }
-        filters = filters.child(status_select.build(k, layer));
-
-        let mut refresh = Button::new("")
+        let mut refresh = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_REFRESH)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large)
             .help(t("settings.ai.memory.refresh"));
-        if let Some(f) = &self.on_refresh {
+        if let Some(f) = &self.callbacks.on_refresh {
             let f = Rc::clone(f);
             refresh = refresh.on_press(move |s: &mut S| f(s));
         }
-        filters = filters.child(refresh.build(k).key("ai-memory-refresh"));
+        filters = filters.child(refresh.build_keyed(k, "ai-memory-refresh"));
         block = block.child(filters);
 
         // The candidates bar.
@@ -234,60 +174,44 @@ impl<'a, S: 'static> MemorySection<'a, S> {
 
         // The error / notice / loading lines.
         if let Some(message) = &state.error {
-            block = block.child(text(message.clone()).font(TEXT_XS).color(k.c.danger.fg));
+            block = block.child(k.error_text(message.clone(), TEXT_XS));
         }
         if let Some(notice) = &state.notice {
-            block = block.child(
-                text(t(notice))
-                    .key("ai-memory-notice")
-                    .font(TEXT_XS)
-                    .color(k.c.text_accent),
-            );
+            block = block.child(k.accent_text(t(notice), TEXT_XS).key("ai-memory-notice"));
         }
         if state.loading {
-            block = block.child(
-                text(t("common.loading"))
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted),
-            );
+            block = block.child(k.muted_text(t("common.loading"), TEXT_XS));
         }
 
         // The empty state / the list.
         if state.entries.is_empty() && !state.loading {
             block = block.child(
-                text(t("settings.ai.memory.empty"))
-                    .key("ai-memory-empty")
-                    .font(TEXT_XS)
-                    .color(k.c.text_muted),
+                k.muted_text(t("settings.ai.memory.empty"), TEXT_XS)
+                    .key("ai-memory-empty"),
             );
         } else if !state.entries.is_empty() {
-            let mut list = col().key("ai-memory-list").w_full().gap(6.0);
+            let mut list = layout::stack("ai-memory-list", 6.0);
 
             // The select-all bar.
             let mut select_all = Checkbox::new("ai-memory-select-all", state.all_selected())
                 .label(t("settings.ai.memory.selectAll"));
-            if let Some(f) = &self.on_toggle_all {
+            if let Some(f) = &self.callbacks.on_toggle_all {
                 let f = Rc::clone(f);
                 select_all = select_all.on_toggle(move |s: &mut S| f(s));
             }
-            let mut delete_selected = Button::new(delete_selected_label(state))
-                .icon(&ICON_TRASH)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large);
+            let mut delete_selected =
+                button::large(delete_selected_label(state), ButtonVariant::Ghost).icon(&ICON_TRASH);
             if state.selected.is_empty() {
                 delete_selected = delete_selected.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.on_delete_selected {
+            } else if let Some(f) = &self.callbacks.on_delete_selected {
                 let f = Rc::clone(f);
                 delete_selected = delete_selected.on_press(move |s: &mut S| f(s));
             }
             list = list.child(
-                row()
-                    .key("ai-memory-select-all-row")
-                    .gap(8.0)
-                    .center_y()
+                layout::control_group("ai-memory-select-all-row", 8.0)
                     .px(4.0)
                     .child(select_all.build(k))
-                    .child(delete_selected.build(k).key("ai-memory-delete-selected")),
+                    .child(delete_selected.build_keyed(k, "ai-memory-delete-selected")),
             );
 
             for entry in &state.entries {
@@ -307,9 +231,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         let selected_candidates = state.selected_candidates();
         let i18n = UseI18n::new();
 
-        let mut bar = row()
-            .key("ai-memory-candidates")
-            .w_full()
+        let mut bar = layout::full_row("ai-memory-candidates")
             .padding(8.0)
             .gap(8.0)
             .center_y()
@@ -319,29 +241,21 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .fill(k.c.surface_base);
 
         bar = bar.child(
-            row()
-                .key("ai-memory-candidates-title")
-                .gap(4.0)
-                .center_y()
-                .child(
-                    text(t("settings.ai.memory.candidatesTitle"))
-                        .font(TextStyle {
-                            weight: 500.0,
-                            ..TEXT_XS
-                        })
-                        .color(k.c.text_muted),
-                )
+            layout::control_group("ai-memory-candidates-title", 4.0)
+                .child(k.muted_text(
+                    t("settings.ai.memory.candidatesTitle"),
+                    TextStyle {
+                        weight: 500.0,
+                        ..TEXT_XS
+                    },
+                ))
                 .child(
                     col()
                         .key("ai-memory-candidate-count")
                         .px(6.0)
                         .radius(999.0)
                         .fill(k.alpha(k.c.text_accent, 0.15))
-                        .child(
-                            text(state.candidate_count().to_string())
-                                .font(TEXT_10)
-                                .color(k.c.text_accent),
-                        ),
+                        .child(k.accent_text(state.candidate_count().to_string(), TEXT_10)),
                 ),
         );
 
@@ -353,21 +267,20 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         .control_size(ControlSize::Large);
         if candidate_entries.is_empty() {
             confirm_all = confirm_all.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.on_confirm_all {
+        } else if let Some(f) = &self.callbacks.on_confirm_all {
             let f = Rc::clone(f);
             confirm_all = confirm_all.on_press(move |s: &mut S| f(s));
         }
-        bar = bar.child(confirm_all.build(k).key("ai-memory-confirm-all"));
+        bar = bar.child(confirm_all.build_keyed(k, "ai-memory-confirm-all"));
 
         if candidate_entries.is_empty() && state.candidate_count() > 0 {
-            let mut show = Button::new(t("settings.ai.memory.showCandidates"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_set_status_filter {
+            let mut show =
+                button::large(t("settings.ai.memory.showCandidates"), ButtonVariant::Ghost);
+            if let Some(f) = &self.callbacks.on_set_status_filter {
                 let f = Rc::clone(f);
                 show = show.on_press(move |s: &mut S| f(s, "candidate".to_owned()));
             }
-            bar = bar.child(show.build(k).key("ai-memory-show-candidates"));
+            bar = bar.child(show.build_keyed(k, "ai-memory-show-candidates"));
         }
 
         if candidate_entries.len() >= 2 {
@@ -379,11 +292,11 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .control_size(ControlSize::Large);
             if selected_candidates.len() < 2 {
                 merge = merge.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.on_merge_selected {
+            } else if let Some(f) = &self.callbacks.on_merge_selected {
                 let f = Rc::clone(f);
                 merge = merge.on_press(move |s: &mut S| f(s));
             }
-            bar = bar.child(merge.build(k).key("ai-memory-merge-selected"));
+            bar = bar.child(merge.build_keyed(k, "ai-memory-merge-selected"));
         }
 
         bar
@@ -394,9 +307,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
     fn entry_row(&self, k: &Kit, _layer: &mut Vec<El>, dark: bool, entry: &AiMemoryEntry) -> El {
         let state = self.state;
 
-        let mut card = row()
-            .key(format!("ai-memory-row-{}", entry.id))
-            .w_full()
+        let mut card = layout::full_row(format!("ai-memory-row-{}", entry.id))
             .padding(8.0)
             .gap(8.0)
             .items_start()
@@ -409,7 +320,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             state.selected.contains(&entry.id),
         )
         .label(entry.subject.clone());
-        if let Some(f) = &self.on_toggle_selected {
+        if let Some(f) = &self.callbacks.on_toggle_selected {
             let f = Rc::clone(f);
             let id = entry.id.clone();
             checkbox = checkbox.on_toggle(move |s: &mut S| f(s, id.clone()));
@@ -431,23 +342,18 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             let mut save = Button::new(t("common.save"))
                 .variant(ButtonVariant::Submit) // React primary
                 .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_update_row {
+            if let Some(f) = &self.callbacks.on_update_row {
                 let f = Rc::clone(f);
                 let id = entry.id.clone();
                 save = save.on_press(move |s: &mut S| f(s, id.clone()));
             }
-            let mut cancel = Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_cancel_edit {
+            let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
+            if let Some(f) = &self.callbacks.on_cancel_edit {
                 let f = Rc::clone(f);
                 cancel = cancel.on_press(move |s: &mut S| f(s));
             }
             card = card.child(
-                col()
-                    .key(format!("ai-memory-edit-form-{}", entry.id))
-                    .grow(1.0)
-                    .min_w(0.0)
+                layout::split_column(format!("ai-memory-edit-form-{}", entry.id))
                     .gap(4.0)
                     .child(subject_field.build(dark))
                     .child(content_field.build(dark))
@@ -455,26 +361,22 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                         row()
                             .key("ai-memory-edit-buttons")
                             .gap(4.0)
-                            .child(save.build(k).key("ai-memory-edit-save"))
-                            .child(cancel.build(k).key("ai-memory-edit-cancel")),
+                            .child(save.build_keyed(k, "ai-memory-edit-save"))
+                            .child(cancel.build_keyed(k, "ai-memory-edit-cancel")),
                     ),
             );
         } else {
             // The read view: subject + status/kind badges + stale/
             // conflict badges + the meta line, then the content.
-            let mut meta = row()
-                .key(format!("ai-memory-meta-{}", entry.id))
-                .gap(6.0)
-                .center_y()
+            let mut meta = layout::control_group(format!("ai-memory-meta-{}", entry.id), 6.0)
                 .flex_wrap()
-                .child(
-                    text(entry.subject.clone())
-                        .font(TextStyle {
-                            weight: 500.0,
-                            ..TEXT_XS
-                        })
-                        .color(k.c.text_base),
-                )
+                .child(k.base_text(
+                    entry.subject.clone(),
+                    TextStyle {
+                        weight: 500.0,
+                        ..TEXT_XS
+                    },
+                ))
                 .child(
                     Badge::new(
                         format!("ai-memory-status-{}", entry.id),
@@ -509,111 +411,77 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                     .build(dark_of(k)),
                 );
             }
-            meta = meta.child(
-                text(format!(
+            meta = meta.child(k.muted_text(
+                format!(
                     "{} · {:.2} · {}",
                     entry.scope_type.as_str(),
                     entry.confidence,
                     entry.source.as_str(),
-                ))
-                .font(TEXT_9)
-                .color(k.c.text_muted),
-            );
+                ),
+                TEXT_9,
+            ));
             card = card.child(
-                col()
-                    .key(format!("ai-memory-body-{}", entry.id))
-                    .grow(1.0)
-                    .min_w(0.0)
+                layout::split_column(format!("ai-memory-body-{}", entry.id))
                     .gap(4.0)
                     .child(meta)
-                    .child(
-                        text(entry.content.clone())
-                            .font(TEXT_11)
-                            .color(k.c.text_muted),
-                    ),
+                    .child(k.muted_text(entry.content.clone(), TEXT_11)),
             );
         }
 
         // The actions.
-        let mut actions = row()
-            .key(format!("ai-memory-actions-{}", entry.id))
-            .gap(4.0)
-            .center_y();
+        let mut actions = layout::control_group(format!("ai-memory-actions-{}", entry.id), 4.0);
         if entry.status == datazen_ui_api::AiMemoryStatus::Stale {
             let mut review = Button::new(t("settings.ai.memory.markReviewed"))
                 .variant(ButtonVariant::Outline) // React secondary
                 .control_size(ControlSize::Large);
-            if let Some(f) = &self.on_mark_reviewed {
+            if let Some(f) = &self.callbacks.on_mark_reviewed {
                 let f = Rc::clone(f);
                 let id = entry.id.clone();
                 review = review.on_press(move |s: &mut S| f(s, id.clone()));
             }
-            actions = actions.child(
-                review
-                    .build(k)
-                    .key(format!("ai-memory-review-stale-{}", entry.id)),
-            );
+            actions = actions
+                .child(review.build_keyed(k, format!("ai-memory-review-stale-{}", entry.id)));
         }
         if entry.status == datazen_ui_api::AiMemoryStatus::Candidate {
-            let mut confirm = Button::new("")
+            let mut confirm = button::large("", ButtonVariant::Ghost)
                 .icon(&ICON_CHECK)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
                 .help(t("settings.ai.memory.confirm"));
-            if let Some(f) = &self.on_confirm_entry {
+            if let Some(f) = &self.callbacks.on_confirm_entry {
                 let f = Rc::clone(f);
                 let id = entry.id.clone();
                 confirm = confirm.on_press(move |s: &mut S| f(s, id.clone()));
             }
-            let mut reject = Button::new("")
+            let mut reject = button::large("", ButtonVariant::Ghost)
                 .icon(&ICON_X)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
                 .help(t("settings.ai.memory.reject"));
-            if let Some(f) = &self.on_reject_entry {
+            if let Some(f) = &self.callbacks.on_reject_entry {
                 let f = Rc::clone(f);
                 let id = entry.id.clone();
                 reject = reject.on_press(move |s: &mut S| f(s, id.clone()));
             }
             actions = actions
-                .child(
-                    confirm
-                        .build(k)
-                        .key(format!("ai-memory-confirm-{}", entry.id)),
-                )
-                .child(
-                    reject
-                        .build(k)
-                        .key(format!("ai-memory-reject-{}", entry.id)),
-                );
+                .child(confirm.build_keyed(k, format!("ai-memory-confirm-{}", entry.id)))
+                .child(reject.build_keyed(k, format!("ai-memory-reject-{}", entry.id)));
         }
-        let mut edit = Button::new("")
+        let mut edit = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_PENCIL)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large)
             .help(t("settings.ai.memory.edit"));
-        if let Some(f) = &self.on_begin_edit {
+        if let Some(f) = &self.callbacks.on_begin_edit {
             let f = Rc::clone(f);
             let id = entry.id.clone();
             edit = edit.on_press(move |s: &mut S| f(s, id.clone()));
         }
-        let mut delete = Button::new("")
+        let mut delete = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_TRASH)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large)
             .help(t("settings.ai.memory.delete"));
-        if let Some(f) = &self.on_delete_one {
+        if let Some(f) = &self.callbacks.on_delete_one {
             let f = Rc::clone(f);
             let id = entry.id.clone();
             delete = delete.on_press(move |s: &mut S| f(s, id.clone()));
         }
         actions = actions
-            .child(edit.build(k).key(format!("ai-memory-edit-{}", entry.id)))
-            .child(
-                delete
-                    .build(k)
-                    .key(format!("ai-memory-delete-{}", entry.id)),
-            );
+            .child(edit.build_keyed(k, format!("ai-memory-edit-{}", entry.id)))
+            .child(delete.build_keyed(k, format!("ai-memory-delete-{}", entry.id)));
         card = card.child(actions);
 
         card

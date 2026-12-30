@@ -1,7 +1,7 @@
 //! Read a column aggregate through the live relation's existing connection.
 use std::sync::{Arc, Mutex};
 
-use datazen_driver_api::{SqlLiteralDialect, SqlTarget};
+use datazen_driver_api::SqlTarget;
 use datazen_ui_api::{
     native_column_stats::{
         build_column_stats_sql, is_averagable_type, ColumnStatsTable, NativeColumnStats,
@@ -60,13 +60,11 @@ pub(super) async fn read(
     let include_avg = is_averagable_type(Some(&data_type.data_type));
     let engine = driver.driver_type();
 
-    // SQLite represents its namespace in the database dimension. Qualify
-    // even main so a same-name temporary table cannot change the result.
-    let schema = if driver.sql_literal_dialect() == Some(SqlLiteralDialect::Sqlite) {
-        Some(target.database.as_str())
-    } else {
-        target.schema.as_deref()
-    };
+    let schema = datazen_driver_bundle::operations::table_qualifier(
+        driver.sql_literal_dialect(),
+        &target.database,
+        target.schema.as_deref(),
+    );
     let sql = build_column_stats_sql(
         &ColumnStatsTable {
             database_type: engine.as_str(),

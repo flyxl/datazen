@@ -47,10 +47,13 @@
 //! 30%-alpha wash of the surface-alt token; `cursor-col-resize` is a host
 //! cursor concern.
 
+use crate::ui::button::KeyedButton;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextEdit, TextStyle};
+use rune::{col, row, El, ScrollSpec, TextEdit, TextStyle};
 
 use crate::commands::schema_diff::wire::{
     ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm,
@@ -60,15 +63,11 @@ use crate::i18n::t;
 use crate::icons::ICON_COPY;
 use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::views::schema_diff::schema_diff_plan_panel::OverrideEditFn;
 use crate::views::schema_diff::schema_diff_right_panel::{
-    SchemaDiffRightPanel, SchemaDiffRightPanelTab,
+    ReviewInputs, SchemaDiffRightPanel, SchemaDiffRightPanelTab,
 };
 use crate::views::schema_diff::schema_diff_table_list_panel::SchemaDiffTableListPanel;
 use rune_kit::{Button, ButtonVariant, ControlSize};
-
-type ToggleFn<S> = Rc<dyn Fn(&mut S) + 'static>;
-type NameFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 
 /// React `ExecutionStep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,31 +93,47 @@ pub struct SchemaDiffExecutionPanels<'a, S: 'static> {
     table_has_diff: Option<&'a HashMap<String, bool>>,
     table_list_width: f32,
     clipboard_feedback: Option<SchemaDiffClipboardFeedback>,
-    plan: Option<&'a SchemaDiffPlanVm>,
     plan_actions: Option<El>,
-    allow_destructive: bool,
-    include_indexes: bool,
-    type_overrides: &'a [ColumnTypeOverrideVm],
-    override_edits: Option<&'a HashMap<String, TextEdit>>,
-    target_label: &'a str,
-    use_transaction: bool,
-    require_rollback: bool,
-    confirm_text: &'a TextEdit,
-    deploy_result: Option<&'a SchemaDiffDeployResultVm>,
-    on_select_table: Option<NameFn<S>>,
-    on_copy_summary: Option<ToggleFn<S>>,
-    on_regenerate: Option<ToggleFn<S>>,
-    on_allow_destructive: Option<ToggleFn<S>>,
-    on_include_indexes: Option<ToggleFn<S>>,
-    on_apply_type_overrides: Option<ToggleFn<S>>,
-    on_override_edit: Option<OverrideEditFn<S>>,
-    on_use_transaction: Option<ToggleFn<S>>,
-    on_require_rollback: Option<ToggleFn<S>>,
-    on_deploy: Option<ToggleFn<S>>,
-    confirm_projection: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>>,
+    review: SchemaDiffRightPanel<'a, S>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for SchemaDiffExecutionPanels<'_, S> {
+        /// React's `onSelectTable`.
+        on_select_table(&mut S, String);
+        /// React's `onCopySummary`.
+        on_copy_summary(&mut S);
+    }
+}
+
+// Bind handlers directly on the child. Replaying these through another
+// set of closures on each build needlessly duplicates every review action.
+macro_rules! review_actions {
+    ($($action:ident),+ $(,)?) => {
+        $(
+            pub fn $action(mut self, f: impl Fn(&mut S) + 'static) -> Self {
+                self.review = self.review.$action(f);
+                self
+            }
+        )+
+    };
 }
 
 impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
+    review_actions! {
+        on_regenerate, on_allow_destructive, on_include_indexes,
+        on_apply_type_overrides, on_use_transaction, on_require_rollback, on_deploy,
+    }
+
+    pub fn on_override_edit(
+        mut self,
+        f: impl for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit + 'static,
+    ) -> Self {
+        self.review = self.review.on_override_edit(f);
+        self
+    }
+
     /// React's core props: the step, the loading flag, the diffs, the
     /// selected table state and the plan-side inputs.
     #[allow(clippy::too_many_arguments)]
@@ -132,6 +147,27 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         table_list_width: f32,
         plan: Option<&'a SchemaDiffPlanVm>,
     ) -> Self {
+        let deploy = step == SchemaDiffExecutionStep::Deploy;
+        let tab = if deploy {
+            SchemaDiffRightPanelTab::Deploy
+        } else {
+            SchemaDiffRightPanelTab::Plan
+        };
+        let review = SchemaDiffRightPanel::new(
+            tab,
+            plan,
+            false,
+            false,
+            "",
+            false,
+            false,
+            empty_edit(),
+            deploy && loading,
+            None,
+        )
+        .regenerating(loading && plan.is_some())
+        .hide_tabs(true)
+        .hide_deploy_button(deploy);
         Self {
             step,
             loading,
@@ -142,48 +178,20 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             table_has_diff: None,
             table_list_width,
             clipboard_feedback: None,
-            plan,
+            review,
             plan_actions: None,
-            allow_destructive: false,
-            include_indexes: false,
-            type_overrides: &[],
-            override_edits: None,
-            target_label: "",
-            use_transaction: false,
-            require_rollback: false,
-            confirm_text: empty_edit(),
-            deploy_result: None,
-            on_select_table: None,
-            on_copy_summary: None,
-            on_regenerate: None,
-            on_allow_destructive: None,
-            on_include_indexes: None,
-            on_apply_type_overrides: None,
-            on_override_edit: None,
-            on_use_transaction: None,
-            on_require_rollback: None,
-            on_deploy: None,
-            confirm_projection: None,
+            callbacks: Default::default(),
         }
     }
 
-    /// React's `tableHasDiff` (the rail's badges; `undefined` renders none,
-    /// and the compare step passes it only when diffs exist).
-    pub fn table_has_diff(mut self, map: Option<&'a HashMap<String, bool>>) -> Self {
-        self.table_has_diff = map;
-        self
-    }
-
-    /// React's `clipboardFeedback`.
-    pub fn clipboard_feedback(mut self, feedback: Option<SchemaDiffClipboardFeedback>) -> Self {
-        self.clipboard_feedback = feedback;
-        self
-    }
-
-    /// React's `planActions` slot (a host-built element).
-    pub fn plan_actions(mut self, actions: Option<El>) -> Self {
-        self.plan_actions = actions;
-        self
+    crate::ui::setters! {
+        /// React's `tableHasDiff` (the rail's badges; `undefined` renders none,
+        /// and the compare step passes it only when diffs exist).
+        pub table_has_diff: Option<&'a HashMap<String, bool>>;
+        /// React's `clipboardFeedback`.
+        pub clipboard_feedback: Option<SchemaDiffClipboardFeedback>;
+        /// React's `planActions` slot (a host-built element).
+        pub plan_actions: Option<El>;
     }
 
     /// React's `allowDestructive` / `includeIndexes` / `targetLabel` /
@@ -200,13 +208,19 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         confirm_text: &'a TextEdit,
         deploy_result: Option<&'a SchemaDiffDeployResultVm>,
     ) -> Self {
-        self.allow_destructive = allow_destructive;
-        self.include_indexes = include_indexes;
-        self.target_label = target_label;
-        self.use_transaction = use_transaction;
-        self.require_rollback = require_rollback;
-        self.confirm_text = confirm_text;
-        self.deploy_result = deploy_result;
+        self.review.inputs = ReviewInputs {
+            allow_destructive,
+            include_indexes,
+            target_label,
+            use_transaction,
+            require_rollback,
+            confirm_text,
+            deploy_result: if self.step == SchemaDiffExecutionStep::Deploy {
+                deploy_result
+            } else {
+                None
+            },
+        };
         self
     }
 
@@ -217,65 +231,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         overrides: &'a [ColumnTypeOverrideVm],
         edits: Option<&'a HashMap<String, TextEdit>>,
     ) -> Self {
-        self.type_overrides = overrides;
-        self.override_edits = edits;
-        self
-    }
-
-    /// React's `onSelectTable`.
-    pub fn on_select_table(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_select_table = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onCopySummary`.
-    pub fn on_copy_summary(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_copy_summary = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onRegenerate`.
-    pub fn on_regenerate(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_regenerate = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onAllowDestructiveChange`.
-    pub fn on_allow_destructive(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_allow_destructive = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onIncludeIndexesChange`.
-    pub fn on_include_indexes(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_include_indexes = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onApplyTypeOverrides`.
-    pub fn on_apply_type_overrides(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_apply_type_overrides = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onTypeOverrideChange` landing (the plan panel's contract).
-    pub fn on_override_edit(
-        mut self,
-        f: impl for<'b, 'c> Fn(&'b mut S, &'c str, &'c str, &'c str) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_override_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onUseTransactionChange`.
-    pub fn on_use_transaction(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_use_transaction = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onRequireRollbackChange`.
-    pub fn on_require_rollback(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_require_rollback = Some(Rc::new(f));
+        self.review = self.review.type_overrides(overrides).override_edits(edits);
         self
     }
 
@@ -285,13 +241,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         mut self,
         f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
     ) -> Self {
-        self.confirm_projection = Some(Rc::new(f));
-        self
-    }
-
-    /// React's `onDeploy`.
-    pub fn on_deploy(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_deploy = Some(Rc::new(f));
+        self.review = self.review.on_confirm_edit(f);
         self
     }
 
@@ -308,10 +258,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
 
     fn compare_step(&self, dark: bool) -> El {
         let k = kit(dark);
-        let mut step = col()
-            .key("schema-diff-compare-step")
-            .w_full()
-            .min_w(0.0)
+        let step = layout::flexible_column("schema-diff-compare-step")
             .min_h(0.0)
             .grow(1.0); // overflow-hidden -> the min-size rule + the scroll children
                         // The first-load splash: a spinner while no diff has arrived.
@@ -328,10 +275,8 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                             .build(dark),
                     )
                     .child(
-                        text(t("schemaDiff.compare").to_owned())
-                            .key("schema-diff-compare-loading-text")
-                            .font(type_sm())
-                            .color(k.c.text_muted),
+                        k.muted_text(t("schemaDiff.compare").to_owned(), type_sm())
+                            .key("schema-diff-compare-loading-text"),
                     ),
             );
         }
@@ -357,7 +302,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             self.table_has_diff
         };
         rail = rail.table_has_diff(has_diff_map);
-        if let Some(on_select) = &self.on_select_table {
+        if let Some(on_select) = &self.callbacks.on_select_table {
             let on_select = Rc::clone(on_select);
             rail = rail.on_select(move |s: &mut S, table| on_select(s, table));
         }
@@ -384,18 +329,14 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                 stick_bottom: false,
             });
         if let Some(diff) = self.selected_diff {
-            let mut header = row()
-                .key("schema-diff-detail-header")
-                .w_full()
+            let mut header = layout::full_row("schema-diff-detail-header")
                 .center_y()
                 .justify_between()
                 .gap(6.0) // React gap-2
                 .mb(9.0); // React mb-3
             header = header.child(
-                text(diff.table.clone())
-                    .key("schema-diff-detail-table")
-                    .font(type_sm_medium().mono())
-                    .color(k.c.text_base),
+                k.base_text(diff.table.clone(), type_sm_medium().mono())
+                    .key("schema-diff-detail-table"),
             );
             if !self.diffs.is_empty() {
                 let copied = self.clipboard_feedback == Some(SchemaDiffClipboardFeedback::Summary);
@@ -408,33 +349,27 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                     .variant(ButtonVariant::Outline) // React variant="secondary"
                     .control_size(ControlSize::Small) // React size="sm"
                     .icon(&ICON_COPY);
-                if let Some(on_copy) = &self.on_copy_summary {
+                if let Some(on_copy) = &self.callbacks.on_copy_summary {
                     let on_copy = Rc::clone(on_copy);
                     copy = copy.on_press(move |s: &mut S| on_copy(s));
                 }
-                header = header.child(copy.build(&k).key("schema-diff-copy-summary"));
+                header = header.child(copy.build_keyed(&k, "schema-diff-copy-summary"));
             }
             detail = detail.child(
-                col()
-                    .key("schema-diff-detail-body")
-                    .w_full()
+                layout::full_column("schema-diff-detail-body")
                     .padding(12.0) // React p-4
                     .child(header)
                     .child(SchemaDiffPanel::new((*diff).clone()).build(dark)),
             );
         } else {
             detail = detail.child(
-                col()
-                    .key("schema-diff-detail-hint")
-                    .w_full()
+                layout::full_column("schema-diff-detail-hint")
                     .grow(1.0)
                     .padding(12.0) // React p-4
                     .center()
                     .child(
-                        text(t("schemaDiff.selectTableHint").to_owned())
-                            .key("schema-diff-detail-hint-text")
-                            .font(type_sm())
-                            .color(k.c.text_muted),
+                        k.muted_text(t("schemaDiff.selectTableHint").to_owned(), type_sm())
+                            .key("schema-diff-detail-hint-text"),
                     ),
             );
         }
@@ -444,131 +379,37 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
 
     // ---- plan ------------------------------------------------------------------
 
-    fn plan_step(&self, dark: bool) -> El {
+    fn plan_step(self, dark: bool) -> El {
         let k = kit(dark);
-        let mut step = col()
-            .key("schema-diff-plan-step")
-            .w_full()
-            .min_w(0.0)
+        let mut step = layout::flexible_column("schema-diff-plan-step")
             .min_h(0.0)
             .grow(1.0)
             .gap(12.0); // React gap-3 (overflow-hidden -> the min-size rule)
                         // The generating splash while the first plan arrives.
-        if self.loading && self.plan.is_none() {
+        if self.loading && self.review.plan.is_none() {
             step = step.child(
-                row()
-                    .key("schema-diff-plan-generating")
-                    .gap(6.0)
-                    .center_y()
+                layout::control_group("schema-diff-plan-generating", 6.0)
                     .child(
                         Spinner::new("schema-diff-plan-spinner")
                             .size(SpinnerSize::Lg)
                             .build(dark),
                     )
                     .child(
-                        text(t("schemaDiff.generating").to_owned())
-                            .key("schema-diff-plan-generating-text")
-                            .font(type_sm())
-                            .color(k.c.text_muted),
+                        k.muted_text(t("schemaDiff.generating").to_owned(), type_sm())
+                            .key("schema-diff-plan-generating-text"),
                     ),
             );
         }
         // The host's plan-actions slot.
-        if let Some(actions) = self.plan_actions.clone() {
+        if let Some(actions) = self.plan_actions {
             step = step.child(actions);
         }
-        // The review panel pinned to the plan tab: no tab strip, deploy
-        // inert (React's `deploying={false}` / `onDeploy={() => {}}` /
-        // `deployResult={null}`).
-        let panel = self
-            .review_panel(SchemaDiffRightPanelTab::Plan, false, None, dark)
-            .hide_tabs(true)
-            .build(dark)
-            .border(1.0, k.c.border_base); // React's plan-step `border border-edge`.
+        let panel = self.review.build(dark).border(1.0, k.c.border_base);
         step.child(panel)
     }
 
-    // ---- deploy -----------------------------------------------------------------
-
-    fn deploy_step(&self, dark: bool) -> El {
-        // The review panel pinned to the deploy tab: no tab strip, the
-        // deploy button hidden (the step's footer owns the action).
-        self.review_panel(
-            SchemaDiffRightPanelTab::Deploy,
-            self.loading,
-            self.deploy_result,
-            dark,
-        )
-        .hide_tabs(true)
-        .hide_deploy_button(true)
-        .build(dark)
-        .border(1.0, kit(dark).c.border_base) // React's deploy-step `border border-edge`.
-    }
-
-    /// The shared review-panel builder (the T204 threading).
-    fn review_panel(
-        &self,
-        tab: SchemaDiffRightPanelTab,
-        deploying: bool,
-        deploy_result: Option<&'a SchemaDiffDeployResultVm>,
-        _dark: bool,
-    ) -> SchemaDiffRightPanel<'a, S> {
-        let mut panel = SchemaDiffRightPanel::<S>::new(
-            tab,
-            self.plan,
-            self.allow_destructive,
-            self.include_indexes,
-            self.target_label,
-            self.use_transaction,
-            self.require_rollback,
-            self.confirm_text,
-            deploying,
-            deploy_result,
-        )
-        .regenerating(self.loading && self.plan.is_some())
-        .type_overrides(self.type_overrides);
-        if let Some(edits) = self.override_edits {
-            panel = panel.override_edits(Some(edits));
-        }
-        if let Some(accessor) = &self.on_override_edit {
-            let accessor = Rc::clone(accessor);
-            panel = panel.on_override_edit(move |s, table, column, initial| {
-                accessor(s, table, column, initial)
-            });
-        }
-        if let Some(f) = &self.on_allow_destructive {
-            let f = Rc::clone(f);
-            panel = panel.on_allow_destructive(move |s: &mut S| f(s));
-        }
-        if let Some(f) = &self.on_include_indexes {
-            let f = Rc::clone(f);
-            panel = panel.on_include_indexes(move |s: &mut S| f(s));
-        }
-        if let Some(f) = &self.on_regenerate {
-            let f = Rc::clone(f);
-            panel = panel.on_regenerate(move |s: &mut S| f(s));
-        }
-        if let Some(f) = &self.on_apply_type_overrides {
-            let f = Rc::clone(f);
-            panel = panel.on_apply_type_overrides(move |s: &mut S| f(s));
-        }
-        if let Some(f) = &self.on_use_transaction {
-            let f = Rc::clone(f);
-            panel = panel.on_use_transaction(move |s: &mut S| f(s));
-        }
-        if let Some(f) = &self.on_require_rollback {
-            let f = Rc::clone(f);
-            panel = panel.on_require_rollback(move |s: &mut S| f(s));
-        }
-        if let Some(projection) = &self.confirm_projection {
-            let projection = Rc::clone(projection);
-            panel = panel.on_confirm_edit(move |s: &mut S| projection(s));
-        }
-        if let Some(f) = &self.on_deploy {
-            let f = Rc::clone(f);
-            panel = panel.on_deploy(move |s: &mut S| f(s));
-        }
-        panel
+    fn deploy_step(self, dark: bool) -> El {
+        self.review.build(dark).border(1.0, kit(dark).c.border_base)
     }
 }
 

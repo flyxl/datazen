@@ -3,6 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 pub(super) const PASSWORD_FORMAT: &str = "aes-256-gcm-v1";
+// Persisted v1 key. A profile edit invalidates visits on every platform.
+const KV_RECENT_FIELD: &str = "_nativeRedisRecentV1";
 const FORMAT_FIELD: &str = "passwordFormat";
 
 /// Read through the driver API's validated config, write the original JSON
@@ -118,18 +120,18 @@ impl StoredConnection {
     }
 
     #[cfg(unix)]
-    pub(super) fn redis_recent(&self) -> Option<&Value> {
-        self.raw.get(super::redis_recent::FIELD)
+    pub(super) fn kv_recent(&self) -> Option<&Value> {
+        self.raw.get(KV_RECENT_FIELD)
     }
 
     #[cfg(unix)]
-    pub(super) fn set_redis_recent(&mut self, value: Value) {
-        self.raw[super::redis_recent::FIELD] = value;
+    pub(super) fn set_kv_recent(&mut self, value: Value) {
+        self.raw[KV_RECENT_FIELD] = value;
     }
 
-    pub(super) fn invalidate_redis_recent(&mut self) {
+    pub(super) fn invalidate_kv_recent(&mut self) {
         if let Some(raw) = self.raw.as_object_mut() {
-            raw.remove("_nativeRedisRecentV1");
+            raw.remove(KV_RECENT_FIELD);
         }
     }
 
@@ -168,7 +170,7 @@ impl StoredConnection {
         apply_changes(&mut self.raw, &before, &after);
         // Whole-profile saves and shared import overwrite do not prove continuity.
         // Dedicated repository rename/reorder operations do not enter this path.
-        self.invalidate_redis_recent();
+        self.invalidate_kv_recent();
         self.config = config;
         Ok(())
     }

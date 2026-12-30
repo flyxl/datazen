@@ -19,11 +19,15 @@
 //! `-loading`, `-loading-text`, `-error`, `-header`, `-title`, `-copy`,
 //! `-code`, `-ddl`.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{row, text, El, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY};
@@ -37,7 +41,6 @@ pub(crate) mod table;
 const COPIED_MS: u64 = 2000;
 
 /// The identity React passes to `fetchRelationDdl`.
-#[allow(dead_code)] // contract mirror; remove when the host panel store lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DdlIdentity {
     pub table_name: String,
@@ -47,7 +50,6 @@ pub struct DdlIdentity {
 }
 
 /// The four `useState` values; `copied_until` is the host-owned deadline.
-#[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DdlViewState {
     pub ddl: String,
@@ -57,7 +59,6 @@ pub struct DdlViewState {
 }
 
 /// Host calls the view emits.
-#[allow(dead_code)] // host port; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DdlAction {
     Load,
@@ -66,7 +67,6 @@ pub enum DdlAction {
 
 impl DdlViewState {
     /// React's effect prologue: clear both prior values and start the spinner.
-    #[allow(dead_code)] // consumer: the DDL host (not landed); remove when wired.
     pub fn begin_load(&mut self) {
         self.loading = true;
         self.error.clear();
@@ -76,7 +76,6 @@ impl DdlViewState {
     /// React's answer: `if (!result)` is false for any string, including an
     /// empty or whitespace-only one, so every `Some(text)` is the DDL. Only a
     /// missing result (`None`) or a rejection is a failure. Both clear the spinner.
-    #[allow(dead_code)] // consumer: the DDL host result feed (not landed); remove when wired.
     pub fn apply_load(&mut self, result: Result<Option<String>, String>) {
         self.loading = false;
         match result {
@@ -110,7 +109,6 @@ type CopyFn<S> = Rc<dyn Fn(&mut S, &mut Tx) + 'static>;
 
 /// Render the DDL view into `layer`. `root_key` is `ddl-view` for the standalone
 /// view and `db-object-ddl` when composed into T305's editor slot.
-#[allow(dead_code)] // consumer: connection_page / database_object composition.
 pub fn build<S: 'static>(
     identity: &DdlIdentity,
     state: &DdlViewState,
@@ -124,11 +122,8 @@ pub fn build<S: 'static>(
     let k = kit(dark);
     if state.loading {
         layer.push(
-            row()
-                .key(format!("{root_key}-loading"))
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            layout::full_row(format!("{root_key}-loading"))
+                .flex_height()
                 .center()
                 .gap(8.0)
                 .child(
@@ -146,10 +141,7 @@ pub fn build<S: 'static>(
     }
     if !state.error.is_empty() {
         layer.push(
-            row()
-                .key(format!("{root_key}-error"))
-                .w_full()
-                .min_w(0.0)
+            layout::flexible_row(format!("{root_key}-error"))
                 .center()
                 .child(
                     CopyableError::new(format!("{root_key}-error-text"), state.error.clone())
@@ -160,9 +152,7 @@ pub fn build<S: 'static>(
     }
 
     let copied = state.copied(now);
-    let mut root = col()
-        .key(root_key.to_owned())
-        .w_full()
+    let mut root = layout::full_column(root_key.to_owned())
         .h_full()
         .min_w(0.0)
         .min_h(0.0);
@@ -172,16 +162,16 @@ pub fn build<S: 'static>(
     } else {
         format!("{} · DDL", identity.table_name)
     };
-    let mut copy = Button::new(if copied {
-        t("common.copied")
-    } else {
-        t("common.copy")
-    })
-    .variant(ButtonVariant::Ghost)
-    .control_size(ControlSize::Small)
+    let mut copy = button::small(
+        if copied {
+            t("common.copied")
+        } else {
+            t("common.copy")
+        },
+        ButtonVariant::Ghost,
+    )
     .icon(if copied { &ICON_CHECK } else { &ICON_COPY })
-    .build(k)
-    .key(format!("{root_key}-copy"));
+    .build_keyed(k, format!("{root_key}-copy"));
     if !state.ddl.is_empty() {
         let ddl = state.ddl.clone();
         let on_action = on_action.clone();
@@ -199,46 +189,29 @@ pub fn build<S: 'static>(
         });
     }
     root = root.child(
-        row()
-            .key(format!("{root_key}-header"))
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0)
-            .center_y()
+        layout::flexible_aligned_row(format!("{root_key}-header"), 8.0)
             .child(
-                text(title)
+                crate::ui::typography::secondary(k, title)
                     .key(format!("{root_key}-title"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted)
                     .wrap(),
             )
-            .child(row().grow(1.0).min_w(0.0))
+            .child(row().flex_width())
             .child(copy),
     );
     root = root.child(
-        col()
-            .key(format!("{root_key}-code"))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .min_w(0.0)
-            .child(
-                text(state.ddl.clone())
-                    .key(format!("{root_key}-ddl"))
-                    .font(crate::sql_editor::editor_font())
-                    .color(k.c.text_base)
-                    .selectable(true)
-                    .w_full()
-                    .min_w(0.0)
-                    .wrap_anywhere(),
-            ),
+        layout::pane(format!("{root_key}-code")).min_w(0.0).child(
+            k.base_text(state.ddl.clone(), crate::sql_editor::editor_font())
+                .key(format!("{root_key}-ddl"))
+                .selectable(true)
+                .fit_width()
+                .wrap_anywhere(),
+        ),
     );
     layer.push(root);
 }
 
 /// Snapshot entry point for T305's `db-object-ddl` block: its own state machine
 /// already loaded the DDL, so only display/copy are wired here.
-#[allow(dead_code)] // consumer: database_object_view composition; remove when the SqlCodeBlock port lands.
 pub fn build_snapshot<S: 'static>(
     ddl: &str,
     on_copy: Option<CopyFn<S>>,

@@ -2294,6 +2294,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "datazen-driver-bundle"
+version = "0.1.0"
+dependencies = [
+ "datazen-driver-api",
+ "datazen-driver-mongodb",
+ "datazen-driver-mysql",
+ "datazen-driver-postgres",
+ "datazen-driver-redis",
+ "datazen-driver-sqlite",
+ "serde_json",
+]
+
+[[package]]
 name = "datazen-driver-clickhouse"
 version = "0.0.10"
 dependencies = [
@@ -2459,6 +2472,7 @@ dependencies = [
  "tracing",
  "urlencoding",
  "uuid",
+ "zip 2.4.2",
 ]
 
 [[package]]
@@ -2488,6 +2502,7 @@ dependencies = [
  "futures-util",
  "libc",
  "libsqlite3-sys",
+ "rusqlite",
  "same-file",
  "serde_json",
  "sha2 0.10.9",
@@ -2615,11 +2630,7 @@ dependencies = [
  "crossbeam-queue",
  "datazen",
  "datazen-driver-api",
- "datazen-driver-mongodb",
- "datazen-driver-mysql",
- "datazen-driver-postgres",
- "datazen-driver-redis",
- "datazen-driver-sqlite",
+ "datazen-driver-bundle",
  "datazen-infra",
  "datazen-local-jobs",
  "datazen-regex-worker",
@@ -2748,6 +2759,7 @@ dependencies = [
  "skrifa",
  "swash",
  "unicode-normalization",
+ "unicode-properties",
  "unicode-segmentation",
  "wasm-bindgen",
  "wasm-bindgen-futures",

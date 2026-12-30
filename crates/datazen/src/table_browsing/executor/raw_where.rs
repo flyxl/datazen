@@ -164,33 +164,56 @@ const FORBIDDEN_KEYWORDS: &[&str] = &[
     "WITH",
 ];
 
-/// Narrow native SQLite preview gate. This never executes or prepares SQL.
+/// Narrow native preview gate. This never executes or prepares SQL.
 /// Existing desktop read paths retain their separate, older contract.
-pub fn validate_native_sqlite_preview_predicate(input: &str) -> Result<(), String> {
+pub fn validate_native_preview_predicate(
+    driver: &dyn datazen_driver_api::DatabaseDriver,
+    input: &str,
+) -> Result<(), String> {
     use sqlparser::ast::{BinaryOperator as B, Expr, UnaryOperator as U, Value};
-    use sqlparser::{dialect::SQLiteDialect, parser::Parser, tokenizer::Token};
+    use sqlparser::{parser::Parser, tokenizer::Token};
     validate_raw_where(input).map_err(|e| e.contract_message())?;
-    let reject = || String::from(
-        "grid.filter.rawWherePreviewRestricted: use one comparison or NULL check, combined with AND, OR or NOT; functions and subqueries are not available in preview");
-    let mut parser = Parser::new(&SQLiteDialect {}).try_with_sql(input).map_err(|_| reject())?;
+    let reject = || {
+        String::from(
+        "grid.filter.rawWherePreviewRestricted: use one comparison or NULL check, combined with AND, OR or NOT; functions and subqueries are not available in preview")
+    };
+    let dialect = driver.raw_where_preview_dialect().ok_or_else(reject)?;
+    let mut parser = Parser::new(dialect)
+        .try_with_sql(input)
+        .map_err(|_| reject())?;
     let expr = parser.parse_expr().map_err(|_| reject())?;
     fn operand(expr: &Expr) -> bool {
         match expr {
             Expr::Identifier(i) => matches!(i.quote_style, None | Some('"')),
-            Expr::Value(v) => matches!(&v.value,
-                Value::Number(..) | Value::SingleQuotedString(_) | Value::Boolean(_) | Value::Null),
-            Expr::UnaryOp { op: U::Plus | U::Minus, expr } =>
-                matches!(expr.as_ref(), Expr::Value(v) if matches!(&v.value, Value::Number(..))),
+            Expr::Value(v) => matches!(
+                &v.value,
+                Value::Number(..) | Value::SingleQuotedString(_) | Value::Boolean(_) | Value::Null
+            ),
+            Expr::UnaryOp {
+                op: U::Plus | U::Minus,
+                expr,
+            } => matches!(expr.as_ref(), Expr::Value(v) if matches!(&v.value, Value::Number(..))),
             _ => false,
         }
     }
     fn predicate(expr: &Expr) -> bool {
         match expr {
-            Expr::Nested(inner) | Expr::UnaryOp { op: U::Not, expr: inner } => predicate(inner),
+            Expr::Nested(inner)
+            | Expr::UnaryOp {
+                op: U::Not,
+                expr: inner,
+            } => predicate(inner),
             Expr::IsNull(inner) | Expr::IsNotNull(inner) => operand(inner),
-            Expr::BinaryOp { left, op: B::And | B::Or, right } => predicate(left) && predicate(right),
-            Expr::BinaryOp { left, op: B::Eq | B::NotEq | B::Gt | B::GtEq | B::Lt | B::LtEq, right } =>
-                operand(left) && operand(right),
+            Expr::BinaryOp {
+                left,
+                op: B::And | B::Or,
+                right,
+            } => predicate(left) && predicate(right),
+            Expr::BinaryOp {
+                left,
+                op: B::Eq | B::NotEq | B::Gt | B::GtEq | B::Lt | B::LtEq,
+                right,
+            } => operand(left) && operand(right),
             _ => false,
         }
     }
@@ -203,14 +226,42 @@ pub fn validate_native_sqlite_preview_predicate(input: &str) -> Result<(), Strin
 #[cfg(test)]
 #[test]
 fn native_sqlite_preview_only_admits_bounded_simple_predicates() {
-    for good in ["id >= 2", r#"NOT (id = -3 OR "note" IS NULL)"#, "note = 'a;b'"] {
-        assert!(validate_native_sqlite_preview_predicate(good).is_ok(), "{good}");
+    let driver = datazen_driver_sqlite::factory().create();
+    let validate = |input: &str| validate_native_preview_predicate(driver.as_ref(), input);
+    for good in [
+        "id >= 2",
+        r#"NOT (id = -3 OR "note" IS NULL)"#,
+        "note = 'a;b'",
+    ] {
+        assert!(validate(good).is_ok(), "{good}");
     }
-    for bad in ["id >= 2; SELECT 1", "id IN (SELECT 1)", "abs(id) = 2",
-        "id > 0 -- note", "id = 3 LIMIT 1", "id IS", "id = ?", "id + 1 > 2"]
-    {
-        assert!(validate_native_sqlite_preview_predicate(bad).is_err(), "{bad}");
+    for bad in [
+        "id >= 2; SELECT 1",
+        "id IN (SELECT 1)",
+        "abs(id) = 2",
+        "id > 0 -- note",
+        "id = 3 LIMIT 1",
+        "id IS",
+        "id = ?",
+        "id + 1 > 2",
+    ] {
+        assert!(validate(bad).is_err(), "{bad}");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn raw_filter_capability_alone_does_not_authorize_preview() {
+    use datazen_driver_api::mock_driver::{MockDriver, MockDriverOptions};
+
+    let driver = MockDriver::new(
+        "raw-filter",
+        MockDriverOptions {
+            supports_raw_where_filter: true,
+            ..Default::default()
+        },
+    );
+    assert!(validate_native_preview_predicate(driver.as_ref(), "id = 1").is_err());
 }
 
 /// Whether the fragment is a predicate the host may splice into a `WHERE`.

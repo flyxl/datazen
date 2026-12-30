@@ -30,14 +30,16 @@
 // wires the step in, the component tests are the only callers.
 #![allow(dead_code)] // reusable component; wired by the Data Sync wizard (T268)
 
+use crate::ui::layout;
+use crate::ui::typography;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
+use rune::{El, Tx};
 use rune_kit::Kit;
 
 use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::data_sync::data_sync_compare_step::{DataSyncTableResult, SyncState};
 use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm};
@@ -50,14 +52,27 @@ pub struct DataSyncObjectsStep<S: 'static> {
     rows: Vec<DataSyncTableResult>,
     disabled_tables: HashSet<String>,
     dark: bool,
-    on_toggle_disabled: Option<Rc<dyn Fn(&mut S, String)>>,
-    on_open_schema_diff: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_schema_diff_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_open_data_transfer: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_data_transfer_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    on_update_source_filter: Option<Rc<dyn Fn(&mut S, String, Option<StructuredSourceFilter>)>>,
-    on_toggle_filter_editor: Option<Rc<dyn Fn(&mut S, String)>>,
     scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for DataSyncObjectsStep<S> {
+        /// `onToggleDisabled` — passed through to the mapping panel.
+        on_toggle_disabled(&mut S, String);
+        /// `onOpenSchemaDiff` — passed through.
+        on_open_schema_diff(&mut S);
+        /// Tx-aware navigation used by Native hosts that open a sibling window.
+        on_open_schema_diff_tx(&mut S, &mut Tx);
+        /// `onOpenDataTransfer` — passed through (required in this step).
+        on_open_data_transfer(&mut S);
+        /// Tx-aware navigation used by Native hosts that open a sibling window.
+        on_open_data_transfer_tx(&mut S, &mut Tx);
+        /// `onUpdateSourceFilter` — passed through.
+        on_update_source_filter(&mut S, String, Option<StructuredSourceFilter>);
+        /// The mapping panel's expand toggle — passed through.
+        on_toggle_filter_editor(&mut S, String);
+    }
 }
 
 impl<S: 'static> DataSyncObjectsStep<S> {
@@ -71,66 +86,14 @@ impl<S: 'static> DataSyncObjectsStep<S> {
             rows,
             disabled_tables,
             dark: true,
-            on_toggle_disabled: None,
-            on_open_schema_diff: None,
-            on_open_schema_diff_tx: None,
-            on_open_data_transfer: None,
-            on_open_data_transfer_tx: None,
-            on_update_source_filter: None,
-            on_toggle_filter_editor: None,
+            callbacks: Default::default(),
             scope_editor: None,
         }
     }
 
-    /// The step renders through the kit the window's theme picked.
-    pub fn dark(mut self, dark: bool) -> Self {
-        self.dark = dark;
-        self
-    }
-
-    /// `onToggleDisabled` — passed through to the mapping panel.
-    pub fn on_toggle_disabled(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_disabled = Some(Rc::new(f));
-        self
-    }
-
-    /// `onOpenSchemaDiff` — passed through.
-    pub fn on_open_schema_diff(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_schema_diff = Some(Rc::new(f));
-        self
-    }
-
-    /// Tx-aware navigation used by Native hosts that open a sibling window.
-    pub fn on_open_schema_diff_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_open_schema_diff_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onOpenDataTransfer` — passed through (required in this step).
-    pub fn on_open_data_transfer(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_data_transfer = Some(Rc::new(f));
-        self
-    }
-
-    /// Tx-aware navigation used by Native hosts that open a sibling window.
-    pub fn on_open_data_transfer_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_open_data_transfer_tx = Some(Rc::new(f));
-        self
-    }
-
-    /// `onUpdateSourceFilter` — passed through.
-    pub fn on_update_source_filter(
-        mut self,
-        f: impl Fn(&mut S, String, Option<StructuredSourceFilter>) + 'static,
-    ) -> Self {
-        self.on_update_source_filter = Some(Rc::new(f));
-        self
-    }
-
-    /// The mapping panel's expand toggle — passed through.
-    pub fn on_toggle_filter_editor(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_toggle_filter_editor = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        /// The step renders through the kit the window's theme picked.
+        pub dark: bool;
     }
 
     pub(crate) fn scope_editor(mut self, render: impl Fn(&str) -> Option<El> + 'static) -> Self {
@@ -140,7 +103,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
 
     pub fn build(self, _dark: bool) -> El {
         let k = kit(self.dark);
-        let root = col().key("data-sync-objects-step").w_full().gap(12.0);
+        let root = layout::stack("data-sync-objects-step", 12.0);
         if self.sync_state == SyncState::Inspecting {
             return root.child(self.inspecting_branch(&k));
         }
@@ -153,9 +116,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
     /// `flex justify-center py-12 text-sm text-fg-muted`: the Xxl accent
     /// spinner beside the inspecting label.
     fn inspecting_branch(&self, k: &Kit) -> El {
-        row()
-            .key("data-sync-objects-step-inspecting")
-            .w_full()
+        layout::full_row("data-sync-objects-step-inspecting")
             .justify_center()
             .py(48.0)
             .gap(8.0)
@@ -166,10 +127,7 @@ impl<S: 'static> DataSyncObjectsStep<S> {
                     .build(self.dark),
             )
             .child(
-                text(t("sync.inspecting"))
-                    .key("data-sync-objects-step-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
+                typography::secondary(k, t("sync.inspecting")).key("data-sync-objects-step-text"),
             )
     }
 
@@ -182,26 +140,26 @@ impl<S: 'static> DataSyncObjectsStep<S> {
             compared: false,
             filter_table: None,
         });
-        if let Some(callback) = self.on_toggle_disabled.clone() {
+        if let Some(callback) = self.callbacks.on_toggle_disabled.clone() {
             panel = panel.on_toggle_disabled(move |s, table| callback(s, table));
         }
-        if let Some(callback) = self.on_open_schema_diff.clone() {
+        if let Some(callback) = self.callbacks.on_open_schema_diff.clone() {
             panel = panel.on_open_schema_diff(move |s| callback(s));
         }
-        if let Some(callback) = self.on_open_schema_diff_tx.clone() {
+        if let Some(callback) = self.callbacks.on_open_schema_diff_tx.clone() {
             panel = panel.on_open_schema_diff_tx(move |s, tx| callback(s, tx));
         }
-        if let Some(callback) = self.on_open_data_transfer.clone() {
+        if let Some(callback) = self.callbacks.on_open_data_transfer.clone() {
             panel = panel.on_open_data_transfer(move |s| callback(s));
         }
-        if let Some(callback) = self.on_open_data_transfer_tx.clone() {
+        if let Some(callback) = self.callbacks.on_open_data_transfer_tx.clone() {
             panel = panel.on_open_data_transfer_tx(move |s, tx| callback(s, tx));
         }
-        if let Some(callback) = self.on_update_source_filter.clone() {
+        if let Some(callback) = self.callbacks.on_update_source_filter.clone() {
             panel =
                 panel.on_update_source_filter(move |s, table, filter| callback(s, table, filter));
         }
-        if let Some(callback) = self.on_toggle_filter_editor.clone() {
+        if let Some(callback) = self.callbacks.on_toggle_filter_editor.clone() {
             panel = panel.on_toggle_filter_editor(move |s, table| callback(s, table));
         }
         if let Some(editor) = self.scope_editor.clone() {
@@ -213,19 +171,13 @@ impl<S: 'static> DataSyncObjectsStep<S> {
     /// `rounded-lg border border-edge bg-surface-alt px-4 py-8
     /// text-center text-sm text-fg-muted`.
     fn empty_branch(&self, k: &Kit) -> El {
-        col()
-            .key("data-sync-objects-step-empty")
-            .w_full()
-            .radius(4.0)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_weak)
+        layout::full_column("data-sync-objects-step-empty")
+            .framed(k, 4.0, k.c.surface_weak)
             .px(16.0)
             .py(32.0)
             .child(
-                text(t("sync.noTablesFound"))
-                    .key("data-sync-objects-step-empty-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
+                typography::secondary(k, t("sync.noTablesFound"))
+                    .key("data-sync-objects-step-empty-text"),
             )
     }
 }

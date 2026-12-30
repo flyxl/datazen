@@ -37,15 +37,8 @@
 //!   [`AdminCreateDialogState::is_open`] and the
 //!   [`AdminCreateDialogState::created_names`] outbox, which the
 //!   `CreateDatabaseDialog` / `CreateSchemaDialog` wiring task drains.
-//! * **`AdminSchemaFields` is now its own module** (T064, with
-//!   `PrivilegeSelector`); the optional-field rendering in the view is
-//!   still a minimal local rendering of the same `commandSchema.ts`
-//!   rules (`fieldLabel` / `fieldPlaceholder` / the string-only guard —
-//!   see [`AdminSchemaField`]), and the wiring task replaces it with the
-//!   real port.
-//!   The field model here is deliberately the smallest shape that port
-//!   needs: name, JSON-schema `type`, `title`, `description`, `example` /
-//!   `examples`.
+//! * The create dialog renders the optional fields from [`AdminSchemaField`],
+//!   using the same string-only guard, label and placeholder as the state.
 //! * **The 1500 ms "copied" feedback is not reverted by this module.**
 //!   Pressing the error's copy control sets `error_copied` (and the
 //!   `CopyableError` base schedules a `wake_after(1500ms)` frame); the
@@ -79,7 +72,6 @@
 // The production consumer is the `CreateDatabaseDialog` /
 // `CreateSchemaDialog` wiring task; until then the state is exercised by
 // `tests/admin_create_dialog.rs` only.
-#![allow(dead_code)]
 
 use rune::TextEdit;
 
@@ -129,9 +121,8 @@ impl AdminCreateDialogConfig {
         }
     }
 
-    pub fn database(mut self, database: impl Into<String>) -> Self {
-        self.database = Some(database.into());
-        self
+    crate::ui::setters! {
+        pub database: impl Into<String> => Into::into => Some;
     }
 
     pub fn keep_open_while_running(mut self) -> Self {

@@ -48,12 +48,15 @@
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::ui::badge::Badge;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use crate::views::wapps::permission_labels::wapp_permission_label;
-use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{text, El, Tx};
+use rune_kit::ButtonVariant;
 
 /// React's `InstallStep`: `'select' | 'review'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -74,7 +77,6 @@ pub enum WappPackageKind {
 /// The manifest fields the review step renders — the honest projection of
 /// the host's `WappManifest` (`types/wapp.ts`; the full manifest mirror is
 /// the host contract, not this view's). The inspect seam (T073) fills it.
-#[allow(dead_code)] // projection type; fields are read by host wiring/tests
 #[derive(Clone, Debug)]
 pub struct WappManifestVm {
     pub name: String,
@@ -91,7 +93,6 @@ pub struct WappManifestVm {
 /// held package, the label is what the review shows above the name. The
 /// three travel together in React (three `useState`s set and cleared as
 /// one), so they are one `Option` here.
-#[allow(dead_code)] // projection type; fields are read by host wiring/tests
 #[derive(Clone, Debug)]
 pub struct WappPackagePreview {
     pub pick_token: String,
@@ -144,14 +145,11 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
         dialog = dialog.child(install_wapp_review_body(state, dark));
         dialog = dialog
             .footer(
-                Button::new(t("extensions.install.back"))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::ExtraLarge)
+                button::extra_large(t("extensions.install.back"), ButtonVariant::Ghost)
                     // React: `disabled={installing}` — a back press must not
                     // drop a package mid-install.
                     .disabled(state.install_wapp_installing)
-                    .build(k)
-                    .key("extension-install-back")
+                    .build_keyed(k, "extension-install-back")
                     .focus_highlight(k.c.hover)
                     .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
                         if chooser_current(state, epoch)
@@ -164,13 +162,14 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                     }),
             )
             .footer(
-                Button::new(if state.install_wapp_installing {
-                    t("extensions.install.installing")
-                } else {
-                    t("extensions.install.confirm")
-                })
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
+                button::extra_large(
+                    if state.install_wapp_installing {
+                        t("extensions.install.installing")
+                    } else {
+                        t("extensions.install.confirm")
+                    },
+                    ButtonVariant::Contrast,
+                )
                 // React: `disabled={!manifest || !pickToken || installing}`.
                 .disabled(
                     state
@@ -180,19 +179,15 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                         || state.install_wapp_installing,
                 )
                 .on_press(|state: &mut AppState| state.confirm_install_wapp())
-                .build(k)
-                .key("extension-install-confirm"),
+                .build_keyed(k, "extension-install-confirm"),
             );
     } else {
         dialog = dialog.child(install_wapp_select_body(state, dark));
         dialog = dialog.footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
                 // React: `disabled={inspecting}` — the picker stays up.
                 .disabled(state.install_wapp_inspecting)
-                .build(k)
-                .key("extension-install-cancel")
+                .build_keyed(k, "extension-install-cancel")
                 .focus_highlight(k.c.hover)
                 .on_press(move |state: &mut AppState| {
                     if chooser_current(state, epoch)
@@ -219,7 +214,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
 fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
     let epoch = state.install_wapp_epoch;
     let k = kit(dark);
-    let mut body = col().key("extension-install-select").w_full().gap(12.0);
+    let mut body = layout::stack("extension-install-select", 12.0);
     body = body.child(
         text(t(if state.desktop.wapp_listing_is_read_only() {
             "extensions.native.pickZip"
@@ -233,25 +228,23 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         .wrap(),
     );
     // React: `flex flex-wrap gap-2` around the two picks.
-    let mut picks = row()
-        .key("extension-install-picks")
-        .w_full()
+    let mut picks = layout::full_row("extension-install-picks")
         .gap(8.0)
         .flex_wrap();
     // React's inspecting label swap: both buttons say they are busy while a
     // pick is in flight, and neither accepts another press.
     let busy = t("extensions.install.inspecting");
     picks = picks.child(
-        Button::new(if state.install_wapp_inspecting {
-            busy
-        } else {
-            t("extensions.install.browseZip")
-        })
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::ExtraLarge)
+        button::extra_large(
+            if state.install_wapp_inspecting {
+                busy
+            } else {
+                t("extensions.install.browseZip")
+            },
+            ButtonVariant::Contrast,
+        )
         .disabled(state.install_wapp_inspecting)
-        .build(k)
-        .key("extension-install-browse-zip")
+        .build_keyed(k, "extension-install-browse-zip")
         .focus_highlight(k.c.hover)
         .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
@@ -263,16 +256,16 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         }),
     );
     picks = picks.child(
-        Button::new(if state.install_wapp_inspecting {
-            busy
-        } else {
-            t("extensions.install.browseFolder")
-        })
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::ExtraLarge)
+        button::extra_large(
+            if state.install_wapp_inspecting {
+                busy
+            } else {
+                t("extensions.install.browseFolder")
+            },
+            ButtonVariant::Outline,
+        )
         .disabled(state.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
-        .build(k)
-        .key("extension-install-browse-folder")
+        .build_keyed(k, "extension-install-browse-folder")
         .focus_highlight(k.c.hover)
         .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
@@ -303,7 +296,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
         return install_wapp_select_body(state, dark);
     };
     let k = kit(dark);
-    let mut body = col().key("extension-install-review").w_full().gap(12.0);
+    let mut body = layout::stack("extension-install-review", 12.0);
     body = body.child(
         text(preview.package_label.clone())
             .key("extension-install-package-label")
@@ -322,10 +315,7 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
         _ => format!("v{}", preview.manifest.version),
     };
     body = body.child(
-        col()
-            .key("extension-install-identity")
-            .w_full()
-            .gap(2.0)
+        layout::stack("extension-install-identity", 2.0)
             .child(
                 text(preview.manifest.name.clone())
                     .key("extension-install-name")
@@ -347,29 +337,21 @@ fn install_wapp_review_body(state: &AppState, dark: bool) -> El {
         // React renders the line only when the manifest carries one
         // (`leading-relaxed` ≈ 1.625 on 12pt ≈ 19.5pt line height).
         body = body.child(
-            text(description)
+            k.muted_text(description, k.ty.text_xsmall.lh(19.5))
                 .key("extension-install-description")
-                .font(k.ty.text_xsmall.lh(19.5))
-                .color(k.c.text_muted)
                 .wrap(),
         );
     }
     // The permissions block: the label over the badge row
     // (`flex flex-col gap-1.5`).
-    let mut permissions = col()
-        .key("extension-install-permissions-block")
-        .w_full()
-        .gap(6.0)
-        .child(
-            text(t("extensions.install.permissions"))
-                .key("extension-install-permissions-label")
-                // React: `text-xs font-medium text-fg-secondary`.
-                .font(k.ty.text_xsmall_medium)
-                .color(k.c.text_muted),
-        );
-    let mut badges = row()
-        .key("extension-install-permissions")
-        .w_full()
+    let mut permissions = layout::stack("extension-install-permissions-block", 6.0).child(
+        text(t("extensions.install.permissions"))
+            .key("extension-install-permissions-label")
+            // React: `text-xs font-medium text-fg-secondary`.
+            .font(k.ty.text_xsmall_medium)
+            .color(k.c.text_muted),
+    );
+    let mut badges = layout::full_row("extension-install-permissions")
         .gap(4.0)
         .flex_wrap();
     if preview.manifest.permissions.is_empty() {

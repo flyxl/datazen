@@ -1,15 +1,12 @@
-use datazen_ui_api::{
-    native_transfer_scope::{
-        Bound, Condition, Predicate, Recordset, SourceSelection, TupleBound, TupleRange,
-    },
-    FilterConnector,
+use datazen_ui_api::native_transfer_scope::{
+    Bound, Condition, Predicate, Recordset, SourceSelection, TupleBound, TupleRange,
 };
 use rune::TextEdit;
 use serde_json::Value;
 
 use crate::{
     native_transfer_state::NativeTransferState,
-    table_data_connection_state::{FilterCondition, FilterLogic},
+    table_data_connection_state::FilterCondition,
     views::data_transfer::{
         recordset_editor::{
             parse_limit, RecordsetHost, TransferRecordset, TransferRecordsetBound,
@@ -44,10 +41,7 @@ impl SourceDraft {
                         connector: None,
                     })
                     .collect(),
-                logic: Some(match filter.logic {
-                    FilterConnector::And => FilterLogic::And,
-                    FilterConnector::Or => FilterLogic::Or,
-                }),
+                logic: Some(filter.logic),
                 recordset: None,
             }
         }));
@@ -158,10 +152,7 @@ impl SourceDraft {
                     })
                     .collect::<Result<_, &'static str>>()?;
                 Ok(Predicate {
-                    logic: match filter.logic.unwrap_or_default() {
-                        FilterLogic::And => FilterConnector::And,
-                        FilterLogic::Or => FilterConnector::Or,
-                    },
+                    logic: filter.logic.unwrap_or_default(),
                     filters,
                 })
             })

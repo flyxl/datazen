@@ -4,19 +4,20 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::ui::layout::Flexible;
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_kv::{
     KvDetail, KvOverviewRecentEntry, KvOverviewRecentOp as Op, KvOverviewRecentReply as Reply,
-    KvRead, KvReadKind, KvReply, RedisKeyType,
+    KvRead, KvReadKind, KvReply,
 };
 use rune::{
-    col, row, text,
+    row, text,
     tok::{self, type_},
     El, Tx,
 };
 
 use crate::state_def::AppState;
 
-const CAP: usize = 10;
 const VISIBLE: usize = 3;
 const MAX_KEY_BYTES: usize = 1024;
 
@@ -26,10 +27,7 @@ fn valid_key(key: &str) -> bool {
 
 struct Entry {
     id: u64,
-    db: u32,
-    key: String,
-    kind: RedisKeyType,
-    visited: u64,
+    visit: KvOverviewRecentEntry,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -77,34 +75,21 @@ impl State {
         else {
             return false;
         };
-        if detail.ttl == -2 {
+        if detail.ttl == -2 || matches!(detail.key_type.as_str(), "none" | "") {
             return false;
         }
-        let kind = match detail.key_type.as_str() {
-            "none" | "" => return false,
-            "string" => RedisKeyType::String,
-            "hash" => RedisKeyType::Hash,
-            "list" => RedisKeyType::List,
-            "set" => RedisKeyType::Set,
-            "zset" => RedisKeyType::SortedSet,
-            "stream" => RedisKeyType::Stream,
-            _ => RedisKeyType::Any,
-        };
-        self.add(db, key.clone(), kind, now);
+        self.add(KvOverviewRecentEntry::from_detail(db, key, detail, now));
         matches!(self.mode, Mode::Unknown | Mode::Durable)
     }
 
-    fn add(&mut self, db: u32, key: String, kind: RedisKeyType, visited: u64) {
-        self.entries.retain(|item| item.db != db || item.key != key);
+    fn add(&mut self, visit: KvOverviewRecentEntry) {
+        self.entries.retain(|item| !item.visit.same_key(&visit));
         self.next_entry = self.next_entry.wrapping_add(1);
         self.entries.push_front(Entry {
             id: self.next_entry,
-            db,
-            key,
-            kind,
-            visited,
+            visit,
         });
-        self.entries.truncate(CAP);
+        self.entries.truncate(KvOverviewRecentEntry::LIMIT);
     }
 
     pub(super) fn needs_load(&self) -> bool {
@@ -169,7 +154,7 @@ impl State {
         self.control = None;
         match (op, reply) {
             (Op::Load, Reply::Loaded(entries))
-                if entries.len() <= CAP
+                if entries.len() <= KvOverviewRecentEntry::LIMIT
                     && entries
                         .iter()
                         .all(|e| valid_key(&e.key) && e.visited_ms > 0) =>
@@ -196,12 +181,10 @@ impl State {
             .entries
             .drain(..)
             .filter(|e| e.id > self.load_from)
+            .map(|e| e.visit)
             .collect();
-        for e in entries.into_iter().rev() {
-            self.add(e.db, e.key, e.kind, e.visited_ms);
-        }
-        for e in fresh.into_iter().rev() {
-            self.add(e.db, e.key, e.kind, e.visited);
+        for visit in entries.into_iter().rev().chain(fresh.into_iter().rev()) {
+            self.add(visit);
         }
     }
 
@@ -223,7 +206,7 @@ impl State {
             .iter()
             .take(VISIBLE)
             .find(|e| e.id == id)
-            .map(|e| (e.db, e.key.as_str()))
+            .map(|e| (e.visit.db, e.visit.key.as_str()))
     }
 }
 
@@ -367,7 +350,7 @@ pub(super) fn view(
     clear: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
-    let heading = row().w_full().min_w(0.0).gap(4.0).center_y().child(
+    let heading = row().fit_width().gap(4.0).center_y().child(
         text("Recently browsed keys")
             .key("native-kv-overview-recent-heading")
             .font(rune::TextStyle::new(11.0, 600.0).lh(14.0).tracking(0.45))
@@ -377,11 +360,7 @@ pub(super) fn view(
             .grow(1.0)
             .truncate(),
     );
-    let result = col()
-        .key("native-kv-overview-recent")
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0);
+    let result = crate::ui::layout::flexible_stack("native-kv-overview-recent", 6.0);
     let notice = state.notice.or_else(|| {
         if state.clearing() {
             Some("Clearing saved recently browsed keys…")
@@ -426,38 +405,33 @@ pub(super) fn view(
     let mut result = result.child(heading);
     for entry in state.entries.iter().take(VISIBLE) {
         let id = entry.id;
+        let entry = &entry.visit;
         let key = format!("native-kv-overview-recent-{id}");
         let kind = entry.kind.token().unwrap_or("unknown");
         let db = format!("DB {}", entry.db);
-        let age = elapsed_label(now, entry.visited);
+        let age = elapsed_label(now, entry.visited_ms);
         let click = open.clone();
         let action = move |s: &mut AppState, tx: &mut Tx| click(s, id, tx);
-        let item = row()
-            .key(key.clone())
-            .role("button")
-            .focusable(true)
-            .label(format!("Open {} in {db}, {kind}, {age}", entry.key))
-            .h(27.0)
-            .w_full()
-            .min_w(0.0)
-            .px(4.0)
-            .gap(4.0)
-            .center_y()
-            .hover(kit.c.surface_raised)
-            .focus_ring(2.0, 0.0, kit.c.border_focus)
-            .child(
-                text(entry.key.clone())
-                    .color(kit.c.text_base)
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .truncate(),
-            )
-            .child(
-                text(format!("{kind} · {db} · {age}"))
-                    .font(type_::LABEL)
-                    .color(kit.c.text_muted),
-            )
-            .on_press_tx(action.clone());
+        let item = crate::ui::button::action(
+            key.clone(),
+            format!("Open {} in {db}, {kind}, {age}", entry.key),
+        )
+        .h(27.0)
+        .fit_width()
+        .px(4.0)
+        .gap(4.0)
+        .center_y()
+        .hover(kit.c.surface_raised)
+        .focus_ring(2.0, 0.0, kit.c.border_focus)
+        .child(
+            text(entry.key.clone())
+                .color(kit.c.text_base)
+                .min_w(0.0)
+                .grow(1.0)
+                .truncate(),
+        )
+        .child(kit.muted_text(format!("{kind} · {db} · {age}"), type_::LABEL))
+        .on_press_tx(action.clone());
         result = result.child(crate::ui::dialog::focused_enter(item, key, action));
     }
     result
@@ -466,6 +440,7 @@ pub(super) fn view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use datazen_ui_api::native_kv::RedisKeyType;
 
     fn request(id: u64, db: u32, key: &str) -> KvRead {
         KvRead {
@@ -604,7 +579,7 @@ mod tests {
             state
                 .entries
                 .iter()
-                .map(|e| e.key.as_str())
+                .map(|e| e.visit.key.as_str())
                 .collect::<Vec<_>>(),
             vec!["fresh key", "persisted"]
         );
@@ -615,7 +590,7 @@ mod tests {
         let r = request(5, 2, "ram");
         state.begin(&r);
         assert!(!state.finish(&r, Some(&detail()), now_ms()));
-        assert_eq!(state.entries.front().unwrap().key, "ram");
+        assert_eq!(state.entries.front().unwrap().visit.key, "ram");
     }
 
     #[test]

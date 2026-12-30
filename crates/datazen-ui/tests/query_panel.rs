@@ -1,11 +1,10 @@
-//! Query panel journeys through the mounted workspace and its execution gate.
+//! Query panel journeys through the mounted workspace.
+
 #[path = "query_panel/workspace.rs"]
 mod workspace;
 
 use datazen_ui::pane_keys::{pane_key, resolve_focused_pane_id, DEFAULT_PANE_ID};
-use datazen_ui::views::query::query_execution_gate::{
-    reduce, GateAction, GateEvent, GateInput, LiveContext, QueryExecutionGateState,
-};
+
 use datazen_ui_api::QueryApi;
 use workspace::{click, rect, settle, with_query};
 
@@ -114,35 +113,4 @@ fn error_and_running_states_replace_the_idle_hint_until_the_owning_tab_closes() 
         assert!(rt.find("result-workspace-error").is_none());
         assert!(rt.find("query-idle-hint").is_some());
     });
-}
-
-#[test]
-fn dangerous_confirmation_executes_only_the_confirmed_statement() {
-    let mut gate = QueryExecutionGateState::default();
-    let mut input = GateInput::full("DELETE FROM t WHERE id = 1");
-    input.snapshot.is_production = true;
-    let snapshot = input.snapshot.clone();
-    let actions = reduce(&mut gate, GateEvent::RequestExecute { input, now: 0.0 });
-    assert!(matches!(
-        actions.as_slice(),
-        [GateAction::ConfirmDangerous { .. }]
-    ));
-    assert!(gate.confirm_pending.is_some());
-    let live = LiveContext {
-        sql: snapshot.sql.clone(),
-        read_only: snapshot.read_only,
-        safe_mode: snapshot.safe_mode,
-        confirm_dangerous: snapshot.confirm_dangerous,
-    };
-    let submitted = reduce(
-        &mut gate,
-        GateEvent::ConfirmResult {
-            confirmed: true,
-            live,
-        },
-    );
-    assert!(
-        matches!(submitted.as_slice(), [GateAction::Execute { sql, .. }] if sql == &snapshot.sql)
-    );
-    assert!(gate.confirm_pending.is_none());
 }

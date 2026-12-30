@@ -44,14 +44,15 @@
 //!   ([`rune_kit::popover::raised`]) — the same chrome every anchored
 //!   surface here uses.
 
+use crate::ui::button::{self, KeyedButton};
 use std::rc::Rc;
 
 use rune::{col, row, text, El};
-use rune_kit::{popover, Button, ButtonVariant, ControlSize, Dismiss, Kit, Placement};
+use rune_kit::{popover, ButtonVariant, Dismiss, Kit, Placement};
 
 use crate::components::themed_icon::{default_resolver, IconResolver, ResolvedIcon, ThemedIcon};
 use crate::i18n::t;
-use crate::views::appearance_section::ThemeMode;
+use crate::ui::theme::{mode_key, ThemeMode};
 
 /// React `OPTIONS` (9-13): the three modes with their pack words and
 /// their icon ids (the theme-pack semantic ids).
@@ -64,23 +65,22 @@ pub struct ThemeOption {
     pub icon_id: &'static str,
 }
 
+impl ThemeOption {
+    const fn new(value: ThemeMode) -> Self {
+        let key = mode_key(value);
+        Self {
+            value,
+            key,
+            icon_id: key,
+        }
+    }
+}
+
 /// The three options, in React's order.
 pub const OPTIONS: [ThemeOption; 3] = [
-    ThemeOption {
-        value: ThemeMode::Light,
-        key: "theme.light",
-        icon_id: "theme.light",
-    },
-    ThemeOption {
-        value: ThemeMode::Dark,
-        key: "theme.dark",
-        icon_id: "theme.dark",
-    },
-    ThemeOption {
-        value: ThemeMode::System,
-        key: "theme.system",
-        icon_id: "theme.system",
-    },
+    ThemeOption::new(ThemeMode::Light),
+    ThemeOption::new(ThemeMode::Dark),
+    ThemeOption::new(ThemeMode::System),
 ];
 
 /// React 31: `OPTIONS.find((o) => o.value === theme.mode) ?? OPTIONS[2]`
@@ -129,31 +129,21 @@ impl<S: 'static> ThemeToggle<S> {
         }
     }
 
-    /// The shared icon resolver (React's `ThemedIcon` context; the
-    /// resolver's construction is T535's seam). `None` uses the
-    /// default resolver.
-    pub fn resolver(mut self, resolver: IconResolver) -> Self {
-        self.resolver = Some(resolver);
-        self
+    crate::ui::setters! {
+        /// The shared icon resolver (React's `ThemedIcon` context; the
+        /// resolver's construction is T535's seam). `None` uses the
+        /// default resolver.
+        pub resolver: IconResolver => Some;
     }
 
-    /// The trigger's press: `setOpen((v) => !v)`.
-    pub fn on_toggle(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle = Some(Rc::new(f));
-        self
-    }
-
-    /// An option's press (React 52-55): the settings write and the
-    /// close — the host performs both.
-    pub fn on_select(mut self, f: impl Fn(&mut S, ThemeMode) + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
-        self
-    }
-
-    /// The outside press and Escape (the scrim and the modal channel).
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The trigger's press: `setOpen((v) => !v)`.
+        on_toggle(&mut S);
+        /// An option's press (React 52-55): the settings write and the
+        /// close — the host performs both.
+        on_select(&mut S, ThemeMode);
+        /// The outside press and Escape (the scrim and the modal channel).
+        on_close(&mut S);
     }
 
     /// The toggle on its own kit root: the trigger in place, the
@@ -178,9 +168,7 @@ impl<S: 'static> ThemeToggle<S> {
         // face is the icon (16pt, React 42); its accessible label stays
         // the current mode's word.
         let icon_el = self.icon(current.icon_id, 16.0).a11y_hidden();
-        let mut trigger = Button::new(t(current.key))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
+        let mut trigger = button::regular(t(current.key), ButtonVariant::Ghost)
             .help(tooltip.clone())
             // React's trigger uses `text-fg-muted`; the kit hands us the
             // button's ink for exactly this. `rune::icon` starts white, so
@@ -190,7 +178,7 @@ impl<S: 'static> ThemeToggle<S> {
             let action = Rc::clone(on_toggle);
             trigger = trigger.on_press(move |s: &mut S| action(s));
         }
-        let trigger = trigger.build(k).key("theme-toggle-button");
+        let trigger = trigger.build_keyed(k, "theme-toggle-button");
 
         let root = row().key("theme-toggle").child(trigger);
 
@@ -229,38 +217,37 @@ impl<S: 'static> ThemeToggle<S> {
         let is_current = option.value == self.mode;
         let label = t(option.key);
 
-        let mut row = row()
-            .key(format!("theme-option-{}", option.value.as_str()))
-            .w_full()
-            .items_center()
-            .gap(8.0)
-            .px(12.0)
-            .py(8.0)
-            .radius(k.radius.sm)
-            .role("button")
-            .focusable(true)
-            .help(label.to_owned())
-            .child(
-                self.icon(option.icon_id, 14.0) // h-3.5 w-3.5
-                    .key(format!("theme-option-{}-icon", option.value.as_str()))
-                    // React's option icon inherits the row's ink.
-                    .color(if is_current {
-                        k.c.text_accent
-                    } else {
-                        k.c.text_muted
-                    })
-                    .a11y_hidden(),
-            )
-            .child(
-                text(label)
-                    .key(format!("theme-option-{}-text", option.value.as_str()))
-                    .font(k.ty.text_xsmall)
-                    .color(if is_current {
-                        k.c.text_accent
-                    } else {
-                        k.c.text_muted
-                    }),
-            );
+        let mut row = crate::ui::layout::aligned_row(
+            format!("theme-option-{}", option.value.as_str()),
+            8.0,
+        )
+        .px(12.0)
+        .py(8.0)
+        .radius(k.radius.sm)
+        .role("button")
+        .focusable(true)
+        .help(label.to_owned())
+        .child(
+            self.icon(option.icon_id, 14.0) // h-3.5 w-3.5
+                .key(format!("theme-option-{}-icon", option.value.as_str()))
+                // React's option icon inherits the row's ink.
+                .color(if is_current {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                })
+                .a11y_hidden(),
+        )
+        .child(
+            text(label)
+                .key(format!("theme-option-{}-text", option.value.as_str()))
+                .font(k.ty.text_xsmall)
+                .color(if is_current {
+                    k.c.text_accent
+                } else {
+                    k.c.text_muted
+                }),
+        );
         if is_current {
             // React 59: `bg-accent/10`.
             row = row.fill(k.alpha(k.c.bg_accent, 0.1));

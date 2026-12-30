@@ -12,17 +12,20 @@
 //! (`value-search-input`, `-mode`, `-start`, `-scope`, `-types`, `-results`,
 //! `value-search-result-{key}`, `value-search-locate-{key}`, …).
 //!
-use std::collections::{BTreeMap, BTreeSet};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Key, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, icon, row, text, El, Key, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_LOCATE, ICON_SEARCH, ICON_SQUARE};
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -95,21 +98,17 @@ fn button<S: 'static>(
 ) -> El {
     let mut palette = kit(dark).clone();
     palette.c.bg_contrast = palette.c.bg_accent;
-    let el = Button::new(label)
-        .variant(ButtonVariant::Contrast)
-        .control_size(ControlSize::ExtraLarge)
-        .disabled(disabled);
+    let el = button::extra_large(label, ButtonVariant::Contrast).disabled(disabled);
     if let Some(handler) = handler {
         let click = handler.clone();
         return focused_enter(
             el.on_press(move |s: &mut S| click(s))
-                .build(&palette)
-                .key(key),
+                .build_keyed(&palette, key),
             key.to_owned(),
             move |s: &mut S, _| handler(s),
         );
     }
-    el.build(&palette).key(key)
+    el.build_keyed(&palette, key)
 }
 
 /// Build the dialog into `layer`. A closed dialog mounts nothing.
@@ -167,7 +166,6 @@ pub fn database_value_search_dialog<S: 'static>(
 
     // Search line: value + match mode + start/pause/resume/cancel.
     let mut value_field = TextField::new("value-search-input", &vm.value)
-        .height(28.0)
         .pad_x(8.0)
         .grow()
         .placeholder(t("valueSearch.placeholder"))
@@ -252,12 +250,9 @@ pub fn database_value_search_dialog<S: 'static>(
     }
     if busy {
         search_line = search_line.child(
-            Button::new("")
+            button::small("", ButtonVariant::Ghost)
                 .icon(&ICON_SQUARE)
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .build(k)
-                .key("value-search-cancel")
+                .build_keyed(k, "value-search-cancel")
                 .on_press({
                     let on_cancel = host.on_cancel.clone();
                     move |s: &mut S| {
@@ -342,11 +337,8 @@ pub fn database_value_search_dialog<S: 'static>(
 
     // Selected-scope table picker: schema-qualified, filterable.
     if vm.scope == SearchScope::Selected {
-        let mut picker = col()
-            .key("value-search-table-picker")
-            .w_full()
-            .gap(6.0)
-            .border(1.0, k.c.border_base);
+        let mut picker =
+            layout::stack("value-search-table-picker", 6.0).border(1.0, k.c.border_base);
         let mut filter_field = TextField::new("value-search-table-filter", &vm.picker_filter)
             .height(24.0)
             .pad_x(8.0)
@@ -366,10 +358,8 @@ pub fn database_value_search_dialog<S: 'static>(
         });
         if rows.is_empty() {
             options = options.child(
-                text(t("valueSearch.pickerEmpty"))
-                    .key("value-search-picker-empty")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted),
+                typography::caption(k, t("valueSearch.pickerEmpty"))
+                    .key("value-search-picker-empty"),
             );
         }
         for target in rows {
@@ -388,34 +378,31 @@ pub fn database_value_search_dialog<S: 'static>(
         }
         picker = picker.child(options);
         picker = picker.child(
-            text(
+            typography::caption(
+                k,
                 t("valueSearch.pickerCount")
                     .replace("{selected}", &vm.selected_keys.len().to_string())
                     .replace("{total}", &all_targets.len().to_string()),
             )
-            .key("value-search-picker-count")
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
+            .key("value-search-picker-count"),
         );
         body = body.child(picker);
     }
 
     if vm.type_scope != TypeScope::Text {
         body = body.child(
-            text(t("valueSearch.types.note"))
-                .key("value-search-types-note")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
+            typography::caption(k, t("valueSearch.types.note")).key("value-search-types-note"),
         );
     }
     body = body.child(
-        text(t("valueSearch.costNote").replace("{count}", &targets.len().to_string()))
-            .key("value-search-cost-note")
-            .w_full()
-            .min_w(0.0)
-            .wrap()
-            .font(TextStyle::new(10.0, 400.0).lh(15.0))
-            .color(k.c.text_muted),
+        k.muted_text(
+            t("valueSearch.costNote").replace("{count}", &targets.len().to_string()),
+            TextStyle::new(10.0, 400.0).lh(15.0),
+        )
+        .key("value-search-cost-note")
+        .w_full()
+        .min_w(0.0)
+        .wrap(),
     );
 
     if let Some(progress) = vm.progress.as_ref() {
@@ -428,16 +415,12 @@ pub fn database_value_search_dialog<S: 'static>(
                 status => t(status.status_key()).to_owned(),
             };
             body = body.child(
-                row()
-                    .key("value-search-progress")
-                    .w_full()
+                layout::full_row("value-search-progress")
                     .gap(8.0)
                     .h(26.0)
                     .px(8.0)
                     .center_y()
-                    .radius(6.0)
-                    .border(1.0, k.c.border_base)
-                    .fill(k.c.layer_01)
+                    .framed(k, 6.0, k.c.layer_01)
                     .child(
                         text(line)
                             .min_w(0.0)
@@ -447,10 +430,11 @@ pub fn database_value_search_dialog<S: 'static>(
                             .color(k.c.text_base),
                     )
                     .child(
-                        text(format!("{} / {}", progress.completed, progress.total))
-                            .key("value-search-progress-count")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.text_muted),
+                        typography::caption(
+                            k,
+                            format!("{} / {}", progress.completed, progress.total),
+                        )
+                        .key("value-search-progress-count"),
                     ),
             );
         }
@@ -460,14 +444,13 @@ pub fn database_value_search_dialog<S: 'static>(
                 // integer division so 1500ms reports 2s, then keep the 1s floor.
                 let seconds = ((ms + 500) / 1000).max(1);
                 body = body.child(
-                    text(
+                    k.muted_text(
                         t("valueSearch.doneNote")
                             .replace("{count}", &progress.total.to_string())
                             .replace("{seconds}", &seconds.to_string()),
+                        TextStyle::new(10.0, 400.0).lh(15.0),
                     )
-                    .key("value-search-done-note")
-                    .font(TextStyle::new(10.0, 400.0).lh(15.0))
-                    .color(k.c.text_muted),
+                    .key("value-search-done-note"),
                 );
             }
         }
@@ -480,19 +463,12 @@ pub fn database_value_search_dialog<S: 'static>(
         .unwrap_or(&[]);
     let ranked = rank_tables(results, 3);
     if !ranked.is_empty() {
-        let mut box_el = col()
-            .key("value-search-most-likely")
-            .w_full()
-            .gap(4.0)
+        let mut box_el = layout::stack("value-search-most-likely", 4.0)
             .padding(6.0)
             .radius(6.0)
             .border(1.0, k.c.text_accent.alpha(0.4))
             .fill(k.c.text_accent.alpha(0.05))
-            .child(
-                text(t("valueSearch.mostLikely"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_accent),
-            );
+            .child(typography::accent_caption(k, t("valueSearch.mostLikely")));
         for result in &ranked {
             box_el = box_el.child(result_row(result, true, vm, dark, &host));
         }
@@ -500,15 +476,11 @@ pub fn database_value_search_dialog<S: 'static>(
     }
     let hits = with_hits(results);
     if !hits.is_empty() {
-        let mut box_el = col()
-            .key("value-search-results")
-            .w_full()
-            .gap(2.0)
+        let mut box_el = layout::stack("value-search-results", 2.0)
             .min_h(96.0)
             .max_h(256.0)
             .padding(4.0)
-            .radius(6.0)
-            .border(1.0, k.c.border_base)
+            .outlined(k, 6.0)
             .scroll(rune::ScrollSpec {
                 stick_bottom: false,
             });
@@ -523,12 +495,8 @@ pub fn database_value_search_dialog<S: 'static>(
         .is_some_and(|p| p.status == SearchStatus::Done)
         && hits.is_empty()
     {
-        body = body.child(
-            text(t("valueSearch.noHits"))
-                .key("value-search-empty")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        body =
+            body.child(typography::caption(k, t("valueSearch.noHits")).key("value-search-empty"));
     }
     let zero: Vec<&SearchResult> = results
         .iter()
@@ -550,10 +518,7 @@ pub fn database_value_search_dialog<S: 'static>(
                 .gap(6.0)
                 .child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted))
                 .child(
-                    text(t("valueSearch.noTables"))
-                        .key("value-search-no-tables")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.text_muted),
+                    typography::caption(k, t("valueSearch.noTables")).key("value-search-no-tables"),
                 ),
         );
     }
@@ -579,15 +544,11 @@ fn summary<S: 'static>(
     } else {
         &ICON_CHEVRON_RIGHT
     };
-    let mut button = row()
-        .key(key)
-        .role("button")
-        .label(label.clone())
-        .focusable(true)
+    let mut button = crate::ui::button::action(key, label.clone())
         .center_y()
         .gap(4.0)
         .child(icon(glyph, 10.0).color(k.c.text_muted))
-        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted));
+        .child(typography::caption(k, label));
     if let Some(change) = host.on_toggle_summary.clone() {
         let click = change.clone();
         button = focused_enter(
@@ -607,12 +568,7 @@ fn summary<S: 'static>(
                 label.push_str(": ");
                 label.push_str(&result.reason);
             }
-            section = section.child(
-                text(label)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .truncate(),
-            );
+            section = section.child(typography::caption(k, label).truncate());
         }
     }
     section
@@ -631,10 +587,7 @@ fn result_row<S: 'static>(
         schema: result.schema.clone(),
     });
     let variant = if likely { "top-" } else { "" };
-    let row_el = row()
-        .key(format!("value-search-{variant}result-{key}"))
-        .w_full()
-        .min_w(0.0)
+    let row_el = layout::flexible_row(format!("value-search-{variant}result-{key}"))
         .h(36.0)
         .px(8.0)
         .gap(8.0)
@@ -648,11 +601,7 @@ fn result_row<S: 'static>(
         .gap(4.0)
         .center_y();
     if let Some(schema) = result.schema.as_deref().filter(|name| !name.is_empty()) {
-        name = name.child(
-            text(format!("{schema}."))
-                .font(TextStyle::new(10.0, 400.0))
-                .color(k.c.text_muted),
-        );
+        name = name.child(k.muted_text(format!("{schema}."), TextStyle::new(10.0, 400.0)));
     }
     name = name.child(
         text(result.table.clone())
@@ -662,21 +611,17 @@ fn result_row<S: 'static>(
             .color(k.c.text_base),
     );
     let badge = row().px(6.0).radius(3.0).fill(k.c.layer_01).child(
-        text(
+        k.muted_text(
             result
                 .matches
                 .map_or_else(|| "-".to_owned(), |m| m.to_string()),
-        )
-        .font(TextStyle::new(10.0, 400.0))
-        .color(k.c.text_muted),
+            TextStyle::new(10.0, 400.0),
+        ),
     );
-    let locate = Button::new(t("valueSearch.locate"))
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Regular)
+    let locate = button::regular(t("valueSearch.locate"), ButtonVariant::Ghost)
         .icon(&ICON_LOCATE)
         .disabled(result.columns.is_empty())
-        .build(k)
-        .key(locate_key.clone());
+        .build_keyed(k, locate_key.clone());
     if let (Some(on_locate), Some(run), false) = (
         host.on_locate.clone(),
         vm.last_run.clone(),

@@ -50,18 +50,16 @@
 //!   the host's job, exactly like React's).
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 use serde_json::json;
 
 use crate::support::cell_types::{
-    is_zoned_cell_type_with_hints, resolve_cell_type, CellType, CellTypeHints, CellTypeMatch,
-    CellTypeRule,
+    is_zoned_cell_type_with_hints, resolve_cell_type, CellType, CellTypeHints,
 };
 use crate::support::value_presentation::contracts::{
     ColumnPresentationOverride, ColumnSource, PreparedPresentation, PresentationColumnContext,
     PresentationEnvironment, PresentationPrepareInput, PresentationResult, SemanticKind,
-    ValuePresentationContribution, VersionedPresentationConfig,
+    VersionedPresentationConfig,
 };
 use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::support::value_presentation::timestamp_contribution::{
@@ -94,12 +92,17 @@ pub fn resolve_presentation_semantic_kind(column: &PresentationPlanColumn<'_>) -
     let cell_type = column
         .cell_type
         .unwrap_or_else(|| resolve_cell_type(column.data_type, column.hints));
+    semantic_kind(cell_type, column.data_type, column.hints)
+}
+
+pub(crate) fn semantic_kind(
+    cell_type: CellType,
+    data_type: Option<&str>,
+    hints: Option<&CellTypeHints>,
+) -> SemanticKind {
     match cell_type {
         CellType::DateTime => {
-            let zoned = match column.data_type {
-                Some(data_type) => is_zoned_cell_type_with_hints(data_type, column.hints),
-                None => false,
-            };
+            let zoned = data_type.is_some_and(|name| is_zoned_cell_type_with_hints(name, hints));
             if zoned {
                 SemanticKind::Instant
             } else {
@@ -160,8 +163,21 @@ pub struct PresentationEnvironmentSnapshot {
     pub local_time_zone: String,
 }
 
+impl Default for PresentationEnvironmentSnapshot {
+    fn default() -> Self {
+        Self::new("en-US", "UTC")
+    }
+}
+
 impl PresentationEnvironmentSnapshot {
-    fn borrowed(&self) -> PresentationEnvironment<'_> {
+    pub fn new(locale: impl Into<String>, local_time_zone: impl Into<String>) -> Self {
+        Self {
+            locale: locale.into(),
+            local_time_zone: local_time_zone.into(),
+        }
+    }
+
+    pub(crate) fn borrowed(&self) -> PresentationEnvironment<'_> {
         PresentationEnvironment {
             locale: &self.locale,
             local_time_zone: &self.local_time_zone,
@@ -185,10 +201,7 @@ pub fn resolve_presentation_environment(locale: Option<&str>) -> PresentationEnv
     } else {
         local_time_zone
     };
-    PresentationEnvironmentSnapshot {
-        locale,
-        local_time_zone,
-    }
+    PresentationEnvironmentSnapshot::new(locale, local_time_zone)
 }
 
 /// The in-memory presentation snapshot (immutable; revision identifies
@@ -256,22 +269,44 @@ pub fn fallback_presentation_reason(status: ColumnPresentationStatus) -> &'stati
     }
 }
 
-/// One column's presentation plan: prepare's outcome plus the unified
-/// present entry point.
+/// The plan owns its name and prepared presenter. Metadata is borrowed only
+/// while resolving rules and preparing a presenter, never across a refresh.
 pub struct ColumnPresentationPlan {
     pub column_name: String,
-    pub column: PresentationColumnContext<'static>,
     pub status: ColumnPresentationStatus,
     pub renderer_id: Option<String>,
     pub reason: Option<&'static str>,
-    /// The matching global rule's name (source hint, PRD §3.3).
     pub matched_rule_name: Option<String>,
     pub prepared: Option<Box<dyn PreparedPresentation>>,
 }
 
 impl ColumnPresentationPlan {
-    /// Present one value: ready plans delegate to the prepared presenter;
-    /// every other status answers its stable fallback reason.
+    fn fallback(mut self, status: ColumnPresentationStatus) -> Self {
+        self.status = status;
+        self.reason = Some(fallback_presentation_reason(status));
+        self
+    }
+
+    pub fn column_name(&self) -> &str {
+        &self.column_name
+    }
+
+    pub fn status(&self) -> ColumnPresentationStatus {
+        self.status
+    }
+
+    pub fn renderer_id(&self) -> Option<&str> {
+        self.renderer_id.as_deref()
+    }
+
+    pub fn reason(&self) -> Option<&str> {
+        self.reason
+    }
+
+    pub fn matched_rule_name(&self) -> Option<&str> {
+        self.matched_rule_name.as_deref()
+    }
+
     pub fn present(&self, value: &serde_json::Value) -> PresentationResult {
         match &self.prepared {
             Some(prepared) => prepared.present(value),
@@ -280,7 +315,79 @@ impl ColumnPresentationPlan {
     }
 }
 
-/// `build_column_presentation_plans`' input.
+pub(crate) enum PlanConfig<'a, T> {
+    Custom(&'a serde_json::Value),
+    Rule(&'a T),
+    Global,
+}
+
+/// Both preview and runtime choose exactly one configuration. A renderer
+/// error is final, even for a matching rule. Never fall through to a lower
+/// priority rule, or present a raw override as a timestamp.
+pub(crate) fn resolve_plan<'a, T: 'a>(
+    column: PresentationColumnContext<'_>,
+    explicit: Option<&'a ColumnPresentationOverride>,
+    enabled: &[String],
+    find_rule: impl FnOnce(&ValuePresentationRuleContext<'_>) -> Option<(&'a str, &'a T)>,
+    prepare: impl FnOnce(
+        &str,
+        PlanConfig<'a, T>,
+    ) -> Result<Box<dyn PreparedPresentation>, ColumnPresentationStatus>,
+) -> ColumnPresentationPlan {
+    use ColumnPresentationStatus as Status;
+    let mut plan = ColumnPresentationPlan {
+        column_name: column.column_name.to_owned(),
+        status: Status::Default,
+        renderer_id: None,
+        reason: None,
+        matched_rule_name: None,
+        prepared: None,
+    };
+    let (id, config) = match explicit {
+        Some(ColumnPresentationOverride::Raw) => return plan.fallback(Status::Raw),
+        Some(ColumnPresentationOverride::Custom {
+            renderer_id,
+            options,
+        }) => (renderer_id.as_str(), PlanConfig::Custom(options)),
+        _ => {
+            let context = ValuePresentationRuleContext {
+                connection_id: column.source.map(|s| s.connection_id),
+                database: column.source.and_then(|s| s.database),
+                namespace: column.source.and_then(|s| s.namespace),
+                table: column.source.map(|s| s.table),
+                column: column.column_name,
+                database_type_name: column.database_type_name,
+            };
+            if let Some((name, options)) = find_rule(&context) {
+                plan.matched_rule_name = Some(name.to_owned());
+                (TIMESTAMP_CONTRIBUTION_ID, PlanConfig::Rule(options))
+            } else if matches!(
+                column.semantic_kind,
+                SemanticKind::Instant
+                    | SemanticKind::LocalDatetime
+                    | SemanticKind::Date
+                    | SemanticKind::Time
+            ) {
+                (TIMESTAMP_CONTRIBUTION_ID, PlanConfig::Global)
+            } else {
+                return plan.fallback(Status::Default);
+            }
+        }
+    };
+    plan.renderer_id = Some(id.to_owned());
+    if matches!(config, PlanConfig::Global) && !enabled.iter().any(|item| item == id) {
+        return plan.fallback(Status::Disabled);
+    }
+    match prepare(id, config) {
+        Ok(prepared) => {
+            plan.status = Status::Ready;
+            plan.prepared = Some(prepared);
+            plan
+        }
+        Err(status) => plan.fallback(status),
+    }
+}
+
 pub struct BuildColumnPresentationPlansInput<'a> {
     pub columns: Vec<PresentationPlanColumn<'a>>,
     /// The table identity; absent for query-result columns (overrides
@@ -289,268 +396,69 @@ pub struct BuildColumnPresentationPlansInput<'a> {
     pub snapshot: &'a ValuePresentationSnapshot,
 }
 
-fn make_fallback_plan(
-    column_name: &str,
-    column: PresentationColumnContext<'_>,
-    status: ColumnPresentationStatus,
-    renderer_id: Option<&str>,
-) -> ColumnPresentationPlan {
-    let reason = fallback_presentation_reason(status);
-    ColumnPresentationPlan {
-        column_name: column_name.to_string(),
-        column: own_context(column),
-        status,
-        renderer_id: renderer_id.map(str::to_string),
-        reason: Some(reason),
-        matched_rule_name: None,
-        prepared: None,
-    }
-}
-
-/// Leak a string into the plan's 'static context (plans outlive their
-/// build inputs; the leaked data is plain, immutable metadata).
-fn leak_str(value: &str) -> &'static str {
-    let leaked: &'static mut str = value.to_string().leak();
-    &*leaked
-}
-
-/// The context borrows input lifetimes the plan does not own; plans are
-/// returned after the input is dropped, so the context is rebuilt with
-/// owned strings (column names, type names and source parts are plain
-/// data — no semantic loss).
-fn own_context(context: PresentationColumnContext<'_>) -> PresentationColumnContext<'static> {
-    PresentationColumnContext {
-        column_name: leak_str(context.column_name),
-        database_type_name: context.database_type_name.map(|value| leak_str(value)),
-        semantic_kind: context.semantic_kind,
-        source: context.source.map(|source| ColumnSource {
-            connection_id: leak_str(source.connection_id),
-            database: source.database.map(|v| leak_str(v)),
-            namespace: source.namespace.map(|v| leak_str(v)),
-            table: leak_str(source.table),
-            column: leak_str(source.column),
-        }),
-    }
-}
-
-/// A ready plan from prepare (host isolation: a panicking prepare becomes
-/// status `error`).
-fn prepare_plan(
-    column_name: &str,
-    column: PresentationColumnContext<'_>,
-    renderer_id: &str,
-    contribution: &dyn ValuePresentationContribution,
-    effective_config: &VersionedPresentationConfig,
-    column_override: Option<&ColumnPresentationOverride>,
-    environment: &PresentationEnvironmentSnapshot,
-) -> ColumnPresentationPlan {
-    if effective_config.config_version != contribution.config_version() {
-        // Unknown versions never overwrite old configs (design §4/§6):
-        // prepare is not called.
-        return make_fallback_plan(
-            column_name,
-            column,
-            ColumnPresentationStatus::InvalidConfig,
-            Some(renderer_id),
-        );
-    }
-    let input = PresentationPrepareInput {
-        config: effective_config,
-        column_override,
-        column,
-        environment: environment.borrowed(),
-    };
-    let prepared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        contribution.prepare(&input)
-    }));
-    match prepared {
-        Ok(prepared) => ColumnPresentationPlan {
-            column_name: column_name.to_string(),
-            column: own_context(column),
-            status: ColumnPresentationStatus::Ready,
-            renderer_id: Some(renderer_id.to_string()),
-            reason: None,
-            matched_rule_name: None,
-            prepared: Some(prepared),
-        },
-        Err(_) => {
-            // Host isolation: a contribution panic never escapes to the
-            // caller; the plan stays usable (fallback display).
-            make_fallback_plan(
-                column_name,
-                column,
-                ColumnPresentationStatus::Error,
-                Some(renderer_id),
-            )
-        }
-    }
-}
-
 fn build_one_column_plan(
     column: &PresentationPlanColumn<'_>,
     source: Option<ColumnSource<'_>>,
     snapshot: &ValuePresentationSnapshot,
     registry: &ValuePresentationRegistry,
 ) -> ColumnPresentationPlan {
-    let context = build_presentation_column_context(
-        column,
-        source.map(|source| ColumnSource {
-            connection_id: source.connection_id,
-            database: source.database,
-            namespace: source.namespace,
-            table: source.table,
-            column: column.name,
-        }),
-    );
+    use super::contracts::ConfigValidationResult;
+    use std::borrow::Cow;
+    use ColumnPresentationStatus as Status;
 
-    // a. Override lookup: only with a source.
-    let r#override: Option<&ColumnPresentationOverride> = source.and_then(|source| {
-        let key = column_override_key(&ColumnSource {
-            connection_id: source.connection_id,
-            database: source.database,
-            namespace: source.namespace,
-            table: source.table,
-            column: column.name,
-        });
-        snapshot.overrides.get(&key)
+    let source = source.map(|base| ColumnSource {
+        column: column.name,
+        ..base
     });
-
-    // b. raw → status raw, prepare never runs.
-    if let Some(ColumnPresentationOverride::Raw) = r#override {
-        return make_fallback_plan(column.name, context, ColumnPresentationStatus::Raw, None);
-    }
-
-    // c. custom → the explicit renderer choice, bypassing the enabled gate.
-    if let Some(ColumnPresentationOverride::Custom {
-        renderer_id,
-        options,
-    }) = r#override
-    {
-        let renderer_id = renderer_id.as_str();
-        let options: &serde_json::Value = options;
-        let Some(contribution) = registry.get(renderer_id) else {
-            return make_fallback_plan(
-                column.name,
-                context,
-                ColumnPresentationStatus::MissingRenderer,
-                Some(renderer_id),
-            );
-        };
-        match contribution.validate_config(options) {
-            crate::support::value_presentation::contracts::ConfigValidationResult::Err(_) => {
-                return make_fallback_plan(
-                    column.name,
-                    context,
-                    ColumnPresentationStatus::InvalidConfig,
-                    Some(renderer_id),
-                );
-            }
-            crate::support::value_presentation::contracts::ConfigValidationResult::Ok(config) => {
-                let effective = VersionedPresentationConfig {
-                    config_version: contribution.config_version(),
-                    config,
-                };
-                return prepare_plan(
-                    column.name,
-                    context,
-                    renderer_id,
-                    contribution.as_ref(),
-                    &effective,
-                    r#override,
-                    &snapshot.environment,
-                );
-            }
-        }
-    }
-
-    // d. Rules: after overrides, before the default route. The first
-    //    match freezes the column's interpretation. A missing contribution
-    //    falls through to the default route.
-    if !snapshot.rules.is_empty() {
-        if let Some(rule_contribution) = registry.get(TIMESTAMP_CONTRIBUTION_ID) {
-            let rule_context = ValuePresentationRuleContext {
-                connection_id: context.source.map(|source| source.connection_id),
-                database: context.source.and_then(|source| source.database),
-                namespace: context.source.and_then(|source| source.namespace),
-                table: context.source.map(|source| source.table),
-                column: column.name,
-                database_type_name: column.data_type,
-            };
-            if let Some(rule) = find_first_matching_rule(&snapshot.rules, &rule_context) {
-                let effective = VersionedPresentationConfig {
-                    config_version: rule_contribution.config_version(),
-                    config: timestamp_options_to_config_value(&rule.options),
-                };
-                let mut plan = prepare_plan(
-                    column.name,
-                    context,
-                    TIMESTAMP_CONTRIBUTION_ID,
-                    rule_contribution.as_ref(),
-                    &effective,
-                    r#override,
-                    &snapshot.environment,
-                );
-                plan.matched_rule_name = Some(rule.name.clone());
-                return plan;
-            }
-        }
-    }
-
-    // e. inherit or no match → the default route.
-    let semantic_kind = context.semantic_kind;
-    let temporal = matches!(
-        semantic_kind,
-        SemanticKind::Instant
-            | SemanticKind::LocalDatetime
-            | SemanticKind::Date
-            | SemanticKind::Time
-    );
-    if !temporal {
-        // number / text / other have no default renderer.
-        return make_fallback_plan(
-            column.name,
-            context,
-            ColumnPresentationStatus::Default,
-            None,
-        );
-    }
-    let renderer_id = TIMESTAMP_CONTRIBUTION_ID;
-    if !snapshot
-        .enabled_renderer_ids
-        .iter()
-        .any(|id| id == renderer_id)
-    {
-        return make_fallback_plan(
-            column.name,
-            context,
-            ColumnPresentationStatus::Disabled,
-            Some(renderer_id),
-        );
-    }
-    let Some(contribution) = registry.get(renderer_id) else {
-        return make_fallback_plan(
-            column.name,
-            context,
-            ColumnPresentationStatus::MissingRenderer,
-            Some(renderer_id),
-        );
-    };
-    let Some(effective_config) = snapshot.configs.get(renderer_id) else {
-        return make_fallback_plan(
-            column.name,
-            context,
-            ColumnPresentationStatus::MissingConfig,
-            Some(renderer_id),
-        );
-    };
-    prepare_plan(
-        column.name,
+    let context = build_presentation_column_context(column, source);
+    let explicit = source.and_then(|s| snapshot.overrides.get(&column_override_key(&s)));
+    resolve_plan(
         context,
-        renderer_id,
-        contribution.as_ref(),
-        effective_config,
-        r#override,
-        &snapshot.environment,
+        explicit,
+        &snapshot.enabled_renderer_ids,
+        |ctx| {
+            if snapshot.rules.is_empty() {
+                return None;
+            }
+            registry.get(TIMESTAMP_CONTRIBUTION_ID)?;
+            let rule = find_first_matching_rule(&snapshot.rules, ctx)?;
+            Some((&rule.name, &rule.options))
+        },
+        |id, config| {
+            let contribution = registry.get(id).ok_or(Status::MissingRenderer)?;
+            let config = match config {
+                PlanConfig::Global => {
+                    Cow::Borrowed(snapshot.configs.get(id).ok_or(Status::MissingConfig)?)
+                }
+                PlanConfig::Rule(options) => Cow::Owned(VersionedPresentationConfig {
+                    config_version: contribution.config_version(),
+                    config: timestamp_options_to_config_value(options),
+                }),
+                PlanConfig::Custom(options) => {
+                    let ConfigValidationResult::Ok(config) = contribution.validate_config(options)
+                    else {
+                        return Err(Status::InvalidConfig);
+                    };
+                    Cow::Owned(VersionedPresentationConfig {
+                        config_version: contribution.config_version(),
+                        config,
+                    })
+                }
+            };
+            if config.config_version != contribution.config_version() {
+                return Err(Status::InvalidConfig);
+            }
+            let input = PresentationPrepareInput {
+                config: &config,
+                column_override: explicit,
+                column: context,
+                environment: snapshot.environment.borrowed(),
+            };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                contribution.prepare(&input)
+            }))
+            .map_err(|_| Status::Error)
+        },
     )
 }
 
@@ -656,18 +564,3 @@ pub fn registry_with_timestamp() -> ValuePresentationRegistry {
     );
     registry
 }
-
-/// Silence unused-import warnings for the re-exported cellTypes surface
-/// (part of this module's public seam).
-#[allow(dead_code)]
-fn _cell_types_surface() -> Option<CellTypeRule> {
-    Some(CellTypeRule {
-        match_kind: CellTypeMatch::Exact,
-        pattern: "x",
-        cell_type: CellType::Bytes,
-    })
-}
-
-/// A shared-contribution helper for callers holding an `Rc`.
-#[allow(dead_code)]
-fn _rc_surface(_value: Rc<dyn ValuePresentationContribution>) {}

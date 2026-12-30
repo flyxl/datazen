@@ -1,5 +1,6 @@
+use crate::ui::typography::KitText;
 use datazen_ui_api::native_data_sync_explain::Error;
-use rune::{row, text, El};
+use rune::El;
 use rune_kit::ButtonVariant;
 
 use crate::{
@@ -34,21 +35,14 @@ pub(super) fn mount_explanation(state: &AppState, dark: bool, height: f32, layer
             return;
         }
         Some(Ok(result)) => dialogs::body_text(result, &k).key("data-sync-explain-result"),
-        None => row()
-            .key("data-sync-explain-loading")
-            .gap(8.0)
-            .center_y()
+        None => crate::ui::layout::control_group("data-sync-explain-loading", 8.0)
             .role("status")
             .child(
                 Spinner::new("data-sync-explain-spinner")
                     .size(SpinnerSize::Lg)
                     .build(dark),
             )
-            .child(
-                text(t("sync.executing"))
-                    .font(k.ty.text_small)
-                    .color(k.c.text_faint),
-            ),
+            .child(k.faint_text(t("sync.executing"), k.ty.text_small)),
     };
     dialogs::scrollable_dialog(
         "data-sync-explain-dialog",
@@ -58,7 +52,7 @@ pub(super) fn mount_explanation(state: &AppState, dark: bool, height: f32, layer
     )
     .open(true)
     .open_epoch(explanation.epoch())
-    .child(rune::col().key(content_key).w_full().child(content))
+    .child(crate::ui::layout::full_column(content_key).child(content))
     .footer(dialogs::action(
         "data-sync-explain-dismiss",
         t("common.close"),

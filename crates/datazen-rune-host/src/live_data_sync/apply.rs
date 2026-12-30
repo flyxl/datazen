@@ -170,9 +170,9 @@ async fn open(
     let scope = reviewed
         .sql_scope
         .as_ref()
-        .ok_or("SQLite Data Sync is read-only.")?;
+        .ok_or(datazen_driver_bundle::file::SYNC_READ_ONLY)?;
     let config =
-        super::super::live_transfer::read_profile(service, &reviewed.connection_id).await?;
+        super::super::transfer_support::read_profile(service, &reviewed.connection_id).await?;
     crate::live_tunnels::require_direct_native_connection(&config)?;
     if config.database_type != scope.engine
         || (!reviewed.explicit_scope && config.database.as_deref() != Some(scope.database.as_str()))

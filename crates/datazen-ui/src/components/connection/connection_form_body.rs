@@ -35,10 +35,13 @@
 //! All colour/type/radius values come from `kit(dark)`; no colour literal or new
 //! glyph is authored here.
 
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, Tx};
+use rune::{col, El, TextEdit};
 
+use super::connection_defaults::{DEFAULT_ENGINE, DEFAULT_FORM};
 use crate::components::connection::connection_advanced_settings::{
     AdvancedAction, AdvancedSettingsVm, ConnectionAdvancedSettings,
 };
@@ -49,6 +52,7 @@ use crate::components::connection::standard_connection_fields::{
     StandardConnectionFields, StandardFieldsValue,
 };
 use crate::i18n::t;
+use crate::ui::bind_action as press;
 use crate::ui::copyable::CopyableError;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
@@ -59,14 +63,12 @@ use crate::ui::toggle::Checkbox;
 /// React `form.formVariant` union (the three built-in variants; a driver form
 /// is a separate extension point and is always `None` in this port).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; consumed by build and the tests
 pub enum FormVariant {
     File,
     Index,
     Standard,
 }
 
-#[allow(dead_code)] // reusable VM surface
 impl FormVariant {
     pub fn from_value(value: &str) -> Self {
         match value {
@@ -87,7 +89,6 @@ impl FormVariant {
 
 /// Minimal stand-in for `PRESET_GROUP_OPTIONS` (`lib/connectionGroups.ts`).
 /// Removal stage: import the ported `connectionGroups` constants instead.
-#[allow(dead_code)] // reusable VM data; consumed by this module's build
 pub const PRESET_GROUPS: [(&str, &str); 3] = [
     ("preset:production", "newConn.groupProd"),
     ("preset:development", "newConn.groupDev"),
@@ -96,9 +97,8 @@ pub const PRESET_GROUPS: [(&str, &str); 3] = [
 
 /// Minimal stand-in for `DB_REGISTRY` (`lib/databaseTypes.ts`) option labels.
 /// Removal stage: derive from the ported `DB_REGISTRY` instead.
-#[allow(dead_code)] // reusable VM data; consumed by FormBodyVm::default
 pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
-    ("postgresql", "PostgreSQL"),
+    (DEFAULT_ENGINE, "PostgreSQL"),
     ("mysql", "MySQL"),
     ("sqlite", "SQLite"),
     ("redis", "Redis"),
@@ -109,7 +109,6 @@ pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
 /// advanced settings selects keep their own `SelectKind` in their VM, so these
 /// stay local and never collide with that namespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum FormSelect {
     DbType,
     Group,
@@ -119,7 +118,6 @@ pub enum FormSelect {
 /// plus the props of `ConnectionFormBodyProps`. The owner keeps the real values
 /// in its `S`; this snapshot drives one render.
 #[derive(Clone, Debug)]
-#[allow(dead_code)] // reusable VM surface; wired by later callers/tests
 pub struct FormBodyVm {
     pub name: TextEdit,
     pub form_variant: FormVariant,
@@ -157,7 +155,6 @@ pub struct FormBodyVm {
     pub file_fields: FileFieldsState,
 }
 
-#[allow(dead_code)] // initial-state convenience; wired by later callers/tests
 impl Default for FormBodyVm {
     fn default() -> Self {
         FormBodyVm {
@@ -169,13 +166,13 @@ impl Default for FormBodyVm {
                 .iter()
                 .map(|(v, l)| ((*v).to_owned(), (*l).to_owned()))
                 .collect(),
-            database_type: "postgresql".to_owned(),
+            database_type: DEFAULT_ENGINE.to_owned(),
             group_options: None,
             group: "preset:development".to_owned(),
-            host: TextEdit::new("127.0.0.1".to_owned()),
-            port: TextEdit::new("5432".to_owned()),
-            database: TextEdit::new("postgres".to_owned()),
-            username: TextEdit::new("postgres".to_owned()),
+            host: TextEdit::new(DEFAULT_FORM.default_host),
+            port: TextEdit::new(DEFAULT_FORM.default_port.to_string()),
+            database: TextEdit::new(DEFAULT_FORM.default_database),
+            username: TextEdit::new(DEFAULT_FORM.default_user),
             password: TextEdit::new(String::new()),
             has_username: true,
             host_error: String::new(),
@@ -196,7 +193,6 @@ impl Default for FormBodyVm {
 /// Every discrete interaction the widget asks the host to apply to `S`. Text
 /// input is routed directly through the [`ConnectionFormBody::on_vm`] accessor.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // public VM surface; wired by later callers/tests
 pub enum FormAction {
     DatabaseType(String),
     Group(String),
@@ -223,16 +219,6 @@ fn field_edit<S: 'static>(
         // the HRTB through a later `.on_edit` call).
         Rc::new(rune::edit_access(move |s: &mut S| pick(vm(s)))) as EditFn<S>
     })
-}
-
-/// Wrap an action as a zero-argument press handler.
-fn press<S: 'static>(f: &Option<ActionFn<S>>, a: FormAction) -> impl Fn(&mut S) {
-    let f = f.clone();
-    move |s: &mut S| {
-        if let Some(cb) = &f {
-            cb(s, a.clone());
-        }
-    }
 }
 
 /// A single-line field matching React's `<Input>` (with a red border when its
@@ -302,10 +288,8 @@ fn field_block(
         .child(field);
     if let Some((error_key, message)) = error {
         block = block.child(
-            text(message)
+            crate::ui::typography::error_caption(k, message)
                 .key(error_key)
-                .font(k.ty.text_xsmall)
-                .color(k.c.danger.fg)
                 .min_w(0.0)
                 .wrap(),
         );
@@ -315,7 +299,6 @@ fn field_block(
 
 /// Builder for the ported component. The caller owns `S`; this struct holds a
 /// VM snapshot plus the two ports back into `S`.
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 pub struct ConnectionFormBody<S: 'static> {
     vm: FormBodyVm,
     onboarding_width: Option<f32>,
@@ -325,7 +308,6 @@ pub struct ConnectionFormBody<S: 'static> {
     on_file_fields: Option<Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>>,
 }
 
-#[allow(dead_code)] // reusable component; wired by later callers/tasks
 impl<S: 'static> ConnectionFormBody<S> {
     pub fn new(vm: FormBodyVm) -> Self {
         ConnectionFormBody {
@@ -337,29 +319,18 @@ impl<S: 'static> ConnectionFormBody<S> {
         }
     }
 
-    pub(crate) fn onboarding_width(mut self, width: Option<f32>) -> Self {
-        self.onboarding_width = width;
-        self
+    crate::ui::setters! {
+        pub(crate) onboarding_width: Option<f32>;
     }
 
-    /// Accessor for the mutable VM in `S`. Without it every text field is
-    /// inert (see [`input_field`]).
-    pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut FormBodyVm + 'static) -> Self {
-        self.on_vm = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_action(mut self, f: impl Fn(&mut S, FormAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
-    }
-
-    /// Forward `FileConnectionFields` presses (path browse and ADB flow) to the
-    /// host, which owns the injected [`crate::components::connection::file_connection_fields::FileFieldsPort`].
-    #[allow(dead_code)] // wired by the connection form host (not landed).
-    pub fn on_file_fields(mut self, f: impl Fn(&mut S, FileFieldsAction) + 'static) -> Self {
-        self.on_file_fields = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Accessor for the mutable VM in `S`. Without it every text field is
+        /// inert (see [`input_field`]).
+        on_vm<'b>(&'b mut S) -> &'b mut FormBodyVm;
+        on_action(&mut S, FormAction);
+        /// Forward `FileConnectionFields` presses (path browse and ADB flow) to the
+        /// host, which owns the injected [`crate::components::connection::file_connection_fields::FileFieldsPort`].
+        on_file_fields(&mut S, FileFieldsAction);
     }
 
     /// Builds the whole body, pushing any open select listboxes into `layer`.
@@ -391,13 +362,11 @@ impl<S: 'static> ConnectionFormBody<S> {
             false,
             dark,
         );
-        let mut grid = col().key("connection-form-body-grid").w_full().gap(12.0);
+        let mut grid = layout::stack("connection-form-body-grid", 12.0);
 
         // React line 36: the name block is `md:col-span-2`.
         grid = grid.child(
-            col()
-                .key("new-conn-name-block")
-                .w_full()
+            layout::full_column("new-conn-name-block")
                 .gap(if onboarding_width.is_some() { 2.0 } else { 4.0 })
                 .child(
                     Label::new("new-conn-name-label", t("newConn.connName"))
@@ -413,25 +382,16 @@ impl<S: 'static> ConnectionFormBody<S> {
 
         // React lines 47-75: database type + group selects when requested.
         if vm.show_db_type_select {
-            let db_labels: Vec<&str> = vm.db_type_options.iter().map(|o| o.1.as_str()).collect();
-            let db_values: Vec<&str> = vm.db_type_options.iter().map(|o| o.0.as_str()).collect();
-            let mut db_sel = Select::new("new-conn-db-type-field", &db_labels)
-                .values(&db_values)
-                .current(Some(vm.database_type.as_str()))
-                .label(t("newConn.dbType"))
-                .open(vm.open_select == Some(FormSelect::DbType))
-                .on_toggle(press(
-                    &on_action,
-                    FormAction::OpenSelect(Some(FormSelect::DbType)),
-                ))
-                .on_close(press(&on_action, FormAction::OpenSelect(None)));
-            let f = on_action.clone();
-            db_sel = db_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                if let Some(cb) = &f {
-                    cb(s, FormAction::DatabaseType(value.to_owned()));
-                    cb(s, FormAction::OpenSelect(None));
-                }
-            });
+            let db_sel = super::shared::action_select(
+                Select::from_pairs("new-conn-db-type-field", vm.db_type_options.iter().cloned())
+                    .current(Some(&vm.database_type))
+                    .label(t("newConn.dbType")),
+                vm.open_select,
+                FormSelect::DbType,
+                &on_action,
+                FormAction::OpenSelect,
+                |value| Some(FormAction::DatabaseType(value.to_owned())),
+            );
             let db_block = field_block(
                 "new-conn-db-type",
                 t("newConn.dbType"),
@@ -442,32 +402,18 @@ impl<S: 'static> ConnectionFormBody<S> {
             );
 
             // React builds `noGroup` + the three preset groups.
-            let mut group_options: Vec<(String, String)> =
-                vec![(String::new(), t("newConn.noGroup").to_owned())];
-            group_options.extend(
-                PRESET_GROUPS
-                    .iter()
-                    .map(|(v, key)| ((*v).to_owned(), t(key).to_owned())),
+            let groups = std::iter::once(("", t("newConn.noGroup")))
+                .chain(PRESET_GROUPS.iter().map(|(value, key)| (*value, t(key))));
+            let group_sel = super::shared::action_select(
+                Select::from_pairs("new-conn-group-field", groups)
+                    .current(Some(&vm.group))
+                    .label(t("newConn.group")),
+                vm.open_select,
+                FormSelect::Group,
+                &on_action,
+                FormAction::OpenSelect,
+                |value| Some(FormAction::Group(value.to_owned())),
             );
-            let group_labels: Vec<&str> = group_options.iter().map(|o| o.1.as_str()).collect();
-            let group_values: Vec<&str> = group_options.iter().map(|o| o.0.as_str()).collect();
-            let mut group_sel = Select::new("new-conn-group-field", &group_labels)
-                .values(&group_values)
-                .current(Some(vm.group.as_str()))
-                .label(t("newConn.group"))
-                .open(vm.open_select == Some(FormSelect::Group))
-                .on_toggle(press(
-                    &on_action,
-                    FormAction::OpenSelect(Some(FormSelect::Group)),
-                ))
-                .on_close(press(&on_action, FormAction::OpenSelect(None)));
-            let f = on_action.clone();
-            group_sel = group_sel.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                if let Some(cb) = &f {
-                    cb(s, FormAction::Group(value.to_owned()));
-                    cb(s, FormAction::OpenSelect(None));
-                }
-            });
             let group_block = field_block(
                 "new-conn-group",
                 t("newConn.group"),
@@ -477,9 +423,7 @@ impl<S: 'static> ConnectionFormBody<S> {
                 dark,
             );
             grid = grid.child(
-                row()
-                    .key("new-conn-type-group-row")
-                    .w_full()
+                layout::full_row("new-conn-type-group-row")
                     .gap(12.0)
                     .flex_wrap()
                     .child(db_block)
@@ -509,9 +453,7 @@ impl<S: 'static> ConnectionFormBody<S> {
             database_error: &vm.database_error,
             has_username: vm.has_username,
         };
-        let mut fields = row()
-            .key("new-conn-fields-row")
-            .w_full()
+        let mut fields = layout::full_row("new-conn-fields-row")
             .gap(12.0)
             .flex_wrap();
         match vm.form_variant {
@@ -586,12 +528,7 @@ impl<S: 'static> ConnectionFormBody<S> {
         }
         grid = grid.child(fields);
 
-        let mut root = col()
-            .key("connection-form-body")
-            .w_full()
-            .min_w(0.0)
-            .gap(12.0)
-            .child(grid);
+        let mut root = layout::flexible_stack("connection-form-body", 12.0).child(grid);
 
         // React lines 97-110: edit-only clear-stored-credentials checkbox.
         if vm.is_editing && vm.supports_clear_credentials {
@@ -628,11 +565,7 @@ impl<S: 'static> ConnectionFormBody<S> {
         layer.extend(advanced_layer);
 
         // React lines 114-127: the `testResultRef` area.
-        let mut result = col()
-            .key("new-conn-test-result")
-            .w_full()
-            .min_w(0.0)
-            .gap(8.0);
+        let mut result = layout::flexible_stack("new-conn-test-result", 8.0);
         if !vm.test_ok.is_empty() {
             let message = format!("{}{}", t("newConn.testSuccess"), vm.test_ok);
             result = result.child(
@@ -646,10 +579,8 @@ impl<S: 'static> ConnectionFormBody<S> {
                     .border(1.0, k.alpha(k.c.success.fg, 0.20))
                     .padding(12.0)
                     .child(
-                        text(message)
+                        k.success_text(message, k.ty.text_xsmall)
                             .key("new-conn-test-ok-text")
-                            .font(k.ty.text_xsmall)
-                            .color(k.c.success.fg)
                             .min_w(0.0)
                             .wrap(),
                     ),
@@ -669,7 +600,6 @@ impl<S: 'static> ConnectionFormBody<S> {
 /// `IndexConnectionFields` stand-in: a numeric database index, clamped to
 /// `0..=15` like React. The clamp lives in the VM's edit path in production;
 /// here it is only a placeholder node value, so it is left to the caller.
-#[allow(dead_code)] // helper; consumed by this module's build
 fn index_field<S: 'static>(edit: Option<&EditFn<S>>, value: &TextEdit, dark: bool) -> El {
     // React `IndexConnectionFields` renders a `Label` above its numeric input.
     // Return a full `field_block` so the localized `newConn.databaseIndex` label

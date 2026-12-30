@@ -1,4 +1,6 @@
+use crate::components::sql_editor::completion::SqlCompletionDialect;
 use datazen_sql::sql_split::{is_comment_only_or_empty, split_sql_statements};
+use datazen_ui_api::NativeEditorCompletionQuotePolicy;
 use rune::{Ime, TextEdit};
 
 use super::bracket_pairs::{BracketCloser, BracketClosers};
@@ -341,41 +343,20 @@ impl SqlEditor {
         start: usize,
         prefix: &str,
         columns: Vec<String>,
-        policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
+        policy: NativeEditorCompletionQuotePolicy,
         table_prefix: Option<&str>,
     ) {
-        use datazen_ui_api::NativeEditorCompletionQuotePolicy::{Always, Both, Unquoted};
-        let dialect =
-            crate::components::sql_editor::completion::SqlCompletionDialect::for_dialect_id(
-                "sqlite",
-            );
-        let mut items: Vec<_> = columns
+        let matching = columns
             .into_iter()
-            .filter(|name| !name.is_empty() && starts_with_ignore_ascii_case(name, prefix))
-            .flat_map(|name| {
-                let qualifier = table_prefix.map(|value| format!("{value}."));
-                let qualify = |identifier: String| {
-                    qualifier
-                        .as_ref()
-                        .map_or(identifier.clone(), |prefix| format!("{prefix}{identifier}"))
-                };
-                let quoted = qualify(dialect.quote_identifier(&name));
-                let smart = if dialect.should_quote_identifier(&name) {
-                    quoted.clone()
-                } else {
-                    qualify(name)
-                };
-                match policy {
-                    Always => [Some(quoted), None],
-                    Both => [Some(smart), Some(quoted)],
-                    Unquoted => [Some(smart), None],
-                }
-            })
-            .flatten()
-            .collect();
-        items.sort_unstable();
-        items.dedup();
-        items.truncate(COMPLETION_LIMIT);
+            .filter(|name| !name.is_empty() && starts_with_ignore_ascii_case(name, prefix));
+        let items = super::from_completion::catalog_items(
+            matching,
+            Some((policy, &SqlCompletionDialect::catalog())),
+            |name, quote| match table_prefix {
+                Some(prefix) => format!("{prefix}.{}", quote(name)),
+                None => quote(name),
+            },
+        );
         self.completion = (!items.is_empty()).then(|| Completion {
             start,
             prefix: prefix.to_owned(),
@@ -539,7 +520,7 @@ impl SqlEditor {
         &mut self,
         scope: CompletionScope,
         catalog: &datazen_ui_api::Catalog,
-        policy: Option<CatalogQuotePolicy<'_>>,
+        policy: Option<NativeEditorCompletionQuotePolicy>,
     ) {
         let caret = self.selection.main();
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
@@ -560,7 +541,7 @@ impl SqlEditor {
     pub(crate) fn request_completion_with_policy(
         &mut self,
         from: Option<(CompletionScope, &datazen_ui_api::Catalog)>,
-        policy: Option<CatalogQuotePolicy<'_>>,
+        policy: Option<NativeEditorCompletionQuotePolicy>,
     ) {
         let caret = self.selection.main();
         if self.selection.len() != 1 || caret.anchor != caret.head || self.composition().is_some() {
@@ -771,10 +752,10 @@ impl SqlEditor {
         self.query_execution_text_with(resolve, |source, range| source[range].trim().to_owned())
     }
 
-    /// Scoped R27 projection, called only with SQLite's verified framing.
+    /// Review projection over the verified statement framing.
     /// Its exclusive range end is the candidate outer separator. Never
     /// reframe or look past the exact source the resolver was given.
-    pub(crate) fn sqlite_review_execution_text(
+    pub(crate) fn review_execution_text(
         &self,
         resolve: impl FnOnce(&str) -> Result<Vec<std::ops::Range<usize>>, String>,
     ) -> Result<Option<String>, String> {
@@ -1103,23 +1084,19 @@ impl SqlEditor {
     }
 }
 
-type CatalogQuotePolicy<'a> = (
-    datazen_ui_api::NativeEditorCompletionQuotePolicy,
-    &'a crate::components::sql_editor::completion::SqlCompletionDialect,
-);
-
 fn catalog_completion(
     scope: CompletionScope,
     catalog: &datazen_ui_api::Catalog,
     start: usize,
     prefix: &str,
-    policy: Option<CatalogQuotePolicy<'_>>,
+    policy: Option<NativeEditorCompletionQuotePolicy>,
 ) -> Option<Completion> {
+    let dialect = SqlCompletionDialect::catalog();
     let items = super::from_completion::relations_with_policy(
         catalog,
         &scope.target.database,
         prefix,
-        policy,
+        policy.map(|value| (value, &dialect)),
     );
     (!items.is_empty()).then(|| Completion {
         start,

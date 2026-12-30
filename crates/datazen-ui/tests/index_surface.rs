@@ -290,7 +290,7 @@ fn platform_contract_types_are_reachable_from_the_api_face() {
     // contracts family guarantees to a host — the same pin the barrel audit
     // uses, kept here so this X-class receipt is self-contained.
     let mut unwired = datazen_ui_api::UnimplementedAdapter;
-    let err = datazen_ui_api::DesktopAdapter::read_table_page(
+    let err = datazen_ui_api::ports::TablePort::read_table_page(
         &mut unwired,
         "demo.table",
         0,

@@ -24,32 +24,34 @@ pub(crate) enum SqlFileSelect {
     WriteMode,
 }
 
-pub(crate) struct SqlFileForm {
-    pub active: bool,
-    pub destination: Option<NativeSqlFileDestination>,
-    pub dialect: Option<String>,
-    pub encoding: NativeSqlFileEncoding,
-    pub compression: NativeSqlFileCompression,
-    pub database: TextEdit,
-    pub schema: TextEdit,
-    pub target_table: TextEdit,
-    pub columns: BTreeMap<String, TextEdit>,
-    pub skipped_columns: BTreeSet<String>,
-    pub selected_tables: Option<BTreeSet<String>>,
-    table_edits: BTreeMap<String, FileTableEdit>,
-    loaded_columns: Option<Vec<(String, String)>>,
-    pub batch_size: TextEdit,
-    pub mode: NativeSqlFileMode,
-    pub select: Option<SqlFileSelect>,
-    pub review: Option<NativeSqlFileReview>,
-    pub reviewing: bool,
-    pub running: bool,
-    pub finished: Option<u64>,
-    pub error: Option<String>,
-    pub operation_error_open: bool,
-    epoch: u32,
-    picking: bool,
-    approved: Option<NativeSqlFileTransferRequest>,
+crate::defaults::state_with_defaults! {
+    pub(crate) struct SqlFileForm {
+        pub active: bool,
+        pub destination: Option<NativeSqlFileDestination>,
+        pub dialect: Option<String>,
+        pub encoding: NativeSqlFileEncoding = NativeSqlFileEncoding::Utf8,
+        pub compression: NativeSqlFileCompression = NativeSqlFileCompression::None,
+        pub database: TextEdit = TextEdit::default(),
+        pub schema: TextEdit = TextEdit::default(),
+        pub target_table: TextEdit = TextEdit::default(),
+        pub columns: BTreeMap<String, TextEdit> = BTreeMap::new(),
+        pub skipped_columns: BTreeSet<String> = BTreeSet::new(),
+        pub selected_tables: Option<BTreeSet<String>>,
+        table_edits: BTreeMap<String, FileTableEdit> = BTreeMap::new(),
+        loaded_columns: Option<Vec<(String, String)>>,
+        pub batch_size: TextEdit = TextEdit::new("500"),
+        pub mode: NativeSqlFileMode = NativeSqlFileMode::Data,
+        pub select: Option<SqlFileSelect>,
+        pub review: Option<NativeSqlFileReview>,
+        pub reviewing: bool,
+        pub running: bool,
+        pub finished: Option<u64>,
+        pub error: Option<String>,
+        pub operation_error_open: bool,
+        epoch: u32,
+        picking: bool,
+        approved: Option<NativeSqlFileTransferRequest>,
+    }
 }
 
 #[derive(Default)]
@@ -59,38 +61,6 @@ struct FileTableEdit {
     skipped: BTreeSet<String>,
     source_columns: Vec<String>,
     loaded_columns: Option<Vec<(String, String)>>,
-}
-
-impl Default for SqlFileForm {
-    fn default() -> Self {
-        Self {
-            active: false,
-            destination: None,
-            dialect: None,
-            encoding: NativeSqlFileEncoding::Utf8,
-            compression: NativeSqlFileCompression::None,
-            database: TextEdit::default(),
-            schema: TextEdit::default(),
-            target_table: TextEdit::default(),
-            columns: BTreeMap::new(),
-            skipped_columns: BTreeSet::new(),
-            selected_tables: None,
-            table_edits: BTreeMap::new(),
-            loaded_columns: None,
-            batch_size: TextEdit::new("500"),
-            mode: NativeSqlFileMode::Data,
-            select: None,
-            review: None,
-            reviewing: false,
-            running: false,
-            finished: None,
-            error: None,
-            operation_error_open: false,
-            epoch: 0,
-            picking: false,
-            approved: None,
-        }
-    }
 }
 
 impl SqlFileForm {

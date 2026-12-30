@@ -42,23 +42,25 @@ fn to_config(config: &McpServerConfigVm) -> McpServerConfig {
 
 pub(crate) fn enter(state: &mut AppState) {
     state.native_mcp_client = McpClientSectionState::default();
+    state.native_mcp_inventory = None;
     match state.desktop.read_native_mcp_client_configs() {
         Ok(configs) => {
             state.native_mcp_client.available = true;
             state.native_mcp_client.saved_configs = configs.into_iter().map(from_config).collect();
             queue_action(state, NativeMcpClientAction::Refresh);
         }
-        Err(NativeMcpClientInventoryError::UnsupportedHost) => {}
-        Err(_) => {
-            state.native_mcp_client.available = true;
-            state.native_mcp_client.mcp_error =
-                Some("Could not read saved MCP client settings.".to_owned());
+        Err(error) => {
+            // A mixed inventory can have valid names even when the full editor
+            // cannot round-trip every transport. Never save a partial list.
+            state.native_mcp_client.available =
+                !matches!(error, NativeMcpClientInventoryError::UnsupportedHost);
+            state.native_mcp_inventory = Some(state.desktop.read_native_mcp_client_inventory());
         }
     }
 }
 
 pub(crate) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    if !state.native_mcp_client.available {
+    if state.native_mcp_inventory.is_some() || !state.native_mcp_client.available {
         return super::mcp_client_inventory_live::view(state, theme, dark);
     }
 
@@ -290,11 +292,31 @@ mod tests {
         jobs: Rc<RefCell<Vec<AdapterJob>>>,
     }
 
-    impl DesktopAdapter for Fixture {
+    datazen_ui_api::default_desktop_ports!(Fixture, except McpPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
 
+    impl datazen_ui_api::ports::McpPort for Fixture {
+        fn read_native_mcp_client_configs(
+            &self,
+        ) -> Result<Vec<McpServerConfig>, NativeMcpClientInventoryError> {
+            Ok(self.configs.borrow().clone())
+        }
+
+        fn save_native_mcp_client_configs(
+            &mut self,
+            configs: Vec<McpServerConfig>,
+        ) -> Result<(), NativeMcpClientInventoryError> {
+            *self.configs.borrow_mut() = configs;
+            Ok(())
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Fixture {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -309,21 +331,9 @@ mod tests {
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err("not used".into())
         }
+    }
 
-        fn read_native_mcp_client_configs(
-            &self,
-        ) -> Result<Vec<McpServerConfig>, NativeMcpClientInventoryError> {
-            Ok(self.configs.borrow().clone())
-        }
-
-        fn save_native_mcp_client_configs(
-            &mut self,
-            configs: Vec<McpServerConfig>,
-        ) -> Result<(), NativeMcpClientInventoryError> {
-            *self.configs.borrow_mut() = configs;
-            Ok(())
-        }
-
+    impl DesktopAdapter for Fixture {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             self.jobs.borrow_mut().push(job);
             true

@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// React `newId`: an id prefixed `conn_`.
-#[allow(dead_code)] // shared helper; consumers are the connection dialogs.
 pub fn new_id() -> String {
     let n = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     format!("conn_{n:08x}")
@@ -31,3 +30,28 @@ pub use crate::ui::label::Label;
 // Leftover L1 (removal stage): when a Rust `newId` service exists (the host's
 // id generator) drop the local counter; when `shared.tsx` is fully ported keep
 // these re-exports as the single public surface for the connection dialogs.
+
+/// Connection forms control the open menu. Commit the selection before
+/// dismissing it, and dismiss even if the field rejects the received value.
+pub(super) fn action_select<S: 'static, A: Clone + 'static, M: Copy + Eq + 'static>(
+    select: crate::ui::select::Select,
+    open: Option<M>,
+    menu: M,
+    handler: &Option<std::rc::Rc<dyn Fn(&mut S, A)>>,
+    toggle: fn(Option<M>) -> A,
+    decode: impl Fn(&str) -> Option<A> + Clone + 'static,
+) -> crate::ui::select::Select {
+    let on_choose = handler.clone();
+    select
+        .open(open == Some(menu))
+        .on_toggle(crate::ui::bind_action(handler, toggle(Some(menu))))
+        .on_close(crate::ui::bind_action(handler, toggle(None)))
+        .on_choose(move |state: &mut S, value, _| {
+            if let Some(send) = &on_choose {
+                if let Some(action) = decode(value) {
+                    send(state, action);
+                }
+                send(state, toggle(None));
+            }
+        })
+}

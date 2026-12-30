@@ -1,7 +1,7 @@
-//! Schema context actions shared by SQLite and live SQL navigator rows.
+//! Schema context actions shared by file database and live SQL navigator rows.
 
 use super::{
-    batch, branch_is_collapsed, consume, current, database_owner, Authority, Request, Target,
+    batch, branch_is_collapsed, consume_current, database_owner, Authority, Request, Target,
 };
 use crate::{i18n::t, state_def::AppState, ui::menu::Item};
 use datazen_ui_api::native_navigator_objects::Attachment;
@@ -13,19 +13,7 @@ pub(crate) fn live_schema_attachment(
     database: &str,
     schema: &str,
 ) -> Option<Attachment> {
-    if state.active != crate::types::Section::Workspace
-        || state.native_kv.is_some()
-        || state.connect_loading.is_some()
-        || state.sql_close_request.is_some()
-        || state.running_close_request.is_some()
-        || state.sql.composition().is_some()
-        || state.grid.is_editing()
-        || state.grid.dirty_cells() != 0
-        || state.edit_preview.blocks_session_close()
-        || state.native_query.is_some()
-        || state.query_loading.is_some()
-        || state.commit_loading.is_some()
-    {
+    if super::catalog_write_blocked(state) {
         return None;
     }
     let attachment = state.navigator_objects.current(state)?.clone();
@@ -83,7 +71,7 @@ pub(super) fn owner(state: &AppState, database: &str, schema: &str) -> Option<Au
         .filter(|entry| entry.name == schema)
         .count()
         == 1)
-        .then_some(Authority::Sqlite(owner))
+        .then_some(Authority::File(owner))
 }
 
 pub(crate) fn bind_schema(
@@ -142,41 +130,7 @@ pub(crate) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppS
         return None;
     }
 
-    // Reuse the React schema menu port as the source of the item's id, label,
-    // read-only gate, and placement after the non-destructive actions.
-    let labels = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeContextMenuLabels {
-        drop_schema: t("schemaTree.dropSchema").to_owned(),
-        ..Default::default()
-    };
-    let mut handlers = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeMenuSlots::empty();
-    handlers.on_drop_schema = Some(());
-    let entries = crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::build_schema_tree_context_menu_items(
-        crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::BuildSchemaTreeMenuArgs {
-            kind: crate::views::navigator::use_navigator_context_menus::deps::schema_tree_menu::SchemaTreeNodeKind::Schema,
-            labels: &labels,
-            handlers,
-            read_only: false,
-            safe_mode: false,
-            show_open_structure: false,
-            show_er_focus: false,
-            show_export: None,
-            show_batch_export: None,
-            show_new_table: false,
-            category_id: None,
-            features: Default::default(),
-        },
-    );
-    let label = entries.into_iter().find_map(|entry| {
-        match entry {
-        crate::views::navigator::use_navigator_context_menus::deps::native_menu::MenuNode::Item {
-            id,
-            label,
-            ..
-        } if id == "drop-schema" => Some(label),
-        _ => None,
-    }
-    })?;
-
+    let label = t("schemaTree.dropSchema");
     let (database, schema, attachment_token, opener, lease) = (
         database.clone(),
         schema.clone(),
@@ -185,7 +139,7 @@ pub(crate) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppS
         request.lease.clone(),
     );
     Some(Item::new(label).on_select_tx(move |state: &mut AppState, tx| {
-        let Some(request) = consume(state, &lease).filter(|request| current(state, request)) else {
+        let Some(request) = consume_current(state, &lease) else {
             return;
         };
         if request.owner != Authority::Live(attachment_token.clone())
@@ -201,14 +155,11 @@ pub(crate) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppS
         else {
             return;
         };
-        crate::native_drop_schema::open(
+        super::confirmation::open(
             state,
-            target,
-            database.clone(),
-            schema.clone(),
+            crate::navigator_commands::Action::DropSchema(target, database.clone(), schema.clone()),
             attachment_token.clone(),
             opener.clone(),
-            tx.by_keys() || tx.focus_visible(),
             tx,
         );
     }))

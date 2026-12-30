@@ -47,10 +47,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::support::value_presentation::timestamp_config::{
-    validate_timestamp_options, TimestampOptions, TimestampOptionsProblem,
-    TimestampOptionsValidation,
-};
+use super::timestamp_config::{read_nested_options, TimestampOptions};
 
 /// Rule count cap (design §5: count and input length both capped).
 pub const MAX_VALUE_PRESENTATION_RULES: usize = 20;
@@ -84,9 +81,9 @@ pub enum ValuePresentationNamePattern {
 
 /// A rule's match conditions: every present field ANDs; at least one
 /// required. Table-level conditions demand the source field to exist.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ValuePresentationRuleMatch {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", bound(deserialize = "P: Deserialize<'de>"))]
+pub struct RuleConditions<P> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -94,11 +91,51 @@ pub struct ValuePresentationRuleMatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table: Option<ValuePresentationNamePattern>,
+    pub table: Option<P>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub column: Option<ValuePresentationNamePattern>,
+    pub column: Option<P>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub database_type_name: Option<ValuePresentationNamePattern>,
+    pub database_type_name: Option<P>,
+}
+
+pub type ValuePresentationRuleMatch = RuleConditions<ValuePresentationNamePattern>;
+
+impl<P> Default for RuleConditions<P> {
+    fn default() -> Self {
+        Self {
+            connection_id: None,
+            database: None,
+            namespace: None,
+            table: None,
+            column: None,
+            database_type_name: None,
+        }
+    }
+}
+
+impl<P> RuleConditions<P> {
+    /// The dialog and stored rules use different regex dialects. Both require
+    /// every specified field to exist and match in the same column context.
+    pub(crate) fn matches(
+        &self,
+        ctx: &ValuePresentationRuleContext<'_>,
+        test: fn(&P, &str) -> bool,
+    ) -> bool {
+        let exact = |expected: &Option<String>, actual: Option<&str>| {
+            expected.is_none() || expected.as_deref() == actual
+        };
+        let pattern = |expected: &Option<P>, actual: Option<&str>| {
+            expected
+                .as_ref()
+                .is_none_or(|p| actual.is_some_and(|name| test(p, name)))
+        };
+        exact(&self.connection_id, ctx.connection_id)
+            && exact(&self.database, ctx.database)
+            && exact(&self.namespace, ctx.namespace)
+            && pattern(&self.table, ctx.table)
+            && pattern(&self.column, Some(ctx.column))
+            && pattern(&self.database_type_name, ctx.database_type_name)
+    }
 }
 
 /// One global rule: name, enabled switch, match conditions, options.
@@ -113,7 +150,7 @@ pub struct ValuePresentationRule {
 
 /// The column context a rule matches against; missing table-level fields
 /// can never satisfy table-level conditions.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ValuePresentationRuleContext<'a> {
     pub connection_id: Option<&'a str>,
     pub database: Option<&'a str>,
@@ -123,21 +160,7 @@ pub struct ValuePresentationRuleContext<'a> {
     pub database_type_name: Option<&'a str>,
 }
 
-/// Pathed validation problem (same shape as T02's).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ValuePresentationRuleProblem {
-    pub path: String,
-    pub message: String,
-}
-
-impl ValuePresentationRuleProblem {
-    fn new(path: &str, message: &str) -> Self {
-        Self {
-            path: path.to_string(),
-            message: message.to_string(),
-        }
-    }
-}
+pub use super::contracts::ConfigValidationProblem as ValuePresentationRuleProblem;
 
 /// `validate_value_presentation_rule`'s result.
 #[derive(Debug, PartialEq)]
@@ -610,7 +633,9 @@ fn normalize_pattern_for_engine(source: &str) -> String {
             }
             _ => {
                 // Non-ASCII bytes pass through as whole UTF-8 chars.
-                let ch = source[i..].chars().next().expect("utf-8 boundary");
+                let Some(ch) = source[i..].chars().next() else {
+                    break;
+                };
                 out.push(ch);
                 i += ch.len_utf8();
                 class_just_opened = false;
@@ -935,18 +960,7 @@ pub fn validate_value_presentation_rule(
 
     let r#match = read_rule_match(object.get("match"), &mut problems);
 
-    let mut options: Option<TimestampOptions> = None;
-    match validate_timestamp_options(object.get("options").unwrap_or(&serde_json::Value::Null)) {
-        TimestampOptionsValidation::Ok(validated) => options = Some(validated),
-        TimestampOptionsValidation::Err(option_problems) => {
-            for TimestampOptionsProblem { path, message } in option_problems {
-                problems.push(ValuePresentationRuleProblem::new(
-                    &format!("options.{path}"),
-                    &message,
-                ));
-            }
-        }
-    }
+    let options = read_nested_options(object.get("options"), &mut problems);
 
     for key in object.keys() {
         if !matches!(key.as_str(), "name" | "enabled" | "match" | "options") {
@@ -954,16 +968,17 @@ pub fn validate_value_presentation_rule(
         }
     }
 
-    if !problems.is_empty() || name.is_none() || enabled.is_none() || r#match.is_none() {
-        return ValuePresentationRuleValidation::Err(problems);
+    match (name, enabled, r#match, options) {
+        (Some(name), Some(enabled), Some(r#match), Some(options)) if problems.is_empty() => {
+            ValuePresentationRuleValidation::Ok(Box::new(ValuePresentationRule {
+                name,
+                enabled,
+                r#match,
+                options,
+            }))
+        }
+        _ => ValuePresentationRuleValidation::Err(problems),
     }
-
-    ValuePresentationRuleValidation::Ok(Box::new(ValuePresentationRule {
-        name: name.expect("checked above"),
-        enabled: enabled.expect("checked above"),
-        r#match: r#match.expect("checked above"),
-        options: options.expect("checked above"),
-    }))
 }
 
 /// Lenient rule-array parsing (storage boundary): non-arrays → empty;
@@ -1013,48 +1028,7 @@ pub fn match_value_presentation_rule(
     rule: &ValuePresentationRule,
     context: &ValuePresentationRuleContext<'_>,
 ) -> bool {
-    let r#match = &rule.r#match;
-    if let Some(connection) = &r#match.connection_id {
-        if context.connection_id != Some(connection.as_str()) {
-            return false;
-        }
-    }
-    if let Some(database) = &r#match.database {
-        if context.database != Some(database.as_str()) {
-            return false;
-        }
-    }
-    if let Some(namespace) = &r#match.namespace {
-        if context.namespace != Some(namespace.as_str()) {
-            return false;
-        }
-    }
-    if let Some(table) = &r#match.table {
-        match context.table {
-            None => return false,
-            Some(table_name) => {
-                if !match_name_pattern(table, table_name) {
-                    return false;
-                }
-            }
-        }
-    }
-    if let Some(column) = &r#match.column {
-        if !match_name_pattern(column, context.column) {
-            return false;
-        }
-    }
-    if let Some(type_name) = &r#match.database_type_name {
-        match context.database_type_name {
-            None => return false,
-            Some(type_value) => {
-                if !match_name_pattern(type_name, type_value) {
-                    return false;
-                }
-            }
-        }
-    }
-    true
+    rule.r#match.matches(context, match_name_pattern)
 }
 
 /// The first matching rule in list order, skipping disabled rules; None

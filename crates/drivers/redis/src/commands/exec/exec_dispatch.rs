@@ -27,17 +27,32 @@ fn strict_member_scan_input(input: &JsonValue) -> Result<(u64, Option<&str>), Dr
     let cursor = input
         .get("cursor")
         .and_then(JsonValue::as_u64)
-        .ok_or_else(|| DriverError::InvalidConfig("Member scan requires an unsigned cursor.".into()))?;
-    if input.get("count").is_some_and(|count| count.as_u64() != Some(u64::from(COUNT))) {
-        return Err(DriverError::InvalidConfig("Member scan uses a fixed count.".into()));
+        .ok_or_else(|| {
+            DriverError::InvalidConfig("Member scan requires an unsigned cursor.".into())
+        })?;
+    if input
+        .get("count")
+        .is_some_and(|count| count.as_u64() != Some(u64::from(COUNT)))
+    {
+        return Err(DriverError::InvalidConfig(
+            "Member scan uses a fixed count.".into(),
+        ));
     }
-    let pattern = match input.get("matchPattern").or_else(|| input.get("match_pattern")) {
-        Some(value) => Some(value.as_str().filter(|text| text.len() <= 512).ok_or_else(
-            || DriverError::InvalidConfig("Member scan pattern must be at most 512 bytes.".into()),
-        )?),
-        None => None,
-    }
-    .filter(|text| !text.is_empty());
+    let pattern =
+        match input
+            .get("matchPattern")
+            .or_else(|| input.get("match_pattern"))
+        {
+            Some(value) => Some(value.as_str().filter(|text| text.len() <= 512).ok_or_else(
+                || {
+                    DriverError::InvalidConfig(
+                        "Member scan pattern must be at most 512 bytes.".into(),
+                    )
+                },
+            )?),
+            None => None,
+        }
+        .filter(|text| !text.is_empty());
     Ok((cursor, pattern))
 }
 
@@ -69,7 +84,9 @@ fn db_index(input: &JsonValue) -> Result<u32, DriverError> {
         Some(index) => index
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
-            .ok_or_else(|| DriverError::InvalidConfig("dbIndex must be a non-negative 32-bit integer".into())),
+            .ok_or_else(|| {
+                DriverError::InvalidConfig("dbIndex must be a non-negative 32-bit integer".into())
+            }),
     }
 }
 
@@ -176,7 +193,7 @@ pub(super) async fn dispatch(
                 "exact": page.exact
             }))
         }
-        "db_sizes" => json_ok(driver.db_sizes(handle).await?),
+        crate::profile::requests::DATABASE_COUNTS => json_ok(driver.db_sizes(handle).await?),
         "list_children" => {
             let prefix = req_str(&input, "prefix")?;
             let cursor = input.get("cursor").and_then(JsonValue::as_u64).unwrap_or(0);
@@ -255,24 +272,42 @@ pub(super) async fn dispatch(
         }
         "create_key_typed_capability" | "create_key_typed" => {
             // This internal Native route is not part of the generic command catalog.
-            let exact_db = input.get("dbIndex").and_then(JsonValue::as_u64)
+            let exact_db = input
+                .get("dbIndex")
+                .and_then(JsonValue::as_u64)
                 .and_then(|value| u32::try_from(value).ok())
                 .filter(|_| input.get("db_index").is_none())
-                .ok_or_else(|| DriverError::InvalidConfig("Typed creation requires exact dbIndex.".into()))?;
+                .ok_or_else(|| {
+                    DriverError::InvalidConfig("Typed creation requires exact dbIndex.".into())
+                })?;
             if command == "create_key_typed_capability" {
-                return json_ok(serde_json::json!({ "supported": driver.typed_create_supported(handle).await? }));
+                return json_ok(
+                    serde_json::json!({ "supported": driver.typed_create_supported(handle).await? }),
+                );
             }
-            driver.create_key_typed(handle, exact_db, &input).await.and_then(json_ok)
+            driver
+                .create_key_typed(handle, exact_db, &input)
+                .await
+                .and_then(json_ok)
         }
         "set_string" => {
             if opt_bool(&input, "createOnly") {
-                let edit = crate::ops::guarded_edit::Edit::Create { value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Create {
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             if input.get("expectedValue").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::String { expected: req_str(&input, "expectedValue")?, value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::String {
+                    expected: req_str(&input, "expectedValue")?,
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let keep_ttl = crate::ops::write::keep_ttl_policy(&input);
@@ -302,7 +337,11 @@ pub(super) async fn dispatch(
         }
         "hash_scan" if opt_bool(&input, "strict") => {
             let (cursor, pattern) = strict_member_scan_input(&input)?;
-            json_ok(driver.plugin_strict_hash_scan(id, db, req_str(&input, "key")?, cursor, pattern).await?)
+            json_ok(
+                driver
+                    .plugin_strict_hash_scan(id, db, req_str(&input, "key")?, cursor, pattern)
+                    .await?,
+            )
         }
         "hash_scan" => {
             let cursor = input.get("cursor").and_then(JsonValue::as_u64).unwrap_or(0);
@@ -339,11 +378,22 @@ pub(super) async fn dispatch(
         "set_scan" | "zset_scan" if opt_bool(&input, "strict") => {
             use crate::ops::member_scan::Kind;
 
-            let kind = if command == "set_scan" { Kind::Set } else { Kind::ZSet };
+            let kind = if command == "set_scan" {
+                Kind::Set
+            } else {
+                Kind::ZSet
+            };
             let (cursor, pattern) = strict_member_scan_input(&input)?;
             json_ok(
                 driver
-                    .plugin_strict_member_scan(id, db, kind, req_str(&input, "key")?, cursor, pattern)
+                    .plugin_strict_member_scan(
+                        id,
+                        db,
+                        kind,
+                        req_str(&input, "key")?,
+                        cursor,
+                        pattern,
+                    )
                     .await?,
             )
         }
@@ -393,13 +443,24 @@ pub(super) async fn dispatch(
         }
         "hash_set" => {
             if opt_bool(&input, "createFieldOnly") {
-                let edit = crate::ops::guarded_edit::Edit::HashAdd { field: req_str(&input, "field")?, value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::HashAdd {
+                    field: req_str(&input, "field")?,
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             if input.get("expectedValue").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::Hash { field: req_str(&input, "field")?, expected: req_str(&input, "expectedValue")?, value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Hash {
+                    field: req_str(&input, "field")?,
+                    expected: req_str(&input, "expectedValue")?,
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             driver
@@ -415,8 +476,13 @@ pub(super) async fn dispatch(
         }
         "hash_del" => {
             if input.get("expectedValue").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::HashRemove { field: req_str(&input, "guardedField")?, previous: req_str(&input, "expectedValue")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::HashRemove {
+                    field: req_str(&input, "guardedField")?,
+                    previous: req_str(&input, "expectedValue")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let fields = string_vec(&input, "fields")?;
@@ -427,8 +493,12 @@ pub(super) async fn dispatch(
         }
         "list_push" => {
             if opt_bool(&input, "appendExistingOnly") {
-                let edit = crate::ops::guarded_edit::Edit::ListAppend { value: req_str(&input, "appendValue")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::ListAppend {
+                    value: req_str(&input, "appendValue")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let side = req_str(&input, "side")?;
@@ -440,8 +510,14 @@ pub(super) async fn dispatch(
         }
         "list_set" => {
             if input.get("expectedValue").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::List { index: req_i64(&input, "index")?, expected: req_str(&input, "expectedValue")?, value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::List {
+                    index: req_i64(&input, "index")?,
+                    expected: req_str(&input, "expectedValue")?,
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             driver
@@ -457,12 +533,18 @@ pub(super) async fn dispatch(
         }
         "list_pop" => {
             if input.get("expectedHead").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::ListRemoveHead { previous: req_str(&input, "expectedHead")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::ListRemoveHead {
+                    previous: req_str(&input, "expectedHead")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             json_ok(
-                driver.plugin_list_pop(id, db, req_str(&input, "key")?, req_str(&input, "side")?).await?,
+                driver
+                    .plugin_list_pop(id, db, req_str(&input, "key")?, req_str(&input, "side")?)
+                    .await?,
             )
         }
         "list_index" => json_ok(
@@ -486,8 +568,12 @@ pub(super) async fn dispatch(
         }
         "set_add" => {
             if input.get("existingMember").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::SetAdd { member: req_str(&input, "existingMember")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::SetAdd {
+                    member: req_str(&input, "existingMember")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let members = string_vec(&input, "members")?;
@@ -498,8 +584,12 @@ pub(super) async fn dispatch(
         }
         "set_remove" => {
             if input.get("guardedMember").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::SetRemove { member: req_str(&input, "guardedMember")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::SetRemove {
+                    member: req_str(&input, "guardedMember")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let members = string_vec(&input, "members")?;
@@ -510,13 +600,24 @@ pub(super) async fn dispatch(
         }
         "zset_add" => {
             if opt_bool(&input, "createMemberOnly") {
-                let edit = crate::ops::guarded_edit::Edit::ZsetAdd { member: req_str(&input, "existingMember")?, score: req_str(&input, "newScore")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::ZsetAdd {
+                    member: req_str(&input, "existingMember")?,
+                    score: req_str(&input, "newScore")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             if input.get("expectedScore").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::Zset { member: req_str(&input, "existingMember")?, expected: req_str(&input, "expectedScore")?, score: req_str(&input, "newScore")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Zset {
+                    member: req_str(&input, "existingMember")?,
+                    expected: req_str(&input, "expectedScore")?,
+                    score: req_str(&input, "newScore")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let members: Vec<ZsetMember> = serde_json::from_value(
@@ -533,8 +634,13 @@ pub(super) async fn dispatch(
         }
         "zset_remove" => {
             if input.get("expectedScore").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::ZsetRemove { member: req_str(&input, "guardedMember")?, previous: req_str(&input, "expectedScore")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::ZsetRemove {
+                    member: req_str(&input, "guardedMember")?,
+                    previous: req_str(&input, "expectedScore")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let members = string_vec(&input, "members")?;
@@ -549,8 +655,12 @@ pub(super) async fn dispatch(
         }
         "rename" => {
             if opt_bool(&input, "noOverwrite") {
-                let edit = crate::ops::guarded_edit::Edit::Rename { target: req_str(&input, "newKey")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Rename {
+                    target: req_str(&input, "newKey")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let new_key = input
@@ -567,8 +677,13 @@ pub(super) async fn dispatch(
         }
         "set_ttl" => {
             if input.get("expectedType").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::Ttl { expected_type: req_str(&input, "expectedType")?, seconds: req_i64(&input, "ttlSeconds")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Ttl {
+                    expected_type: req_str(&input, "expectedType")?,
+                    seconds: req_i64(&input, "ttlSeconds")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let key = req_str(&input, "key")?;
@@ -844,8 +959,13 @@ pub(super) async fn dispatch(
         ),
         "json_set" => {
             if input.get("expectedDocument").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::Json { expected: req_str(&input, "expectedDocument")?, value: req_str(&input, "value")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Json {
+                    expected: req_str(&input, "expectedDocument")?,
+                    value: req_str(&input, "value")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             driver
@@ -881,8 +1001,13 @@ pub(super) async fn dispatch(
         ),
         "xadd" => {
             if input.get("existingField").is_some() {
-                let edit = crate::ops::guarded_edit::Edit::Stream { field: req_str(&input, "existingField")?, value: req_str(&input, "fieldValue")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::Stream {
+                    field: req_str(&input, "existingField")?,
+                    value: req_str(&input, "fieldValue")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             let fields: std::collections::HashMap<String, String> =
@@ -902,8 +1027,12 @@ pub(super) async fn dispatch(
         }
         "xgroup_create" => {
             if opt_bool(&input, "existingStreamOnly") {
-                let edit = crate::ops::guarded_edit::Edit::StreamGroupCreate { group: req_str(&input, "group")? };
-                let applied = driver.plugin_guarded_edit(id, db, req_str(&input, "key")?, edit).await?;
+                let edit = crate::ops::guarded_edit::Edit::StreamGroupCreate {
+                    group: req_str(&input, "group")?,
+                };
+                let applied = driver
+                    .plugin_guarded_edit(id, db, req_str(&input, "key")?, edit)
+                    .await?;
                 return json_ok(serde_json::json!({ "applied": applied }));
             }
             driver
@@ -1019,11 +1148,19 @@ mod strict_member_scan_input_tests {
     #[test]
     fn keeps_pattern_and_unsigned_cursor_exact() {
         let input = json!({"cursor": u64::MAX, "count":16, "matchPattern": r" a?\[b\] "});
-        assert_eq!(strict_member_scan_input(&input).unwrap(), (u64::MAX, Some(r" a?\[b\] ")));
-        assert_eq!(strict_member_scan_input(&json!({"cursor":0, "matchPattern":""})).unwrap(), (0, None));
+        assert_eq!(
+            strict_member_scan_input(&input).unwrap(),
+            (u64::MAX, Some(r" a?\[b\] "))
+        );
+        assert_eq!(
+            strict_member_scan_input(&json!({"cursor":0, "matchPattern":""})).unwrap(),
+            (0, None)
+        );
         assert!(strict_member_scan_input(&json!({"cursor":-1})).is_err());
         assert!(strict_member_scan_input(&json!({"cursor":"1"})).is_err());
         assert!(strict_member_scan_input(&json!({"cursor":0, "count":17})).is_err());
-        assert!(strict_member_scan_input(&json!({"cursor":0, "matchPattern":"é".repeat(257)})).is_err());
+        assert!(
+            strict_member_scan_input(&json!({"cursor":0, "matchPattern":"é".repeat(257)})).is_err()
+        );
     }
 }

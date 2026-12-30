@@ -11,7 +11,15 @@ use crate::ui::{
     kit::kit,
     menu::{context_menu, Item},
 };
-use crate::views::use_panel_handlers::TabMenuItem;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabMenuItem {
+    Close,
+    CloseOthers,
+    CloseAll,
+    CloseToRight,
+    CloseToLeft,
+}
 
 const ITEMS: [(TabMenuItem, &str); 5] = [
     (TabMenuItem::Close, "connWin.closeTab"),
@@ -27,7 +35,7 @@ pub(super) fn trigger(tab: El, state: &AppState, id: u32) -> El {
         if Rc::ptr_eq(&session, &state.query_editor_tabs.tab_session)
             && state.active == Section::Workspace
             && state.native_kv.is_none()
-            && state.tabs.tabs().iter().any(|tab| tab.id == id)
+            && state.tabs.get(id).is_some()
         {
             state.dismiss_query_point_menus();
             state.set_query_snippet_menu_owner(None);
@@ -138,9 +146,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     if state
         .tabs
-        .tabs()
-        .iter()
-        .any(|tab| tab.id == id && tab.kind == datazen_ui_api::TabKind::Query)
+        .get(id)
+        .is_some_and(|tab| tab.kind == datazen_ui_api::TabKind::Query)
     {
         context = context.item(Item::new(t("hub.rename")).on_select_tx(
             move |s: &mut AppState, tx| {

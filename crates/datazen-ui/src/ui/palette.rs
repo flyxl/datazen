@@ -93,13 +93,13 @@ pub fn table_header_type_ink(sql_type: &str, dark: bool) -> Color {
     crate::support::data_type_colors::data_type_color(Some(sql_type), None, dark)
 }
 
-pub(crate) fn sqlite_table_number_ink(dark: bool) -> Color {
+pub(crate) fn file_table_number_ink(dark: bool) -> Color {
     use crate::support::data_type_colors::{family_color, DataTypeFamily};
     family_color(DataTypeFamily::Number, dark)
 }
 
-/// Chromium's stock muted/active ink for the SQLite Table Data sort glyph.
-pub(crate) fn sqlite_header_sort_ink(dark: bool, active: bool) -> Color {
+/// Chromium's stock muted/active ink for the file table sort glyph.
+pub(crate) fn file_header_sort_ink(dark: bool, active: bool) -> Color {
     let hex = if active {
         "#4fc3f7"
     } else if dark {

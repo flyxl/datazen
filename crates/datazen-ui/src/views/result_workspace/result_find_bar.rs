@@ -14,20 +14,16 @@
 //! `CaseSensitive` / `ReplaceAll` glyphs; registered `ICON_FILTER` / `ICON_COPY`
 //! / `ICON_X` / `ICON_SEARCH` stand in.
 //!
-//! ## Consumer / removal stage
-//!
-//! No production host mounts this bar yet; the result workspace owns the VM,
-//! computes matches/plan and performs the writes. Until then every reusable
-//! item carries a per-item `#[allow(dead_code)]` with this stage.
-
+//! The native result workspace owns filtering and commits accepted replacements.
+use crate::ui::typography;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{col, icon, row, El, Key, KeyEvent, TextEdit, Tx};
 
 use crate::i18n::t;
 use crate::icons::{ICON_COPY, ICON_FILTER, ICON_SEARCH, ICON_X};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 const BAR_KEY: &str = "result-find-bar";
 pub(crate) const RESULT_FIND_BAR_HEIGHT: f32 = 57.0;
@@ -44,51 +40,25 @@ pub const REPLACE_ALL_KEY: &str = "result-find-replace-all";
 pub const ERROR_KEY: &str = "result-find-error";
 pub const BLOCKED_KEY: &str = "result-find-replace-blocked";
 
-/// React `ResultFindOperator`.
-#[allow(dead_code)] // contract mirror; consumed by the menu and tests.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FindOperator {
-    #[default]
-    Contains,
-    NotContains,
-    Prefix,
-    Suffix,
-}
+pub use crate::data_grid::{FindOperator, FindQuery as ResultFindQueryVm};
 
 impl FindOperator {
-    /// React `ORDER = Object.keys(operatorLabel)` (insertion order).
-    #[allow(dead_code)] // pure projection; consumed by the menu and tests.
-    pub const ALL: [Self; 4] = [
-        Self::Contains,
-        Self::NotContains,
-        Self::Prefix,
-        Self::Suffix,
-    ];
-
-    #[allow(dead_code)] // pure mapping; consumed by the menu and tests.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Contains => "contains",
-            Self::NotContains => "notContains",
-            Self::Prefix => "prefix",
-            Self::Suffix => "suffix",
+    crate::ui::choice_labels! {
+        pub fn as_str;
+        pub fn label_key;
+        {
+            Contains => ("contains", "resultFind.operator.contains"),
+            NotContains => ("notContains", "resultFind.operator.notContains"),
+            Prefix => ("prefix", "resultFind.operator.prefix"),
+            Suffix => ("suffix", "resultFind.operator.suffix"),
         }
-    }
-
-    #[allow(dead_code)] // pure mapping; consumed by the menu and tests.
-    pub fn label_key(self) -> &'static str {
-        match self {
-            Self::Contains => "resultFind.operator.contains",
-            Self::NotContains => "resultFind.operator.notContains",
-            Self::Prefix => "resultFind.operator.prefix",
-            Self::Suffix => "resultFind.operator.suffix",
-        }
+        /// React `ORDER = Object.keys(operatorLabel)` (insertion order).
+        pub const ALL: [Self; 4];
     }
 }
 
 /// React `ResultReplacePlanItem`, reduced to the statement coordinates and the
 /// value a replacement would write. The host owns the real write path.
-#[allow(dead_code)] // VM mirror; consumed by the replace actions and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanItemVm {
     pub row: usize,
@@ -96,70 +66,31 @@ pub struct PlanItemVm {
     pub value: String,
 }
 
-/// React `ResultFindQuery` plus the two inputs' current text.
-#[allow(dead_code)] // VM mirror; owned by the result-workspace host.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResultFindQueryVm {
-    pub needle: String,
-    pub column: Option<String>,
-    pub operator: FindOperator,
-    pub match_case: bool,
-}
-
-impl Default for ResultFindQueryVm {
-    fn default() -> Self {
-        Self {
-            needle: String::new(),
-            column: None,
-            operator: FindOperator::Contains,
-            match_case: false,
-        }
-    }
-}
-
-/// React `ResultFindBarProps` as a cloneable VM.
-#[allow(dead_code)] // VM surface; owned by the result-workspace host.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResultFindBarVm {
-    pub columns: Vec<String>,
-    pub query: ResultFindQueryVm,
-    pub replacement: String,
-    pub matched_rows: usize,
-    pub total_rows: usize,
-    pub plan: Vec<PlanItemVm>,
-    pub can_replace: bool,
-    pub replace_reason: Option<String>,
-    /// Whether a replace write is in flight (disables the write row, React's
-    /// local `busy`).
-    pub busy: bool,
-    pub error: Option<String>,
-    /// Rune-only dropdown state for the two selects.
-    pub column_open: bool,
-    pub operator_open: bool,
-}
-
-impl Default for ResultFindBarVm {
-    fn default() -> Self {
-        Self {
-            columns: Vec::new(),
-            query: ResultFindQueryVm::default(),
-            replacement: String::new(),
-            matched_rows: 0,
-            total_rows: 0,
-            plan: Vec::new(),
-            can_replace: false,
-            replace_reason: None,
-            busy: false,
-            error: None,
-            column_open: false,
-            operator_open: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// React `ResultFindBarProps` as a cloneable VM.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ResultFindBarVm {
+        pub columns: Vec<String>,
+        pub query: ResultFindQueryVm = ResultFindQueryVm::default(),
+        pub replacement: String,
+        pub matched_rows: usize,
+        pub total_rows: usize,
+        pub plan: Vec<PlanItemVm>,
+        pub can_replace: bool,
+        pub replace_reason: Option<String>,
+        /// Whether a replace write is in flight (disables the write row, React's
+        /// local `busy`).
+        pub busy: bool,
+        pub error: Option<String>,
+        /// Rune-only dropdown state for the two selects.
+        pub column_open: bool,
+        pub operator_open: bool,
     }
 }
 
 impl ResultFindBarVm {
     /// React `t('resultFind.matchCount', { matched, total })`.
-    #[allow(dead_code)] // pure helper; pinned by the find-bar tests.
+    // pure helper; pinned by the find-bar tests.
     pub fn match_count_text(&self) -> String {
         t("resultFind.matchCount")
             .replace("{matched}", &self.matched_rows.to_string())
@@ -167,14 +98,13 @@ impl ResultFindBarVm {
     }
 
     /// React `t('resultFind.planCount', { count })`.
-    #[allow(dead_code)] // pure helper; pinned by the find-bar tests.
+    // pure helper; pinned by the find-bar tests.
     pub fn plan_count_text(&self) -> String {
         t("resultFind.planCount").replace("{count}", &self.plan.len().to_string())
     }
 }
 
 /// Every host intent the find bar can emit.
-#[allow(dead_code)] // host port; remove when the result host wires the bar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FindAction {
     SetNeedle(String),
@@ -189,21 +119,12 @@ pub enum FindAction {
     Close,
 }
 
-/// Injected host port: actions plus the two text accessors the fields edit.
-#[allow(dead_code)] // host port; remove when the result host wires the bar.
-pub struct FindHostPort<S> {
-    pub on_action: Option<Rc<dyn Fn(&mut S, FindAction, &mut Tx) + 'static>>,
-    pub needle_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-    pub replacement_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
-}
-
-impl<S> Default for FindHostPort<S> {
-    fn default() -> Self {
-        Self {
-            on_action: None,
-            needle_edit: None,
-            replacement_edit: None,
-        }
+crate::defaults::state_with_defaults! {
+    /// Injected host port: actions plus the two text accessors the fields edit.
+    pub struct FindHostPort<S> {
+        pub on_action: Option<Rc<dyn Fn(&mut S, FindAction, &mut Tx) + 'static>>,
+        pub needle_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
+        pub replacement_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
     }
 }
 
@@ -236,7 +157,7 @@ fn option_row<S: 'static>(
         .h(22.0)
         .px(6.0)
         .center_y()
-        .child(text(label).font(k.ty.text_small).color(k.c.text_base));
+        .child(typography::body(k, label));
     let trigger = match action {
         FindAction::SetColumn(_) => COLUMN_KEY,
         FindAction::SetOperator(_) => OPERATOR_KEY,
@@ -253,7 +174,6 @@ fn option_row<S: 'static>(
 
 /// Build the find bar. All inputs are bound through `host` accessors; every
 /// change and replacement is a [`FindAction`], never a direct host call.
-#[allow(dead_code)] // view entry; remove when the result host wires the bar.
 pub fn build<S: 'static>(vm: &ResultFindBarVm, dark: bool, host: &FindHostPort<S>) -> El {
     let needle = TextEdit::new(vm.query.needle.clone());
     build_with_input(vm, dark, host, &needle, None, |_, _| {}, None)
@@ -269,22 +189,14 @@ pub(crate) fn build_with_input<S: 'static>(
     overlay: Option<&mut Vec<El>>,
 ) -> El {
     let k = kit(dark);
-    let mut root = col()
-        .key(BAR_KEY)
-        .w_full()
-        .gap(3.0)
+    let mut root = crate::ui::layout::stack(BAR_KEY, 3.0)
         .px(8.0)
         .py(6.0)
         .fill(k.c.layer_02)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
 
     // ── Find row ────────────────────────────────────────────────────────────
-    let mut find_row = row()
-        .key("result-find-find-row")
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0)
-        .center_y();
+    let mut find_row = crate::ui::layout::flexible_aligned_row("result-find-find-row", 6.0);
     find_row = find_row.child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted));
 
     // Needle field: edits the bound TextEdit; Escape closes, Enter walks to the
@@ -354,11 +266,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .border(1.0, k.c.border_base)
         .focusable(true)
         .help(t("resultFind.columnLabel"))
-        .child(
-            text(column_label)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_base),
-        );
+        .child(typography::compact(k, column_label));
     column_trigger = column_trigger.on_press_tx(emit(host, FindAction::ToggleColumnOptions));
     find_row = find_row.child(column_trigger);
 
@@ -376,7 +284,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .border(1.0, k.c.border_base)
         .focusable(true)
         .help(t("resultFind.operatorLabel"))
-        .child(text(op_label).font(k.ty.text_xsmall).color(k.c.text_base));
+        .child(typography::compact(k, op_label));
     operator_trigger = operator_trigger.on_press_tx(emit(host, FindAction::ToggleOperatorOptions));
     find_row = find_row.child(operator_trigger);
 
@@ -406,12 +314,7 @@ pub(crate) fn build_with_input<S: 'static>(
     match_case = match_case.on_press_tx(emit(host, FindAction::ToggleMatchCase));
     find_row = find_row.child(match_case);
 
-    find_row = find_row.child(
-        text(vm.match_count_text())
-            .key(COUNT_KEY)
-            .font(k.ty.text_xsmall)
-            .color(k.c.text_muted),
-    );
+    find_row = find_row.child(typography::caption(k, vm.match_count_text()).key(COUNT_KEY));
     let mut close = row()
         .key(CLOSE_KEY)
         .radius(crate::ui::BUTTON_RADIUS)
@@ -498,12 +401,8 @@ pub(crate) fn build_with_input<S: 'static>(
 
     // ── Replace row (only when writable) ───────────────────────────────────
     if vm.can_replace {
-        let mut replace_row = row()
-            .key("result-find-replace-row")
-            .w_full()
-            .min_w(0.0)
-            .gap(6.0)
-            .center_y();
+        let mut replace_row =
+            crate::ui::layout::flexible_aligned_row("result-find-replace-row", 6.0);
         replace_row = replace_row.child(icon(&ICON_COPY, 14.0).color(k.c.text_muted));
         let fallback = TextEdit::new(vm.replacement.clone());
         let replacement = replacement_input.unwrap_or(&fallback);
@@ -525,28 +424,18 @@ pub(crate) fn build_with_input<S: 'static>(
                 });
         }
         replace_row = replace_row.child(replacement_field.build(dark));
-        replace_row = replace_row.child(
-            text(vm.plan_count_text())
-                .key(PLAN_COUNT_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        replace_row =
+            replace_row.child(typography::caption(k, vm.plan_count_text()).key(PLAN_COUNT_KEY));
         let has_plan = !vm.plan.is_empty();
         let next_disabled = vm.busy || !has_plan;
         let mut next = row()
             .key(REPLACE_NEXT_KEY)
-            .radius(crate::ui::BUTTON_RADIUS)
+            .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_base)
             .h(24.0)
             .px(6.0)
             .center_y()
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
             .focusable(!next_disabled)
-            .child(
-                text(t("resultFind.replaceNext"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base),
-            );
+            .child(typography::compact(k, t("resultFind.replaceNext")));
         if !next_disabled {
             if let Some(item) = vm.plan.first() {
                 next = next
@@ -558,18 +447,12 @@ pub(crate) fn build_with_input<S: 'static>(
         replace_row = replace_row.child(next);
         let mut all = row()
             .key(REPLACE_ALL_KEY)
-            .radius(crate::ui::BUTTON_RADIUS)
+            .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_base)
             .h(24.0)
             .px(6.0)
             .center_y()
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
             .focusable(!next_disabled)
-            .child(
-                text(t("resultFind.replaceAll"))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_base),
-            );
+            .child(typography::compact(k, t("resultFind.replaceAll")));
         if !next_disabled {
             all = all
                 .hover(k.c.surface_hover)
@@ -580,20 +463,10 @@ pub(crate) fn build_with_input<S: 'static>(
         root = root.child(replace_row);
 
         if let Some(error) = &vm.error {
-            root = root.child(
-                text(error.clone())
-                    .key(ERROR_KEY)
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg),
-            );
+            root = root.child(typography::error_caption(k, error.clone()).key(ERROR_KEY));
         }
     } else if let Some(reason) = &vm.replace_reason {
-        root = root.child(
-            text(reason.clone())
-                .key(BLOCKED_KEY)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        root = root.child(typography::caption(k, reason.clone()).key(BLOCKED_KEY));
     }
 
     root

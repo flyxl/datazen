@@ -3,6 +3,7 @@ use super::*;
 use crate::components::connection::websocket_tunnel_fields::{
     WebSocketTunnelFields, WebSocketValue, WsMode,
 };
+use crate::ui::button::KeyedButton;
 use crate::ui::dialog::focused_enter;
 use datazen_ui_api::{NativeWebSocketDefinition, WebSocketMode, WebSocketTunnelConfig};
 use rune::Tx;
@@ -161,16 +162,14 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                 "settings.nativeTunnels.clearToken"
             };
             body = body.child(
-                Button::new(t(key))
-                    .variant(ButtonVariant::Ghost)
+                crate::ui::button::regular(t(key), ButtonVariant::Ghost)
                     .on_press(move |s: &mut AppState| {
                         if owns(s, epoch) {
                             s.native_tunnels.websocket.clear_token =
                                 !s.native_tunnels.websocket.clear_token;
                         }
                     })
-                    .build(k)
-                    .key("tunnel-websocket-clear-token"),
+                    .build_keyed(k, "tunnel-websocket-clear-token"),
             );
         }
     }
@@ -212,11 +211,9 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             .gap(8.0)
             .justify_end()
             .child(focused_enter(
-                Button::new(t("common.cancel"))
-                    .variant(ButtonVariant::Outline)
+                crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
                     .on_press(move |s| close(s, epoch))
-                    .build(k)
-                    .key(cancel),
+                    .build_keyed(k, cancel),
                 cancel.into(),
                 move |s, _| close(s, epoch),
             ))
@@ -224,8 +221,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                 Button::new(t("common.save"))
                     .disabled(editor.relay().is_none())
                     .on_press_tx(move |s, tx| save(s, epoch, tx))
-                    .build(k)
-                    .key(submit),
+                    .build_keyed(k, submit),
                 submit.into(),
                 move |s, tx| save(s, epoch, tx),
             )),

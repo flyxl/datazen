@@ -369,7 +369,7 @@ pub(super) fn close_clean_table(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx
 fn close_tab_and_refocus(state: &mut AppState, id: u32, opener: &str, tx: &mut Tx) {
     state.close_tab_with_return_focus(id, opener.to_owned());
     // Closing can be declined by the same checked path as the tab's X.
-    if state.tabs.tabs().iter().any(|open| open.id == id) {
+    if state.tabs.get(id).is_some() {
         return;
     }
     if let Some(next) = state.tabs.selected() {

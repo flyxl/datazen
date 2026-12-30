@@ -4,9 +4,7 @@ use serde_json::{Map, Value};
 
 use super::filename::{format_extension, text_mime_type};
 use super::types::*;
-use crate::data_table_context_menu::SerializeFormat;
-use crate::serialize_cells;
-use crate::ExportDataFormat;
+use crate::{serialize_cells, ExportDataFormat, SerializeFormat};
 
 const BACKTICK_DIALECTS: &[&str] = &[
     "mysql",
@@ -44,8 +42,8 @@ fn require_columns(columns: &[ExportColumn]) -> Result<Vec<String>, ExportFormat
     Ok(columns.iter().map(|column| column.name.clone()).collect())
 }
 
-fn cell_at(row: &[Value], index: usize) -> Value {
-    row.get(index).cloned().unwrap_or(Value::Null)
+fn cell_at(row: &[Value], index: usize) -> &Value {
+    row.get(index).unwrap_or(&Value::Null)
 }
 
 pub fn sql_quote_char(database_type: Option<&str>) -> &'static str {
@@ -86,24 +84,12 @@ pub fn default_escape_sql_literal(value: &Value) -> String {
 }
 
 pub fn mysql_escape_sql_literal(value: &Value) -> String {
-    match value {
-        Value::Null => "NULL".to_owned(),
-        Value::Number(number) => number.to_string(),
-        Value::Bool(flag) => if *flag { "TRUE" } else { "FALSE" }.to_owned(),
-        Value::String(text) => format!(
-            "'{}'",
-            text.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('\'', "''")
-        ),
-        Value::Array(_) | Value::Object(_) => format!(
-            "'{}'",
-            json_text(value)
-                .replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('\'', "''")
-        ),
-    }
+    let text = match value {
+        Value::String(text) => text,
+        Value::Array(_) | Value::Object(_) => &json_text(value),
+        _ => return default_escape_sql_literal(value),
+    };
+    quoted_literal(&text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 pub fn escape_sql_literal(value: &Value, database_type: Option<&str>) -> String {
@@ -147,7 +133,7 @@ fn format_sql_insert_tuple(row: &[Value], cols: &[String], database_type: Option
     let values = cols
         .iter()
         .enumerate()
-        .map(|(index, _)| escape_sql_literal(&cell_at(row, index), database_type))
+        .map(|(index, _)| escape_sql_literal(cell_at(row, index), database_type))
         .collect::<Vec<_>>()
         .join(", ");
     format!("({values})")
@@ -219,7 +205,7 @@ pub fn format_sql_update_script(
                 format!(
                     "{} = {}",
                     escape_sql_ident(&cols[*index], database_type),
-                    escape_sql_literal(&cell_at(row, *index), database_type)
+                    escape_sql_literal(cell_at(row, *index), database_type)
                 )
             })
             .collect::<Vec<_>>()
@@ -227,7 +213,7 @@ pub fn format_sql_update_script(
         let where_clause = format!(
             "{} = {}",
             escape_sql_ident(&pk_name, database_type),
-            escape_sql_literal(&cell_at(row, pk_index), database_type)
+            escape_sql_literal(cell_at(row, pk_index), database_type)
         );
         lines.push(format!(
             "UPDATE {} SET {} WHERE {};",
@@ -240,16 +226,12 @@ pub fn format_sql_update_script(
     Ok(lines.join("\n"))
 }
 
-fn to_json_value(value: &Value) -> Value {
-    value.clone()
-}
-
 fn rows_as_records(cols: &[String], rows: &[Vec<Value>]) -> Vec<Map<String, Value>> {
     rows.iter()
         .map(|row| {
             let mut record = Map::new();
             for (index, col) in cols.iter().enumerate() {
-                record.insert(col.clone(), to_json_value(&cell_at(row, index)));
+                record.insert(col.clone(), cell_at(row, index).clone());
             }
             record
         })
@@ -257,15 +239,11 @@ fn rows_as_records(cols: &[String], rows: &[Vec<Value>]) -> Vec<Map<String, Valu
 }
 
 fn escape_tsv_field(value: &Value) -> String {
-    if matches!(value, Value::Null) {
-        return String::new();
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.replace(['\t', '\n'], " ").replace('\r', ""),
+        _ => value.to_string(),
     }
-    let text = match value {
-        Value::String(text) => text.clone(),
-        Value::Array(_) | Value::Object(_) => json_text(value),
-        other => other.to_string(),
-    };
-    text.replace('\t', " ").replace('\n', " ").replace('\r', "")
 }
 
 pub fn apply_csv_formula_guard(escaped: &str) -> String {
@@ -276,8 +254,39 @@ pub fn apply_csv_formula_guard(escaped: &str) -> String {
     }
 }
 
-fn csv_field(value: &Value) -> String {
-    serialize_cells(&[vec![value.clone()]], SerializeFormat::Csv, &[], false)
+fn delimited_rows(
+    columns: &[String],
+    rows: &[Vec<Value>],
+    delimiter: &str,
+    escape: fn(&Value) -> String,
+) -> String {
+    let mut output = columns
+        .iter()
+        .map(|name| escape(&Value::String(name.clone())))
+        .collect::<Vec<_>>()
+        .join(delimiter);
+    for row in rows {
+        output.push('\n');
+        for index in 0..columns.len() {
+            if index > 0 {
+                output.push_str(delimiter);
+            }
+            output.push_str(&escape(cell_at(row, index)));
+        }
+    }
+    output
+}
+
+pub fn csv_cell(value: &Value) -> String {
+    apply_csv_formula_guard(&crate::escape_csv_field(value))
+}
+
+pub fn csv_rows(columns: &[String], rows: &[Vec<Value>]) -> String {
+    delimited_rows(columns, rows, ",", csv_cell)
+}
+
+pub fn tsv_rows(columns: &[String], rows: &[Vec<Value>]) -> String {
+    delimited_rows(columns, rows, "\t", escape_tsv_field)
 }
 
 pub fn format_rows_as_text(
@@ -290,42 +299,18 @@ pub fn format_rows_as_text(
         .ok_or(ExportFormatError::BinaryFormatNotText(format))?
         .to_owned();
     let content = match format {
-        ExportDataFormat::Csv => {
-            let header = cols
-                .iter()
-                .map(|col| apply_csv_formula_guard(&csv_field(&Value::String(col.clone()))))
-                .collect::<Vec<_>>()
-                .join(",");
-            let body = options
-                .rows
-                .iter()
-                .map(|row| {
-                    cols.iter()
-                        .enumerate()
-                        .map(|(index, _)| apply_csv_formula_guard(&csv_field(&cell_at(row, index))))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                })
-                .collect::<Vec<_>>();
-            [header, body.join("\n")].join("\n")
-        }
-        ExportDataFormat::Tsv => {
-            let header = cols
-                .iter()
-                .map(|col| escape_tsv_field(&Value::String(col.clone())))
-                .collect::<Vec<_>>()
-                .join("\t");
-            let body = options
-                .rows
-                .iter()
-                .map(|row| {
-                    (0..cols.len())
-                        .map(|index| escape_tsv_field(&cell_at(row, index)))
-                        .collect::<Vec<_>>()
-                        .join("\t")
-                })
-                .collect::<Vec<_>>();
-            [header, body.join("\n")].join("\n")
+        ExportDataFormat::Csv | ExportDataFormat::Tsv => {
+            let mut output = if format == ExportDataFormat::Csv {
+                csv_rows(&cols, &options.rows)
+            } else {
+                tsv_rows(&cols, &options.rows)
+            };
+            // The options-based API separates the header from an empty body.
+            // Native saved pages end at the header when no rows were retained.
+            if options.rows.is_empty() {
+                output.push('\n');
+            }
+            output
         }
         ExportDataFormat::Json => {
             let payload = rows_as_records(&cols, &options.rows);
@@ -383,7 +368,7 @@ pub fn xlsx_sheet_rows(
         .map(|row| {
             let mut record = BTreeMap::new();
             for (index, col) in cols.iter().enumerate() {
-                record.insert(col.clone(), to_xlsx_cell(&cell_at(row, index)));
+                record.insert(col.clone(), to_xlsx_cell(cell_at(row, index)));
             }
             record
         })

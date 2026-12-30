@@ -4,7 +4,42 @@
 //! not generic UAX #29 and not ECMAScript's \b assertion.
 use std::ops::Range;
 
-use super::whole_word_data::{EXTEND, WORD};
+use super::whole_word_data::{extending_non_mark, NON_EXTENDING_MARKS, OTHER_ALPHABETIC};
+use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+
+#[derive(Default)]
+struct Properties {
+    word: bool,
+    extending: bool,
+}
+
+/// Both rules use the pinned Unicode 17 categories. Rust's built-in
+/// predicates follow the compiler version and can disagree with CodeMirror.
+fn properties(code: u32) -> Properties {
+    let Some(c) = char::from_u32(code) else {
+        // A clipped UTF-16 window can start or end inside a surrogate pair.
+        return Properties::default();
+    };
+    if c.is_ascii() {
+        return Properties {
+            word: c.is_ascii_alphanumeric() || c == '_',
+            extending: false,
+        };
+    }
+    use GeneralCategoryGroup::{Letter, Mark, Number, Symbol};
+    let group = c.general_category_group();
+    let word = match group {
+        Letter | Number => true,
+        Mark | Symbol => has(OTHER_ALPHABETIC, code),
+        _ => false,
+    };
+    let extending = if group == Mark {
+        !has(NON_EXTENDING_MARKS, code)
+    } else {
+        extending_non_mark(code)
+    };
+    Properties { word, extending }
+}
 
 const LF: u16 = b'\n' as u16;
 const ZWJ: u32 = 0x200d;
@@ -45,6 +80,11 @@ struct ClusterWindow {
 }
 
 impl ClusterWindow {
+    fn cached<'a>(slot: &'a mut Option<Self>, input: &[u16], extent: Range<usize>) -> &'a Self {
+        slot.take_if(|line| line.extent != extent);
+        slot.get_or_insert_with(|| Self::build(input, extent))
+    }
+
     fn build(input: &[u16], extent: Range<usize>) -> Self {
         let chunk = &input[extent.clone()];
         let (mut at, mut prior, mut odd_flags) = (0, 0, false);
@@ -52,14 +92,15 @@ impl ClusterWindow {
         let mut words = Vec::new();
         while at < chunk.len() {
             let (cp, width) = scalar(chunk, at);
+            let info = properties(cp);
             // The pinned algorithm consults the preceding run of flags
             // even when a cursor starts inside it. Any consumed flag is
             // non-ZWJ, so retaining the previous non-ZWJ after pairing
             // has the same effect as advancing it to that flag.
-            if at > 0 && prior != ZWJ && cp != ZWJ && !has(EXTEND, cp) && !(flag(cp) && odd_flags) {
+            if at > 0 && prior != ZWJ && cp != ZWJ && !info.extending && !(flag(cp) && odd_flags) {
                 breaks.push(at);
             }
-            if has(WORD, cp) {
+            if info.word {
                 words.push(at..at + width);
             }
             odd_flags = flag(cp) && (!flag(prior) || !odd_flags);
@@ -114,10 +155,7 @@ impl WordAt {
         let n = newlines.partition_point(|&newline| newline < at);
         let extent = n.checked_sub(1).map_or(0, |i| newlines[i] + 1)
             ..newlines.get(n).copied().unwrap_or(input.len());
-        if self.line.as_ref().is_none_or(|line| line.extent != extent) {
-            self.line = Some(ClusterWindow::build(input, extent));
-        }
-        let line = self.line.as_ref().expect("the logical line was built");
+        let line = ClusterWindow::cached(&mut self.line, input, extent);
         let pos = at - line.extent.start;
         let (mut from, mut to) = (pos, pos);
         let mut left = line.breaks.partition_point(|&edge| edge < pos);
@@ -174,15 +212,38 @@ impl Filter {
             temporary = ClusterWindow::build(input, surround);
             &temporary
         } else {
-            if self.line.as_ref().is_none_or(|line| line.extent != buffer) {
-                self.line = Some(ClusterWindow::build(input, buffer));
-            }
-            self.line
-                .as_ref()
-                .expect("the clipped cursor line was built")
+            ClusterWindow::cached(&mut self.line, input, buffer)
         };
         let lo = matched.start - context.extent.start;
         let hi = matched.end - context.extent.start;
         !context.connected(lo) && !context.connected(hi)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_word_and_cluster_categories() {
+        assert_eq!(unicode_properties::UNICODE_VERSION, (17, 0, 0));
+        for (cp, word, extending) in [
+            (0x5f, true, false), // underscore
+            (0xb2, true, false), // Number, not a decimal digit
+            (0x345, true, true), // alphabetic combining mark
+            (0x301, false, true),
+            (0x558, false, false), // newly alphabetic in Unicode 18
+            (0x102b, true, false), // non-extending Myanmar mark
+            (0xe33, true, true),   // extending Thai letter
+            (0x1f3fb, false, true),
+            (0xd800, false, false), // split surrogate
+        ] {
+            let props = properties(cp);
+            assert_eq!(
+                (props.word, props.extending),
+                (word, extending),
+                "U+{cp:04X}"
+            );
+        }
     }
 }

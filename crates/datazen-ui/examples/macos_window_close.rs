@@ -21,10 +21,39 @@ mod replay {
         terminal: Option<u32>,
     }
 
-    impl DesktopAdapter for Fixture {
+    datazen_ui_api::default_desktop_ports!(Fixture, except PreferencesPort, QueryPort);
+
+    impl datazen_ui_api::ports::ConnectionPort for Fixture {
         fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
             Ok(Vec::new())
         }
+    }
+
+    impl datazen_ui_api::ports::PreferencesPort for Fixture {
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            Ok(vec![Setting::ThemeMode {
+                mode: self.theme.clone(),
+            }])
+        }
+    }
+
+    impl datazen_ui_api::ports::QueryPort for Fixture {
+        fn supports_native_query_stop(&self) -> bool {
+            true
+        }
+
+        fn request_native_query_stop(&mut self, generation: u32) -> bool {
+            if self.running == Some(generation) {
+                self.terminal = self.running.take();
+                println!("confirmed-stop");
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    impl datazen_ui_api::ports::TablePort for Fixture {
         fn read_table_page(
             &mut self,
             _: &str,
@@ -35,9 +64,13 @@ mod replay {
         ) -> Result<TablePage, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+
         fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
             Err(DESKTOP_NOT_IMPLEMENTED.into())
         }
+    }
+
+    impl DesktopAdapter for Fixture {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
             if let AdapterJob::RunQuery { generation, .. } = job {
                 self.running = Some(generation);
@@ -46,23 +79,7 @@ mod replay {
                 false
             }
         }
-        fn supports_native_query_stop(&self) -> bool {
-            true
-        }
-        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
-            Ok(vec![Setting::ThemeMode {
-                mode: self.theme.clone(),
-            }])
-        }
-        fn request_native_query_stop(&mut self, generation: u32) -> bool {
-            if self.running == Some(generation) {
-                self.terminal = self.running.take();
-                println!("confirmed-stop");
-                true
-            } else {
-                false
-            }
-        }
+
         fn poll_jobs(&mut self) -> Vec<AdapterDelivery> {
             self.terminal
                 .take()

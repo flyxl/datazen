@@ -201,14 +201,13 @@ pub use crate::types::driver_commands::{
 // ── Re-export group: backend-client's settings trio, under React's alias ───
 // index.ts re-exports `SettingsMcpPermissionMode as McpPermissionMode`
 // (and the two siblings): one definition each in `types::client_settings`,
-// alias re-exported here, exactly the aliasing React does. The leg types
-// the aliases structurally need (`ThemePreferenceMode`, …) stay at their
-// submodule path — React imports them without re-exporting them too.
-
+// alias re-exported here. The theme picker and settings share the same
+// persisted preference and the mode used to resolve system appearance.
 pub use crate::types::client_settings::{
     SettingsMcpPermissionMode as McpPermissionMode,
     SettingsSqlExecutionStrategy as SqlExecutionStrategy,
-    SettingsSqlFormatOptions as SqlFormatOptions, WorkflowStepResultOrder,
+    SettingsSqlFormatOptions as SqlFormatOptions, SettingsThemePreference, ThemePreferenceMode,
+    WorkflowStepResultOrder,
 };
 
 // ── Re-export group: frontend `types/settings.ts` (the table-read trio) ─────

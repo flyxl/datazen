@@ -37,7 +37,6 @@
 // The production consumers are the DataTable wiring task (registry
 // mutation) and the future rules task (T293); until then several items
 // are exercised by `tests/column_presentation_dialog_s2.rs` only.
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 
@@ -136,16 +135,10 @@ pub enum ValuePresentationNamePattern {
     },
 }
 
-/// 一条规则的匹配条件：全部可选，出现者为 AND；至少出现一个。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ValuePresentationRuleMatch {
-    pub connection_id: Option<String>,
-    pub database: Option<String>,
-    pub namespace: Option<String>,
-    pub table: Option<ValuePresentationNamePattern>,
-    pub column: Option<ValuePresentationNamePattern>,
-    pub database_type_name: Option<ValuePresentationNamePattern>,
-}
+use crate::support::value_presentation::value_presentation_rules::RuleConditions;
+pub use crate::support::value_presentation::value_presentation_rules::ValuePresentationRuleContext;
+
+pub type ValuePresentationRuleMatch = RuleConditions<ValuePresentationNamePattern>;
 
 /// 一条全局规则：名称、启用开关、匹配条件、时间选项（复用 T02）。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,17 +147,6 @@ pub struct ValuePresentationRule {
     pub enabled: bool,
     pub match_: ValuePresentationRuleMatch,
     pub options: TimestampOptions,
-}
-
-/// 规则匹配的列上下文：表级字段缺失时表级条件不满足。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ValuePresentationRuleContext<'a> {
-    pub connection_id: Option<&'a str>,
-    pub database: Option<&'a str>,
-    pub namespace: Option<&'a str>,
-    pub table: Option<&'a str>,
-    pub column: &'a str,
-    pub database_type_name: Option<&'a str>,
 }
 
 /// 匹配一个名称模式：精确值全等；正则用未锚定子串匹配（TS
@@ -206,40 +188,7 @@ pub fn match_value_presentation_rule(
     rule: &ValuePresentationRule,
     context: &ValuePresentationRuleContext<'_>,
 ) -> bool {
-    let match_ = &rule.match_;
-    if let Some(expected) = match_.connection_id.as_deref() {
-        if context.connection_id != Some(expected) {
-            return false;
-        }
-    }
-    if let Some(expected) = match_.database.as_deref() {
-        if context.database != Some(expected) {
-            return false;
-        }
-    }
-    if let Some(expected) = match_.namespace.as_deref() {
-        if context.namespace != Some(expected) {
-            return false;
-        }
-    }
-    if let Some(pattern) = &match_.table {
-        match context.table {
-            Some(table) if match_name_pattern(pattern, table) => {}
-            _ => return false,
-        }
-    }
-    if let Some(pattern) = &match_.column {
-        if !match_name_pattern(pattern, context.column) {
-            return false;
-        }
-    }
-    if let Some(pattern) = &match_.database_type_name {
-        match context.database_type_name {
-            Some(name) if match_name_pattern(pattern, name) => {}
-            _ => return false,
-        }
-    }
-    true
+    rule.match_.matches(context, match_name_pattern)
 }
 
 /// 首条命中规则：按列表顺序，跳过禁用规则，返回第一条命中的规则；

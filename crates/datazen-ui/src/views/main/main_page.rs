@@ -60,24 +60,20 @@ use crate::constants::*;
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::kit::kit;
+use crate::ui::layout;
 use crate::ui::palette;
-use crate::views::appearance_section::ThemeMode;
 use crate::views::{connection_page, modal_layer, query_selected, running_execution_close_host};
 use rune::tok::type_;
-use rune::{col, row, text, Align, Cx, El};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{col, text, Align, Cx, El};
+use rune_kit::ButtonVariant;
 
 /// The main window's root view: the React `MainPage` composition, branch by
 /// branch, over the chrome and dialog layer the shell already owns.
 pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
-    let system_dark = cx.system_dark();
-    state.system_dark.set(system_dark);
-    let dark = match state.theme_mode() {
-        ThemeMode::Light => false,
-        ThemeMode::Dark => true,
-        ThemeMode::System => system_dark,
-    };
+    state.system_dark.set(cx.system_dark());
+    let dark = state.dark_theme();
     let theme = crate::ui::theme::app_theme(dark);
     cx.caption_color(crate::ui::theme::colors(dark).titlebar_fg_muted);
 
@@ -90,9 +86,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         crate::native_result_message::mount(state, dark, &mut layer);
         crate::native_app_archive::mount(state, dark, &mut layer);
         crate::query_editor_tabs::unsaved::mount(state, dark, &mut layer);
-        return col()
-            .key("datazen-root")
-            .w_full()
+        return layout::full_column("datazen-root")
             .h_full()
             .fill(theme.bg)
             .on_paste(|state: &mut AppState, text, _| {
@@ -116,14 +110,7 @@ pub fn main_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
                 t("menu.appName").to_owned(),
                 &mut layer,
             ))
-            .child(
-                col()
-                    .key("menu-dismiss-scope")
-                    .w_full()
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .child(main_load_error_body(state, dark)),
-            )
+            .child(layout::pane("menu-dismiss-scope").child(main_load_error_body(state, dark)))
             .children(layer);
     }
 
@@ -219,13 +206,9 @@ fn main_load_error_body(state: &AppState, dark: bool) -> El {
             // surface + on-accent ink) at md size (`h-9` = 36pt) — the kit's
             // Contrast skin and ExtraLarge control, the mapping the ported
             // dialog footers already use.
-            crate::ui::dialog::focused_enter(
-                Button::new(t("common.retry"))
-                    .variant(ButtonVariant::Contrast)
-                    .control_size(ControlSize::ExtraLarge)
-                    .build(kit(dark))
-                    .key("main-load-retry")
-                    .on_press_tx(retry),
+            crate::ui::dialog::on_activate(
+                button::extra_large(t("common.retry"), ButtonVariant::Contrast)
+                    .build_keyed(kit(dark), "main-load-retry"),
                 "main-load-retry".to_owned(),
                 retry,
             ),

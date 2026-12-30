@@ -9,11 +9,12 @@ use swash::{
 };
 
 use super::{
-    area_chart_renderer::{area_chart_plan, FormatSeams, XTick, YTick},
+    area_chart_renderer::area_chart_plan,
     bar_chart_renderer::bar_chart_plan,
     line_chart_renderer::line_chart_plan,
     pie_chart_renderer::{pie_chart_plan, wedge_polygon},
     scatter_chart_renderer::scatter_chart_plan,
+    series::{FormatSeams, XTick, YTick},
     NativeChartRenderers,
 };
 use crate::components::chart::chart_canvas::{ChartConfig, ChartDataPoint, ChartType};

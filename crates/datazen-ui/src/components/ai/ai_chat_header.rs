@@ -105,18 +105,21 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
+use super::chat_actions::{activate, wire_button};
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, Key, KeyEvent, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography;
+use crate::ui::typography::KitText;
+use rune::{row, text, Color, El, Tx};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 use crate::i18n::t;
 use crate::icons::{
     ICON_BOOK_OPEN, ICON_HISTORY, ICON_MESSAGE_SQUARE, ICON_SHIELD, ICON_TRASH, ICON_WAND_SPARKLES,
 };
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::{
     ai_shield_cloud_strict, ai_shield_enterprise_balanced, ai_shield_local_trust,
 };
@@ -265,14 +268,9 @@ impl AiProfile {
         }
     }
 
-    pub fn is_default(mut self, is_default: bool) -> Self {
-        self.is_default = is_default;
-        self
-    }
-
-    pub fn safety_gate(mut self, safety_gate: AiSafetyGate) -> Self {
-        self.safety_gate = safety_gate;
-        self
+    crate::ui::setters! {
+        pub is_default: bool;
+        pub safety_gate: AiSafetyGate;
     }
 
     /// React's profile-option label: `p.name || p.model` (may be empty
@@ -517,143 +515,71 @@ impl AiChatHeaderState {
 /// `build` takes the layer the panel slice renders alongside the header.
 pub struct AiChatHeader<'a, S: 'static> {
     state: &'a AiChatHeaderState,
-    on_select_tab: Option<Rc<dyn Fn(&mut S, AiChatTab)>>,
-    on_toggle_session_history: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_ai_help: Option<Rc<dyn Fn(&mut S)>>,
-    on_open_workflow_help: Option<Rc<dyn Fn(&mut S)>>,
-    on_clear_chat: Option<Rc<dyn Fn(&mut S)>>,
-    on_select_agent_mode: Option<Rc<dyn Fn(&mut S, AiAgentMode)>>,
-    on_toggle_template: Option<Rc<dyn Fn(&mut S)>>,
-    on_close_template: Option<Rc<dyn Fn(&mut S)>>,
-    on_choose_template: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
-    on_toggle_profile: Option<Rc<dyn Fn(&mut S)>>,
-    on_close_profile: Option<Rc<dyn Fn(&mut S)>>,
-    on_choose_profile: Option<Rc<dyn Fn(&mut S, &str, &mut Tx)>>,
-    on_toggle_sharing: Option<Rc<dyn Fn(&mut S)>>,
     chat_ready: bool,
+    callbacks: Callbacks<S>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for AiChatHeader<'_, S> {
+        /// Called with the tab when a tab button is pressed; the caller drives
+        /// [`AiChatHeaderState::set_tab`].
+        on_select_tab(&mut S, AiChatTab);
+        /// Called when the session-history toggle is pressed; the caller drives
+        /// [`AiChatHeaderState::toggle_session_history`].
+        on_toggle_session_history(&mut S);
+        /// Called when the AI help button is pressed; the caller owns
+        /// `openDocsWindow('context')`.
+        on_open_ai_help(&mut S);
+        /// Called when the workflow help button is pressed; the caller owns
+        /// `openDocsWindow('workflows')`.
+        on_open_workflow_help(&mut S);
+        /// Called when the clear button is pressed; the caller owns `clearChat`.
+        on_clear_chat(&mut S);
+        /// Called with the mode when an agent-mode button is pressed; the
+        /// caller drives [`AiChatHeaderState::set_agent_mode`].
+        on_select_agent_mode(&mut S, AiAgentMode);
+        /// Called when the template select's trigger is pressed; the caller
+        /// drives [`AiChatHeaderState::toggle_template_open`].
+        on_toggle_template(&mut S);
+        /// Called when the template listbox closes; the caller drives
+        /// [`AiChatHeaderState::close_template_select`].
+        on_close_template(&mut S);
+        /// Called with the chosen template id; the caller drives
+        /// [`AiChatHeaderState::choose_template`].
+        on_choose_template(&mut S, &str, &mut Tx);
+        /// Called when the profile select's trigger is pressed; the caller
+        /// drives [`AiChatHeaderState::toggle_profile_open`].
+        on_toggle_profile(&mut S);
+        /// Called when the profile listbox closes; the caller drives
+        /// [`AiChatHeaderState::close_profile_select`].
+        on_close_profile(&mut S);
+        /// Called with the chosen profile id; the caller drives
+        /// [`AiChatHeaderState::choose_profile`].
+        on_choose_profile(&mut S, &str, &mut Tx);
+        /// Called when the share-editor switch is toggled; the caller drives
+        /// [`AiChatHeaderState::set_sharing`].
+        on_toggle_sharing(&mut S);
+    }
 }
 
 impl<'a, S: 'static> AiChatHeader<'a, S> {
     pub fn new(state: &'a AiChatHeaderState) -> Self {
         Self {
             state,
-            on_select_tab: None,
-            on_toggle_session_history: None,
-            on_open_ai_help: None,
-            on_open_workflow_help: None,
-            on_clear_chat: None,
-            on_select_agent_mode: None,
-            on_toggle_template: None,
-            on_close_template: None,
-            on_choose_template: None,
-            on_toggle_profile: None,
-            on_close_profile: None,
-            on_choose_profile: None,
-            on_toggle_sharing: None,
+            callbacks: Default::default(),
             chat_ready: true,
         }
     }
 
-    pub(crate) fn chat_ready(mut self, ready: bool) -> Self {
-        self.chat_ready = ready;
-        self
-    }
-
-    /// Called with the tab when a tab button is pressed; the caller drives
-    /// [`AiChatHeaderState::set_tab`].
-    pub fn on_select_tab(mut self, f: impl Fn(&mut S, AiChatTab) + 'static) -> Self {
-        self.on_select_tab = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the session-history toggle is pressed; the caller drives
-    /// [`AiChatHeaderState::toggle_session_history`].
-    pub fn on_toggle_session_history(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_session_history = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the AI help button is pressed; the caller owns
-    /// `openDocsWindow('context')`.
-    pub fn on_open_ai_help(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_ai_help = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the workflow help button is pressed; the caller owns
-    /// `openDocsWindow('workflows')`.
-    pub fn on_open_workflow_help(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_open_workflow_help = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the clear button is pressed; the caller owns `clearChat`.
-    pub fn on_clear_chat(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_clear_chat = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the mode when an agent-mode button is pressed; the
-    /// caller drives [`AiChatHeaderState::set_agent_mode`].
-    pub fn on_select_agent_mode(mut self, f: impl Fn(&mut S, AiAgentMode) + 'static) -> Self {
-        self.on_select_agent_mode = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the template select's trigger is pressed; the caller
-    /// drives [`AiChatHeaderState::toggle_template_open`].
-    pub fn on_toggle_template(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_template = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the template listbox closes; the caller drives
-    /// [`AiChatHeaderState::close_template_select`].
-    pub fn on_close_template(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_template = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the chosen template id; the caller drives
-    /// [`AiChatHeaderState::choose_template`].
-    pub fn on_choose_template(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
-        self.on_choose_template = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the profile select's trigger is pressed; the caller
-    /// drives [`AiChatHeaderState::toggle_profile_open`].
-    pub fn on_toggle_profile(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_profile = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the profile listbox closes; the caller drives
-    /// [`AiChatHeaderState::close_profile_select`].
-    pub fn on_close_profile(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_profile = Some(Rc::new(f));
-        self
-    }
-
-    /// Called with the chosen profile id; the caller drives
-    /// [`AiChatHeaderState::choose_profile`].
-    pub fn on_choose_profile(mut self, f: impl Fn(&mut S, &str, &mut Tx) + 'static) -> Self {
-        self.on_choose_profile = Some(Rc::new(f));
-        self
-    }
-
-    /// Called when the share-editor switch is toggled; the caller drives
-    /// [`AiChatHeaderState::set_sharing`].
-    pub fn on_toggle_sharing(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_toggle_sharing = Some(Rc::new(f));
-        self
+    crate::ui::setters! {
+        pub(crate) chat_ready: bool;
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
         let edge = k.alpha(k.c.border_base, 0.6);
-        let mut header = col().key("ai-chat-header").w_full().min_w(0.0);
+        let mut header = crate::ui::layout::flexible_column("ai-chat-header");
         header = header.child(self.header_row(dark));
         header = header.child(divider("ai-chat-header-divider", edge));
         if state.tab == AiChatTab::Chat && self.chat_ready {
@@ -700,7 +626,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                 dark,
                 t("docs.openAiHelp"),
                 "ai-open-ai-help",
-                &self.on_open_ai_help,
+                &self.callbacks.on_open_ai_help,
             ));
             actions = actions.child(self.clear_button(dark));
         } else if state.tab == AiChatTab::Workflows {
@@ -708,13 +634,10 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                 dark,
                 t("docs.openWorkflowHelp"),
                 "ai-open-workflow-help",
-                &self.on_open_workflow_help,
+                &self.callbacks.on_open_workflow_help,
             ));
         }
-        row()
-            .key("ai-chat-header-row")
-            .w_full()
-            .min_w(0.0)
+        crate::ui::layout::flexible_row("ai-chat-header-row")
             .center_y()
             .justify_between()
             .px(12.0)
@@ -736,17 +659,14 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         let accent = k.c.text_accent;
         let muted = k.c.text_muted;
         let label_text = label.to_string();
-        let button = Button::new(label.to_string())
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let button = button::small(label.to_string(), ButtonVariant::Ghost)
             .icon(icon)
             .label_with(move |font, _ink| {
                 text(label_text)
                     .font(font)
                     .color(if active { accent } else { muted })
             })
-            .build(k)
-            .key(key.to_string())
+            .build_keyed(k, key.to_string())
             // No `aria-pressed` hook exists in Rune (see the module docs);
             // the selected state rides `focus_selected`, as in S1/S2.
             .focus_selected(active)
@@ -755,7 +675,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             } else {
                 Color::TRANSPARENT
             });
-        wire_button_value(button, &self.on_select_tab, tab)
+        wire_button_value(button, &self.callbacks.on_select_tab, tab)
     }
 
     fn history_button(&self, dark: bool) -> El {
@@ -767,9 +687,8 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .label(label.clone())
             .help(label)
             .expanded(self.state.session_history_open)
-            .build(k)
-            .key("ai-session-history-toggle");
-        wire_button(button, &self.on_toggle_session_history)
+            .build_keyed(k, "ai-session-history-toggle");
+        wire_button(button, &self.callbacks.on_toggle_session_history)
     }
 
     fn help_button(
@@ -786,8 +705,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .control_size(ControlSize::Small)
             .label(label.clone())
             .help(label)
-            .build(k)
-            .key(key.to_string());
+            .build_keyed(k, key.to_string());
         wire_button(button, action)
     }
 
@@ -803,10 +721,9 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .label(label.clone())
             .help(label)
             .disabled(!enabled)
-            .build(k)
-            .key("ai-clear-chat");
+            .build_keyed(k, "ai-clear-chat");
         if enabled {
-            wire_button(button, &self.on_clear_chat)
+            wire_button(button, &self.callbacks.on_clear_chat)
         } else {
             button
         }
@@ -819,19 +736,14 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         let k = kit(dark);
         let state = self.state;
         if let Some(error) = state.session_migration_error() {
-            let banner = row()
-                .key("ai-session-migration-banner")
-                .w_full()
-                .min_w(0.0)
+            let banner = crate::ui::layout::flexible_row("ai-session-migration-banner")
                 .center_y()
                 .px(12.0)
                 .py(4.0)
                 .fill(k.alpha(k.c.danger.fg, 0.05))
                 .child(
-                    text(error.to_string())
+                    typography::error_caption(k, error.to_string())
                         .key("ai-session-migration-banner-text")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.danger.fg)
                         .wrap(),
                 );
             Some((banner, k.alpha(k.c.danger.fg, 0.30)))
@@ -841,19 +753,14 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
                 &state.session_migration_success.to_string(),
                 1,
             );
-            let banner = row()
-                .key("ai-session-migration-success-banner")
-                .w_full()
-                .min_w(0.0)
+            let banner = crate::ui::layout::flexible_row("ai-session-migration-success-banner")
                 .center_y()
                 .px(12.0)
                 .py(4.0)
                 .fill(k.alpha(k.c.success.fg, 0.05))
                 .child(
-                    text(message)
+                    k.success_text(message, k.ty.text_xsmall)
                         .key("ai-session-migration-success-banner-text")
-                        .font(k.ty.text_xsmall)
-                        .color(k.c.success.fg)
                         .wrap(),
                 );
             Some((banner, k.alpha(k.c.success.fg, 0.30)))
@@ -871,8 +778,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         let mut group = row()
             .key("ai-agent-mode-group")
             .center_y()
-            .radius(k.radius.sm)
-            .border(1.0, k.c.border_base);
+            .outlined(k, k.radius.sm);
         group = group.child(self.mode_button(dark, AiAgentMode::Ask));
         group = group.child(self.mode_button(dark, AiAgentMode::Agent));
         let hint_key = if state.agent_mode == AiAgentMode::Ask {
@@ -880,20 +786,15 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         } else {
             "chat.mode.agentHint"
         };
-        let mut row_el = row()
-            .key("ai-agent-mode-row")
-            .w_full()
-            .min_w(0.0)
+        let mut row_el = crate::ui::layout::flexible_row("ai-agent-mode-row")
             .center_y()
             .gap(8.0)
             .px(12.0)
             .py(4.0)
             .child(group)
             .child(
-                text(t(hint_key))
+                typography::caption(k, t(hint_key))
                     .key("ai-agent-mode-hint")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .truncate()
                     .min_w(0.0)
                     .shrink(),
@@ -923,17 +824,14 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             AiAgentMode::Ask => "ai-agent-mode-ask",
             AiAgentMode::Agent => "ai-agent-mode-agent",
         };
-        let button = Button::new(label)
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
+        let button = button::small(label, ButtonVariant::Ghost)
             .help(hint)
             .label_with(move |font, _ink| {
                 text(label_text)
                     .font(font)
                     .color(if active { accent } else { muted })
             })
-            .build(k)
-            .key(key.to_string())
+            .build_keyed(k, key.to_string())
             // No `aria-pressed` hook exists in Rune (see the module docs).
             .focus_selected(active)
             .fill(if active {
@@ -941,7 +839,7 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             } else {
                 Color::TRANSPARENT
             });
-        wire_button_value(button, &self.on_select_agent_mode, mode)
+        wire_button_value(button, &self.callbacks.on_select_agent_mode, mode)
     }
 
     /// The template select (`AiChatPanel.tsx:566–584`): React's `w-36`
@@ -950,37 +848,27 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
     fn template_select(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
-        let mut labels: Vec<String> = vec![t("chat.template.auto").to_string()];
-        let mut values: Vec<String> = vec![String::new()];
-        for template in &state.templates {
-            labels.push(template.label());
-            values.push(template.id.clone());
-        }
-        let current_label = state
-            .templates
-            .iter()
-            .find(|template| template.id == state.template_id)
-            .map(|template| template.label())
-            .unwrap_or_else(|| t("chat.template.auto").to_string());
-        let mut select = Select::new("ai-template-select-field", &labels)
-            .values(&values)
-            // The kit trigger shows `current` verbatim as its label
-            // (`rune-kit/src/select.rs`), so it takes the current
-            // template's label — not its id — and the auto label while
-            // no template is chosen.
-            .current(Some(current_label.as_str()))
-            .label(t("chat.template.label"))
-            .width(144.0)
-            .open(state.template_open);
-        if let Some(toggle) = &self.on_toggle_template {
+        let mut select = Select::with_default_choice(
+            "ai-template-select-field",
+            ("", t("chat.template.auto")),
+            state
+                .templates
+                .iter()
+                .map(|template| (&template.id, template.label())),
+            Some(&state.template_id),
+        )
+        .label(t("chat.template.label"))
+        .width(144.0)
+        .open(state.template_open);
+        if let Some(toggle) = &self.callbacks.on_toggle_template {
             let toggle = Rc::clone(toggle);
             select = select.on_toggle(move |state: &mut S| toggle(state));
         }
-        if let Some(close) = &self.on_close_template {
+        if let Some(close) = &self.callbacks.on_close_template {
             let close = Rc::clone(close);
             select = select.on_close(move |state: &mut S| close(state));
         }
-        if let Some(choose) = &self.on_choose_template {
+        if let Some(choose) = &self.callbacks.on_choose_template {
             let choose = Rc::clone(choose);
             select = select
                 .on_choose(move |state: &mut S, value: &str, tx: &mut Tx| choose(state, value, tx));
@@ -1004,25 +892,17 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             AiSafetyPreset::EnterpriseBalanced => ai_shield_enterprise_balanced(dark),
             AiSafetyPreset::CloudStrict | AiSafetyPreset::Custom => ai_shield_cloud_strict(dark),
         };
-        let left = row()
-            .key("ai-profile-label-group")
-            .center_y()
-            .gap(6.0)
+        let left = crate::ui::layout::control_group("ai-profile-label-group", 6.0)
             .child(
                 rune::icon(&ICON_SHIELD, 14.0)
                     .color(shield)
                     .key("ai-profile-shield"),
             )
             .child(
-                text(state.profile_display_label())
-                    .key("ai-profile-label")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(k.c.text_base),
+                typography::strong_caption(k, state.profile_display_label())
+                    .key("ai-profile-label"),
             );
-        row()
-            .key("ai-profile-row")
-            .w_full()
-            .min_w(0.0)
+        crate::ui::layout::flexible_row("ai-profile-row")
             .center_y()
             .justify_between()
             .px(12.0)
@@ -1038,38 +918,30 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
     fn profile_select(&self, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let state = self.state;
-        let labels: Vec<String> = state
-            .profiles
-            .iter()
-            .map(|profile| profile.display_name())
-            .collect();
-        let values: Vec<String> = state
-            .profiles
-            .iter()
-            .map(|profile| profile.id.clone())
-            .collect();
-        let mut select = Select::new("ai-profile-select-field", &labels)
-            .values(&values)
-            // The kit trigger shows `current` verbatim as its label (see
-            // `template_select`), so it takes the active profile's
-            // display name, not its id.
-            .current(
-                state
-                    .active_profile()
-                    .map(|profile| profile.display_name())
-                    .as_deref(),
-            )
-            .width(176.0)
-            .open(state.profile_open);
-        if let Some(toggle) = &self.on_toggle_profile {
+        let mut select = Select::from_pairs(
+            "ai-profile-select-field",
+            state.profiles.iter().map(|p| (&p.id, p.display_name())),
+        )
+        // The kit trigger shows `current` verbatim as its label (see
+        // `template_select`), so it takes the active profile's
+        // display name, not its id.
+        .current(
+            state
+                .active_profile()
+                .map(|profile| profile.display_name())
+                .as_deref(),
+        )
+        .width(176.0)
+        .open(state.profile_open);
+        if let Some(toggle) = &self.callbacks.on_toggle_profile {
             let toggle = Rc::clone(toggle);
             select = select.on_toggle(move |state: &mut S| toggle(state));
         }
-        if let Some(close) = &self.on_close_profile {
+        if let Some(close) = &self.callbacks.on_close_profile {
             let close = Rc::clone(close);
             select = select.on_close(move |state: &mut S| close(state));
         }
-        if let Some(choose) = &self.on_choose_profile {
+        if let Some(choose) = &self.callbacks.on_choose_profile {
             let choose = Rc::clone(choose);
             select = select
                 .on_choose(move |state: &mut S, value: &str, tx: &mut Tx| choose(state, value, tx));
@@ -1091,14 +963,11 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         let mut switch = Switch::new("ai-share-editor-toggle", state.sharing)
             .label(t("chat.shareEditor.label"))
             .disabled(!state.can_share);
-        if let Some(on_toggle) = &self.on_toggle_sharing {
+        if let Some(on_toggle) = &self.callbacks.on_toggle_sharing {
             let toggle = Rc::clone(on_toggle);
             switch = switch.on_toggle(move |state: &mut S| toggle(state));
         }
-        let mut row_el = row()
-            .key("ai-share-editor-row")
-            .w_full()
-            .min_w(0.0)
+        let mut row_el = crate::ui::layout::flexible_row("ai-share-editor-row")
             .center_y()
             .flex_wrap()
             .gap(8.0)
@@ -1116,10 +985,8 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
         if let Some(error) = state.share_error() {
             let message = t("chat.shareEditor.error").replacen("{error}", error, 1);
             row_el = row_el.child(
-                text(message)
+                typography::error_caption(k, message)
                     .key("ai-share-editor-error")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg)
                     .role("alert"),
             );
         }
@@ -1129,33 +996,14 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
 
 /// A 1pt divider standing in for React's `border-b` (see the module docs).
 fn divider(key: &str, fill: Color) -> El {
-    row().key(key.to_string()).w_full().h(1.0).fill(fill)
+    crate::ui::layout::full_row(key.to_string())
+        .h(1.0)
+        .fill(fill)
 }
 
 /// A flexible spacer: React's `ml-auto` on the template select.
 fn el_spacer() -> El {
     rune::el().key("ai-agent-mode-spacer").grow(1.0).min_w(0.0)
-}
-
-/// Wire Space (kit `on_press`) and Enter on a built button element, the way
-/// S1's chip and option buttons do — kit buttons fire on Space, React's
-/// `<button>` fires on Enter too.
-fn wire_button<S: 'static>(el: El, action: &Option<Rc<dyn Fn(&mut S)>>) -> El {
-    let Some(action) = action else {
-        return el;
-    };
-    let press = Rc::clone(action);
-    let keyed = Rc::clone(action);
-    el.on_press(move |state: &mut S| press(state)).on_key(
-        move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-            if event.key == Key::Enter {
-                keyed(state);
-                true
-            } else {
-                false
-            }
-        },
-    )
 }
 
 /// [`wire_button`] for callbacks that take one argument (the tab, the mode).
@@ -1167,16 +1015,6 @@ fn wire_button_value<S: 'static, A: Clone + 'static>(
     let Some(action) = action else {
         return el;
     };
-    let press = Rc::clone(action);
-    let keyed = Rc::clone(action);
-    let press_arg = arg.clone();
-    el.on_press(move |state: &mut S| press(state, press_arg.clone()))
-        .on_key(move |state: &mut S, event: &KeyEvent, _tx: &mut Tx| {
-            if event.key == Key::Enter {
-                keyed(state, arg.clone());
-                true
-            } else {
-                false
-            }
-        })
+    let action = Rc::clone(action);
+    activate(el, move |s, _| action(s, arg.clone()))
 }

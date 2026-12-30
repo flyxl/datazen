@@ -45,15 +45,14 @@
 //! `tabular-nums` face renders as the plain field face (the digits
 //! are the layout's).
 
-#![allow(dead_code)]
-
+use crate::views::settings::settings_ui::{input, plain_row};
 use std::rc::Rc;
 
-use rune::{col, El, TextEdit};
+use rune::{El, TextEdit};
 use rune_kit::Kit;
 
 use crate::i18n::t;
-use crate::ui::field::TextField;
+
 use crate::ui::select::Select;
 use crate::views::settings::settings_ui::{setting_row, toggle_row, ToggleRow as ToggleRowSpec};
 pub use datazen_ui_api::types::{DefaultTableSort, GridDensity};
@@ -63,28 +62,9 @@ use datazen_ui_api::types::{
     DEFAULT_ROW_COUNT_MODE, DEFAULT_TABLE_SORT,
 };
 
-/// The row-count modes, in `ROW_COUNT_MODES` order.
-fn row_count_modes() -> [RowCountMode; 4] {
-    [
-        RowCountMode::Auto,
-        RowCountMode::Exact,
-        RowCountMode::Estimated,
-        RowCountMode::None,
-    ]
-}
-
 /// `isRowCountMode` (the count-strategy enum's own vocabulary).
 pub fn is_row_count_mode(value: &str) -> bool {
     RowCountMode::from_wire(value).is_some()
-}
-
-fn row_count_mode_label_key(mode: RowCountMode) -> &'static str {
-    match mode {
-        RowCountMode::Auto => "settings.rowCountMode.auto",
-        RowCountMode::Exact => "settings.rowCountMode.exact",
-        RowCountMode::Estimated => "settings.rowCountMode.estimated",
-        RowCountMode::None => "settings.rowCountMode.none",
-    }
 }
 
 /// The threshold input's commit rule: `Number(v)`, the finite and
@@ -110,34 +90,17 @@ pub enum TableDataSelect {
     GridDensity,
 }
 
-/// The section's settings mirror (the store fields it renders).
-#[derive(Clone, Debug, PartialEq)]
-pub struct TableDataSettings {
-    pub row_count_mode: RowCountMode,
-    pub row_count_estimate_threshold: u64,
-    pub default_table_sort: DefaultTableSort,
-    pub grid_density: GridDensity,
-    pub grid_alternating_rows: bool,
-    pub grid_row_numbers: bool,
-    pub grid_auto_hide_scrollbar: bool,
-}
-
-impl Default for TableDataSettings {
-    /// `DEFAULT_ROW_COUNT_MODE` / `DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD`
-    /// / `DEFAULT_TABLE_SORT` / `DEFAULT_GRID_DENSITY` /
-    /// `DEFAULT_GRID_*` (the DB-17 block: what the grids did before
-    /// the settings existed, so a fresh install sees exactly the
-    /// grid it always saw).
-    fn default() -> Self {
-        Self {
-            row_count_mode: DEFAULT_ROW_COUNT_MODE,
-            row_count_estimate_threshold: DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
-            default_table_sort: DEFAULT_TABLE_SORT,
-            grid_density: DEFAULT_GRID_DENSITY,
-            grid_alternating_rows: DEFAULT_GRID_ALTERNATING_ROWS,
-            grid_row_numbers: DEFAULT_GRID_ROW_NUMBERS,
-            grid_auto_hide_scrollbar: DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
-        }
+crate::defaults::state_with_defaults! {
+    /// The section's settings mirror (the store fields it renders).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TableDataSettings {
+        pub row_count_mode: RowCountMode = DEFAULT_ROW_COUNT_MODE,
+        pub row_count_estimate_threshold: u64 = DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+        pub default_table_sort: DefaultTableSort = DEFAULT_TABLE_SORT,
+        pub grid_density: GridDensity = DEFAULT_GRID_DENSITY,
+        pub grid_alternating_rows: bool = DEFAULT_GRID_ALTERNATING_ROWS,
+        pub grid_row_numbers: bool = DEFAULT_GRID_ROW_NUMBERS,
+        pub grid_auto_hide_scrollbar: bool = DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
     }
 }
 
@@ -151,6 +114,18 @@ pub enum TableDataField {
     GridAlternatingRows(bool),
     GridRowNumbers(bool),
     GridAutoHideScrollbar(bool),
+}
+
+impl TableDataSelect {
+    fn parse(self, value: &str) -> Option<TableDataField> {
+        match self {
+            Self::RowCountMode => RowCountMode::from_wire(value).map(TableDataField::RowCountMode),
+            Self::DefaultTableSort => {
+                DefaultTableSort::from_wire(value).map(TableDataField::DefaultTableSort)
+            }
+            Self::GridDensity => GridDensity::from_wire(value).map(TableDataField::GridDensity),
+        }
+    }
 }
 
 /// The section's state.
@@ -207,11 +182,7 @@ impl TableDataSettingsState {
 
     /// The trigger's press: open, or close when already open.
     pub fn toggle_select(&mut self, which: TableDataSelect) {
-        self.open_select = if self.open_select == Some(which) {
-            None
-        } else {
-            Some(which)
-        };
+        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
     }
 
     /// The listbox's dismissal.
@@ -251,252 +222,165 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
         }
     }
 
-    /// The `updateSettings` slot.
-    pub fn on_update_field(mut self, f: impl Fn(&mut S, TableDataField) + 'static) -> Self {
-        self.on_update_field = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The `updateSettings` slot.
+        on_update_field(&mut S, TableDataField);
     }
 
-    /// The delegated `<ValuePresentationSettingsSection />` (T474).
-    pub fn value_presentation_section(mut self, section: Option<El>) -> Self {
-        self.value_presentation_section = section;
-        self
+    crate::ui::setters! {
+        /// The delegated `<ValuePresentationSettingsSection />` (T474).
+        pub value_presentation_section: Option<El>;
     }
 
-    /// One typed select over its vocabulary (the labels, the values,
-    /// the current label, the open state, the guards and the write).
-    fn typed_select(
-        &self,
-        key: &'static str,
-        which: TableDataSelect,
-        entries: &[(String, String, String)], // (value, label, wire)
-        current_value: &str,
-    ) -> Select {
-        let labels: Vec<String> = entries.iter().map(|(_, label, _)| label.clone()).collect();
-        let values: Vec<String> = entries.iter().map(|(value, _, _)| value.clone()).collect();
-        let current_label = entries
-            .iter()
-            .find(|(value, _, _)| value == current_value)
-            .map(|(_, label, _)| label.clone())
-            .unwrap_or_else(|| current_value.to_owned());
-        let mut select = Select::new(key, &labels)
-            .values(&values)
-            .current(Some(current_label.as_str()))
-            .width(160.0)
+    fn select_row(&self, k: &Kit, layer: &mut Vec<El>, which: TableDataSelect) -> El {
+        let settings = &self.state.settings;
+        use RowCountMode::{Auto, Estimated, Exact};
+        let (key, label, hint, menu) = match which {
+            TableDataSelect::RowCountMode => {
+                let key = "settings-row-count-mode";
+                let choices = [
+                    (Auto, "settings.rowCountMode.auto"),
+                    (Exact, "settings.rowCountMode.exact"),
+                    (Estimated, "settings.rowCountMode.estimated"),
+                    (RowCountMode::None, "settings.rowCountMode.none"),
+                ];
+                let menu =
+                    Select::from_pairs(key, choices.map(|(v, label)| (v.as_str(), t(label))))
+                        .selected(settings.row_count_mode.as_str());
+                (key, "settings.rowCountMode", None, menu)
+            }
+            TableDataSelect::DefaultTableSort => {
+                let key = "settings-default-table-sort";
+                let menu = Select::from_pairs(
+                    key,
+                    DefaultTableSort::ALL.map(|v| (v.as_str(), t(v.label_key()))),
+                )
+                .selected(settings.default_table_sort.as_str());
+                (
+                    key,
+                    "settings.defaultTableSort",
+                    Some("settings.defaultTableSort.hint"),
+                    menu,
+                )
+            }
+            TableDataSelect::GridDensity => {
+                let key = "settings-grid-density";
+                let menu = Select::from_pairs(
+                    key,
+                    GridDensity::ALL.map(|v| (v.as_str(), t(v.label_key()))),
+                )
+                .selected(settings.grid_density.as_str());
+                (
+                    key,
+                    "settings.gridDensity",
+                    Some("settings.gridDensity.hint"),
+                    menu,
+                )
+            }
+        };
+        let toggle = self.section_edit.clone();
+        let close = self.section_edit.clone();
+        let mut menu = menu
+            .label(t(label))
             .height(36.0)
-            .open(self.state.open_select == Some(which));
-        // The kit contract: an enabled select opens only through its
-        // on_toggle; the scrim closes through on_close.
-        let section_edit = Rc::clone(&self.section_edit);
-        select = select.on_toggle(move |s: &mut S| {
-            section_edit(s).toggle_select(which);
-        });
-        let section_edit = Rc::clone(&self.section_edit);
-        select = select.on_close(move |s: &mut S| {
-            section_edit(s).close_select();
-        });
-        select
+            .open(self.state.open_select == Some(which))
+            .on_toggle(move |s: &mut S| toggle(s).toggle_select(which))
+            .on_close(move |s: &mut S| close(s).close_select());
+        if let Some(update) = self.on_update_field.clone() {
+            let edit = self.section_edit.clone();
+            menu = menu.on_choose(move |s: &mut S, value, _| {
+                if let Some(field) = which.parse(value) {
+                    update(s, field);
+                }
+                edit(s).close_select();
+            });
+        }
+        let field = menu.build(k, layer);
+        setting_row(k, layer, format!("{key}-row"), t(label), hint.map(t), field)
     }
 
     /// The section (the React fragment of rows).
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
-        let mut body = col().key("table-data-settings-section").w_full().gap(20.0);
+        let mut body = crate::ui::layout::stack("table-data-settings-section", 20.0);
 
-        // The row count mode select.
-        let entries: Vec<(String, String, String)> = row_count_modes()
-            .iter()
-            .map(|mode| {
-                (
-                    mode.as_str().to_owned(),
-                    t(row_count_mode_label_key(*mode)).to_owned(),
-                    mode.as_str().to_owned(),
-                )
-            })
-            .collect();
-        let mut select = self.typed_select(
-            "settings-row-count-mode",
-            TableDataSelect::RowCountMode,
-            &entries,
-            state.settings.row_count_mode.as_str(),
-        );
-        if let Some(f) = &self.on_update_field {
-            let f = Rc::clone(f);
-            let section_edit = Rc::clone(&self.section_edit);
-            select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                // `if (isRowCountMode(value))` — the guard.
-                if let Some(mode) = RowCountMode::from_wire(value) {
-                    f(s, TableDataField::RowCountMode(mode));
-                }
-                // The listbox closes on choose (the app's call —
-                // the wrapper's own contract).
-                section_edit(s).close_select();
-            });
-        }
-        let select_el = select.build(k, layer);
-        body = body.child(setting_row(
-            k,
-            layer,
-            "settings-row-count-mode-row".to_owned(),
-            t("settings.rowCountMode"),
-            None,
-            select_el,
-        ));
+        body = body.child(self.select_row(k, layer, TableDataSelect::RowCountMode));
 
         // The threshold input (the `auto` mode only).
         if state.threshold_visible() {
-            let lens = Rc::clone(&self.threshold_edit);
-            let mut field = TextField::new("settings-row-count-threshold", &state.threshold_edit)
-                .height(36.0)
-                .width(128.0) // w-32
-                .on_edit::<S>(move |s: &mut S| lens(s));
-            if let Some(f) = &self.on_update_field {
-                let f = Rc::clone(f);
-                let read = Rc::clone(&self.threshold_edit);
-                field = field.on_change(move |s: &mut S, _tx| {
-                    // Number(v); the finite and >= 0 guards; round.
-                    let text = read(s).text.clone();
-                    if let Some(threshold) = parse_threshold(&text) {
-                        f(s, TableDataField::RowCountEstimateThreshold(threshold));
+            let label = "settings.rowCountEstimateThreshold";
+            let lens = self.threshold_edit.clone();
+            let mut field = input(
+                k,
+                "settings-row-count-threshold",
+                label,
+                &state.threshold_edit,
+            )
+            .width(128.0)
+            .on_edit::<S>(move |s| lens(s));
+            if let Some(update) = self.on_update_field.clone() {
+                let read = self.threshold_edit.clone();
+                field = field.on_change(move |s: &mut S, _| {
+                    if let Some(rows) = parse_threshold(&read(s).text) {
+                        update(s, TableDataField::RowCountEstimateThreshold(rows));
                     }
                 });
             }
-            body = body.child(setting_row(
+            body = body.child(plain_row(
                 k,
-                layer,
-                "settings-row-count-threshold-row".to_owned(),
-                t("settings.rowCountEstimateThreshold"),
-                None,
+                "settings-row-count-threshold-row",
+                t(label),
                 field.build(self.dark),
             ));
         }
 
-        // The default sort select.
-        let entries: Vec<(String, String, String)> = DefaultTableSort::ALL
-            .iter()
-            .map(|sort| {
-                (
-                    sort.as_str().to_owned(),
-                    t(sort.label_key()).to_owned(),
-                    sort.as_str().to_owned(),
-                )
-            })
-            .collect();
-        let mut select = self.typed_select(
-            "settings-default-table-sort",
-            TableDataSelect::DefaultTableSort,
-            &entries,
-            state.settings.default_table_sort.as_str(),
-        );
-        if let Some(f) = &self.on_update_field {
-            let f = Rc::clone(f);
-            let section_edit = Rc::clone(&self.section_edit);
-            select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                if let Some(sort) = DefaultTableSort::from_wire(value) {
-                    f(s, TableDataField::DefaultTableSort(sort));
-                }
-                section_edit(s).close_select();
-            });
-        }
-        let select_el = select.build(k, layer);
-        body = body.child(setting_row(
-            k,
-            layer,
-            "settings-default-table-sort-row".to_owned(),
-            t("settings.defaultTableSort"),
-            Some(t("settings.defaultTableSort.hint")),
-            select_el,
-        ));
+        body = body
+            .child(self.select_row(k, layer, TableDataSelect::DefaultTableSort))
+            .child(self.select_row(k, layer, TableDataSelect::GridDensity));
 
-        // The grid density select.
-        let entries: Vec<(String, String, String)> = GridDensity::ALL
-            .iter()
-            .map(|density| {
-                (
-                    density.as_str().to_owned(),
-                    t(density.label_key()).to_owned(),
-                    density.as_str().to_owned(),
+        let mut grid_toggle =
+            |key: &str, label: &str, hint: &str, checked, field: fn(bool) -> TableDataField| {
+                let update = self.on_update_field.clone();
+                toggle_row(
+                    k,
+                    layer,
+                    ToggleRowSpec {
+                        key: key.to_owned(),
+                        label: t(label),
+                        hint: Some(t(hint)),
+                        checked,
+                        disabled: false,
+                    },
+                    Rc::new(move |s: &mut S, value| {
+                        if let Some(update) = &update {
+                            update(s, field(value));
+                        }
+                    }),
                 )
-            })
-            .collect();
-        let mut select = self.typed_select(
-            "settings-grid-density",
-            TableDataSelect::GridDensity,
-            &entries,
-            state.settings.grid_density.as_str(),
-        );
-        if let Some(f) = &self.on_update_field {
-            let f = Rc::clone(f);
-            let section_edit = Rc::clone(&self.section_edit);
-            select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                if let Some(density) = GridDensity::from_wire(value) {
-                    f(s, TableDataField::GridDensity(density));
-                }
-                section_edit(s).close_select();
-            });
-        }
-        let select_el = select.build(k, layer);
-        body = body.child(setting_row(
-            k,
-            layer,
-            "settings-grid-density-row".to_owned(),
-            t("settings.gridDensity"),
-            Some(t("settings.gridDensity.hint")),
-            select_el,
-        ));
-
-        // The three grid toggles (DB-17's defaults: striped rows, the
-        // `#` gutter, visible scrollbars).
-        let toggles: [(
-            &'static str,
-            &'static str,
-            &'static str,
-            bool,
-            fn(bool) -> TableDataField,
-        ); 3] = [
-            (
+            };
+        let grid = &state.settings;
+        body = body
+            .child(grid_toggle(
                 "settings-grid-alternating-rows",
                 "settings.gridAlternatingRows",
                 "settings.gridAlternatingRows.hint",
-                state.settings.grid_alternating_rows,
+                grid.grid_alternating_rows,
                 TableDataField::GridAlternatingRows,
-            ),
-            (
+            ))
+            .child(grid_toggle(
                 "settings-grid-row-numbers",
                 "settings.gridRowNumbers",
                 "settings.gridRowNumbers.hint",
-                state.settings.grid_row_numbers,
+                grid.grid_row_numbers,
                 TableDataField::GridRowNumbers,
-            ),
-            (
+            ))
+            .child(grid_toggle(
                 "settings-grid-auto-hide-scrollbar",
                 "settings.gridAutoHideScrollbar",
                 "settings.gridAutoHideScrollbar.hint",
-                state.settings.grid_auto_hide_scrollbar,
+                grid.grid_auto_hide_scrollbar,
                 TableDataField::GridAutoHideScrollbar,
-            ),
-        ];
-        for (key, label_key, hint_key, checked, field) in toggles {
-            let handler: Rc<dyn Fn(&mut S, bool)> = match &self.on_update_field {
-                Some(f) => {
-                    let f = Rc::clone(f);
-                    Rc::new(move |s: &mut S, v: bool| f(s, field(v)))
-                }
-                None => Rc::new(|_s: &mut S, _v: bool| {}),
-            };
-            body = body.child(toggle_row(
-                k,
-                layer,
-                ToggleRowSpec {
-                    key: key.to_owned(),
-                    label: t(label_key),
-                    hint: Some(t(hint_key)),
-                    checked,
-                    disabled: false,
-                },
-                handler,
             ));
-        }
 
         // `<ValuePresentationSettingsSection />` (T474's slot).
         if let Some(section) = &self.value_presentation_section {
@@ -510,6 +394,81 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_browsing_menu_accepts_only_its_own_values() {
+        use TableDataField as Field;
+        use TableDataSelect as Menu;
+
+        let allowed = [
+            (
+                Menu::RowCountMode,
+                "auto",
+                Field::RowCountMode(RowCountMode::Auto),
+            ),
+            (
+                Menu::RowCountMode,
+                "exact",
+                Field::RowCountMode(RowCountMode::Exact),
+            ),
+            (
+                Menu::RowCountMode,
+                "estimated",
+                Field::RowCountMode(RowCountMode::Estimated),
+            ),
+            (
+                Menu::RowCountMode,
+                "none",
+                Field::RowCountMode(RowCountMode::None),
+            ),
+            (
+                Menu::DefaultTableSort,
+                "primaryKeyAsc",
+                Field::DefaultTableSort(DefaultTableSort::PrimaryKeyAsc),
+            ),
+            (
+                Menu::DefaultTableSort,
+                "primaryKeyDesc",
+                Field::DefaultTableSort(DefaultTableSort::PrimaryKeyDesc),
+            ),
+            (
+                Menu::DefaultTableSort,
+                "none",
+                Field::DefaultTableSort(DefaultTableSort::None),
+            ),
+            (
+                Menu::GridDensity,
+                "compact",
+                Field::GridDensity(GridDensity::Compact),
+            ),
+            (
+                Menu::GridDensity,
+                "standard",
+                Field::GridDensity(GridDensity::Standard),
+            ),
+            (
+                Menu::GridDensity,
+                "relaxed",
+                Field::GridDensity(GridDensity::Relaxed),
+            ),
+        ];
+        for menu in [
+            Menu::RowCountMode,
+            Menu::DefaultTableSort,
+            Menu::GridDensity,
+        ] {
+            for value in allowed
+                .iter()
+                .map(|entry| entry.1)
+                .chain(["inherit", "", "AUTO", "unknown"])
+            {
+                let expected = allowed
+                    .iter()
+                    .find(|&&(m, wire, _)| (m, wire) == (menu, value));
+                assert_eq!(menu.parse(value), expected.map(|v| v.2), "{menu:?} {value}");
+            }
+        }
+    }
 
     #[test]
     fn the_guards_recognize_only_their_vocabularies() {

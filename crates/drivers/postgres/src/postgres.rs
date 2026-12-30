@@ -68,6 +68,24 @@ impl PostgresDriver {
 
 #[async_trait]
 impl DatabaseDriver for PostgresDriver {
+    fn query_editor(&self) -> Option<&'static query_editor::QueryEditor> {
+        use query_editor::{QueryEditor, ScriptValidation};
+        Some(&QueryEditor {
+            implicit_database: None,
+            split: |sql| Ok(sql_dump::split_sql_statements(sql)),
+            validation: ScriptValidation::ReadOnlySelect,
+            count_error: "Enter 2 to 20 PostgreSQL SELECT statements.",
+            statement_error:
+                "The PostgreSQL script may contain only non-mutating SELECT statements.",
+            // get_columns parses a compatibility table reference. Reject
+            // catalog names that would be reinterpreted as another object.
+            accepts_column_target: |schema, name| {
+                !name.contains('.') && schema.is_some_and(|s| s.trim() == s)
+            },
+            bound_columns: false,
+        })
+    }
+
     fn supports_bound_writes(&self) -> bool {
         true
     }

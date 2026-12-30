@@ -133,6 +133,7 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), rt.state.sql.doc());
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert!(rt.find(&format!("tab-dirty-{tab}")).is_none());
+    assert_eq!(rt.state.query_notice.as_deref(), Some("SQL 文件已保存"));
     click(&mut rt, "sql-files");
     assert_eq!(tab_order(&rt), [format!("hub-tab-{tab}")]);
     click(&mut rt, &format!("hub-tab-{tab}"));

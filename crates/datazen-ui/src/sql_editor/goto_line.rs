@@ -146,8 +146,9 @@ fn native_graphemes_and_original_line_endings() {
 }
 
 use super::{editor_font, SqlEditor};
+use crate::ui::typography::styled_text;
 use crate::{i18n::t, query_editor_tabs::QueryEditorViewport, ui::field::TextField, AppState};
-use rune::{row, text, Chord, ChordKey, ChordMod, El, Key, KeyEvent, Mods, Tx};
+use rune::{row, Chord, ChordKey, ChordMod, El, Key, KeyEvent, Mods, Tx};
 use std::rc::Rc;
 
 const INPUT: &str = "sql-goto-line-input";
@@ -249,16 +250,12 @@ fn finish(state: &mut AppState, tx: &mut Tx, identity: &Rc<()>, submit: bool) {
 }
 
 fn button(key: &str, label: &str, ink: rune::Color) -> El {
-    row()
-        .key(key)
-        .role("button")
+    crate::ui::button::action(key, label)
         .radius(crate::ui::BUTTON_RADIUS)
-        .label(label)
-        .focusable(true)
         .h(24.0)
         .px(6.0)
         .center_y()
-        .child(text(label.to_owned()).font(editor_font()).color(ink))
+        .child(styled_text(label.to_owned(), editor_font(), ink))
 }
 
 pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
@@ -273,9 +270,7 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
     let label = t("query.nativeGotoLine.label");
     let go_label = t("query.nativeGotoLine.submit");
     let close_label = t("resultFind.close");
-    row()
-        .key("sql-goto-line-panel")
-        .w_full()
+    crate::ui::layout::full_row("sql-goto-line-panel")
         .h(34.0)
         .px(6.0)
         .pr(36.0)
@@ -292,11 +287,11 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
                 ev.key == Key::Enter && ev.mods != Mods::default()
             }
         })
-        .child(
-            text(t("query.nativeGotoLine.prompt"))
-                .font(editor_font())
-                .color(ink),
-        )
+        .child(styled_text(
+            t("query.nativeGotoLine.prompt"),
+            editor_font(),
+            ink,
+        ))
         .child(
             TextField::new(INPUT, &editor.goto_input)
                 .height(24.0)
@@ -323,18 +318,13 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
                 .on_press_tx(move |state: &mut AppState, tx| finish(state, tx, &go, true)),
         )
         .child(
-            row()
-                .key(CLOSE)
+            crate::ui::button::hinted_action(CLOSE, close_label)
                 .pin(None, Some(5.0), Some(6.0), None)
                 .size(24.0, 24.0)
                 .center()
                 .radius(crate::ui::BUTTON_RADIUS)
                 .hover(k.c.surface_raised)
-                .role("button")
-                .label(close_label)
-                .help(close_label)
-                .focusable(true)
-                .child(text("×").font(editor_font()).color(ink).a11y_hidden())
+                .child(styled_text("×", editor_font(), ink).a11y_hidden())
                 .on_press_tx(move |state: &mut AppState, tx| finish(state, tx, &close, false)),
         )
 }

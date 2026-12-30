@@ -1,9 +1,10 @@
+use crate::ui::typography::styled_text;
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
 use datazen_ui_api::native_transfer::{
     NativeSqlFileCompression as Compression, NativeSqlFileEncoding as Encoding,
     NativeSqlFileMode as Mode,
 };
-use rune::{col, row, text, tok::Family, El, TextEdit, TextStyle, Tx};
+use rune::{col, row, El, TextEdit, TextStyle, Tx};
 
 use crate::{
     i18n::t,
@@ -23,9 +24,7 @@ pub(super) fn destination(state: &AppState, dark: bool) -> El {
         "transfer.destination.sqlFile"
     };
     let c = colors(dark);
-    row()
-        .key("data-transfer-destination")
-        .w_full()
+    crate::ui::layout::full_row("data-transfer-destination")
         .gap(8.0)
         .padding(8.0)
         .radius(12.0)
@@ -80,7 +79,7 @@ pub(super) fn fields(state: &AppState, source: El, dark: bool, layer: &mut Vec<E
             dialect_ids
                 .iter()
                 .skip(1)
-                .map(|id| crate::views::backup::backup_db_meta::db_label(id)),
+                .map(|id| crate::database_types::db_label(id)),
         )
         .collect();
     let names: Vec<_> = labels.iter().map(String::as_str).collect();
@@ -100,15 +99,17 @@ pub(super) fn fields(state: &AppState, source: El, dark: bool, layer: &mut Vec<E
         t("transfer.destination.sqlCompressionGzip"),
     ];
     let label = |key| {
-        text(t(key))
-            .font(TextStyle::new(13.0, 500.0).lh(18.0))
-            .color(colors(dark).fg)
+        styled_text(
+            t(key),
+            TextStyle::new(13.0, 500.0).lh(18.0),
+            colors(dark).fg,
+        )
     };
     let display = form.destination.as_ref().map_or_else(
         || t("transfer.destination.chooseHint").to_owned(),
         |destination| destination.display_name.clone(),
     );
-    super::wizard::card(dark)
+    super::wizard_chrome::card(dark)
         .key("data-transfer-sql-file-endpoints")
         .child(label("transfer.destination.sourceDatabase"))
         .child(source)
@@ -504,8 +505,5 @@ pub(super) fn error(state: &AppState, dark: bool) -> Option<El> {
 }
 
 fn note(message: &str, dark: bool) -> El {
-    text(message)
-        .font(TextStyle::new(12.0, 400.0).lh(16.0))
-        .color(colors(dark).fg_muted)
-        .wrap()
+    styled_text(message, crate::ui::typography::SMALL, colors(dark).fg_muted).wrap()
 }

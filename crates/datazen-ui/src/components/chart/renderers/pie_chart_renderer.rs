@@ -80,19 +80,18 @@
 //!   fill={colors[idx % len]}` colours by ROW index, and the port keeps the
 //!   row-indexed palette read.
 
-#![allow(dead_code)] // the chart-view track wires the factory; until then only tests exercise it
-
+use crate::ui::typography::styled_text;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{canvas, col, el, row, text, Align, El, Shape, Tx};
+use rune::{canvas, col, el, row, text, El, Shape, Tx};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
-use super::area_chart_renderer::{js_string, series_palette, to_number};
-use crate::ui::kit::kit;
+use super::series::{js_string, series_palette, to_number};
+use crate::ui::kit::{kit, KitBorder};
 use rune_kit::Kit;
 
 // ---- Keys -------------------------------------------------------------------
@@ -315,14 +314,10 @@ fn tooltip_line(slice: &PieSlicePlan) -> String {
 fn plain_tooltip_box(slice: &PieSlicePlan, k: &Kit) -> El {
     col()
         .key(TOOLTIP_KEY)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.md)
+        .framed(k, k.radius.md, k.c.layer_01)
         .child(
-            text(tooltip_line(slice))
-                .key(format!("{TOOLTIP_KEY}-item-0"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_strong),
+            styled_text(tooltip_line(slice), k.ty.text_xsmall, k.c.text_strong)
+                .key(format!("{TOOLTIP_KEY}-item-0")),
         )
 }
 
@@ -602,9 +597,7 @@ fn build_el<S: 'static>(
     }
     plot = plot.child(zone);
 
-    let mut root = col()
-        .key(ROOT_KEY)
-        .w_full()
+    let mut root = crate::ui::layout::full_column(ROOT_KEY)
         .h_full()
         .min_w(0.0)
         .min_h(0.0)

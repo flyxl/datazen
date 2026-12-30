@@ -4,6 +4,8 @@ use super::{
     chart_widget_tile::{ChartWidgetVm, TileViewMode},
     run_history_drawer::{RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm},
 };
+use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use crate::{i18n::t, state_def::AppState, types::Section};
 use datazen_ui_api::{
     native_dashboard_integer_table::{
@@ -12,7 +14,7 @@ use datazen_ui_api::{
     NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
 };
 use rune::{col, row, text, El, Tx};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, Kit};
 
 #[derive(Default)]
 pub(super) struct IntegerState {
@@ -114,28 +116,8 @@ impl AppState {
         {
             return None;
         }
-        let boards = self.desktop.list_native_dashboard_boards().ok()?;
-        if boards.iter().filter(|b| b.id == target.board).count() != 1
-            || self
-                .native_dashboard_selection
-                .board
-                .as_deref()
-                .or_else(|| boards.first().map(|b| b.id.as_str()))
-                != Some(&target.board)
-        {
-            return None;
-        }
-        let board = self.desktop.read_native_dashboard(&target.board).ok()??;
-        if board.board.id != target.board {
-            return None;
-        }
-        let mut rows = board.widgets.into_iter().filter(|w| w.id == target.widget);
-        let w = rows.next()?;
-        (rows.next().is_none()
-            && w.captured_run_id.is_none()
-            && stock(&w)
-            && w.workflow_id == target.workflow)
-            .then_some(w)
+        let w = self.owned_dashboard_widget(&target.board, |w| w.id == target.widget)?;
+        (w.captured_run_id.is_none() && stock(&w) && w.workflow_id == target.workflow).then_some(w)
     }
     fn integer_begin(&mut self, target: &Target, action: Action) {
         let Some(w) = self.integer_owner(target) else {
@@ -350,7 +332,7 @@ impl AppState {
 pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Kit) -> El {
     let target = target(board, w);
     let ui = &state.native_dashboard_selection.integer;
-    let mut body = col().w_full().min_w(0.0).gap(4.0);
+    let mut body = col().fit_width().gap(4.0);
     let current = ui.owner.as_ref() == Some(&target);
     if state
         .desktop
@@ -363,12 +345,10 @@ pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Ki
         ] {
             let owner = target.clone();
             bar = bar.child(
-                Button::new(t(label))
-                    .variant(ButtonVariant::Ghost)
+                crate::ui::button::regular(t(label), ButtonVariant::Ghost)
                     .disabled(ui.pending.is_some())
                     .on_press(move |s: &mut AppState| s.integer_begin(&owner, action.clone()))
-                    .build(k)
-                    .key(format!("dashboard-integer-{}-{key}", w.id)),
+                    .build_keyed(k, format!("dashboard-integer-{}-{key}", w.id)),
             );
         }
         body = body.child(bar);
@@ -406,8 +386,7 @@ pub(super) fn body(state: &AppState, board: &str, w: &Widget, dark: bool, k: &Ki
         text(t("dashboard.nativeWorkflowNotRun"))
             .key("dashboard-stock-table-not-run")
             .role("status")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .wrap()
             .color(k.c.text_muted),
     )
@@ -508,9 +487,7 @@ fn chart(data: &DisplayTable, config: Option<&datazen_ui_api::ChartConfig>, dark
     };
     use serde_json::Value;
     let empty = |reason| {
-        col()
-            .key("dashboard-stock-scalar-chart")
-            .w_full()
+        crate::ui::layout::full_column("dashboard-stock-scalar-chart")
             .h(270.0)
             .child(ChartEmptyState::new(reason).build(dark))
     };

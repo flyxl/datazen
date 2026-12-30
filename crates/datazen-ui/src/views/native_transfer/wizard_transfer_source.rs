@@ -3,7 +3,7 @@ use std::rc::Rc;
 use datazen_ui_api::{
     native_transfer::TransferCatalog, native_transfer_scope::SourceSelectionReview,
 };
-use rune::{col, text, El};
+use rune::{col, El};
 
 use crate::{
     i18n::t,
@@ -69,10 +69,7 @@ pub(super) fn view(
         .on_change(move |state, range| current(state).set_recordset(range, &keys))
         .build_inner(dark);
     layer.extend(overlays);
-    col()
-        .key(format!("data-transfer-source-scope-{table}"))
-        .w_full()
-        .gap(12.0)
+    crate::ui::layout::stack(format!("data-transfer-source-scope-{table}"), 12.0)
         .child(range)
         .child(filter)
 }
@@ -87,10 +84,7 @@ pub(super) fn preview_details(scope: &SourceSelectionReview, dark: bool) -> El {
         .gap(4.0)
         .children(details.into_iter().filter_map(|(value, label)| {
             value.as_deref().map(|value| {
-                text(format!("{}: {value}", t(label)))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
-                    .wrap()
+                crate::ui::typography::caption(k, format!("{}: {value}", t(label))).wrap()
             })
         }))
 }

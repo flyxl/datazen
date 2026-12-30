@@ -12,18 +12,16 @@
 use crate::i18n::t;
 use crate::support::formatters::format_cell;
 
-use super::filter_condition_chip::{FilterCondition, FilterValue};
 use super::filter_operators::{value_input_for, FilterValueInputKind};
+use super::filter_types::{FilterCondition, FilterValue};
 use super::filter_values::{to_pair, to_tokens};
 
 /// React `opLabel`: the translated label of an operator, e.g. `filter.eq`.
-#[allow(dead_code)] // label contract; consumers are the filter chip and tests.
 pub fn op_label(operator: &str) -> String {
     t(&format!("filter.{operator}")).to_owned()
 }
 
 /// React `conditionSummary`: the text of one condition, e.g. `name = alice`.
-#[allow(dead_code)] // label contract; consumers are the filter chip and tests.
 pub fn condition_summary(filter: &FilterCondition) -> String {
     let op = op_label(filter.operator);
     match value_input_for(filter.operator) {

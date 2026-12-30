@@ -29,7 +29,6 @@ use crate::views::navigator::build_flat_rows::deps::locator::{PINNED_GROUP_KEY, 
 
 /// React `ConnectionDropTarget` — where a dragged connection row would land
 /// if it were dropped now.
-#[allow(dead_code)] // drag port payload; consumer: the navigator tree host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectionDropTarget {
     pub id: String,
@@ -43,7 +42,6 @@ pub struct ConnectionDropTarget {
 
 /// React `GroupDropTarget` (`NavigatorTreeRow.tsx`) — a drop on a group
 /// header, or on a group's empty-state hint row.
-#[allow(dead_code)] // drag port payload; consumer: the navigator tree host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupDropTarget {
     pub group_name: String,
@@ -69,7 +67,6 @@ pub enum DragFeedback {
 
 /// The read set this hook has off a connection: identity, the name the ghost
 /// paints, and the group a cross-group drop would move it out of.
-#[allow(dead_code)] // drag port payload; consumer: the navigator tree host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DragConnectionSnapshot {
     pub id: String,
@@ -335,8 +332,8 @@ impl ConnectionDragMachine {
         let ids: Vec<&str> = connections.iter().map(|c| c.id.as_str()).collect();
         let from_index = ids.iter().position(|id| *id == source_id);
         let to_index = ids.iter().position(|id| *id == target.id);
-        let (from_index, to_index) = match (from_index, to_index) {
-            (Some(from), Some(to)) if from != to => (from, to),
+        let from_index = match (from_index, to_index) {
+            (Some(from), Some(to)) if from != to => from,
             // Unknown ids or a drop on itself: nothing to reorder, but the
             // drag is still ours and unwinds exactly the same way.
             _ => return Some(self.drag_end()),

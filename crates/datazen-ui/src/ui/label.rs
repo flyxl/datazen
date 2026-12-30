@@ -15,9 +15,10 @@
 //! | required | `<key>-required` |
 //! | hint     | `<key>-hint`     |
 
-use rune::{col, row, text, El};
+use crate::ui::typography;
+use crate::ui::typography::KitText;
+use rune::{row, El};
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 pub struct Label {
     key: String,
     text: String,
@@ -25,7 +26,6 @@ pub struct Label {
     hint: Option<String>,
 }
 
-#[allow(dead_code)] // reusable base; remove when view callers land
 impl Label {
     pub fn new(key: impl Into<String>, text: impl Into<String>) -> Self {
         Self {
@@ -36,40 +36,28 @@ impl Label {
         }
     }
 
-    pub fn required(mut self, required: bool) -> Self {
-        self.required = required;
-        self
-    }
-
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
+    crate::ui::setters! {
+        pub required: bool;
+        pub hint: impl Into<String> => Into::into => Some;
     }
 
     pub fn build(self, dark: bool) -> El {
         let k = crate::ui::kit::kit(dark);
-        let mut root = col().key(self.key.clone()).w_full().gap(2.0);
-        let mut line = row().w_full().items_center().gap(2.0).child(
-            text(self.text)
-                .key(format!("{}-text", self.key))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted),
-        );
+        let mut root = crate::ui::layout::stack(self.key.clone(), 2.0);
+        let mut line = row()
+            .w_full()
+            .items_center()
+            .gap(2.0)
+            .child(typography::caption(k, self.text).key(format!("{}-text", self.key)));
         if self.required {
-            line = line.child(
-                text("*")
-                    .key(format!("{}-required", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg),
-            );
+            line =
+                line.child(typography::error_caption(k, "*").key(format!("{}-required", self.key)));
         }
         root = root.child(line);
         if let Some(hint) = self.hint {
             root = root.child(
-                text(hint)
-                    .key(format!("{}-hint", self.key))
-                    .font(k.ty.small)
-                    .color(k.c.text_faint),
+                k.faint_text(hint, k.ty.small)
+                    .key(format!("{}-hint", self.key)),
             );
         }
         root

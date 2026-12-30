@@ -23,12 +23,12 @@
 // The filter panel view (T024) is the production consumer; until it lands the
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
-#![allow(dead_code)]
 
-use rune::{row, text, El, TextEdit};
+use rune::{row, El, TextEdit};
 
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
+use crate::ui::typography::KitText;
 
 /// A pair-bound editor over two text drafts.
 ///
@@ -68,22 +68,13 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
         }
     }
 
-    /// The hint shown inside both bounds (React `placeholder`).
-    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
-        self.placeholder = placeholder.into();
-        self
-    }
-
-    /// The text between the two fields, e.g. `AND` (React `connectorLabel`).
-    pub fn connector_label(mut self, label: impl Into<String>) -> Self {
-        self.connector_label = label.into();
-        self
-    }
-
-    /// The warning shown when the lower bound is above the upper bound.
-    pub fn inverted_label(mut self, label: impl Into<String>) -> Self {
-        self.inverted_label = label.into();
-        self
+    crate::ui::setters! {
+        /// The hint shown inside both bounds (React `placeholder`).
+        pub placeholder: impl Into<String> => Into::into;
+        /// The text between the two fields, e.g. `AND` (React `connectorLabel`).
+        pub connector_label: impl Into<String> => Into::into;
+        /// The warning shown when the lower bound is above the upper bound.
+        pub inverted_label: impl Into<String> => Into::into;
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -94,7 +85,6 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
 
         line = line.child(
             TextField::new(format!("{}-lower", self.key), self.lower)
-                .height(28.0)
                 .width(80.0)
                 .pad_x(8.0)
                 .placeholder(self.placeholder.clone())
@@ -102,14 +92,11 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
                 .build(dark),
         );
         line = line.child(
-            text(self.connector_label.clone())
-                .key(format!("{}-connector", self.key))
-                .font(k.ty.small)
-                .color(k.c.text_muted),
+            k.muted_text(self.connector_label.clone(), k.ty.small)
+                .key(format!("{}-connector", self.key)),
         );
         line = line.child(
             TextField::new(format!("{}-upper", self.key), self.upper)
-                .height(28.0)
                 .width(80.0)
                 .pad_x(8.0)
                 .placeholder(self.placeholder)
@@ -118,10 +105,8 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
         );
         if inverted {
             line = line.child(
-                text(self.inverted_label.clone())
+                k.warning_text(self.inverted_label.clone(), k.ty.small)
                     .key(format!("{}-inverted", self.key))
-                    .font(k.ty.small)
-                    .color(k.c.warning.fg)
                     .help(self.inverted_label),
             );
         }

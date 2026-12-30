@@ -17,13 +17,15 @@
 //! `import-result`. Added keys are prefixed `import-` and documented at each
 //! builder.
 
+use crate::ui::button::{self, KeyedButton};
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{text, El, TextEdit};
+use rune_kit::{Button, ButtonVariant};
 
 use crate::i18n::t;
 use crate::icons::ICON_LOADER2;
+use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::kit::kit;
@@ -42,7 +44,6 @@ pub const DIALOG_WIDTH: f32 = 720.0;
 pub const ROOT: &str = "content-view-import-dialog";
 
 /// React `detectImportFormat`: the file extension drives the format cluster.
-#[allow(dead_code)] // VM helper; consumed by the host feed and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImportFormat {
     #[default]
@@ -76,7 +77,6 @@ impl ImportFormat {
 
 /// One parsed cell. React stores `unknown`; the renderer only distinguishes
 /// null (italic `NULL`), JSON object/array (`JSON.stringify`) and scalar text.
-#[allow(dead_code)] // VM mirror; consumed by the preview and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CellValue {
     Null,
@@ -98,7 +98,6 @@ impl CellValue {
 }
 
 /// React `ImportDiagnostic` (only the two kinds the wizard renders).
-#[allow(dead_code)] // VM mirror; consumed by the warnings and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportDiagnostic {
     pub kind: DiagnosticKind,
@@ -106,7 +105,6 @@ pub struct ImportDiagnostic {
     pub line: usize,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the warnings and the tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiagnosticKind {
     DuplicateColumn,
@@ -115,7 +113,6 @@ pub enum DiagnosticKind {
 
 /// React `ImportParseResult` plus XLSX `sheetNames`. Rows are stored in column
 /// order so a cell is `rows[r][c]` → `columns[c]`; the host feeds them that way.
-#[allow(dead_code)] // VM surface; supplied by the host parser.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportParseResult {
     pub columns: Vec<String>,
@@ -139,7 +136,6 @@ impl ImportParseResult {
 }
 
 /// React `TargetColumnsState`; `error` is empty when there is no error.
-#[allow(dead_code)] // VM surface; supplied by the host schema feed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TargetColumnsState {
     pub columns: Option<Vec<TargetColumn>>,
@@ -147,15 +143,36 @@ pub struct TargetColumnsState {
     pub error: String,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the mapping table and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetColumn {
     pub name: String,
     pub data_type: String,
 }
 
+// Display order and the wire representation share the same exhaustive list.
+// Unrecognized selections fall back to the documented default of each enum.
+macro_rules! import_choices {
+    ($name:ident, $size:literal, { $($options:tt)* }) => {
+        impl $name {
+            crate::ui::choice_labels! {
+                pub(crate) fn value;
+                fn label_key;
+                { $($options)* }
+                const ALL: [Self; $size];
+            }
+
+            fn choices() -> impl Iterator<Item = (&'static str, &'static str)> {
+                Self::ALL.into_iter().map(|item| (item.value(), crate::i18n::t(item.label_key())))
+            }
+
+            fn from_value(value: &str) -> Self {
+                Self::ALL.into_iter().find(|item| item.value() == value).unwrap_or_default()
+            }
+        }
+    };
+}
+
 /// React `ImportMappingMode`.
-#[allow(dead_code)] // VM surface; consumed by the planner and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MappingMode {
     #[default]
@@ -164,21 +181,24 @@ pub enum MappingMode {
     Position,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the mapping table and the tests.
+import_choices!(MappingMode, 3, {
+    Auto => ("auto", "import.matchMode.auto"),
+    Name => ("name", "import.matchMode.name"),
+    Position => ("position", "import.matchMode.position"),
+});
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MappingEntry {
     pub source: String,
     pub target: Option<String>,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the conflict warning and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MappingConflict {
     pub target: String,
     pub sources: Vec<String>,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the summary and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MappingPlan {
     pub entries: Vec<MappingEntry>,
@@ -199,14 +219,12 @@ impl MappingPlan {
 
 /// A target-table option: React's `{ value, label }`, where PG families show
 /// `schema.name` in the label.
-#[allow(dead_code)] // VM mirror; consumed by the target select and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableOption {
     pub value: String,
     pub label: String,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by CSV options and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Delimiter {
     #[default]
@@ -216,7 +234,13 @@ pub enum Delimiter {
     Tab,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by CSV options and the tests.
+import_choices!(Delimiter, 4, {
+    Auto => ("auto", "import.delimiter.auto"),
+    Comma => (",", "import.delimiter.comma"),
+    Semicolon => (";", "import.delimiter.semicolon"),
+    Tab => ("\t", "import.delimiter.tab"),
+});
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EmptyUnquotedAs {
     #[default]
@@ -224,7 +248,11 @@ pub enum EmptyUnquotedAs {
     Empty,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by execution settings and the tests.
+import_choices!(EmptyUnquotedAs, 2, {
+    Null => ("null", "import.emptyUnquotedAs.null"),
+    Empty => ("empty", "import.emptyUnquotedAs.empty"),
+});
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OnError {
     #[default]
@@ -232,7 +260,6 @@ pub enum OnError {
     Skip,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by execution settings and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CommitMode {
     #[default]
@@ -241,7 +268,6 @@ pub enum CommitMode {
 }
 
 /// React `WizardPhase`.
-#[allow(dead_code)] // VM surface; consumed by the footer and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WizardPhase {
     #[default]
@@ -250,14 +276,12 @@ pub enum WizardPhase {
     Done,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the file row and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LoadedFile {
     pub name: String,
     pub data_base64: String,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the progress banner and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ImportProgressMsg {
     pub processed_rows: usize,
@@ -265,7 +289,6 @@ pub struct ImportProgressMsg {
     pub failed_rows: usize,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the result table and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowFailure {
     pub row_index: usize,
@@ -273,7 +296,6 @@ pub struct RowFailure {
     pub message: String,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the stopped result and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StopInfo {
     pub row_index: usize,
@@ -281,7 +303,6 @@ pub struct StopInfo {
     pub message: String,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the result and the tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RunStatus {
     #[default]
@@ -290,7 +311,6 @@ pub enum RunStatus {
     Cancelled,
 }
 
-#[allow(dead_code)] // VM mirror; consumed by the result section and the tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportRunResult {
     pub status: RunStatus,
@@ -301,7 +321,6 @@ pub struct ImportRunResult {
 
 /// Which Select currently owns the popup. React keeps that state inside each
 /// `Select`; Rune needs it from the caller, so the host stores one open id.
-#[allow(dead_code)] // VM surface; consumed by the selects and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OpenSelect {
     #[default]
@@ -316,72 +335,39 @@ pub enum OpenSelect {
     Override(String),
 }
 
-/// The full view snapshot the host fills each frame.
-#[allow(dead_code)] // VM surface; owned by the host until the panel store lands.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ImportDialogVm {
-    /// Use the native table-import worker and its live result counts.
-    pub native_table_import: bool,
-    pub total_rows: Option<usize>,
-    pub cancelling: bool,
-    pub body_height_limit: Option<f32>,
-    pub file: Option<LoadedFile>,
-    pub encoding: String,
-    pub delimiter: Delimiter,
-    pub quote_char: String,
-    pub first_row_is_header: bool,
-    pub empty_unquoted_as: EmptyUnquotedAs,
-    pub sheet_name: Option<String>,
-    pub parsed: Option<ImportParseResult>,
-    pub parse_error_message: String,
-    pub local_error: String,
-    pub targets: TargetColumnsState,
-    pub target_table: String,
-    /// Bound to the fallback text input when the host has no table options.
-    pub target_table_edit: TextEdit,
-    pub table_options: Vec<TableOption>,
-    pub mapping_mode: MappingMode,
-    pub overrides: Vec<(String, Option<String>)>,
-    pub on_error: OnError,
-    pub commit_mode: CommitMode,
-    pub phase: WizardPhase,
-    pub progress: Option<ImportProgressMsg>,
-    pub result: Option<ImportRunResult>,
-    pub refresh_failed: bool,
-    pub open_select: OpenSelect,
-}
-
-impl Default for ImportDialogVm {
-    fn default() -> Self {
-        Self {
-            native_table_import: false,
-            total_rows: None,
-            cancelling: false,
-            body_height_limit: None,
-            file: None,
-            encoding: "utf-8".to_owned(),
-            delimiter: Delimiter::Auto,
-            quote_char: "\"".to_owned(),
-            first_row_is_header: true,
-            empty_unquoted_as: EmptyUnquotedAs::Null,
-            sheet_name: None,
-            parsed: None,
-            parse_error_message: String::new(),
-            local_error: String::new(),
-            targets: TargetColumnsState::default(),
-            target_table: String::new(),
-            target_table_edit: TextEdit::new(String::new()),
-            table_options: Vec::new(),
-            mapping_mode: MappingMode::Auto,
-            overrides: Vec::new(),
-            on_error: OnError::Stop,
-            commit_mode: CommitMode::Transaction,
-            phase: WizardPhase::Config,
-            progress: None,
-            result: None,
-            refresh_failed: false,
-            open_select: OpenSelect::None,
-        }
+crate::defaults::state_with_defaults! {
+    /// The full view snapshot the host fills each frame.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ImportDialogVm {
+        /// Use the native table-import worker and its live result counts.
+        pub native_table_import: bool,
+        pub total_rows: Option<usize>,
+        pub cancelling: bool,
+        pub body_height_limit: Option<f32>,
+        pub file: Option<LoadedFile>,
+        pub encoding: String = "utf-8".to_owned(),
+        pub delimiter: Delimiter = Delimiter::Auto,
+        pub quote_char: String = "\"".to_owned(),
+        pub first_row_is_header: bool = true,
+        pub empty_unquoted_as: EmptyUnquotedAs = EmptyUnquotedAs::Null,
+        pub sheet_name: Option<String>,
+        pub parsed: Option<ImportParseResult>,
+        pub parse_error_message: String,
+        pub local_error: String,
+        pub targets: TargetColumnsState = TargetColumnsState::default(),
+        pub target_table: String,
+        /// Bound to the fallback text input when the host has no table options.
+        pub target_table_edit: TextEdit = TextEdit::new(String::new()),
+        pub table_options: Vec<TableOption>,
+        pub mapping_mode: MappingMode = MappingMode::Auto,
+        pub overrides: Vec<(String, Option<String>)>,
+        pub on_error: OnError = OnError::Stop,
+        pub commit_mode: CommitMode = CommitMode::Transaction,
+        pub phase: WizardPhase = WizardPhase::Config,
+        pub progress: Option<ImportProgressMsg>,
+        pub result: Option<ImportRunResult>,
+        pub refresh_failed: bool,
+        pub open_select: OpenSelect = OpenSelect::None,
     }
 }
 
@@ -432,7 +418,6 @@ impl ImportDialogVm {
     }
 
     /// React `mappedPairs` (source, target) for every executable pair.
-    #[allow(dead_code)] // host feed; consumed when the import pipeline is wired.
     pub fn mapped_pairs(&self) -> Vec<(String, String)> {
         self.mapping_plan()
             .map(|plan| {
@@ -477,7 +462,6 @@ impl ImportDialogVm {
 
 /// Discrete interactions the dialog asks the host to apply to `S`. The host
 /// owns every command (file open, schema read, import run) — none is faked.
-#[allow(dead_code)] // host port; remove when the host owns the full pipeline.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportAction {
     Close,
@@ -507,18 +491,6 @@ pub type ImportActionFn<S> = Rc<dyn Fn(&mut S, ImportAction) + 'static>;
 /// Accessor for the host-owned VM (needed by the fallback target name input).
 pub type ImportVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut ImportDialogVm + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ImportActionFn<S>>,
-    action: ImportAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// Build one of the wizard's selects. Rune's Select needs the open state and
 /// an option label/value pair from the caller; the kit matches `current`
 /// against labels, so the matching label is derived from the wire value.
@@ -536,15 +508,9 @@ pub fn make_select<S: 'static>(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let current_label = values
-        .iter()
-        .position(|value| value == current)
-        .and_then(|index| labels.get(index))
-        .cloned()
-        .unwrap_or_else(|| current.to_owned());
     let mut select = crate::ui::select::Select::new(key, labels)
         .values(values)
-        .current(Some(current_label.as_str()))
+        .selected(current)
         .label(label)
         .width(width)
         .disabled(on_action.is_none())
@@ -625,10 +591,7 @@ pub(crate) fn build_with_close<S: 'static>(
         on_action.clone()
     };
     let mut popovers = Vec::new();
-    let mut body = col()
-        .key(format!("{ROOT}-wizard"))
-        .w_full()
-        .min_w(0.0)
+    let mut body = crate::ui::layout::flexible_column(format!("{ROOT}-wizard"))
         .px(20.0)
         .py(16.0)
         .gap(if phase == WizardPhase::Done {
@@ -714,20 +677,16 @@ pub(crate) fn build_with_close<S: 'static>(
     dialog_kit.c.bg_icon_button_contrast = k.c.bg_accent;
     let cancel = |label| {
         let key = format!("{ROOT}-cancel");
-        let button = Button::new(label)
-            .variant(ButtonVariant::Outline)
-            .control_size(ControlSize::ExtraLarge)
+        let button = button::extra_large(label, ButtonVariant::Outline)
             .on_press_tx(dismiss.clone())
-            .build(k)
-            .key(key.clone());
+            .build_keyed(k, key.clone());
         crate::ui::dialog::focused_enter(button, key, dismiss.clone())
     };
     let confirm = |button: Button, action: ImportAction, enabled| {
         let key = format!("{ROOT}-confirm");
         let button = button
             .on_press(emit(&on_action, action.clone()))
-            .build(&dialog_kit)
-            .key(key.clone());
+            .build_keyed(&dialog_kit, key.clone());
         if enabled {
             let activated = emit(&on_action, action);
             crate::ui::dialog::focused_enter(button, key, move |state, _| activated(state))
@@ -740,13 +699,10 @@ pub(crate) fn build_with_close<S: 'static>(
     match vm.phase {
         WizardPhase::Running => {
             let key = format!("{ROOT}-cancel");
-            let button = Button::new(t("import.cancelImport"))
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::ExtraLarge)
+            let button = button::extra_large(t("import.cancelImport"), ButtonVariant::Outline)
                 .disabled(vm.cancelling)
                 .on_press(emit(&on_action, ImportAction::CancelImport))
-                .build(k)
-                .key(key.clone());
+                .build_keyed(k, key.clone());
             let button = if vm.cancelling {
                 button
             } else {
@@ -754,20 +710,15 @@ pub(crate) fn build_with_close<S: 'static>(
                 crate::ui::dialog::focused_enter(button, key, move |state, _| activate(state))
             };
             dialog = dialog.footer(button).footer(
-                Button::new(t("import.importing"))
-                    .variant(ButtonVariant::Submit)
-                    .control_size(ControlSize::ExtraLarge)
+                button::extra_large(t("import.importing"), ButtonVariant::Submit)
                     .icon(&ICON_LOADER2)
                     .disabled(true)
-                    .build(&dialog_kit)
-                    .key(format!("{ROOT}-confirm")),
+                    .build_keyed(&dialog_kit, format!("{ROOT}-confirm")),
             );
         }
         WizardPhase::Done => {
             dialog = dialog.footer(cancel(t("common.close"))).footer(confirm(
-                Button::new(t("import.importAnother"))
-                    .variant(ButtonVariant::Submit)
-                    .control_size(ControlSize::ExtraLarge),
+                button::extra_large(t("import.importAnother"), ButtonVariant::Submit),
                 ImportAction::ResetForAnother,
                 true,
             ));
@@ -778,10 +729,8 @@ pub(crate) fn build_with_close<S: 'static>(
             } else {
                 t("import.import").to_owned()
             };
-            let mut primary = Button::new(label)
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::ExtraLarge)
-                .disabled(!vm.can_start());
+            let mut primary =
+                button::extra_large(label, ButtonVariant::Submit).disabled(!vm.can_start());
             if needs_mapping {
                 primary = primary.help(t("import.needsMapping"));
             }

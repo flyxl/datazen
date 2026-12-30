@@ -16,9 +16,9 @@ mod disk;
 mod driver_metadata;
 pub mod folders;
 mod inline_tunnel_credentials;
-mod record;
 #[cfg(unix)]
-pub(crate) mod redis_recent;
+pub(crate) mod kv_recent;
+mod record;
 pub(crate) mod saved_delete;
 #[cfg(unix)]
 pub(crate) mod tunnel_dependencies;
@@ -261,6 +261,33 @@ pub(crate) mod test_support {
 
     use datazen_driver_api::{ConnectionConfig, SslMode};
 
+    /// Keep the file backend local to this fixture, including after reopening.
+    /// Changing the process environment races every parallel store test.
+    pub(crate) fn file_store(path: &std::path::Path) -> super::FileConnectionRepository {
+        let mut store = super::FileConnectionRepository::open(path).unwrap();
+        store.load_key = |dir, allow_create| {
+            crate::secrets::load_master_key(dir, crate::secrets::KeyBackend::File, allow_create)
+        };
+        store
+    }
+
+    /// Finish fixture writes before taking a byte-for-byte snapshot of the main file.
+    /// A pooled connection's final WAL checkpoint can race the read after disconnect.
+    pub(crate) async fn finish_sqlite_fixture(
+        driver: &dyn datazen_driver_api::DatabaseDriver,
+        handle: datazen_driver_api::ConnectionHandle,
+    ) {
+        let checkpoint = driver
+            .query(&handle, "PRAGMA wal_checkpoint(TRUNCATE)")
+            .await
+            .unwrap();
+        assert_eq!(
+            checkpoint.rows[0][0],
+            Some(datazen_driver_api::Value::Integer(0))
+        );
+        driver.disconnect(handle).await.unwrap();
+    }
+
     /// A sqlite config pointing at `database` (the file path). Every field
     /// spelled out — the struct has no `Default` — the way the adapter's
     /// `config_from_profile` fills them.
@@ -297,7 +324,9 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::test_support::file_store;
     use datazen::connection::application::ConnectionService;
+    use datazen_ui_api::ports::ConnectionPort;
     use datazen_ui_api::DesktopAdapter;
     use std::sync::Arc;
 
@@ -337,16 +366,12 @@ mod tests {
     }
 
     fn temp_store(tag: &str) -> (PathBuf, FileConnectionRepository) {
-        // The store tests opt into the file key backend: the OS keychain is
-        // unreachable from a test environment without a session bus (the
-        // desktop's own CI discipline, ).
-        std::env::set_var("DATAZEN_NATIVE_KEYRING", "file");
         let dir =
             std::env::temp_dir().join(format!("datazen-rune-host-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("connections.json");
-        let store = FileConnectionRepository::open(&path).unwrap();
+        let store = file_store(&path);
         (path, store)
     }
 
@@ -374,7 +399,7 @@ mod tests {
             raw.contains("\"warehouse\""),
             "the id is in the file: {raw}"
         );
-        let reopened = FileConnectionRepository::open(&path).unwrap();
+        let reopened = file_store(&path);
         let listed =
             futures_executor::block_on(service(reopened).list_redacted(&desktop_scope())).unwrap();
         assert_eq!(listed.len(), 1);
@@ -399,8 +424,7 @@ mod tests {
             .unwrap();
         futures_executor::block_on(service.delete(&scope, "beta")).unwrap();
 
-        let service =
-            ConnectionService::new(Arc::new(FileConnectionRepository::open(&path).unwrap()));
+        let service = ConnectionService::new(Arc::new(file_store(&path)));
         let listed = futures_executor::block_on(service.list_plain(&scope)).unwrap();
         let ids: Vec<&str> = listed.iter().map(|config| config.id.as_str()).collect();
         assert_eq!(ids, vec!["gamma", "alpha"], "reorder kept, delete removed");
@@ -428,7 +452,7 @@ mod tests {
 
             std::fs::remove_dir(obstruction).unwrap();
             store.delete(&scope, "local").await.unwrap();
-            let reopened = FileConnectionRepository::open(&path).unwrap();
+            let reopened = file_store(&path);
             assert!(reopened.get(&scope, "local").await.unwrap().is_none());
         });
     }
@@ -464,7 +488,7 @@ mod tests {
                 .unwrap();
         });
 
-        let repository = Arc::new(FileConnectionRepository::open(&path).unwrap());
+        let repository = Arc::new(file_store(&path));
         let mut adapter = crate::LiveAdapter::with_data_dir(repository, path.parent().unwrap());
         let listed = adapter.list_connections().unwrap();
         let profiles: Vec<_> = listed
@@ -488,15 +512,8 @@ mod tests {
 
     #[test]
     fn passwords_seal_on_save_and_reveal_on_get() {
-        let dir =
-            std::env::temp_dir().join(format!("datazen-rune-store-seal-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("connections.json");
-
-        std::env::set_var("DATAZEN_NATIVE_KEYRING", "file");
+        let (path, store) = temp_store("seal");
         let scope = desktop_scope();
-        let store = FileConnectionRepository::open(&path).unwrap();
         let mut config = test_support::sqlite_config("secret", None);
         config.password = Some("hunter2".into());
         futures_executor::block_on(store.save(&scope, config)).unwrap();
@@ -513,7 +530,7 @@ mod tests {
         );
 
         // A fresh store over the same file reveals it on get.
-        let store = FileConnectionRepository::open(&path).unwrap();
+        let store = file_store(&path);
         let got = futures_executor::block_on(store.get(&scope, "secret"))
             .unwrap()
             .expect("the connection is there");
@@ -528,7 +545,6 @@ mod tests {
                 .and_then(|c| c.password.clone()),
             Some("hunter2".into())
         );
-        std::env::remove_var("DATAZEN_NATIVE_KEYRING");
     }
 
     #[test]
@@ -544,11 +560,7 @@ mod tests {
         let write_dir = dir.join("write");
         std::fs::create_dir_all(&write_dir).unwrap();
         let scope = desktop_scope();
-        let mut store =
-            FileConnectionRepository::open(&write_dir.join("connections.json")).unwrap();
-        store.load_key = |dir, allow_create| {
-            crate::secrets::load_master_key(dir, crate::secrets::KeyBackend::File, allow_create)
-        };
+        let store = file_store(&write_dir.join("connections.json"));
         let mut config = test_support::sqlite_config("sealed", None);
         config.password = Some("open-sesame".into());
         futures_executor::block_on(store.save(&scope, config)).unwrap();

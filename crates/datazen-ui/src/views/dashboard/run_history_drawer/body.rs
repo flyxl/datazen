@@ -8,6 +8,9 @@
 //! constants and React testid keys it reads are the parent module's
 //! privates.
 
+use crate::ui::layout;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, Color, El, ScrollSpec, TextStyle};
@@ -34,9 +37,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
 
     /// React's `flex min-h-0 flex-1` row: the index list and the content.
     pub(super) fn body_row(&self, k: &Kit, dark: bool) -> El {
-        row()
-            .key(format!("{ROOT_KEY}-body"))
-            .w_full()
+        layout::full_row(format!("{ROOT_KEY}-body"))
             .grow(1.0)
             .min_h(0.0)
             .child(self.list_column(k, dark))
@@ -65,10 +66,8 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                             .build(dark),
                     )
                     .child(
-                        text(t("common.loading"))
-                            .key(format!("{ROOT_KEY}-list-loading-text"))
-                            .font(type_xs())
-                            .color(k.c.text_muted),
+                        k.muted_text(t("common.loading"), type_xs())
+                            .key(format!("{ROOT_KEY}-list-loading-text")),
                     ),
             );
         }
@@ -85,19 +84,14 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     .center()
                     .px(ENTRY_PX) // React px-3
                     .child(
-                        text(t("dashboard.noHistory"))
+                        k.muted_text(t("dashboard.noHistory"), type_xs())
                             .key(format!("{ROOT_KEY}-list-empty-text"))
-                            .font(type_xs())
-                            .color(k.c.text_muted)
                             .wrap(),
                     ),
             );
         }
         // React's `<ul className="overflow-auto py-1">`.
-        let mut list = col()
-            .key(format!("{ROOT_KEY}-list-scroll"))
-            .grow(1.0)
-            .min_h(0.0)
+        let mut list = layout::vertical_pane(format!("{ROOT_KEY}-list-scroll"))
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
@@ -119,16 +113,12 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         let status = status_label(entry.status);
         // React's accessible name is the button's content.
         let name = format!("{time} {status}");
-        let mut button = row()
-            .key(format!("{ROOT_KEY}-entry-{id}"))
-            .role("button")
-            .label(name)
+        let mut button = crate::ui::button::action(format!("{ROOT_KEY}-entry-{id}"), name)
             .w_full()
             .items_start()
             .gap(ENTRY_GAP)
             .px(ENTRY_PX)
             .py(ENTRY_PY)
-            .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus);
         if selected {
             button = button.fill(k.c.surface_raised); // bg-surface-raised
@@ -142,17 +132,13 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                 .grow(1.0) // React flex-1
                 .min_w(0.0) // React min-w-0
                 .child(
-                    text(time)
-                        .key(format!("{ROOT_KEY}-entry-{id}-time"))
-                        .font(type_xs())
-                        .color(k.c.text_base) // text-fg
+                    k.base_text(time, type_xs())
+                        .key(format!("{ROOT_KEY}-entry-{id}-time")) // text-fg
                         .truncate(),
                 )
                 .child(
-                    text(status)
-                        .key(format!("{ROOT_KEY}-entry-{id}-status"))
-                        .font(type_xs())
-                        .color(status_color(entry.status, k, dark)),
+                    styled_text(status, type_xs(), status_color(entry.status, k, dark))
+                        .key(format!("{ROOT_KEY}-entry-{id}-status")),
                 ),
         );
         if entry.alert_fired {
@@ -176,11 +162,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// The right column: `relative min-h-0 min-w-0 flex-1 flex flex-col` —
     /// the view switch (ok runs only) over the state body.
     fn content_column(&self, k: &Kit, dark: bool) -> El {
-        let mut column = col()
-            .key(format!("{ROOT_KEY}-content"))
-            .grow(1.0)
-            .min_w(0.0)
-            .min_h(0.0);
+        let mut column = layout::split_column(format!("{ROOT_KEY}-content")).min_h(0.0);
         if let Some(render) = self.typed_table {
             if self.typed_view_toggle {
                 column = column.child(self.view_toggle_row(k));
@@ -201,9 +183,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// The view switch row: `flex shrink-0 justify-end border-b border-edge
     /// px-3 py-1.5` (`data-testid="run-history-view-toggle"`).
     fn view_toggle_row(&self, k: &Kit) -> El {
-        row()
-            .key(VIEW_TOGGLE_KEY)
-            .w_full()
+        layout::full_row(VIEW_TOGGLE_KEY)
             .justify_end()
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base) // border-b
             .px(TOGGLE_PX)
@@ -243,15 +223,10 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .key(format!("{key}-label"))
             .font(TextStyle::new(10.0, 400.0)) // React text-[10px]
             .color(ink);
-        let mut button = row()
-            .key(key)
-            .role("button")
-            .label(label)
-            .help(label)
+        let mut button = crate::ui::button::hinted_action(key, label)
             .items_center()
             .px(VIEW_PX)
             .py(VIEW_PY)
-            .focusable(true)
             .focus_ring(2.0, 2.0, k.c.border_focus);
         if selected {
             button = button.fill(k.alpha(k.c.bg_accent, 0.2)); // bg-accent/20
@@ -272,11 +247,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// branch is `!loadingRun`-gated in React too, so the observable tree is
     /// the same).
     fn content_body(&self, k: &Kit, dark: bool) -> El {
-        let body = col()
-            .key(format!("{ROOT_KEY}-states"))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0);
+        let body = layout::pane(format!("{ROOT_KEY}-states"));
         // React's `runError` overlay (red, `px-4 text-center text-xs`).
         if let Some(error) = self.state.run_error.clone() {
             return body.child(centered_note(
@@ -310,10 +281,8 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                             .build(dark),
                     )
                     .child(
-                        text(t("common.loading"))
-                            .key("run-history-loading-text")
-                            .font(type_xs())
-                            .color(k.c.text_muted),
+                        k.muted_text(t("common.loading"), type_xs())
+                            .key("run-history-loading-text"),
                     ),
             );
         }
@@ -349,11 +318,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     };
                     match chart {
                         Some((config, data)) => body.child(
-                            col()
-                                .key("run-history-chart")
-                                .w_full()
-                                .grow(1.0)
-                                .min_h(0.0)
+                            layout::pane("run-history-chart")
                                 .child(ChartCanvas::<S>::new(config, data).dark(dark).build()),
                         ),
                         None => body.child(centered_note(
@@ -380,11 +345,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                         ))
                     } else {
                         body.child(
-                            col()
-                                .key("run-history-table")
-                                .w_full()
-                                .grow(1.0)
-                                .min_h(0.0)
+                            layout::pane("run-history-table")
                                 // The shared keyed grid (28pt rows, the JS
                                 // String(value) cells — T069's mapping).
                                 .child(table_grid(run, "run-history-table", dark)),
@@ -401,17 +362,13 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
 /// instead). The text child carries `{key}-text` so audits can read the
 /// message — the T069 `centered_note` convention.
 fn centered_note(k: &Kit, key: &str, message: &str, color: Color) -> El {
-    col()
-        .key(key)
-        .w_full()
+    layout::full_column(key)
         .grow(1.0)
         .center()
         .px(NOTE_PX)
         .child(
-            text(message)
+            styled_text(message, k.ty.text_xsmall, color)
                 .key(format!("{key}-text"))
-                .font(k.ty.text_xsmall)
-                .color(color)
                 .wrap(),
         )
 }

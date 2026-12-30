@@ -55,18 +55,22 @@
 use crate::i18n::t;
 use crate::icons::{ICON_DOWNLOAD, ICON_PACKAGE_OPEN};
 use crate::state_def::AppState;
+use crate::ui::button::{self, KeyedButton};
 use crate::ui::dialog::Dialog;
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::palette;
+use crate::ui::typography::KitText;
 use crate::views::wapps::wapp_card::wapp_card;
 use crate::views::wapps::wapp_summary::{
     all_wapp_groups, filtered_wapps, wapp_counts, WappFilter, WappSummaryVm,
 };
 use datazen_ui_api::WappListError;
 use rune::tok;
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextCase, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, icon, text, Color, El, ScrollSpec, TextCase, TextStyle};
+use rune_kit::{ButtonVariant, Kit};
 
 /// React's `max-w-5xl` content column (64rem in points at scale 1).
 const CONTENT_MAX_WIDTH: f32 = 1024.0;
@@ -105,8 +109,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     let page = col()
         .key("extension-management-page")
         .fill(k.c.page)
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .w_full()
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -115,9 +118,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     // React: `mx-auto max-w-5xl px-6 py-6` — the centered column the blocks
     // stack inside (`mt-4`/`mt-3`/`mt-4` between them, spelled as margins so
     // the conditional error row leaves no gap behind it).
-    let mut content = col()
-        .key("extension-page-content")
-        .w_full()
+    let mut content = layout::full_column("extension-page-content")
         .max_w(CONTENT_MAX_WIDTH)
         .self_center()
         .px(24.0)
@@ -128,16 +129,17 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     content = content.child(if read_only {
         let refreshing = state.wapps_pending.is_some();
         col().gap(8.0).mt(16.0).child(search).child(
-            Button::new(t(if refreshing {
-                "extensions.page.nativeRefreshing"
-            } else {
-                "extensions.page.nativeRefresh"
-            }))
-            .variant(ButtonVariant::Outline)
+            button::regular(
+                t(if refreshing {
+                    "extensions.page.nativeRefreshing"
+                } else {
+                    "extensions.page.nativeRefresh"
+                }),
+                ButtonVariant::Outline,
+            )
             .disabled(refreshing)
             .on_press(|state: &mut AppState| state.fetch_wapps())
-            .build(k)
-            .key("extension-refresh-installed"),
+            .build_keyed(k, "extension-refresh-installed"),
         )
     } else {
         search.mt(16.0)
@@ -194,7 +196,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         // (React: `mt-4 flex flex-col gap-6` over the non-empty groups — the
         // gap counts rendered sections only, and a skipped group leaves none
         // behind it).
-        let mut group_stack = col().key("extension-groups").w_full().mt(16.0).gap(24.0);
+        let mut group_stack = layout::full_column("extension-groups").mt(16.0).gap(24.0);
         for (group_key, items) in groups {
             if items.is_empty() {
                 // React: `items.length === 0 ? null` — an empty group renders
@@ -206,9 +208,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
                 _ => "extensions.page.groupTheme",
             };
             group_stack = group_stack.child(
-                col()
-                    .key(format!("extension-group-{group_key}"))
-                    .w_full()
+                layout::full_column(format!("extension-group-{group_key}"))
                     .child(
                         text(t(label_key))
                             .key(format!("extension-group-{group_key}-header"))
@@ -249,10 +249,8 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     // Keep the read-only disclosure without moving the React-compatible grid.
     if read_only && !state.wapps.is_empty() {
         content = content.child(
-            text(t("extensions.page.nativeReadOnly"))
+            k.muted_text(t("extensions.page.nativeReadOnly"), k.ty.body)
                 .key("extension-page-read-only")
-                .font(k.ty.body)
-                .color(k.c.text_muted)
                 .w_full()
                 .wrap()
                 .mt(12.0),
@@ -267,35 +265,27 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
 /// opens the T022 dialog over the window.
 fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool) -> El {
     let _ = dark; // the kit build below already carries the appearance
-    let mut header = row()
-        .key("extension-page-header")
-        .w_full()
+    let mut header = layout::full_row("extension-page-header")
         .items_start()
         .gap(16.0);
-    let mut title = row()
-        .key("extension-page-title-row")
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .child(
-            text(t("extensions.page.title"))
-                .key("extension-page-title")
-                .font(TextStyle::new(16.0, 600.0).lh(24.0))
-                .color(k.c.text_base),
-        );
+    let mut title = layout::aligned_row("extension-page-title-row", 8.0).child(
+        k.base_text(
+            t("extensions.page.title"),
+            TextStyle::new(16.0, 600.0).lh(24.0),
+        )
+        .key("extension-page-title"),
+    );
     if show_counts {
         title = title.child(
-            text(t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()))
-                .key("extension-page-count")
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_faint),
+            crate::ui::typography::faint_caption(
+                k,
+                t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()),
+            )
+            .key("extension-page-count"),
         );
     }
     header = header.child(
-        col()
-            .key("extension-page-heading")
-            .grow(1.0)
-            .min_w(0.0)
+        layout::split_column("extension-page-heading")
             .child(title)
             .child(
                 text(t("extensions.page.subtitle"))
@@ -320,8 +310,7 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
         "extensions.page.install"
     });
     header = header.child(
-        row()
-            .key("extension-install-button")
+        crate::ui::button::action("extension-install-button", action_label)
             .h(36.0)
             .px(18.0)
             .gap(8.0)
@@ -339,9 +328,6 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
                 color: shadow,
                 ..rune::Shadow::default()
             })
-            .role("button")
-            .focusable(true)
-            .label(action_label)
             .child(
                 icon(&ICON_DOWNLOAD, 16.0)
                     .key("extension-install-button-icon")
@@ -369,12 +355,7 @@ fn search_row(
     counts: Option<(usize, usize, usize)>,
 ) -> El {
     let _ = dark; // the TextField build carries the appearance
-    let mut search = row()
-        .key("extension-page-search")
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .flex_wrap();
+    let mut search = layout::aligned_row("extension-page-search", 8.0).flex_wrap();
     search = search.child(
         TextField::new("extension-search-input", &state.wapp_search)
             // React: `h-8 max-w-xs text-xs` on the shared Input base.
@@ -382,9 +363,7 @@ fn search_row(
             .width(320.0)
             .shrink()
             .pad_x(12.0)
-            .radius(k.radius.md)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, k.radius.md, k.c.bg_base)
             .text_style(k.ty.text_xsmall)
             .placeholder(t("extensions.page.searchPlaceholder"))
             .on_edit(|state: &mut AppState| &mut state.wapp_search)
@@ -415,8 +394,7 @@ fn search_row(
             .unwrap_or_else(|| "—".into());
         let label = t(filter.label_key()).replace("{count}", &count);
         search = search.child(
-            row()
-                .key(filter.key())
+            crate::ui::button::action(filter.key(), label.clone())
                 // React: `rounded-full border px-3 py-1 text-xs
                 // transition-colors`.
                 .h(26.0)
@@ -425,9 +403,6 @@ fn search_row(
                 .radius(13.0)
                 .fill(fill)
                 .border(1.0, border)
-                .role("button")
-                .focusable(true)
-                .label(label.clone())
                 .on_press(move |state: &mut AppState| state.wapp_filter = filter)
                 .child(text(label).font(k.ty.text_xsmall).color(ink)),
         );
@@ -438,15 +413,12 @@ fn search_row(
 /// The empty state (React: `mt-10 flex flex-col items-center gap-2
 /// rounded-lg border border-dashed border-edge px-4 py-12 text-center`).
 fn empty_state(k: &'static Kit) -> El {
-    col()
-        .key("extension-page-empty")
-        .w_full()
+    layout::full_column("extension-page-empty")
         .items_center()
         .gap(8.0)
         .px(16.0)
         .py(48.0)
-        .radius(k.radius.lg)
-        .border(1.0, k.c.border_base)
+        .outlined(k, k.radius.lg)
         .border_dash(4.0, 4.0)
         .child(
             // React: `PackageOpen className="h-6 w-6 text-fg-muted"`.
@@ -487,11 +459,9 @@ fn wapp_grid(
     use super::grid_tracks::{tracks, GAP};
     let measured = rune::memo::layout_with(key, |rect| rect[2]);
     let (columns, width) = tracks(measured);
-    let mut grid = col().key(key.to_owned()).w_full().gap(GAP);
+    let mut grid = layout::full_column(key.to_owned()).gap(GAP);
     for (index, chunk) in items.chunks(columns).enumerate() {
-        let mut line = row()
-            .key(format!("{key}-row-{index}"))
-            .w_full()
+        let mut line = layout::full_row(format!("{key}-row-{index}"))
             .items_stretch()
             .gap(GAP);
         for wapp in chunk {
@@ -534,9 +504,7 @@ pub fn wapp_remove_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         // minimum window (the import dialog's documented figure).
         .body_max_height(448.0)
         .child(
-            row()
-                .key("wapp-remove-dialog-message-row")
-                .w_full()
+            layout::full_row("wapp-remove-dialog-message-row")
                 .items_start()
                 .gap(12.0)
                 .child(
@@ -556,27 +524,20 @@ pub fn wapp_remove_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
                         .font(k.ty.body)
                         .color(k.c.text_muted)
                         .wrap()
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .selectable(true),
                 ),
         )
         .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
+            button::large(t("common.cancel"), ButtonVariant::Ghost)
                 .on_press(|state: &mut AppState| state.answer_remove_wapp(false))
-                .build(k)
-                .key("extension-remove-cancel"),
+                .build_keyed(k, "extension-remove-cancel"),
         )
         .footer(
             // React's warning kind: the confirm is the danger variant.
-            Button::new(t("common.confirm"))
-                .variant(ButtonVariant::Danger)
-                .control_size(ControlSize::Large)
+            button::large(t("common.confirm"), ButtonVariant::Danger)
                 .on_press(|state: &mut AppState| state.answer_remove_wapp(true))
-                .build(k)
-                .key("extension-remove-confirm"),
+                .build_keyed(k, "extension-remove-confirm"),
         )
         // React's `onClose={onCancel}`: the header close and Escape are the
         // same answer as the cancel button.

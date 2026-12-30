@@ -88,8 +88,9 @@
 //! * The hit cells are `a11y_hidden` (a 1000-row chart would otherwise be a
 //!   wall of buttons); the legend entry is a plain labelled row.
 
-#![allow(dead_code)] // the chart-view track wires the factory; until then only tests exercise it
-
+use crate::ui::layout::Flexible;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -101,9 +102,9 @@ use super::super::chart_canvas::{
 };
 /// The family's `lib/chart/format.ts` seam struct (T079) — the area engine's,
 /// re-exported so the scatter engine's callers wire it through this module.
-pub use super::area_chart_renderer::FormatSeams;
-use super::area_chart_renderer::{js_string, lean_y_domain, series_palette, to_number};
-use crate::ui::kit::kit;
+pub use super::series::FormatSeams;
+use super::series::{js_string, lean_y_domain, series_palette, to_number};
+use crate::ui::kit::{kit, KitBorder};
 use rune_kit::Kit;
 
 // ---- Keys -------------------------------------------------------------------
@@ -432,14 +433,10 @@ fn tooltip_lines(plan: &ScatterChartPlan, index: usize) -> Vec<String> {
 fn plain_tooltip_box(lines: &[String], k: &Kit) -> El {
     col()
         .key(TOOLTIP_KEY)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_base)
-        .radius(k.radius.md)
+        .framed(k, k.radius.md, k.c.layer_01)
         .children(lines.iter().enumerate().map(|(i, line)| {
-            text(line.clone())
+            styled_text(line.clone(), k.ty.text_xsmall, k.c.text_strong)
                 .key(format!("{TOOLTIP_KEY}-item-{i}"))
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_strong)
         }))
 }
 
@@ -600,9 +597,7 @@ fn build_el<S: 'static>(
 
     let mut plot = el()
         .key(PLOT_KEY)
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+        .flex_pane()
         .child(
             canvas(grid_shape(plan, k, ctx.config.show_grid))
                 .key(GRID_KEY)
@@ -652,8 +647,7 @@ fn build_el<S: 'static>(
     for r in 0..HIT_GRID {
         let mut grid_row = row()
             .key(format!("scatter-chart-hit-row-{r}"))
-            .grow(1.0)
-            .min_h(0.0);
+            .flex_height();
         for c in 0..HIT_GRID {
             grid_row = grid_row.child(
                 hit_cell(ctx, plan, r, c, hovered, k, state)
@@ -665,18 +659,14 @@ fn build_el<S: 'static>(
     }
     plot = plot.child(zone);
 
-    let mut root = col()
-        .key(ROOT_KEY)
-        .w_full()
+    let mut root = crate::ui::layout::full_column(ROOT_KEY)
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
         .child(
             row()
                 .key(PLOT_ROW_KEY)
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(0.0)
+                .flex_pane()
                 .child(y_axis)
                 .child(plot),
         );
@@ -684,7 +674,7 @@ fn build_el<S: 'static>(
     // The X-axis row: five numeric ticks. Each label sits in the segment
     // bounded by the midpoints to its neighbours (edges clamp to the plot), so
     // an inner tick's label centre is its exact numeric fraction.
-    let mut x_axis = row().key(X_AXIS_KEY).h(X_AXIS_H).grow(1.0).min_w(0.0);
+    let mut x_axis = row().key(X_AXIS_KEY).h(X_AXIS_H).flex_width();
     let boundaries: Vec<f32> = (0..=NUM_TICKS)
         .map(|i| match i {
             0 => 0.0,
@@ -695,12 +685,10 @@ fn build_el<S: 'static>(
     for (t, tick) in plan.x_ticks.iter().enumerate() {
         let width = boundaries[t + 1] - boundaries[t];
         x_axis = x_axis.child(
-            text(tick.label.clone())
+            k.muted_text(tick.label.clone(), k.ty.text_xsmall)
                 .key(format!("{X_AXIS_KEY}-tick-{t}"))
                 .w_frac(width)
                 .align(Align::Center)
-                .font(k.ty.text_xsmall)
-                .color(k.c.text_muted)
                 .wrap(),
         );
     }

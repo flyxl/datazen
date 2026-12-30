@@ -26,6 +26,8 @@
 //!   `schema-diff-profile-dialog`, `schema-diff-profile-name`,
 //!   `schema-diff-profile-save-confirm`.
 //!
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
 use std::rc::Rc;
 
 use rune::{col, el, icon, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx};
@@ -36,7 +38,7 @@ use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::field::TextField;
-use crate::ui::kit::kit;
+use crate::ui::kit::{kit, KitBorder};
 
 /// The dialogs' projection of `useSchemaDiffSavedSetups` (T411's hook).
 pub struct SavedSetupDialogsVm<'a> {
@@ -64,17 +66,13 @@ pub struct SchemaDiffSavedSetupDialogs<'a, S: 'static> {
     saving: bool,
     // The import dialog's callbacks.
     on_close_import: Option<ActTx<S>>,
-    on_import_text_edit: Option<EditSlot<S>>,
-    on_apply_import: Option<Act<S>>,
     // The profile dialog's callbacks.
     on_close_profile: Option<ActTx<S>>,
-    on_profile_name_edit: Option<EditSlot<S>>,
-    on_save_profile: Option<Act<S>>,
+    callbacks: Callbacks<S>,
 }
 
 type Act<S> = Rc<dyn Fn(&mut S)>;
 type ActTx<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
-type EditSlot<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit>;
 type Resize<S> = Rc<dyn Fn(&mut S, f32)>;
 
 const DEFAULT_IMPORT_HEIGHT: f32 = 192.0;
@@ -94,12 +92,9 @@ impl<S: 'static> Actions<'_, S> {
         let cancel_key = format!("{}-cancel", self.dialog_key);
         let mut secondary = k.clone();
         secondary.c.text_base = k.c.text_muted;
-        let cancel = Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::ExtraLarge)
+        let cancel = button::extra_large(t("common.cancel"), ButtonVariant::Ghost)
             .disabled(!self.dismiss_enabled)
-            .build(&secondary)
-            .key(cancel_key.clone())
+            .build_keyed(&secondary, cancel_key.clone())
             .h(36.0);
         let cancel = if let Some(close) = self.close {
             let dismiss = Rc::clone(close);
@@ -126,8 +121,7 @@ impl<S: 'static> Actions<'_, S> {
         let submit = Button::new(self.caption)
             .control_size(ControlSize::ExtraLarge)
             .disabled(!self.confirm_enabled)
-            .build(&primary)
-            .key(self.confirm_key)
+            .build_keyed(&primary, self.confirm_key)
             .h(36.0);
         let submit = if let Some(confirm) = self.confirm.as_ref().filter(|_| self.confirm_enabled) {
             let on_press = Rc::clone(confirm);
@@ -144,6 +138,21 @@ impl<S: 'static> Actions<'_, S> {
     }
 }
 
+crate::ui::callback_group! {
+    Callbacks<S> for SchemaDiffSavedSetupDialogs<'_, S> {
+        /// The pasted-JSON field's edit slot (the host also clears a present
+        /// error on every edit).
+        on_import_text_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// The confirm press (disabled until the text trims non-empty): the
+        /// host applies the pasted config.
+        on_apply_import(&mut S);
+        /// The name field's edit slot.
+        on_profile_name_edit<'b>(&'b mut S) -> &'b mut TextEdit;
+        /// The save press (disabled until the name trims non-empty).
+        on_save_profile(&mut S);
+    }
+}
+
 impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
     /// Build over the projection (one frame's borrow).
     pub fn over(vm: SavedSetupDialogsVm<'a>) -> Self {
@@ -155,17 +164,13 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
             on_resize_import: None,
             saving: false,
             on_close_import: None,
-            on_import_text_edit: None,
-            on_apply_import: None,
+            callbacks: Default::default(),
             on_close_profile: None,
-            on_profile_name_edit: None,
-            on_save_profile: None,
         }
     }
 
-    pub fn viewport_height(mut self, height: f32) -> Self {
-        self.viewport_height = height;
-        self
+    crate::ui::setters! {
+        pub viewport_height: f32;
     }
 
     pub fn resizable_import(
@@ -184,57 +189,15 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
         self
     }
 
-    /// The import dialog's close (cancel / Escape / X): close, clear the
-    /// text and the error.
-    pub fn on_close_import(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_import_tx(move |state, _| f(state))
-    }
+    crate::ui::tx_callbacks! {
+        /// The import dialog's close (cancel / Escape / X): close, clear the
+        /// text and the error.
+        on_close_import()
+        pub on_close_import_tx;
 
-    pub fn on_close_import_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_close_import = Some(Rc::new(f));
-        self
-    }
-
-    /// The pasted-JSON field's edit slot (the host also clears a present
-    /// error on every edit).
-    pub fn on_import_text_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_import_text_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The confirm press (disabled until the text trims non-empty): the
-    /// host applies the pasted config.
-    pub fn on_apply_import(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_apply_import = Some(Rc::new(f));
-        self
-    }
-
-    /// The profile dialog's close: close and clear the error.
-    pub fn on_close_profile(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close_profile_tx(move |state, _| f(state))
-    }
-
-    pub fn on_close_profile_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_close_profile = Some(Rc::new(f));
-        self
-    }
-
-    /// The name field's edit slot.
-    pub fn on_profile_name_edit(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
-    ) -> Self {
-        self.on_profile_name_edit = Some(Rc::new(f));
-        self
-    }
-
-    /// The save press (disabled until the name trims non-empty).
-    pub fn on_save_profile(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_save_profile = Some(Rc::new(f));
-        self
+        /// The profile dialog's close: close and clear the error.
+        on_close_profile()
+        pub on_close_profile_tx;
     }
 
     /// Paint both dialogs into `layer` (each only while open).
@@ -276,13 +239,11 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
         .placeholder(placeholder, k.c.text_faint)
         .wrap_anywhere()
         .disabled(self.importing);
-        if let Some(edit) = &self.on_import_text_edit {
+        if let Some(edit) = &self.callbacks.on_import_text_edit {
             let edit = Rc::clone(edit);
             editor = editor.on_edit(move |state: &mut S| edit(state));
         }
-        let viewport = col()
-            .key("schema-diff-import-config-scroll")
-            .w_full()
+        let viewport = layout::full_column("schema-diff-import-config-scroll")
             .h_full()
             .px(12.0)
             .py(8.0)
@@ -290,13 +251,9 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
                 stick_bottom: false,
             })
             .child(editor.animate_edit_layout());
-        let mut area = col()
-            .key("schema-diff-import-config-text")
-            .w_full()
+        let mut area = layout::full_column("schema-diff-import-config-text")
             .h(field_height)
-            .radius(6.0)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
+            .framed(k, 6.0, k.c.surface_base)
             .child(viewport);
         if let Some(resize) = self.on_resize_import.as_ref().filter(|_| !self.importing) {
             let resize = Rc::clone(resize);
@@ -337,7 +294,7 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
             confirm_enabled: !self.importing && !self.vm.import_config_text.text.trim().is_empty(),
             dismiss_enabled: true,
             close: &self.on_close_import,
-            confirm: &self.on_apply_import,
+            confirm: &self.callbacks.on_apply_import,
         }
         .attach(dialog, k)
         .build(k, layer);
@@ -348,13 +305,11 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
         let mut field = TextField::new("schema-diff-profile-name", self.vm.profile_name)
             .height(36.0)
             .pad_x(10.0)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
-            .radius(6.0)
-            .text_style(TextStyle::new(14.0, 400.0).lh(20.0))
+            .framed(k, 6.0, k.c.surface_base)
+            .text_style(crate::ui::typography::BODY)
             .disabled(self.saving)
             .placeholder(t("schemaDiff.profileNamePlaceholder"));
-        if let Some(edit) = &self.on_profile_name_edit {
+        if let Some(edit) = &self.callbacks.on_profile_name_edit {
             let edit = Rc::clone(edit);
             field = field.on_edit(move |state: &mut S| edit(state));
         }
@@ -378,7 +333,7 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
             confirm_enabled: !self.saving && !self.vm.profile_name.text.trim().is_empty(),
             dismiss_enabled: !self.saving,
             close: &self.on_close_profile,
-            confirm: &self.on_save_profile,
+            confirm: &self.callbacks.on_save_profile,
         }
         .attach(dialog, k)
         .build(k, layer);

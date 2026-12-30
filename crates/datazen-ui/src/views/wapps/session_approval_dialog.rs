@@ -1,13 +1,14 @@
 //! Explicit host approval for a Wapp's retained database session.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::KitText;
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{dialog::Dialog, kit::kit},
     views::workspace::wapp_page_host::WappSessionApprovalRequest,
 };
-use rune::text;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 /// The host prompt shown before any stateful database resource is opened.
 pub fn view(request: &WappSessionApprovalRequest, epoch: u64, dark: bool) -> Dialog {
@@ -22,28 +23,23 @@ pub fn view(request: &WappSessionApprovalRequest, epoch: u64, dark: bool) -> Dia
     .width(512.0)
     .fit()
     .child(
-        text(message)
+        k.muted_text(message, k.ty.body)
             .key("wapp-session-approval-message")
-            .font(k.ty.body)
-            .color(k.c.text_muted)
             .wrap()
             .selectable(true),
     )
     .footer(
-        Button::new(t("common.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large)
+        button::large(t("common.cancel"), ButtonVariant::Ghost)
             .on_press(|state: &mut AppState| state.answer_wapp_session_approval(false))
-            .build(&k)
-            .key("wapp-session-approval-cancel"),
+            .build_keyed(&k, "wapp-session-approval-cancel"),
     )
     .footer(
-        Button::new(t("extensions.sessionApproval.allow"))
-            .variant(ButtonVariant::Contrast)
-            .control_size(ControlSize::Large)
-            .on_press(|state: &mut AppState| state.answer_wapp_session_approval(true))
-            .build(k)
-            .key("wapp-session-approval-allow"),
+        button::large(
+            t("extensions.sessionApproval.allow"),
+            ButtonVariant::Contrast,
+        )
+        .on_press(|state: &mut AppState| state.answer_wapp_session_approval(true))
+        .build_keyed(k, "wapp-session-approval-allow"),
     )
     .on_close(|state: &mut AppState| state.answer_wapp_session_approval(false))
 }

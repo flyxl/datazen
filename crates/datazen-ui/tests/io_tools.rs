@@ -206,37 +206,17 @@ struct BackupAdapter {
     terminal: std::cell::Cell<bool>,
 }
 
-impl datazen_ui_api::DesktopAdapter for BackupAdapter {
-    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
-        Ok(vec![datazen_ui_api::ConnectionProfile {
-            id: self.source.borrow().connection_id.clone(),
-            name: "Synthetic backup source".into(),
-            engine: "postgresql".into(),
-            host: None,
-        }])
-    }
-    fn read_table_page(
-        &mut self,
-        _: &str,
-        _: u32,
-        _: u32,
-        _: Option<&datazen_ui_api::ColumnSort>,
-        _: Option<&datazen_ui_api::ColumnFilter>,
-    ) -> Result<datazen_ui_api::TablePage, String> {
-        Err("not part of this test port".into())
-    }
-    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
-        Err("not part of this test port".into())
-    }
+datazen_ui_api::default_desktop_ports!(BackupAdapter, except BackupPort, TransferPort);
+
+impl datazen_ui_api::ports::BackupPort for BackupAdapter {
     fn supports_native_backup(&self) -> bool {
         true
     }
-    fn supports_native_transfer(&self) -> bool {
-        true
-    }
+
     fn native_backup_source(&self) -> Option<datazen_ui_api::NativeBackupSource> {
         Some(self.source.borrow().clone())
     }
+
     fn start_native_backup(
         &mut self,
         source: &datazen_ui_api::NativeBackupSource,
@@ -249,6 +229,43 @@ impl datazen_ui_api::DesktopAdapter for BackupAdapter {
         self.terminal.set(false);
         Ok(88)
     }
+}
+
+impl datazen_ui_api::ports::ConnectionPort for BackupAdapter {
+    fn list_connections(&mut self) -> Result<Vec<datazen_ui_api::ConnectionProfile>, String> {
+        Ok(vec![datazen_ui_api::ConnectionProfile {
+            id: self.source.borrow().connection_id.clone(),
+            name: "Synthetic backup source".into(),
+            engine: "postgresql".into(),
+            host: None,
+        }])
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for BackupAdapter {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&datazen_ui_api::ColumnSort>,
+        _: Option<&datazen_ui_api::ColumnFilter>,
+    ) -> Result<datazen_ui_api::TablePage, String> {
+        Err("not part of this test port".into())
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        Err("not part of this test port".into())
+    }
+}
+
+impl datazen_ui_api::ports::TransferPort for BackupAdapter {
+    fn supports_native_transfer(&self) -> bool {
+        true
+    }
+}
+
+impl datazen_ui_api::DesktopAdapter for BackupAdapter {
     fn host_job_progress(&self, job: u64) -> Option<datazen_ui_api::ProgressSnapshot> {
         (job == 88).then(|| datazen_ui_api::ProgressSnapshot {
             job,
@@ -268,6 +285,7 @@ impl datazen_ui_api::DesktopAdapter for BackupAdapter {
             backup_progress: None,
         })
     }
+
     fn stop_host_job(&self, _: u64) -> Result<(), String> {
         if self.terminal.replace(true) {
             Err("already stopped".into())
@@ -390,6 +408,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
 
     // Tools page, the search tab.
     runtime.state.select(datazen_ui::types::Section::Tools);
+    runtime.invalidate();
     runtime.frame(1.0);
     let (x, y) = runtime.find("tool-search").expect("the search tab");
     runtime.pointer_down(x, y);
@@ -408,6 +427,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     );
 
     runtime.state.value_search_value = rune::TextEdit::new("hello");
+    runtime.invalidate();
     let (x, y) = runtime.find("value-search-start").unwrap();
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
@@ -455,6 +475,7 @@ fn a_value_search_lists_hits_and_a_hit_locates_the_table_with_a_filter() {
     // Cancel while in flight: the delivery lands nowhere.
     runtime.state.value_search_value = rune::TextEdit::new("again");
     runtime.state.select(datazen_ui::types::Section::Tools);
+    runtime.invalidate();
     runtime.frame(0.0);
     runtime.frame(1.0);
     runtime.frame(0.0);

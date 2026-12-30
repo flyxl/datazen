@@ -12,19 +12,8 @@ pub(crate) mod workflow_port;
 const INPUT_LIMIT: usize = datazen_sql_formatter::MAX_INPUT_BYTES;
 const OUTPUT_LIMIT: usize = datazen_sql_formatter::MAX_OUTPUT_BYTES;
 
-fn dialect(language: NativeSqlFormatLanguage) -> Dialect {
-    match language {
-        NativeSqlFormatLanguage::Sql => Dialect::Sql,
-        NativeSqlFormatLanguage::Sqlite => Dialect::Sqlite,
-        NativeSqlFormatLanguage::PostgreSql => Dialect::PostgreSql,
-        NativeSqlFormatLanguage::MySql => Dialect::MySql,
-        NativeSqlFormatLanguage::MariaDb => Dialect::MariaDb,
-        NativeSqlFormatLanguage::TransactSql => Dialect::TransactSql,
-    }
-}
-
 pub(crate) fn supports_language(language: NativeSqlFormatLanguage) -> bool {
-    datazen_sql_formatter::supports_dialect(dialect(language))
+    Dialect::from_wire(language.wire()).is_some_and(datazen_sql_formatter::supports_dialect)
 }
 
 pub(crate) fn format_native_sql(
@@ -36,17 +25,8 @@ pub(crate) fn format_native_sql(
     if request.indent_style != "standard" {
         return Err(InvalidOptions);
     }
-    let language = match request.language.as_str() {
-        "sql" => NativeSqlFormatLanguage::Sql,
-        "sqlite" => NativeSqlFormatLanguage::Sqlite,
-        "postgresql" => NativeSqlFormatLanguage::PostgreSql,
-        "mysql" => NativeSqlFormatLanguage::MySql,
-        "mariadb" => NativeSqlFormatLanguage::MariaDb,
-        "transactsql" => NativeSqlFormatLanguage::TransactSql,
-        _ => return Err(InvalidOptions),
-    };
     let options = Options {
-        dialect: dialect(language),
+        dialect: Dialect::from_wire(&request.language).ok_or(InvalidOptions)?,
         keyword_case: match request.keyword_case.as_str() {
             "preserve" => KeywordCase::Preserve,
             "upper" => KeywordCase::Upper,

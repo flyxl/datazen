@@ -46,7 +46,7 @@ cargo build --release -p datazen-rune-host
 
 ## 驱动支持矩阵
 
-宿主经 `datazen` 的驱动 registry 解析连接（静态 `with_factories` 形态，`live.rs` 的 `host_registry()`）。**第四阶段链接 basic SKU 全集：四驱动、十一工厂 id**（`scripts/resolve-drivers.mjs` 的 basic 预设同一口径），数据路径（N4/N6/N7 与 E1–E3 的用例、作业通道）对四家同构：
+宿主经 `datazen` 的驱动 registry 解析连接（`host_registry()` 将 `datazen_driver_bundle::factories()` 交给 `with_factories`）。**第四阶段链接 basic SKU 全集：四驱动、十一工厂 id**（`scripts/resolve-drivers.mjs` 的 basic 预设同一口径），数据路径（N4/N6/N7 与 E1–E3 的用例、作业通道）对四家同构：
 
 | 驱动 | 家族（同一协议/工厂） | 桌面版 | datazen-native | 验证程度（如实） |
 |---|---|---|---|---|
@@ -54,7 +54,7 @@ cargo build --release -p datazen-rune-host
 | postgresql | postgresql、questdb、cloudberry（别名工厂） | 支持 | **已链接** | 离线验证：工厂准入（E4）、表单落盘与密码封存（E5）、连接不可达诚实句（E6）、驱动 crate 测试套（GR5）；**真机端到端待验**（沙箱无服务器） |
 | mysql | mysql、mariadb、doris、starrocks、manticore、ob_oracle（六家族工厂） | 支持 | **已链接** | 同 postgresql 的离线验证集；**真机端到端待验** |
 | redis | redis | 支持 | **原生工作台已接入，迁移中** | 真 Redis 已验证浏览、String/Hash 编辑与 TTL、非零 DB 路由、Sentinel、单节点 Cluster 和 ZIP 往返；见 [Redis E2E](../../../crates/drivers/redis/e2e/README.md) |
-| 其余 path 驱动（sqlserver/duckdb/mongodb/clickhouse/elasticsearch/influxdb/victoriametrics/turso/rqlite/hbase/vector/http 系） | — | 支持 | 未链接（同一接缝：`host_registry()` 加一行；`all` SKU 另立） | — |
+| 其余 path 驱动（sqlserver/duckdb/mongodb/clickhouse/elasticsearch/influxdb/victoriametrics/turso/rqlite/hbase/vector/http 系） | — | 支持 | 默认未链接，MongoDB 可通过 `driver-mongodb` 启用。工厂清单由 `crates/drivers/bundle` 维护 | — |
 
 "已链接"= 工厂静态准入、连接可解析、表单可建连接；**不等于"已支持"**——postgres/mysql 的真实服务冒烟仍待验证；Redis 按上表列出的用例确认，不等于与旧 UI 功能完全持平。
 

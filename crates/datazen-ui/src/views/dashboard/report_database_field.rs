@@ -1,5 +1,5 @@
 use crate::{i18n::t, state_def::AppState};
-use rune::{col, text, El};
+use rune::{col, El};
 use rune_kit::{Kit, Select, SelectAppearance};
 
 pub(super) fn build(
@@ -28,6 +28,6 @@ pub(super) fn build(
     col()
         .w_full()
         .gap(4.0)
-        .child(text(label).font(k.ty.text_xsmall).color(k.c.text_muted))
+        .child(crate::ui::typography::caption(k, label))
         .child(control)
 }

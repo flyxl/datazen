@@ -8,13 +8,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub(super) fn supports(engine: &str) -> bool {
-    matches!(engine, "postgresql" | "sqlite")
-}
-
 fn permits(session: &LiveSession, request: &ReadRequest) -> bool {
     session.is_open()
-        && session.kv.is_none()
+        && session.kv_epoch.is_none()
         && session.generation == request.live_generation
         && session.connection.as_deref() == Some(request.target.connection_id.as_str())
         && (session.database.as_deref() == Some(request.target.database.as_str())
@@ -54,10 +50,7 @@ pub(super) async fn read(
             current.handle.clone().ok_or(ReadError::StaleSession)?,
         )
     };
-    let engine = driver.driver_type();
-    if !supports(&engine) {
-        return Err(ReadError::Unavailable);
-    }
+    let editor = driver.query_editor().ok_or(ReadError::Unavailable)?;
     let database = &request.target.database;
     let result = tokio::time::timeout(Duration::from_secs(8), async {
         let schema = match &request.kind {
@@ -102,16 +95,7 @@ pub(super) async fn read(
                 if exact.get(&key) != Some(relation) {
                     return Err(ReadError::UnknownRelation);
                 }
-                // PostgreSQL's existing get_columns takes a compatibility
-                // table reference, not an opaque raw name. Reject inputs it
-                // would reinterpret rather than returning a different object.
-                if engine == "postgresql"
-                    && (relation.name.contains('.')
-                        || relation
-                            .schema
-                            .as_deref()
-                            .is_none_or(|schema| schema.trim() != schema))
-                {
+                if !(editor.accepts_column_target)(relation.schema.as_deref(), &relation.name) {
                     return Err(ReadError::UnsupportedIdentity);
                 }
                 let (columns, primary_key) = driver

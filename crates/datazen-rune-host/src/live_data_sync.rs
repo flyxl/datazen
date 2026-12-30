@@ -636,7 +636,7 @@ impl Plan {
             let scope = side
                 .sql_scope
                 .as_ref()
-                .ok_or("SQLite Data Sync is read-only.")?;
+                .ok_or(datazen_driver_bundle::file::SYNC_READ_ONLY)?;
             // The persisted job body does not include these process-local
             // endpoint bindings. The runtime supplies freshly verified sessions.
             Ok::<_, String>(Endpoint::new(

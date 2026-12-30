@@ -1,6 +1,7 @@
 //! Bind the existing document pane to the selected collection in the live catalog.
 use std::rc::Rc;
 
+use crate::ui::layout::Flexible;
 use datazen_ui_api::{
     native_navigator_objects::{Attachment, DocumentChange, Operation, Pending, Reply},
     TabKind,
@@ -84,9 +85,7 @@ pub(crate) fn open(state: &mut AppState, database: &str, collection: &str) -> bo
         })
         .unwrap_or_default();
     let connection_name = state
-        .visible_connections()
-        .into_iter()
-        .find(|profile| profile.id == owner.connection)
+        .visible_profile(&owner.connection)
         .map(|profile| profile.name.clone())
         .unwrap_or_default();
     state.navigator_objects.document_filter = TextEdit::new("{}");
@@ -457,7 +456,6 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
         return None;
     }
     let filter = TextField::new("doc-view-filter", &state.navigator_objects.document_filter)
-        .height(28.0)
         .width(220.0)
         .shrink()
         .on_edit(rune::edit_access(|state: &mut AppState| {
@@ -567,19 +565,14 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
         .zip(panel.vm.selected_collection.as_deref());
     let k = crate::ui::kit::kit(dark);
     let query_editor = rune::col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .h_frac(0.3)
         .min_h(100.0)
         .children(scope.map(|(database, collection)| {
             rune::text(format!("{database}.{collection}")).color(k.c.text_muted)
         }))
         .child(
-            rune::col()
-                .key("doc-view-query-editor-frame")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+            crate::ui::layout::pane("doc-view-query-editor-frame")
                 .on_layout(move |state: &mut AppState, [_, _, _, height]| {
                     if let Some(panel) = state
                         .navigator_objects
@@ -610,8 +603,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                         })
                         .build(k)
                         .key("doc-view-query-editor")
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .grow(1.0),
                 ),
         );

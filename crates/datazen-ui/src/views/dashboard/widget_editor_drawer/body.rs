@@ -11,10 +11,14 @@
 //! constants and React testid keys it reads are the parent module's
 //! privates.
 
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography::KitText;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{col, text, El, ScrollSpec, TextStyle, Tx};
+use rune_kit::{ButtonVariant, Kit};
 
 use crate::components::chart::chart_canvas::ChartType;
 use crate::i18n::t;
@@ -98,15 +102,40 @@ const OPEN_WF_KEY: &str = "widget-open-workflow-editor";
 const WARN_KEY: &str = "refresh-sec-warn";
 
 impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
+    /// A drawer can be replaced between drawing a field and receiving an edit.
+    /// Recheck the owner at both dispatch points, including after IME changes.
+    fn input(
+        &self,
+        key: &str,
+        read: &'a rune::TextEdit,
+        edit: fn(&mut WidgetEditorDrawerState) -> &mut rune::TextEdit,
+        apply: fn(&mut WidgetEditorDrawerState),
+    ) -> TextField<'a> {
+        let field = TextField::new(key, read)
+            .text_style(MONO_INPUT)
+            .height(INPUT_H);
+        let Some(get) = &self.state_fn else {
+            return field.disabled(true);
+        };
+        let write = Rc::clone(get);
+        let change = Rc::clone(get);
+        field
+            .on_edit(move |s: &mut S| match write(s) {
+                Ok(form) => edit(form),
+                Err(detached) => detached,
+            })
+            .on_change(move |s: &mut S, _| {
+                if let Ok(form) = change(s) {
+                    apply(form);
+                }
+            })
+    }
+
     // ---- the body -------------------------------------------------------------
 
     /// React's `flex-1 space-y-4 overflow-auto p-4` form column.
     pub(super) fn body(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut body = col()
-            .key(format!("{ROOT_KEY}-body"))
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+        let mut body = layout::pane(format!("{ROOT_KEY}-body"))
             .scroll(ScrollSpec {
                 stick_bottom: false,
             }) // overflow-auto
@@ -171,30 +200,16 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         } else {
             "widget-editor-title-field"
         };
-        let mut field = TextField::new(key, &self.state.title_edit)
-            .text_style(MONO_INPUT)
-            .height(INPUT_H)
-            .w_full()
-            .placeholder(t("dashboard.widgetTitlePlaceholder"));
         let k = crate::ui::kit::kit(dark);
-        field = field
-            .fill(k.c.page)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base);
-        match &self.state_fn {
-            Some(state_fn) => {
-                let edit_fn = Rc::clone(state_fn);
-                field = field.on_edit(move |s: &mut S| &mut edit_fn(s).title_edit);
-                let change_fn = Rc::clone(state_fn);
-                field =
-                    field.on_change(move |s: &mut S, _tx: &mut Tx| change_fn(s).apply_title_text());
-            }
-            None => {
-                // The unwired host: the kit's field contract keeps the caret
-                // out (a documented rendering, not a crash).
-                field = field.disabled(true);
-            }
-        }
+        let mut field = self
+            .input(
+                key,
+                &self.state.title_edit,
+                |s| &mut s.title_edit,
+                WidgetEditorDrawerState::apply_title_text,
+            )
+            .placeholder(t("dashboard.widgetTitlePlaceholder"))
+            .framed(k, k.radius.md, k.c.page);
         if let (true, Some(save), Some(close)) = (self.edit_modal, &self.on_save, &self.on_close) {
             let (save, close, state_fn) =
                 (Rc::clone(save), Rc::clone(close), self.state_fn.clone());
@@ -205,7 +220,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 {
                     return false;
                 }
-                if let Some(form) = state_fn.as_ref().map(|get| get(state)) {
+                if let Some(form) = state_fn.as_ref().and_then(|get| get(state).ok()) {
                     if form.title_edit.preedit().is_some() {
                         return false;
                     }
@@ -227,25 +242,16 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The connection select's label block.
     fn connection_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options: Vec<(String, String)> = self
-            .state
-            .connections
-            .iter()
-            .map(|c| (c.name.clone(), c.id.clone()))
-            .collect();
-        let current = (!self.state.hidden_sql.connection_id.is_empty())
-            .then(|| self.state.hidden_sql.connection_id.as_str());
-        let select = self.select_field(
+        let mut field = Select::from_pairs(
             "widget-editor-connection-select",
-            options,
-            current,
-            Some(t("common.selectConnection")),
-            None,
-            WidgetEditorSelect::Connection,
-            |state, value| state.set_hidden_connection(value),
-            k,
-            layer,
-        );
+            self.state.connections.iter().map(|c| (&c.id, &c.name)),
+        )
+        .placeholder(t("common.selectConnection"));
+        let id = &self.state.hidden_sql.connection_id;
+        if !id.is_empty() {
+            field = field.selected(id);
+        }
+        let select = self.select_field(WidgetEditorSelect::Connection, field, k, layer);
         label_block(
             "widget-editor-connection",
             t("dashboard.connection"),
@@ -257,9 +263,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// The SQL editor's label block: React's `h-40 overflow-hidden
     /// rounded-md border border-edge` box with the seam's surface inside.
     fn sql_block(&self, k: &Kit) -> El {
-        let mut box_el = col()
-            .key(SQL_BOX_KEY)
-            .w_full()
+        let mut box_el = layout::full_column(SQL_BOX_KEY)
             .h(SQL_BOX_H)
             .radius(k.radius.md) // rounded-md
             .border(1.0, k.c.border_base) // border border-edge
@@ -279,30 +283,19 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         let control = if self.user_workflows.is_empty() {
             self.workflow_readonly_field(k)
         } else {
-            let options: Vec<(String, String)> = self
-                .user_workflows
-                .iter()
-                .map(|w| (w.name.clone(), w.id.clone()))
-                .collect();
-            let current = (!self.state.draft.workflow_id.is_empty())
-                .then(|| self.state.draft.workflow_id.as_str());
-            self.select_field(
+            let mut field = Select::from_pairs(
                 "widget-editor-workflow-select",
-                options,
-                current,
-                Some(t("dashboard.selectWorkflow")),
-                None,
-                WidgetEditorSelect::Workflow,
-                |state, value| state.set_workflow(value),
-                k,
-                layer,
+                self.user_workflows.iter().map(|w| (&w.id, &w.name)),
             )
+            .placeholder(t("dashboard.selectWorkflow"));
+            let id = &self.state.draft.workflow_id;
+            if !id.is_empty() {
+                field = field.selected(id);
+            }
+            self.select_field(WidgetEditorSelect::Workflow, field, k, layer)
         };
-        let mut block = col()
-            .key("widget-editor-workflow-block")
-            .w_full()
-            .gap(WF_BLOCK_GAP)
-            .child(label_block(
+        let mut block =
+            layout::stack("widget-editor-workflow-block", WF_BLOCK_GAP).child(label_block(
                 "widget-editor-workflow",
                 t("dashboard.workflowSource"),
                 k,
@@ -319,66 +312,49 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// className="font-mono text-xs"` — a static mono box (Rune fields
     /// without `on_edit` cannot take a caret).
     fn workflow_readonly_field(&self, k: &Kit) -> El {
-        row()
-            .key("widget-editor-workflow-readonly")
-            .w_full()
+        layout::full_row("widget-editor-workflow-readonly")
             .h(INPUT_H)
             .items_center()
             .px(READONLY_PX)
-            .radius(READONLY_RADIUS)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_weak) // React bg-surface-inset
+            .framed(k, READONLY_RADIUS, k.c.surface_weak) // React bg-surface-inset
             .child(
-                text(self.state.workflow_readonly_edit.text.clone())
-                    .font(MONO_READONLY)
-                    .color(k.c.text_base)
-                    .truncate(),
+                k.base_text(
+                    self.state.workflow_readonly_edit.text.clone(),
+                    MONO_READONLY,
+                )
+                .truncate(),
             )
     }
 
     /// The open-workflow-editor link: `variant="ghost" className="h-7 px-2
     /// text-xs"`, `data-testid="widget-open-workflow-editor"`.
     fn open_workflow_editor_button(&self, k: &Kit) -> El {
-        let mut button = Button::new(t("dashboard.openWorkflowEditor"))
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Large); // React h-7 (the area mapping)
+        let mut button = button::large(t("dashboard.openWorkflowEditor"), ButtonVariant::Ghost); // React h-7 (the area mapping)
         if let Some(open) = &self.on_open_workflow_editor {
             let open = Rc::clone(open);
             button = button.on_press(move |s: &mut S| open(s));
         }
-        button.build(k).key(OPEN_WF_KEY)
+        button.build_keyed(k, OPEN_WF_KEY)
     }
 
     // ---- the refresh policy ----------------------------------------------------
 
     /// The refresh-mode preset select's label block.
     fn refresh_mode_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options: Vec<(String, String)> = RefreshPreset::ALL
-            .iter()
-            .map(|preset| (t(preset.label_key()).to_owned(), preset.as_str().to_owned()))
-            .collect();
-        // React's `value`: the forced custom flag, else the derived preset.
+        let refresh = &self.state.draft.refresh;
         let current = if self.state.force_custom_refresh {
-            RefreshPreset::Custom.as_str().to_owned()
+            RefreshPreset::Custom
         } else {
-            refresh_policy_to_preset(
-                self.state.draft.refresh.mode,
-                self.state.draft.refresh.refresh_sec,
-            )
-            .as_str()
-            .to_owned()
+            refresh_policy_to_preset(refresh.mode, refresh.refresh_sec)
         };
-        let select = self.select_field(
+        let field = Select::from_pairs(
             "widget-editor-refresh-mode-select",
-            options,
-            Some(current.as_str()),
-            None,
-            None,
-            WidgetEditorSelect::RefreshPreset,
-            |state, value| state.set_refresh_preset(RefreshPreset::from_str(value)),
-            k,
-            layer,
-        );
+            RefreshPreset::ALL
+                .iter()
+                .map(|p| (p.as_str(), t(p.label_key()))),
+        )
+        .selected(current.as_str());
+        let select = self.select_field(WidgetEditorSelect::RefreshPreset, field, k, layer);
         label_block(
             "widget-editor-refresh-mode",
             t("dashboard.refreshMode"),
@@ -391,30 +367,23 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// the minimum hint, and (while the policy warns) the amber line.
     fn interval_block(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let (unit, _) = self.state.derived_interval();
-        let mut block = col()
-            .key("widget-editor-refresh-interval")
-            .w_full()
-            .gap(LABEL_GAP)
+        let mut block = layout::stack("widget-editor-refresh-interval", LABEL_GAP)
             .child(
-                text(t("dashboard.refreshInterval"))
-                    .key("widget-editor-refresh-interval-label")
-                    .font(type_xs())
-                    .color(k.c.text_muted),
+                k.muted_text(t("dashboard.refreshInterval"), type_xs())
+                    .key("widget-editor-refresh-interval-label"),
             )
             .child(
-                row()
-                    .key("widget-editor-refresh-interval-row")
-                    .items_center()
-                    .gap(ROW_GAP)
+                layout::control_group("widget-editor-refresh-interval-row", ROW_GAP)
                     .child(self.interval_value_field(dark))
                     .child(self.interval_unit_select(unit, k, layer)),
             )
             .child(
                 // t('dashboard.refreshSecHint', { min: MIN_REFRESH_SEC })
-                text(t("dashboard.refreshSecHint").replace("{min}", &MIN_REFRESH_SEC.to_string()))
-                    .key("widget-editor-interval-hint")
-                    .font(type_hint())
-                    .color(k.c.text_muted),
+                k.muted_text(
+                    t("dashboard.refreshSecHint").replace("{min}", &MIN_REFRESH_SEC.to_string()),
+                    type_hint(),
+                )
+                .key("widget-editor-interval-hint"),
             );
         // React's `{refreshWarn && …}` amber line.
         if should_warn_refresh_sec(&self.state.draft.refresh) {
@@ -434,40 +403,28 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The interval value `Input type="number" min={1}` at `w-24`.
     fn interval_value_field(&self, dark: bool) -> El {
-        let mut field = TextField::new("widget-editor-interval-value", &self.state.interval_edit)
-            .text_style(MONO_INPUT)
-            .height(INPUT_H)
+        let field = self
+            .input(
+                "widget-editor-interval-value",
+                &self.state.interval_edit,
+                |s| &mut s.interval_edit,
+                WidgetEditorDrawerState::apply_interval_text,
+            )
             .width(INTERVAL_VALUE_W);
-        match &self.state_fn {
-            Some(state_fn) => {
-                let edit_fn = Rc::clone(state_fn);
-                field = field.on_edit(move |s: &mut S| &mut edit_fn(s).interval_edit);
-                let change_fn = Rc::clone(state_fn);
-                field = field
-                    .on_change(move |s: &mut S, _tx: &mut Tx| change_fn(s).apply_interval_text());
-            }
-            None => field = field.disabled(true),
-        }
         field.build(dark)
     }
 
     /// The unit `Select` at `w-28`, over the derived unit.
     fn interval_unit_select(&self, unit: IntervalUnit, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options: Vec<(String, String)> = IntervalUnit::ALL
-            .iter()
-            .map(|unit| (t(unit.label_key()).to_owned(), unit.as_str().to_owned()))
-            .collect();
-        self.select_field(
+        let field = Select::from_pairs(
             "widget-editor-interval-unit",
-            options,
-            Some(unit.as_str()),
-            None,
-            Some(INTERVAL_UNIT_W),
-            WidgetEditorSelect::IntervalUnit,
-            |state, value| state.set_interval_unit(IntervalUnit::from_str(value)),
-            k,
-            layer,
+            IntervalUnit::ALL
+                .iter()
+                .map(|u| (u.as_str(), t(u.label_key()))),
         )
+        .selected(unit.as_str())
+        .width(INTERVAL_UNIT_W);
+        self.select_field(WidgetEditorSelect::IntervalUnit, field, k, layer)
     }
 
     // ---- the monitor card ------------------------------------------------------
@@ -509,8 +466,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if let Some(state_fn) = &self.state_fn {
             let state_fn = Rc::clone(state_fn);
             checkbox = checkbox.on_toggle(move |s: &mut S| {
-                let enabled = !state_fn(s).draft.enabled;
-                state_fn(s).set_enabled(enabled);
+                if let Ok(form) = state_fn(s) {
+                    form.set_enabled(!form.draft.enabled);
+                }
             });
         }
         checkbox.build(k)
@@ -518,27 +476,15 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The default-view select's label block.
     fn view_mode_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options = vec![
-            (
-                t("dashboard.viewChart").to_owned(),
-                TileViewMode::Chart.as_str().to_owned(),
-            ),
-            (
-                t("dashboard.viewTable").to_owned(),
-                TileViewMode::Table.as_str().to_owned(),
-            ),
-        ];
-        let select = self.select_field(
+        let field = Select::from_pairs(
             "widget-editor-view-mode-select",
-            options,
-            Some(self.state.draft.view_mode.as_str()),
-            None,
-            None,
-            WidgetEditorSelect::ViewMode,
-            |state, value| state.set_view_mode(TileViewMode::from_str(value)),
-            k,
-            layer,
-        );
+            [
+                (TileViewMode::Chart.as_str(), t("dashboard.viewChart")),
+                (TileViewMode::Table.as_str(), t("dashboard.viewTable")),
+            ],
+        )
+        .selected(self.state.draft.view_mode.as_str());
+        let select = self.select_field(WidgetEditorSelect::ViewMode, field, k, layer);
         label_block(
             "widget-editor-view-mode",
             t("dashboard.defaultView"),
@@ -550,27 +496,18 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// The chart-type select's label block — the raw React labels
     /// (`bar` / `line` / …, never localized).
     fn chart_type_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options: Vec<(String, String)> = CHART_TYPES
-            .iter()
-            .map(|ct| (ct.as_str().to_owned(), ct.as_str().to_owned()))
-            .collect();
-        let current = self
-            .state
-            .draft
-            .chart_config
-            .as_ref()
-            .map(|config| config.chart_type.as_str().to_owned());
-        let select = self.select_field(
+        let field = Select::new(
             "widget-editor-chart-type-select",
-            options,
-            current.as_deref(),
-            None,
-            None,
-            WidgetEditorSelect::ChartType,
-            |state, value| state.set_chart_type(ChartType::from_str(value)),
-            k,
-            layer,
+            &CHART_TYPES.map(|item| item.as_str()),
+        )
+        .current(
+            self.state
+                .draft
+                .chart_config
+                .as_ref()
+                .map(|value| value.chart_type.as_str()),
         );
+        let select = self.select_field(WidgetEditorSelect::ChartType, field, k, layer);
         label_block(
             "widget-editor-chart-type",
             t("dashboard.chartType"),
@@ -580,46 +517,20 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     }
 
     fn stock_axis_selects(&self, columns: &[String], k: &Kit, layer: &mut Vec<El>) -> El {
-        let options = || {
-            columns
-                .iter()
-                .map(|name| (name.clone(), name.clone()))
-                .collect()
-        };
         let config = self.state.draft.chart_config.as_ref();
         let x = self.select_field(
-            "widget-editor-stock-x",
-            options(),
-            config.and_then(|c| c.x_axis.as_deref()),
-            Some(t("chart.xAxis")),
-            None,
             WidgetEditorSelect::ChartX,
-            |state, value| {
-                state
-                    .draft
-                    .chart_config
-                    .get_or_insert_with(Default::default)
-                    .x_axis = Some(value.to_owned());
-                state.open_select = None;
-            },
+            Select::new("widget-editor-stock-x", columns)
+                .current(config.and_then(|c| c.x_axis.as_deref()))
+                .placeholder(t("chart.xAxis")),
             k,
             layer,
         );
         let y = self.select_field(
-            "widget-editor-stock-y",
-            options(),
-            config.and_then(|c| c.y_axes.first().map(String::as_str)),
-            Some(t("dashboard.yAxis")),
-            None,
             WidgetEditorSelect::ChartY,
-            |state, value| {
-                state
-                    .draft
-                    .chart_config
-                    .get_or_insert_with(Default::default)
-                    .y_axes = vec![value.to_owned()];
-                state.open_select = None;
-            },
+            Select::new("widget-editor-stock-y", columns)
+                .current(config.and_then(|c| c.y_axes.first().map(String::as_str)))
+                .placeholder(t("dashboard.yAxis")),
             k,
             layer,
         );
@@ -643,21 +554,14 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// The y-axes `Input` (placeholder `v, count`) — React's
     /// `value={yAxes.join(', ')}` over the split/trim/filter parse.
     fn y_axes_block(&self, k: &Kit, dark: bool) -> El {
-        let mut field = TextField::new("widget-editor-y-axes-field", &self.state.y_axes_edit)
-            .text_style(MONO_INPUT)
-            .height(INPUT_H)
-            .w_full()
+        let field = self
+            .input(
+                "widget-editor-y-axes-field",
+                &self.state.y_axes_edit,
+                |s| &mut s.y_axes_edit,
+                WidgetEditorDrawerState::apply_y_axes_text,
+            )
             .placeholder("v, count");
-        match &self.state_fn {
-            Some(state_fn) => {
-                let edit_fn = Rc::clone(state_fn);
-                field = field.on_edit(move |s: &mut S| &mut edit_fn(s).y_axes_edit);
-                let change_fn = Rc::clone(state_fn);
-                field = field
-                    .on_change(move |s: &mut S, _tx: &mut Tx| change_fn(s).apply_y_axes_text());
-            }
-            None => field = field.disabled(true),
-        }
         label_block(
             "widget-editor-y-axes",
             t("dashboard.yAxis"),
@@ -678,14 +582,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if let Some(state_fn) = &self.state_fn {
             let state_fn = Rc::clone(state_fn);
             checkbox = checkbox.on_toggle(move |s: &mut S| {
-                let enabled = state_fn(s).draft.alert.is_none();
-                state_fn(s).set_alert_enabled(enabled);
+                if let Ok(form) = state_fn(s) {
+                    form.set_alert_enabled(form.draft.alert.is_none());
+                }
             });
         }
-        let mut card = col()
-            .key("widget-editor-alert")
-            .w_full()
-            .gap(ALERT_GAP) // space-y-3
+        let mut card = layout::stack("widget-editor-alert", ALERT_GAP) // space-y-3
             .radius(k.radius.md) // rounded-md
             .border(1.0, k.c.border_base) // border border-edge
             .padding(ALERT_PAD) // p-3
@@ -699,10 +601,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The armed rule's `space-y-3` fields block.
     fn alert_fields(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        col()
-            .key("widget-editor-alert-fields")
-            .w_full()
-            .gap(ALERT_GAP) // space-y-3
+        layout::stack("widget-editor-alert-fields", ALERT_GAP) // space-y-3
             .child(self.alert_column_block(k, dark))
             .child(self.alert_operator_block(k, layer))
             .child(self.alert_threshold_block(k, dark))
@@ -710,25 +609,14 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The alert metric column `Input` (placeholder `v`).
     fn alert_column_block(&self, k: &Kit, dark: bool) -> El {
-        let mut field = TextField::new(
-            "widget-editor-alert-column-field",
-            &self.state.alert_column_edit,
-        )
-        .text_style(MONO_INPUT)
-        .height(INPUT_H)
-        .w_full()
-        .placeholder("v");
-        match &self.state_fn {
-            Some(state_fn) => {
-                let edit_fn = Rc::clone(state_fn);
-                field = field.on_edit(move |s: &mut S| &mut edit_fn(s).alert_column_edit);
-                let change_fn = Rc::clone(state_fn);
-                field = field.on_change(move |s: &mut S, _tx: &mut Tx| {
-                    change_fn(s).apply_alert_column_text();
-                });
-            }
-            None => field = field.disabled(true),
-        }
+        let field = self
+            .input(
+                "widget-editor-alert-column-field",
+                &self.state.alert_column_edit,
+                |s| &mut s.alert_column_edit,
+                WidgetEditorDrawerState::apply_alert_column_text,
+            )
+            .placeholder("v");
         label_block(
             "widget-editor-alert-column",
             t("dashboard.alertColumn"),
@@ -739,27 +627,18 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The operator select — the raw React labels (`>`, `>=`, …).
     fn alert_operator_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let options: Vec<(String, String)> = ALERT_OPS
-            .iter()
-            .map(|op| (op.as_str().to_owned(), op.as_str().to_owned()))
-            .collect();
-        let current = self
-            .state
-            .draft
-            .alert
-            .as_ref()
-            .map(|alert| alert.op.as_str().to_owned());
-        let select = self.select_field(
+        let field = Select::new(
             "widget-editor-alert-operator-select",
-            options,
-            current.as_deref(),
-            None,
-            None,
-            WidgetEditorSelect::AlertOperator,
-            |state, value| state.set_alert_operator(AlertOperatorVm::from_str(value)),
-            k,
-            layer,
+            &ALERT_OPS.map(|item| item.as_str()),
+        )
+        .current(
+            self.state
+                .draft
+                .alert
+                .as_ref()
+                .map(|value| value.op.as_str()),
         );
+        let select = self.select_field(WidgetEditorSelect::AlertOperator, field, k, layer);
         label_block(
             "widget-editor-alert-operator",
             t("dashboard.alertOperator"),
@@ -770,24 +649,12 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// The threshold `Input type="number"`.
     fn alert_threshold_block(&self, k: &Kit, dark: bool) -> El {
-        let mut field = TextField::new(
+        let field = self.input(
             "widget-editor-alert-threshold-field",
             &self.state.threshold_edit,
-        )
-        .text_style(MONO_INPUT)
-        .height(INPUT_H)
-        .w_full();
-        match &self.state_fn {
-            Some(state_fn) => {
-                let edit_fn = Rc::clone(state_fn);
-                field = field.on_edit(move |s: &mut S| &mut edit_fn(s).threshold_edit);
-                let change_fn = Rc::clone(state_fn);
-                field = field.on_change(move |s: &mut S, _tx: &mut Tx| {
-                    change_fn(s).apply_threshold_text();
-                });
-            }
-            None => field = field.disabled(true),
-        }
+            |s| &mut s.threshold_edit,
+            WidgetEditorDrawerState::apply_threshold_text,
+        );
         label_block(
             "widget-editor-alert-threshold",
             t("dashboard.alertThreshold"),
@@ -798,65 +665,33 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     // ---- the shared select -----------------------------------------------------
 
-    /// One kit select over `(label, value)` pairs. `apply` is the value
-    /// applier the choose handler runs through the state projection; every
-    /// `set_*` applier closes the listbox, as React's `ui/Select` does.
-    /// Without the projection the handlers are no-ops — the presses land
-    /// nothing (the tile precedent).
+    /// A choice always updates the same field that owns the listbox.
     fn select_field(
         &self,
-        key: &str,
-        options: Vec<(String, String)>,
-        current: Option<&str>,
-        placeholder: Option<&str>,
-        width: Option<f32>,
         which: WidgetEditorSelect,
-        apply: fn(&mut WidgetEditorDrawerState, &str),
+        field: Select,
         k: &Kit,
         layer: &mut Vec<El>,
     ) -> El {
-        let labels: Vec<&str> = options.iter().map(|(label, _)| label.as_str()).collect();
-        let values: Vec<&str> = options.iter().map(|(_, value)| value.as_str()).collect();
-        // The trigger shows the MATCHED OPTION'S LABEL, not the wire value —
-        // React's `ui/Select` renders the option label for the current
-        // value (the batch_export / history_filter_bar ruling). An unmatched
-        // value falls back to showing itself.
-        let current_label = current.map(|value| {
-            options
-                .iter()
-                .find(|(_, v)| v == value)
-                .map(|(label, _)| label.as_str())
-                .unwrap_or(value)
-                .to_owned()
-        });
-        let mut select = Select::new(key, &labels)
-            .values(&values)
-            .current(current_label.as_deref())
-            .open(self.state.open_select == Some(which));
-        if let Some(placeholder) = placeholder {
-            select = select.placeholder(placeholder);
-        }
-        if let Some(width) = width {
-            select = select.width(width);
-        }
+        let mut select = field.open(self.state.open_select == Some(which));
         // The kit's contract: an enabled select must be able to open (the
         // handlers no-op without the projection).
         let toggle = self.state_fn.clone();
         select = select.on_toggle(move |s: &mut S| {
-            if let Some(state_fn) = &toggle {
-                state_fn(s).toggle_select(which);
+            if let Some(form) = toggle.as_ref().and_then(|get| get(s).ok()) {
+                form.toggle_select(which);
             }
         });
         let close = self.state_fn.clone();
         select = select.on_close(move |s: &mut S| {
-            if let Some(state_fn) = &close {
-                state_fn(s).close_select();
+            if let Some(form) = close.as_ref().and_then(|get| get(s).ok()) {
+                form.close_select();
             }
         });
         let choose = self.state_fn.clone();
         select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-            if let Some(state_fn) = &choose {
-                apply(state_fn(s), value);
+            if let Some(form) = choose.as_ref().and_then(|get| get(s).ok()) {
+                form.choose(which, value);
             }
         });
         select.build(k, layer)
@@ -867,15 +702,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 /// caption above the control (the caption carries `{key}-label` so audits
 /// can read it).
 fn label_block(key: &str, label: &str, k: &Kit, control: El) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .gap(LABEL_GAP) // space-y-1
+    layout::stack(key, LABEL_GAP) // space-y-1
         .child(
-            text(label)
-                .key(format!("{key}-label"))
-                .font(type_xs())
-                .color(k.c.text_muted), // text-fg-muted
+            k.muted_text(label, type_xs()).key(format!("{key}-label")), // text-fg-muted
         )
         .child(control)
 }

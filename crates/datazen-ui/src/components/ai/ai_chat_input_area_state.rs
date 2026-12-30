@@ -11,7 +11,6 @@
 // The panel view (a later T009 slice) is the production consumer; until it
 // lands the component tests are the only callers, so the dead-code lint is
 // silenced here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
 use rune::TextEdit;
 
@@ -35,9 +34,8 @@ impl AiLoadedSkill {
         }
     }
 
-    pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.id = Some(id.into());
-        self
+    crate::ui::setters! {
+        pub id: impl Into<String> => Into::into => Some;
     }
 
     /// React's chip key: `skill.id ?? skill.name`.

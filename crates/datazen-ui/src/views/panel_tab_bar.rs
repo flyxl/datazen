@@ -26,8 +26,10 @@
 //! then every reusable item carries a per-item `#[allow(dead_code)]` with this
 //! removal stage.
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
+use crate::ui::layout::Flexible;
 use rune::{el, icon, row, text, Color, El, Key, KeyEvent, Tx};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant};
 
@@ -35,6 +37,7 @@ use crate::i18n::t;
 use crate::icons::{
     ICON_CONNECTIONS, ICON_LAYOUT, ICON_REFRESH, ICON_SETTINGS, ICON_TABLE, ICON_TERMINAL, ICON_X,
 };
+use crate::ui::bind_action as emit;
 use crate::ui::kit::kit;
 
 const ROOT: &str = "panel-tab-bar";
@@ -43,7 +46,6 @@ pub const BAR_HEIGHT: f32 = 48.0;
 const UNDERLINE_HEIGHT: f32 = 2.0;
 
 /// React's `Panel['type']` union (the variants that render an icon/label).
-#[allow(dead_code)] // VM mirror; consumed by the label/icon helpers and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PanelType {
     Table,
@@ -62,7 +64,6 @@ pub enum PanelType {
 
 impl PanelType {
     /// React `getPanelShortLabel` for panel types whose label is a locale key.
-    #[allow(dead_code)] // pure helper; consumed by tab_label and the tests.
     pub fn localized_short(self) -> Option<&'static str> {
         match self {
             Self::CreateTable => Some("common.newTable"),
@@ -76,7 +77,6 @@ impl PanelType {
     }
 
     /// Closest registry glyph for React's `ThemedIcon` id (see module docs).
-    #[allow(dead_code)] // pure helper; consumed by the tab builder and tests.
     pub fn icon(self) -> &'static rune::Icon {
         match self {
             Self::Table | Self::View | Self::CreateTable | Self::DbObject => &ICON_TABLE,
@@ -91,7 +91,6 @@ impl PanelType {
 
 /// Host-owned projection of one React `Panel` plus the session database the
 /// tab label may fall back to.
-#[allow(dead_code)] // VM surface; supplied by the connection-page host.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PanelTabVm {
     pub id: String,
@@ -107,7 +106,6 @@ impl PanelTabVm {
     /// React `getPanelTabLabel`: `connection · database · object`, with the
     /// database omitted when unknown and the object from a locale key for the
     /// fixed panel types.
-    #[allow(dead_code)] // pure helper; consumed by the tab builder and tests.
     pub fn tab_label(&self) -> String {
         let short = self
             .panel_type
@@ -133,7 +131,6 @@ impl PanelTabVm {
 }
 
 /// Discrete interactions the strip asks the host to apply to `S`.
-#[allow(dead_code)] // host port; remove when the connection-page host lands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PanelTabAction {
     Select(String),
@@ -143,18 +140,6 @@ pub enum PanelTabAction {
 
 type ActionFn<S> = Rc<dyn Fn(&mut S, PanelTabAction) + 'static>;
 
-fn emit<S: 'static>(
-    on_action: &Option<ActionFn<S>>,
-    action: PanelTabAction,
-) -> impl Fn(&mut S) + Clone {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 /// A zero-size, inert marker carrying a React `data-testid` that has no Rune
 /// element of its own. Keeps React's observable keys without colliding with
 /// the per-id keys used to drive keyboard focus.
@@ -163,7 +148,6 @@ fn react_key(key: &str) -> El {
 }
 
 /// Build the strip, or `None` when React would `return null` (no panels).
-#[allow(dead_code)] // consumer: the connection-page host (not landed).
 pub fn build<S: 'static>(
     panels: &[PanelTabVm],
     active_panel_id: Option<&str>,
@@ -179,8 +163,7 @@ pub fn build<S: 'static>(
         .key("panel-tab-list")
         .role("tablist")
         .label(t("panel.tabListLabel"))
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .scroll_x()
         .items_stretch();
     for (index, panel) in panels.iter().enumerate() {
@@ -194,16 +177,14 @@ pub fn build<S: 'static>(
         ));
     }
     Some(
-        row()
-            .key(ROOT)
-            .w_full()
+        crate::ui::layout::full_row(ROOT)
             .h(BAR_HEIGHT)
             .shrink()
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .border_layout()
             .items_stretch()
-            .child(list.grow(1.0).min_w(0.0)),
+            .child(list.flex_width()),
     )
 }
 
@@ -269,8 +250,7 @@ fn build_tab<S: 'static>(
         .control_size(ControlSize::Mini)
         .label(t("panel.closeTab").replace("{title}", &label))
         .on_press(emit(on_action, PanelTabAction::Close(panel.id.clone())))
-        .build(k)
-        .key(close_key);
+        .build_keyed(k, close_key);
 
     let mut tab = row()
         .key(format!("panel-tab-{}", panel.id))

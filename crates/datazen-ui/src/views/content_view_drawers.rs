@@ -29,12 +29,14 @@
 //! `conn-detail-readonly-reason`, `conn-detail-row-<n>`,
 //! `conn-kv-key-props-sidebar`, `conn-ai-*`.
 
+use crate::ui::layout::Flexible;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{col, row, text, El};
 
 use crate::i18n::t;
+use crate::ui::bind_action as emit;
 #[path = "content_view_drawers_logic.rs"]
 pub mod logic;
 
@@ -47,7 +49,6 @@ const AI: &str = "content-view-ai";
 const AI_CLOSE: &str = "content-view-ai-close";
 
 /// Host calls a press asks for. No IPC happens in this module.
-#[allow(dead_code)] // host port surface; remove when the panel-store view track wires it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawerAction {
     CloseDetail,
@@ -72,7 +73,6 @@ pub enum DrawerAction {
 type ActionFn<S> = Rc<dyn Fn(&mut S, DrawerAction) + 'static>;
 
 /// The snapshot the host fills for one frame.
-#[allow(dead_code)] // VM surface; consumed by build and the tests.
 #[derive(Clone, Debug)]
 pub struct DrawerState {
     pub detail_open: bool,
@@ -102,7 +102,6 @@ pub struct DrawerState {
     pub kv_selected_key: Option<String>,
 }
 
-#[allow(dead_code)] // VM surface; consumed by build and the tests.
 impl Default for DrawerState {
     fn default() -> Self {
         Self {
@@ -128,7 +127,6 @@ impl Default for DrawerState {
 }
 
 /// The answers a render derived, observable for tests and the host.
-#[allow(dead_code)] // VM surface; consumed by the tests.
 #[derive(Clone, Debug, Default)]
 pub struct DrawerFacts {
     pub auto_context: Option<AutoContext>,
@@ -139,13 +137,11 @@ pub struct DrawerFacts {
 
 impl DrawerState {
     /// React `detailPanelApplicable && detailOpen`.
-    #[allow(dead_code)] // VM surface; consumed by build and the tests.
     pub fn show_detail(&self) -> bool {
         self.detail_open && self.detail_panel_applicable
     }
 
     /// React `aiChatOpen && dbSessionId`.
-    #[allow(dead_code)] // VM surface; consumed by build and the tests.
     pub fn show_ai(&self) -> bool {
         self.ai_chat_open && self.has_db_session
     }
@@ -219,7 +215,6 @@ impl DrawerState {
 }
 
 /// Render the drawers into `layer`, or mount nothing when both are closed.
-#[allow(dead_code)] // consumer: content_view composition (wired by T245).
 pub fn build<S: 'static>(
     state: &DrawerState,
     on_action: Option<ActionFn<S>>,
@@ -255,26 +250,13 @@ pub fn build<S: 'static>(
     layer.push(root);
 }
 
-fn emit<S: 'static>(on_action: &Option<ActionFn<S>>, action: DrawerAction) -> impl Fn(&mut S) {
-    let callback = on_action.clone();
-    move |s: &mut S| {
-        if let Some(callback) = &callback {
-            callback(s, action.clone());
-        }
-    }
-}
-
 fn close_button<S: 'static>(
     key: &str,
     action: DrawerAction,
     on_action: &Option<ActionFn<S>>,
 ) -> El {
-    row()
-        .key(key)
-        .role("button")
+    crate::ui::button::action(key, "Close")
         .radius(crate::ui::BUTTON_RADIUS)
-        .label("Close")
-        .focusable(true)
         .w(20.0)
         .h(20.0)
         .center()
@@ -311,8 +293,7 @@ fn detail_drawer<S: 'static>(
     let mut panel = col()
         .key(DETAIL)
         .label(t("detail.title"))
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .h(160.0)
         .gap(8.0);
 
@@ -347,7 +328,7 @@ fn detail_drawer<S: 'static>(
                 on_action,
             )))
             .build(dark, &mut Vec::new());
-        return panel.grow(1.0).min_h(0.0).children(detail);
+        return panel.flex_height().children(detail);
     }
     panel = panel.child(text(t("detail.title")).key("conn-detail-title").wrap());
     for (index, (name, value)) in facts.detail_row.iter().enumerate() {
@@ -397,8 +378,7 @@ fn ai_drawer<S: 'static>(
         .w(width)
         .shrink()
         .min_w(0.0)
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .gap(8.0);
     if let Some(context) = &facts.auto_context {
         aside = aside.child(render_auto_context(context));
@@ -409,7 +389,7 @@ fn ai_drawer<S: 'static>(
 }
 
 fn render_auto_context(context: &AutoContext) -> El {
-    let mut root = col().key("conn-ai-auto-context").w_full().gap(4.0);
+    let mut root = crate::ui::layout::stack("conn-ai-auto-context", 4.0);
     if let Some(sql) = &context.editor_sql {
         root = root.child(text(sql.clone()).key("conn-ai-auto-sql").wrap());
     }
@@ -445,7 +425,6 @@ fn render_auto_context(context: &AutoContext) -> El {
 }
 
 /// The split helper the composition layer calls: the drawer's two gates.
-#[allow(dead_code)] // composition helper; remove when the panel-store view lands.
 pub fn any_open(state: &DrawerState) -> bool {
     state.show_detail() || state.show_ai()
 }

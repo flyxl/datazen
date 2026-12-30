@@ -46,7 +46,7 @@ pub fn parse_info_sections(raw: &str) -> Vec<(String, Vec<(String, String)>)> {
     sections
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemorySample {
     pub key: String,
@@ -60,10 +60,11 @@ pub struct MemorySample {
     pub ttl_ms: Option<i64>,
     /// The key vanished between the `SCAN` that found it and the field read —
     /// a distinguishable empty state, not an error.
+    #[serde(default)]
     pub missing: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemorySampleResult {
     pub samples: Vec<MemorySample>,
@@ -429,8 +430,9 @@ mod tests {
 
     #[test]
     fn info_reply_preserves_the_exact_server_error_code() {
-        let reply = redis::parse_redis_value(b"-NOPERM this user has no permissions to run 'info'\r\n")
-            .expect("valid raw RESP error");
+        let reply =
+            redis::parse_redis_value(b"-NOPERM this user has no permissions to run 'info'\r\n")
+                .expect("valid raw RESP error");
         let error = decode_info_reply(reply).unwrap_err();
         assert_eq!(error.code(), Some("NOPERM"));
         assert!(error.to_string().starts_with("NOPERM: "));
@@ -439,7 +441,9 @@ mod tests {
             "redis_version:8.0.2",
         );
         assert_eq!(
-            decode_info_reply(redis::Value::Array(Vec::new())).unwrap_err().kind(),
+            decode_info_reply(redis::Value::Array(Vec::new()))
+                .unwrap_err()
+                .kind(),
             redis::ErrorKind::TypeError,
         );
     }

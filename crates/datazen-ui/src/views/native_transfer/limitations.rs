@@ -1,14 +1,15 @@
-use datazen_ui_api::native_transfer::MigrationOperation;
-use rune::{col, row, text, El, Key, Mods, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
+use rune::{col, row, El, Key, Mods, TextStyle, Tx};
+use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     native_transfer_state::NativeTool,
     state_def::AppState,
     ui::{
-        dialog::{focused_enter, Dialog},
-        kit::kit,
+        dialog::{on_activate, Dialog},
         toggle::Checkbox,
     },
     views::{
@@ -17,16 +18,18 @@ use crate::{
     },
 };
 
-fn operation(tool: NativeTool) -> Option<MigrationOperation> {
+fn items(tool: NativeTool) -> Option<&'static [&'static str]> {
     match tool {
-        NativeTool::Transfer => Some(MigrationOperation::DataTransfer),
-        NativeTool::SchemaDiff => Some(MigrationOperation::SchemaDiff),
+        NativeTool::Transfer => Some(&TRANSFER_LIMITATION_KEYS),
+        NativeTool::SchemaDiff => Some(&SCHEMA_DIFF_LIMITATION_KEYS),
         NativeTool::SyncPreview => None,
     }
 }
 
 pub(crate) fn open(state: &mut AppState) {
-    state.native_transfer.limitations = operation(state.native_transfer.tool)
+    let tool = state.native_transfer.tool;
+    state.native_transfer.limitations = items(tool)
+        .map(|_| tool.wizard().operation)
         .filter(|&tool| !state.desktop.migration_limitations_dismissed(tool))
         .map(|_| false);
 }
@@ -36,33 +39,20 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let tool = state.native_transfer.tool;
-    let Some(operation) = operation(tool) else {
+    let Some(items) = items(tool) else {
         return;
     };
-    let (prefix, title, dismiss, items): (_, _, _, &[&str]) = match tool {
-        NativeTool::Transfer => (
-            "data-transfer",
-            "transfer.limitations.title",
-            "transfer.limitations.dontShowAgain",
-            &TRANSFER_LIMITATION_KEYS,
-        ),
-        NativeTool::SchemaDiff => (
-            "schema-diff",
-            "schemaDiff.limitations.title",
-            "schemaDiff.limitations.dontShowAgain",
-            &SCHEMA_DIFF_LIMITATION_KEYS,
-        ),
-        NativeTool::SyncPreview => return,
-    };
+    let spec = tool.wizard();
+    let prefix = spec.prefix;
+    let operation = spec.operation;
+    let title = format!("{}.limitations.title", spec.domain);
+    let dismiss = format!("{}.limitations.dontShowAgain", spec.domain);
     let panel = format!("{prefix}-limitations-dialog");
     let close_key = format!("{prefix}-limitations-close");
     let dismiss_key = format!("{prefix}-limitations-dismiss");
-    let mut appearance = kit(dark).clone();
-    appearance.c.bg_base = appearance.c.surface_weak;
-    appearance.c.bg_icon_button_contrast = appearance.c.bg_accent;
-    appearance.c.submit_highlight = appearance.c.bg_accent.alpha(0.0);
+    let appearance = crate::ui::kit::dialog_kit(dark);
     let k = &appearance;
-    let style = TextStyle::new(14.0, 400.0).lh(20.0);
+    let style = crate::ui::typography::BODY;
     let toggle = move |state: &mut AppState| {
         if state.native_transfer.tool == tool {
             if let Some(remember) = state.native_transfer.limitations.as_mut() {
@@ -83,12 +73,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         let focus = if state.in_migration_child_window() {
             format!("{prefix}-source-connection-field-trigger")
         } else {
-            match tool {
-                NativeTool::Transfer => "native-tool-transfer",
-                NativeTool::SchemaDiff => "native-tool-schema-diff",
-                NativeTool::SyncPreview => return,
-            }
-            .to_owned()
+            spec.launcher.to_owned()
         };
         tx.return_focus(focus, tx.by_keys() || tx.focus_visible());
     };
@@ -97,21 +82,14 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         row()
             .w_full()
             .gap(8.0)
-            .child(text("•").font(style).color(k.c.text_muted).w(8.0))
-            .child(
-                text(t(key))
-                    .font(style)
-                    .color(k.c.text_muted)
-                    .min_w(0.0)
-                    .grow(1.0)
-                    .wrap(),
-            )
+            .child(k.muted_text("•", style).w(8.0))
+            .child(k.muted_text(t(key), style).min_w(0.0).grow(1.0).wrap())
     }));
     let mut checkbox_kit = k.clone();
     checkbox_kit.ty.text_xsmall = style;
     checkbox_kit.c.text_muted = k.c.text_base;
     let checkbox = Checkbox::new(dismiss_key, remember)
-        .label(t(dismiss))
+        .label(t(&dismiss))
         .on_toggle(toggle)
         .build(&checkbox_kit)
         // On macOS, Rune includes controls with their own keyboard action
@@ -127,19 +105,14 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             true
         });
     let button_label = t("common.close");
-    let button = Button::new(button_label)
-        .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::Large)
+    let button = button::large(button_label, ButtonVariant::Submit)
         .label_with(move |_, ink| {
-            text(button_label)
-                .font(TextStyle::new(13.0, 600.0).lh(20.0))
-                .color(ink)
+            styled_text(button_label, TextStyle::new(13.0, 600.0).lh(20.0), ink)
         })
-        .build(k)
-        .key(close_key.clone())
+        .build_keyed(k, close_key.clone())
         .h(36.0)
         .px(18.0);
-    Dialog::new(panel, t(title))
+    Dialog::new(panel, t(&title))
         .open(true)
         .fit()
         .body_max_height(420.0)
@@ -148,14 +121,11 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .footer_pad((21.0, 12.0))
         .footer_height(61.0)
         .child(
-            col()
-                .key(format!("{prefix}-limitations"))
-                .w_full()
-                .gap(12.0)
+            crate::ui::layout::stack(format!("{prefix}-limitations"), 12.0)
                 .child(bullets)
                 .child(checkbox),
         )
-        .footer(focused_enter(button.on_press_tx(close), close_key, close))
+        .footer(on_activate(button, close_key, close))
         .on_close_tx_with_focused_enter(close)
         .build(k, layer);
 }

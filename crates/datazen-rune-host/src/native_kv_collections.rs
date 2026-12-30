@@ -1,9 +1,16 @@
 //! Bounded native views and guarded edits for aggregate values.
+use super::ENGINE;
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver};
+use datazen_driver_bundle::key_value::{
+    replies::{self, Collection},
+    requests as kv,
+};
 use datazen_ui_api::native_kv::{
     KvCollectionPreview, KvListPage, KvStreamPreviewRow, KV_LIST_MAX_OFFSET, KV_LIST_PAGE_SIZE,
 };
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
 use super::{call, clip, editable, KvCollectionEdit};
 
@@ -14,145 +21,96 @@ pub(super) async fn preview(
     handle: &ConnectionHandle,
     db: u32,
     key: &str,
-    kind: &str,
+    kind: Collection,
 ) -> Result<(String, CollectionEdits, Option<KvCollectionPreview>, bool), String> {
-    let (command, args) = match kind {
-        "list" => (
-            "list_range",
-            json!({"dbIndex":db,"key":key,"start":0,"stop":KV_LIST_PAGE_SIZE}),
-        ),
-        "set" => (
-            "set_scan",
-            json!({"dbIndex":db,"key":key,"cursor":0,"count":16}),
-        ),
-        "zset" => (
-            "zset_scan",
-            json!({"dbIndex":db,"key":key,"cursor":0,"count":16}),
-        ),
-        "stream" => (
-            "xrange",
-            json!({"dbIndex":db,"key":key,"start":"-","end":"+","count":16}),
-        ),
-        "ReJSON-RL" => (
-            "json_get",
-            json!({"dbIndex":db,"key":key,"path":"$","raw":true}),
-        ),
-        _ => return Err("Unexpected Redis value type.".into()),
-    };
-    let mut data = call(driver, handle, command, args).await?;
-    // The extra LRANGE item is navigation evidence only. Never include it
-    // in the displayed summary, the typed rows, or the edit choices.
-    let list_has_next = kind == "list" && list_response(&data, 0).is_some_and(|page| page.has_next);
-    if kind == "list" {
-        if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
-            items.truncate(KV_LIST_PAGE_SIZE);
-        }
-    }
+    let request = kind.request(db, key, KV_LIST_PAGE_SIZE);
+    let mut data = call(driver, handle, request).await?;
+    let list_has_next =
+        kind == Collection::List && replies::trim_list(&mut data, KV_LIST_PAGE_SIZE);
     let typed = display_rows(kind, &data);
+    use KvCollectionEdit as Edit;
     let mut edits = Vec::new();
+    let empty_input = |label: String, target| (label, target, String::new());
+    let mut summary = &data;
+    let rows = kind
+        .rows(&data)
+        .unwrap_or_default()
+        .iter()
+        .take(DISPLAY_ROWS);
     match kind {
-        "list" => {
-            if let Some(items) = data["items"].as_array() {
-                for (i, item) in items.iter().take(16).enumerate() {
-                    if let Some(value) = item.as_str().filter(|v| editable(v)) {
-                        edits.push((
-                            format!("Edit index {i}"),
-                            KvCollectionEdit::ListIndex(i),
-                            value.into(),
-                        ));
-                    }
+        Collection::List => {
+            let first = rows.clone().next().and_then(editable_text);
+            for (i, item) in rows.enumerate() {
+                if let Some(value) = editable_text(item) {
+                    edits.push((format!("Edit index {i}"), Edit::ListIndex(i), value.into()));
                 }
             }
-            edits.push((
-                "Append list item".into(),
-                KvCollectionEdit::ListAppend,
-                String::new(),
-            ));
-            if let Some(first) = data["items"]
-                .get(0)
-                .and_then(Value::as_str)
-                .filter(|v| editable(v))
-            {
-                edits.push((
+            edits.push(empty_input("Append list item".into(), Edit::ListAppend));
+            if let Some(first) = first {
+                edits.push(empty_input(
                     format!("Remove list head {} (type REMOVE)", clip(first)),
-                    KvCollectionEdit::ListRemoveHead(first.into()),
-                    String::new(),
+                    Edit::ListRemoveHead(first.into()),
                 ));
             }
         }
-        "set" => {
-            edits.push(("Add member".into(), KvCollectionEdit::SetAdd, String::new()));
-            for member in data["members"].as_array().into_iter().flatten().take(16) {
-                if let Some(member) = member.as_str().filter(|v| editable(v)) {
-                    edits.push((
-                        format!("Remove Set member {} (type REMOVE)", clip(member)),
-                        KvCollectionEdit::SetRemove(member.into()),
-                        String::new(),
-                    ));
-                }
+        Collection::Set => {
+            edits.push(empty_input("Add member".into(), Edit::SetAdd));
+            for member in rows.filter_map(editable_text) {
+                edits.push(empty_input(
+                    format!("Remove Set member {} (type REMOVE)", clip(member)),
+                    Edit::SetRemove(member.into()),
+                ));
             }
         }
-        "zset" => {
-            if let Some(items) = data["members"].as_array() {
-                for item in items.iter().take(16) {
-                    if let (Some(member), Some(score)) =
-                        (item["member"].as_str(), item["score"].as_f64())
-                    {
-                        if editable(member) && score.is_finite() {
-                            edits.push((
-                                format!("Edit score: {}", clip(member)),
-                                KvCollectionEdit::SortedSetScore(member.into()),
-                                score.to_string(),
-                            ));
-                        }
-                    }
-                }
+        Collection::SortedSet => {
+            let members = rows.filter_map(|item| {
+                let (member, score) = replies::scored_member(item)?;
+                let score = score.as_f64()?;
+                (editable(member) && score.is_finite()).then_some((member, score))
+            });
+            // Keep the score edits ahead of the removals.
+            for (member, score) in members.clone() {
+                edits.push((
+                    format!("Edit score: {}", clip(member)),
+                    Edit::SortedSetScore(member.into()),
+                    score.to_string(),
+                ));
             }
-            for item in data["members"].as_array().into_iter().flatten().take(16) {
-                if let (Some(member), Some(score)) =
-                    (item["member"].as_str(), item["score"].as_f64())
-                {
-                    if editable(member) && score.is_finite() {
-                        edits.push((
-                            format!("Remove ZSet member {} (type REMOVE)", clip(member)),
-                            KvCollectionEdit::SortedSetRemove {
-                                member: member.into(),
-                                score: score.to_string(),
-                            },
-                            String::new(),
-                        ));
-                    }
-                }
+            for (member, score) in members {
+                edits.push(empty_input(
+                    format!("Remove ZSet member {} (type REMOVE)", clip(member)),
+                    Edit::SortedSetRemove {
+                        member: member.into(),
+                        score: score.to_string(),
+                    },
+                ));
             }
-            edits.push((
+            edits.push(empty_input(
                 "Add member as member=score".into(),
-                KvCollectionEdit::SortedSetAdd,
-                String::new(),
+                Edit::SortedSetAdd,
             ));
         }
-        "stream" => edits.push((
-            "Append field=value".into(),
-            KvCollectionEdit::StreamAppend,
-            String::new(),
-        )),
-        "ReJSON-RL" => {
-            if let Some(value) = data["rawText"].as_str().filter(|v| editable(v)) {
-                edits.push((
-                    "Edit JSON document".into(),
-                    KvCollectionEdit::JsonRoot,
-                    value.into(),
-                ));
-            }
-            data = data["value"].take();
+        Collection::Stream => {
+            edits.push(empty_input("Append field=value".into(), Edit::StreamAppend))
         }
-        _ => {}
+        Collection::Document => {
+            let (document, raw) = replies::document(&data);
+            summary = document;
+            if let Some(value) = raw.filter(|value| editable(value)) {
+                edits.push(("Edit JSON document".into(), Edit::JsonRoot, value.into()));
+            }
+        }
     }
     Ok((
-        clip(&serde_json::to_string_pretty(&data).unwrap_or_default()),
+        clip(&serde_json::to_string_pretty(summary).unwrap_or_default()),
         edits,
         typed,
         list_has_next,
     ))
+}
+
+fn editable_text(item: &Value) -> Option<&str> {
+    item.as_str().filter(|value| editable(value))
 }
 
 fn list_stop(offset: usize) -> Option<usize> {
@@ -163,20 +121,16 @@ fn list_stop(offset: usize) -> Option<usize> {
 }
 
 fn list_response(data: &Value, offset: usize) -> Option<KvListPage> {
-    let items = data.get("items")?.as_array()?;
-    if items.len() > KV_LIST_PAGE_SIZE + 1 || items.iter().any(|value| !value.is_string()) {
-        return None;
-    }
+    let (items, more) = replies::list_page(data, KV_LIST_PAGE_SIZE)?;
     let rows = items
         .iter()
-        .take(KV_LIST_PAGE_SIZE)
         .enumerate()
         .map(|(index, item)| Some((offset.checked_add(index)?, display_cell(item.as_str()?))))
         .collect::<Option<Vec<_>>>()?;
     Some(KvListPage {
         offset,
         rows,
-        has_next: offset < KV_LIST_MAX_OFFSET && items.len() == KV_LIST_PAGE_SIZE + 1,
+        has_next: offset < KV_LIST_MAX_OFFSET && more,
     })
 }
 
@@ -187,75 +141,51 @@ pub(super) async fn list_page(
     key: &str,
     offset: usize,
 ) -> Result<KvListPage, String> {
-    let stop = list_stop(offset).ok_or("Redis List page is outside the browsing limit.")?;
-    let data = call(
-        driver,
-        handle,
-        "list_range",
-        json!({"dbIndex": db, "key": key, "start": offset, "stop": stop}),
-    )
-    .await?;
-    list_response(&data, offset).ok_or_else(|| "Redis returned an invalid List page.".into())
+    let stop = list_stop(offset)
+        .ok_or_else(|| format!("{ENGINE} List page is outside the browsing limit."))?;
+    let data = call(driver, handle, kv::list_range(db, key, offset, stop)).await?;
+    list_response(&data, offset).ok_or_else(|| format!("{ENGINE} returned an invalid List page."))
 }
 
 // SCAN COUNT is a hint; the presentation budget still applies even when
-// Redis returns more than requested. Do not use these rows for writes.
-const DISPLAY_ROWS: usize = 16;
+// the provider returns more than requested. Do not use these rows for writes.
+pub(super) const DISPLAY_ROWS: usize = 16;
 const DISPLAY_FIELDS: usize = 16;
 const DISPLAY_CELL_CHARS: usize = 128;
 
-fn display_cell(value: &str) -> String {
-    let mut chars = value.chars();
-    let mut text: String = chars.by_ref().take(DISPLAY_CELL_CHARS).collect();
-    if chars.next().is_some() {
-        text.push('…');
-    }
-    text
+pub(super) fn display_cell(value: &str) -> String {
+    super::clip_chars(value, DISPLAY_CELL_CHARS, "…")
 }
 
-fn display_rows(kind: &str, data: &Value) -> Option<KvCollectionPreview> {
+fn display_rows(kind: Collection, data: &Value) -> Option<KvCollectionPreview> {
     use KvCollectionPreview::{List, Set, Stream, ZSet};
-    let name = match kind {
-        "list" => "items",
-        "set" | "zset" => "members",
-        "stream" => "entries",
-        _ => return None,
-    };
-    let rows = data.get(name)?.as_array()?.iter().take(DISPLAY_ROWS);
+    let rows = kind.rows(data)?.iter().take(DISPLAY_ROWS);
     // A present empty array is a legitimate empty preview. Malformed rows
     // are not silently omitted or coerced: keep the prior summary instead.
     Some(match kind {
-        "list" => List(
+        Collection::List => List(
             rows.enumerate()
                 .map(|(index, row)| Some((index, display_cell(row.as_str()?))))
                 .collect::<Option<Vec<_>>>()?,
         ),
-        "set" => Set(rows
+        Collection::Set => Set(rows
             .map(|row| Some(display_cell(row.as_str()?)))
             .collect::<Option<Vec<_>>>()?),
-        "zset" => ZSet(
+        Collection::SortedSet => ZSet(
             rows.map(|row| {
-                let member = display_cell(row.get("member")?.as_str()?);
-                let score = row.get("score")?.as_number()?.to_string();
-                Some((member, score))
+                let (member, score) = replies::scored_member(row)?;
+                Some((display_cell(member), score.to_string()))
             })
             .collect::<Option<Vec<_>>>()?,
         ),
-        "stream" => Stream(
+        Collection::Stream => Stream(
             rows.map(|row| {
-                let id = display_cell(row.get("id")?.as_str()?);
-                let fields = row
-                    .get("fields")?
-                    .as_object()?
-                    .iter()
-                    .take(DISPLAY_FIELDS)
-                    .map(|(name, value)| Some((display_cell(name), display_cell(value.as_str()?))))
-                    .collect::<Option<Vec<_>>>()?;
+                let (id, fields) = replies::stream_entry(row, DISPLAY_FIELDS, display_cell)?;
                 Some(KvStreamPreviewRow { id, fields })
             })
             .collect::<Option<Vec<_>>>()?,
         ),
-        _ => return None,
+        Collection::Document => return None,
     })
 }
 
@@ -265,37 +195,28 @@ pub(super) fn edit_args(
     target: &KvCollectionEdit,
     expected: &str,
     value: &str,
-) -> Result<(&'static str, Value), String> {
+) -> Result<kv::Request, String> {
     Ok(match target {
-        KvCollectionEdit::ListIndex(index) if *index < 16 => (
-            "list_set",
-            json!({"dbIndex":db,"key":key,"index":index,"expectedValue":expected,"value":value}),
-        ),
+        KvCollectionEdit::ListIndex(index) if *index < KV_LIST_PAGE_SIZE => {
+            kv::replace_list_item(db, key, *index, expected, value)
+        }
         KvCollectionEdit::HashRemove { field, previous }
             if value == "REMOVE" && editable(field) && editable(previous) =>
         {
-            (
-                "hash_del",
-                json!({"dbIndex":db,"key":key,"fields":[field],"guardedField":field,"expectedValue":previous}),
-            )
+            kv::remove_hash_field(db, key, field, previous)
         }
-        KvCollectionEdit::ListRemoveHead(previous) if value == "REMOVE" && editable(previous) => (
-            "list_pop",
-            json!({"dbIndex":db,"key":key,"side":"left","expectedHead":previous}),
-        ),
-        KvCollectionEdit::SetRemove(member) if value == "REMOVE" && editable(member) => (
-            "set_remove",
-            json!({"dbIndex":db,"key":key,"members":[member],"guardedMember":member}),
-        ),
+        KvCollectionEdit::ListRemoveHead(previous) if value == "REMOVE" && editable(previous) => {
+            kv::remove_list_head(db, key, previous)
+        }
+        KvCollectionEdit::SetRemove(member) if value == "REMOVE" && editable(member) => {
+            kv::remove_member(db, key, member)
+        }
         KvCollectionEdit::SortedSetRemove { member, score }
             if value == "REMOVE"
                 && editable(member)
                 && score.parse::<f64>().is_ok_and(f64::is_finite) =>
         {
-            (
-                "zset_remove",
-                json!({"dbIndex":db,"key":key,"members":[member],"guardedMember":member,"expectedScore":score}),
-            )
+            kv::remove_scored_member(db, key, member, score)
         }
         KvCollectionEdit::HashRemove { .. }
         | KvCollectionEdit::ListRemoveHead(_)
@@ -303,19 +224,13 @@ pub(super) fn edit_args(
         | KvCollectionEdit::SortedSetRemove { .. } => {
             return Err("Type REMOVE to confirm this entry.".into());
         }
-        KvCollectionEdit::ListAppend => (
-            "list_push",
-            json!({"dbIndex":db,"key":key,"appendExistingOnly":true,"appendValue":value,"side":"right","values":[value]}),
-        ),
+        KvCollectionEdit::ListAppend => kv::append_list(db, key, value),
         KvCollectionEdit::HashAdd => {
             let (field, value) = value
                 .split_once('=')
                 .filter(|(f, _)| !f.is_empty())
                 .ok_or("Enter a Hash field as field=value.")?;
-            (
-                "hash_set",
-                json!({"dbIndex":db,"key":key,"createFieldOnly":true,"field":field,"value":value}),
-            )
+            kv::create_hash_field(db, key, field, value)
         }
         KvCollectionEdit::SortedSetAdd => {
             let (member, score) = value
@@ -328,16 +243,9 @@ pub(super) fn edit_args(
                 .ok()
                 .filter(|score| score.is_finite())
                 .ok_or("Enter a finite sorted-set score.")?;
-            (
-                "zset_add",
-                json!({"dbIndex":db,"key":key,"createMemberOnly":true,"existingMember":member,
-                    "newScore":score.to_string(),"members":[{"member":member,"score":score}]}),
-            )
+            kv::add_scored_member(db, key, member, score)
         }
-        KvCollectionEdit::SetAdd => (
-            "set_add",
-            json!({"dbIndex":db,"key":key,"members":[value],"existingMember":value}),
-        ),
+        KvCollectionEdit::SetAdd => kv::add_member(db, key, value),
         KvCollectionEdit::SortedSetScore(member) if editable(member) => {
             let score = value
                 .trim()
@@ -345,31 +253,21 @@ pub(super) fn edit_args(
                 .ok()
                 .filter(|v| v.is_finite())
                 .ok_or("Enter a finite sorted-set score.")?;
-            (
-                "zset_add",
-                json!({"dbIndex":db,"key":key,"members":[{"member":member,"score":score}],
-                "expectedScore":expected,"existingMember":member,"newScore":score.to_string()}),
-            )
+            kv::replace_score(db, key, member, score, expected)
         }
         KvCollectionEdit::StreamAppend => {
             let (field, value) = value
                 .split_once('=')
                 .filter(|(f, _)| !f.is_empty())
                 .ok_or("Enter a stream entry as field=value.")?;
-            (
-                "xadd",
-                json!({"dbIndex":db,"key":key,"fields":{(field):value},"existingField":field,"fieldValue":value}),
-            )
+            kv::append_stream_entry(db, key, field, value)
         }
         KvCollectionEdit::JsonRoot => {
             let _: Value =
                 serde_json::from_str(value).map_err(|_| "Enter a valid JSON document.")?;
-            (
-                "json_set",
-                json!({"dbIndex":db,"key":key,"path":"$","expectedDocument":expected,"value":value}),
-            )
+            kv::replace_document(db, key, expected, value)
         }
-        _ => return Err("Invalid existing Redis collection value.".into()),
+        _ => return Err(format!("Invalid existing {ENGINE} collection value.")),
     })
 }
 
@@ -382,8 +280,9 @@ mod tests {
         for value in ["", "member", "=2", "member=nan", "member=inf"] {
             assert!(edit_args(0, "z", &KvCollectionEdit::SortedSetAdd, "", value).is_err());
         }
-        let (cmd, args) =
-            edit_args(2, "z", &KvCollectionEdit::SortedSetAdd, "", "member=1.5").unwrap();
+        let (cmd, args) = edit_args(2, "z", &KvCollectionEdit::SortedSetAdd, "", "member=1.5")
+            .unwrap()
+            .into_parts();
         assert_eq!(cmd, "zset_add");
         assert_eq!(args["createMemberOnly"], true);
         assert_eq!(args["dbIndex"], 2);
@@ -439,18 +338,21 @@ mod display_rows_tests {
     #[test]
     fn typed_rows_preserve_list_indices_members_scores_and_stream_fields() {
         assert_eq!(
-            display_rows("list", &json!({"items":["alpha","beta"]})),
+            display_rows(Collection::List, &json!({"items":["alpha","beta"]})),
             Some(KvCollectionPreview::List(vec![
                 (0, "alpha".into()),
                 (1, "beta".into())
             ]))
         );
         assert_eq!(
-            display_rows("set", &json!({"members":["雪"],"cursor":39})),
+            display_rows(Collection::Set, &json!({"members":["雪"],"cursor":39})),
             Some(KvCollectionPreview::Set(vec!["雪".into()]))
         );
         assert_eq!(
-            display_rows("zset", &json!({"members":[{"member":"one","score":-4.25}]})),
+            display_rows(
+                Collection::SortedSet,
+                &json!({"members":[{"member":"one","score":-4.25}]})
+            ),
             Some(KvCollectionPreview::ZSet(vec![(
                 "one".into(),
                 "-4.25".into()
@@ -458,7 +360,7 @@ mod display_rows_tests {
         );
         assert_eq!(
             display_rows(
-                "stream",
+                Collection::Stream,
                 &json!({"entries":[{"id":"42-1","fields":{"x":"y"}}]})
             ),
             Some(KvCollectionPreview::Stream(vec![KvStreamPreviewRow {
@@ -471,7 +373,8 @@ mod display_rows_tests {
     #[test]
     fn bounds_rows_fields_and_unicode_text() {
         let members = vec!["雪".repeat(DISPLAY_CELL_CHARS + 2); DISPLAY_ROWS + 1];
-        let Some(KvCollectionPreview::Set(rows)) = display_rows("set", &json!({"members":members}))
+        let Some(KvCollectionPreview::Set(rows)) =
+            display_rows(Collection::Set, &json!({"members":members}))
         else {
             panic!("expected a typed set preview");
         };
@@ -484,7 +387,7 @@ mod display_rows_tests {
             .map(|n| (format!("field{n}"), json!("value")))
             .collect();
         let Some(KvCollectionPreview::Stream(rows)) = display_rows(
-            "stream",
+            Collection::Stream,
             &json!({"entries":[{"id":"42-1","fields":fields}]}),
         ) else {
             panic!("expected a typed stream preview");
@@ -495,22 +398,28 @@ mod display_rows_tests {
     #[test]
     fn distinguishes_empty_from_missing_and_malformed() {
         assert_eq!(
-            display_rows("list", &json!({"items":[]})),
+            display_rows(Collection::List, &json!({"items":[]})),
             Some(KvCollectionPreview::List(vec![]))
         );
-        assert_eq!(display_rows("list", &json!({})), None);
-        assert_eq!(display_rows("list", &json!({"items":[42]})), None);
+        assert_eq!(display_rows(Collection::List, &json!({})), None);
+        assert_eq!(display_rows(Collection::List, &json!({"items":[42]})), None);
         assert_eq!(
-            display_rows("zset", &json!({"members":[{"member":"one","score":null}]})),
+            display_rows(
+                Collection::SortedSet,
+                &json!({"members":[{"member":"one","score":null}]})
+            ),
             None
         );
         assert_eq!(
             display_rows(
-                "stream",
+                Collection::Stream,
                 &json!({"entries":[{"id":"42-1","fields":{"x":0}}]})
             ),
             None
         );
-        assert_eq!(display_rows("ReJSON-RL", &json!({"items":[]})), None);
+        assert_eq!(
+            display_rows(Collection::Document, &json!({"items":[]})),
+            None
+        );
     }
 }

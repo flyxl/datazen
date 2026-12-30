@@ -115,8 +115,8 @@
 // The onboarding wizard host (T114's `-step-s1-import` seat) is the
 // production consumer (the first-run window's `import.rs` wiring over the
 // T346 import machine).
-#![allow(dead_code)]
 
+use crate::ui::button::KeyedButton;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, El, ScrollSpec, TextStyle};
@@ -275,67 +275,34 @@ impl<S: 'static> ImportStep<S> {
         }
     }
 
-    /// The machinery's `detecting` flag — the footer's mono line.
-    pub fn detecting(mut self, detecting: bool) -> Self {
-        self.detecting = detecting;
-        self
+    crate::ui::setters! {
+        /// The machinery's `detecting` flag — the footer's mono line.
+        pub detecting: bool;
+        /// `importResult` — the wizard state's import summary (`None` is
+        /// React's undefined: no import has succeeded yet).
+        pub import_result: ImportSummary => Some;
+        pub manual_file: El => Some;
+        /// `detectedApps` — every client whose config was found on this
+        /// machine (T306's `useDetectedImportSource` output).
+        pub detected_apps: impl Into<Vec<ImportApp>> => Into::into;
     }
 
-    /// `importResult` — the wizard state's import summary (`None` is
-    /// React's undefined: no import has succeeded yet).
-    pub fn import_result(mut self, result: ImportSummary) -> Self {
-        self.import_result = Some(result);
-        self
-    }
-
-    /// `detectedApps` — every client whose config was found on this
-    /// machine (T306's `useDetectedImportSource` output).
-    pub fn detected_apps(mut self, apps: impl Into<Vec<ImportApp>>) -> Self {
-        self.detected_apps = apps.into();
-        self
-    }
-
-    /// The step-local VM accessor (`source`'s writes land in `S`).
-    pub fn on_step(
-        mut self,
-        f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportStepVm + 'static,
-    ) -> Self {
-        self.on_step = Some(Rc::new(f));
-        self
-    }
-
-    /// `setSource`'s machine half: React's hook re-runs its detection
-    /// effect on the new `source` prop (the hook's state remounts), which
-    /// the step cannot do for the host — this slot is the host's cue to
-    /// rebuild its import machinery for the picker's new source.
-    pub fn on_source_change(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_source_change = Some(Rc::new(f));
-        self
-    }
-
-    /// The machinery's VM accessor — the T103 `on_vm` seam, forwarded.
-    pub fn on_vm(mut self, f: impl for<'b> Fn(&'b mut S) -> &'b mut ImportVm + 'static) -> Self {
-        self.on_vm = Some(Rc::new(f));
-        self
-    }
-
-    /// The fields' action port — the T103 `on_action` seam, forwarded.
-    pub fn on_action(mut self, f: impl Fn(&mut S, ImportAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
-    }
-
-    /// `imp.submit()` — the host's import flow (T346); the machinery's
-    /// success reports back through [`import_summary`] and the host's
-    /// `IMPORT_SUCCESS` dispatch.
-    pub fn on_submit(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_submit = Some(Rc::new(f));
-        self
-    }
-
-    pub fn manual_file(mut self, field: El) -> Self {
-        self.manual_file = Some(field);
-        self
+    crate::ui::callbacks! {
+        /// The step-local VM accessor (`source`'s writes land in `S`).
+        on_step<'b>(&'b mut S) -> &'b mut ImportStepVm;
+        /// `setSource`'s machine half: React's hook re-runs its detection
+        /// effect on the new `source` prop (the hook's state remounts), which
+        /// the step cannot do for the host — this slot is the host's cue to
+        /// rebuild its import machinery for the picker's new source.
+        on_source_change(&mut S);
+        /// The machinery's VM accessor — the T103 `on_vm` seam, forwarded.
+        on_vm<'b>(&'b mut S) -> &'b mut ImportVm;
+        /// The fields' action port — the T103 `on_action` seam, forwarded.
+        on_action(&mut S, ImportAction);
+        /// `imp.submit()` — the host's import flow (T346); the machinery's
+        /// success reports back through [`import_summary`] and the host's
+        /// `IMPORT_SUCCESS` dispatch.
+        on_submit(&mut S);
     }
 
     /// Paint the step. `dark` drives the kit tokens.
@@ -422,9 +389,7 @@ impl<S: 'static> ImportStep<S> {
 
         // The card's footer: `flex shrink-0 items-center gap-3 border-t
         // border-edge bg-surface-alt px-5 py-3`.
-        let footer = row()
-            .key("onboarding-import-footer")
-            .w_full()
+        let footer = crate::ui::layout::full_row("onboarding-import-footer")
             .shrink() // shrink-0
             .center_y() // items-center
             .gap(9.0) // gap-3
@@ -432,11 +397,10 @@ impl<S: 'static> ImportStep<S> {
             .fill(k.c.surface_weak) // bg-surface-alt (the T141 ruling)
             .px(20.0) // px-5
             .py(12.0) // py-3
-            .child(
-                submit
-                    .build(&crate::views::onboarding::onboarding_layout::primary_kit(k))
-                    .key("onboarding-import-submit"),
-            ) // React data-testid, verbatim
+            .child(submit.build_keyed(
+                &crate::views::onboarding::onboarding_layout::primary_kit(k),
+                "onboarding-import-submit",
+            )) // React data-testid, verbatim
             .child(
                 // The detecting line: flex-1 text-xs font-mono
                 // text-fg-muted — the detecting entry, or the empty

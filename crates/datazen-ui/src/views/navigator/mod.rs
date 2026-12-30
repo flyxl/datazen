@@ -1,8 +1,4 @@
-//! React `windows/connection/navigator/` ports, one module per React file.
-//!
-//! The connection navigator host is a later task; these standalone views are
-//! host-wireable now and carry per-item `#[allow(dead_code)]` with that removal
-//! stage on every reusable item.
+//! Connection tree, navigation commands and dialogs.
 
 pub mod build_flat_rows;
 pub(crate) mod connection_export_live;
@@ -23,7 +19,4 @@ pub mod tree_row_aria;
 pub mod tree_status_dot;
 pub mod types;
 pub mod use_connection_drag;
-pub mod use_kv_db_counts;
-pub mod use_navigator_context_menus;
-pub mod use_navigator_db_state;
 pub mod utils;

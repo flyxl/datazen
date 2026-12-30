@@ -39,8 +39,8 @@ const PANE_SEPARATOR: &str = "::";
 /// `paneKey(panelId, paneId = DEFAULT_PANE_ID)`: the `queryExec` key
 /// of `paneId` inside `panelId`; the default pane (`None` or
 /// `"main"`) keeps the bare panel id.
-pub fn pane_key(panel_id: &str, pane_id: Option<&str>) -> String {
-    match pane_id {
+pub fn pane_key<'a>(panel_id: &str, pane_id: impl Into<Option<&'a str>>) -> String {
+    match pane_id.into() {
         None | Some(DEFAULT_PANE_ID) => panel_id.to_owned(),
         Some(pane_id) => format!("{panel_id}{PANE_SEPARATOR}{pane_id}"),
     }
@@ -49,19 +49,15 @@ pub fn pane_key(panel_id: &str, pane_id: Option<&str>) -> String {
 /// `panelIdOfPaneKey(key)`: the panel that owns `key` — a bare panel
 /// id names itself.
 pub fn panel_id_of_pane_key(key: &str) -> &str {
-    match key.find(PANE_SEPARATOR) {
-        None => key,
-        Some(at) => &key[..at],
-    }
+    key.split_once(PANE_SEPARATOR)
+        .map_or(key, |(panel, _)| panel)
 }
 
 /// `paneIdOfPaneKey(key)`: the pane `key` names inside its panel; a
 /// bare panel id is the default pane.
 pub fn pane_id_of_pane_key(key: &str) -> &str {
-    match key.find(PANE_SEPARATOR) {
-        None => DEFAULT_PANE_ID,
-        Some(at) => &key[at + PANE_SEPARATOR.len()..],
-    }
+    key.split_once(PANE_SEPARATOR)
+        .map_or(DEFAULT_PANE_ID, |(_, pane)| pane)
 }
 
 /// `isPaneKeyOfPanel(key, panelId)`: whether `key` is an exec-map

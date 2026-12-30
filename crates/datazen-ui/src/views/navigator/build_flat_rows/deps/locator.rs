@@ -15,8 +15,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 
 use super::super::inputs::{
-    ConnectionSnapshot, DatabaseObject, SchemaStateSnapshot, TableInfo, TableType,
-    UsageStateSnapshot,
+    ConnectionSnapshot, DatabaseObject, TableInfo, TableType, UsageStateSnapshot,
 };
 
 /// React `PINNED_GROUP_KEY`.

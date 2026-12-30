@@ -1,7 +1,8 @@
 use super::types::{NamedView, NamedViewScope};
+use std::collections::HashSet;
 
 pub fn normalize_view_name(name: &str) -> String {
-    name.trim().split_whitespace().collect::<Vec<_>>().join(" ")
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 pub fn normalized_name_key(name: &str) -> String {
@@ -29,55 +30,57 @@ pub fn named_view_scope_key(scope: &NamedViewScope) -> String {
     )
 }
 
-fn contains_name(taken: &std::collections::HashSet<String>, name: &str) -> bool {
-    let key = normalized_name_key(name);
-    taken
-        .iter()
-        .any(|existing| normalized_name_key(existing) == key)
+/// Normalize each occupied name once per import, including names reserved
+/// by earlier entries in the same file.
+pub struct ImportNames(HashSet<String>);
+
+impl ImportNames {
+    pub fn new<'a>(names: impl Iterator<Item = &'a str>) -> Self {
+        Self(names.map(normalized_name_key).collect())
+    }
+
+    pub fn reserve(&mut self, name: &str) -> String {
+        let base = normalize_view_name(name);
+        if base.is_empty() || self.0.insert(base.to_lowercase()) {
+            return base;
+        }
+        for suffix in 2..100_000u32 {
+            let candidate = format!("{base} ({suffix})");
+            if self.0.insert(candidate.to_lowercase()) {
+                return candidate;
+            }
+        }
+        let fallback = format!("{base} (imported)");
+        self.0.insert(fallback.to_lowercase());
+        fallback
+    }
 }
 
-pub fn resolve_import_name(name: &str, taken: &std::collections::HashSet<String>) -> String {
-    let base = normalize_view_name(name);
-    if base.is_empty() || !contains_name(taken, &base) {
-        return base;
-    }
-    for suffix in 2..100_000u32 {
-        let candidate = format!("{base} ({suffix})");
-        if !contains_name(taken, &candidate) {
-            return candidate;
-        }
-    }
-    format!("{base} (imported)")
+pub fn resolve_import_name(name: &str, taken: &HashSet<String>) -> String {
+    ImportNames::new(taken.iter().map(String::as_str)).reserve(name)
 }
 
 pub fn views_for_scope(views: &[NamedView], scope: &NamedViewScope) -> Vec<NamedView> {
-    let key = named_view_scope_key(scope);
     views
         .iter()
-        .filter(|view| named_view_scope_key(&view.scope) == key)
+        .filter(|view| &view.scope == scope)
         .cloned()
         .collect()
 }
 
+impl<F, L> NamedView<F, L> {
+    pub fn compare(&self, other: &Self) -> std::cmp::Ordering {
+        let (a, b) = (self, other);
+        b.is_default
+            .cmp(&a.is_default)
+            .then_with(|| normalized_name_key(&a.name).cmp(&normalized_name_key(&b.name)))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    }
+}
+
 pub fn sort_named_views(views: &[NamedView]) -> Vec<NamedView> {
     let mut sorted = views.to_vec();
-    sorted.sort_by(|left, right| {
-        if left.is_default != right.is_default {
-            return if left.is_default {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Greater
-            };
-        }
-        let by_name = normalized_name_key(&left.name).cmp(&normalized_name_key(&right.name));
-        if by_name != std::cmp::Ordering::Equal {
-            return by_name;
-        }
-        let by_raw = left.name.cmp(&right.name);
-        if by_raw != std::cmp::Ordering::Equal {
-            return by_raw;
-        }
-        left.id.cmp(&right.id)
-    });
+    sorted.sort_by(NamedView::compare);
     sorted
 }

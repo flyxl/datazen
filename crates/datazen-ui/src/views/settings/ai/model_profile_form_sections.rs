@@ -4,12 +4,13 @@
 //! [`super::model_profile_form`] for the file-size rule. The module doc,
 //! slot table and key/delta tables live there.
 
-// The form core (`model_profile_form.rs`) owns the wiring story; until the
-// dialog/section consumers land, this crate's tests are the only callers.
-#![allow(dead_code)]
-
-use rune::{col, row, text, El};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::kit::KitBorder;
+use crate::ui::layout;
+use crate::ui::typography;
+use crate::ui::typography::KitText;
+use rune::{text, El};
+use rune_kit::{ButtonVariant, Kit};
 
 use datazen_ui_api::{AiDataEgressLevel, AiToolPermissionPolicy};
 
@@ -53,11 +54,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     pub(super) fn basic_tab(&self, s: &S, k: &Kit, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let providers = normalize_ai_providers((self.slots.providers)(s));
-        let mut tab = col()
-            .key(format!("{}-basic", self.key))
-            .w_full()
-            .gap(12.0)
-            .py(4.0);
+        let mut tab = layout::stack(format!("{}-basic", self.key), 12.0).py(4.0);
 
         tab = tab.child(self.setting_row(
             t("settings.ai.modelName"),
@@ -73,82 +70,60 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
         // Provider picker: labels are the normalized display names, values
         // the provider literals.
-        let mut labels = Vec::new();
-        let mut values = Vec::new();
-        let mut current = None;
-        for provider in &providers {
-            labels.push(provider.display_name.clone());
-            values.push(provider.provider_type.as_str().to_owned());
-            if provider.provider_type == draft.provider_type {
-                current = Some(provider.display_name.clone());
-            }
-        }
         let on_provider_change = self.slots.on_provider_change;
-        tab = tab.child(self.setting_row(
-            t("settings.ai.provider"),
-            self.select_field(
-                "ai-provider-select",
-                labels,
-                values,
-                current,
-                t("settings.ai.provider"),
-                ModelFormSelect::Provider,
+        let choices = providers
+            .iter()
+            .map(|p| (p.provider_type.as_str(), p.display_name.as_str()));
+        let label = t("settings.ai.provider");
+        let provider = self.select_field(
+            "ai-provider-select",
+            choices,
+            draft.provider_type.as_str(),
+            label,
+            ModelFormSelect::Provider,
+            s,
+            k,
+            layer,
+            move |state, value| {
+                if let Some(kind) = provider_type_from_str(value) {
+                    on_provider_change(state, kind);
+                }
+            },
+        );
+        tab = tab.child(self.setting_row(label, provider, k));
+
+        if draft.is_custom() {
+            let choices = [
+                ("open_ai_compatible", t("settings.ai.protocolOpenAiChat")),
+                (
+                    "open_ai_responses",
+                    t("settings.ai.protocolOpenAiResponses"),
+                ),
+                ("anthropic_compatible", t("settings.ai.protocolAnthropic")),
+            ];
+            let label = t("settings.ai.protocol");
+            let on_change = self.slots.on_protocol_change;
+            let protocol = self.select_field(
+                format!("{}-protocol", self.key),
+                choices,
+                &draft.custom_protocol,
+                label,
+                ModelFormSelect::Protocol,
                 s,
                 k,
                 layer,
-                move |state, value| {
-                    if let Some(provider_type) = provider_type_from_str(value) {
-                        (on_provider_change)(state, provider_type);
-                    }
-                },
-            ),
-            k,
-        ));
-
-        if draft.is_custom() {
-            let labels = [
-                t("settings.ai.protocolOpenAiChat").to_owned(),
-                t("settings.ai.protocolOpenAiResponses").to_owned(),
-                t("settings.ai.protocolAnthropic").to_owned(),
-            ];
-            let values = [
-                "open_ai_compatible".to_owned(),
-                "open_ai_responses".to_owned(),
-                "anthropic_compatible".to_owned(),
-            ];
-            let current = values
-                .iter()
-                .position(|v| v == &draft.custom_protocol)
-                .map(|i| labels[i].clone());
-            let on_protocol_change = self.slots.on_protocol_change;
-            tab = tab.child(self.setting_row(
-                t("settings.ai.protocol"),
-                self.select_field(
-                    format!("{}-protocol", self.key),
-                    labels.to_vec(),
-                    values.to_vec(),
-                    current,
-                    t("settings.ai.protocol"),
-                    ModelFormSelect::Protocol,
-                    s,
-                    k,
-                    layer,
-                    move |state, value| (on_protocol_change)(state, value.to_owned()),
-                ),
-                k,
-            ));
+                move |state, value| on_change(state, value.to_owned()),
+            );
+            tab = tab.child(self.setting_row(label, protocol, k));
         }
 
         if draft.is_local_cli() {
             tab = tab.child(
-                text(t("settings.ai.localCliHint").to_owned())
+                typography::caption(k, t("settings.ai.localCliHint").to_owned())
                     .key(format!("{}-local-cli-hint", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted)
                     .px(12.0)
                     .py(8.0)
-                    .radius(k.radius.md)
-                    .border(1.0, k.c.border_base)
+                    .outlined(k, k.radius.md)
                     .fill(k.alpha(k.c.bg_base, 0.6)),
             );
             let path = self.cli_field(
@@ -170,7 +145,6 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         } else {
             let api_key = TextField::new(format!("{}-api-key", self.key), &draft.api_key)
                 .height(self.input_height())
-                .w_full()
                 .border(1.0, k.c.border_base)
                 .fill(k.c.bg_base)
                 .secure()
@@ -194,23 +168,20 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             let on_fetch = self.slots.on_fetch_models;
             if on_fetch.is_some() || self.show_disabled_catalog_actions {
                 let fetching = (self.slots.fetching_remote_models)(s);
-                let mut fetch = Button::new(if fetching {
-                    t("settings.ai.fetchingModels")
-                } else {
-                    t("settings.ai.fetchModels")
-                })
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::Large)
+                let mut fetch = button::large(
+                    if fetching {
+                        t("settings.ai.fetchingModels")
+                    } else {
+                        t("settings.ai.fetchModels")
+                    },
+                    ButtonVariant::Neutral,
+                )
                 .disabled(fetching || on_fetch.is_none());
                 if let Some(on_fetch) = on_fetch.filter(|_| !fetching) {
                     fetch = fetch.on_press(move |state: &mut S| (on_fetch)(state));
                 }
-                let mut fetch_row = row()
-                    .key(format!("{}-fetch-row", self.key))
-                    .w_full()
-                    .gap(8.0)
-                    .center_y()
-                    .child(fetch.build(k).key(format!("{}-fetch-models", self.key)));
+                let mut fetch_row = layout::aligned_row(format!("{}-fetch-row", self.key), 8.0)
+                    .child(fetch.build_keyed(k, format!("{}-fetch-models", self.key)));
                 if !remote_models.is_empty() {
                     let mut manual = Checkbox::new(
                         format!("{}-model-manual", self.key),
@@ -235,33 +206,28 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                     k,
                 )
             } else {
-                let mut labels = Vec::new();
-                let mut values = Vec::new();
-                let mut current = None;
-                for model in remote_models {
-                    let label = if model.display_name.is_empty() {
-                        model.id.clone()
-                    } else {
-                        model.display_name.clone()
-                    };
-                    if model.id == draft.model.text {
-                        current = Some(label.clone());
-                    }
-                    labels.push(label);
-                    values.push(model.id.clone());
-                }
-                let on_model_change = self.slots.on_model_change;
+                let choices = remote_models.iter().map(|m| {
+                    let id = m.id.as_str();
+                    (
+                        id,
+                        if m.display_name.is_empty() {
+                            id
+                        } else {
+                            m.display_name.as_str()
+                        },
+                    )
+                });
+                let on_change = self.slots.on_model_change;
                 self.select_field(
                     format!("{}-model-select", self.key),
-                    labels,
-                    values,
-                    current,
+                    choices,
+                    &draft.model.text,
                     t("settings.ai.model"),
                     ModelFormSelect::Model,
                     s,
                     k,
                     layer,
-                    move |state, value| (on_model_change)(state, value.to_owned()),
+                    move |state, value| on_change(state, value.to_owned()),
                 )
             };
             tab = tab.child(self.setting_row(t("settings.ai.model"), model_control, k));
@@ -289,10 +255,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
 
         if let Some(error) = (self.slots.config_error)(s) {
             tab = tab.child(
-                text(error)
-                    .key(format!("{}-config-error", self.key))
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.danger.fg),
+                typography::error_caption(k, error).key(format!("{}-config-error", self.key)),
             );
         }
         tab
@@ -304,16 +267,10 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let draft = (self.slots.draft)(s);
         let current_preset = draft.current_preset();
         let dark = k.dark;
-        let mut tab = col()
-            .key(format!("{}-safety", self.key))
-            .w_full()
-            .gap(16.0)
-            .py(4.0);
+        let mut tab = layout::stack(format!("{}-safety", self.key), 16.0).py(4.0);
 
         // The three preset buttons.
-        let presets = row()
-            .key(format!("{}-presets", self.key))
-            .w_full()
+        let presets = layout::full_row(format!("{}-presets", self.key))
             .gap(8.0)
             .child(self.preset_button(
                 k,
@@ -343,55 +300,46 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                 ai_shield_local_trust(dark),
             ));
         tab = tab.child(
-            col()
-                .key(format!("{}-safety-preset", self.key))
-                .w_full()
-                .gap(8.0)
+            layout::stack(format!("{}-safety-preset", self.key), 8.0)
                 .child(
-                    text(t("settings.ai.safetyPreset").to_owned())
-                        .key(format!("{}-safety-preset-label", self.key))
-                        .font(k.ty.text_xsmall_medium)
-                        .color(k.c.text_muted),
+                    k.muted_text(
+                        t("settings.ai.safetyPreset").to_owned(),
+                        k.ty.text_xsmall_medium,
+                    )
+                    .key(format!("{}-safety-preset-label", self.key)),
                 )
                 .child(presets),
         );
 
-        // Egress level.
-        let labels = [
-            t("settings.ai.egressStrict").to_owned(),
-            t("settings.ai.egressSampleMasked").to_owned(),
-            t("settings.ai.egressUnrestricted").to_owned(),
-        ];
-        let values = [
-            AiDataEgressLevel::Strict.as_str().to_owned(),
-            AiDataEgressLevel::SampleMasked.as_str().to_owned(),
-            AiDataEgressLevel::Unrestricted.as_str().to_owned(),
-        ];
-        let current = values
-            .iter()
-            .position(|v| v == draft.safety_gate.data_egress_level.as_str())
-            .map(|i| labels[i].clone());
-        let on_egress_change = self.slots.on_egress_change;
-        tab = tab.child(self.setting_row(
-            t("settings.ai.dataEgressLevel"),
-            self.select_field(
-                format!("{}-egress", self.key),
-                labels.to_vec(),
-                values.to_vec(),
-                current,
-                t("settings.ai.dataEgressLevel"),
-                ModelFormSelect::Egress,
-                s,
-                k,
-                layer,
-                move |state, value| {
-                    if let Some(level) = egress_from_str(value) {
-                        (on_egress_change)(state, level);
-                    }
-                },
+        let levels = [
+            (AiDataEgressLevel::Strict, t("settings.ai.egressStrict")),
+            (
+                AiDataEgressLevel::SampleMasked,
+                t("settings.ai.egressSampleMasked"),
             ),
+            (
+                AiDataEgressLevel::Unrestricted,
+                t("settings.ai.egressUnrestricted"),
+            ),
+        ];
+        let label = t("settings.ai.dataEgressLevel");
+        let on_change = self.slots.on_egress_change;
+        let egress = self.select_field(
+            format!("{}-egress", self.key),
+            levels.map(|(v, l)| (v.as_str(), l)),
+            draft.safety_gate.data_egress_level.as_str(),
+            label,
+            ModelFormSelect::Egress,
+            s,
             k,
-        ));
+            layer,
+            move |state, value| {
+                if let Some((level, _)) = levels.iter().find(|(level, _)| level.as_str() == value) {
+                    on_change(state, *level);
+                }
+            },
+        );
+        tab = tab.child(self.setting_row(label, egress, k));
 
         // The sample-rows slider, only while sample_masked.
         if draft.safety_gate.data_egress_level == AiDataEgressLevel::SampleMasked {
@@ -483,62 +431,58 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             ));
         }
 
-        // The two tool policies.
-        let labels = [
-            t("settings.ai.policyDisabled").to_owned(),
-            t("settings.ai.policyReadOnly").to_owned(),
-            t("settings.ai.policyRequireConfirm").to_owned(),
-            t("settings.ai.policyUnrestricted").to_owned(),
+        let policies = [
+            (
+                AiToolPermissionPolicy::Disabled,
+                t("settings.ai.policyDisabled"),
+            ),
+            (
+                AiToolPermissionPolicy::ReadOnly,
+                t("settings.ai.policyReadOnly"),
+            ),
+            (
+                AiToolPermissionPolicy::RequireConfirm,
+                t("settings.ai.policyRequireConfirm"),
+            ),
+            (
+                AiToolPermissionPolicy::Unrestricted,
+                t("settings.ai.policyUnrestricted"),
+            ),
         ];
-        let values = [
-            AiToolPermissionPolicy::Disabled.as_str().to_owned(),
-            AiToolPermissionPolicy::ReadOnly.as_str().to_owned(),
-            AiToolPermissionPolicy::RequireConfirm.as_str().to_owned(),
-            AiToolPermissionPolicy::Unrestricted.as_str().to_owned(),
-        ];
-        let db_slot = self.slots.on_db_policy_change;
-        let mcp_slot = self.slots.on_mcp_policy_change;
         for (suffix, label, current_value, which, on_change) in [
             (
                 "db-policy",
                 t("settings.ai.dbToolPolicy"),
                 draft.safety_gate.db_tool_policy,
                 ModelFormSelect::DbPolicy,
-                db_slot,
+                self.slots.on_db_policy_change,
             ),
             (
                 "mcp-policy",
                 t("settings.ai.mcpToolPolicy"),
                 draft.safety_gate.mcp_tool_policy,
                 ModelFormSelect::McpPolicy,
-                mcp_slot,
+                self.slots.on_mcp_policy_change,
             ),
         ] {
-            let current = values
-                .iter()
-                .position(|v| v == current_value.as_str())
-                .map(|i| labels[i].clone());
-            let on_choose = move |state: &mut S, value: &str| {
-                if let Some(policy) = policy_from_str(value) {
-                    (on_change)(state, policy);
-                }
-            };
-            tab = tab.child(self.setting_row(
+            let control = self.select_field(
+                format!("{}-{suffix}", self.key),
+                policies.map(|(v, l)| (v.as_str(), l)),
+                current_value.as_str(),
                 label,
-                self.select_field(
-                    format!("{}-{suffix}", self.key),
-                    labels.to_vec(),
-                    values.to_vec(),
-                    current,
-                    label,
-                    which,
-                    s,
-                    k,
-                    layer,
-                    on_choose,
-                ),
+                which,
+                s,
                 k,
-            ));
+                layer,
+                move |state, value| {
+                    if let Some((policy, _)) =
+                        policies.iter().find(|(policy, _)| policy.as_str() == value)
+                    {
+                        on_change(state, *policy);
+                    }
+                },
+            );
+            tab = tab.child(self.setting_row(label, control, k));
         }
 
         tab = tab.child(self.toggle_row(
@@ -565,10 +509,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         ink: rune::Color,
     ) -> El {
         let on_apply_preset = self.slots.on_apply_preset;
-        let mut button = col()
-            .key(format!("{}-preset-{}", self.key, kind.as_str()))
-            .grow(1.0)
-            .min_w(0.0)
+        let mut button = layout::split_column(format!("{}-preset-{}", self.key, kind.as_str()))
             .px(10.0)
             .py(10.0)
             .gap(4.0)
@@ -591,25 +532,4 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             );
         button
     }
-}
-
-fn egress_from_str(value: &str) -> Option<AiDataEgressLevel> {
-    [
-        AiDataEgressLevel::Strict,
-        AiDataEgressLevel::SampleMasked,
-        AiDataEgressLevel::Unrestricted,
-    ]
-    .into_iter()
-    .find(|level| level.as_str() == value)
-}
-
-fn policy_from_str(value: &str) -> Option<AiToolPermissionPolicy> {
-    [
-        AiToolPermissionPolicy::Disabled,
-        AiToolPermissionPolicy::ReadOnly,
-        AiToolPermissionPolicy::RequireConfirm,
-        AiToolPermissionPolicy::Unrestricted,
-    ]
-    .into_iter()
-    .find(|policy| policy.as_str() == value)
 }

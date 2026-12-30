@@ -48,15 +48,9 @@
 //!
 //! ## Documented deviations from React
 //!
-//! * **Driver registry is a static table.** React reads `DB_REGISTRY`
-//!   (driver-injected `label` / `supportsBackup` / `sqlDialect` /
-//!   `sqlDialectStrategy`) and `getSqlDialect`. The Rust crate has no
-//!   registry, so `db_type_meta` (in `backup_db_meta`) mirrors the shipped driver metas
-//!   (`crates/drivers/*/ui/meta.ts`) as a match table. An unknown type
-//!   behaves exactly like React's missing entry: label falls back to the
-//!   type id, `supportsBackup` is false, and the dialect is absent, so
-//!   [`super::backup_db_meta::backup_options_for`] returns `[]`. A new driver type needs one
-//!   row here.
+//! * UI metadata lives in `crate::database_types`. Unknown types keep their
+//!   original id as the label and have no backup profile. The ordered
+//!   option list comes from [`super::backup_db_meta::backup_options_for`].
 //! * **`enabledOptions` / `expandedGroups` are `BTreeSet`s.** React
 //!   `Set`s preserve insertion order; the Rust sets iterate sorted, so
 //!   S2 renders the selected-option chips in dialect order
@@ -92,11 +86,10 @@
 // (app/native_backup_window.rs); the component tests remain the direct
 // callers for the port's own suite, so the dead-code lint stays silenced
 // here rather than in a crate-wide allow.
-#![allow(dead_code)]
 
 use std::collections::BTreeSet;
 
-use rune::{col, El};
+use rune::El;
 
 use crate::i18n::t;
 
@@ -165,58 +158,33 @@ pub struct PrefillTarget {
     pub preferred_database: Option<String>,
 }
 
-/// The Backup window's controlled state: every `useState` field of
-/// `BackupWindow.tsx`, plus `prefill_applied` for the `prefillAppliedRef`
-/// guard. `is_restore` is `getUrlParam('mode') === 'restore'`, read by
-/// the host and passed to [`BackupWindowVm::new`].
-#[derive(Clone, Debug)]
-pub struct BackupWindowVm {
-    pub is_restore: bool,
-    pub connections: Vec<BackupConnection>,
-    pub groups: Vec<String>,
-    pub expanded_groups: BTreeSet<String>,
-    pub selected_conn_id: Option<String>,
-    pub db_session_id: Option<String>,
-    pub server_version: String,
-    pub databases: Vec<DatabaseInfo>,
-    pub selected_db: Option<String>,
-    pub enabled_options: BTreeSet<String>,
-    pub compress_gzip: bool,
-    pub file_name: String,
-    pub option_dropdown_open: bool,
-    pub backing: bool,
-    pub status_message: String,
-    pub progress: Option<BackupProgress>,
-    pub progress_log: Vec<String>,
-    pub search_conn: String,
-    pub search_db: String,
-    pub prefill_applied: bool,
-}
-
-impl Default for BackupWindowVm {
-    fn default() -> Self {
-        Self {
-            is_restore: false,
-            connections: Vec::new(),
-            groups: Vec::new(),
-            expanded_groups: BTreeSet::new(),
-            selected_conn_id: None,
-            db_session_id: None,
-            server_version: String::new(),
-            databases: Vec::new(),
-            selected_db: None,
-            enabled_options: BTreeSet::new(),
-            compress_gzip: false,
-            file_name: "untitled".to_owned(),
-            option_dropdown_open: false,
-            backing: false,
-            status_message: String::new(),
-            progress: None,
-            progress_log: Vec::new(),
-            search_conn: String::new(),
-            search_db: String::new(),
-            prefill_applied: false,
-        }
+crate::defaults::state_with_defaults! {
+    /// The Backup window's controlled state: every `useState` field of
+    /// `BackupWindow.tsx`, plus `prefill_applied` for the `prefillAppliedRef`
+    /// guard. `is_restore` is `getUrlParam('mode') === 'restore'`, read by
+    /// the host and passed to [`BackupWindowVm::new`].
+    #[derive(Clone, Debug)]
+    pub struct BackupWindowVm {
+        pub is_restore: bool,
+        pub connections: Vec<BackupConnection>,
+        pub groups: Vec<String>,
+        pub expanded_groups: BTreeSet<String> = BTreeSet::new(),
+        pub selected_conn_id: Option<String>,
+        pub db_session_id: Option<String>,
+        pub server_version: String,
+        pub databases: Vec<DatabaseInfo>,
+        pub selected_db: Option<String>,
+        pub enabled_options: BTreeSet<String> = BTreeSet::new(),
+        pub compress_gzip: bool,
+        pub file_name: String = "untitled".to_owned(),
+        pub option_dropdown_open: bool,
+        pub backing: bool,
+        pub status_message: String,
+        pub progress: Option<BackupProgress>,
+        pub progress_log: Vec<String>,
+        pub search_conn: String,
+        pub search_db: String,
+        pub prefill_applied: bool,
     }
 }
 
@@ -444,9 +412,5 @@ impl BackupWindowVm {
 /// React puts no `data-testid` on the log — and the mount keeps the
 /// column's `flex-1` geometry until the child fills it.
 pub fn progress_log_mount() -> El {
-    col()
-        .key("backup-progress-log")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+    crate::ui::layout::pane("backup-progress-log")
 }

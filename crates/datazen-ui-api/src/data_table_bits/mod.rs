@@ -35,3 +35,10 @@ pub const DATA_TABLE_BITS_GAP: [&str; 6] = [
     "optional onPasteFromClipboard binding is a no-op trait default here",
     "row-index to scroll-offset conversion in foreign-key navigation",
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FkTextKind {
+    Jump,
+    Resolving,
+    Selector,
+}

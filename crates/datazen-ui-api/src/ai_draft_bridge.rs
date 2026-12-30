@@ -21,16 +21,10 @@ pub const AI_DRAFT_BRIDGE_GAP: [&str; 4] = [
     "conflict replace/append/cancel UI for a non-empty textarea",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AiChatDraftSource {
-    QueryError,
-}
-
-impl AiChatDraftSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AiChatDraftSource::QueryError => "query-error",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum AiChatDraftSource {
+        QueryError => "query-error",
     }
 }
 
@@ -76,98 +70,19 @@ impl AiChatDraftRequest {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenRelationSubTab {
-    Data,
-    Structure,
-    Ddl,
-}
-
-impl OpenRelationSubTab {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            OpenRelationSubTab::Data => "data",
-            OpenRelationSubTab::Structure => "structure",
-            OpenRelationSubTab::Ddl => "ddl",
-        }
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum OpenRelationSubTab {
+        Data => "data",
+        Structure => "structure",
+        Ddl => "ddl",
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QueryOpenSource {
-    TableAction,
-    ObjectSearch,
-    AiAction,
-}
+use crate::{TableContextInput, TableSqlActionSpec};
 
-impl QueryOpenSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            QueryOpenSource::TableAction => "table-action",
-            QueryOpenSource::ObjectSearch => "object-search",
-            QueryOpenSource::AiAction => "ai-action",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QueryOpenFocus {
-    Editor,
-    Result,
-}
-
-impl QueryOpenFocus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            QueryOpenFocus::Editor => "editor",
-            QueryOpenFocus::Result => "result",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableSqlActionKind {
-    OpenData,
-    Select,
-    Insert,
-    Update,
-    Ddl,
-}
-
-impl TableSqlActionKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TableSqlActionKind::OpenData => "openData",
-            TableSqlActionKind::Select => "select",
-            TableSqlActionKind::Insert => "insert",
-            TableSqlActionKind::Update => "update",
-            TableSqlActionKind::Ddl => "ddl",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableContextInput {
-    pub connection_id: String,
-    pub db_session_id: String,
-    pub database_type: String,
-    pub database: String,
-    pub schema: Option<String>,
-    pub table_name: Option<String>,
-    pub table_schema: Option<String>,
-    pub view_name: Option<String>,
-    pub view_schema: Option<String>,
-    pub object_type: Option<String>,
-    pub name: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableSqlActionSpec {
-    pub kind: TableSqlActionKind,
-    pub source: Option<QueryOpenSource>,
-    pub initial_sql: Option<String>,
-    pub focus: Option<QueryOpenFocus>,
-}
+#[cfg(test)]
+use crate::{QueryOpenFocus, QueryOpenSource, TableSqlActionKind};
 
 pub struct ContentViewCallbacks<'a> {
     pub open_relation:

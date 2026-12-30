@@ -4,7 +4,7 @@
 //!
 //! | file | React source | formal task |
 //! | --- | --- | --- |
-//! | [`object_filter`] | `lib/objectFilter.ts` | shard 2, T567 |
+//! | [`object_filter`] | `lib/objectFilter.ts` | shared API adapter |
 //! | [`locator`] | `lib/connectionLocator.ts` (search half) | shard 2, T403 |
 //! | [`sql_namespace`] | `lib/sqlNamespace.ts` (tree + navigators) | shard 2, T617 |
 //! | [`tree_rules`] | `@datazen/ui` `tree/{geometry,navigation}.ts` | shared tree kit |

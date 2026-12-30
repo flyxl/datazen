@@ -3,6 +3,15 @@
 //! and action keys for the flows and tests that drive them.
 
 use super::*;
+use crate::components::connection::{
+    connection_defaults::DEFAULT_ENGINE, connection_form_body::DEFAULT_DB_TYPES,
+};
+use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout;
+use crate::ui::layout::Flexible;
+use crate::ui::typography;
+use crate::ui::typography::styled_text;
+use crate::ui::typography::KitText;
 
 use crate::i18n::t;
 use crate::state_def::AppState;
@@ -12,7 +21,7 @@ use rune::tok::{self, type_};
 use rune::{col, icon, row, text, Color, El, ScrollSpec, TextStyle};
 
 use crate::ui::palette;
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 /// The floating layer for whatever dialog is open — the import dialog first
 /// (the React share dialog opens at most one), else the connection form,
@@ -36,20 +45,8 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         crate::native_create_user::mount(state, dark, &mut layer);
         return layer;
     }
-    if crate::native_drop_database::active(state) {
-        crate::native_drop_database::mount(state, dark, &mut layer);
-        return layer;
-    }
-    if crate::native_drop_relation::active(state) {
-        crate::native_drop_relation::mount(state, dark, &mut layer);
-        return layer;
-    }
-    if crate::native_truncate_table::active(state) {
-        crate::native_truncate_table::mount(state, dark, &mut layer);
-        return layer;
-    }
-    if crate::native_drop_schema::active(state) {
-        crate::native_drop_schema::mount(state, dark, &mut layer);
+    if let Some(request) = super::navigator_object_structure::confirmation::active(state) {
+        super::navigator_object_structure::confirmation::mount(request, dark, &mut layer);
         return layer;
     }
     if crate::native_admin_create::active(state) {
@@ -88,7 +85,6 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         let mut body = col().gap(8.0).child(text("Connection name")).child(
             crate::ui::field::TextField::new("connection-rename-name", &draft.name)
                 .height(36.0)
-                .w_full()
                 .on_edit(|state: &mut AppState| {
                     &mut state
                         .connection_rename
@@ -107,20 +103,16 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
             .fit()
             .child(body)
             .footer(
-                Button::new(t("common.cancel"))
-                    .variant(ButtonVariant::Ghost)
+                button::regular(t("common.cancel"), ButtonVariant::Ghost)
                     .on_press(AppState::cancel_connection_rename)
-                    .build(kit(dark))
-                    .key("connection-rename-cancel"),
+                    .build_keyed(kit(dark), "connection-rename-cancel"),
             )
             .on_close(AppState::cancel_connection_rename);
         if draft.can_save() {
             dialog = dialog.footer(
-                Button::new("Rename")
-                    .variant(ButtonVariant::Contrast)
+                button::regular("Rename", ButtonVariant::Contrast)
                     .on_press(AppState::save_connection_rename)
-                    .build(kit(dark))
-                    .key("connection-rename-save"),
+                    .build_keyed(kit(dark), "connection-rename-save"),
             );
         }
         Some(dialog)
@@ -149,17 +141,10 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     };
     if let Some(dialog) = dialog {
         let base = kit(dark);
-        let engine = state.connection_engine.text.trim();
-        if state.connection_dialog_open
-            && engine.eq_ignore_ascii_case("sqlite")
-            && state.desktop.connection_uses_file_path(engine)
-        {
-            // The original NewConnectionDialog paints its panel with
-            // bg-surface-alt. Keep the file form's inset input surface and
-            // apply this panel palette only to the linked SQLite create form.
-            let mut sqlite_panel = base.clone();
-            sqlite_panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
-            dialog.build(&sqlite_panel, &mut layer);
+        if state.connection_dialog_open && super::connections::compact_file_form(state) {
+            let mut panel = base.clone();
+            panel.c.bg_base = crate::ui::theme::colors(dark).surface_alt;
+            dialog.build(&panel, &mut layer);
         } else if super::navigation::saved_delete::blocks_keys(state) {
             let mut panel = base.clone();
             panel.c.bg_base = base.c.layer_02;
@@ -208,31 +193,9 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
     layer
 }
 
-/// Stable accent hue per engine id (aligned with connections home badges).
-fn engine_hue(engine: &str) -> f32 {
-    match engine.to_ascii_lowercase().as_str() {
-        "postgres" | "postgresql" | "pg" => 256.0,
-        "sqlite" | "sqlite3" => 152.0,
-        "mysql" | "mariadb" => 58.0,
-        "mongodb" | "mongo" => 152.0,
-        "redis" => 25.0,
-        "sqlserver" | "mssql" => 220.0,
-        "clickhouse" => 300.0,
-        "duckdb" => 80.0,
-        _ => {
-            let mut hash: u64 = 0xcbf29ce484222325;
-            for byte in engine.as_bytes() {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x100000001b3);
-            }
-            (hash % 360) as f32
-        }
-    }
-}
-
 /// Engine badge icon (colored rounded badge + monogram) for driver list.
 fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
-    let hue = engine_hue(engine);
+    let hue = crate::database_types::engine_hue(engine);
     let fill = palette::engine_badge_fill(dark, hue);
     let initial = engine
         .chars()
@@ -245,11 +208,11 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
         .radius(size * 0.28)
         .center()
         .fill(fill)
-        .child(
-            text(initial)
-                .font(TextStyle::new(size * 0.46, 700.0))
-                .color(palette::badge_ink(dark)),
-        )
+        .child(styled_text(
+            initial,
+            TextStyle::new(size * 0.46, 700.0),
+            palette::badge_ink(dark),
+        ))
 }
 
 /// The workflow page's confirm dialog (T145) — React's `useConfirmDialog`
@@ -260,9 +223,7 @@ fn engine_badge_icon(engine: &str, size: f32, dark: bool) -> El {
 const WORKFLOW_CONFIRM_CANCEL: &str = "workflow-confirm-dialog-cancel";
 const WORKFLOW_CONFIRM_SUBMIT: &str = "workflow-confirm-dialog-confirm";
 
-fn history_clear_surface(
-    state: &AppState,
-) -> Option<&super::workflow::compact_history::HistorySurface> {
+fn history_clear_surface(state: &AppState) -> Option<&super::workflow::page_model::HistorySurface> {
     use crate::views::workflow_page::WorkflowConfirmKind;
 
     match &state.workflow_confirm_request.as_ref()?.kind {
@@ -329,9 +290,7 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     } else {
         (t("common.cancel"), ButtonVariant::Ghost)
     };
-    let footer = Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Large);
+    let footer = button::large(label, variant);
     let epoch = state.workflow_confirm_epoch;
     let danger;
     let button_kit = if submit {
@@ -340,11 +299,8 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
     } else {
         k
     };
-    let footer = footer.label_with(move |_, ink| {
-        text(label)
-            .font(TextStyle::new(12.0, 600.0).lh(16.0))
-            .color(ink)
-    });
+    let footer =
+        footer.label_with(move |_, ink| styled_text(label, typography::SMALL_SEMIBOLD, ink));
     if is_workflow_delete(state) {
         return crate::ui::dialog::focused_enter(
             footer
@@ -419,9 +375,7 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         .fit()
         .body_max_height(448.0)
         .child(
-            row()
-                .key("workflow-confirm-dialog-message-row")
-                .w_full()
+            layout::full_row("workflow-confirm-dialog-message-row")
                 .items_start()
                 .gap(12.0)
                 .child(
@@ -433,13 +387,10 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
                         .color(k.c.warning.fg),
                 )
                 .child(
-                    text(message)
+                    k.muted_text(message, k.ty.body)
                         .key("workflow-confirm-dialog-message")
-                        .font(k.ty.body)
-                        .color(k.c.text_muted)
                         .wrap()
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .selectable(true),
                 ),
         )
@@ -491,28 +442,19 @@ fn connection_dialog(
             state, theme, dark, overlays,
         ))
         .footer(
-            Button::new(t("newConn.testConnection"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("newConn.testConnection"), ButtonVariant::Neutral)
                 .on_press(AppState::test_connection_form)
-                .build(kit(dark))
-                .key("connection-test"),
+                .build_keyed(kit(dark), "connection-test"),
         )
         .footer(
-            Button::new(t("common.cancel"))
-                .variant(ButtonVariant::Neutral)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.cancel"), ButtonVariant::Neutral)
                 .on_press_tx(AppState::close_connection_dialog_tx)
-                .build(kit(dark))
-                .key("dialog-cancel"),
+                .build_keyed(kit(dark), "dialog-cancel"),
         )
         .footer(
-            Button::new(t("common.save"))
-                .variant(ButtonVariant::Contrast)
-                .control_size(ControlSize::ExtraLarge)
+            button::extra_large(t("common.save"), ButtonVariant::Contrast)
                 .on_press_tx(AppState::save_connection_form_tx)
-                .build(kit(dark))
-                .key("connection-save"),
+                .build_keyed(kit(dark), "connection-save"),
         )
         .on_close_tx(AppState::close_connection_dialog_tx)
 }
@@ -523,13 +465,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
     let current = state.connection_engine.text.trim().to_ascii_lowercase();
     let mut engines = state.desktop.available_engines();
     if engines.is_empty() {
-        engines = vec![
-            "postgresql".to_owned(),
-            "mysql".to_owned(),
-            "sqlite".to_owned(),
-            "redis".to_owned(),
-            "mongodb".to_owned(),
-        ];
+        engines = DEFAULT_DB_TYPES.map(|(engine, _)| engine.to_owned()).into();
     }
 
     let query = state.connection_driver_query.text.trim().to_lowercase();
@@ -541,7 +477,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
         }
         matched = true;
         let is_selected = if current.is_empty() {
-            engine.eq_ignore_ascii_case("postgresql")
+            engine.eq_ignore_ascii_case(DEFAULT_ENGINE)
         } else {
             current == engine.to_ascii_lowercase()
         };
@@ -552,9 +488,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
             Color::TRANSPARENT
         };
         list = list.child(
-            row()
-                .key(format!("connection-engine-option-{}", engine))
-                .w_full()
+            layout::full_row(format!("connection-engine-option-{}", engine))
                 .h(36.0)
                 .px(10.0)
                 .gap(10.0)
@@ -572,8 +506,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                         } else {
                             theme.text_secondary
                         })
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .truncate(),
                 ),
         );
@@ -581,10 +514,8 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
 
     if !matched {
         list = list.child(
-            text(t("newConn.noDriversMatch"))
-                .key("new-conn-no-drivers")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+            typography::secondary_label(theme, t("newConn.noDriversMatch"))
+                .key("new-conn-no-drivers"),
         );
     }
     let search =
@@ -607,18 +538,13 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
                 .py(12.0)
                 .gap(8.0)
                 .border(1.0, theme.separator)
-                .child(
-                    text(t("newConn.selectDbType"))
-                        .font(type_::LABEL)
-                        .color(theme.text),
-                )
+                .child(typography::label(theme, t("newConn.selectDbType")))
                 .child(search),
         )
         .child(
             col()
                 .w_full()
-                .grow(1.0)
-                .min_h(0.0)
+                .flex_height()
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })

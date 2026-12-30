@@ -1,9 +1,9 @@
 //! Catalog selection and reviewed plans for the detached native Schema Compare window.
-use crate::native_transfer::SqliteReadComparison;
+use crate::native_transfer::FileReadComparison;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanRequest {
-    pub comparison: SqliteReadComparison,
+    pub comparison: FileReadComparison,
     pub allow_destructive: bool,
     pub include_indexes: bool,
 }
