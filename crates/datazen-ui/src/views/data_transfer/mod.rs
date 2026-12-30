@@ -7,7 +7,6 @@ pub mod recordset_editor;
 pub mod source_filter_editor;
 pub mod transfer_limitation_keys;
 pub mod transfer_mapping_view;
-pub mod transfer_pairing_note;
 
 pub use column_mapping_editor::{ColumnMappingEditor, ColumnMappingEditorState};
 pub use datazen_ui_api::JobState;

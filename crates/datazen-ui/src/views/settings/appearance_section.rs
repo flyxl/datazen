@@ -52,7 +52,7 @@ use std::rc::Rc;
 use crate::ui::prelude::*;
 use rune::tok;
 
-use crate::ui::select::Select;
+use crate::ui::select::{open_on_enter, Select};
 use crate::views::settings::settings_ui::{field_kit, plain_title, setting_row};
 
 // CSS h-9 and text-sm/leading-5 in the original Settings fields.
@@ -306,35 +306,27 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                 .map(|mode| (mode.as_str(), t(mode_key(*mode)))),
         )
         .current(Some(mode_label))
-        .label(t("settings.colorScheme"))
-        .open(open_flag::<S>(&self.open_select, s) == Some(0));
-        if let (Some(set_open), open_slot) = (&self.set_open, self.open_select.clone()) {
-            let toggle_open = Rc::clone(set_open);
-            let close_open = Rc::clone(set_open);
-            scheme_select = scheme_select
-                .on_toggle(move |state: &mut S| {
-                    let next = if open_flag(&open_slot, state) == Some(0) {
-                        None
-                    } else {
-                        Some(0)
-                    };
-                    toggle_open(state, next);
-                })
-                .on_close(move |state: &mut S| close_open(state, None));
-        }
-        if let (Some(on_mode), set_open) = (&self.on_mode_change, self.set_open.clone()) {
-            let on_mode = Rc::clone(on_mode);
+        .label(t("settings.colorScheme"));
+        if let (Some(set_open), Some(open_slot), Some(on_mode)) = (
+            self.set_open.clone(),
+            self.open_select.clone(),
+            self.on_mode_change.clone(),
+        ) {
             let modes = self.modes.to_vec();
-            scheme_select =
-                scheme_select.on_choose(move |state: &mut S, value: &str, _tx: &mut rune::Tx| {
+            // One exclusive wiring: the toggle flips the one open slot, the
+            // dismissal closes it, a choice applies and closes (the React
+            // Select closes its listbox on a choose).
+            scheme_select = scheme_select.exclusive(
+                s,
+                0,
+                move |state: &S| open_slot(state),
+                move |state: &mut S, open: Option<usize>| set_open(state, open),
+                move |state: &mut S, value: &str| {
                     if let Some(mode) = modes.iter().find(|mode| mode.as_str() == value) {
                         on_mode(state, *mode);
                     }
-                    // The React Select closes its listbox on a choose.
-                    if let Some(set_open) = &set_open {
-                        set_open(state, None);
-                    }
-                });
+                },
+            );
         }
         // The original Scheme listbox uses surface-alt, not the page's
         // surface. Select reads layer_01 only for the opened listbox
@@ -343,24 +335,17 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         let mut scheme_kit = field_kit(k);
         scheme_kit.c.layer_01 = k.c.layer_02;
         let mut scheme_control = appearance_scheme_select(scheme_select, &scheme_kit, layer);
-        if open_flag::<S>(&self.open_select, s).is_none() {
-            if let Some(set_open) = &self.set_open {
-                let set_open = Rc::clone(set_open);
-                // The React button opens on Return. Rune handles Space and
-                // arrows through the kit; leave the opened listbox in charge.
-                scheme_control = scheme_control.on_key(move |state: &mut S, event, tx| {
-                    if event.key != rune::Key::Enter
-                        || event.mods != rune::Mods::default()
-                        || tx.focused() != Some(SCHEME_TRIGGER)
-                    {
-                        return false;
-                    }
-                    if !tx.key_repeat() {
-                        set_open(state, Some(0));
-                    }
-                    true
-                });
-            }
+        if let Some(set_open) = self.set_open.clone() {
+            let open_slot = self.open_select.clone();
+            // The React button opens on Return. Rune handles Space and
+            // arrows through the kit; leave the opened listbox in charge.
+            scheme_control = open_on_enter(
+                scheme_control,
+                SCHEME_TRIGGER,
+                |_| true,
+                move |state: &S| open_slot.as_ref().is_some_and(|open| open(state).is_some()),
+                move |state: &mut S| set_open(state, Some(0)),
+            );
         }
         section = section.child(plain_row(
             &k,
@@ -382,36 +367,26 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                     .map(|option| (&option.pack_id, &option.label)),
                 active_pack_id,
             )
-            .label(t("settings.theme.pack"))
-            .open(open_flag::<S>(&self.open_select, s) == Some(1));
-            if let (Some(set_open), open_slot) = (&self.set_open, self.open_select.clone()) {
-                let toggle_open = Rc::clone(set_open);
-                let close_open = Rc::clone(set_open);
-                pack_select = pack_select
-                    .on_toggle(move |state: &mut S| {
-                        let next = if open_flag(&open_slot, state) == Some(1) {
-                            None
-                        } else {
-                            Some(1)
-                        };
-                        toggle_open(state, next);
-                    })
-                    .on_close(move |state: &mut S| close_open(state, None));
-            }
-            if let (Some(on_pack), set_open) = (&self.on_pack_change, self.set_open.clone()) {
-                let on_pack = Rc::clone(on_pack);
+            .label(t("settings.theme.pack"));
+            if let (Some(set_open), Some(open_slot), Some(on_pack)) = (
+                self.set_open.clone(),
+                self.open_select.clone(),
+                self.on_pack_change.clone(),
+            ) {
                 // The guard reads the preference this build closed over —
                 // React's per-render closure, verbatim.
                 let active = self.theme.clone();
-                pack_select =
-                    pack_select.on_choose(move |state: &mut S, value: &str, _tx: &mut rune::Tx| {
+                pack_select = pack_select.exclusive(
+                    s,
+                    1,
+                    move |state: &S| open_slot(state),
+                    move |state: &mut S, open: Option<usize>| set_open(state, open),
+                    move |state: &mut S, value: &str| {
                         if let Some(choice) = resolve_pack_choice(value, &active) {
                             on_pack(state, choice);
                         }
-                        if let Some(set_open) = &set_open {
-                            set_open(state, None);
-                        }
-                    });
+                    },
+                );
             }
             let pack_control = appearance_select(pack_select, &field_kit(k), layer);
             section = section.child(setting_row(
@@ -513,11 +488,6 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
             ),
         )
     }
-}
-
-/// Read the open flag through the optional slot (closed without one).
-fn open_flag<S: 'static>(slot: &Option<Rc<dyn Fn(&S) -> Option<usize>>>, s: &S) -> Option<usize> {
-    slot.as_ref().and_then(|open| open(s))
 }
 
 #[cfg(test)]

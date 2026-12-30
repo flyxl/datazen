@@ -1,7 +1,8 @@
 use super::StartupDiagnosticsPort;
 use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor, CONSENT_FILE};
 use datazen_ui_api::{
-    NativeStartupDiagnosticsStatus as Status, NativeStartupDiagnosticsWrite as WriteOutcome,
+    ports::ApplicationPort, NativeStartupDiagnosticsStatus as Status,
+    NativeStartupDiagnosticsWrite as WriteOutcome,
 };
 use std::fs::{self, OpenOptions};
 use std::io::Write;

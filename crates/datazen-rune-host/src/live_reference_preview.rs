@@ -145,6 +145,7 @@ fn authored_title(kind: K, raw: &str) -> Option<&str> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use datazen_ui_api::ports::ConnectionPort;
     use datazen_ui_api::DesktopAdapter;
     use std::sync::Arc;
 

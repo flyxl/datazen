@@ -1,16 +1,12 @@
-//! T217: `HttpProxyTunnelFields` + `IndexConnectionFields` ported to Rune.
+//! T217: `HttpProxyTunnelFields` ported to Rune.
 //!
-//! Probes mount both field groups together and observe keys, labels and values
-//! through the runtime element tree. The index clamp/blur rules are pure helpers
-//! pinned directly, the way React's `onChange`/`onBlur` expressions are written.
+//! Probes mount the field group and observe keys, labels and values
+//! through the runtime element tree.
 
-use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{col, Cx, El, Env, Runtime, TextEdit};
 
 use datazen_ui::components::connection::http_proxy_tunnel_fields::{
     HttpProxyScheme, HttpProxyTunnelFields, HttpProxyValue,
-};
-use datazen_ui::components::connection::index_connection_fields::{
-    clamp_index, default_index, IndexConnectionFields, IndexValue,
 };
 use datazen_ui::i18n::t;
 
@@ -20,7 +16,6 @@ const DESIGN: (f32, f32) = (1440.0, 816.0);
 #[derive(Clone)]
 struct Scene {
     http: HttpProxyValue,
-    index: IndexValue,
     schemes: Vec<HttpProxyScheme>,
     dark: bool,
 }
@@ -37,7 +32,6 @@ impl Default for Scene {
                 password: TextEdit::new(String::new()),
                 timeout: TextEdit::new("30".to_owned()),
             },
-            index: IndexValue { database: TextEdit::new("3".to_owned()) },
             schemes: Vec::new(),
             dark: true,
         }
@@ -57,12 +51,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     .scheme_open(|st: &mut Scene| &mut st.http.scheme_open)
     .on_scheme(|st: &mut Scene, scheme| st.schemes.push(scheme))
     .build(s.dark, &mut layer);
-    let index = IndexConnectionFields::<Scene>::new(
-        &s.index,
-        |st: &mut Scene| &mut st.index.database,
-    )
-    .build(s.dark);
-    col().w_full().h_full().child(http).child(index).children(layer)
+    col().w_full().h_full().child(http).children(layer)
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
@@ -150,42 +139,6 @@ fn scheme_select_offers_http_and_https_and_reports_the_choice() {
     assert_eq!(HttpProxyScheme::from_value("bogus"), HttpProxyScheme::Http);
 }
 
-// --- 2. index field ----------------------------------------------------------
-
-#[test]
-fn index_clamp_matches_reacts_parse_and_bounds() {
-    assert_eq!(clamp_index(""), "", "an empty value stays empty while typing");
-    assert_eq!(clamp_index("abc"), "0", "parseInt || 0");
-    assert_eq!(clamp_index("12abc"), "12", "trailing garbage is ignored like parseInt");
-    assert_eq!(clamp_index("-5"), "0", "the lower bound is clamped");
-    assert_eq!(clamp_index("16"), "15", "the upper bound is clamped");
-    assert_eq!(clamp_index("7"), "7");
-    assert_eq!(clamp_index("99999999999999999999"), "15", "overflow still clamps high");
-    assert_eq!(default_index(""), "0");
-    assert_eq!(default_index("   "), "0");
-    assert_eq!(default_index("7"), "7");
-}
-
-#[test]
-fn index_field_has_the_localized_label_and_commits_an_empty_value_on_enter() {
-    let mut scene = Scene::default();
-    scene.index.database = TextEdit::new(String::new());
-    let rt = runtime(scene, DESIGN);
-    assert!(has_key(&rt, "new-conn-database-index"));
-    assert_eq!(
-        element(&rt, "new-conn-database-index-label-text").text.as_deref(),
-        Some(t("newConn.databaseIndex"))
-    );
-
-    let mut rt = rt;
-    let (x, y) = rt.find("new-conn-database-index").unwrap_or_else(|| panic!("index field laid out"));
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.index.database.text, "0", "Enter is the expressible blur boundary");
-}
-
 // --- 3. geometry -------------------------------------------------------------
 
 #[test]
@@ -194,7 +147,6 @@ fn both_field_groups_fit_both_window_sizes_and_both_palettes() {
         for dark in [true, false] {
             let rt = runtime(Scene { dark, ..Scene::default() }, size);
             assert!(has_key(&rt, "new-conn-http-proxy-fields"), "{size:?} dark={dark}: http root");
-            assert!(has_key(&rt, "new-conn-database-index"), "{size:?} dark={dark}: index root");
             assert_inside(&rt, size, &format!("{size:?} dark={dark}"));
         }
     }

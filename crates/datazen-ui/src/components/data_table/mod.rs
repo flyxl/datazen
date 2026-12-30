@@ -24,7 +24,6 @@ pub mod column_stats_dialog;
 pub mod data_export_dialog;
 pub mod data_export_dialog_options;
 pub mod detail_panel;
-pub mod editors;
 pub mod quick_look_dialog;
 pub mod set_value_date_dialog;
 pub mod table_column_filter;

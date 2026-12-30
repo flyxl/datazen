@@ -54,6 +54,34 @@ pub(crate) fn toggled_menu<T: Eq>(active: Option<T>, menu: T) -> Option<T> {
     (active.as_ref() != Some(&menu)).then_some(menu)
 }
 
+/// Return opens a closed select whose trigger has focus, without moving the
+/// highlight (the kit already opens it on Space and the arrows). `owns` is the
+/// route guard — a stray Enter in another section must not move this state —
+/// and `blocked` covers the no-op cases (a choice the host cannot offer right
+/// now, or another listbox already open).
+pub(crate) fn open_on_enter<S: 'static>(
+    trigger: El,
+    key: &'static str,
+    owns: impl Fn(&S) -> bool + 'static,
+    blocked: impl Fn(&S) -> bool + 'static,
+    toggle: impl Fn(&mut S) + 'static,
+) -> El {
+    trigger.on_key(move |state: &mut S, event, tx| {
+        if event.key != rune::Key::Enter
+            || event.mods != rune::Mods::default()
+            || tx.focused() != Some(key)
+            || !owns(state)
+            || blocked(state)
+        {
+            return false;
+        }
+        if !tx.key_repeat() {
+            toggle(state);
+        }
+        true
+    })
+}
+
 impl Select {
     /// `Select::new("engine", &["sqlite", "postgres"])`.
     pub fn new<S: AsRef<str>>(key: impl Into<String>, options: &[S]) -> Select {
@@ -165,21 +193,27 @@ impl Select {
 
     /// Keep one listbox open for a group of controlled selects. Read the current
     /// owner again on a toggle, since another control may have opened this frame.
+    /// `owner` and `set_owner` accept closures as well as plain functions, so
+    /// a section that reaches its open slot through a lens (an `Rc` accessor)
+    /// shares the same wiring as one that owns the slot outright.
     pub(crate) fn exclusive<S: 'static, Id: Copy + Eq + 'static>(
         self,
         state: &S,
         id: Id,
-        owner: fn(&S) -> Option<Id>,
-        set_owner: fn(&mut S, Option<Id>),
+        owner: impl Fn(&S) -> Option<Id> + Clone + 'static,
+        set_owner: impl Fn(&mut S, Option<Id>) + Clone + 'static,
         choose: impl Fn(&mut S, &str) + Clone + 'static,
     ) -> Self {
         let open = !self.disabled && owner(state) == Some(id);
+        let toggle_owner = owner.clone();
+        let close_set = set_owner.clone();
+        let choose_set = set_owner.clone();
         self.open(open)
-            .on_toggle(move |s: &mut S| set_owner(s, toggled_menu(owner(s), id)))
-            .on_close(move |s: &mut S| set_owner(s, None))
+            .on_toggle(move |s: &mut S| set_owner(s, toggled_menu(toggle_owner(s), id)))
+            .on_close(move |s: &mut S| close_set(s, None))
             .on_choose(move |s: &mut S, value, _| {
                 choose(s, value);
-                set_owner(s, None);
+                choose_set(s, None);
             })
     }
 

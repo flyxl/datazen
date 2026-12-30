@@ -7170,8 +7170,8 @@ mod tests {
     use crate::store::FileConnectionRepository;
     use datazen_ui_api::ports::{
         ApplicationPort, BackupPort, ConnectionPort, DashboardEditorPort, DashboardPort,
-        ExportPort, LocalizationPort, PreferencesPort, QueryPort, SchemaPort, SqlWorkspacePort,
-        WorkflowPort,
+        DashboardQueryPort, ExportPort, LocalizationPort, PreferencesPort, QueryPort, SchemaPort,
+        SqlWorkspacePort, WorkflowPort,
     };
     use datazen_ui_api::DesktopAdapter;
     use std::path::PathBuf;

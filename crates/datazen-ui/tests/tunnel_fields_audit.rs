@@ -2,8 +2,7 @@
 //!
 //! Precise probes of branches the shipped 5 tests do not pin: the HTTP field
 //! placeholders and the secure password, choosing HTTP from HTTPS and a close
-//! without a choice, extra `parseInt`/clamp edge cases, committing a non-empty
-//! out-of-range index, i18n key resolution, and a non-vacuous `visible`-rect
+//! without a choice, i18n key resolution, and a non-vacuous `visible`-rect
 //! geometry observation at both sizes and palettes.
 
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
@@ -11,15 +10,11 @@ use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 use datazen_ui::components::connection::http_proxy_tunnel_fields::{
     HttpProxyScheme, HttpProxyTunnelFields, HttpProxyValue,
 };
-use datazen_ui::components::connection::index_connection_fields::{
-    clamp_index, default_index, IndexConnectionFields, IndexValue,
-};
 use datazen_ui::i18n::{has, t};
 
 #[derive(Clone)]
 struct AuditScene {
     http: HttpProxyValue,
-    index: IndexValue,
     schemes: Vec<HttpProxyScheme>,
     dark: bool,
 }
@@ -36,7 +31,6 @@ impl Default for AuditScene {
                 password: TextEdit::new(String::new()),
                 timeout: TextEdit::new(String::new()),
             },
-            index: IndexValue { database: TextEdit::new(String::new()) },
             schemes: Vec::new(),
             dark: true,
         }
@@ -56,12 +50,7 @@ fn view(s: &AuditScene, _cx: &mut Cx<AuditScene>) -> El {
     .scheme_open(|st: &mut AuditScene| &mut st.http.scheme_open)
     .on_scheme(|st: &mut AuditScene, scheme| st.schemes.push(scheme))
     .build(s.dark, &mut layer);
-    let index = IndexConnectionFields::<AuditScene>::new(
-        &s.index,
-        |st: &mut AuditScene| &mut st.index.database,
-    )
-    .build(s.dark);
-    col().w_full().h_full().child(http).child(index).children(layer)
+    col().w_full().h_full().child(http).children(layer)
 }
 
 fn runtime(scene: AuditScene, size: (f32, f32)) -> Runtime<AuditScene> {
@@ -119,37 +108,6 @@ fn scheme_can_be_switched_back_to_http_and_closed_without_a_choice() {
     assert_eq!(rt.state.schemes, vec![HttpProxyScheme::Http], "a dismissal emits no choice");
 }
 
-// 3. More `parseInt`/clamp edges that the shipped helper test omits.
-#[test]
-fn index_clamp_covers_signs_whitespace_and_hex_like_parse_int() {
-    assert_eq!(clamp_index("+7"), "7", "a leading + is accepted");
-    assert_eq!(clamp_index("  9"), "9", "leading whitespace is skipped");
-    assert_eq!(clamp_index("0x10"), "0", "radix-10 parseInt stops at x");
-    assert_eq!(clamp_index("1e3"), "1", "no exponent parsing");
-    assert_eq!(clamp_index("-0"), "0", "negative zero clamps to the lower bound");
-    assert_eq!(clamp_index("  "), "0", "whitespace-only is not an empty string");
-    assert_eq!(clamp_index("１２"), "0", "full-width digits are not ASCII digits");
-    assert_eq!(default_index(""), "0", "an empty blur value defaults to zero");
-    assert_eq!(default_index("   "), "0", "a whitespace-only blur value defaults to zero");
-    assert_eq!(default_index(&clamp_index("  ")), "0");
-}
-
-// 4. Enter commits a non-empty out-of-range value to the upper bound, not just
-//    the empty-to-"0" blur case the shipped test covers.
-#[test]
-fn index_enter_commits_a_clamped_in_range_value() {
-    let mut scene = AuditScene::default();
-    scene.index.database = TextEdit::new("99".to_owned());
-    let mut rt = runtime(scene, (1440.0, 816.0));
-
-    let (x, y) = rt.find("new-conn-database-index").unwrap_or_else(|| panic!("index field laid out"));
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.index.database.text, "15", "Enter clamps 99 to the React upper bound");
-}
-
 #[test]
 fn every_i18n_key_both_groups_use_resolves_without_echoing() {
     for key in [
@@ -160,7 +118,6 @@ fn every_i18n_key_both_groups_use_resolves_without_echoing() {
         "newConn.httpProxyUsername",
         "newConn.httpProxyPassword",
         "newConn.httpProxyHint",
-        "newConn.databaseIndex",
     ] {
         assert!(has(key) && t(key) != key, "key {key} must resolve, not echo");
     }
@@ -181,7 +138,6 @@ fn filled_fields_stay_inside_both_windows_and_palettes_via_visible_rects() {
             password: TextEdit::new(long.clone()),
             timeout: TextEdit::new(long.clone()),
         },
-        index: IndexValue { database: TextEdit::new(long.clone()) },
         schemes: Vec::new(),
         dark: true,
     };
@@ -191,10 +147,6 @@ fn filled_fields_stay_inside_both_windows_and_palettes_via_visible_rects() {
             assert!(
                 rt.elements().iter().any(|e| e.key.as_deref() == Some("new-conn-http-proxy-fields")),
                 "{size:?} dark={dark}: HTTP root must be laid out"
-            );
-            assert!(
-                rt.elements().iter().any(|e| e.key.as_deref() == Some("new-conn-database-index")),
-                "{size:?} dark={dark}: index root must be laid out"
             );
             for e in rt.elements() {
                 let [x, y, w, h] = e.visible;

@@ -1,6 +1,7 @@
 //! Report editing uses the same geometry and field order as the Add drawer.
 use super::{Draft, PresentationDraft};
 use crate::ui::prelude::*;
+use crate::ui::select::Select;
 use crate::{i18n::t, state_def::AppState, ui::field::TextField};
 use datazen_ui_api::{
     dashboard_types::RefreshMode,
@@ -8,7 +9,7 @@ use datazen_ui_api::{
     native_dashboard_workflow_widget::ProjectionDisplay as Display,
     ChartType,
 };
-use rune_kit::{Checkbox, Select, SelectAppearance};
+use rune_kit::Checkbox;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectField {
@@ -253,7 +254,6 @@ fn presentation_fields(
 ) -> Vec<El> {
     let display_labels = [t("dashboard.viewChart"), t("dashboard.viewTable")];
     let display_values = ["chart", "table"];
-    let selected = display_labels[usize::from(p.display == Display::Table)];
     let mode = select(
         p,
         serial,
@@ -261,7 +261,7 @@ fn presentation_fields(
         "dashboard-display-mode",
         &display_labels,
         &display_values,
-        selected,
+        display_values[usize::from(p.display == Display::Table)],
         t("dashboard.defaultView"),
         k,
         layer,
@@ -381,20 +381,17 @@ fn select(
     apply: fn(&mut PresentationDraft, &str),
 ) -> El {
     let generation = p.generation;
-    let options: Vec<_> = labels
-        .iter()
-        .zip(values)
-        .map(|(label, value)| (label.to_string(), value.to_string()))
-        .collect();
-    Select::new(key, labels)
-        .current(Some(selected))
+    // `from_pairs` keeps the label↔value mapping the kit answers with, so a
+    // choice hands back the wire value directly; the shared wrapper supplies
+    // the field appearance, the pointer-open reveal handling and the toggle.
+    Select::from_pairs(key, labels.iter().zip(values).map(|(label, value)| (*value, *label)))
+        .selected(selected)
         .label(label)
-        .appearance(SelectAppearance::Field)
-        .fill()
+        .shrink()
         .open(p.open == Some(field))
         .on_toggle(move |s: &mut AppState| {
             if let Some(p) = current(s, serial, generation) {
-                p.open = (p.open != Some(field)).then_some(field);
+                p.open = crate::ui::select::toggled_menu(p.open, field);
             }
         })
         .on_close(move |s: &mut AppState| {
@@ -404,9 +401,7 @@ fn select(
         })
         .on_choose(move |s: &mut AppState, value, _| {
             if let Some(p) = current(s, serial, generation).filter(|p| p.open == Some(field)) {
-                if let Some((_, selected)) = options.iter().find(|(label, _)| label == value) {
-                    apply(p, selected);
-                }
+                apply(p, value);
                 p.open = None;
                 p.generation = p.generation.saturating_add(1);
             }

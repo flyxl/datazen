@@ -401,18 +401,13 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         if !self.busy && !state.open_driver_select {
             if let Some(toggle) = self.callbacks.on_toggle_driver_select.as_ref() {
                 let toggle = Rc::clone(toggle);
-                select_el = select_el.on_key(move |s: &mut S, event, tx| {
-                    if event.key != rune::Key::Enter
-                        || event.mods != rune::Mods::default()
-                        || tx.focused() != Some("prompt-settings-driver-trigger")
-                    {
-                        return false;
-                    }
-                    if !tx.key_repeat() {
-                        toggle(s);
-                    }
-                    true
-                });
+                select_el = crate::ui::select::open_on_enter(
+                    select_el,
+                    "prompt-settings-driver-trigger",
+                    |_: &S| true,
+                    |_: &S| false,
+                    move |s: &mut S| toggle(s),
+                );
             }
         }
         body = body.child(plain_row(

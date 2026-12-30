@@ -3,7 +3,7 @@ use crate::ui::prelude::*;
 use datazen_ui_api::{NativeTunnelDeleteError as Error, NativeTunnelDeleteReview};
 
 use super::*;
-use crate::ui::{dialog::focused_enter, kit::solid_danger};
+use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind, ConfirmRecipe};
 
 pub(super) struct Request {
     name: String,
@@ -140,35 +140,20 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
             .color(k.c.danger.fg)
             .wrap()
     });
-    let cancel_key = "tunnel-delete-cancel";
-    let confirm_key = "tunnel-delete-confirm";
-    let cancel_button = focused_enter(
-        button::large(t("common.cancel"), ButtonVariant::Outline)
-            .on_press(move |s: &mut _| cancel(s, epoch))
-            .build(k)
-            .h(36.0)
-            .key(cancel_key),
-        cancel_key.into(),
-        move |s, _| cancel(s, epoch),
-    );
-    let confirm_button = focused_enter(
-        button::large(t("settings.tunnels.delete.confirm"), ButtonVariant::Danger)
-            .disabled(request.review.is_none())
-            .on_press(move |s: &mut _, tx: &mut rune::Tx| confirm(s, epoch, tx))
-            .build(&solid_danger(k))
-            .h(36.0)
-            .key(confirm_key),
-        confirm_key.into(),
-        move |s, tx| confirm(s, epoch, tx),
-    );
-    Dialog::new("tunnel-delete-dialog", t("settings.tunnels.delete.title"))
-        .open_at(epoch)
-        .width(576.0)
-        .fit_body(340.0)
-        .description(t("settings.tunnels.delete.description").replace("{name}", &request.name))
-        .on_close(move |s| cancel(s, epoch))
-        .child(body)
-        .footer(cancel_button)
-        .footer(confirm_button)
-        .build(k, layer);
+    // The solid-review recipe keeps this dialog's own geometry, chrome
+    // description, footer pair and Enter contract; the body stays here (it
+    // reads the reviewed references), and every key survives the move.
+    ConfirmDialog::<AppState>::new("tunnel-delete-dialog", t("settings.tunnels.delete.title"), "")
+        .recipe(ConfirmRecipe::SolidReview)
+        .open_epoch(epoch)
+        .kind(ConfirmKind::Info)
+        .message_hidden(true)
+        .chrome_description(t("settings.tunnels.delete.description").replace("{name}", &request.name))
+        .confirm_disabled(request.review.is_none())
+        .footer_keys("tunnel-delete-cancel", "tunnel-delete-confirm")
+        .confirm_label(t("settings.tunnels.delete.confirm"))
+        .extra_content(Some(body))
+        .on_cancel_tx(move |s, _| cancel(s, epoch))
+        .on_confirm_tx(move |s, tx| confirm(s, epoch, tx))
+        .build(k.dark, layer);
 }

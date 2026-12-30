@@ -2,10 +2,8 @@
 //! The native create-table path supplies the resolved database and schema.
 
 pub mod build_structure_change_request;
-pub mod can_open_structure_editor;
 pub mod control_hints;
 // T085: the remaining pure `.ts` helpers (draft IDs/defaults + DDL warnings).
-pub mod ddl_apply_warnings;
 pub mod draft_defaults;
 pub mod draft_ids;
 // T124: the capability/schema helpers from `lib/structureEditor`.

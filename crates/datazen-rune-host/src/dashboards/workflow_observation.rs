@@ -804,7 +804,7 @@ pub(crate) fn observe_integer_table(
         .iter()
         .find(|w| w.id == request.workflow_id)
         .ok_or(Error::Missing)?;
-    if !super::stock_sql_add::is_idle_table_recipe(widget, record) {
+    if !super::stock_sql_add::is_generated_sql_recipe(widget, record) {
         return Err(Error::Changed);
     }
     let def = decode_definition(&record.definition_yaml).map_err(|_| Error::Invalid)?;
@@ -936,7 +936,7 @@ pub(super) fn scalar_chart_source(
     record: &WorkflowDefinitionRecord,
 ) -> Option<datazen_ui_api::NativeDashboardWidgetSource> {
     use datazen::workflow::domain::{model::WorkflowStep, repository::decode_definition};
-    if widget.view_mode != "chart" || !super::stock_sql_add::is_idle_table_recipe(widget, record) {
+    if widget.view_mode != "chart" || !super::stock_sql_add::is_generated_sql_recipe(widget, record) {
         return None;
     }
     let def = decode_definition(&record.definition_yaml).ok()?;

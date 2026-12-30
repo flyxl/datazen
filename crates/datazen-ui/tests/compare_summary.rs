@@ -1,13 +1,10 @@
-//! T286: `TransferPairingNote` + `CompareSummary` ports — the note's
-//! reason/generic word split, the summary's five counters, the
-//! incompatible-conditional, the button mounts, the copied word, and the
-//! loading gate.
+//! T286: `CompareSummary` port — the summary's five counters, the
+//! incompatible-conditional, the button mounts, and the copied word.
 
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::data_sync::compare_summary::CompareSummary;
 use datazen_ui::views::data_sync::mapping_view::CompareSummaryStats;
-use datazen_ui::views::data_transfer::transfer_pairing_note::TransferPairingNote;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -68,40 +65,6 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
-}
-
-#[derive(Default)]
-struct NoteHost {
-    reason: Option<String>,
-}
-
-fn note_view(host: &NoteHost, _cx: &mut Cx<NoteHost>) -> El {
-    col().w_full()
-        .h_full()
-        .child(TransferPairingNote::new(host.reason.clone()).build(true))
-}
-
-#[test]
-fn the_note_shows_the_reason_when_one_exists() {
-    let host = NoteHost {
-        reason: Some("驱动组合不支持".to_owned()),
-    };
-    let mut rt = Runtime::new(host, note_view, (960.0, 640.0), env(true));
-    rt.frame(0.0);
-    assert_eq!(text_of(&rt, "data-transfer-path-text"), "驱动组合不支持");
-}
-
-#[test]
-fn the_note_falls_back_to_the_generic_word() {
-    for reason in [None, Some(String::new())] {
-        let host = NoteHost { reason };
-        let mut rt = Runtime::new(host, note_view, (960.0, 640.0), env(true));
-        rt.frame(0.0);
-        assert_eq!(
-            text_of(&rt, "data-transfer-path-text"),
-            datazen_ui::i18n::t("common.unsupportedPair").to_owned()
-        );
-    }
 }
 
 #[test]

@@ -226,7 +226,7 @@ fn run(
 mod tests {
     use super::super::tests::{identity, Fixture};
     use super::*;
-    use datazen_ui_api::DesktopAdapter;
+    use datazen_ui_api::{ports::LocalizationPort, DesktopAdapter};
     use std::{fs, sync::mpsc, time::Duration};
 
     const TIMEOUT: Duration = Duration::from_secs(10);

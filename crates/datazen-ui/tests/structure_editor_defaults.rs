@@ -1,5 +1,5 @@
-//! T085: real assertions for the three remaining `lib/structureEditor` `.ts`
-//! ports — `draftIds`, `draftDefaults` and `ddlApplyWarnings`. Pure value logic:
+//! T085: real assertions for the remaining `lib/structureEditor` `.ts`
+//! ports — `draftIds` and `draftDefaults`. Pure value logic:
 //! no Rune tree, no `AppState`, no IPC. Every field/branch comes from the React
 //! sources and their vitest suite; assertions carry failure text so a revert is
 //! diagnosable without re-reading the port.
@@ -7,31 +7,12 @@
 use std::collections::HashSet;
 
 use datazen_ui::structure_editor::{
-    ddl_apply_warnings::{
-        build_alter_apply_warning_message, is_large_table_estimate, plan_has_risky_alter,
-        should_confirm_alter_apply, LARGE_TABLE_ROW_THRESHOLD,
-    },
     draft_defaults::{default_create_columns, empty_column_draft, empty_index_draft},
     draft_ids::{new_column_id, new_index_id},
-    PlanStatement, StatementRisk, StructureChangeMode, StructureChangePlan, StructureEditorUiConfig,
+    StructureEditorUiConfig,
 };
 
 // --- fixtures -------------------------------------------------------------
-
-fn plan(risks: &[StatementRisk]) -> StructureChangePlan {
-    StructureChangePlan {
-        statements: risks
-            .iter()
-            .enumerate()
-            .map(|(i, risk)| PlanStatement {
-                sql: format!("stmt {i}"),
-                summary: format!("summary {i}"),
-                risk: *risk,
-            })
-            .collect(),
-        warnings: None,
-    }
-}
 
 fn ui_config(default_type: &str) -> StructureEditorUiConfig {
     StructureEditorUiConfig {
@@ -164,160 +145,4 @@ fn default_create_columns_seeds_exactly_two_columns() {
     );
     assert_eq!(second.data_type, "int", "second seed type must come from uiConfig");
     assert_ne!(first.id, second.id, "two drafts must not share an id");
-}
-
-// --- ddlApplyWarnings -----------------------------------------------------
-
-#[test]
-fn plan_has_risky_alter_detects_destructive_and_rewrite_only() {
-    assert_eq!(
-        LARGE_TABLE_ROW_THRESHOLD, 100_000,
-        "the online-DDL threshold must stay at 100k rows"
-    );
-    assert!(
-        !plan_has_risky_alter(&plan(&[StatementRisk::Additive])),
-        "an additive-only plan must not be risky"
-    );
-    assert!(
-        plan_has_risky_alter(&plan(&[StatementRisk::Rewrite])),
-        "a rewrite statement must be risky"
-    );
-    assert!(
-        plan_has_risky_alter(&plan(&[StatementRisk::Destructive])),
-        "a destructive statement must be risky"
-    );
-    assert!(
-        plan_has_risky_alter(&plan(&[
-            StatementRisk::Additive,
-            StatementRisk::Rewrite,
-        ])),
-        "a mixed plan with one rewrite must be risky"
-    );
-}
-
-#[test]
-fn large_table_estimate_is_inclusive_and_null_is_false() {
-    assert!(
-        !is_large_table_estimate(None),
-        "null/undefined rows must not warn"
-    );
-    assert!(
-        !is_large_table_estimate(Some(99_999)),
-        "99,999 is below the 100k threshold"
-    );
-    assert!(
-        is_large_table_estimate(Some(100_000)),
-        "the 100k threshold is inclusive"
-    );
-    assert!(
-        is_large_table_estimate(Some(150_000)),
-        "anything above the threshold must warn"
-    );
-}
-
-#[test]
-fn confirm_is_alter_only_and_accepts_either_risk_source() {
-    assert!(
-        !should_confirm_alter_apply(
-            StructureChangeMode::Create,
-            &plan(&[StatementRisk::Rewrite]),
-            None
-        ),
-        "create mode must never ask for confirmation"
-    );
-    assert!(
-        !should_confirm_alter_apply(
-            StructureChangeMode::Alter,
-            &plan(&[StatementRisk::Additive]),
-            Some(50_000)
-        ),
-        "a harmless small alter must not ask for confirmation"
-    );
-    assert!(
-        should_confirm_alter_apply(
-            StructureChangeMode::Alter,
-            &plan(&[StatementRisk::Rewrite]),
-            None
-        ),
-        "an alter with a rewrite must ask for confirmation"
-    );
-    assert!(
-        should_confirm_alter_apply(
-            StructureChangeMode::Alter,
-            &plan(&[StatementRisk::Additive]),
-            Some(200_000)
-        ),
-        "a large-table alter must ask for confirmation even without risky SQL"
-    );
-}
-
-#[test]
-fn the_three_warning_keys_are_real_locale_entries() {
-    // Guard against inventing i18n keys: these must exist in the zh-CN pack.
-    for key in [
-        "structEditor.ddlWarn.risky",
-        "structEditor.ddlWarn.largeTable",
-        "structEditor.ddlWarn.footer",
-    ] {
-        assert!(datazen_ui::i18n::has(key), "invented i18n key {key:?}");
-    }
-}
-
-#[test]
-fn warning_message_pins_exact_params_and_double_newline_joins() {
-    // Independent expected value: the literal zh-CN strings with exact params,
-    // not derived from the i18n table (so a wrong param fails loudly).
-    let expected = concat!(
-        "此计划包含 rewrite, destructive 语句，可能会锁定或重写表。",
-        "\n\n",
-        "估计行数约 150000。对大表执行在线 DDL 可能耗时较长并阻塞写入。",
-        "\n\n",
-        "继续前请仔细审阅生成的 SQL。生产环境建议安排维护窗口。",
-    );
-    let message = build_alter_apply_warning_message(
-        &plan(&[
-            StatementRisk::Rewrite,
-            StatementRisk::Destructive,
-            StatementRisk::Rewrite,
-            StatementRisk::Additive,
-        ]),
-        Some(150_000),
-    );
-
-    assert_eq!(
-        message, expected,
-        "risky labels must be de-duplicated in first-seen order and parts joined with \\n\\n"
-    );
-}
-
-#[test]
-fn warning_message_includes_only_the_triggered_parts() {
-    // No risk and no large table: the footer is the only part (no leading join).
-    let footer = "继续前请仔细审阅生成的 SQL。生产环境建议安排维护窗口。";
-    let bare = build_alter_apply_warning_message(&plan(&[StatementRisk::Additive]), Some(10));
-    assert_eq!(bare, footer, "a harmless small plan must render only the footer");
-
-    // Risky only: risky part + footer, no large-table part.
-    let risky = build_alter_apply_warning_message(
-        &plan(&[StatementRisk::Destructive, StatementRisk::Destructive]),
-        None,
-    );
-    assert_eq!(
-        risky,
-        format!(
-            "此计划包含 destructive 语句，可能会锁定或重写表。\n\n{footer}"
-        ),
-        "repeated risks must collapse to one label and skip the large-table part"
-    );
-
-    // Large table only: no risky part.
-    let large = build_alter_apply_warning_message(
-        &plan(&[StatementRisk::Additive]),
-        Some(100_000),
-    );
-    assert_eq!(
-        large,
-        format!("估计行数约 100000。对大表执行在线 DDL 可能耗时较长并阻塞写入。\n\n{footer}"),
-        "the large-table part must appear at the inclusive threshold with no risky part"
-    );
 }

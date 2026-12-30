@@ -1,12 +1,11 @@
-//! T036 independent audit: extra coverage-driven edge cases for the three
-//! ported `lib/structureEditor` `.ts` helpers, on top of the coder's
+//! T036 independent audit: extra coverage-driven edge cases for the ported
+//! `lib/structureEditor` `.ts` helpers, on top of the coder's
 //! `structure_editor_helpers.rs`. Pure value logic — no Rune tree or state.
 
 use datazen_ui::structure_editor::{
     build_structure_change_request::{
         build_structure_change_request, BuildStructureChangeRequestParams,
     },
-    can_open_structure_editor::can_open_structure_editor,
     control_hints::{cap_enabled, control_disabled_key},
     ConnectionView, DatabaseTypeMeta, StructureCapabilities, StructureCapabilityFlag,
     StructureChangeMode, StructureColumnDraft, StructureEditorUiConfig, StructureIndexDraft,
@@ -132,48 +131,6 @@ fn whitespace_name_variants_are_dropped_but_a_one_char_name_survives() {
 
     assert_eq!(request.current_columns.len(), 1);
     assert_eq!(request.current_columns[0].name, "x");
-}
-
-// --- canOpenStructureEditor edge cases ------------------------------------
-
-#[test]
-fn disabled_structure_editor_is_rejected_even_with_sql_support() {
-    let meta = DatabaseTypeMeta {
-        structure_editor: Some(StructureEditorUiConfig {
-            enabled: Some(false),
-            ..Default::default()
-        }),
-        ..sql_meta()
-    };
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn document_view_alone_rejects_and_keyvalue_view_alone_does_not() {
-    let document = DatabaseTypeMeta {
-        connection_view: ConnectionView::Document,
-        ..sql_meta()
-    };
-    assert!(!can_open_structure_editor(Some(&document)));
-
-    let keyvalue = DatabaseTypeMeta {
-        connection_view: ConnectionView::Keyvalue,
-        ..sql_meta()
-    };
-    assert!(can_open_structure_editor(Some(&keyvalue)));
-}
-
-#[test]
-fn enabled_true_without_sql_support_is_still_rejected() {
-    let meta = DatabaseTypeMeta {
-        structure_editor: Some(StructureEditorUiConfig {
-            enabled: Some(true),
-            ..Default::default()
-        }),
-        supports_sql: false,
-        ..sql_meta()
-    };
-    assert!(!can_open_structure_editor(Some(&meta)));
 }
 
 // --- controlHints aggregate guards ----------------------------------------

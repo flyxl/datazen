@@ -262,7 +262,9 @@ fn preferences(bytes: &[u8]) -> Option<(BuiltinLanguage, Option<String>)> {
 mod tests {
     use super::*;
     use crate::startup_diagnostics_consent::DefaultProfile;
-    use datazen_ui_api::{DesktopAdapter, Setting};
+    use datazen_ui_api::{
+        ports::{LocalizationPort, PreferencesPort}, DesktopAdapter, Setting,
+    };
     use std::{
         fs::{self, OpenOptions},
         io::Write,

@@ -30,6 +30,7 @@
 //! note and the copy label read the same i18n keys React does.
 
 use crate::ui::button;
+use crate::ui::kit::solid_danger;
 use crate::ui::layout;
 use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
@@ -50,6 +51,26 @@ pub enum ConfirmKind {
     #[default]
     Warning,
     Info,
+}
+
+/// The shell recipe a confirm dialog paints: the geometry, footer pair and
+/// focus contract its port carried. The base keeps the React web dialog;
+/// the review recipes reproduce the shapes the hand-rolled confirms pinned,
+/// so a site can retire onto the shared base without moving a pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ConfirmRecipe {
+    /// React's `packages/ui` ConfirmDialog: 384 wide, `text-sm` message,
+    /// a ghost cancel beside a danger/submit confirm (the hook's own look).
+    #[default]
+    Web,
+    /// A workspace review dialog: 496 wide with a fit body, the kit's small
+    /// muted message, no glyph, Enter-activated footer and dismissal (the
+    /// history clear's shape).
+    Review,
+    /// A destructive settings review: 576 wide, a chrome description under
+    /// the title, a host-built body, an outline cancel and a solid danger
+    /// confirm 36pt tall, both Enter-activated (the tunnel delete's shape).
+    SolidReview,
 }
 
 /// React `CODE_PREVIEW_MAX_LINES`.
@@ -97,6 +118,11 @@ pub struct ConfirmDialog<'a, S: 'static> {
     confirm_key: Option<&'a str>,
     preview_copy_key: Option<&'a str>,
     preview_text_key: Option<&'a str>,
+    recipe: ConfirmRecipe,
+    message_style: Option<TextStyle>,
+    message_key: Option<String>,
+    message_hidden: bool,
+    chrome_description: Option<String>,
     on_confirm: Option<ConfirmFn<S>>,
     on_cancel: Option<ConfirmFn<S>>,
     on_preview_copy: Option<ConfirmFn<S>>,
@@ -127,6 +153,11 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             confirm_key: None,
             preview_copy_key: None,
             preview_text_key: None,
+            recipe: ConfirmRecipe::default(),
+            message_style: None,
+            message_key: None,
+            message_hidden: false,
+            chrome_description: None,
             on_confirm: None,
             on_cancel: None,
             on_preview_copy: None,
@@ -166,6 +197,18 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         pub(crate) body_max_height: f32 => Some;
         pub(crate) extra_content: Option<El>;
         pub(crate) confirm_disabled: bool;
+        /// The shell recipe (the web ConfirmDialog by default).
+        pub(crate) recipe: ConfirmRecipe;
+        /// The message's font, overriding the recipe's own.
+        pub(crate) message_style: TextStyle => Some;
+        /// The message's key, overriding the base `{key}-message-text`.
+        pub(crate) message_key: String => Some;
+        /// Omit the message row (a description-only or list-only body; use
+        /// `chrome_description` and `extra_content` instead).
+        pub(crate) message_hidden: bool;
+        /// A description line in the dialog chrome under the title (React's
+        /// `description` prop), instead of the body's own description block.
+        pub(crate) chrome_description: impl Into<String> => Into::into => Some;
     }
 
     /// Preserve a caller's existing stable keys while reusing the shared
@@ -210,58 +253,88 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             desktop_paint.c.bg_base = k.c.layer_02;
         }
         let panel_kit = if desktop_style { &desktop_paint } else { k };
-        let mut dialog = Dialog::new(self.key, self.title)
-            .open(true)
-            .width(384.0) // React max-w-lg
-            .fit()
-            .body_pad((15.0, 12.0)); // Preserve legacy callers' existing metrics.
+        let enter_footer = matches!(self.recipe, ConfirmRecipe::Review | ConfirmRecipe::SolidReview);
+        let mut dialog = match self.recipe {
+            ConfirmRecipe::Review => Dialog::new(self.key, self.title)
+                .open(true)
+                .width(496.0)
+                .fit_body(180.0),
+            ConfirmRecipe::SolidReview => Dialog::new(self.key, self.title)
+                .open(true)
+                .width(576.0)
+                .fit_body(340.0),
+            // The web ConfirmDialog: React `max-w-lg` = 512px = 384pt.
+            ConfirmRecipe::Web => {
+                let mut dialog = Dialog::new(self.key, self.title)
+                    .open(true)
+                    .width(384.0)
+                    .fit()
+                    .body_pad((15.0, 12.0)); // Preserve legacy callers' metrics.
+                if desktop_style {
+                    dialog = dialog
+                        .width(512.0)
+                        .header_pad((20.0, 17.5))
+                        .body_pad((20.0, 16.0))
+                        .footer_height(57.0);
+                }
+                dialog
+            }
+        };
         if let Some(epoch) = self.open_epoch {
             dialog = dialog.open_epoch(epoch);
         }
-        if desktop_style {
-            dialog = dialog
-                .width(512.0)
-                .header_pad((20.0, 17.5))
-                .body_pad((20.0, 16.0))
-                .footer_height(57.0);
+        if let Some(description) = self.chrome_description.as_deref() {
+            dialog = dialog.description(description);
         }
         if let Some(height) = self.body_max_height {
             dialog = dialog.body_max_height(height);
         }
 
-        // Footer: ghost cancel + danger/submit confirm (React h-8 px-3 text-xs).
+        // Footer: ghost cancel + danger/submit confirm (React h-8 px-3 text-xs);
+        // the review recipes keep their own button pair and Enter contract.
+        let cancel_label = self.cancel_label.unwrap_or_else(|| t("common.cancel"));
         let mut cancel = button::large(
-            self.cancel_label.unwrap_or_else(|| t("common.cancel")),
-            ButtonVariant::Ghost,
+            cancel_label,
+            if self.recipe == ConfirmRecipe::SolidReview {
+                ButtonVariant::Outline
+            } else {
+                ButtonVariant::Ghost
+            },
         );
         if let Some(on_cancel) = &self.on_cancel {
             let on_cancel = Rc::clone(on_cancel);
             cancel = cancel.on_press(move |s: &mut S, tx: &mut rune::Tx| on_cancel(s, tx));
         }
         let cancel = if desktop_style {
-            desktop_footer_button(
-                cancel,
-                self.cancel_label.unwrap_or_else(|| t("common.cancel")),
-                k,
-            )
+            desktop_footer_button(cancel, &cancel_label, k)
+        } else if self.recipe == ConfirmRecipe::SolidReview {
+            cancel.build(k).h(36.0)
         } else {
             cancel.build(k)
         };
         let cancel_key = self.cancel_key.unwrap_or("confirm-dialog-cancel");
         let mut cancel = cancel.key(cancel_key);
-        if let Some(action) = self.on_cancel.clone().filter(|_| desktop_style) {
+        if let Some(action) = self
+            .on_cancel
+            .clone()
+            .filter(|_| desktop_style || enter_footer)
+        {
             cancel = focused_enter(cancel, cancel_key.to_owned(), move |state: &mut S, tx| {
                 action(state, tx)
             });
         }
         dialog = dialog.footer(cancel);
 
+        let confirm_label = self.confirm_label.unwrap_or_else(|| t("common.confirm"));
         let mut confirm = button::large(
-            self.confirm_label.unwrap_or_else(|| t("common.confirm")),
-            match self.kind {
-                ConfirmKind::Warning => ButtonVariant::Danger,
-                ConfirmKind::Info if desktop_style => ButtonVariant::Neutral,
-                ConfirmKind::Info => ButtonVariant::Submit,
+            confirm_label,
+            match self.recipe {
+                ConfirmRecipe::Review | ConfirmRecipe::SolidReview => ButtonVariant::Danger,
+                _ => match self.kind {
+                    ConfirmKind::Warning => ButtonVariant::Danger,
+                    ConfirmKind::Info if desktop_style => ButtonVariant::Neutral,
+                    ConfirmKind::Info => ButtonVariant::Submit,
+                },
             },
         )
         .disabled(self.confirm_disabled);
@@ -269,11 +342,12 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             let on_confirm = Rc::clone(on_confirm);
             confirm = confirm.on_press(move |s: &mut S, tx: &mut rune::Tx| on_confirm(s, tx));
         }
-        let label = self.confirm_label.unwrap_or_else(|| t("common.confirm"));
         let confirm = if desktop_style && self.kind == ConfirmKind::Warning {
-            desktop_warning_footer_button(confirm, label, k)
+            desktop_warning_footer_button(confirm, &confirm_label, k)
         } else if desktop_style {
-            desktop_footer_button(confirm, label, &crate::ui::kit::primary_kit(dark))
+            desktop_footer_button(confirm, &confirm_label, &crate::ui::kit::primary_kit(dark))
+        } else if self.recipe == ConfirmRecipe::SolidReview {
+            confirm.build(&solid_danger(k)).h(36.0)
         } else {
             confirm.build(k)
         };
@@ -282,7 +356,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         if let Some(action) = self
             .on_confirm
             .clone()
-            .filter(|_| desktop_style && !self.confirm_disabled)
+            .filter(|_| (desktop_style || enter_footer) && !self.confirm_disabled)
         {
             confirm = focused_enter(confirm, confirm_key.to_owned(), move |state: &mut S, tx| {
                 action(state, tx)
@@ -301,7 +375,8 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                 on_cancel(s, tx);
             }
         };
-        dialog = if desktop_style && self.on_cancel.is_some() {
+        dialog = if (desktop_style || self.recipe == ConfirmRecipe::Review) && self.on_cancel.is_some()
+        {
             dialog.on_close_tx_with_focused_enter(dismiss)
         } else {
             dialog.on_close_tx(dismiss)
@@ -313,34 +388,40 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
     fn body(&self, k: &Kit, dark: bool, desktop_style: bool) -> El {
         let mut body = layout::stack(format!("{}-body", self.key), 12.0);
 
-        // Message row: warning glyph + message (+ badge); description below.
-        let mut text_col = col().key(format!("{}-message", self.key)).gap(4.0).w_full();
-        let mut message_row = layout::control_group(format!("{}-message-row", self.key), 8.0);
-        if desktop_style {
-            message_row = message_row.gap(12.0).items_start();
-        }
-        if self.kind == ConfirmKind::Warning {
-            let glyph = icon(
-                &ICON_ALERT_TRIANGLE,
-                if desktop_style { 20.0 } else { 15.0 },
-            )
-            .color(k.c.warning.fg);
-            message_row = message_row.child(if desktop_style { glyph.mt(2.0) } else { glyph });
-        }
-        let message = text(self.message.to_owned())
-            // Keep the message itself addressable in the accessibility tree.
-            .key(format!("{}-message-text", self.key))
-            .font(if desktop_style {
-                crate::ui::typography::BODY
-            } else {
-                type_sm()
-            })
-            .color(k.c.text_muted);
-        message_row = message_row.child(if desktop_style {
-            message.flex_width().wrap()
-        } else {
-            message
-        });
+        if !self.message_hidden {
+            // Message row: warning glyph + message (+ badge); description below.
+            let mut text_col = col().key(format!("{}-message", self.key)).gap(4.0).w_full();
+            let mut message_row = layout::control_group(format!("{}-message-row", self.key), 8.0);
+            if desktop_style {
+                message_row = message_row.gap(12.0).items_start();
+            }
+            let review = matches!(self.recipe, ConfirmRecipe::Review | ConfirmRecipe::SolidReview);
+            if self.kind == ConfirmKind::Warning && !review {
+                let glyph = icon(
+                    &ICON_ALERT_TRIANGLE,
+                    if desktop_style { 20.0 } else { 15.0 },
+                )
+                .color(k.c.warning.fg);
+                message_row = message_row.child(if desktop_style { glyph.mt(2.0) } else { glyph });
+            }
+            let message = text(self.message.to_owned())
+                // Keep the message itself addressable in the accessibility tree.
+                .key(
+                    self.message_key
+                        .clone()
+                        .unwrap_or_else(|| format!("{}-message-text", self.key)),
+                )
+                .font(self.message_style.unwrap_or(if desktop_style {
+                    crate::ui::typography::BODY
+                } else {
+                    type_sm()
+                }))
+                .color(k.c.text_muted);
+            message_row = message_row.child(match (desktop_style, self.recipe) {
+                (true, _) => message.flex_width().wrap(),
+                (false, ConfirmRecipe::Review) => message.w_full().wrap(),
+                _ => message,
+            });
         if let Some(badge) = self.badge {
             message_row = message_row.child(
                 k.warning_text(badge.to_owned(), type_10_medium())
@@ -368,13 +449,14 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                 description
             });
         }
-        body = body.child(
-            row()
-                .key(format!("{}-message-wrap", self.key))
-                .gap(12.0)
-                .items_start()
-                .child(text_col),
-        );
+            body = body.child(
+                row()
+                    .key(format!("{}-message-wrap", self.key))
+                    .gap(12.0)
+                    .items_start()
+                    .child(text_col),
+            );
+        }
 
         // Code preview: bordered box, header (truncation note + copy), pre.
         if let Some(preview) = self.code_preview {

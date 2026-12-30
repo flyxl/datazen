@@ -6,7 +6,7 @@
 
 use rune::{col, text, El, Env, Runtime, TextEdit};
 
-use datazen_ui::table_data_count_strategy::RowCountMode;
+use datazen_ui_api::types::RowCountMode;
 use datazen_ui::views::table_data_settings_section::{
     DefaultTableSort, GridDensity, TableDataField, TableDataSelect, TableDataSettings,
     TableDataSettingsSection, TableDataSettingsState,

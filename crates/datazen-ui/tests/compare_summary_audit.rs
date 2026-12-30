@@ -1,14 +1,12 @@
-//! T286 audit (tester): independent checks of the two components. Fresh
+//! T286 audit (tester): independent checks of the summary. Fresh
 //! observation channels: the explain button's disabled flag through the
-//! element's disabled channel, geometry at both window sizes, the light
-//! theme build path, and the note's border/spacing presence through the
-//! rect.
+//! element's disabled channel, geometry at both window sizes and the light
+//! theme build path.
 
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::views::data_sync::compare_summary::CompareSummary;
 use datazen_ui::views::data_sync::mapping_view::CompareSummaryStats;
-use datazen_ui::views::data_transfer::transfer_pairing_note::TransferPairingNote;
 
 fn env(dark: bool) -> Env {
     Env {
@@ -48,11 +46,6 @@ fn audit_mount(host: AuditHost, size: (f32, f32)) -> Runtime<AuditHost> {
     rt
 }
 
-fn audit_element<S>(rt: &Runtime<S>, key: &str) -> Option<rune::ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-}
 
 #[test]
 fn audit_the_explain_button_is_disabled_while_loading() {
@@ -90,23 +83,4 @@ fn audit_geometry_both_sizes() {
         }
         assert!(outside.is_empty(), "{w}x{h}: {}", outside.join("; "));
     }
-}
-
-#[test]
-fn audit_the_note_renders_in_light_theme_with_margin() {
-    // The note builds through the light kit without panic, and its rect
-    // sits 16pt below the container's top (mt-4) with a real size.
-    let view = |_: &(), _cx: &mut Cx<()>| -> El {
-        col()
-            .w_full()
-            .h_full()
-            .child(TransferPairingNote::new(None).build(false))
-    };
-    let mut rt = Runtime::new((), view, (960.0, 640.0), env(false));
-    rt.frame(0.0);
-    let note = audit_element(&rt, "data-transfer-path").expect("the note lays out");
-    let [x, y, w, h] = note.rect;
-    assert!(h > 0.0 && w > 0.0, "the note has a size: {:?}", note.rect);
-    assert!(y >= 15.5 && y <= 16.5, "mt-4 = 16pt: y={y}");
-    assert!(x >= -0.5, "the note starts at the left edge");
 }

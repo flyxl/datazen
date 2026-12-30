@@ -6,7 +6,9 @@ use crate::FileConnectionRepository;
 use datazen_ui_api::{
     native_batch_export::{DataFormat, Outcome},
     native_grid_export::{Page, Request, Scope},
-    native_table_time_display as dto, AdapterDelivery, AdapterJob, DesktopAdapter, NativeTablePage,
+    native_table_time_display as dto,
+    ports::{ExportPort, PreferencesPort, TablePort},
+    AdapterDelivery, AdapterJob, DesktopAdapter, NativeTablePage,
 };
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

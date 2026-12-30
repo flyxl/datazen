@@ -1,6 +1,7 @@
 //! Page size, query row limit and their shared numeric popover.
 use super::super::settings_content_state::PAGE_SIZE_OPTIONS;
 use super::*;
+use crate::ui::select::open_on_enter;
 
 // Original presets stay in order; Native additionally discloses its existing
 // validated custom size rather than placing a duplicate editor in the route.
@@ -153,28 +154,20 @@ fn preset(
             }
         });
     let field = select_trigger(field, &field_kit(k), overlays);
-    if state.settings_content.open_select.is_some() {
-        return field;
-    }
-    field.on_key(move |state: &mut AppState, event, tx| {
-        if event.key != rune::Key::Enter
-            || event.mods != rune::Mods::default()
-            || tx.focused() != Some(trigger)
-            || !data_browsing_route(state)
-            || state.settings_content.open_select.is_some()
-            || (which == SettingsSelect::ResultLimit
-                && state
-                    .desktop
-                    .read_native_select_limit()
-                    .is_ok_and(|limit| limit.effective_rows.is_none()))
-        {
-            return false;
-        }
-        if !tx.key_repeat() {
-            state.settings_content.toggle_select(which);
-        }
-        true
-    })
+    open_on_enter(
+        field,
+        trigger,
+        |state: &AppState| data_browsing_route(state),
+        move |state: &AppState| {
+            state.settings_content.open_select.is_some()
+                || (which == SettingsSelect::ResultLimit
+                    && state
+                        .desktop
+                        .read_native_select_limit()
+                        .is_ok_and(|limit| limit.effective_rows.is_none()))
+        },
+        move |state: &mut AppState| state.settings_content.toggle_select(which),
+    )
 }
 
 fn data_browsing_route(state: &AppState) -> bool {

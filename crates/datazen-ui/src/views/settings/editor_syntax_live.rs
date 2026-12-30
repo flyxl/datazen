@@ -12,7 +12,7 @@ use crate::components::sql_syntax_preview::{preset_for, sample_token_spans};
 use crate::icons::{ICON_SYNTAX_CHEVRON_DOWN, ICON_SYNTAX_CHEVRON_UP};
 use crate::sql_editor::SyntaxPalette;
 use crate::state_def::AppState;
-use crate::ui::select::Select;
+use crate::ui::select::{open_on_enter, Select};
 
 fn font_label(family: EditorFontFamily) -> &'static str {
     match family {
@@ -74,13 +74,15 @@ pub(super) fn completion_quote_policy_row(
         },
     );
     let mut field = settings_ui::select_trigger(select, &settings_ui::field_kit(kit), overlays);
-    if state.settings_content.open_select.is_none() {
-        field = open_on_enter(
-            field,
-            "settings-completion-quote-policy-trigger",
-            SettingsSelect::QuotePolicy,
-        );
-    }
+    field = open_on_enter(
+        field,
+        "settings-completion-quote-policy-trigger",
+        |state: &AppState| state.in_settings_section("editor"),
+        |state: &AppState| state.settings_content.open_select.is_some(),
+        |state: &mut AppState| {
+            state.settings_content.toggle_select(SettingsSelect::QuotePolicy)
+        },
+    );
     setting_row(
         kit,
         overlays,
@@ -160,29 +162,18 @@ fn theme_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>, open:
         }
     }
     if !open {
-        trigger = open_on_enter(trigger, THEME_TRIGGER, SettingsSelect::SyntaxTheme);
+        trigger = open_on_enter(
+            trigger,
+            THEME_TRIGGER,
+            |state: &AppState| state.in_settings_section("editor"),
+            |state: &AppState| state.settings_content.open_select.is_some(),
+            |state: &mut AppState| {
+                state.settings_content.toggle_select(SettingsSelect::SyntaxTheme)
+            },
+        );
     }
     overlays.extend(menu);
     trigger
-}
-
-/// Closed comboboxes already handle Space and Up/Down. Handle Return once
-/// for the focused trigger, only while no other editor menu is open.
-fn open_on_enter(trigger: El, key: &'static str, which: SettingsSelect) -> El {
-    trigger.on_key(move |state: &mut AppState, event, tx| {
-        if event.key != rune::Key::Enter
-            || event.mods != rune::Mods::default()
-            || tx.focused() != Some(key)
-            || !state.in_settings_section("editor")
-            || state.settings_content.open_select.is_some()
-        {
-            return false;
-        }
-        if !tx.key_repeat() {
-            state.settings_content.toggle_select(which);
-        }
-        true
-    })
 }
 
 pub(super) fn stock_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>) -> El {

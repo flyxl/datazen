@@ -6,12 +6,11 @@ use datazen_ui::structure_editor::{
     build_structure_change_request::{
         build_structure_change_request, BuildStructureChangeRequestParams,
     },
-    can_open_structure_editor::can_open_structure_editor,
     control_hints::{
         cap_enabled, control_disabled_key, is_control_enabled, CONTROL_DISABLED_KEY,
     },
-    ConnectionView, DatabaseTypeMeta, StructureCapabilities, StructureCapabilityFlag,
-    StructureChangeMode, StructureColumnDraft, StructureEditorUiConfig, StructureIndexDraft,
+    StructureCapabilities, StructureCapabilityFlag,
+    StructureChangeMode, StructureColumnDraft, StructureIndexDraft,
 };
 
 // --- fixtures -------------------------------------------------------------
@@ -53,15 +52,6 @@ fn params(mode: StructureChangeMode) -> BuildStructureChangeRequestParams {
         current_columns: Vec::new(),
         original_indexes: Vec::new(),
         current_indexes: Vec::new(),
-    }
-}
-
-fn sql_meta() -> DatabaseTypeMeta {
-    DatabaseTypeMeta {
-        is_key_value: false,
-        connection_view: ConnectionView::Sql,
-        structure_editor: None,
-        supports_sql: true,
     }
 }
 
@@ -220,101 +210,6 @@ fn build_of_empty_inputs_yields_empty_arrays_and_trimmed_empty_table() {
     assert!(request.current_indexes.is_empty());
     assert!(request.original_columns.is_empty());
     assert!(request.original_indexes.is_empty());
-}
-
-// --- canOpenStructureEditor ------------------------------------------------
-
-#[test]
-fn can_open_true_for_a_sql_table_driver() {
-    assert!(can_open_structure_editor(Some(&sql_meta())));
-}
-
-#[test]
-fn can_open_false_for_absent_meta() {
-    assert!(!can_open_structure_editor(None));
-}
-
-#[test]
-fn can_open_false_for_key_value_driver() {
-    let mut meta = sql_meta();
-    meta.is_key_value = true;
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn can_open_false_for_document_connection_view() {
-    let mut meta = sql_meta();
-    meta.connection_view = ConnectionView::Document;
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn can_open_false_when_structure_editor_is_explicitly_disabled() {
-    let mut meta = sql_meta();
-    meta.structure_editor = Some(StructureEditorUiConfig {
-        enabled: Some(false),
-        ..Default::default()
-    });
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn can_open_true_when_structure_editor_is_absent_or_enabled_unspecified() {
-    let absent = sql_meta();
-    assert!(can_open_structure_editor(Some(&absent)));
-
-    let no_enabled = DatabaseTypeMeta {
-        structure_editor: Some(StructureEditorUiConfig {
-            enabled: None,
-            ..Default::default()
-        }),
-        ..sql_meta()
-    };
-    assert!(can_open_structure_editor(Some(&no_enabled)));
-
-    let enabled = DatabaseTypeMeta {
-        structure_editor: Some(StructureEditorUiConfig {
-            enabled: Some(true),
-            ..Default::default()
-        }),
-        ..sql_meta()
-    };
-    assert!(can_open_structure_editor(Some(&enabled)));
-}
-
-#[test]
-fn can_open_false_when_supports_sql_is_false() {
-    let meta = DatabaseTypeMeta {
-        supports_sql: false,
-        ..sql_meta()
-    };
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn can_open_rejects_combinations_even_when_later_checks_would_pass() {
-    // key-value + document + disabled + no SQL: still false (branch order).
-    let meta = DatabaseTypeMeta {
-        is_key_value: true,
-        connection_view: ConnectionView::Document,
-        structure_editor: Some(StructureEditorUiConfig {
-            enabled: Some(false),
-            ..Default::default()
-        }),
-        supports_sql: false,
-    };
-    assert!(!can_open_structure_editor(Some(&meta)));
-}
-
-#[test]
-fn can_open_keyvalue_view_without_the_flag_is_not_rejected_by_the_view_check() {
-    // The React guard tests only `connectionView === 'document'`, not
-    // `'keyvalue'`; a driver using the KV view without `isKeyValue` still opens.
-    let meta = DatabaseTypeMeta {
-        connection_view: ConnectionView::Keyvalue,
-        ..sql_meta()
-    };
-    assert!(can_open_structure_editor(Some(&meta)));
 }
 
 // --- controlHints / isControlEnabled --------------------------------------

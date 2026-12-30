@@ -41,7 +41,6 @@ mod state_macros;
 pub mod structure_editor;
 pub mod support;
 pub mod table_data_connection_state;
-pub mod table_data_count_strategy;
 pub mod table_data_filter_utils;
 pub mod types;
 mod worker_reply;

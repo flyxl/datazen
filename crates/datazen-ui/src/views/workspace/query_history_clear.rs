@@ -6,7 +6,8 @@ use crate::{
     query_history_clear_state::{Notice, ACCEPT, CANCEL, TRIGGER},
     state_def::AppState,
     ui::{
-        dialog::{focused_enter, Dialog},
+        confirm_dialog::{ConfirmDialog, ConfirmKind, ConfirmRecipe},
+        dialog::focused_enter,
         kit::kit,
     },
     views::query::query_sidebar_section::icon_button,
@@ -80,7 +81,6 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some((epoch, scope, count)) = state.toolbar_history_clear_dialog() else {
         return;
     };
-    let k = kit(dark);
     let count = count.to_string();
     let message = match scope {
         Scope::CurrentExactDb { database } => t("query.toolbarHistoryClearConfirmCurrent")
@@ -92,31 +92,23 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let cancel = move |s: &mut AppState, _: &mut Tx| s.dismiss_toolbar_history_clear(epoch, true);
     let confirm = move |s: &mut AppState, _: &mut Tx| s.confirm_toolbar_history_clear(epoch);
-    let cancel_btn = button::large(t("common.cancel"), ButtonVariant::Ghost).build_keyed(k, CANCEL);
-    let accept_btn =
-        button::large(t("query.historyConfirm"), ButtonVariant::Danger).build_keyed(k, ACCEPT);
-    Dialog::new("toolbar-history-clear-dialog", t("query.historyClearTitle"))
-        .open_at(epoch)
-        .width(496.0)
-        .fit_body(180.0)
-        .child(
-            typography::secondary(k, message)
-                .key("toolbar-history-clear-message")
-                .w_full()
-                .wrap(),
-        )
-        .footer(crate::ui::dialog::on_activate(
-            cancel_btn,
-            CANCEL.into(),
-            cancel,
-        ))
-        // Enter may activate the explicitly focused Danger button, never the
-        // dialog/editor fallback. The initial focus is explicitly Cancel.
-        .footer(crate::ui::dialog::on_activate(
-            accept_btn,
-            ACCEPT.into(),
-            confirm,
-        ))
-        .on_close_tx_with_focused_enter(cancel)
-        .build(k, layer);
+    // The review recipe keeps this dialog's own geometry, message style and
+    // Enter contract; the footer keys and message key stay as the audits
+    // found them. Enter may activate the explicitly focused Danger button,
+    // never the dialog/editor fallback; the initial focus is Cancel.
+    ConfirmDialog::<AppState>::new(
+        "toolbar-history-clear-dialog",
+        t("query.historyClearTitle"),
+        &message,
+    )
+    .recipe(ConfirmRecipe::Review)
+    .open_epoch(epoch)
+    .kind(ConfirmKind::Info)
+    .message_style(kit(dark).ty.text_small)
+    .message_key("toolbar-history-clear-message".to_owned())
+    .footer_keys(CANCEL, ACCEPT)
+    .confirm_label(t("query.historyConfirm"))
+    .on_cancel_tx(cancel)
+    .on_confirm_tx(confirm)
+    .build(dark, layer);
 }
