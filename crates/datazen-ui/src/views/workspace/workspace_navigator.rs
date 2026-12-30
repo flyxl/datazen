@@ -62,13 +62,9 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
-use rune::{col, text, El, ScrollSpec, TextCase, TextStyle};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::{ScrollSpec, TextCase};
 
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::views::wapp_icon::{WappIcon, WappIconImages};
 
 /// React's fixed rail width when the host passes no `width` prop
@@ -235,11 +231,8 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         col()
             .key("workspace-navigator-nav")
             .role("navigation")
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .flex_height()
+            .scroll(ScrollSpec::default())
             .px(8.0) // px-2
             .pb(8.0) // pb-2
             .children(self.pages.iter().map(|page| self.item(k, dark, page)))
@@ -270,7 +263,7 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
 
         // React: `<span class="min-w-0">` — the shrinkable text column
         // (`block truncate` lines clip at the row's remaining width).
-        let mut lines = col().min_w(0.0).grow(1.0).child(
+        let mut lines = col().flex_width().child(
             text(page.title.clone())
                 .key(format!("{item_key}-title"))
                 // React: `block truncate text-xs font-medium`.
@@ -281,13 +274,14 @@ impl<'a, S: 'static> WorkspaceNavigator<'a, S> {
         // React: `{page.description ? <span class="block truncate
         // text-[10px] text-fg-muted">{page.description}</span> : null}` — a
         // truthiness check, so an empty string renders nothing either.
-        if let Some(description) = page.description.as_deref().filter(|d| !d.is_empty()) {
-            lines = lines.child(
+        lines.push_some(
+            page.description.as_deref().filter(|d| !d.is_empty()),
+            |description| {
                 k.muted_text(description.to_owned(), TextStyle::new(10.0, 400.0))
                     .key(format!("{item_key}-desc"))
-                    .truncate(),
-            );
-        }
+                    .truncate()
+            },
+        );
 
         let mut item = crate::ui::layout::full_row(item_key)
             .items_start()

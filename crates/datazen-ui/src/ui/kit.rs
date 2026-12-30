@@ -55,7 +55,9 @@ pub fn kit(dark: bool) -> &'static Kit {
         c.bg_inverse = app.fg;
         c.bg_contrast = app.fg;
         c.bg_button_neutral = app.surface;
-        c.bg_icon_button_contrast = app.fg;
+        // Rune Kit uses this slot for both button and icon Submit skins.
+        c.bg_icon_button_contrast = app.accent;
+        c.submit_highlight = rune::Color::TRANSPARENT;
         c.bg_accent = app.accent;
         c.submit_fg = app.on_accent;
         c.submit_icon = app.on_accent;
@@ -118,17 +120,9 @@ pub fn kit(dark: bool) -> &'static Kit {
     })
 }
 
-/// A submit action in the active theme's accent, without the kit sheen.
-pub(crate) fn accent_submit(kit: &Kit) -> Kit {
-    let mut primary = kit.clone();
-    primary.c.bg_icon_button_contrast = kit.c.bg_accent;
-    primary.c.submit_highlight = kit.c.bg_accent.alpha(0.0);
-    primary
-}
-
 /// Dialog fields use the weaker surface against the main panel.
 pub(crate) fn dialog_kit(dark: bool) -> Kit {
-    let mut dialog = accent_submit(kit(dark));
+    let mut dialog = kit(dark).clone();
     dialog.c.bg_base = dialog.c.surface_weak;
     dialog
 }
@@ -156,5 +150,25 @@ impl KitBorder for rune::El {
 
     fn framed(self, kit: &Kit, radius: f32, fill: rune::Color) -> Self {
         self.outlined(kit, radius).fill(fill)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn submit_actions_use_the_theme_accent_and_its_own_foreground_in_both_modes() {
+        for dark in [false, true] {
+            let app = colors(dark);
+            for c in [&kit(dark).c, &dialog_kit(dark).c] {
+                assert_eq!(c.bg_icon_button_contrast, app.accent);
+                assert_eq!(c.submit_fg, app.on_accent);
+                assert_eq!(c.submit_icon, app.on_accent);
+                assert_eq!(c.submit_hover, app.accent_hover);
+                assert_eq!(c.submit_highlight, rune::Color::TRANSPARENT);
+                assert_eq!(c.bg_contrast, app.fg);
+            }
+        }
     }
 }

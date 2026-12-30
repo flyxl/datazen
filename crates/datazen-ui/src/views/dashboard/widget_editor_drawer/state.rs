@@ -11,7 +11,7 @@ use rune::TextEdit;
 use crate::components::chart::chart_canvas::{ChartConfig, ChartType};
 use crate::views::dashboard::chart_widget_tile::TileViewMode;
 use crate::views::dashboard::dashboard_panel::{
-    HiddenSqlVm, PanelWidgetVm, RefreshModeVm, RefreshPolicyVm, WidgetLayoutVm,
+    HiddenSqlVm, RefreshModeVm, RefreshPolicyVm, WidgetLayoutVm,
 };
 use crate::views::dashboard::monitor_schedule_authorization::MonitorScheduleAuthorizationState;
 
@@ -22,128 +22,27 @@ use super::refresh::{
 
 // ---- View models ------------------------------------------------------------
 
-/// React `AlertOperator` (`'>' | '>=' | '<' | '<=' | '==' | '!=').
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AlertOperatorVm {
-    Gt,
-    Gte,
-    Lt,
-    Lte,
-    Eq,
-    Neq,
-}
-
-impl AlertOperatorVm {
-    /// The wire spelling (also the select's label, React's `ALERT_OPS`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Gt => ">",
-            Self::Gte => ">=",
-            Self::Lt => "<",
-            Self::Lte => "<=",
-            Self::Eq => "==",
-            Self::Neq => "!=",
-        }
-    }
-
-    /// Parse the wire spelling; unknown values fall back to React's default
-    /// (`>`).
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            ">=" => Self::Gte,
-            "<" => Self::Lt,
-            "<=" => Self::Lte,
-            "==" => Self::Eq,
-            "!=" => Self::Neq,
-            _ => Self::Gt,
-        }
-    }
-}
-
-/// React `AlertMetric` — `kind` / `agg` ride along unedited (the form only
-/// writes `column`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct AlertMetricVm {
-    /// `'column' | 'aggregation'` (the wire spelling).
-    pub kind: String,
-    pub column: String,
-    /// `'last' | 'max' | 'min' | 'avg' | 'sum'` (`None` is React's `undefined`).
-    pub agg: Option<String>,
-}
-
-/// React `AlertRule`; `cooldownSec` / `channels` ride along unedited.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AlertRuleVm {
-    pub metric: AlertMetricVm,
-    pub op: AlertOperatorVm,
-    pub threshold: f64,
-    pub cooldown_sec: u32,
-    pub channels: Vec<String>,
-}
+use datazen_ui_api::dashboard_types::{AlertChannel, AlertMetricKind};
+pub use datazen_ui_api::dashboard_types::{
+    AlertMetric as AlertMetricVm, AlertOperator as AlertOperatorVm, AlertRule as AlertRuleVm,
+};
 
 /// React's `DEFAULT_ALERT`.
 pub fn default_alert() -> AlertRuleVm {
     AlertRuleVm {
         metric: AlertMetricVm {
-            kind: "column".to_owned(),
+            kind: AlertMetricKind::Column,
             column: String::new(),
             agg: None,
         },
         op: AlertOperatorVm::Gt,
         threshold: 0.0,
         cooldown_sec: 300,
-        channels: vec!["app".to_owned()],
+        channels: vec![AlertChannel::App],
     }
 }
 
-/// The drawer's draft of React's `DashboardWidget` — the panel's
-/// `PanelWidgetVm` fields plus the `alert` rule T112 left out (the tile
-/// never reads it). This is both the `widget` prop's shape (the host
-/// converts) and the draft's.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WidgetDraftVm {
-    pub id: String,
-    pub title: String,
-    pub workflow_id: String,
-    pub view_mode: TileViewMode,
-    pub chart_config: Option<ChartConfig>,
-    pub layout: WidgetLayoutVm,
-    pub refresh: RefreshPolicyVm,
-    pub enabled: bool,
-    pub alert: Option<AlertRuleVm>,
-}
-
-impl WidgetDraftVm {
-    /// From the panel's widget flavour (the host supplies the alert the
-    /// panel does not carry).
-    pub fn from_panel(widget: &PanelWidgetVm, alert: Option<AlertRuleVm>) -> Self {
-        Self {
-            id: widget.id.clone(),
-            title: widget.title.clone(),
-            workflow_id: widget.workflow_id.clone(),
-            view_mode: widget.view_mode,
-            chart_config: widget.chart_config.clone(),
-            layout: widget.layout,
-            refresh: widget.refresh.clone(),
-            enabled: widget.enabled,
-            alert,
-        }
-    }
-
-    /// Back to the panel's widget flavour (the alert travels beside it).
-    pub fn to_panel(&self) -> PanelWidgetVm {
-        PanelWidgetVm {
-            id: self.id.clone(),
-            title: self.title.clone(),
-            workflow_id: self.workflow_id.clone(),
-            view_mode: self.view_mode,
-            chart_config: self.chart_config.clone(),
-            layout: self.layout,
-            refresh: self.refresh.clone(),
-            enabled: self.enabled,
-        }
-    }
-}
+pub use crate::views::dashboard::dashboard_panel::PanelWidgetVm as WidgetDraftVm;
 
 /// React's `emptyDraft()` — the fallback when `widget` is null (the panel
 /// always passes its own draft, whose layout `nextWidgetLayout` placed).
@@ -193,8 +92,7 @@ pub struct ConnectionOptionVm {
 /// edits a hidden SQL widget.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WidgetSaveVm {
-    pub widget: PanelWidgetVm,
-    pub alert: Option<AlertRuleVm>,
+    pub widget: WidgetDraftVm,
     pub hidden_sql: Option<HiddenSqlVm>,
 }
 
@@ -216,7 +114,7 @@ pub enum WidgetEditorSelect {
 
 // ---- State ------------------------------------------------------------------
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Every `useState` of the React component, the open-time props the dirty
     /// guard and the monitor card read, the `TextEdit` editing surfaces, and
     /// the nested T146 card state — kept in the owning state `S`.
@@ -590,12 +488,11 @@ impl WidgetEditorDrawerState {
         {
             return None;
         }
-        let mut widget = self.draft.to_panel();
+        let mut widget = self.draft.clone();
         widget.title = self.draft.title.trim().to_owned();
         widget.refresh = normalize_refresh_policy(&self.draft.refresh);
         Some(WidgetSaveVm {
             widget,
-            alert: self.draft.alert.clone(),
             hidden_sql: self.hidden_mode().then(|| self.hidden_sql.clone()),
         })
     }

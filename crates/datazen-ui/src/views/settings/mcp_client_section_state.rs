@@ -47,7 +47,7 @@ impl McpTransport {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// React `McpServerConfig` (types/index.ts, the settings-store shape
     /// persisted under `mcpClientServers`). `command` is a plain `String`
     /// (React's `command?: string` — `EMPTY_DRAFT` carries `''`).

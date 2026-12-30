@@ -110,25 +110,18 @@ pub const DEFAULT_MAX_TOKENS: u32 = 200_000;
 
 // ---- lib/aiSafetyPresets.ts slice ------------------------------------------
 
-/// React `AiSafetyPresetType` (`lib/aiSafetyPresets.ts`): the three named
-/// presets. `'custom'` is not a key — it is only ever a detection result
-/// ([`crate::components::ai::AiSafetyPreset`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SafetyPresetKey {
-    CloudStrict,
-    EnterpriseBalanced,
-    LocalTrust,
-}
-
-impl SafetyPresetKey {
-    /// The React literal (`'cloud_strict'` …).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SafetyPresetKey::CloudStrict => "cloud_strict",
-            SafetyPresetKey::EnterpriseBalanced => "enterprise_balanced",
-            SafetyPresetKey::LocalTrust => "local_trust",
-        }
+crate::state_macros::named_enum! {
+    /// React `AiSafetyPresetType` (`lib/aiSafetyPresets.ts`): the three named
+    /// presets. `'custom'` is not a key — it is only ever a detection result
+    /// ([`crate::components::ai::AiSafetyPreset`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SafetyPresetKey {
+        CloudStrict => "cloud_strict",
+        EnterpriseBalanced => "enterprise_balanced",
+        LocalTrust => "local_trust",
     }
+    /// The React literal (`'cloud_strict'` …).
+    pub fn as_str;
 }
 
 /// React `AI_SAFETY_PRESETS[key]` / `getDefaultSafetyGate(key)`: the full
@@ -232,33 +225,6 @@ pub fn normalize_custom_protocol(value: &str) -> &'static str {
     }
 }
 
-/// JS `parseInt(value, 10)` for the practical inputs: optional leading
-/// whitespace and sign, then leading digits; anything else is `NaN` (`None`).
-fn js_parse_int(value: &str) -> Option<i64> {
-    let trimmed = value.trim_start();
-    let mut chars = trimmed.char_indices();
-    let mut digits = String::new();
-    if let Some((_, first)) = chars.next() {
-        if first == '+' || first == '-' {
-            digits.push(first);
-        } else if first.is_ascii_digit() {
-            digits.push(first);
-        } else {
-            return None;
-        }
-    } else {
-        return None;
-    }
-    for (_, ch) in chars {
-        if ch.is_ascii_digit() {
-            digits.push(ch);
-        } else {
-            break;
-        }
-    }
-    digits.parse::<i64>().ok()
-}
-
 /// The draft's tab (`useState<'basic' | 'safety'>`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DraftTab {
@@ -296,7 +262,7 @@ pub enum SaveRequest {
     Save(AiModelProfile),
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Every `useState` of the React hook, plus the draft profile's editable
     /// fields as `TextEdit` buffers (React's controlled inputs).
     #[derive(Clone, Debug)]
@@ -367,58 +333,33 @@ impl ModelProfileDraft {
         new_id: &str,
         providers: &[ProviderListItem],
     ) {
-        match profile {
-            Some(profile) => {
-                self.id = profile.id.clone();
-                self.name = TextEdit::new(profile.name.clone());
-                self.provider_type = profile.provider_type;
-                self.api_key = TextEdit::new(profile.api_key.clone().unwrap_or_default());
-                self.endpoint = TextEdit::new(profile.endpoint.clone().unwrap_or_default());
-                self.model = TextEdit::new(profile.model.clone());
-                self.max_tokens =
-                    TextEdit::new(profile.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).to_string());
-                self.extra = profile.extra.clone();
-                let extra = self.extra.as_ref();
-                self.local_cli_path = TextEdit::new(
-                    extra
-                        .and_then(|e| e.get("executablePath"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                );
-                self.local_cli_workspace = TextEdit::new(
-                    extra
-                        .and_then(|e| e.get("workspaceDir"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                );
-                self.safety_gate = profile.safety_gate.clone();
-                self.is_default = profile.is_default.unwrap_or(false);
-                if profile.provider_type == AiProviderType::Custom {
-                    if let Some(protocol) = extra
-                        .and_then(|e| e.get("protocol"))
-                        .and_then(Value::as_str)
-                    {
-                        self.custom_protocol = normalize_custom_protocol(protocol).to_owned();
-                    }
-                }
-            }
+        let fresh;
+        let profile = match profile {
+            Some(existing) => existing,
             None => {
-                let fresh = create_empty_profile(new_id, &normalize_ai_providers(providers));
-                self.id = fresh.id;
-                self.name = TextEdit::new(fresh.name);
-                self.provider_type = fresh.provider_type;
-                self.api_key = TextEdit::new(String::new());
-                self.endpoint = TextEdit::new(fresh.endpoint.unwrap_or_default());
-                self.model = TextEdit::new(fresh.model);
-                self.max_tokens =
-                    TextEdit::new(fresh.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).to_string());
-                self.extra = None;
-                self.local_cli_path = TextEdit::new(String::new());
-                self.local_cli_workspace = TextEdit::new(String::new());
-                self.safety_gate = fresh.safety_gate;
-                self.is_default = false;
+                fresh = create_empty_profile(new_id, &normalize_ai_providers(providers));
+                &fresh
+            }
+        };
+        self.id.clone_from(&profile.id);
+        self.name = TextEdit::new(profile.name.clone());
+        self.provider_type = profile.provider_type;
+        self.api_key = TextEdit::new(profile.api_key.clone().unwrap_or_default());
+        self.endpoint = TextEdit::new(profile.endpoint.clone().unwrap_or_default());
+        self.model = TextEdit::new(profile.model.clone());
+        self.max_tokens =
+            TextEdit::new(profile.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS).to_string());
+        self.extra = profile.extra.clone();
+        let extra_text = |key: &str| profile.extra.as_ref()?.get(key)?.as_str();
+        self.local_cli_path =
+            TextEdit::new(extra_text("executablePath").unwrap_or_default().to_owned());
+        self.local_cli_workspace =
+            TextEdit::new(extra_text("workspaceDir").unwrap_or_default().to_owned());
+        self.safety_gate = profile.safety_gate.clone();
+        self.is_default = profile.is_default.unwrap_or(false);
+        if self.is_custom() {
+            if let Some(protocol) = extra_text("protocol") {
+                self.custom_protocol = normalize_custom_protocol(protocol).to_owned();
             }
         }
         self.tab = DraftTab::Basic;
@@ -428,10 +369,7 @@ impl ModelProfileDraft {
     /// The provider-metadata effect: fill a blank endpoint / model from the
     /// (now arrived) provider metadata, keeping what the user already typed.
     pub fn fill_provider_defaults(&mut self, providers: &[ProviderListItem]) {
-        let Some(provider) = normalize_ai_providers(providers)
-            .into_iter()
-            .find(|p| p.provider_type == self.provider_type)
-        else {
+        let Some(provider) = self.selected_provider(providers) else {
             return;
         };
         if self.endpoint.text.trim().is_empty() {
@@ -500,9 +438,9 @@ impl ModelProfileDraft {
     /// literals cannot round-trip (the input's `min=1000` already steered
     /// away from them).
     pub fn max_tokens_value(&self) -> u32 {
-        match js_parse_int(&self.max_tokens.text) {
-            Some(value) => value.clamp(0, u32::MAX as i64) as u32,
-            None => DEFAULT_MAX_TOKENS,
+        match crate::support::formatters::parse_decimal_prefix(&self.max_tokens.text) {
+            Ok(value) => value.clamp(0, u32::MAX as i64) as u32,
+            Err(_) => DEFAULT_MAX_TOKENS,
         }
     }
 
@@ -600,17 +538,14 @@ impl ModelProfileDraft {
         providers: &[ProviderListItem],
     ) -> Option<FetchModelsRequest> {
         let endpoint = self.endpoint.text.trim();
-        let api_key = {
-            let key = self.api_key.text.trim();
-            if key.is_empty() && self.is_ollama() {
-                "ollama".to_owned()
-            } else {
-                key.to_owned()
-            }
-        };
-        if endpoint.is_empty() || (api_key.is_empty() && !self.is_ollama()) {
+        if endpoint.is_empty() {
             return None;
         }
+        let api_key = match self.api_key.text.trim() {
+            "" if self.is_ollama() => "ollama",
+            "" => return None,
+            key => key,
+        };
         let protocol = if self.is_custom() {
             self.custom_protocol.clone()
         } else {
@@ -625,11 +560,7 @@ impl ModelProfileDraft {
         Some(FetchModelsRequest {
             protocol,
             endpoint: endpoint.to_owned(),
-            api_key: if api_key.is_empty() {
-                "ollama".to_owned()
-            } else {
-                api_key
-            },
+            api_key: api_key.to_owned(),
         })
     }
 
@@ -705,31 +636,25 @@ impl ModelProfileDraft {
     /// (`name.trim() || model || selectedProvider.displayName || providerType`),
     /// the custom protocol folded into `extra`, and the draft's fields.
     pub fn save_payload(&self, providers: &[ProviderListItem]) -> AiModelProfile {
-        let selected = self.selected_provider(providers);
-        let name = {
-            let trimmed = self.name.text.trim();
-            if !trimmed.is_empty() {
-                trimmed.to_owned()
-            } else if !self.model.text.is_empty() {
-                self.model.text.clone()
-            } else if selected
-                .as_ref()
-                .is_some_and(|p| !p.display_name.is_empty())
-            {
-                selected.map(|p| p.display_name).unwrap_or_default()
-            } else {
-                self.provider_type.as_str().to_owned()
-            }
+        let config = self.validate_payload();
+        let name = match self.name.text.trim() {
+            "" if !config.model.is_empty() => config.model.clone(),
+            "" => self
+                .selected_provider(providers)
+                .map(|provider| provider.display_name)
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| self.provider_type.as_str().to_owned()),
+            name => name.to_owned(),
         };
         AiModelProfile {
             id: self.id.clone(),
             name,
-            provider_type: self.provider_type,
-            api_key: (!self.api_key.text.is_empty()).then(|| self.api_key.text.clone()),
-            endpoint: (!self.endpoint.text.is_empty()).then(|| self.endpoint.text.clone()),
-            model: self.model.text.clone(),
-            max_tokens: Some(self.max_tokens_value()),
-            extra: self.effective_extra(),
+            provider_type: config.provider_type,
+            api_key: config.api_key,
+            endpoint: config.endpoint,
+            model: config.model,
+            max_tokens: config.max_tokens,
+            extra: config.extra,
             safety_gate: self.safety_gate.clone(),
             is_default: Some(self.is_default),
         }
@@ -766,5 +691,28 @@ impl ModelProfileDraft {
     /// `performSave`'s trailing `setSavingState(false)`.
     pub fn end_save(&mut self) {
         self.saving = false;
+    }
+}
+
+#[cfg(test)]
+mod token_input_tests {
+    use super::*;
+
+    #[test]
+    fn token_budget_keeps_its_fallback_for_invalid_and_overflowing_input() {
+        let mut draft = ModelProfileDraft::default();
+        for (raw, expected) in [
+            (" +123个", 123),
+            ("-10", 0),
+            ("-9223372036854775808", 0),
+            ("4294967296", u32::MAX),
+            ("9223372036854775808", DEFAULT_MAX_TOKENS),
+            ("-9223372036854775809", DEFAULT_MAX_TOKENS),
+            ("+", DEFAULT_MAX_TOKENS),
+            ("１２", DEFAULT_MAX_TOKENS),
+        ] {
+            draft.max_tokens = TextEdit::new(raw.to_owned());
+            assert_eq!(draft.max_tokens_value(), expected, "{raw}");
+        }
     }
 }

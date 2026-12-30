@@ -1,15 +1,10 @@
 use super::super::{control, setting_row, Dialog, CAPTION, CLEANUP_CONFIRM_WIDTH, LABEL, PRESETS};
 use super::{AppState, Feedback, Mode, Phase, Scope, StoreResult, Surface, CANCEL, REVIEW};
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::{
     i18n::t,
     ui::{dialog::focused_enter, field::TextField, kit::kit},
 };
-use rune::{col, row, El};
-use rune_kit::ButtonVariant;
 
 // Both sets of existing localization keys are static, including the fallback text.
 macro_rules! label {
@@ -54,7 +49,7 @@ impl Scope {
             );
         }
         let custom_label = t("settings.dataCleanup.customDays");
-        let input = TextField::new(format!("{prefix}-custom-days"), &form.custom)
+        let input = TextField::standard(format!("{prefix}-custom-days"), &form.custom)
             .height(36.0)
             .width(96.0)
             .label(custom_label)
@@ -235,11 +230,9 @@ impl Scope {
                     "data-cleanup-query-confirm",
                     t("settings.dataCleanup.confirmTitle"),
                 )
-                .open(true)
-                .open_epoch(owner.operation_serial)
+                .open_at(owner.operation_serial)
                 .width(CLEANUP_CONFIRM_WIDTH)
-                .fit()
-                .body_max_height(180.0)
+                .fit_body(180.0)
                 .on_close(move |s: &mut AppState| self.answer(s, owner, false, None))
                 .child(
                     k.muted_text(message, LABEL)
@@ -268,18 +261,18 @@ impl Scope {
                     .replace("{query}", &preview.query_count.to_string())
                     .replace("{workflow}", &preview.workflow_count.to_string());
                 let cancel = button::small(t("common.cancel"), ButtonVariant::Ghost)
-                    .on_press_tx(move |s: &mut AppState, tx| self.answer(s, owner, false, Some(tx)))
+                    .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                        self.answer(s, owner, false, Some(tx))
+                    })
                     .build_keyed(k, CANCEL)
                     .h(32.0);
                 Dialog::new(
                     "data-cleanup-both-confirm",
                     t("settings.dataCleanup.confirmTitle"),
                 )
-                .open(true)
-                .open_epoch(owner.operation_serial)
+                .open_at(owner.operation_serial)
                 .width(CLEANUP_CONFIRM_WIDTH)
-                .fit()
-                .body_max_height(180.0)
+                .fit_body(180.0)
                 .on_close_tx(move |s: &mut AppState, tx| self.answer(s, owner, false, Some(tx)))
                 .child(
                     k.muted_text(message, LABEL)

@@ -97,9 +97,8 @@ impl<S: 'static> Slider<S> {
         self
     }
 
-    pub fn on_change(mut self, f: impl Fn(&mut S, f64) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_change(&mut S, f64);
     }
 
     pub fn build(self, dark: bool) -> El {

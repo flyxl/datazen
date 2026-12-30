@@ -47,7 +47,7 @@ use datazen_ui::components::chart::chart_empty_state::{EMPTY_KEY, EMPTY_TEXT_KEY
 use datazen_ui::components::chart::chart_toolbar::ExportFormat;
 use datazen_ui::components::chart::chart_view::{
     AxisSlot, AxisSlotFn, ChartPipeline, ChartRecommendation, ChartView, ColumnInfo, StatementCell,
-    StatementResult, TransformResult, AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, AREA_KEY, OVERLAY_KEY,
+    StatementResult, TransformResult, AREA_KEY, AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, OVERLAY_KEY,
     OVERLAY_PNG_KEY, OVERLAY_SEP_KEY, OVERLAY_SVG_KEY, OVERLAY_TITLE_KEY, ROOT_KEY, SPLIT_GRID_KEY,
 };
 use datazen_ui::i18n::{has, t};
@@ -158,16 +158,12 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
             data_len: ctx.data.len(),
         });
         let k = kit(ctx.dark);
-        col()
-            .key("probe-renderer")
-            .w_full()
-            .h_full()
-            .child(
-                text("probe")
-                    .key("probe-renderer-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+        col().key("probe-renderer").w_full().h_full().child(
+            text("probe")
+                .key("probe-renderer-text")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
     }
 }
 
@@ -261,16 +257,12 @@ fn make_axis_slot(log: Rc<RefCell<Vec<AxisObs>>>) -> AxisSlotFn<AuditProbe> {
             change_wired: slot.on_change.is_some(),
         });
         let k = kit(true);
-        col()
-            .key("probe-axis-slot")
-            .w_full()
-            .h_full()
-            .child(
-                text("slot")
-                    .key("probe-axis-slot-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+        col().key("probe-axis-slot").w_full().h_full().child(
+            text("slot")
+                .key("probe-axis-slot-text")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
     })
 }
 
@@ -342,6 +334,8 @@ fn grouped_probe() -> AuditProbe {
     pipeline.series_keys = vec!["A·count".to_string(), "B·count".to_string()];
     pipeline.data = data_points(5);
     pipeline.recommendation = Some(ChartRecommendation {
+        confidence: 0.9,
+        reason: "chart.recommended".to_owned(),
         chart_type: ChartType::Bar,
         x_axis: Some("label".to_string()),
         y_axes: vec!["count".to_string()],
@@ -451,7 +445,10 @@ fn empty_rows_outrank_a_missing_numeric_column() {
     // no-numeric-field branch second (135-137): a result that trips BOTH
     // renders the noData pane. The memoised pipeline calls sit above the
     // returns (54-58), so the empty arm still asks the pipeline once.
-    let mut p = probe(StatementResult::default(), vec![field("label", InferredFieldType::Categorical)]);
+    let mut p = probe(
+        StatementResult::default(),
+        vec![field("label", InferredFieldType::Categorical)],
+    );
     p.config = datazen_ui::components::chart::chart_view::default_config(&p.pipeline.fields);
     let rt = chart_runtime(p, (960.0, 640.0));
     assert_eq!(
@@ -484,16 +481,8 @@ fn an_expanded_empty_result_mounts_no_overlay() {
     // React's early return replaces the whole tree — the expand portal is
     // inside the main return (190-205), so an expanded-but-empty view renders
     // only the empty pane, portal included. Both empty arms behave this way.
-    let arms: Vec<(
-        StatementResult,
-        Vec<ChartField>,
-        &str,
-    )> = vec![
-        (
-            StatementResult::default(),
-            default_fields(),
-            "无数据可视化",
-        ),
+    let arms: Vec<(StatementResult, Vec<ChartField>, &str)> = vec![
+        (StatementResult::default(), default_fields(), "无数据可视化"),
         (
             rows_result(2),
             vec![field("label", InferredFieldType::Categorical)],
@@ -564,7 +553,10 @@ fn every_canvas_mounts_the_full_transformed_data() {
     for (i, r) in renders.iter().enumerate() {
         assert_eq!(r.data_len, 5, "canvas {i} sees the full transformed data");
     }
-    assert!(renders[0].compact && renders[1].compact, "tiles are compact");
+    assert!(
+        renders[0].compact && renders[1].compact,
+        "tiles are compact"
+    );
     assert!(!renders[2].compact, "the overlay canvas is not compact");
 }
 
@@ -679,10 +671,7 @@ fn the_overlay_export_buttons_paint_their_literal_captions() {
     p.expanded = true;
     let rt = chart_runtime(p, (960.0, 640.0));
     let k = kit(true);
-    for (key, caption) in [
-        (OVERLAY_PNG_KEY, "PNG"),
-        (OVERLAY_SVG_KEY, "SVG"),
-    ] {
+    for (key, caption) in [(OVERLAY_PNG_KEY, "PNG"), (OVERLAY_SVG_KEY, "SVG")] {
         let label = element(&rt, &format!("{key}-label"));
         assert_eq!(
             label.text.as_deref(),
@@ -807,7 +796,11 @@ fn the_axis_slot_receives_the_live_config_with_the_grouping_intact() {
     p.expanded = true;
     let rt = chart_runtime(p, (960.0, 640.0));
     let logged = rt.state.axis_log.borrow();
-    assert_eq!(logged.len(), 2, "the body row and the overlay both mount it");
+    assert_eq!(
+        logged.len(),
+        2,
+        "the body row and the overlay both mount it"
+    );
     for (i, obs) in logged.iter().enumerate() {
         assert_eq!(
             obs.field_count, 3,
@@ -865,8 +858,14 @@ fn selecting_an_export_item_closes_the_dropdown_through_the_view_seam() {
     let p = two_axis_probe();
     let mut rt = chart_runtime(p, (960.0, 640.0));
     click(&mut rt, "chart-export-button");
-    assert_eq!(rt.state.export_toggles, 1, "the trigger opened the dropdown");
-    assert!(has_key(&rt, "chart-export-menu"), "the export panel is mounted");
+    assert_eq!(
+        rt.state.export_toggles, 1,
+        "the trigger opened the dropdown"
+    );
+    assert!(
+        has_key(&rt, "chart-export-menu"),
+        "the export panel is mounted"
+    );
     click(&mut rt, "chart-export-item0");
     assert_eq!(
         rt.state.exports,

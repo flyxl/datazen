@@ -1,15 +1,12 @@
 //! View functions for the DataZen Rune UI.
 
 use super::*;
-use crate::i18n::t;
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 
 use crate::state_def::AppState;
 use crate::types::Tool;
 use datazen_ui_api::WorkspaceApi;
 use rune::tok;
-use rune::{row, El};
 
 pub fn tools_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut Vec<El>) -> El {
     if state.desktop.supports_native_transfer() {
@@ -249,16 +246,14 @@ pub fn sync_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             )
         }
     }
-    if let Some(error) = &state.sync_error {
-        section = section.child(
-            layout::full_row("sync-error")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .fill(theme.control_off)
-                .child(typography::secondary_label(theme, error.clone())),
-        );
-    }
+    section.push_some(state.sync_error.as_ref(), |error| {
+        layout::full_row("sync-error")
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .fill(theme.control_off)
+            .child(typography::secondary_label(theme, error.clone()))
+    });
     section
 }

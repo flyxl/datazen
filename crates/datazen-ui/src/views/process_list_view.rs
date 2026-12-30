@@ -12,19 +12,14 @@
 //! Navigator owns the live snapshot, confirmation and subsequent refresh.
 //! The standalone view exposes the keyed sort strip for the Rune table base.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextStyle};
-use rune_kit::{ButtonVariant, SortDir};
+use rune_kit::SortDir;
 
-use crate::i18n::t;
 use crate::icons::{ICON_LOADER2, ICON_REFRESH, ICON_SKULL};
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 
 const ROOT: &str = "process-list-view";
@@ -337,8 +332,7 @@ fn build_panel<S: 'static>(
         .child(kill);
 
     let mut body = layout::flexible_column("process-list-body")
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .gap(6.0);
     if !vm.error.is_empty() {
         body = body.child(CopyableError::new("process-list-error", vm.error.clone()).build::<S>(k));
@@ -379,8 +373,7 @@ fn build_panel<S: 'static>(
     }
     body = body.child(
         layout::flexible_row("process-list-horizontal-scroll")
-            .min_h(0.0)
-            .grow(1.0)
+            .flex_height()
             .scroll_x()
             .child(
                 col()
@@ -392,8 +385,7 @@ fn build_panel<S: 'static>(
     );
 
     layout::full_column(ROOT)
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .child(toolbar)
         .child(body)
 }

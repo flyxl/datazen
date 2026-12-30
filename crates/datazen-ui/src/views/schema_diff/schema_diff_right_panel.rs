@@ -35,18 +35,15 @@
 //! `schema-diff-tabs` (the atom's `-tablist` / `-tab-{id}` children) and
 //! the empty states `schema-diff-right-panel-empty`.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, El, ScrollSpec, TextEdit, TextStyle};
+use rune::{ScrollSpec, TextEdit};
 
 use crate::commands::schema_diff::wire::{
     ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm,
 };
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::ui::tabs::{TabItem, Tabs};
 use crate::views::schema_diff::schema_diff_deploy_panel::SchemaDiffDeployPanel;
 use crate::views::schema_diff::schema_diff_plan_panel::SchemaDiffPlanPanel;
@@ -218,9 +215,7 @@ impl<'a, S: 'static> SchemaDiffRightPanel<'a, S> {
             .w_full()
             .px(17.0)
             .py(18.0) // Measured React p-4 inset, including the hidden-tab border line.
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(ScrollSpec::default());
 
         let (key, content) = match self.active_tab {
             SchemaDiffRightPanelTab::Plan => (

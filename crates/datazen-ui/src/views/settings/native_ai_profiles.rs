@@ -3,22 +3,22 @@ use crate::ui::button::KeyedButton;
 use datazen_ui_api::native_ai_profiles::ContextOpenStatus;
 use datazen_ui_api::{
     native_ai_profiles::{NativeAiProfileEdit, NativeAiProfileError, NativeAiProfiles},
-    AiModelProfile, AiSettingsConfig, PromptTemplate, ProviderListItem,
+    AiModelProfile, AiSettingsConfig, ProviderListItem,
 };
 use rune::{El, TextEdit};
 
 use super::{
     ai::{
-        ai_context_settings::{AiContextState, PromptTemplateVm},
+        ai_context_settings::AiContextState,
         model_profile_dialog::{
             ModelProfileDialog, ModelProfileDialogHost, ModelProfileDialogSlots,
         },
-        model_profile_form::{ModelFormSelect, ModelProfileFormSlots},
+        model_profile_form::{native_profile_slots, ModelFormSelect},
         use_model_profile_draft::ModelProfileDraft,
     },
     ai_settings_section::{AiSettingsSection, AiSettingsSectionState, EgressToggle},
 };
-use crate::{i18n::t, AppState, Section};
+use crate::{i18n::t, AppState};
 
 #[path = "native_ai_context_settings.rs"]
 mod context_settings;
@@ -134,12 +134,7 @@ impl NativeAiSettings {
                 }) {
                     self.context = AiContextState::from_config(
                         &settings.global_instructions,
-                        &settings
-                            .prompt_templates
-                            .iter()
-                            .cloned()
-                            .map(context_vm)
-                            .collect::<Vec<_>>(),
+                        &settings.prompt_templates,
                     );
                 }
                 self.settings = Some(settings);
@@ -168,9 +163,7 @@ impl NativeAiSettings {
 }
 
 fn owns_model_settings(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "ai"
-        && state.desktop.supports_native_ai_profiles()
+    state.in_settings_section("ai") && state.desktop.supports_native_ai_profiles()
 }
 
 impl AppState {
@@ -380,16 +373,6 @@ impl ModelProfileDialogHost for AppState {
     }
 }
 
-fn context_vm(template: PromptTemplate) -> PromptTemplateVm {
-    PromptTemplateVm {
-        id: template.id,
-        name: template.name,
-        content: template.content,
-        database_types: template.database_types,
-        is_default: template.is_default,
-    }
-}
-
 fn save_context(s: &mut AppState) {
     let ui = &s.native_ai_profiles;
     let Some(settings) = &ui.settings else { return };
@@ -400,16 +383,7 @@ fn save_context(s: &mut AppState) {
         expected_instructions: settings.global_instructions.clone(),
         expected_templates: settings.prompt_templates.clone(),
         instructions: instructions.to_owned(),
-        templates: templates
-            .iter()
-            .map(|t| PromptTemplate {
-                id: t.id.clone(),
-                name: t.name.clone(),
-                content: t.content.clone(),
-                database_types: t.database_types.clone(),
-                is_default: t.is_default,
-            })
-            .collect(),
+        templates: templates.to_vec(),
     };
     s.edit_native_ai_profiles(edit);
 }
@@ -480,7 +454,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let kit = crate::ui::kit::kit(dark);
     let mut action = rune_kit::Button::new(t("context.openDir"));
     if ui.context_status != Some(ContextOpenStatus::Pending) {
-        action = action.on_press_tx(move |s: &mut AppState, tx| {
+        action = action.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
             if !owns_model_settings(s)
                 || !s.desktop.supports_ai_context_open()
                 || s.native_ai_profiles.context_mount != Some(owner)
@@ -509,7 +483,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     if state.desktop.supports_ai_context_session_directory() {
         let mut browse = rune_kit::Button::new(t("settings.ai.contextBrowse"));
         if !ui.context_picker_pending && ui.context_status != Some(ContextOpenStatus::Pending) {
-            browse = browse.on_press_tx(move |s: &mut AppState, tx| {
+            browse = browse.on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 if !owns_model_settings(s)
                     || !s.desktop.supports_ai_context_session_directory()
                     || s.native_ai_profiles.context_mount != Some(owner)
@@ -639,8 +613,9 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
         open_epoch: |s| s.native_ai_profiles.open_epoch,
         profile: |s| s.native_ai_profiles.view.editing_profile.as_ref(),
         dark: AppState::dark_theme,
-        form: ModelProfileFormSlots {
-            draft: |s| &s.native_ai_profiles.draft,
+        form: native_profile_slots! {
+            native_ai_profiles.draft;
+            reset_catalog: |s: &mut AppState| s.native_ai_profiles.retire_model_actions();
             draft_mut: AppState::model_profile_dialog_draft,
             open: |s| s.native_ai_profiles.dropdown,
             set_open: |s, value| s.native_ai_profiles.dropdown = value,
@@ -660,27 +635,11 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
                     && s.native_ai_profiles.model_delivery.is_some()
             },
             remote_models: |s| &s.native_ai_profiles.fetched_models,
-            providers: |_| &[],
             validate_ok: |s| s.native_ai_profiles.catalog_reachable,
-            on_set_tab: |s, tab| s.native_ai_profiles.draft.tab = tab,
-            on_provider_change: |s, provider| {
-                s.native_ai_profiles.retire_model_actions();
-                s.native_ai_profiles
-                    .draft
-                    .handle_provider_change(provider, &[])
-            },
-            on_protocol_change: |s, protocol| {
-                s.native_ai_profiles.retire_model_actions();
-                s.native_ai_profiles.draft.handle_protocol_change(&protocol)
-            },
             on_fetch_models: if enabled && state.native_ai_profiles.allows_local_models(false) {
                 Some(|s| s.start_local_models(false))
             } else {
                 None
-            },
-            on_toggle_manual_model: |s| {
-                let draft = &mut s.native_ai_profiles.draft;
-                draft.manual_model_input = !draft.manual_model_input;
             },
             on_model_change: |s, value| {
                 s.native_ai_profiles.model_delivery = None;
@@ -693,57 +652,102 @@ fn dialog_slots(state: &AppState) -> ModelProfileDialogSlots<AppState> {
             } else {
                 None
             },
-            on_apply_preset: |s, preset| {
-                s.native_ai_profiles.retire_model_actions();
-                s.native_ai_profiles.draft.apply_preset(preset)
-            },
-            on_egress_change: |s, value| s.native_ai_profiles.draft.set_gate_data_egress(value),
-            on_gate_max_sample_rows: |s, value| {
-                s.native_ai_profiles.draft.set_gate_max_sample_rows(value)
-            },
-            on_gate_max_tool_rounds: |s, value| {
-                s.native_ai_profiles.draft.set_gate_max_tool_rounds(value)
-            },
-            on_gate_api_retries: |s, value| s.native_ai_profiles.draft.set_gate_api_retries(value),
-            on_gate_max_tool_tokens: |s, value| {
-                s.native_ai_profiles.draft.set_gate_max_tool_tokens(value)
-            },
-            on_gate_max_tool_result_bytes: |s, value| {
-                s.native_ai_profiles
-                    .draft
-                    .set_gate_max_tool_result_bytes(value)
-            },
-            on_gate_max_tool_duration_secs: |s, value| {
-                s.native_ai_profiles
-                    .draft
-                    .set_gate_max_tool_duration_secs(value)
-            },
-            on_db_policy_change: |s, value| {
-                s.native_ai_profiles.draft.set_gate_db_tool_policy(value)
-            },
-            on_mcp_policy_change: |s, value| {
-                s.native_ai_profiles.draft.set_gate_mcp_tool_policy(value)
-            },
-            on_toggle_default: |s| {
-                let draft = &mut s.native_ai_profiles.draft;
-                draft.is_default = !draft.is_default;
-            },
-            on_toggle_sql_confirm: |s| {
-                let draft = &mut s.native_ai_profiles.draft;
-                draft.set_gate_require_sql_confirm(!draft.safety_gate.require_sql_confirm);
-            },
             // ModelProfileDialog supplies the four dialog actions itself.
             on_cancel: |_| {},
             on_save: |_| {},
             on_cancel_high_risk: |_| {},
             on_confirm_high_risk: |_| {},
-            name_edit: |s| &mut s.native_ai_profiles.draft.name,
-            api_key_edit: |s| &mut s.native_ai_profiles.draft.api_key,
-            endpoint_edit: |s| &mut s.native_ai_profiles.draft.endpoint,
-            model_edit: |s| &mut s.native_ai_profiles.draft.model,
-            max_tokens_edit: |s| &mut s.native_ai_profiles.draft.max_tokens,
-            cli_path_edit: |s| &mut s.native_ai_profiles.draft.local_cli_path,
-            cli_workspace_edit: |s| &mut s.native_ai_profiles.draft.local_cli_workspace,
         },
+    }
+}
+
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+
+    #[test]
+    fn safety_edits_keep_the_catalog_valid_until_the_protocol_changes() {
+        let mut state = AppState::default();
+        let form = dialog_slots(&state).form;
+        state.native_ai_profiles.catalog_reachable = true;
+        let confirm = state
+            .native_ai_profiles
+            .draft
+            .safety_gate
+            .require_sql_confirm;
+        (form.on_gate_max_sample_rows)(&mut state, 7);
+        (form.on_toggle_sql_confirm)(&mut state);
+        let gate = &state.native_ai_profiles.draft.safety_gate;
+        assert_eq!(gate.max_sample_rows, 7);
+        assert_eq!(gate.require_sql_confirm, !confirm);
+        assert!(state.native_ai_profiles.catalog_reachable);
+
+        (form.on_protocol_change)(&mut state, "openai".into());
+        assert_eq!(state.native_ai_profiles.draft.custom_protocol, "openai");
+        assert!(!state.native_ai_profiles.catalog_reachable);
+    }
+
+    #[test]
+    fn safety_sliders_reach_each_limit_and_follow_their_own_step() {
+        use crate::views::ai::model_profile_form::ModelProfileForm;
+        use rune::{Env, Key, KeyEvent, Runtime};
+
+        let mut rt = Runtime::new(
+            AppState::default(),
+            |s: &AppState, _| {
+                let mut layer = Vec::new();
+                let form = ModelProfileForm::new(dialog_slots(s).form);
+                rune::col()
+                    .w_full()
+                    .h_full()
+                    .child(form.build(s, false, &mut layer))
+                    .children(layer)
+            },
+            (960., 1400.),
+            Env {
+                system_dark: false,
+                scale: 1.,
+            },
+        );
+        rt.frame(0.);
+        rt.frame(0.);
+        let press = |rt: &mut Runtime<AppState>, suffix: &str| {
+            let (x, y) = rt
+                .find(&format!("ai-profile-form-{suffix}"))
+                .unwrap_or_else(|| panic!("missing {suffix}"));
+            rt.pointer_move(x, y);
+            rt.frame(0.02);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.02);
+            rt.frame(0.02);
+        };
+        press(&mut rt, "tab-safety");
+        press(&mut rt, "preset-enterprise_balanced");
+        for (suffix, min, step, max) in [
+            ("max-sample-rows", 1, 1, 10),
+            ("max-tool-rounds", 1, 1, 50),
+            ("api-retries", 0, 1, 10),
+            ("max-tool-tokens", 1000, 1000, 200000),
+            ("max-tool-result-bytes", 256, 256, 65536),
+            ("max-tool-duration-secs", 10, 10, 1800),
+        ] {
+            press(&mut rt, suffix);
+            for (key, value) in [(Key::Home, min), (Key::Right, min + step), (Key::End, max)] {
+                rt.key(KeyEvent {
+                    key,
+                    mods: Default::default(),
+                });
+                rt.frame(0.02);
+                let name = format!("ai-profile-form-{suffix}-value");
+                let expected = value.to_string();
+                let info = rt
+                    .elements()
+                    .into_iter()
+                    .find(|item| !item.exiting && item.key.as_deref() == Some(name.as_str()))
+                    .unwrap_or_else(|| panic!("missing {name}"));
+                assert_eq!(info.text.as_deref(), Some(expected.as_str()), "{suffix}");
+            }
+        }
     }
 }

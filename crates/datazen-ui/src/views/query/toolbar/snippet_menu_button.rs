@@ -13,14 +13,10 @@
 //! Native Query mounts the same trigger and menu content in its root layer.
 //! The host owns focus, lifetime, and document edits.
 
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, Tx};
-
-use crate::i18n::t;
 use crate::icons::ICON_CODE_2;
-use crate::ui::kit::kit;
 use crate::ui::toolbar::{ToolbarButton, ToolbarButtonVariant};
 
 const LABEL_KEY: &str = "query.snippets";
@@ -88,8 +84,9 @@ pub(crate) fn trigger<S: 'static>(
         trigger = trigger.size(28.0, 28.0).shrink();
     }
     if let Some(callback) = on_action.filter(|_| !vm.disabled) {
-        trigger =
-            trigger.on_press_tx(move |s: &mut S, tx| callback(s, tx, SnippetAction::ToggleMenu));
+        trigger = trigger.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+            callback(s, tx, SnippetAction::ToggleMenu)
+        });
     }
     trigger
 }
@@ -124,9 +121,7 @@ pub(crate) fn menu<S: 'static>(
             .shrink()
             .px(2.0)
             .py(4.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
     }
     for item in vm.items() {
         let id = &item.id;
@@ -146,11 +141,9 @@ pub(crate) fn menu<S: 'static>(
             .gap(8.0)
             .center_y()
             .child(label);
-        if !anchored || !item.prefix.is_empty() {
-            row_el = row_el.child(
-                typography::muted_code(k, &item.prefix).key(format!("snippet-{id}-shortcut")),
-            );
-        }
+        row_el.push_if(!anchored || !item.prefix.is_empty(), || {
+            typography::muted_code(k, &item.prefix).key(format!("snippet-{id}-shortcut"))
+        });
         if anchored {
             row_el = row_el
                 .w_full()
@@ -164,7 +157,7 @@ pub(crate) fn menu<S: 'static>(
         if let Some(on_action) = on_action.clone() {
             let id = id.clone();
             let template = item.template.clone();
-            row_el = row_el.on_press_tx(move |s: &mut S, tx| {
+            row_el = row_el.on_press(move |s: &mut S, tx: &mut rune::Tx| {
                 on_action(
                     s,
                     tx,
@@ -196,14 +189,14 @@ pub fn build<S: 'static>(
         tx_action.clone(),
         dark,
     ));
-    if vm.open {
-        root = root.child(menu(
+    root.push_if(vm.open, || {
+        menu(
             vm,
             |_| None,
             SnippetMenuPresentation::Inline,
             tx_action,
             dark,
-        ));
-    }
+        )
+    });
     root
 }

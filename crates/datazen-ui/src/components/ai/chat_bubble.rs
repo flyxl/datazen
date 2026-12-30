@@ -95,20 +95,15 @@
 // silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{activate, wire_button};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use rune::{col, text, Color, El, LoopSpec, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::{Color, LoopSpec, TextEdit};
 
 use super::ai_chat_panel::{AiQuestion, QuestionBlock, QuestionBlockState};
 use super::ai_message_content::{AiMessageCodeWiring, AiMessageContent};
 use crate::components::ai::ai_code_block_state::AiCodeBlockState;
-use crate::i18n::t;
 use crate::icons::{ICON_BOOK_OPEN, ICON_SPARKLES, ICON_TOOLS};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// React's `AiChatMessage` role (`types/ai.ts:446`).
@@ -228,21 +223,12 @@ impl ChatBubbleState {
         self.code_blocks.truncate(needed);
     }
 
-    pub fn reasoning_open(&self) -> bool {
-        self.reasoning_open
-    }
-
-    pub fn tool_collapsed(&self) -> bool {
-        self.tool_collapsed
-    }
-
-    pub fn memory_open(&self) -> bool {
-        self.memory_open
-    }
-
-    /// The reference the last citation jump selected, if any.
-    pub fn memory_focused(&self) -> Option<&str> {
-        self.memory_focused.as_deref()
+    crate::state_macros::getters! {
+        pub reasoning_open: bool;
+        pub tool_collapsed: bool;
+        pub memory_open: bool;
+        /// The reference the last citation jump selected, if any.
+        pub memory_focused: Option<&str> => as_deref;
     }
 
     pub fn toggle_reasoning(&mut self) {
@@ -527,9 +513,9 @@ impl<'a, S: 'static> ChatBubble<'a, S> {
             body = body.child(self.reasoning_section(dark));
         }
 
-        if !message.content.is_empty() {
-            body = body.child(self.content_section(dark, layer));
-        }
+        body.push_if(!message.content.is_empty(), || {
+            self.content_section(dark, layer)
+        });
 
         if !is_user && !message.memory_used.is_empty() {
             body = body.child(self.memory_section(dark));

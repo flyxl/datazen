@@ -62,6 +62,7 @@ unicode-properties = { version = "=0.1.4", default-features = false, features = 
 # defensive catch in `matchNamePattern`).
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+rune = { workspace = true, features = ["web-browser"] }
 js-sys = "0.3"
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = "0.4"
@@ -73,7 +74,7 @@ wasm-bindgen-futures = "0.4"
 # (H6's build stays feature-free); `tx.save_file` answers an honest error
 # there and the UI falls back to the host's default directory.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rune = { workspace = true, features = ["native-file-dialog"] }
+rune = { workspace = true, features = ["native-file-dialog", "cpu-boot", "devtools"] }
 # Bounded local Redis Items preview codecs; same pure-Rust version as the Redis driver.
 flate2 = { version = "=1.1.9", default-features = false, features = ["rust_backend"] }
 # Strict local parse-only MessagePack preview using the existing Redis driver pin.
@@ -84,7 +85,14 @@ skrifa = "=0.44.0"
 resvg = { version = "=0.45.1", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["metal-backend", "macos-standard-menus"] }
 objc2 = "=0.6.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rune = { workspace = true, features = ["dx12-backend"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rune = { workspace = true, features = ["x11", "wayland-csd-title"] }
 
 [dev-dependencies]
 # T043-S1: `futures::executor::block_on` drives the exporter's async
@@ -93,11 +101,6 @@ futures = "0.3"
 # T043-S2: the XLSX test reads the emitted workbook back out of its zip
 # container (structural parity, the way React's exportFormat test does).
 zip = { workspace = true }
-# H8's tofu test reads glyph ids out of a shaped layout; the same version and
-# features rune itself uses, so the graph stays one parley.
-parley = { version = "0.12", default-features = false, features = ["std", "complex-scripts"] }
-# C2's a11y test reads the tree `Runtime::accessibility_json` builds; the same
-# version the workspace pins, so the graph stays one serde_json.
 
 [lints]
 workspace = true

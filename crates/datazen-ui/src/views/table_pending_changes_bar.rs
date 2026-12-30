@@ -22,17 +22,8 @@
 //! state bridge builds these VMs and maps their intents to the live host jobs;
 //! this component remains the shared React-compatible rendering layer.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
-
-use rune::{row, El, Tx};
-use rune_kit::{ButtonVariant, Kit};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
 
 // ── TablePendingChangesBar ──────────────────────────────────────────────────
 
@@ -175,7 +166,7 @@ fn action_button<S: 'static>(
     if disabled {
         element
     } else if let Some(on_press_tx) = on_press_tx {
-        element.on_press_tx(move |state: &mut S, tx: &mut Tx| on_press_tx(state, tx))
+        element.on_press(move |state: &mut S, tx: &mut Tx| on_press_tx(state, tx))
     } else {
         element
     }
@@ -208,8 +199,7 @@ pub(crate) fn build_pending_with_commit<S: 'static>(
     let mut bar = row()
         .key(PENDING_ROOT)
         .label(if vm.busy { "true" } else { "false" })
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(8.0)
         .center_y()
         .px(12.0)

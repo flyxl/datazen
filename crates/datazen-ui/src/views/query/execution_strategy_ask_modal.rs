@@ -20,16 +20,12 @@
 //! reads; preview truncation and the two interpolated labels are pure ports of
 //! their React helpers. The ordinary Run host owns routing, lease and focus.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, El, Key, KeyEvent, Tx};
-use rune_kit::ButtonVariant;
+use rune::{Key, KeyEvent};
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::{kit, KitBorder};
 
 pub const DIALOG_KEY: &str = "execution-strategy-ask-modal";
 pub const DESC_KEY: &str = "execution-strategy-ask-desc";
@@ -117,8 +113,7 @@ fn option_card<S: 'static>(
         .key(key.to_owned())
         .role("button")
         .focusable(true)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(6.0)
         .padding(12.0)
         .framed(k, 8.0, k.c.surface_base)
@@ -133,7 +128,7 @@ fn option_card<S: 'static>(
         );
     if let Some(on_action) = on_action.clone() {
         let press = on_action.clone();
-        card = card.on_press_tx(move |s: &mut S, tx| press(s, tx, action));
+        card = card.on_press(move |s: &mut S, tx: &mut rune::Tx| press(s, tx, action));
         let key = key.to_owned();
         card = card.on_key(move |s: &mut S, event: &KeyEvent, tx: &mut Tx| {
             let space = matches!(&event.key, Key::Text(value) if value.as_str() == " ");
@@ -168,16 +163,16 @@ pub fn build<S: 'static>(
     let mut body = crate::ui::layout::flexible_stack("execution-strategy-ask-body-inner", 16.0)
         .py(8.0)
         .child(typography::secondary(k, t("query.executionStrategy.askDesc")).key(DESC_KEY));
-    if let Some(current) = &vm.current_statement {
-        body = body.child(option_card::<S>(
+    body.push_some(vm.current_statement.as_ref(), |current| {
+        option_card::<S>(
             CURRENT_KEY,
             current_label(vm),
             preview(&current.sql),
             ExecutionStrategyAction::ExecuteCurrent,
             on_action,
             dark,
-        ));
-    }
+        )
+    });
     body = body.child(option_card::<S>(
         ENTIRE_KEY,
         entire_label(vm),
@@ -189,7 +184,7 @@ pub fn build<S: 'static>(
 
     let cancel = button::small(t("common.cancel"), ButtonVariant::Ghost)
         .build_keyed(k, CANCEL_KEY)
-        .on_press_tx(emit(on_action, ExecutionStrategyAction::Cancel));
+        .on_press(emit(on_action, ExecutionStrategyAction::Cancel));
     let cancel = crate::ui::dialog::focused_enter(
         cancel,
         CANCEL_KEY.to_owned(),

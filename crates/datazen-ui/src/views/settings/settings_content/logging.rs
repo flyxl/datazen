@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
 use crate::views::settings::settings_ui::plain_row;
+use crate::views::settings::settings_ui::{field_kit, select_trigger};
 
 impl<'a, S: 'static> SettingsContent<'a, S> {
     pub(crate) fn native_log_level(
@@ -90,18 +90,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         );
         // React's selector fills the remainder of the 160px-label row;
         // the popup stays anchored to the same full-width trigger.
-        let mut field = k.clone();
-        field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
-        field.elevation.button_neutral.clear();
-        field.ty.ui_compact = crate::ui::typography::BODY;
-        field.c.icon_muted = k.c.text_faint;
         let mut select_layer = Vec::new();
-        let mut select_el = select
-            .build(&field, &mut select_layer)
-            .h(36.0)
-            .outlined(k, 9.0)
-            .pl(3.0)
-            .pr(8.0);
+        let mut select_el = select_trigger(select, &field_kit(k), &mut select_layer);
         const TRIGGER: &str = "settings-log-level-trigger";
         let native = self.native_log_level.is_some();
         let open = self.state.open_select == Some(SettingsSelect::LogLevel);

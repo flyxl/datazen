@@ -4,13 +4,11 @@
 //! Its owner applies each typed edit to the identity/revision used to build
 //! the view. A picker is transient and must be cleared on scope/overlay loss.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, ScrollSpec, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::ScrollSpec;
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::{
     i18n::t,
@@ -188,8 +186,8 @@ pub(super) fn editor<S: 'static>(
     }
     // Add the first unused numeric field in schema order, like React. It
     // does not re-order already-selected fields or remove an overlapping X.
-    if let Some(next) = view.available_y(None).first() {
-        ys = ys.child(action(
+    ys.push_some(view.available_y(None).first(), |next| {
+        action(
             key("add-y"),
             t("chart.addSeries").to_owned(),
             &icons::ICON_PLUS,
@@ -197,15 +195,14 @@ pub(super) fn editor<S: 'static>(
             AxisEdit::AddY((*next).to_owned()),
             &edit,
             k,
-        ));
-    }
+        )
+    });
     Some(
         col()
             .key(key("panel"))
             .w(208.0)
             .shrink()
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .fill(k.c.layer_02)
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(
@@ -224,9 +221,7 @@ pub(super) fn editor<S: 'static>(
                     .flex_height()
                     .gap(12.0)
                     .padding(12.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
+                    .scroll(ScrollSpec::default())
                     .child(
                         col()
                             .w_full()
@@ -305,7 +300,7 @@ fn remove<S: 'static>(
     }
     let (cb, pointer_intent) = (edit.clone(), intent.clone());
     let button = button
-        .on_press_tx(move |s: &mut S, tx| cb(s, tx, pointer_intent.clone()))
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| cb(s, tx, pointer_intent.clone()))
         .build_keyed(k, key.clone())
         .min_w(24.0);
     let cb = edit.clone();
@@ -327,7 +322,7 @@ fn action<S: 'static>(
     }
     let (cb, pointer_intent) = (edit.clone(), intent.clone());
     let button = button
-        .on_press_tx(move |s: &mut S, tx| cb(s, tx, pointer_intent.clone()))
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| cb(s, tx, pointer_intent.clone()))
         .build_keyed(k, key.clone());
     let cb = edit.clone();
     focused_enter(button, key, move |s, tx| cb(s, tx, intent.clone()))

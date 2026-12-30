@@ -1,6 +1,4 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -14,8 +12,6 @@ use datazen_ui_api::{
     native_database_transfer::StatementKind, native_migration_profiles::TransferWriteMode,
     native_transfer::NativeSqlFileMode as Mode,
 };
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use super::{
     wizard_chrome::{self, nav_button},
@@ -147,14 +143,8 @@ fn selection_button(key: &'static str, label: &str, select: bool, enabled: bool,
             );
         }
     };
-    let button = button::small(label, ButtonVariant::Ghost)
-        .disabled(!enabled)
-        .build_keyed(kit(dark), key);
-    if enabled {
-        on_activate(button, key.to_owned(), apply)
-    } else {
-        button
-    }
+    let button = button::small(label, ButtonVariant::Ghost);
+    super::wizard_chrome::action_button(button, kit(dark), key, enabled.then_some(apply))
 }
 
 pub(super) fn enter_mapping(state: &mut AppState) {
@@ -268,8 +258,7 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
     let mut editor = col()
         .key(format!("data-transfer-mapping-editor-{active}"))
         .w(0.0)
-        .min_w(0.0)
-        .grow(1.0)
+        .flex_width()
         .gap(12.0)
         .child(target_field(state, dark, layer))
         .child(
@@ -285,11 +274,9 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                         .build(dark, layer),
                 ),
         );
-    if mode != Mode::Structure {
-        editor = editor.child(wizard_transfer_source::view(
-            state, active, source, dark, layer,
-        ));
-    }
+    editor.push_if(mode != Mode::Structure, || {
+        wizard_transfer_source::view(state, active, source, dark, layer)
+    });
     if let Err(message) = state.database_transfer_request() {
         editor = editor.child(
             muted(message, dark)
@@ -311,15 +298,11 @@ fn target_field(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     };
     let mode = draft.profiles.transfer_options.mode;
     let (target_name, create) = form.target_for(active, target, mode);
-    let c = colors(dark);
     let pick = if create {
         let name = active.to_owned();
-        TextField::new("data-transfer-new-target-table", &table.target)
+        TextField::standard("data-transfer-new-target-table", &table.target)
             .height(38.0)
             .pad_x(10.0)
-            .radius(7.0)
-            .fill(c.surface)
-            .border(1.0, c.edge)
             .label(t("transfer.mapping.targetTable"))
             .on_edit(move |s: &mut AppState| {
                 &mut s
@@ -376,9 +359,9 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let form = &state.native_transfer.database_transfer;
     let c = colors(dark);
     let mut pane = layout::stack("data-transfer-preview", 12.0);
-    if form.reviewing {
-        pane = pane.child(muted(t("common.loading"), dark).role("status"));
-    }
+    pane.push_if(form.reviewing, || {
+        muted(t("common.loading"), dark).role("status")
+    });
     if let Some(review) = &form.review {
         if review.destructive {
             super::wizard_transfer_dialogs::confirm(
@@ -468,16 +451,16 @@ pub(super) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .filter(|_| form.ddl.rejected_source.is_none())
     {
         let mut status = wizard_chrome::card(dark).child(error(message, dark));
-        if form.review.is_none() {
-            status = status.child(nav_button(
+        status.push_if(form.review.is_none(), || {
+            nav_button(
                 "data-transfer-preview-retry",
                 t("transfer.preview.retry"),
                 None,
                 true,
                 dark,
                 Some(AppState::review_database_transfer),
-            ));
-        }
+            )
+        });
         return pane.child(status);
     }
     pane

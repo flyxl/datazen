@@ -69,15 +69,12 @@
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
 
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Shadow, TextStyle};
+use rune::Shadow;
 
-use rune_kit::Kit;
-
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_RIGHT, ICON_DOWNLOAD, ICON_FLASK_CONICAL, ICON_PLUS};
-use crate::ui::kit::kit;
 use crate::ui::palette;
 use crate::views::onboarding::onboarding_wizard::{Entry, ImportApp};
 
@@ -357,9 +354,7 @@ fn entry_card<S: 'static>(
     }
     // The FASTEST pill rides between the text column and the arrow
     // (import only).
-    if let Some(badge) = badge {
-        card = card.child(badge);
-    }
+    card.extend_children(badge);
     // The trailing arrow: h-4 w-4 shrink-0 text-fg-muted (the group-hover
     // accent/shift has no counterpart — see the deltas).
     card = card.child(
@@ -368,9 +363,7 @@ fn entry_card<S: 'static>(
             .shrink()
             .color(k.c.text_muted),
     );
-    if let Some(on_press) = on_press {
-        card = card.on_press(move |s: &mut S| on_press(s));
-    }
+    card = card.on_optional_press(&on_press);
     card
 }
 

@@ -1,9 +1,6 @@
 //! Confirmation for a saved tunnel and its reviewed connection references.
-use crate::ui::button;
-use crate::ui::kit::KitBorder;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use datazen_ui_api::{NativeTunnelDeleteError as Error, NativeTunnelDeleteReview};
-use rune::Tx;
 
 use super::*;
 use crate::ui::{dialog::focused_enter, kit::solid_danger};
@@ -15,18 +12,10 @@ pub(super) struct Request {
 }
 
 pub(super) fn open(state: &mut AppState, ticket: &str) {
-    let info = &state.native_tunnels;
-    if !is_current(state) || !info.loaded || info.modal_open() {
-        return;
-    }
-    let Some(row) = info
-        .rows
-        .iter()
-        .find(|row| row.ticket.as_deref() == Some(ticket))
-    else {
+    let Some(row) = super::available_row(state, ticket) else {
         return;
     };
-    let Some(epoch) = info.epoch.checked_add(1) else {
+    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
         return;
     };
     let name = row.summary.name.clone();
@@ -144,20 +133,18 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
                 .wrap(),
         );
     }
-    if let Some(error) = request.error {
-        body = body.child(
-            text(t(error_label(error)))
-                .key("tunnel-delete-error")
-                .role("status")
-                .color(k.c.danger.fg)
-                .wrap(),
-        );
-    }
+    body.push_some(request.error, |error| {
+        text(t(error_label(error)))
+            .key("tunnel-delete-error")
+            .role("status")
+            .color(k.c.danger.fg)
+            .wrap()
+    });
     let cancel_key = "tunnel-delete-cancel";
     let confirm_key = "tunnel-delete-confirm";
     let cancel_button = focused_enter(
         button::large(t("common.cancel"), ButtonVariant::Outline)
-            .on_press(move |s| cancel(s, epoch))
+            .on_press(move |s: &mut _| cancel(s, epoch))
             .build(k)
             .h(36.0)
             .key(cancel_key),
@@ -167,7 +154,7 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
     let confirm_button = focused_enter(
         button::large(t("settings.tunnels.delete.confirm"), ButtonVariant::Danger)
             .disabled(request.review.is_none())
-            .on_press_tx(move |s, tx| confirm(s, epoch, tx))
+            .on_press(move |s: &mut _, tx: &mut rune::Tx| confirm(s, epoch, tx))
             .build(&solid_danger(k))
             .h(36.0)
             .key(confirm_key),
@@ -175,11 +162,9 @@ pub(super) fn dialog(state: &AppState, k: &Kit, layer: &mut Vec<El>) {
         move |s, tx| confirm(s, epoch, tx),
     );
     Dialog::new("tunnel-delete-dialog", t("settings.tunnels.delete.title"))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(576.0)
-        .fit()
-        .body_max_height(340.0)
+        .fit_body(340.0)
         .description(t("settings.tunnels.delete.description").replace("{name}", &request.name))
         .on_close(move |s| cancel(s, epoch))
         .child(body)

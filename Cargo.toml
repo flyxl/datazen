@@ -70,14 +70,10 @@ datazen-driver-vector = { path = "crates/drivers/vector" }
 # home_dir/data_dir/data_local_dir/config_dir functions, whose signatures are
 # unchanged between the majors, so no code adaptation was needed.
 # Rune is pinned to an immutable upstream commit because it has no stable release.
-# No `webgl`: wgpu's WebGL backend makes its hal instance !Sync on wasm32,
-# which rune's process-wide instance cache requires, so that feature breaks
-# the wasm build of datazen-ui (H6). The web host ships WebGPU-only, the
-# same way rune's own web app does.
-rune = { path = "vendor/rune/crates/rune", default-features = false, features = ["accessibility", "embedded-fonts", "metal-backend", "svg"] }
+rune = { path = "vendor/rune/crates/rune", default-features = false, features = ["accessibility", "embedded-fonts", "png", "svg"] }
 # The themed component set on top of rune: every control the migration adds
 # reads only `Kit` tokens, so one theme entry point restyles all of them.
-rune-kit = { path = "vendor/rune/crates/rune-kit", default-features = false }
+rune-kit = { path = "vendor/rune/crates/rune-kit", default-features = false, features = ["code-editor", "table", "menu", "chart", "shell-layout", "node-graph", "sortable"] }
 wasm-bindgen = "=0.2.129"
 thiserror = "1"
 async-trait = "0.1"
@@ -121,16 +117,6 @@ reqwest = { version = "0.13.3", default-features = false, features = ["rustls", 
 sqlparser = { version = "0.59", features = ["visitor"] }
 
 [patch.crates-io]
-# Cargo reads root patches only. Mirror the pinned Rune workspace patches.
-wgpu-hal = { path = "vendor/rune/vendor/wgpu-hal" }
-naga = { path = "vendor/rune/vendor/naga" }
-winit = { path = "vendor/rune/vendor/winit" }
-sctk-adwaita = { path = "vendor/rune/vendor/sctk-adwaita" }
-parley_engine = { path = "vendor/rune/vendor/parley_engine" }
-accesskit_windows = { path = "vendor/rune/vendor/accesskit_windows" }
-accesskit_atspi_common = { path = "vendor/rune/vendor/accesskit_atspi_common" }
-accesskit_unix = { path = "vendor/rune/vendor/accesskit_unix" }
-accesskit_macos = { path = "vendor/rune/vendor/accesskit_macos" }
 # Git-driver API unification — injected by resolve-drivers.mjs when needed.
 # <<driver-patches>>
 # <</driver-patches>>

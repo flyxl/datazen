@@ -67,7 +67,7 @@ pub struct ImportPorts {
     pub verify: fn(PathBuf, String) -> Result<PickedImport, ()>,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The import halves the journey owns: the machine, its persistent edit
     /// buffers and the verified stash.
     pub(super) struct ImportDraft {
@@ -187,7 +187,7 @@ pub(super) fn step(s: &Journey, dark: bool) -> rune::El {
         .on_action(on_action)
         .on_submit(on_submit);
     if s.import.manual_file_active {
-        let mut field = TextField::new("onboarding-import-manual-file", &s.import.manual_file)
+        let mut field = TextField::standard("onboarding-import-manual-file", &s.import.manual_file)
             .height(36.0)
             .placeholder(t("onboarding.native.importAbsolutePath"))
             .label(t("onboarding.native.importAbsolutePath"));

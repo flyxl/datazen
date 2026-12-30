@@ -70,13 +70,11 @@
 //!   [`privilege_groups`]) and passes the groups. An empty group list
 //!   renders the empty root — the same nothing React renders.
 
-use crate::ui::layout;
-use rune::{text, El, TextCase, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::TextCase;
 use serde_json::Value;
 use std::rc::Rc;
 
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 /// The group label's tracking: Tailwind `tracking-wide` is 0.025em, at

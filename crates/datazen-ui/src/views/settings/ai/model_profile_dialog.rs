@@ -67,12 +67,10 @@
 // The settings AI section (T172) is the production consumer; until it lands
 // this crate's tests are the only callers.
 
+use crate::ui::prelude::*;
 use datazen_ui_api::{AiModelProfile, ProviderListItem};
-use rune::El;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use crate::views::settings::ai::model_profile_form::{ModelProfileForm, ModelProfileFormSlots};
 use crate::views::settings::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
 
@@ -209,8 +207,7 @@ impl<S: ModelProfileDialogHost + 'static> ModelProfileDialog<S> {
         let body = form.build(s, dark, &mut scratch);
 
         let dialog = Dialog::new("model-profile-dialog", title)
-            .open(true)
-            .open_epoch((self.slots.open_epoch)(s))
+            .open_at((self.slots.open_epoch)(s))
             // React: the shared Dialog panel's `max-w-xl` and body
             // `max-h-[70vh]` — 448pt at the 640pt minimum window (the
             // install-wapp ruling for the same caps).

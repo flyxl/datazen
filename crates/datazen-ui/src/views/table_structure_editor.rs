@@ -26,23 +26,17 @@ mod columns;
 mod indexes;
 
 use crate::ui::bind_action as emit;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use rune::{row, text, El, ScrollSpec, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::{ScrollSpec, TextEdit};
 
-use crate::i18n::t;
 use crate::structure_editor::control_hints::cap_enabled;
 use crate::structure_editor::{
     StructureCapabilities, StructureCapabilityFlag, StructureChangePlan, StructureColumnDraft,
     StructureEditorUiConfig, StructureIndexDraft,
 };
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::views::structure_plan_preview::{
     build as build_plan, StructurePlanAction, StructurePlanActionFn, StructurePlanPreviewVm,
@@ -63,13 +57,7 @@ pub const COLUMN_TABLE_KEY: &str = "column-table";
 pub const PLAN_KEY: &str = "plan-preview";
 pub const PLAN_CLOSE_KEY: &str = "plan-close";
 
-/// React `mode: 'create' | 'alter'`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EditorMode {
-    #[default]
-    Create,
-    Alter,
-}
+pub use crate::structure_editor::StructureChangeMode as EditorMode;
 
 /// Host-owned projection of the props plus the `useState` values.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -254,7 +242,7 @@ pub fn build<S: 'static>(
         return;
     }
 
-    let mut root = layout::full_column(ROOT_KEY).h_full().min_h(0.0).min_w(0.0);
+    let mut root = layout::full_column(ROOT_KEY).fit_height().min_w(0.0);
 
     let palette = crate::ui::theme::colors(dark);
 
@@ -264,8 +252,8 @@ pub fn build<S: 'static>(
         .py(12.0)
         .fill(palette.surface_alt)
         .border_sides([0.0, 0.0, 1.0, 0.0], palette.edge);
-    if vm.show_back_button {
-        toolbar = toolbar.child(toolbar_button::<S>(
+    toolbar.push_if(vm.show_back_button, || {
+        toolbar_button::<S>(
             BACK_KEY,
             t("common.back").to_owned(),
             false,
@@ -273,19 +261,17 @@ pub fn build<S: 'static>(
             StructureEditorAction::Back,
             None,
             dark,
-        ));
-    }
+        )
+    });
     toolbar = toolbar.child(k.base_text(vm.title(), k.ty.ui_medium).key(TITLE_KEY));
-    if let Some(database) = vm.database.as_deref() {
-        toolbar = toolbar.child(
-            text(database.to_owned())
-                .key(TARGET_KEY)
-                .label(database.to_owned())
-                .font(k.ty.text_small)
-                .color(k.c.text_muted)
-                .truncate(),
-        );
-    }
+    toolbar.push_some(vm.database.as_deref(), |database| {
+        text(database.to_owned())
+            .key(TARGET_KEY)
+            .label(database.to_owned())
+            .font(k.ty.text_small)
+            .color(k.c.text_muted)
+            .truncate()
+    });
     toolbar = toolbar.child(row().grow(1.0).h(1.0));
     if vm.can_export() {
         toolbar = toolbar.child(toolbar_button::<S>(
@@ -315,8 +301,8 @@ pub fn build<S: 'static>(
         None,
         dark,
     ));
-    if !vm.show_back_button {
-        toolbar = toolbar.child(toolbar_button::<S>(
+    toolbar.push_if(!vm.show_back_button, || {
+        toolbar_button::<S>(
             "struct-editor-cancel",
             t("common.cancel").to_owned(),
             false,
@@ -324,8 +310,8 @@ pub fn build<S: 'static>(
             StructureEditorAction::Cancel,
             None,
             dark,
-        ));
-    }
+        )
+    });
     toolbar = toolbar.child(toolbar_button::<S>(
         EXECUTE_KEY,
         vm.execute_label(),
@@ -340,14 +326,11 @@ pub fn build<S: 'static>(
     // ── Create-mode table name ────────────────────────────────────────
     if vm.mode == EditorMode::Create {
         let can_edit = vm.can_plan() && !vm.previewing && !vm.executing && edit.is_some();
-        let mut name_field = TextField::new("struct-editor-table-name", &vm.table_name_edit)
+        let mut name_field = TextField::standard("struct-editor-table-name", &vm.table_name_edit)
             .height(32.0)
             .width(320.0)
             .shrink()
             .pad_x(12.0)
-            .radius(8.0)
-            .fill(palette.surface)
-            .border(1.0, palette.edge)
             .text_style(k.ty.text_small)
             .label(t("structEditor.tableName"))
             .placeholder("new_table")
@@ -383,9 +366,7 @@ pub fn build<S: 'static>(
     root = root.child(
         layout::pane("struct-editor-drafts")
             .min_w(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(
                 layout::full_row(COLUMN_TABLE_KEY)
                     .min_h(0.0)
@@ -443,16 +424,14 @@ pub fn build<S: 'static>(
             ),
     );
 
-    if !vm.error.is_empty() {
-        root = root.child(
-            layout::full_row(ERROR_KEY).px(16.0).py(8.0).child(
-                k.error_text(vm.error.clone(), k.ty.text_small)
-                    .key("struct-editor-error-text")
-                    .wrap_anywhere()
-                    .min_w(0.0),
-            ),
-        );
-    }
+    root.push_if(!vm.error.is_empty(), || {
+        layout::full_row(ERROR_KEY).px(16.0).py(8.0).child(
+            k.error_text(vm.error.clone(), k.ty.text_small)
+                .key("struct-editor-error-text")
+                .wrap_anywhere()
+                .min_w(0.0),
+        )
+    });
 
     // ── Plan preview (composed from its port) ─────────────────────────
     if let Some(plan) = vm.preview_plan.as_ref() {

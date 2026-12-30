@@ -1,8 +1,6 @@
 //! Quick Look for exact binary bytes, with bounded hex and image previews.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::{
     i18n::t,
     ui::{
@@ -10,7 +8,7 @@ use crate::{
         kit::kit,
     },
 };
-use rune::{col, el, El, Image, ImageCache, ScrollSpec, SurfaceFit};
+use rune::{el, Image, ImageCache, ScrollSpec, SurfaceFit};
 use std::{
     fmt::Write,
     sync::{Arc, OnceLock},
@@ -82,7 +80,7 @@ pub(super) fn render(
         return None;
     }
     let k = kit(dark);
-    let mut rows = col().w_full().min_w(0.0).shrink();
+    let mut rows = col().fit_width().shrink();
     for (index, chunk) in bytes.chunks(ROW).enumerate() {
         rows = rows.child(
             k.base_text(line(index * ROW, chunk), k.ty.mono.lh(ROW_HEIGHT))
@@ -104,7 +102,7 @@ pub(super) fn render(
                 .tone(BadgeTone::Accent)
                 .build(dark)
         }))
-        .child(el().min_w(0.0).grow(1.0))
+        .child(el().flex_width())
         .children(save);
     Some(
         layout::stack(key, 8.0)
@@ -133,9 +131,7 @@ pub(super) fn render(
                     .min_h(0.0)
                     .padding(HEX_PAD)
                     .framed(k, 9.0, k.c.surface_weak)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
+                    .scroll(ScrollSpec::default())
                     .child(rows),
             ),
     )

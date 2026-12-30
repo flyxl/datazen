@@ -1,10 +1,6 @@
 //! The host for the live Query Table result, shared by automatic/pinned layout.
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use crate::{data_grid, AppState};
-use rune::{row, El};
-
-use crate::i18n::t;
 
 pub(super) const KEY: &str = "query-results-host";
 const FRAME_KEY: &str = "result-grid";

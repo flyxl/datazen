@@ -56,15 +56,11 @@
 //! The seven colour-tag swatches parse the React hex **data** values with
 //! `rune::color::hex`; they are option data, not style tokens.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, El};
-use rune_kit::{ButtonVariant, Kit};
+use rune::el;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::bind_action as press;
@@ -82,12 +78,15 @@ pub const COLOR_TAGS: [(&str, &str); 7] = [
     ("#64748b", "newConn.colorGray"),
 ];
 
-/// React `TunnelSource` union.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TunnelSource {
-    None,
-    Saved,
-    Inline,
+crate::state_macros::named_enum! {
+    /// React `TunnelSource` union.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TunnelSource {
+        None => "none",
+        Saved => "saved",
+        Inline => "inline",
+    }
+    fn value;
 }
 
 impl TunnelSource {
@@ -96,14 +95,6 @@ impl TunnelSource {
             "saved" => TunnelSource::Saved,
             "inline" => TunnelSource::Inline,
             _ => TunnelSource::None,
-        }
-    }
-
-    fn value(self) -> &'static str {
-        match self {
-            TunnelSource::None => "none",
-            TunnelSource::Saved => "saved",
-            TunnelSource::Inline => "inline",
         }
     }
 }
@@ -284,9 +275,8 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
         pub key: impl Into<String> => Into::into;
     }
 
-    pub fn on_action(mut self, f: impl Fn(&mut S, AdvancedAction) + 'static) -> Self {
-        self.on_action = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_action(&mut S, AdvancedAction);
     }
 
     /// Builds the whole accordion, pushing any open select listbox into `layer`.
@@ -306,9 +296,7 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
             self.vm.show_advanced,
             AdvancedAction::ToggleAdvanced,
         ));
-        if self.vm.show_advanced {
-            root = root.child(self.advanced(k, layer));
-        }
+        root.push_if(self.vm.show_advanced, || self.advanced(k, layer));
         if !include_tunnel {
             return root;
         }
@@ -323,9 +311,7 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
             toggle = toggle.child(self.badge(k, "tunnel-badge", kind.badge()));
         }
         root = root.child(toggle);
-        if self.vm.show_tunnel {
-            root = root.child(self.tunnel(k, layer));
-        }
+        root.push_if(self.vm.show_tunnel, || self.tunnel(k, layer));
         root
     }
 
@@ -466,9 +452,9 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
         let vm = &self.vm;
         let p = &self.key;
         let mut panel = self.panel(k, "advanced");
-        if vm.supports_ssl {
-            panel = panel.child(self.picker(k, layer, SelectKind::SslMode));
-        }
+        panel.push_if(vm.supports_ssl, || {
+            self.picker(k, layer, SelectKind::SslMode)
+        });
         // React's read-only checkbox: checked by the driver lock OR the user's
         // choice; a locked driver disables it and swaps the hint text.
         let hint = if vm.driver_read_only {
@@ -633,14 +619,12 @@ impl<S: 'static> ConnectionAdvancedSettings<S> {
         // Unbinding would refill inline fields from the stored entity; when it is
         // gone there is nothing to refill, so the action is not offered (React
         // tunnel-form-BUG-002). "None (direct)" remains the reachable exit.
-        if !vm.tunnel_ref_missing {
-            saved = saved.child(
-                button::small(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
-                    .disabled(vm.tunnel_busy)
-                    .on_press(press(&self.on_action, AdvancedAction::Unbind))
-                    .build_keyed(k, format!("{p}-tunnel-unbind")),
-            );
-        }
+        saved.push_if(!vm.tunnel_ref_missing, || {
+            button::small(t("newConn.tunnelUnbind"), ButtonVariant::Neutral)
+                .disabled(vm.tunnel_busy)
+                .on_press(press(&self.on_action, AdvancedAction::Unbind))
+                .build_keyed(k, format!("{p}-tunnel-unbind"))
+        });
         if let Some(banner) =
             Banner::new(format!("{p}-tunnel-error-saved"), vm.tunnel_error.clone())
                 .variant(BannerVariant::Boxed)

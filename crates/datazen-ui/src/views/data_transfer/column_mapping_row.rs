@@ -70,13 +70,9 @@
 
 use std::rc::Rc;
 
-use crate::ui::layout::Flexible;
-use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -168,7 +164,7 @@ pub fn is_unmapped(row: &TransferColumnMapping) -> bool {
     !row.skip && row.target_column.trim().is_empty()
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The controlled state of one row. Fields mirror `ColumnMappingRowProps`;
     /// `target_select_open` is the kit-`Select` open flag the host owns, as in
     /// `MigrationEndpointsBar`.
@@ -317,9 +313,9 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
         }
 
         root = root.child(self.build_target_cell(k, &key, &source, &mut layer));
-        if vm.show_target_type {
-            root = root.child(self.build_target_type_cell(k, &key, &source));
-        }
+        root.push_if(vm.show_target_type, || {
+            self.build_target_type_cell(k, &key, &source)
+        });
 
         // `flex w-16 shrink-0 justify-center`.
         let skip = vm.row.skip;
@@ -502,14 +498,10 @@ impl<'a, S: 'static> ColumnMappingRow<'a, S> {
     ) -> El {
         let disabled = self.vm.disabled;
         let change = self.on_change.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
-        let colors = crate::ui::theme::colors(self.dark);
-        let mut field = TextField::new(key, edit)
+        let mut field = TextField::standard(key, edit)
             .text_style(style)
             .height(40.0)
             .pad_x(10.0)
-            .radius(8.0)
-            .fill(colors.surface)
-            .border(1.0, colors.edge)
             .disabled(disabled);
         if let Some(placeholder) = placeholder {
             field = field.placeholder(placeholder.to_owned());

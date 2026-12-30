@@ -71,16 +71,10 @@
 // production consumer; until the window track wires it, this crate's audit
 // is the only caller.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El, TextStyle};
-
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
-
-use crate::i18n::t;
 use crate::icons::ICON_X;
-use crate::ui::kit::kit;
 
 use super::onboarding_layout::{chrome_text, WIZARD_FOOTER_HEIGHT, WIZARD_FOOTER_PX};
 use super::onboarding_wizard::{visible_step_number, FooterWiring, Step};
@@ -223,28 +217,22 @@ impl<S: 'static> WizardFooter<S> {
 
         // Skip — every step except S3 (React's own guard; the wizard shell
         // additionally never mounts the footer at S3).
-        if step != Step::S3 {
-            actions = actions.child(skip_button(&k, on_skip));
-        }
+        actions.push_if(step != Step::S3, || skip_button(&k, on_skip));
         // Back — S1 and S2 only (`step !== 's0' && step !== 's3'`).
         if step != Step::S0 && step != Step::S3 {
             let mut back = Button::new(t("onboarding.common.back").to_owned())
                 .variant(ButtonVariant::Outline) // React secondary (T022)
                 .control_size(ControlSize::ExtraLarge); // React md (h-9)
-            if let Some(on_back) = on_back {
-                back = back.on_press(move |s: &mut S| on_back(s));
-            }
+            back = back.on_optional_press(&on_back);
             actions = actions.child(back.build_keyed(&k, "onboarding-back"));
         }
         // Continue — step 1 of a non-manual entry, gated by completeness.
         if show_continue {
-            let mut continue_ = Button::new(t("onboarding.common.continue").to_owned())
+            let continue_ = Button::new(t("onboarding.common.continue").to_owned())
                 .variant(ButtonVariant::Submit) // React primary (T018)
                 .control_size(ControlSize::ExtraLarge) // React md (h-9)
-                .disabled(!can_continue);
-            if let Some(on_continue) = on_continue {
-                continue_ = continue_.on_press(move |s: &mut S| on_continue(s));
-            }
+                .disabled(!can_continue)
+                .on_optional_press(&on_continue);
             actions = actions.child(continue_.build_keyed(
                 &super::onboarding_layout::primary_kit(k),
                 "onboarding-continue",
@@ -252,13 +240,11 @@ impl<S: 'static> WizardFooter<S> {
         }
         // Finish — S2, gated by the AI draft's saving state.
         if show_finish {
-            let mut finish = Button::new(t("onboarding.common.finish").to_owned())
+            let finish = Button::new(t("onboarding.common.finish").to_owned())
                 .variant(ButtonVariant::Submit) // React primary (T018)
                 .control_size(ControlSize::ExtraLarge) // React md (h-9)
-                .disabled(busy);
-            if let Some(on_finish) = on_finish {
-                finish = finish.on_press(move |s: &mut S| on_finish(s));
-            }
+                .disabled(busy)
+                .on_optional_press(&on_finish);
             actions = actions.child(finish.build_keyed(
                 &super::onboarding_layout::primary_kit(k),
                 "onboarding-finish",
@@ -308,7 +294,7 @@ fn step_dot(k: &Kit, dark: bool, i: u8, step_index: u8) -> El {
 /// border-none bg-transparent px-1.5 py-2.5 text-[12px] text-fg-muted` with
 /// the 3px X glyph — not a `Button`, so the port hand-rolls it.
 fn skip_button<S: 'static>(k: &Kit, on_skip: Option<ActionFn<S>>) -> El {
-    let mut skip = row()
+    let skip = row()
         .key("onboarding-skip") // React data-testid, verbatim
         .gap(6.0) // gap-1.5
         .center_y() // items-center
@@ -329,9 +315,7 @@ fn skip_button<S: 'static>(k: &Kit, on_skip: Option<ActionFn<S>>) -> El {
         // React: `<button type="button">` — a raw button.
         .role("button")
         .radius(crate::ui::BUTTON_RADIUS)
-        .focusable(true);
-    if let Some(on_skip) = on_skip {
-        skip = skip.on_press(move |s: &mut S| on_skip(s));
-    }
+        .focusable(true)
+        .on_optional_press(&on_skip);
     skip
 }

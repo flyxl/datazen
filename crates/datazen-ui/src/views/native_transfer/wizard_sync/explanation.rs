@@ -1,7 +1,5 @@
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_data_sync_explain::Error;
-use rune::El;
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,

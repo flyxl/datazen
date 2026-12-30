@@ -21,21 +21,17 @@
 //! `-success`, `-database`, `-privileges`, `-privilege-<n>`, `-select-all`,
 //! `-grant-option`, `-skip`, `-error`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use rune::tok::Family;
-use rune::{row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
 use crate::components::admin::{PrivilegeGroup, PrivilegeSelector};
-use crate::i18n::t;
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, primary_kit};
+use crate::ui::kit::primary_kit;
 use crate::ui::label::Label;
 use crate::ui::select::Select;
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -281,9 +277,8 @@ pub fn build<S: 'static>(
 
     let mut dialog = Dialog::new(ROOT, title)
         .open(true)
-        .fit()
         .width(448.0)
-        .body_max_height(320.0)
+        .fit_body(320.0)
         .child(crate::ui::layout::flexible_row(format!("{ROOT}-body")).child(root));
     if let Some(context) = context {
         dialog = dialog.child(text(context).key(format!("{ROOT}-context")).wrap());
@@ -361,12 +356,10 @@ fn build_create_body<S: 'static>(
     submit: &Rc<dyn Fn(&mut S)>,
     dark: bool,
 ) -> El {
-    let k = kit(dark);
-    let mut username = TextField::new(format!("{ROOT}-username"), &state.username)
+    let mut username = TextField::standard(format!("{ROOT}-username"), &state.username)
         .text_style(USER_FIELD_TEXT)
         .height(36.0)
         .pad_x(12.0)
-        .framed(k, 9.0, k.c.surface_raised_base)
         .placeholder("new_user")
         .label(t("createUser.username"));
     if let Some(state_edit) = state_edit.clone() {
@@ -393,11 +386,10 @@ fn build_create_body<S: 'static>(
         .child(Label::new(format!("{ROOT}-username-label"), t("createUser.username")).build(dark))
         .child(username_field);
 
-    let mut password = TextField::new(format!("{ROOT}-password"), &state.password)
+    let mut password = TextField::standard(format!("{ROOT}-password"), &state.password)
         .text_style(USER_FIELD_TEXT)
         .height(36.0)
         .pad_x(12.0)
-        .framed(k, 9.0, k.c.surface_raised_base)
         .placeholder("••••••••")
         .label(t("createUser.password"))
         .secure();

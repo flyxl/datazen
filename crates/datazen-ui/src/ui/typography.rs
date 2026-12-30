@@ -5,7 +5,7 @@ use rune_kit::Kit;
 
 /// An explicit text style for views that supply their own palette.
 pub(crate) fn styled_text(content: impl Into<String>, font: TextStyle, ink: Color) -> El {
-    text(content).font(font).color(ink)
+    text(content.into()).font(font).color(ink)
 }
 
 // The compact 12/16 and regular 14/20 scales have explicit line heights.

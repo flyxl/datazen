@@ -21,12 +21,10 @@
 
 use std::rc::Rc;
 
-use rune::{El, TextEdit, Tx};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::label::Label;
+use crate::ui::prelude::*;
 
 const ROOT: &str = "new-conn-database-index";
 
@@ -36,34 +34,17 @@ pub struct IndexValue {
     pub database: TextEdit,
 }
 
-/// JS `parseInt(v, 10) || 0`: leading decimal digits (with an optional sign),
-/// no exponent, no trailing garbage. Overflow clamps to the far end so the
-/// following `0..=15` clamp still agrees with JS.
-fn js_parse_int(raw: &str) -> i64 {
-    let trimmed = raw.trim_start();
-    let (sign, rest) = if let Some(rest) = trimmed.strip_prefix('-') {
-        (-1i64, rest)
-    } else if let Some(rest) = trimmed.strip_prefix('+') {
-        (1i64, rest)
-    } else {
-        (1i64, trimmed)
-    };
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    if digits.is_empty() {
-        return 0;
-    }
-    sign * digits
-        .parse::<i64>()
-        .unwrap_or(if sign < 0 { i64::MIN } else { i64::MAX })
-}
-
 /// React's onChange: `""` stays empty (so the user can clear the field), all
 /// other input is clamped into `0..=15`.
 pub fn clamp_index(raw: &str) -> String {
     if raw.is_empty() {
         return String::new();
     }
-    js_parse_int(raw).clamp(0, 15).to_string()
+    match crate::support::formatters::parse_decimal_prefix(raw) {
+        Ok(value) => value.clamp(0, 15).to_string(),
+        Err(error) if *error.kind() == std::num::IntErrorKind::PosOverflow => "15".to_owned(),
+        Err(_) => "0".to_owned(),
+    }
 }
 
 /// React's onBlur: an empty (or whitespace-only) value becomes `"0"`.
@@ -95,11 +76,9 @@ impl<'a, S: 'static> IndexConnectionFields<'a, S> {
     }
 
     pub fn build(self, dark: bool) -> El {
-        let k = kit(dark);
-        let mut field = TextField::new(ROOT, &self.value.database)
+        let mut field = TextField::standard(ROOT, &self.value.database)
             .height(32.0)
             .pad_x(10.0)
-            .framed(k, k.radius.sm, k.c.surface_base)
             .placeholder("0");
         let on_edit = self.edit.clone();
         field = field.on_edit(rune::edit_access(move |s: &mut S| on_edit(s)));
@@ -112,5 +91,26 @@ impl<'a, S: 'static> IndexConnectionFields<'a, S> {
         crate::ui::layout::stack(format!("{ROOT}-block"), 4.0)
             .child(Label::new(format!("{ROOT}-label"), t("newConn.databaseIndex")).build(dark))
             .child(field.build(dark))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_paste_never_wraps_or_panics_at_integer_boundaries() {
+        for (raw, expected) in [
+            ("", ""),
+            ("   +007数据库", "7"),
+            ("-9223372036854775808", "0"),
+            ("-9223372036854775809", "0"),
+            ("+9223372036854775808", "15"),
+            ("+12e5", "12"),
+            ("-+1", "0"),
+            ("１２", "0"),
+        ] {
+            assert_eq!(clamp_index(raw), expected, "{raw}");
+        }
     }
 }

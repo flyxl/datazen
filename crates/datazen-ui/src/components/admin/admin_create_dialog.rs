@@ -337,16 +337,10 @@ impl AdminCreateDialogState {
             .unwrap_or_else(|| field.label().to_string())
     }
 
-    pub fn running(&self) -> bool {
-        self.running
-    }
-
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub fn error_copied(&self) -> bool {
-        self.error_copied
+    crate::state_macros::getters! {
+        pub running: bool;
+        pub error: Option<&str> => as_deref;
+        pub error_copied: bool;
     }
 
     pub fn set_error_copied(&mut self, copied: bool) {

@@ -1,4 +1,5 @@
 //! Bind the existing document pane to the selected collection in the live catalog.
+use crate::ui::field::FieldFrame;
 use std::rc::Rc;
 
 use crate::ui::layout::Flexible;
@@ -455,7 +456,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
     {
         return None;
     }
-    let filter = TextField::new("doc-view-filter", &state.navigator_objects.document_filter)
+    let filter = TextField::standard("doc-view-filter", &state.navigator_objects.document_filter)
         .width(220.0)
         .shrink()
         .on_edit(rune::edit_access(|state: &mut AppState| {
@@ -463,7 +464,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
         }))
         .build(dark);
     let editor = panel.owner.document_writes.then(|| {
-        TextField::new(
+        TextField::standard(
             "doc-view-detail-edit",
             &state.navigator_objects.document_editor,
         )
@@ -601,7 +602,9 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
                             execute(state, DocAction::QueryExecute);
                             true
                         })
+                        .plain()
                         .build(k)
+                        .field_frame(k, state.navigator_objects.document_query.focused)
                         .key("doc-view-query-editor")
                         .fit_width()
                         .grow(1.0),

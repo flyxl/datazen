@@ -1,3 +1,4 @@
+use crate::ui::layout::Flexible;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
@@ -568,8 +569,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     );
     Some(
         crate::ui::layout::full_column("db-object-host")
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .children(children),
     )
 }

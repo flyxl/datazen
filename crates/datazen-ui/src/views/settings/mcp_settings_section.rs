@@ -93,18 +93,15 @@ mod http;
 #[path = "mcp_settings_section/policy.rs"]
 mod policy;
 
-use crate::ui::typography::KitText;
-use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
+use crate::ui::prelude::*;
+use rune::TextEdit;
+use rune_kit::State;
 
 use super::mcp_settings_section_state::{
     build_mcp_agent_snippet, McpAgentTarget, McpAuditRecordVm, McpPermissionMode,
     McpSettingsSectionState,
 };
 use crate::hooks::use_i18n::UseI18n;
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 use crate::ui::toggle::{Checkbox, Switch};
 use crate::views::settings::setting_hint::SettingHint;

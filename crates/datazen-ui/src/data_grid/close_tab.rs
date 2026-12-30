@@ -142,6 +142,17 @@ mod tests {
         let page_size = state.effective_table_page_size("a");
         assert!(state.show_table("a"));
         assert_eq!(current(&state), None);
+        deliver_page(&mut state, page_size, total_rows, rows, read_only);
+        state
+    }
+
+    fn deliver_page(
+        state: &mut AppState,
+        page_size: u32,
+        total_rows: u32,
+        rows: Vec<Vec<String>>,
+        read_only: Option<&str>,
+    ) {
         state.deliver_host_job(AdapterDelivery::TablePage {
             generation: state.read_generation,
             page: Ok(TablePage {
@@ -157,7 +168,6 @@ mod tests {
                 read_only: read_only.map(str::to_owned),
             }),
         });
-        state
     }
 
     fn loaded_with_read_only(read_only: Option<&str>) -> AppState {
@@ -217,6 +227,44 @@ mod tests {
 
     fn loaded() -> AppState {
         loaded_with_read_only(Some("read-only profile"))
+    }
+
+    #[test]
+    fn page_size_change_cannot_discard_active_or_staged_edits() {
+        let mut state = loaded_with_read_only(None);
+        let (tab, session, read) = state.table_page_size_control_owner().unwrap();
+        let original_size = state.grid.page_size();
+        let new_size = if original_size == 100 { 50 } else { 100 };
+        assert!(state.table_page_size_editable());
+        state.grid.begin_edit();
+        state.grid.editor.text = "retained draft".into();
+        assert!(!state.table_page_size_editable());
+        state.choose_table_page_size(tab, session, read, new_size);
+        assert!(state.grid.is_editing());
+        state.grid.commit_edit();
+        assert_eq!(state.grid.dirty_cells(), 1);
+        assert!(!state.table_page_size_editable());
+        state.choose_table_page_size(tab, session, read, new_size);
+        assert_eq!(state.grid.staged_edits()[0].2, "retained draft");
+        assert_eq!(state.effective_table_page_size("a"), original_size);
+        assert_eq!(state.read_generation, read);
+
+        state.rollback_staged_edits();
+        deliver_page(
+            &mut state,
+            original_size,
+            1,
+            vec![vec!["original".into()]],
+            None,
+        );
+        assert!(state.grid.staged_edits().is_empty());
+        assert!(state.table_page_size_editable());
+        state.choose_table_page_size(tab, session, read, new_size);
+        assert_eq!(state.effective_table_page_size("a"), original_size);
+        let (tab, session, fresh) = state.table_page_size_control_owner().unwrap();
+        assert_ne!(fresh, read);
+        state.choose_table_page_size(tab, session, fresh, new_size);
+        assert_eq!(state.effective_table_page_size("a"), new_size);
     }
 
     #[test]

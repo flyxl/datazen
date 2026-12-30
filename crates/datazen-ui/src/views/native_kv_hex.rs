@@ -2,6 +2,7 @@
 //! Never ask for a second read or derive bytes from a display/edit string.
 use super::{control, AppState, KvDetail, KvWorkbench};
 use crate::ui::binary_viewer::BinaryViewer;
+use crate::ui::layout::Flexible;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use datazen_ui_api::native_kv::KvStringHex;
 use rune::{col, row, text, tok, El};
@@ -320,8 +321,7 @@ pub(super) fn view(vm: &KvWorkbench, detail: &KvDetail, theme: tok::Theme, dark:
         ));
     }
     let body = col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(4.0)
         .child(text("Decode").color(kit.c.text_base))
         .child(decoders)

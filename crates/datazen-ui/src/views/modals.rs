@@ -6,22 +6,14 @@ use super::*;
 use crate::components::connection::{
     connection_defaults::DEFAULT_ENGINE, connection_form_body::DEFAULT_DB_TYPES,
 };
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use rune::tok::{self, type_};
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextStyle};
+use rune::{Color, ScrollSpec};
 
 use crate::ui::palette;
-use rune_kit::ButtonVariant;
 
 /// The floating layer for whatever dialog is open — the import dialog first
 /// (the React share dialog opens at most one), else the connection form,
@@ -83,7 +75,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         ))
     } else if let Some(draft) = &state.connection_rename {
         let mut body = col().gap(8.0).child(text("Connection name")).child(
-            crate::ui::field::TextField::new("connection-rename-name", &draft.name)
+            crate::ui::field::TextField::standard("connection-rename-name", &draft.name)
                 .height(36.0)
                 .on_edit(|state: &mut AppState| {
                     &mut state
@@ -322,7 +314,7 @@ fn workflow_confirm_footer(state: &AppState, k: &rune_kit::Kit, submit: bool) ->
             .key(key);
     }
     footer
-        .on_press_tx(move |s: &mut AppState, tx| {
+        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
             answer_workflow_history_clear(s, epoch, submit, tx)
         })
         .build(button_kit)
@@ -369,11 +361,9 @@ fn workflow_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
     };
     let k = kit(dark);
     let dialog = Dialog::new("workflow-confirm-dialog", title)
-        .open(true)
-        .open_epoch(state.workflow_confirm_epoch)
+        .open_at(state.workflow_confirm_epoch)
         .width(512.0)
-        .fit()
-        .body_max_height(448.0)
+        .fit_body(448.0)
         .child(
             layout::full_row("workflow-confirm-dialog-message-row")
                 .items_start()
@@ -428,8 +418,7 @@ fn connection_dialog(
         "common.newConnection"
     };
     Dialog::new("connection-dialog", t(title))
-        .open(true)
-        .open_epoch(state.connection_dialog_epoch)
+        .open_at(state.connection_dialog_epoch)
         .width(896.0)
         .viewport_height(0.85)
         .max_height(680.0)
@@ -448,12 +437,12 @@ fn connection_dialog(
         )
         .footer(
             button::extra_large(t("common.cancel"), ButtonVariant::Neutral)
-                .on_press_tx(AppState::close_connection_dialog_tx)
+                .on_press(AppState::close_connection_dialog_tx)
                 .build_keyed(kit(dark), "dialog-cancel"),
         )
         .footer(
             button::extra_large(t("common.save"), ButtonVariant::Contrast)
-                .on_press_tx(AppState::save_connection_form_tx)
+                .on_press(AppState::save_connection_form_tx)
                 .build_keyed(kit(dark), "connection-save"),
         )
         .on_close_tx(AppState::close_connection_dialog_tx)
@@ -512,20 +501,19 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
         );
     }
 
-    if !matched {
-        list = list.child(
-            typography::secondary_label(theme, t("newConn.noDriversMatch"))
-                .key("new-conn-no-drivers"),
-        );
-    }
-    let search =
-        crate::ui::field::TextField::new("new-conn-driver-search", &state.connection_driver_query)
-            .height(32.0)
-            .pad_x(8.0)
-            .placeholder(t("newConn.searchDrivers"))
-            .label(t("newConn.searchDrivers"))
-            .on_edit(|state: &mut AppState| &mut state.connection_driver_query)
-            .build(dark);
+    list.push_if(!matched, || {
+        typography::secondary_label(theme, t("newConn.noDriversMatch")).key("new-conn-no-drivers")
+    });
+    let search = crate::ui::field::TextField::standard(
+        "new-conn-driver-search",
+        &state.connection_driver_query,
+    )
+    .height(32.0)
+    .pad_x(8.0)
+    .placeholder(t("newConn.searchDrivers"))
+    .label(t("newConn.searchDrivers"))
+    .on_edit(|state: &mut AppState| &mut state.connection_driver_query)
+    .build(dark);
     col()
         .w(220.0)
         .h_full()
@@ -545,9 +533,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
             col()
                 .w_full()
                 .flex_height()
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(ScrollSpec::default())
                 .child(list),
         )
 }

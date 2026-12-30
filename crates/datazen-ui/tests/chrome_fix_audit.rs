@@ -1,6 +1,6 @@
 //! Independent re-audit for tabs fix a93526334 (selection state + panel label).
 
-use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, text};
+use rune::{text, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::ui::tabs::{TabItem, Tabs};
 
@@ -18,7 +18,9 @@ struct S {
 
 impl S {
     fn new() -> Self {
-        Self { active: "a".to_owned() }
+        Self {
+            active: "a".to_owned(),
+        }
     }
 }
 
@@ -38,7 +40,7 @@ fn view(s: &S, _cx: &mut Cx<S>) -> El {
         .build(true)
 }
 
-fn find_node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_node<'a>(v: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
     if v.get("key").and_then(|x| x.as_str()) == Some(key) {
         return Some(v);
     }
@@ -52,18 +54,22 @@ fn find_node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::
     None
 }
 
-fn states(v: &serde_json::Value) -> Vec<String> {
+fn states(v: &rune::rune_json::Value) -> Vec<String> {
     v.get("states")
         .and_then(|x| x.as_array())
-        .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-fn is_selected(v: &serde_json::Value) -> bool {
+fn is_selected(v: &rune::rune_json::Value) -> bool {
     states(v).iter().any(|s| s == "selected")
 }
 
-fn is_unselected(v: &serde_json::Value) -> bool {
+fn is_unselected(v: &rune::rune_json::Value) -> bool {
     // Rune a11y: inactive tabs may omit states or mark unselected; "not selected" is required.
     let st = states(v);
     st.iter().any(|s| s == "unselected") || !st.iter().any(|s| s == "selected")
@@ -77,7 +83,10 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 }
 
 fn press<S>(rt: &mut Runtime<S>, key: Key) {
-    rt.key(KeyEvent { key, mods: Mods::default() });
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
     rt.frame(1.0 / 60.0);
 }
 
@@ -89,18 +98,42 @@ fn a11y_selected_states_flip_on_tab_switch() {
     let a = find_node(&tree, "tabs-tab-a").expect("tab a");
     let b = find_node(&tree, "tabs-tab-b").expect("tab b");
     let c = find_node(&tree, "tabs-tab-c").expect("tab c");
-    assert!(is_selected(a), "a selected initially: states={:?}", states(a));
-    assert!(is_unselected(b), "b unselected initially: states={:?}", states(b));
-    assert!(is_unselected(c), "c unselected initially: states={:?}", states(c));
+    assert!(
+        is_selected(a),
+        "a selected initially: states={:?}",
+        states(a)
+    );
+    assert!(
+        is_unselected(b),
+        "b unselected initially: states={:?}",
+        states(b)
+    );
+    assert!(
+        is_unselected(c),
+        "c unselected initially: states={:?}",
+        states(c)
+    );
 
     click(&mut rt, "tabs-tab-b");
     let tree = rt.accessibility_json();
     let a = find_node(&tree, "tabs-tab-a").expect("tab a");
     let b = find_node(&tree, "tabs-tab-b").expect("tab b");
     let c = find_node(&tree, "tabs-tab-c").expect("tab c");
-    assert!(is_unselected(a), "a unselected after switch: states={:?}", states(a));
-    assert!(is_selected(b), "b selected after switch: states={:?}", states(b));
-    assert!(is_unselected(c), "c unselected after switch: states={:?}", states(c));
+    assert!(
+        is_unselected(a),
+        "a unselected after switch: states={:?}",
+        states(a)
+    );
+    assert!(
+        is_selected(b),
+        "b selected after switch: states={:?}",
+        states(b)
+    );
+    assert!(
+        is_unselected(c),
+        "c unselected after switch: states={:?}",
+        states(c)
+    );
 }
 
 #[test]
@@ -109,7 +142,11 @@ fn panel_label_matches_active_tab_and_updates() {
     rt.frame(0.0);
     let tree = rt.accessibility_json();
     let p = find_node(&tree, "tabs-panel").expect("panel");
-    assert_eq!(p.get("name").and_then(|x| x.as_str()), Some("Alpha"), "panel name/label");
+    assert_eq!(
+        p.get("name").and_then(|x| x.as_str()),
+        Some("Alpha"),
+        "panel name/label"
+    );
 
     click(&mut rt, "tabs-tab-b");
     let tree = rt.accessibility_json();
@@ -131,7 +168,7 @@ fn roving_tabindex_and_keyboard_still_work() {
     let b = find_node(&tree, "tabs-tab-b").unwrap();
     let c = find_node(&tree, "tabs-tab-c").unwrap();
     // Roving tabindex: only active has focus action/focusable semantics in a11y.
-    let has_focus = |v: &serde_json::Value| {
+    let has_focus = |v: &rune::rune_json::Value| {
         v.get("actions")
             .and_then(|x| x.as_array())
             .map(|a| a.iter().any(|s| s.as_str() == Some("focus")))

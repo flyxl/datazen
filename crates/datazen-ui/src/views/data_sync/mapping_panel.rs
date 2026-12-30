@@ -61,18 +61,13 @@
 // The production consumer is the Data Sync window track (T268); until it
 // wires the panel in, the component tests are the only callers.
 
-use crate::ui::button;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::{col, icon, row, text, tok::Family, El, ScrollSpec, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
-use crate::i18n::t;
 use crate::icons::ICON_EXTERNAL_LINK;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
 use crate::views::data_sync::mapping_view::{
@@ -164,9 +159,7 @@ impl<S: 'static> MappingPanel<S> {
         let summary = summarize_mappings(&self.vm.rows);
         root = root.child(self.title_row(&k, &summary));
         root = root.child(self.table_list(&k, dark));
-        if summary.incompatible > 0 {
-            root = root.child(self.incompatible_hint(&k));
-        }
+        root.push_if(summary.incompatible > 0, || self.incompatible_hint(&k));
         root
     }
 
@@ -227,9 +220,7 @@ impl<S: 'static> MappingPanel<S> {
             );
         let list = layout::full_column(VIEWPORT)
             .max_h(144.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .outlined(k, 8.0)
             .border_layout()
             .child(content);
@@ -256,8 +247,7 @@ impl<S: 'static> MappingPanel<S> {
                         ..k.ty.text_xsmall
                     })
                     .color(k.c.text_muted)
-                    .min_w(0.0)
-                    .grow(1.0),
+                    .flex_width(),
             )
             .child(
                 col().w(160.0).items_end().child(
@@ -325,8 +315,7 @@ impl<S: 'static> MappingPanel<S> {
                 k.ty.text_xsmall.family(Family::Mono).lh(16.0),
             )
             .key(format!("{base}-name"))
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_width()
             .truncate(),
         );
         line = line.child(self.status_cell(k, &base, table_row));
@@ -525,7 +514,7 @@ impl<S: 'static> MappingPanel<S> {
         let label = label.into();
         let visible_label = label.clone();
         button::small(label, ButtonVariant::Ghost)
-            .on_press_tx(on_press)
+            .on_press(on_press)
             .label_with(move |font, ink| {
                 text(visible_label)
                     .font(rune::tok::TextStyle {

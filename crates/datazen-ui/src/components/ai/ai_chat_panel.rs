@@ -74,20 +74,15 @@
 // silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{activate, wire_button};
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{row, text, Color, El, TextEdit};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use rune::{Color, TextEdit};
+use rune_kit::{IconButton, IconButtonVariant};
 use serde_json::Value;
 
-use crate::i18n::t;
 use crate::icons::{ICON_SEND, ICON_X};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 /// React's `formatMcpToolDisplayName`: a qualified tool name `a/b/c…` shows
 /// from the third segment on; anything shorter shows as-is.
@@ -168,11 +163,10 @@ impl<S: 'static> AutoContextChip<S> {
         }
     }
 
-    /// Called with the chip's `testId` when the X is pressed; the caller maps
-    /// it back to the snapshot field it removes.
-    pub fn on_remove(mut self, f: impl Fn(&mut S, &str) + 'static) -> Self {
-        self.on_remove = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Called with the chip's `testId` when the X is pressed; the caller maps
+        /// it back to the snapshot field it removes.
+        on_remove(&mut S, &str);
     }
 
     pub fn build(self, dark: bool) -> El {
@@ -589,7 +583,7 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
             let input = match self.state.custom.get(&question.id) {
                 Some(edit) => {
                     let mut field =
-                        TextField::new(format!("question-custom-input-{}", question.id), edit)
+                        TextField::standard(format!("question-custom-input-{}", question.id), edit)
                             .pad_x(8.0)
                             .placeholder(t("chat.questions.customAnswer"));
                     if let Some(accessor) = &self.on_custom_edit {
@@ -605,8 +599,7 @@ impl<'a, S: 'static> QuestionBlock<'a, S> {
                 None => row()
                     .key(format!("question-custom-input-{}", question.id))
                     .h(28.0)
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .child(typography::faint_caption(
                         k,
                         t("chat.questions.customAnswer"),

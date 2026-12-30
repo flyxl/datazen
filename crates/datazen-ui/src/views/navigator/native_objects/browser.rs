@@ -1,7 +1,7 @@
 //! Workspace overview on the same connection attachment as the Navigator.
 use super::{begin, receive, SchemaKind};
 use crate::state_def::AppState;
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::views::navigation::object_structure::{open_sql_draft, query_target};
 use crate::views::object_browser::{
@@ -11,8 +11,6 @@ use datazen_ui_api::{
     native_navigator_objects::{Attachment, ObjectTarget, Operation, Pending, Reply, SchemaObject},
     NativeQueryDatabase, TabKind,
 };
-use rune::{col, row, El, Tx};
-use rune_kit::Button;
 use std::rc::Rc;
 
 pub(super) struct Browser {
@@ -253,7 +251,7 @@ fn edit_button(state: &AppState, browser: &Browser, dark: bool) -> Option<El> {
     };
     let pointer = activate.clone();
     let button = Button::new(crate::i18n::t("tableNoPk.editInSql"))
-        .on_press_tx(move |state, tx| pointer(state, tx, false))
+        .on_press(move |state: &mut _, tx: &mut rune::Tx| pointer(state, tx, false))
         .build_keyed(&kit(dark), KEY);
     Some(focused_enter(button, KEY.to_owned(), move |state, tx| {
         activate(state, tx, true)
@@ -282,18 +280,16 @@ pub(super) fn view(state: &AppState, dark: bool) -> Option<El> {
     }));
     let mut views = Vec::new();
     object_browser::build(&browser.vm, &action, dark, &mut views);
-    let mut root = col().w_full().h_full().min_h(0.0);
-    if let Some(button) = edit_button(state, browser, dark) {
-        root = root.child(
-            row()
-                .w_full()
-                .h(20.0)
-                .min_h(20.0)
-                .center_y()
-                .justify_end()
-                .px(12.0)
-                .child(button),
-        );
-    }
+    let mut root = col().w_full().fit_height();
+    root.push_some(edit_button(state, browser, dark), |button| {
+        row()
+            .w_full()
+            .h(20.0)
+            .min_h(20.0)
+            .center_y()
+            .justify_end()
+            .px(12.0)
+            .child(button)
+    });
     Some(root.children(views))
 }

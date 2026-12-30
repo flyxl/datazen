@@ -1,35 +1,7 @@
 //! Presentation types for reviewing a plan and its deployment result.
 use serde::{Deserialize, Serialize};
 
-/// React `StatementRisk`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatementRiskVm {
-    Additive,
-    Destructive,
-    Rewrite,
-}
-
-impl StatementRiskVm {
-    /// The wire spelling.
-    pub fn wire_str(self) -> &'static str {
-        match self {
-            Self::Additive => "additive",
-            Self::Destructive => "destructive",
-            Self::Rewrite => "rewrite",
-        }
-    }
-
-    /// The wire spelling's parse twin; unknown spellings are `None`, not a
-    /// silent default (React could not have produced them).
-    pub fn from_wire_str(value: &str) -> Option<Self> {
-        match value {
-            "additive" => Some(Self::Additive),
-            "destructive" => Some(Self::Destructive),
-            "rewrite" => Some(Self::Rewrite),
-            _ => None,
-        }
-    }
-}
+pub use crate::structure_editor::StatementRisk as StatementRiskVm;
 
 /// React `PlanStatement`.
 #[derive(Clone, Debug, PartialEq)]
@@ -134,42 +106,21 @@ pub struct StatementExecResultVm {
     pub error: Option<String>,
 }
 
-/// React `DeployStatus` (rendered as its wire string).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeployStatusVm {
-    Committed,
-    Unknown,
-    RolledBack,
-    Mixed,
-    Failed,
-    Cancelled,
-}
-
-impl DeployStatusVm {
+crate::state_macros::named_enum! {
+    /// React `DeployStatus` (rendered as its wire string).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DeployStatusVm {
+        Committed => "committed",
+        Unknown => "unknown",
+        RolledBack => "rolled_back",
+        Mixed => "mixed",
+        Failed => "failed",
+        Cancelled => "cancelled",
+    }
     /// The wire string React interpolates into the status line.
-    pub fn wire_str(self) -> &'static str {
-        match self {
-            DeployStatusVm::Committed => "committed",
-            DeployStatusVm::Unknown => "unknown",
-            DeployStatusVm::RolledBack => "rolled_back",
-            DeployStatusVm::Mixed => "mixed",
-            DeployStatusVm::Failed => "failed",
-            DeployStatusVm::Cancelled => "cancelled",
-        }
-    }
-
+    pub fn wire_str;
     /// The wire spelling's parse twin.
-    pub fn from_wire_str(value: &str) -> Option<Self> {
-        match value {
-            "committed" => Some(Self::Committed),
-            "unknown" => Some(Self::Unknown),
-            "rolled_back" => Some(Self::RolledBack),
-            "mixed" => Some(Self::Mixed),
-            "failed" => Some(Self::Failed),
-            "cancelled" => Some(Self::Cancelled),
-            _ => None,
-        }
-    }
+    pub fn from_wire_str;
 }
 
 /// React `SchemaDiffDeployResult`.

@@ -69,17 +69,14 @@
 //! here. Icons come from `icons.rs` (`ICON_PENCIL` is this port's registry
 //! addition, the lucide 0.487.0 pencil).
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, row, text, text_input, El, TextEdit, TextStyle, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{text_input, TextEdit};
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::{ICON_PENCIL, ICON_PLUS, ICON_TRASH};
-use crate::ui::field::TextField;
 use crate::ui::toggle::Checkbox;
 use crate::ui::tooltip::Tooltip;
 
@@ -98,17 +95,9 @@ const TEXT_9: TextStyle = TextStyle::new(9.0, 400.0);
 /// React `text-[10px]` (a template row's sub-line).
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 /// React `text-[11px]` (counters, the error line, the over-limit hint).
-const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0)
-    .family(rune::tok::Family::Named(
-        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-    ))
-    .lh(16.0);
+const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
 /// React `text-xs` at default weight (the editor's content textarea).
-const TEXT_12: TextStyle = TextStyle::new(12.0, 400.0)
-    .family(rune::tok::Family::Named(
-        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-    ))
-    .lh(16.0);
+const TEXT_12: TextStyle = crate::ui::typography::SMALL;
 
 /// React `byteLength`: `new TextEncoder().encode(value).length`. A Rust
 /// `str` is UTF-8, so its byte length is that count.
@@ -126,19 +115,7 @@ pub fn parse_types(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// `PromptTemplate` from `packages/frontend/src/types/ai.ts`. The kernel's
-/// `datazen::ai::domain::types::PromptTemplate` is the same shape, but
-/// `datazen-ui` does not depend on that crate; the host wiring converts at
-/// its seam (the field names and serde casing line up one to one).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PromptTemplateVm {
-    pub id: String,
-    pub name: String,
-    pub content: String,
-    /// Empty means the template is eligible for every database type.
-    pub database_types: Vec<String>,
-    pub is_default: bool,
-}
+pub use datazen_ui_api::PromptTemplate as PromptTemplateVm;
 
 /// The editor's three rejections, translated at render exactly where React
 /// calls `setEditorError(t(...))`.
@@ -181,10 +158,7 @@ impl TemplateEditor {
         Self {
             template: PromptTemplateVm {
                 id: id.into(),
-                name: String::new(),
-                content: String::new(),
-                database_types: Vec::new(),
-                is_default: false,
+                ..Default::default()
             },
             name: TextEdit::new(String::new()),
             types: TextEdit::new(String::new()),
@@ -205,7 +179,7 @@ impl TemplateEditor {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Every `useState` of the React component, kept in the owning state `S`.
     #[derive(Clone, Debug)]
     pub struct AiContextState {
@@ -477,12 +451,9 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
             );
 
         // --- Prompt templates (React: space-y-2) ---
-        let mut add =
-            button::large(t("settings.ai.addTemplate"), ButtonVariant::Neutral).icon(&ICON_PLUS);
-        if let Some(begin_create) = &self.callbacks.on_begin_create {
-            let begin_create = Rc::clone(begin_create);
-            add = add.on_press(move |s: &mut S| begin_create(s));
-        }
+        let add = button::large(t("settings.ai.addTemplate"), ButtonVariant::Neutral)
+            .icon(&ICON_PLUS)
+            .on_optional_press(&self.callbacks.on_begin_create);
         let mut templates = crate::ui::layout::stack("ai-context-templates", 8.0).child(
             crate::ui::layout::full_row("ai-context-templates-head")
                 .justify_between()
@@ -496,12 +467,10 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
                 ))
                 .child(add.build_keyed(&k, "ai-context-add-template")),
         );
-        if state.templates.is_empty() {
-            templates = templates.child(
-                k.muted_text(t("settings.ai.templatesEmpty"), TEXT_12)
-                    .key("ai-templates-empty"),
-            );
-        }
+        templates.push_if(state.templates.is_empty(), || {
+            k.muted_text(t("settings.ai.templatesEmpty"), TEXT_12)
+                .key("ai-templates-empty")
+        });
         let mut list = crate::ui::layout::stack("ai-context-template-list", 6.0);
         for template in &state.templates {
             list = list.child(template_row(
@@ -512,9 +481,7 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
                 &self.callbacks.on_remove_template,
             ));
         }
-        if !state.templates.is_empty() {
-            templates = templates.child(list);
-        }
+        templates.push_if(!state.templates.is_empty(), || list);
         templates = templates.child(counter_line(
             "ai-templates-total-count",
             state.total_template_bytes(),
@@ -541,23 +508,19 @@ impl<'a, S: 'static> AiContextSettings<'a, S> {
             button::large(save_label, ButtonVariant::Submit).disabled(self.saving || over_limit);
         if let Some(save_act) = &self.callbacks.on_save {
             let save_act = Rc::clone(save_act);
-            save = save.on_press_tx(move |s: &mut S, tx: &mut Tx| save_act(s, tx));
+            save = save.on_press(move |s: &mut S, tx: &mut Tx| save_act(s, tx));
         }
         let mut save_row = crate::ui::layout::aligned_row("ai-context-save-row", 8.0)
             .child(save.build(&k).min_h(32.0).key("ai-context-save"));
-        if over_limit {
-            save_row = save_row.child(
-                k.error_text(t("settings.ai.overLimitHint"), TEXT_11)
-                    .key("ai-context-over-limit"),
-            );
-        }
+        save_row.push_if(over_limit, || {
+            k.error_text(t("settings.ai.overLimitHint"), TEXT_11)
+                .key("ai-context-over-limit")
+        });
 
         let mut root = crate::ui::layout::stack(self.key, 20.0)
             .child(instructions)
             .child(templates);
-        if let Some(editor) = editor {
-            root = root.child(editor);
-        }
+        root.extend_children(editor);
         root.child(save_row)
     }
 }

@@ -29,17 +29,11 @@
 //! - **`actionNote` / `footerNote`** are React nodes; here plain wrapped strings.
 //! - Rune has no `data-*` API, so React `data-testid` values are the keys above.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::{native_transfer::TransferSide, ActionNote, SUPPORTED_CLASS};
-use rune::{col, icon, row, text, El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN, ICON_ARROW_UP, ICON_REFRESH};
 use crate::ui::select::{empty_choices, Select};
 use crate::ui::spinner::{Spinner, SpinnerSize};
@@ -126,7 +120,7 @@ pub struct EndpointVm {
     pub read_only_hint: bool,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The whole controlled bar. Fields mirror `MigrationEndpointsBarProps`; every
     /// optional string is an i18n-key override resolved by [`resolve_keys`].
     #[derive(Clone, Debug)]
@@ -585,7 +579,7 @@ fn build_endpoint<S: 'static>(
         ),
     };
     let test_id = format!("{}-{}", vm.test_id_prefix, side.key());
-    let mut column = col().key(test_id.clone()).min_w(0.0).grow(1.0);
+    let mut column = col().key(test_id.clone()).flex_width();
     column = column.child(
         k.muted_text(
             t(label_key).to_uppercase(),
@@ -680,14 +674,12 @@ fn build_endpoint<S: 'static>(
         column = column.child(namespace(slots.2));
     }
 
-    if let Some(error) = ep.session_error.as_deref() {
-        column = column.child(
-            k.error_text(error.to_owned(), k.ty.text_small)
-                .key(format!("{test_id}-session-error"))
-                .mt(4.0)
-                .wrap(),
-        );
-    }
+    column.push_some(ep.session_error.as_deref(), |error| {
+        k.error_text(error.to_owned(), k.ty.text_small)
+            .key(format!("{test_id}-session-error"))
+            .mt(4.0)
+            .wrap()
+    });
 
     column
 }
@@ -712,9 +704,7 @@ fn build_swap_button<S: 'static>(
     button = button.disabled(
         vm.busy || (vm.source.connection_id.is_empty() && vm.target.connection_id.is_empty()),
     );
-    if let Some(swap) = cb.on_swap.clone() {
-        button = button.on_press(move |s: &mut S| swap(s));
-    }
+    button = button.on_optional_press(&cb.on_swap);
     button
         .build_keyed(k, format!("{}-swap", vm.test_id_prefix))
         .shrink()
@@ -748,9 +738,7 @@ fn build_compare_button<S: 'static>(
                 .child(leading)
                 .child(text(label).key(label_key).font(font).color(ink))
         });
-    if let Some(refresh) = cb.on_refresh.clone() {
-        button = button.on_press(move |s: &mut S| refresh(s));
-    }
+    button = button.on_optional_press(&cb.on_refresh);
     button
         .build_keyed(k, format!("{prefix}-compare"))
         .shrink()

@@ -1,12 +1,11 @@
 //! Narrow Basic SQL drawer over the host's guarded save capability.
 use super::widget_editor_drawer::{drawer_panel, mount_drawer_shell};
-use crate::ui::button::KeyedButton;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
 use crate::{i18n::t, state_def::AppState, types::Section, ui::field::TextField};
 use datazen_ui_api::native_dashboard_widget_edit::{Error, LeaseId};
-use rune::{col, row, text, El, ScrollSpec, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, TextArea};
+use rune::{ScrollSpec, TextEdit};
+use rune_kit::TextArea;
 
 pub(crate) struct Draft {
     lease: LeaseId,
@@ -173,25 +172,22 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         return;
     };
     let k = crate::ui::kit::kit(dark);
-    let title = TextField::new("dashboard-basic-draft-title", &draft.title)
+    let title = TextField::standard("dashboard-basic-draft-title", &draft.title)
         .height(36.0)
         .label(t("dashboard.widgetTitle"))
-        .border(1.0, k.c.border_strong)
-        .fill(k.c.surface_weak)
-        .radius(k.radius.md)
         .on_edit(input(draft.lease.clone(), |d| &mut d.title))
         .build(dark);
     let sql = TextArea::new(&draft.sql)
         .rows(6)
         .placeholder("SELECT …")
         .on_edit(input(draft.lease.clone(), |d| &mut d.sql))
+        .plain()
         .build(k)
+        .field_frame(k, draft.sql.focused)
         .key("dashboard-basic-draft-sql")
         .label(t("dashboard.sql"))
         .w_full()
-        .h(160.0)
-        .border(1.0, k.c.border_strong)
-        .fill(k.c.surface_weak);
+        .h(160.0);
     let label = t("dashboard.newWidget");
     let header = row()
         .w_full()
@@ -202,13 +198,10 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .child(k.base_text(label, k.ty.body));
     let mut body = col()
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .padding(16.0)
         .gap(8.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(typography::secondary(k, t("dashboard.widgetTitle")))
         .child(title)
         .children(draft.databases.as_ref().map(|options| {
@@ -260,15 +253,13 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         }))
         .child(typography::secondary(k, t("dashboard.sql")))
         .child(sql);
-    if let Some(error) = &state.widget_error {
-        body = body.child(
-            text(error.clone())
-                .key("dashboard-basic-draft-error")
-                .role("alert")
-                .color(k.c.danger.fg)
-                .wrap(),
-        );
-    }
+    body.push_some(state.widget_error.as_ref(), |error| {
+        text(error.clone())
+            .key("dashboard-basic-draft-error")
+            .role("alert")
+            .color(k.c.danger.fg)
+            .wrap()
+    });
     let lease = draft.lease.clone();
     let save = lease.clone();
     let close = lease.clone();
@@ -281,13 +272,13 @@ pub(crate) fn overlay(state: &AppState, board: &str, dark: bool, layer: &mut Vec
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .child(
             crate::ui::button::regular(t("common.cancel"), ButtonVariant::Ghost)
-                .on_press_tx(move |s, tx| cancel(s, &close, tx))
+                .on_press(move |s: &mut _, tx: &mut rune::Tx| cancel(s, &close, tx))
                 .build_keyed(k, "dashboard-basic-draft-cancel"),
         )
         .child(
             Button::new(t("common.save"))
                 .disabled(!draft.valid_inputs())
-                .on_press(move |s| submit(s, &save))
+                .on_press(move |s: &mut _| submit(s, &save))
                 .build_keyed(k, "dashboard-basic-draft-save"),
         );
     let panel = drawer_panel(k, header, body, footer)

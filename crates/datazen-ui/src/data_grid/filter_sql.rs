@@ -602,21 +602,14 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
     ))
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum PreviewOpener {
-    Structured,
-    RawInput,
-    RawButton,
-}
-
-impl PreviewOpener {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Structured => "filter-preview-sql",
-            Self::RawInput => "raw-where-input",
-            Self::RawButton => "raw-where-preview",
-        }
+crate::state_macros::named_enum! {
+    #[derive(Clone, Copy, Debug)]
+    pub(super) enum PreviewOpener {
+        Structured => "filter-preview-sql",
+        RawInput => "raw-where-input",
+        RawButton => "raw-where-preview",
     }
+    fn key;
 }
 
 pub(super) fn preview_raw(

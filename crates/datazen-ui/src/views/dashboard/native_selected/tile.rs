@@ -310,7 +310,7 @@ pub(super) fn tile(
                 };
                 actions = actions.child(
                     crate::ui::button::regular(t("dashboard.expand"), ButtonVariant::Ghost)
-                        .on_press_tx(move |s: &mut AppState, tx| {
+                        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                             s.expand_exact_dashboard_chart(request.clone(), tx)
                         })
                         .build_keyed(k, format!("dashboard-exact-chart-expand-{native_id}")),

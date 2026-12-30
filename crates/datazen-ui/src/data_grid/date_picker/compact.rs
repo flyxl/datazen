@@ -150,9 +150,9 @@ fn compact_nav_button(
         .radius(crate::ui::BUTTON_RADIUS)
         .child(icon(glyph, 14.0).color(color));
     if enabled {
-        button = k
-            .interactive(button.focusable(true).hit())
-            .on_press_tx(move |state: &mut AppState, tx| apply_picker_event(state, tx, event));
+        button = k.interactive(button.focusable(true).hit()).on_press(
+            move |state: &mut AppState, tx: &mut rune::Tx| apply_picker_event(state, tx, event),
+        );
     } else {
         button = button.disabled(true).opacity(0.45);
     }
@@ -231,7 +231,7 @@ fn bind_compact_day_cell(cell: El, date: DateValue) -> El {
             .step(event, Weekday::Sunday, None, None);
     })
     .on_key(move |state: &mut AppState, event, tx| compact_picker_key(state, event, tx, date))
-    .on_press_tx(move |state: &mut AppState, tx| {
+    .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
         apply_picker_event(state, tx, DatePickerEvent::Select(date));
     })
 }
@@ -273,6 +273,10 @@ fn apply_picker_event(state: &mut AppState, tx: &mut Tx, event: DatePickerEvent)
             }
             DatePickerEffect::Selected(date) => pick_day(state, date, tx),
             DatePickerEffect::Dismiss => close_calendar(state, tx),
+            // This picker edits one cell and never starts a range.
+            DatePickerEffect::RangeAnchor(_)
+            | DatePickerEffect::RangeSelected(_)
+            | DatePickerEffect::RangeCancelled => {}
         }
     }
 }

@@ -96,22 +96,17 @@
 //!   handler when `on_copy` is set, so a block without a clipboard host
 //!   never claims a copy it did not make.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use rune::{icon, text, Color, El, LoopSpec, Tx};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::{Color, LoopSpec};
 
 use super::ai_code_block_state::{
     apply_dialect_choice, display_label, is_sql_code_block, run_language, AiCodeBlockProps,
     AiCodeBlockState, CloseDialectFn, CopyPressedFn, ReadCodeBlockStateFn, SetDialectFn,
     SqlDialect, ToggleDialectOpenFn, ToggleFullscreenFn,
 };
-use crate::i18n::t;
 use crate::icons::{
     ICON_CHECK, ICON_CODE, ICON_COPY, ICON_MAXIMIZE_2, ICON_MINIMIZE_2, ICON_PLAY, ICON_PLUS,
 };
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use std::rc::Rc;
 
@@ -350,15 +345,11 @@ impl<S: 'static> AiCodeBlock<S> {
                     .color(k.c.text_muted)
                     .truncate(),
             );
-        if is_sql {
-            left = left.child(self.dialect_select(k, state, fullscreen, layer));
-        }
+        left.push_if(is_sql, || self.dialect_select(k, state, fullscreen, layer));
         header = header.child(left);
 
         let show_actions = fullscreen || (self.props.show_actions && !self.props.is_streaming);
-        if show_actions {
-            header = header.child(self.actions(k, state, is_sql, fullscreen));
-        }
+        header.push_if(show_actions, || self.actions(k, state, is_sql, fullscreen));
         header
     }
 
@@ -543,9 +534,9 @@ impl<S: 'static> AiCodeBlock<S> {
             .py(2.0)
             .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.hover);
-        if let Some(glyph) = glyph {
-            button = button.child(icon(glyph, 10.0).color(icon_color).a11y_hidden());
-        }
+        button.push_some(glyph, |glyph| {
+            icon(glyph, 10.0).color(icon_color).a11y_hidden()
+        });
         if let Some(text_label) = text_label {
             button =
                 button.child(styled_text(text_label, k.ty.text_xsmall, icon_color).key(label_key));

@@ -1,8 +1,6 @@
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_board_create::Request as NewBoardRequest;
 use datazen_ui_api::NativeDashboardBoard;
-use rune::{El, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
 use crate::{i18n::t, state_def::AppState, types::Section};
 
@@ -131,7 +129,7 @@ pub(in crate::views) fn new_board_action(
     Some(
         crate::ui::button::regular(name.clone(), ButtonVariant::Ghost)
             .icon(&crate::icons::ICON_PLUS)
-            .on_press_tx(move |state: &mut AppState, tx| {
+            .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                 state.create_elected_dashboard_board(&expected, &name, tx)
             })
             .build_keyed(k, super::super::native_selected::NEW_BOARD),

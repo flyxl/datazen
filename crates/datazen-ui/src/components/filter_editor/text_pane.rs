@@ -79,7 +79,7 @@ impl<S: 'static> FilterEditor<'_, S> {
         let loading = self.loading;
         let edit = pane.edit;
         let mut input =
-            crate::ui::field::TextField::new(format!("{}-input", pane.prefix), pane.draft)
+            crate::ui::field::TextField::standard(format!("{}-input", pane.prefix), pane.draft)
                 .placeholder(pane.placeholder)
                 .grow()
                 .disabled(loading);

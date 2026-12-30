@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::layout;
 use crate::ui::typography::KitText;
-use crate::views::settings::settings_ui::{plain_row, plain_title};
+use crate::views::settings::settings_ui::{field_kit, plain_row, select_trigger};
 
 impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The content pane (`data-testid="settings-content"`).
@@ -73,11 +73,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             .builtin_language
             .map(|locale| locale.code())
             .unwrap_or(&self.state.mirror.language);
-        let mut body = layout::stack("settings-section-general", 20.0).child(plain_title(
-            k,
-            "settings-general-title",
-            general_title,
-        ));
+        let mut body = Self::section_stack(k, "general", general_title);
 
         // The language select.
         let select = self.field_select(
@@ -151,11 +147,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The data browsing section.
     pub(super) fn data_browsing_section(&mut self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mirror = &self.state.mirror;
-        let mut body = layout::stack("settings-section-dataBrowsing", 20.0).child(plain_title(
-            k,
-            "settings-dataBrowsing-title",
-            t("settings.dataBrowsing"),
-        ));
+        let mut body = Self::section_stack(k, "dataBrowsing", t("settings.dataBrowsing"));
 
         // The default page size select.
         let select = self.field_select(
@@ -181,46 +173,37 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         // The connection pool size input (the lens + the per-edit
         // clamp commit).
         if let Some(lens) = &self.callbacks.pool_size_edit {
-            let edit = Rc::clone(lens);
-            let mut field =
-                TextField::new("settings-connection-pool-size", &self.state.pool_size_edit)
+            let lens = lens.clone();
+            let field = self.edit_field(
+                TextField::standard("settings-connection-pool-size", &self.state.pool_size_edit)
                     .height(36.0)
-                    .width(96.0)
-                    .on_edit::<S>(move |s: &mut S| edit(s));
-            if let Some(f) = &self.callbacks.on_update_field {
-                let f = Rc::clone(f);
-                let read = Rc::clone(lens);
-                field = field.on_change(move |s: &mut S, _tx| {
-                    // Number(v); NaN guard; min(100, max(1, round(n))).
-                    let text = read(s).text.trim().to_owned();
-                    if let Ok(n) = text.parse::<f64>() {
-                        if n.is_finite() {
-                            let clamped = (n.round() as i64).clamp(1, 100) as u32;
-                            f(s, SettingsField::ConnectionPoolSize(clamped));
-                        }
-                    }
-                });
-            }
+                    .width(96.0),
+                move |state| lens(state),
+                |text| {
+                    let n = text.trim().parse::<f64>().ok()?;
+                    n.is_finite().then(|| {
+                        SettingsField::ConnectionPoolSize(n.round().clamp(1.0, 100.0) as u32)
+                    })
+                },
+            );
             body = body.child(setting_row(
                 k,
                 layer,
                 "settings-connection-pool-size-row".to_owned(),
                 t("settings.connectionPoolSize"),
                 Some(t("settings.connectionPoolSizeHint")),
-                field.build(self.dark),
+                field,
             ));
         }
 
         body = body.child(self.field_toggle(
             k,
             layer,
-            ToggleRowSpec {
-                key: "settings-limit-select".to_owned(),
-                label: t("settings.limitSelect"),
-                hint: None,
-                checked: mirror.limit_select_results,
-                disabled: false,
-            },
+            ToggleRowSpec::new(
+                "settings-limit-select",
+                t("settings.limitSelect"),
+                mirror.limit_select_results,
+            ),
             SettingsField::LimitSelectResults,
         ));
 
@@ -250,18 +233,19 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             ));
         }
 
-        body = body.child(self.field_toggle(
-            k,
-            layer,
-            ToggleRowSpec {
-                key: "settings-auto-chart".to_owned(),
-                label: t("settings.autoChartOnQuery"),
-                hint: Some(t("settings.autoChartOnQueryHint")),
-                checked: mirror.auto_chart_on_query,
-                disabled: false,
-            },
-            SettingsField::AutoChartOnQuery,
-        ));
+        body = body.child(
+            self.field_toggle(
+                k,
+                layer,
+                ToggleRowSpec::new(
+                    "settings-auto-chart",
+                    t("settings.autoChartOnQuery"),
+                    mirror.auto_chart_on_query,
+                )
+                .hint(t("settings.autoChartOnQueryHint")),
+                SettingsField::AutoChartOnQuery,
+            ),
+        );
 
         // The workflow step result order select.
         use datazen_ui_api::types::WorkflowStepResultOrder::{Asc, Desc};
@@ -296,11 +280,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         sections: &[&crate::settings_state::SettingsSectionDef],
     ) -> El {
         let mirror = &self.behavior;
-        let mut body = layout::stack("settings-section-behavior", 20.0).child(plain_title(
-            k,
-            "settings-behavior-title",
-            t("settings.behavior"),
-        ));
+        let mut body = Self::section_stack(k, "behavior", t("settings.behavior"));
 
         let toggles: [(&str, &str, Option<&str>, bool, fn(bool) -> SettingsField); 4] = [
             (
@@ -366,15 +346,7 @@ const LANGUAGE_TRIGGER: &str = "settings-language-select-trigger";
 /// the two General language surfaces use the original Select's geometry.
 fn language_select(select: Select, kit: &Kit, layer: &mut Vec<El>) -> El {
     let mut overlays = Vec::new();
-    let trigger = select
-        .build(&language_field_kit(kit), &mut overlays)
-        .h(36.0)
-        .radius(9.0)
-        .border(1.0, kit.c.border_base)
-        // CSS px-2.5 plus its inset edge places the text 11px in. The
-        // kit already contributes 8pt and a wider chevron frame.
-        .pl(3.0)
-        .pr(8.0);
+    let trigger = select_trigger(select, &field_kit(kit), &mut overlays);
 
     // An opened kit Select mounts its dismissal scrim first and then its
     // anchored surface. Match the live trigger width, not the kit's 160pt
@@ -402,17 +374,6 @@ fn language_select(select: Select, kit: &Kit, layer: &mut Vec<El>) -> El {
     trigger
 }
 
-fn language_field_kit(kit: &Kit) -> Kit {
-    let mut field = (*kit).clone();
-    // Empty input elevation falls back to a neutral button shadow; clear
-    // both locally without changing the floating listbox or shared kit.
-    field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
-    field.elevation.button_neutral.clear();
-    field.ty.ui_compact = TEXT_SM.lh(20.0);
-    field.c.icon_muted = kit.c.text_faint;
-    field
-}
-
 #[cfg(test)]
 mod general_language_field_tests {
     use super::*;
@@ -421,7 +382,7 @@ mod general_language_field_tests {
     fn language_field_replaces_the_kit_fallback_shadow_only_locally() {
         for dark in [false, true] {
             let shared = kit(dark);
-            let field = language_field_kit(shared);
+            let field = field_kit(shared);
 
             assert!(field.elevation.input().is_empty());
             assert!(!shared.elevation.input().is_empty());

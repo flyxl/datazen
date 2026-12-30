@@ -88,7 +88,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         theme,
     )).child(profiles)
       .child(row().key("import-step-2").gap(8.0).flex_wrap()
-        .child(TextField::new("import-target-input", &state.import_target)
+        .child(TextField::standard("import-target-input", &state.import_target)
             .height(24.0).width(180.0).on_edit(|s: &mut AppState| &mut s.import_target).build(dark))
         .child(button("import-finish", "Preview CSV", theme, |s| s.import_finish()))
         .child(button("import-back", "Back", theme, |s| s.import_back())));

@@ -67,11 +67,9 @@
 
 // The onboarding wizard host (T114's `ai` seat, the first-run window's
 // journey) is the production consumer; this crate's audit is the second.
-use rune::{col, icon, text, El, TextStyle};
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::ICON_INFO;
-use crate::ui::kit::{kit, KitBorder};
 use crate::views::settings::ai::model_profile_form::{
     FormVariant, ModelProfileForm, ModelProfileFormSlots,
 };
@@ -195,8 +193,7 @@ impl<S: 'static> AiProviderStep<S> {
                     .child(
                         text(t("onboarding.s2.securityNote").to_owned())
                             .key("onboarding-step-s2-ai-security-note-text")
-                            .grow(1.0)
-                            .min_w(0.0)
+                            .flex_width()
                             .wrap()
                             .font(TextStyle::new(12.5, 400.0).lh(20.0))
                             .color(k.c.text_muted),

@@ -1,19 +1,17 @@
 mod output;
 pub(super) use output::{preview, result};
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
 use rune::{col, row, text, tok::Family, El, TextEdit, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     native_transfer_mapping::RETRY_MAPPING_CATALOG,
     state_def::AppState,
     ui::{
-        copyable::CopyableError, dialog::focused_enter, field::TextField, kit::kit, select::Select,
-        theme::colors, toggle::Checkbox,
+        copyable::CopyableError, field::TextField, kit::kit, select::Select, theme::colors,
+        toggle::Checkbox,
     },
     views::data_transfer::column_mapping_editor::ColumnMappingEditor,
 };
@@ -184,7 +182,7 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
                         .build(kit(dark))
                         .label(table.clone()),
                 )
-                .child(mono(table, dark).w(0.0).min_w(0.0).grow(1.0).truncate())
+                .child(mono(table, dark).w(0.0).flex_width().truncate())
                 .child(muted(format!("→ {}", target_table.unwrap_or("—")), dark).truncate())
                 .child(
                     text(status)
@@ -289,19 +287,9 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                 .child(mono(source_table, dark).color(c.accent).truncate())
                 .child(muted(format!("→ {target_table}"), dark).truncate())]
         });
-    let editor = col()
-        .w(0.0)
-        .min_w(0.0)
-        .grow(1.0)
-        .gap(12.0)
-        .child(editor)
-        .child(super::wizard_transfer_source::view(
-            state,
-            source_table,
-            source,
-            dark,
-            layer,
-        ));
+    let editor = col().w(0.0).flex_width().gap(12.0).child(editor).child(
+        super::wizard_transfer_source::view(state, source_table, source, dark, layer),
+    );
     layout::flexible_row("data-transfer-mapping-step")
         .gap(16.0)
         .child(rail)
@@ -388,8 +376,7 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
                         .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
                         .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
                         .build(dark, layer)
-                        .grow(1.0)
-                        .min_h(0.0),
+                        .flex_height(),
                 ),
         )
         .children(
@@ -407,10 +394,9 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
 fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -> El {
     let draft = &state.native_transfer.sql_file;
     let c = colors(dark);
-    let table_field = TextField::new("data-transfer-file-target-table", &draft.target_table)
+    let table_field = TextField::standard("data-transfer-file-target-table", &draft.target_table)
         .height(40.0)
         .pad_x(12.0)
-        .radius(9.0)
         .text_style(mono_style())
         .placeholder(table)
         .label(t("transfer.mapping.targetTable"))
@@ -445,7 +431,7 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
                 );
             },
         ));
-    let column_width = |child: El| child.w(0.0).min_w(0.0).grow(1.0);
+    let column_width = |child: El| child.w(0.0).flex_width();
     let grid = layout::full_column("data-transfer-column-table")
         .radius(12.0)
         .border(1.0, c.edge)
@@ -487,10 +473,9 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
                 .center_y()
                 .child(column_width(mono(name, dark).truncate()))
                 .child(column_width(
-                    TextField::new(format!("data-transfer-file-column-{index}"), current)
+                    TextField::standard(format!("data-transfer-file-column-{index}"), current)
                         .height(40.0)
                         .pad_x(12.0)
-                        .radius(9.0)
                         .text_style(mono_style())
                         .label(name.clone())
                         .on_edit(move |s: &mut AppState| {
@@ -538,20 +523,13 @@ fn file_mapping(state: &AppState, table: &str, columns: &[String], dark: bool) -
         )
         .child(toolbar)
         .child(grid);
-    if let Some(error) = super::wizard_sql_file::error(state, dark) {
-        editor = editor.child(error);
-    }
+    editor.extend_children(super::wizard_sql_file::error(state, dark));
     editor
 }
 
 fn mapping_button(key: &'static str, label: &str, dark: bool, action: fn(&mut AppState)) -> El {
-    focused_enter(
-        button::small(t(label), ButtonVariant::Ghost)
-            .on_press(action)
-            .build_keyed(kit(dark), key),
-        key.to_owned(),
-        move |state: &mut AppState, _: &mut Tx| action(state),
-    )
+    let button = button::small(t(label), ButtonVariant::Ghost);
+    button::activated(button, kit(dark), key, move |state, _| action(state))
 }
 
 fn file_target<'a>(state: &'a AppState, source_table: &'a str) -> &'a str {

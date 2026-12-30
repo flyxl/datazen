@@ -1,5 +1,6 @@
 //! Read-only hash, set and sorted-set browsing. A detail pane owns one collection at a time.
 use super::{collection_preview, control, AppState, KvWorkbench, TextField};
+use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::{
     KvCollectionPreview, KvHashPage, KvMemberKind, KvMemberPage, KvMemberRows, KvRead, KvReadKind,
     KvReply,
@@ -321,7 +322,7 @@ pub(super) fn view(
     let hash = ty == Kind::Hash;
     let prefix = if hash { "hash" } else { "member" };
     let key = |part: &str| format!("native-kv-{prefix}-{part}");
-    let field = TextField::new(key("pattern"), &a.draft)
+    let field = TextField::standard(key("pattern"), &a.draft)
         .height(28.0)
         .width(BROWSE_RAIL_WIDTH)
         .placeholder("Redis glob (*)")
@@ -387,7 +388,7 @@ pub(super) fn view(
                 .child(button("back", "Back to detail", Action::Back, true)),
         );
     }
-    let mut body = col().w_full().min_w(0.0).gap(4.0).child(controls);
+    let mut body = col().fit_width().gap(4.0).child(controls);
     if !a.browsing {
         return body.child(collection_preview::view(initial, dark));
     }

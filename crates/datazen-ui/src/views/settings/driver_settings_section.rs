@@ -36,16 +36,13 @@
 //! `driver-settings-block-{id}`, the empty line
 //! `driver-settings-empty`, the saved line `driver-settings-saved`.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use crate::ui::{select::Select, toggle::Checkbox};
-use rune::{col, tok, El};
+use rune::tok;
 
 use super::settings_ui::plain_title;
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
 
 /// React's `setTimeout(() => setSaved(false), 2000)` — the saved line's
 /// window, in seconds.
@@ -131,122 +128,132 @@ pub(crate) fn native_capabilities<S: 'static>(
     let on_select_toggle = Rc::new(on_select_toggle);
     let on_select_close = Rc::new(on_select_close);
     for descriptor in contributions {
-        let rows = col().w_full().min_w(0.0).gap(12.0).children(
-            descriptor
-                .entries
-                .iter()
-                .enumerate()
-                .map(|(index, capability)| {
-                    let key = format!(
-                        "driver-settings-capability-{}-{index}",
-                        descriptor.driver_id
-                    );
-                    if let Some(setting_key) = capability.boolean_setting_key {
-                        let checked = setting_values
-                            .iter()
-                            .find(|(driver, setting, _)| {
-                                driver == descriptor.driver_id && setting == setting_key
-                            })
-                            .and_then(|(_, _, value)| value.as_bool())
-                            .unwrap_or(false);
-                        let mut checkbox = Checkbox::new(format!("{key}-toggle"), checked)
-                            .label(t(capability.label_key))
-                            .description(t(capability.status_key));
-                        let on_toggle = Rc::clone(&on_toggle);
-                        let driver_id = descriptor.driver_id.to_owned();
-                        let setting_key = setting_key.to_owned();
-                        checkbox = checkbox.on_toggle(move |state: &mut S| {
-                            on_toggle(state, driver_id.clone(), setting_key.clone(), !checked);
-                        });
-                        layout::flexible_column(key).child(checkbox.build(&k))
-                    } else if let Some(choice) = capability.choice {
-                        let labels: Vec<String> = choice
-                            .options
-                            .iter()
-                            .map(|option| t(option.label_key).to_owned())
-                            .collect();
-                        let values: Vec<String> = choice
-                            .options
-                            .iter()
-                            .map(|option| option.value.to_owned())
-                            .collect();
-                        let stored = setting_values
-                            .iter()
-                            .find(|(driver, setting, _)| {
-                                driver == descriptor.driver_id && setting == choice.setting_key
-                            })
-                            .and_then(|(_, _, value)| value.as_str());
-                        let selected = choice
-                            .options
-                            .iter()
-                            .find(|option| Some(option.value) == stored)
-                            .or_else(|| {
-                                choice
-                                    .options
-                                    .iter()
-                                    .find(|option| option.value == choice.default_value)
-                            });
-                        let selected_value = selected.map(|option| option.value).unwrap_or("");
-                        let selected_label =
-                            selected.map(|option| t(option.label_key)).unwrap_or("");
-                        let open_id = format!("{}/{}", descriptor.driver_id, choice.setting_key);
-                        let mut select = Select::new(format!("{key}-select"), &labels)
-                            .values(&values)
-                            .current(Some(selected_label))
-                            .label(t(capability.label_key).to_owned())
-                            .open(open_select == Some(open_id.as_str()));
-                        let toggle = Rc::clone(&on_select_toggle);
-                        let toggle_id = open_id.clone();
-                        select = select.on_toggle(move |state: &mut S| {
-                            toggle(state, toggle_id.clone());
-                        });
-                        let close = Rc::clone(&on_select_close);
-                        select = select.on_close(move |state: &mut S| close(state));
-                        let choose = Rc::clone(&on_choice);
-                        let close = Rc::clone(&on_select_close);
-                        let driver_id = descriptor.driver_id.to_owned();
-                        let setting_key = choice.setting_key.to_owned();
-                        select = select.on_choose(
-                            move |state: &mut S, value: &str, _tx: &mut rune::Tx| {
-                                close(state);
-                                if value != selected_value {
-                                    choose(
-                                        state,
-                                        driver_id.clone(),
-                                        setting_key.clone(),
-                                        value.to_owned(),
-                                    );
-                                }
-                            },
+        let rows = col()
+            .fit_width()
+            .gap(12.0)
+            .children(
+                descriptor
+                    .entries
+                    .iter()
+                    .enumerate()
+                    .map(|(index, capability)| {
+                        let key = format!(
+                            "driver-settings-capability-{}-{index}",
+                            descriptor.driver_id
                         );
-                        layout::flexible_stack(key.clone(), 4.0)
-                            .child(
-                                k.base_text(t(capability.label_key).to_owned(), tok::type_::LABEL)
+                        if let Some(setting_key) = capability.boolean_setting_key {
+                            let checked = setting_values
+                                .iter()
+                                .find(|(driver, setting, _)| {
+                                    driver == descriptor.driver_id && setting == setting_key
+                                })
+                                .and_then(|(_, _, value)| value.as_bool())
+                                .unwrap_or(false);
+                            let mut checkbox = Checkbox::new(format!("{key}-toggle"), checked)
+                                .label(t(capability.label_key))
+                                .description(t(capability.status_key));
+                            let on_toggle = Rc::clone(&on_toggle);
+                            let driver_id = descriptor.driver_id.to_owned();
+                            let setting_key = setting_key.to_owned();
+                            checkbox = checkbox.on_toggle(move |state: &mut S| {
+                                on_toggle(state, driver_id.clone(), setting_key.clone(), !checked);
+                            });
+                            layout::flexible_column(key).child(checkbox.build(&k))
+                        } else if let Some(choice) = capability.choice {
+                            let labels: Vec<String> = choice
+                                .options
+                                .iter()
+                                .map(|option| t(option.label_key).to_owned())
+                                .collect();
+                            let values: Vec<String> = choice
+                                .options
+                                .iter()
+                                .map(|option| option.value.to_owned())
+                                .collect();
+                            let stored = setting_values
+                                .iter()
+                                .find(|(driver, setting, _)| {
+                                    driver == descriptor.driver_id && setting == choice.setting_key
+                                })
+                                .and_then(|(_, _, value)| value.as_str());
+                            let selected = choice
+                                .options
+                                .iter()
+                                .find(|option| Some(option.value) == stored)
+                                .or_else(|| {
+                                    choice
+                                        .options
+                                        .iter()
+                                        .find(|option| option.value == choice.default_value)
+                                });
+                            let selected_value = selected.map(|option| option.value).unwrap_or("");
+                            let selected_label =
+                                selected.map(|option| t(option.label_key)).unwrap_or("");
+                            let open_id =
+                                format!("{}/{}", descriptor.driver_id, choice.setting_key);
+                            let mut select = Select::new(format!("{key}-select"), &labels)
+                                .values(&values)
+                                .current(Some(selected_label))
+                                .label(t(capability.label_key).to_owned())
+                                .open(open_select == Some(open_id.as_str()));
+                            let toggle = Rc::clone(&on_select_toggle);
+                            let toggle_id = open_id.clone();
+                            select = select.on_toggle(move |state: &mut S| {
+                                toggle(state, toggle_id.clone());
+                            });
+                            let close = Rc::clone(&on_select_close);
+                            select = select.on_close(move |state: &mut S| close(state));
+                            let choose = Rc::clone(&on_choice);
+                            let close = Rc::clone(&on_select_close);
+                            let driver_id = descriptor.driver_id.to_owned();
+                            let setting_key = choice.setting_key.to_owned();
+                            select = select.on_choose(
+                                move |state: &mut S, value: &str, _tx: &mut rune::Tx| {
+                                    close(state);
+                                    if value != selected_value {
+                                        choose(
+                                            state,
+                                            driver_id.clone(),
+                                            setting_key.clone(),
+                                            value.to_owned(),
+                                        );
+                                    }
+                                },
+                            );
+                            layout::flexible_stack(key.clone(), 4.0)
+                                .child(
+                                    k.base_text(
+                                        t(capability.label_key).to_owned(),
+                                        tok::type_::LABEL,
+                                    )
                                     .key(format!("{key}-label"))
                                     .w_full()
                                     .wrap(),
-                            )
-                            .child(select.build(&k, layer))
-                    } else {
-                        layout::flexible_stack(key.clone(), 4.0)
-                            .child(
-                                k.base_text(t(capability.label_key).to_owned(), tok::type_::LABEL)
-                                    .key(format!("{key}-label"))
-                                    .w_full()
-                                    .wrap(),
-                            )
-                            .child(
-                                k.muted_text(
-                                    t(capability.status_key).to_owned(),
-                                    tok::type_::LABEL,
                                 )
-                                .key(format!("{key}-status"))
-                                .w_full()
-                                .wrap(),
-                            )
-                    }
-                }),
-        );
+                                .child(select.build(&k, layer))
+                        } else {
+                            layout::flexible_stack(key.clone(), 4.0)
+                                .child(
+                                    k.base_text(
+                                        t(capability.label_key).to_owned(),
+                                        tok::type_::LABEL,
+                                    )
+                                    .key(format!("{key}-label"))
+                                    .w_full()
+                                    .wrap(),
+                                )
+                                .child(
+                                    k.muted_text(
+                                        t(capability.status_key).to_owned(),
+                                        tok::type_::LABEL,
+                                    )
+                                    .key(format!("{key}-status"))
+                                    .w_full()
+                                    .wrap(),
+                                )
+                        }
+                    }),
+            );
         section = section.custom_section(descriptor.driver_id, rows);
     }
     let section = section.build(dark);

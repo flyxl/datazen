@@ -669,7 +669,7 @@ fn menu_item_capabilities_are_reflected_in_tree() {
     rt.frame(0.0);
     let tree = rt.accessibility_json();
 
-    fn find<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    fn find<'a>(v: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
         if v["key"] == key {
             return Some(v);
         }
@@ -692,9 +692,8 @@ fn menu_item_capabilities_are_reflected_in_tree() {
     let check = find(&tree, "cap-item1").expect("checked item in a11y tree");
     let states = check["states"]
         .as_array()
-        .cloned()
         .unwrap_or_default()
-        .into_iter()
+        .iter()
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect::<Vec<_>>();
     assert!(

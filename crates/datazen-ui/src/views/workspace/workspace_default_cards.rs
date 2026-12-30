@@ -61,13 +61,8 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use rune::{col, row, text, El, ScrollSpec, TextStyle};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::views::wapp_icon::{WappIcon, WappIconImages};
 use crate::views::workspace_navigator::{OpenExtensionsSlot, WorkspacePageEntry};
 
@@ -125,11 +120,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
     /// column (a Rune viewport draws no bar by default, so `scrollbar-hide`
     /// needs no counterpart).
     fn cards_root(&self, k: &'static rune_kit::Kit, dark: bool) -> El {
-        layout::pane("workspace-default-cards")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(self.cards_body(k, dark))
+        layout::scroll_pane("workspace-default-cards").child(self.cards_body(k, dark))
     }
 
     /// React's inner div: `px-6 py-6` around the heading, the hint and the
@@ -245,7 +236,7 @@ impl<'a, S: 'static> WorkspaceDefaultCards<'a, S> {
             .padding(16.0) // p-4
             .child(icon_well)
             .child(lines)
-            .child(col().key(format!("{card_key}-spacer")).grow(1.0).min_h(0.0))
+            .child(col().key(format!("{card_key}-spacer")).flex_height())
             .child(meta)
             // React: `<button type="button">`.
             .role("button")

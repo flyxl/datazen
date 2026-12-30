@@ -3,7 +3,7 @@
 use crate::constants::*;
 use crate::state_def::AppState;
 use crate::ui::theme::ThemeMode;
-use datazen_ui_api::{DesktopAdapter, Setting, SettingsApi, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{Setting, SettingsApi, DESKTOP_NOT_IMPLEMENTED};
 
 pub use crate::settings_catalog::{
     parse_settings_section, SettingsSectionDef, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS,
@@ -23,6 +23,12 @@ impl AppState {
     /// normalize to `general` so callers can address any of the 12 sections.
     pub fn settings_section(&self) -> &'static str {
         self.settings_content.active_section
+    }
+
+    /// The selected section persists when leaving Settings. Ignore late events
+    /// unless both the workspace and its section are still active.
+    pub(crate) fn in_settings_section(&self, section: &str) -> bool {
+        self.active == crate::types::Section::Settings && self.settings_section() == section
     }
 
     /// Select a settings section by key (A6). Accepts deep-link ids such as
@@ -141,7 +147,7 @@ impl AppState {
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
     fn general_locale_entry_active(&self) -> bool {
-        self.active == crate::types::Section::Settings && self.settings_section() == "general"
+        self.in_settings_section("general")
     }
 
     #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
@@ -304,7 +310,7 @@ impl AppState {
     }
 
     pub(crate) fn save_editor_font_family(&mut self, family: datazen_ui_api::EditorFontFamily) {
-        if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
+        if !self.in_settings_section("editor") {
             return;
         }
         self.settings_content.close_select();
@@ -331,7 +337,7 @@ impl AppState {
         &mut self,
         policy: datazen_ui_api::NativeEditorCompletionQuotePolicy,
     ) {
-        if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
+        if !self.in_settings_section("editor") {
             return;
         }
         self.settings_content.close_select();
@@ -376,7 +382,7 @@ impl AppState {
     }
 
     pub(crate) fn save_sql_syntax_theme(&mut self, theme: datazen_ui_api::SqlSyntaxTheme) {
-        if self.active != crate::types::Section::Settings || self.settings_section() != "editor" {
+        if !self.in_settings_section("editor") {
             return;
         }
         self.settings_content.close_select();
@@ -468,8 +474,7 @@ impl AppState {
         setting_key: &str,
         value: serde_json::Value,
     ) {
-        if self.active != crate::types::Section::Settings || self.settings_section() != "extensions"
-        {
+        if !self.in_settings_section("extensions") {
             return;
         }
         let declared = self
@@ -690,8 +695,7 @@ impl AppState {
                 crate::views::shell_menu::refresh_tools(handle, self.desktop.as_ref());
             }
         }
-        if self.active == crate::types::Section::Settings && self.settings_section() == "appearance"
-        {
+        if self.in_settings_section("appearance") {
             self.appearance_error = error;
         } else {
             self.settings_error = error;

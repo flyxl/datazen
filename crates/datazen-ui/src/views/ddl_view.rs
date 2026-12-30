@@ -19,20 +19,12 @@
 //! `-loading`, `-loading-text`, `-error`, `-header`, `-title`, `-copy`,
 //! `-code`, `-ddl`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{row, text, El, Tx};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY};
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub(crate) mod table;
@@ -176,7 +168,7 @@ pub fn build<S: 'static>(
         let ddl = state.ddl.clone();
         let on_action = on_action.clone();
         let on_copy = on_copy.clone();
-        copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| {
+        copy = copy.on_press(move |s: &mut S, tx: &mut Tx| {
             tx.copy(ddl.clone());
             // Real timed wake for the 2000ms feedback revert.
             tx.wake_after(Duration::from_millis(COPIED_MS));

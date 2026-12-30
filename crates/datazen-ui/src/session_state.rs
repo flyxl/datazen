@@ -3,8 +3,7 @@
 use crate::state_def::AppState;
 use crate::types::{Section, TableView};
 use datazen_ui_api::{
-    AdapterJob, ConnectionProfile, DesktopAdapter, QueryApi, SettingsApi, TabKind, Tabs,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    AdapterJob, ConnectionProfile, TabKind, Tabs, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::TextEdit;
 

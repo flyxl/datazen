@@ -158,7 +158,7 @@ pub struct PrefillTarget {
     pub preferred_database: Option<String>,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The Backup window's controlled state: every `useState` field of
     /// `BackupWindow.tsx`, plus `prefill_applied` for the `prefillAppliedRef`
     /// guard. `is_restore` is `getUrlParam('mode') === 'restore'`, read by

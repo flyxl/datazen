@@ -48,17 +48,11 @@
 //! | code box / header / mono text / truncation notice | `running-close-dialog-code`, `-code-head`, `-code-pre` (the scrolling pre) / `-code-text` (its text) / `-code-truncated` |
 //! | footer buttons / copy control | `confirm-dialog-ok`, `confirm-dialog-cancel`, `confirm-dialog-copy-sql` (React's testids) |
 
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_COPY};
 use crate::state_def::AppState;
-use crate::ui::button::{self, KeyedButton};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::kit;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::prelude::*;
+use rune::ScrollSpec;
 use std::time::Duration;
 
 /// The ask the store hands the host before a tab whose statement has not
@@ -156,8 +150,7 @@ fn running_close_dialog(
         "query.session.closeTabActiveExecutionTitle"
     });
     Dialog::new("running-close-dialog", title)
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         // React's `max-w-lg` on the packages/ui Dialog.
         .width(512.0)
         .fit()
@@ -307,7 +300,7 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
         .radius(crate::ui::BUTTON_RADIUS)
         .items_center()
         .gap(4.0)
-        .on_press_tx(copy.clone())
+        .on_press(copy.clone())
         .child(icon(&ICON_COPY, 12.0).color(k.c.text_muted))
         .child(k.muted_text(visible.to_owned(), TextStyle::new(10.0, 400.0)));
     header = header.child(focused_enter(control, COPY_KEY.to_owned(), copy));
@@ -324,9 +317,7 @@ fn code_preview(sql: &str, epoch: u64, copied: bool, dark: bool) -> El {
             // 512pt panel never widens past its cap.
             layout::full_column("running-close-dialog-code-pre")
                 .max_h(160.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(ScrollSpec::default())
                 .px(12.0)
                 .py(12.0)
                 .child(

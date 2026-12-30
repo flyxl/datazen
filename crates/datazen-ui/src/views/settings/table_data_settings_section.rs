@@ -90,7 +90,7 @@ pub enum TableDataSelect {
     GridDensity,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The section's settings mirror (the store fields it renders).
     #[derive(Clone, Debug, PartialEq)]
     pub struct TableDataSettings {
@@ -310,14 +310,9 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
         if state.threshold_visible() {
             let label = "settings.rowCountEstimateThreshold";
             let lens = self.threshold_edit.clone();
-            let mut field = input(
-                k,
-                "settings-row-count-threshold",
-                label,
-                &state.threshold_edit,
-            )
-            .width(128.0)
-            .on_edit::<S>(move |s| lens(s));
+            let mut field = input("settings-row-count-threshold", label, &state.threshold_edit)
+                .width(128.0)
+                .on_edit::<S>(move |s| lens(s));
             if let Some(update) = self.on_update_field.clone() {
                 let read = self.threshold_edit.clone();
                 field = field.on_change(move |s: &mut S, _| {
@@ -344,13 +339,7 @@ impl<'a, S: 'static> TableDataSettingsSection<'a, S> {
                 toggle_row(
                     k,
                     layer,
-                    ToggleRowSpec {
-                        key: key.to_owned(),
-                        label: t(label),
-                        hint: Some(t(hint)),
-                        checked,
-                        disabled: false,
-                    },
+                    ToggleRowSpec::new(key, t(label), checked).hint(t(hint)),
                     Rc::new(move |s: &mut S, value| {
                         if let Some(update) = &update {
                             update(s, field(value));

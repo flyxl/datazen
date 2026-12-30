@@ -1,9 +1,7 @@
 //! Workflow retained-result export: explicit save, no query/session lookup.
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
-use rune::{El, FileDialogOptions, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::FileDialogOptions;
 
 use super::super::step_result_utils::{
     extract_step_column_names, step_to_statement_result, StepExecutionResult,
@@ -146,7 +144,7 @@ pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
             if busy {
                 button
             } else {
-                button.on_press_tx(move |s: &mut AppState, tx| begin(s, tx, &owner))
+                button.on_press(move |s: &mut AppState, tx: &mut rune::Tx| begin(s, tx, &owner))
             }
         })
 }

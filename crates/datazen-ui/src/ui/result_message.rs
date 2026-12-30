@@ -91,7 +91,7 @@ impl<S: 'static> ResultMessageDialog<'_, S> {
             let control = button::small(label, ButtonVariant::Ghost)
                 .icon(glyph)
                 .build_keyed(k, COPY_KEY)
-                .on_press_tx(copy.clone());
+                .on_press(copy.clone());
             footer = footer.child(focused_enter(control, COPY_KEY.to_owned(), copy));
         } else {
             footer = footer.child(col());
@@ -99,7 +99,7 @@ impl<S: 'static> ResultMessageDialog<'_, S> {
         let close = self.on_close.clone();
         let ok = button::large(t("common.ok"), ButtonVariant::Contrast)
             .build_keyed(k, MESSAGE_OK_KEY)
-            .on_press_tx(move |state, tx| close(state, tx));
+            .on_press(move |state: &mut _, tx: &mut rune::Tx| close(state, tx));
         let close = self.on_close.clone();
         footer = footer.child(focused_enter(
             ok,
@@ -110,11 +110,9 @@ impl<S: 'static> ResultMessageDialog<'_, S> {
         ));
         let on_close = self.on_close;
         Dialog::new(MESSAGE_DIALOG_KEY, title)
-            .open(true)
-            .open_epoch(self.epoch)
+            .open_at(self.epoch)
             .width(384.0)
-            .fit()
-            .body_max_height(280.0)
+            .fit_body(280.0)
             .child(body)
             .footer(footer)
             .on_close_tx_with_focused_enter(move |state, tx| on_close(state, tx))

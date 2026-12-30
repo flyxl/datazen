@@ -4,13 +4,12 @@ use super::chart_widget_tile::TileViewMode;
 use super::widget_editor_drawer::{
     self as drawer, WidgetEditorDrawer, WidgetEditorDrawerState, WidgetSaveVm,
 };
-use crate::components::chart::chart_canvas as chart;
 use crate::i18n::{t, with_language};
 use crate::sql_editor::{highlight_with_palette, SyntaxPalette};
 use crate::state_def::AppState;
 use crate::types::Section;
 use crate::ui::button::KeyedButton;
-use datazen_ui_api::{self as api, native_dashboard_sql_add as port};
+use datazen_ui_api::native_dashboard_sql_add as port;
 use rune::{El, TextEdit};
 
 pub(crate) struct Draft {
@@ -175,11 +174,11 @@ impl AppState {
             database: database.to_owned(),
             sql: hidden.sql,
             title: Some(payload.widget.title),
-            view_mode: match payload.widget.view_mode {
-                TileViewMode::Chart => api::dashboard_types::ViewMode::Chart,
-                TileViewMode::Table => api::dashboard_types::ViewMode::Table,
-            },
-            chart_config: payload.widget.chart_config.map(chart_config),
+            view_mode: payload.widget.view_mode,
+            chart_config: payload
+                .widget
+                .chart_config
+                .map(super::query_result_chart::new_chart_config),
         };
         if self.desktop.save_native_dashboard_sql_add(request).is_ok() {
             self.cancel_native_dashboard_report();
@@ -334,51 +333,4 @@ fn database_field(draft: &Draft, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
             }
         },
     )
-}
-
-fn chart_config(c: chart::ChartConfig) -> api::ChartConfig {
-    macro_rules! translate { ($v:expr,$from:ident,$to:ident,$($x:ident),+) => {{ match $v {$(chart::$from::$x=>api::$to::$x),+} }}; }
-    api::ChartConfig {
-        chart_type: translate!(
-            c.chart_type,
-            ChartType,
-            ChartType,
-            Bar,
-            Line,
-            Pie,
-            Scatter,
-            Area
-        ),
-        aggregation: translate!(
-            c.aggregation,
-            AggregationType,
-            AggregationType,
-            None,
-            Sum,
-            Avg,
-            Count,
-            Min,
-            Max,
-            DistinctCount
-        ),
-        sort_by: translate!(
-            c.sort_by,
-            ChartSort,
-            ChartSortBy,
-            None,
-            XAsc,
-            XDesc,
-            YAsc,
-            YDesc
-        ),
-        x_axis: c.x_axis,
-        y_axes: c.y_axes,
-        group_by: c.group_by,
-        show_legend: c.show_legend,
-        show_grid: c.show_grid,
-        show_values: c.show_values,
-        color_scheme: c.color_scheme,
-        time_domain: c.time_domain.map(|[a, b]| (a, b)),
-        time_ticks: (!c.time_ticks.is_empty()).then_some(c.time_ticks),
-    }
 }

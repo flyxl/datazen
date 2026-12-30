@@ -8,7 +8,7 @@ use crate::state_def::AppState;
 use crate::ui::kit::kit;
 use crate::ui::toast::{Toast, ToastHost};
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct ShellFeedback {
         window_focused: bool = true,
         hovered: Option<String>,

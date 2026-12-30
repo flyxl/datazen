@@ -1,5 +1,5 @@
 //! Redis-only controls inside the native connection dialog.
-use super::{field_label, form_input, AppState, El};
+use super::{connection_text_field, field_label, AppState, El};
 use crate::state_def::ProbeState;
 use datazen_ui_api::native_kv::{KvProbeError, KvTopology};
 use rune::{
@@ -26,7 +26,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             col()
                 .gap(4.0)
                 .child(field_label(label, theme))
-                .child(form_input(key, field, theme, dark, edit))
+                .child(connection_text_field(key, field, edit).build(dark))
         };
     let settings = &state.kv_draft;
     let mut section = col().key("native-redis-connection-options").gap(7.0).child(

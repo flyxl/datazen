@@ -11,22 +11,16 @@
 //! The host adapter in `views/connections_home/cards.rs` feeds this component
 //! from `AppState` and binds the existing connection actions.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
+use rune::TextEdit;
 use rune_kit::{headless::Button as HeadlessButton, ButtonVariant};
 
 use crate::components::db_type_badge::driver_badge;
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_RIGHT, ICON_DOWNLOAD, ICON_LOADER2, ICON_PLUS, ICON_SEARCH, ICON_X};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::views::engine_label;
 
 /// React `COLLAPSED_COUNT`.
@@ -67,7 +61,7 @@ pub struct ConnectionCardListVm {
     pub loading: bool,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Host requests behind the three actions and the filter/paging state.
     pub struct ConnectionCardListHostPort<S> {
         pub on_connect: Option<Rc<dyn Fn(&mut S, String) + 'static>>,
@@ -232,12 +226,9 @@ fn card<S: 'static>(
         t("connWin.home.connections.open"),
         conn.name
     );
-    let mut button =
-        HeadlessButton::new(k.apply_hover_motion(row_el).help(label.clone())).label(label);
-    if let Some(on_connect) = host.on_connect.clone() {
-        let id = conn.id.clone();
-        button = button.on_press(move |s: &mut S| on_connect(s, id.clone()));
-    }
+    let button = HeadlessButton::new(k.apply_hover_motion(row_el).help(label.clone()))
+        .label(label)
+        .on_optional_press_with(&host.on_connect, &conn.id);
     button
         .build()
         .disabled(status == CardConnectionStatus::Connecting)
@@ -300,7 +291,7 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
     let mut filter = row()
         .w(224.0)
         .h(28.0)
-        .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_base)
+        .field_frame(k, vm.filter.focused)
         .px(8.0)
         .gap(6.0)
         .center_y()
@@ -347,21 +338,20 @@ pub(crate) fn ranked_connection_card_list<S: 'static>(
         } else {
             content = content.hover(k.c.surface_raised).hover_group_pointer();
         }
-        let mut button = HeadlessButton::new(k.apply_hover_motion(content)).label(label);
-        if let Some(handler) = handler.clone() {
-            button = button.on_press(move |s: &mut S| handler(s));
-        }
+        let button = HeadlessButton::new(k.apply_hover_motion(content))
+            .label(label)
+            .on_optional_press(handler);
         button.build()
     };
-    if vm.can_import {
-        header = header.child(header_button(
+    header.push_if(vm.can_import, || {
+        header_button(
             "import-connections",
             "empty-import-connections-button",
             t("common.importConnections"),
             false,
             &host.on_import,
-        ));
-    }
+        )
+    });
     header = header.child(header_button(
         "connection-new",
         "empty-new-connection-button",

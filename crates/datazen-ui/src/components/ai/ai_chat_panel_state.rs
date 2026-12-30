@@ -205,66 +205,24 @@ impl AiChatPanelState {
         state
     }
 
-    pub fn db_session_id(&self) -> &str {
-        &self.db_session_id
-    }
-
-    pub fn database(&self) -> Option<&str> {
-        self.database.as_deref()
-    }
-
-    pub fn database_type(&self) -> Option<&str> {
-        self.database_type.as_deref()
-    }
-
-    pub fn sql_dialect(&self) -> Option<&str> {
-        self.sql_dialect.as_deref()
-    }
-
-    pub fn connection_id(&self) -> Option<&str> {
-        self.connection_id.as_deref()
-    }
-
-    pub fn editor_session_id(&self) -> Option<&str> {
-        self.editor_session_id.as_deref()
-    }
-
-    pub fn memory_scope(&self) -> AiMemoryScope {
-        self.memory_scope
-    }
-
-    pub fn memory_enabled(&self) -> bool {
-        self.memory_enabled
-    }
-
-    pub fn kv_key_name(&self) -> Option<&str> {
-        self.kv_key_name.as_deref()
-    }
-
-    pub fn is_configured(&self) -> bool {
-        self.is_configured
-    }
-
-    /// The live session key, `None` until [`AiChatPanelState::ensure_session`]
-    /// first runs (`chatSession` is `undefined` before `initChat`).
-    pub fn session_key(&self) -> Option<&str> {
-        self.session_key.as_deref()
-    }
-
-    pub fn request_id(&self) -> Option<&str> {
-        self.request_id.as_deref()
-    }
-
-    pub fn header(&self) -> &AiChatHeaderState {
-        &self.header
-    }
-
-    pub fn list(&self) -> &AiChatMessageListState {
-        &self.list
-    }
-
-    pub fn area(&self) -> &AiChatInputAreaState {
-        &self.area
+    crate::state_macros::getters! {
+        pub db_session_id: &str => borrow;
+        pub database: Option<&str> => as_deref;
+        pub database_type: Option<&str> => as_deref;
+        pub sql_dialect: Option<&str> => as_deref;
+        pub connection_id: Option<&str> => as_deref;
+        pub editor_session_id: Option<&str> => as_deref;
+        pub memory_scope: AiMemoryScope;
+        pub memory_enabled: bool;
+        pub kv_key_name: Option<&str> => as_deref;
+        pub is_configured: bool;
+        /// The live session key, `None` until [`AiChatPanelState::ensure_session`]
+        /// first runs (`chatSession` is `undefined` before `initChat`).
+        pub session_key: Option<&str> => as_deref;
+        pub request_id: Option<&str> => as_deref;
+        pub header: &AiChatHeaderState => borrow;
+        pub list: &AiChatMessageListState => borrow;
+        pub area: &AiChatInputAreaState => borrow;
     }
 
     pub fn header_mut(&mut self) -> &mut AiChatHeaderState {
@@ -287,20 +245,11 @@ impl AiChatPanelState {
         std::mem::take(&mut self.cancelled_request_ids)
     }
 
-    pub fn sent_messages(&self) -> &[AiSentMessage] {
-        &self.sent_messages
-    }
-
-    pub fn consumed_draft_ids(&self) -> &[String] {
-        &self.consumed_draft_ids
-    }
-
-    pub fn cancelled_request_ids(&self) -> &[String] {
-        &self.cancelled_request_ids
-    }
-
-    pub fn memory_create_requests(&self) -> &[AiMemoryCreateRequest] {
-        &self.memory_create_requests
+    crate::state_macros::getters! {
+        pub sent_messages: &[AiSentMessage] => borrow;
+        pub consumed_draft_ids: &[String] => borrow;
+        pub cancelled_request_ids: &[String] => borrow;
+        pub memory_create_requests: &[AiMemoryCreateRequest] => borrow;
     }
 
     /// Drain the explicit Remember actions for the host effect runner. The

@@ -17,16 +17,10 @@
 //! No new colors: every surface/ink/swatch comes from `kit(dark)` tokens. The
 //! `Sparkles` glyph comes from the icon registry.
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-
-use crate::i18n::t;
 use crate::icons::ICON_SPARKLES;
-use crate::ui::kit::{kit, KitBorder};
-use rune_kit::ButtonVariant;
 
 pub const ROOT_KEY: &str = "er-diagram-legend";
 pub const DECLARED_KEY: &str = "er-legend-declared";

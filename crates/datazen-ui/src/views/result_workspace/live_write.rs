@@ -1,12 +1,9 @@
 //! Pending edits belong to one retained result and use original row coordinates.
 use crate::state_def::result_edits::EditJob;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use crate::ui::{dialog::on_activate, kit::kit};
 use crate::views::pending_plan_dialog;
 use crate::{i18n::t, AppState};
-use rune::{El, Tx};
-use rune_kit::ButtonVariant;
 
 const PREVIEW_TRIGGER: &str = "result-edit-preview";
 
@@ -92,13 +89,11 @@ pub(crate) fn pending_bar(state: &AppState, dark: bool) -> Option<El> {
             "result-edit-rollback".into(),
             rollback,
         ));
-    if previewing {
-        bar = bar.child(
-            styled_text(t("common.loading"), kit.ty.text_xsmall, kit.c.text_muted)
-                .key("result-edit-preview-loading")
-                .role("status"),
-        );
-    }
+    bar.push_if(previewing, || {
+        styled_text(t("common.loading"), kit.ty.text_xsmall, kit.c.text_muted)
+            .key("result-edit-preview-loading")
+            .role("status")
+    });
     Some(bar)
 }
 

@@ -4,18 +4,12 @@
 //! The Navigator host binds context menus and drag gestures to the rendered
 //! rows. ARIA level and visual indent remain independent during search.
 
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{icon, row, text, El, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_BRACES, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_EYE, ICON_FOLDER,
     ICON_FOLDER_OPEN, ICON_HASH, ICON_PLUS, ICON_SHAPES, ICON_TABLE_2, ICON_X, ICON_ZAP,
 };
-use crate::ui::kit::kit;
 
 use super::types::NAVIGATOR_ROW_HEIGHT;
 
@@ -115,9 +109,7 @@ pub fn navigator_tree_row<S: 'static>(
         |key: &str, label: &str, fill| tree_item(vm, key, label, fill, dark, host.drop_marker);
     let node = |key: &str, name: &str, fill, expanded: Option<bool>, glyph: El| {
         let mut el = item(key, name, fill).child(marker("schema-tree-node"));
-        if let Some(open) = expanded {
-            el = el.child(chevron(open, k));
-        }
+        el.push_some(expanded, |open| chevron(open, k));
         el.child(glyph).child(
             styled_text(name.to_owned(), body, palette.fg_secondary)
                 .min_w(0.0)
@@ -299,8 +291,7 @@ pub fn navigator_tree_row<S: 'static>(
                         } else {
                             palette.fg_secondary
                         })
-                        .min_w(0.0)
-                        .grow(1.0)
+                        .flex_width()
                         .truncate(),
                 )
                 .children(
@@ -496,17 +487,14 @@ pub fn navigator_tree_row<S: 'static>(
                 )
                 .child(
                     styled_text(db_name.clone(), body, palette.fg_secondary)
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .truncate(),
                 );
-            if let Some(count) = host.kv_count {
-                el = el.child(
-                    styled_text(format!("({count})"), small, palette.fg_muted)
-                        .key(format!("kv-db-count-{db_name}"))
-                        .shrink(),
-                );
-            }
+            el.push_some(host.kv_count, |count| {
+                styled_text(format!("({count})"), small, palette.fg_muted)
+                    .key(format!("kv-db-count-{db_name}"))
+                    .shrink()
+            });
             host.press(el, || RowAction::SelectKvDb {
                 connection_id: connection_id.clone(),
                 db_name: db_name.clone(),

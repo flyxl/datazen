@@ -71,18 +71,15 @@
 //! | iframe (React `wapp-iframe`, React key `${tab.key}#${nonce}`) | `-iframe`, with `#<nonce>` suffixed from the first reload on (the remount identity) |
 //! | missing block / failure text / retry button | `-missing`, `-missing-failed`, `-retry` (React `wapp-shell-retry`) |
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, el, row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::el;
 
-use crate::i18n::t;
 use crate::icons::ICON_ROTATE_CW;
 use crate::ui::badge::{Badge, BadgeTone};
-use crate::ui::kit::kit;
 use crate::ui::palette;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::wapp_icon::{strip_leading_dot_slash, WappIcon, WappIconImages, WappIconState};
@@ -422,29 +419,17 @@ impl WappPageShellState {
         }
     }
 
-    /// The current entry phase (the render's branch input).
-    pub fn phase(&self) -> &EntryPhase {
-        &self.phase
-    }
-
-    /// Whether the failure/recovery rows show.
-    pub fn failed(&self) -> bool {
-        self.failed
-    }
-
-    /// Whether the frame signalled load.
-    pub fn loaded(&self) -> bool {
-        self.loaded
-    }
-
-    /// The reload count (the iframe's remount identity).
-    pub fn reload_nonce(&self) -> u32 {
-        self.reload_nonce
-    }
-
-    /// Whether the tab has ever been active (the lazy-mount latch).
-    pub fn ever_activated(&self) -> bool {
-        self.ever_activated
+    crate::state_macros::getters! {
+        /// The current entry phase (the render's branch input).
+        pub phase: &EntryPhase => borrow;
+        /// Whether the failure/recovery rows show.
+        pub failed: bool;
+        /// Whether the frame signalled load.
+        pub loaded: bool;
+        /// The reload count (the iframe's remount identity).
+        pub reload_nonce: u32;
+        /// Whether the tab has ever been active (the lazy-mount latch).
+        pub ever_activated: bool;
     }
 }
 
@@ -509,8 +494,7 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
             // the shell fills the slot the host mounts it in (the stacking
             // is the workspace-tabs host's concern; the seam note above).
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .fill(k.c.bg_base)
             .child(self.header(k, dark, &root_key))
             .child(self.body(k, dark, &root_key));
@@ -674,7 +658,7 @@ impl<'a, S: 'static> WappPageShell<'a, S> {
             .icon(&ICON_ROTATE_CW);
         if let Some(lens) = &self.lens {
             let lens = Rc::clone(lens);
-            button = button.on_press_tx(move |state: &mut S, tx: &mut Tx| lens(state).reload(tx));
+            button = button.on_press(move |state: &mut S, tx: &mut Tx| lens(state).reload(tx));
         }
         button.build_keyed(k, key).shrink()
     }

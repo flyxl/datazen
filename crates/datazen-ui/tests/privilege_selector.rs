@@ -144,7 +144,10 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
 /// The kit checkbox's check mark: opacity 1 when on, 0 when off. The
 /// mark key is the kit's own (unprefixed), so this only pins one
 /// checkbox at a time — single-privilege scenes below.
-fn a11y_node<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn a11y_node<'a>(
+    tree: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if tree["key"] == key {
         return Some(tree);
     }

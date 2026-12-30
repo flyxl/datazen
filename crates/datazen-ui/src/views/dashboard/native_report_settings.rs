@@ -7,7 +7,7 @@ use crate::{
     state_def::AppState,
 };
 use datazen_ui_api::{
-    dashboard_types::{AlertRule, RefreshMode, RefreshPolicy, ViewMode},
+    dashboard_types::ViewMode,
     native_dashboard_sql_add::DatabaseOptions,
     native_dashboard_widget_edit::{
         EditReport, EditorDetails, EditorSource, LeaseId, SqlSource, Target,
@@ -17,15 +17,10 @@ use rune::{El, TextEdit};
 use rune_kit::{CodeEditor, Kit};
 
 use super::super::widget_editor_drawer::{
-    AlertMetricVm, AlertOperatorVm, AlertRuleVm, ConnectionOptionVm, WidgetDraftVm,
-    WidgetEditorDrawer, WidgetEditorDrawerState,
+    ConnectionOptionVm, WidgetDraftVm, WidgetEditorDrawer, WidgetEditorDrawerState,
 };
 use super::{
-    super::{
-        chart_widget_tile::TileViewMode,
-        dashboard_panel::{HiddenSqlVm, RefreshModeVm, RefreshPolicyVm},
-        query_result_chart,
-    },
+    super::{dashboard_panel::HiddenSqlVm, query_result_chart},
     Draft, PresentationDraft,
 };
 
@@ -70,19 +65,12 @@ impl Settings {
             id: target.widget_id.clone(),
             title: title.to_owned(),
             workflow_id: target.workflow_id.clone(),
-            view_mode: if view_mode == ViewMode::Chart {
-                TileViewMode::Chart
-            } else {
-                TileViewMode::Table
-            },
-            chart_config: original_chart.as_ref().map(query_result_chart::render_vm),
+            view_mode,
+            chart_config: original_chart.clone(),
             layout: Default::default(),
-            refresh: RefreshPolicyVm {
-                mode: RefreshModeVm::from_str(details.refresh.mode.as_str()),
-                refresh_sec: details.refresh.refresh_sec,
-            },
+            refresh: details.refresh,
             enabled: details.enabled,
-            alert: details.alert.as_ref().map(alert_vm),
+            alert: details.alert.clone(),
         };
         let mut form = WidgetEditorDrawerState::default();
         form.begin_open(
@@ -151,7 +139,7 @@ impl Settings {
             match state.desktop.native_dashboard_schedule_grant(target) {
                 Ok(Some(grant)) => {
                     form.monitor
-                        .deliver_grant(grant_vm(grant), form.monitor.request_epoch);
+                        .deliver_grant(grant, form.monitor.request_epoch);
                 }
                 Ok(None) => {}
                 Err(error) => {
@@ -235,20 +223,22 @@ impl Settings {
             }
             None => None,
         };
-        let alert = match payload.alert {
-            Some(rule) => Some(alert_rule(rule)?),
-            None => None,
-        };
+        let alert = payload.widget.alert;
+        if alert
+            .as_ref()
+            .is_some_and(|rule| !rule.threshold.is_finite())
+        {
+            return None;
+        }
         let chart_config =
             payload
                 .widget
                 .chart_config
-                .as_ref()
                 .map(|next| match self.original_chart.as_ref() {
                     Some(old) => {
-                        query_result_chart::config_update(old, next).unwrap_or_else(|| old.clone())
+                        query_result_chart::config_update(old, &next).unwrap_or_else(|| old.clone())
                     }
-                    None => query_result_chart::to_api_config(next),
+                    None => query_result_chart::new_chart_config(next),
                 });
         Some(EditReport {
             lease,
@@ -256,52 +246,16 @@ impl Settings {
             title: payload.widget.title,
             original_sql: self.original_sql.clone(),
             sql,
-            refresh: RefreshPolicy {
-                mode: match payload.widget.refresh.mode {
-                    RefreshModeVm::Manual => RefreshMode::Manual,
-                    RefreshModeVm::OnOpen => RefreshMode::OnOpen,
-                    RefreshModeVm::Interval => RefreshMode::Interval,
-                },
-                refresh_sec: payload.widget.refresh.refresh_sec,
-            },
+            refresh: payload.widget.refresh,
             enabled: payload.widget.enabled,
             alert,
             chart_config,
             display: retained.then_some(match payload.widget.view_mode {
-                TileViewMode::Chart => super::Display::Chart,
-                TileViewMode::Table => super::Display::Table,
+                ViewMode::Chart => super::Display::Chart,
+                ViewMode::Table => super::Display::Table,
             }),
         })
     }
-}
-
-fn alert_vm(rule: &AlertRule) -> AlertRuleVm {
-    AlertRuleVm {
-        metric: AlertMetricVm {
-            kind: rule.metric.kind.as_str().to_owned(),
-            column: rule.metric.column.clone(),
-            agg: rule.metric.agg.map(|agg| agg.as_str().to_owned()),
-        },
-        op: AlertOperatorVm::from_str(rule.op.as_str()),
-        threshold: rule.threshold,
-        cooldown_sec: rule.cooldown_sec,
-        channels: rule
-            .channels
-            .iter()
-            .map(|ch| ch.as_str().to_owned())
-            .collect(),
-    }
-}
-
-fn alert_rule(rule: AlertRuleVm) -> Option<AlertRule> {
-    if !rule.threshold.is_finite() {
-        return None;
-    }
-    serde_json::from_value(serde_json::json!({
-        "metric": { "kind": rule.metric.kind, "column": rule.metric.column, "agg": rule.metric.agg },
-        "op": rule.op.as_str(), "threshold": rule.threshold, "cooldownSec": rule.cooldown_sec,
-        "channels": rule.channels,
-    })).ok()
 }
 
 fn settings_for(edit: &mut super::WidgetEdit, serial: u64) -> Option<&mut Settings> {
@@ -313,15 +267,6 @@ fn settings_for(edit: &mut super::WidgetEdit, serial: u64) -> Option<&mut Settin
 
 fn current(state: &mut AppState, serial: u64) -> Option<&mut Settings> {
     settings_for(&mut state.native_dashboard_selection.widget_edit, serial)
-}
-
-fn grant_vm(
-    grant: datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant,
-) -> super::super::monitor_schedule_authorization::MonitorGrantVm {
-    super::super::monitor_schedule_authorization::MonitorGrantVm {
-        expires_at: grant.expires_at,
-        revoked: grant.revoked,
-    }
 }
 
 fn schedule_error(
@@ -361,10 +306,7 @@ fn change_authorization(state: &mut AppState, serial: u64, revoke: bool) {
         return;
     };
     match result {
-        Ok(Some(grant)) => settings
-            .form
-            .monitor
-            .change_resolved_with_grant(grant_vm(grant)),
+        Ok(Some(grant)) => settings.form.monitor.change_resolved_with_grant(grant),
         Ok(None) => settings.form.monitor.change_resolved_revoked(),
         Err(error) => settings.form.monitor.change_failed(
             crate::i18n::translate_for_view(None, language, schedule_error(error)).to_owned(),

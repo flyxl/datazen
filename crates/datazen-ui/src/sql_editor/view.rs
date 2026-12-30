@@ -1,3 +1,4 @@
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{col, row, text, El, Key, KeyEvent, Span, TextStyle, Tx};
 
@@ -148,25 +149,26 @@ pub(super) fn completion_list(
                     ink.alpha(0.75),
                 )
                 .key(format!("sql-completion-detail-{index}"))
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
             );
         }
-        list = list.child(option.on_press_tx(move |state: &mut crate::AppState, tx| {
-            if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
-                && state.catalog_completion_current()
-                && state.sql.completion_scope() == scope.as_ref()
-                && state.sql.alias_completion_serial() == alias_serial
-                && state.sql.completion_items().get(index) == Some(&label)
-                && state.sql.composition().is_none()
-            {
-                state.sql.completion_accept_index(index);
-                state.sql.focus();
-                tx.focus(super::QUERY_EDITOR, false);
-                super::reveal_query_byte(state, tx, state.sql.main_head(), false);
-            }
-        }));
+        list = list.child(option.on_press(
+            move |state: &mut crate::AppState, tx: &mut rune::Tx| {
+                if std::rc::Rc::ptr_eq(&identity, &state.sql.identity)
+                    && state.catalog_completion_current()
+                    && state.sql.completion_scope() == scope.as_ref()
+                    && state.sql.alias_completion_serial() == alias_serial
+                    && state.sql.completion_items().get(index) == Some(&label)
+                    && state.sql.composition().is_none()
+                {
+                    state.sql.completion_accept_index(index);
+                    state.sql.focus();
+                    tx.focus(super::QUERY_EDITOR, false);
+                    super::reveal_query_byte(state, tx, state.sql.main_head(), false);
+                }
+            },
+        ));
     }
     list
 }

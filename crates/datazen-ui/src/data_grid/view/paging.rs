@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::layout;
 use crate::ui::typography::styled_text;
+use crate::{constants::PAGE_SIZE_OPTIONS, AppState};
 /// Range of rows actually delivered on this page. Unknown/estimated totals
 /// never invent a range or an exact count; empty pages have no start offset.
 fn delivered_row_range(page: u32, per_page: u32, rows: u32) -> (u64, u64) {
@@ -47,77 +48,55 @@ pub(super) fn table_data_pager(
                 .truncate()
                 .help(range),
         );
-    if !live_table && state.selected_bound_table().is_none() && grid.read_only_reason().is_none() {
-        summary = summary.child(table_commit_button(ink)).child(
-            row()
-                .key("rollback-staged")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(crate::ui::BUTTON_RADIUS)
-                .child(styled_text(t("tableData.rollback"), label_style(), ink))
-                .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
-        );
-    }
-    let prev_enabled =
-        !state.table_page_size_change_in_flight() && grid.has_page() && grid.page() > 0;
-    let next_enabled = state.can_next_table_page();
+    summary = with_edit_actions(summary, state, live_table, ink);
     let k = crate::ui::kit::kit(dark);
-    let step =
-        |id: &'static str, glyph: &'static rune::Icon, label: &'static str, enabled: bool| {
-            row()
-                .key(id)
-                .role("button")
-                .label(label)
-                .help(label)
-                .disabled(!enabled)
-                .w(32.0)
-                .min_w(32.0)
-                .h(32.0)
-                .center()
-                .radius(crate::ui::BUTTON_RADIUS)
-                .border(
-                    1.0,
-                    if enabled {
-                        k.c.border_base
-                    } else {
-                        k.c.border_base.alpha(0.50)
-                    },
-                )
-                .child(rune::icon(glyph, 16.0).color(if enabled { ink } else { muted.alpha(0.50) }))
-        };
+    let step = |id: &'static str,
+                glyph: &'static rune::Icon,
+                label: &'static str,
+                enabled: bool,
+                action: fn(&mut AppState)| {
+        let button = row()
+            .key(id)
+            .role("button")
+            .label(label)
+            .help(label)
+            .disabled(!enabled)
+            .w(32.0)
+            .min_w(32.0)
+            .h(32.0)
+            .center()
+            .radius(crate::ui::BUTTON_RADIUS)
+            .border(
+                1.0,
+                if enabled {
+                    k.c.border_base
+                } else {
+                    k.c.border_base.alpha(0.50)
+                },
+            )
+            .child(rune::icon(glyph, 16.0).color(if enabled { ink } else { muted.alpha(0.50) }));
+        if enabled {
+            crate::ui::dialog::on_activate(button.focusable(true), id.into(), move |state, _| {
+                action(state)
+            })
+        } else {
+            button
+        }
+    };
     let prev = step(
         "page-prev",
         &crate::icons::ICON_CHEVRON_LEFT,
         t("pagination.prev"),
-        prev_enabled,
+        state.can_prev_table_page(),
+        AppState::prev_table_page,
     );
-    let prev = if prev_enabled {
-        crate::ui::dialog::focused_enter(
-            prev.focusable(true)
-                .on_press(crate::AppState::prev_table_page),
-            "page-prev".into(),
-            |state: &mut crate::AppState, _| state.prev_table_page(),
-        )
-    } else {
-        prev
-    };
     let next = step(
         "page-next",
         &crate::icons::ICON_CHEVRON_RIGHT,
         t("pagination.next"),
-        next_enabled,
+        state.can_next_table_page(),
+        AppState::next_table_page,
     );
-    let next = if next_enabled {
-        crate::ui::dialog::focused_enter(
-            next.focusable(true)
-                .on_press(crate::AppState::next_table_page),
-            "page-next".into(),
-            |state: &mut crate::AppState, _| state.next_table_page(),
-        )
-    } else {
-        next
-    };
     let page_label = if fits_empty_page_label(grid.row_count(), grid.rows, grid.page()) {
         t("hub.pages").replace("{n}", "1").replace("{total}", "1")
     } else {
@@ -171,26 +150,18 @@ fn table_page_size_control(
         return readout();
     };
     let (tab, session, read) = lease;
-    let enabled = state.table_loading.is_none()
-        && state.commit_loading.is_none()
-        && !state.grid.is_editing()
-        && state.grid.dirty_cells() == 0;
-    if !enabled {
+    if !state.table_page_size_editable() {
         return readout();
     }
-    let labels = ["25", "50", "100", "200", "500"];
+    static LABELS: std::sync::LazyLock<[String; PAGE_SIZE_OPTIONS.len()]> =
+        std::sync::LazyLock::new(|| PAGE_SIZE_OPTIONS.map(|size| size.to_string()));
     let current = state.grid.page_size().to_string();
     let toggle = move |s: &mut crate::AppState| {
-        if s.table_page_size_control_owner() == Some(lease)
-            && s.table_loading.is_none()
-            && s.commit_loading.is_none()
-            && !s.grid.is_editing()
-            && s.grid.dirty_cells() == 0
-        {
+        if s.table_page_size_control_owner() == Some(lease) && s.table_page_size_editable() {
             s.table_page_size_picker = (s.table_page_size_picker != Some(lease)).then_some(lease);
         }
     };
-    let select = rune_kit::Select::new(KEY, &labels)
+    let select = rune_kit::Select::new(KEY, LABELS.as_slice())
         .width(92.0)
         .appearance(rune_kit::SelectAppearance::Field)
         .label(t("pagination.perPage"))
@@ -276,66 +247,51 @@ pub(super) fn footer(
 ) -> El {
     let grid = &state.grid;
     let mut footer = layout::full_row("grid-footer").h(28.0).gap(8.0).center_y();
-    if state.commit_loading.is_some() {
-        footer = footer.child(
-            row()
-                .key("commit-loading")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .child(text("Saving…").font(label_style()).color(muted)),
-        );
+    let loading = if state.commit_loading.is_some() {
+        Some(("commit-loading", "Saving…"))
     } else if state.table_loading.is_some() {
-        footer = footer.child(
-            row()
-                .key("table-loading")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .child(text(t("common.loading")).font(label_style()).color(muted)),
-        );
-    }
-    let next_enabled = state.can_next_table_page();
-    let next = row()
-        .key("page-next")
-        .role("button")
-        .disabled(!next_enabled)
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .child(
-            text("Next ›")
-                .font(label_style())
-                .color(if next_enabled { ink } else { muted }),
-        );
-    let next = if next_enabled {
-        next.on_press(|state: &mut crate::AppState| state.next_table_page())
+        Some(("table-loading", t("common.loading")))
     } else {
-        next
+        None
     };
-    let prev_blocked = state.table_page_size_change_in_flight();
-    let prev = row()
-        .key("page-prev")
-        .role("button")
-        .label(t("pagination.prev"))
-        .disabled(prev_blocked)
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .child(
-            text("‹ Prev")
-                .font(label_style())
-                .color(if prev_blocked { muted } else { ink }),
-        );
-    let prev = if prev_blocked {
-        prev
-    } else {
-        prev.on_press(|state: &mut crate::AppState| state.prev_table_page())
+    footer.push_some(loading, |(key, message)| {
+        row()
+            .key(key)
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .child(styled_text(message, label_style(), muted))
+    });
+    let step = |key: &str, label: &str, enabled: bool, action: fn(&mut AppState)| {
+        let button = compact_button(key)
+            .role("button")
+            .disabled(!enabled)
+            .child(styled_text(
+                label,
+                label_style(),
+                if enabled { ink } else { muted },
+            ));
+        if enabled {
+            button.on_press(action)
+        } else {
+            button
+        }
     };
+    // The text pager keeps Previous available on page one. Dispatch still checks the page.
+    let prev = step(
+        "page-prev",
+        "‹ Prev",
+        !state.table_page_size_change_in_flight(),
+        AppState::prev_table_page,
+    )
+    .label(t("pagination.prev"));
+    let next = step(
+        "page-next",
+        "Next ›",
+        state.can_next_table_page(),
+        AppState::next_table_page,
+    );
     footer = footer
         .child(prev)
         .child(styled_text(table_page_text(grid), label_style(), muted).key("grid-page-label"))
@@ -353,32 +309,28 @@ pub(super) fn footer(
                 muted,
             )
         });
-    if live_table || state.selected_bound_table().is_some() || grid.read_only_reason().is_some() {
-        return footer;
-    }
-    footer = footer.child(table_commit_button(ink)).child(
-        row()
-            .key("rollback-staged")
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .child(text(t("tableData.rollback")).font(label_style()).color(ink))
-            .on_press(|state: &mut crate::AppState| state.rollback_staged_edits()),
-    );
-    footer
+    with_edit_actions(footer, state, live_table, ink)
 }
 
-fn table_commit_button(ink: rune::Color) -> El {
+fn with_edit_actions(parent: El, state: &AppState, live_table: bool, ink: rune::Color) -> El {
+    if live_table
+        || state.selected_bound_table().is_some()
+        || state.grid.read_only_reason().is_some()
+    {
+        return parent;
+    }
     let label = t("tableData.commit");
-    crate::ui::dialog::on_activate(
-        crate::ui::button::action("commit-staged", label)
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .child(text(label).font(label_style()).color(ink)),
+    let commit = crate::ui::dialog::on_activate(
+        compact_button("commit-staged")
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .child(styled_text(label, label_style(), ink)),
         "commit-staged".into(),
-        crate::AppState::request_table_commit,
-    )
+        AppState::request_table_commit,
+    );
+    let rollback = compact_button("rollback-staged")
+        .child(styled_text(t("tableData.rollback"), label_style(), ink))
+        .on_press(AppState::rollback_staged_edits);
+    parent.child(commit).child(rollback)
 }

@@ -1,10 +1,7 @@
 //! Settings navigation and active section composition.
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use crate::{i18n::t, state_def::AppState, types::Section};
+use crate::ui::prelude::*;
+use crate::{i18n::t, state_def::AppState};
 use rune::tok::{self};
-use rune::{col, row, text, El};
 
 // The windows/settings/ai subtree port (T015: AiContextSettings). One mod
 // line per ported React file; the ai/ directory mirrors the React layout.
@@ -224,7 +221,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
 fn save_native_behavior_field(state: &mut AppState, field: settings_content_state::SettingsField) {
     use settings_content_state::SettingsField;
 
-    if state.active != Section::Settings || state.settings_section() != "behavior" {
+    if !state.in_settings_section("behavior") {
         return;
     }
     let result = match &field {
@@ -332,66 +329,49 @@ fn settings_content(
 fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let k = crate::ui::kit::kit(dark);
     let mut overlays = Vec::new();
-    let heading = settings_ui::section_title(
-        &k,
-        &mut overlays,
-        "settings-live-editor-title".into(),
-        t("settings.editor"),
-        None,
-    );
-    let font_size = font_size_row(state, dark, &k, &mut overlays);
+    let heading = settings_ui::plain_title(k, "settings-live-editor-title", t("settings.editor"));
+    let font_size = font_size_row(state, dark, k, &mut overlays);
     let soft_wrap = state.native_editor_soft_wrap_policy().map(|checked| {
         settings_ui::toggle_row(
-            &k,
+            k,
             &mut overlays,
-            settings_ui::ToggleRow {
-                key: "settings-editor-soft-wrap".to_owned(),
-                label: t("settings.editorSoftWrap"),
-                hint: Some(t("settings.editorSoftWrapHint")),
+            settings_ui::ToggleRow::new(
+                "settings-editor-soft-wrap",
+                t("settings.editorSoftWrap"),
                 checked,
-                disabled: false,
-            },
+            )
+            .hint(t("settings.editorSoftWrapHint")),
             std::rc::Rc::new(AppState::save_native_editor_soft_wrap),
         )
     });
     layout::stack("settings-section-editor", 20.0)
         .child(heading)
         .child(font_size)
-        .child(editor_syntax_live::font_family_row(
-            state,
-            &k,
-            &mut overlays,
-        ))
-        .child(editor_syntax_live::row(state, dark, &k, &mut overlays))
+        .child(editor_syntax_live::font_family_row(state, k, &mut overlays))
+        .child(editor_syntax_live::row(state, dark, k, &mut overlays))
         .child(editor_syntax_live::completion_quote_policy_row(
             state,
-            &k,
+            k,
             &mut overlays,
         ))
         .child(editor_syntax_live::completion_include_table_prefix_row(
             state,
-            &k,
+            k,
             &mut overlays,
         ))
         .children(state.desktop.native_fk_prediction().map(|preference| {
             settings_ui::toggle_row(
-                &k,
+                k,
                 &mut overlays,
-                settings_ui::ToggleRow {
-                    key: "settings-toggle-enableFkPrediction".into(),
-                    label: t("settings.enableFkPrediction"),
-                    hint: Some(t("settings.enableFkPredictionHint")),
-                    checked: preference.enabled,
-                    disabled: false,
-                },
+                settings_ui::ToggleRow::fk_prediction(preference.enabled),
                 std::rc::Rc::new(move |state: &mut AppState, enabled| {
-                    if state.active == Section::Settings && state.settings_section() == "editor" {
+                    if state.in_settings_section("editor") {
                         state.settings_error = state.save_fk_prediction(preference, enabled).err();
                     }
                 }),
             )
         }))
-        .children(editor_keymap_live::view(state, &k, &mut overlays))
+        .children(editor_keymap_live::view(state, k, &mut overlays))
         .children(
             state
                 .settings_error
@@ -399,7 +379,7 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .map(|_| settings_error_row(state, theme)),
         )
         // The custom list uses the native name/SQL store for Add, Edit and Delete.
-        .child(snippet_add_live::section(state, &k))
+        .child(snippet_add_live::section(state, k))
         // This Native-only preference follows every row shared with React.
         .children(soft_wrap)
         .children(overlays)
@@ -426,7 +406,7 @@ fn font_size_row(state: &AppState, dark: bool, k: &rune_kit::Kit, overlays: &mut
         label,
         None,
         layout::aligned_row("settings-font-size-slider", 12.0)
-            .child(col().grow(1.0).min_w(0.0).child(slider))
+            .child(col().flex_width().child(slider))
             .child(
                 row().w(48.0).justify_end().child(
                     k.muted_text(format!("{size}px"), typography::BODY)
@@ -469,7 +449,6 @@ fn settings_error_row(state: &AppState, theme: tok::Theme) -> El {
 }
 
 fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
-    use crate::types::Section;
     use datazen_ui_api::NativeMcpLaunchPermission as P;
     use rune_kit::Button;
     let permission = state.native_mcp_launch_permission;
@@ -494,8 +473,7 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .build(&k)
                 .key("native-mcp-refresh")
                 .on_press(|state: &mut AppState| {
-                    if state.active == Section::Settings && state.settings_section() == "mcpServer"
-                    {
+                    if state.in_settings_section("mcpServer") {
                         state.native_mcp_launch_permission =
                             state.desktop.native_mcp_launch_permission();
                         state.native_mcp_launch_saved = None;
@@ -517,8 +495,7 @@ fn mcp_launch_controls(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 "native-mcp-disable"
             })
             .on_press(move |state: &mut AppState| {
-                if state.active != Section::Settings
-                    || state.settings_section() != "mcpServer"
+                if !state.in_settings_section("mcpServer")
                     || state.native_mcp_launch_permission != permission
                 {
                     return;

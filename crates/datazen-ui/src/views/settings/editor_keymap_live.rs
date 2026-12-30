@@ -4,14 +4,11 @@
 //! the React SettingsContent port. This module only binds that migrated UI to
 //! the Native settings store and its six runtime actions.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{
     format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, KeymapAction,
     KeymapPreset, KEYMAP_ACTIONS,
 };
-use rune::{col, row, El, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
 
 use super::{
     editor_syntax_live::{editor_select, stock_select_trigger},
@@ -29,8 +26,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
     let field = keymap_select(settings.preset.as_str()).label(t("settings.keymap.preset"));
     let select = editor_select(state, SettingsSelect::KeymapPreset, field).on_choose(
         |state: &mut AppState, value: &str, _tx: &mut rune::Tx| {
-            if state.active != crate::types::Section::Settings
-                || state.settings_section() != "editor"
+            if !state.in_settings_section("editor")
                 || state.settings_content.open_select != Some(SettingsSelect::KeymapPreset)
             {
                 return;
@@ -62,8 +58,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
         heading = heading.child(
             button::small(t("settings.keymap.resetCustom"), ButtonVariant::Ghost)
                 .on_press(|state: &mut AppState| {
-                    if state.active != crate::types::Section::Settings
-                        || state.settings_section() != "editor"
+                    if !state.in_settings_section("editor")
                         || state.settings_content.open_select.is_some()
                     {
                         return;
@@ -87,7 +82,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
         let label = t(label_key);
         let edit = state.settings_content.keymap_edit(action.as_str());
         let action_id = action.as_str();
-        let field = TextField::new(format!("settings-keymap-input-{action_id}"), edit)
+        let field = TextField::standard(format!("settings-keymap-input-{action_id}"), edit)
             .label(label)
             .width(128.0)
             .text_style(KEYMAP_INPUT_TEXT)
@@ -108,9 +103,7 @@ pub(super) fn view(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> Optio
                 true
             })
             .on_submit::<AppState>(move |state, _tx| {
-                if state.active != crate::types::Section::Settings
-                    || state.settings_section() != "editor"
-                {
+                if !state.in_settings_section("editor") {
                     return;
                 }
                 let input = state.settings_content.keymap_edit(action_id).text.clone();

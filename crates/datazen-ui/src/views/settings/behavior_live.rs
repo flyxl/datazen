@@ -1,19 +1,14 @@
 //! Behavior's confirmed cleanup of local workflow run history.
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+#[cfg(test)]
+use crate::types::Section;
+use crate::ui::prelude::*;
 use crate::views::settings::settings_ui::plain_row;
 use chrono::{Duration, SecondsFormat, Utc};
-use rune::{row, text, El, Key, KeyEvent, Mods, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{Key, KeyEvent, Mods, TextEdit};
 
 use super::setting_hint::SettingHint;
 use super::settings_ui::{plain_title, setting_row};
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::types::Section;
 use crate::ui::{dialog::Dialog, field::TextField, kit::kit, toggle::Checkbox};
 
 const PRESETS: [(u32, &str); 3] = [
@@ -46,7 +41,7 @@ enum Feedback {
     Error,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     #[derive(Clone, PartialEq)]
     pub(crate) struct WorkflowRetention {
         selected: bool = true,
@@ -68,8 +63,7 @@ impl WorkflowRetention {
 }
 
 fn is_current(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "behavior"
+    state.in_settings_section("behavior")
         && state.desktop.supports_native_workflow_retention()
         && Scope::active(state).is_none()
 }
@@ -330,11 +324,10 @@ pub(crate) fn retention_view(state: &AppState, dark: bool) -> El {
         t("settings.dataCleanup.retention"),
     );
     let custom_label = t("settings.dataCleanup.customDays");
-    let mut custom = TextField::new("data-cleanup-custom-days", &form.custom_days)
+    let mut custom = TextField::standard("data-cleanup-custom-days", &form.custom_days)
         .height(36.0)
         .width(96.0)
         .pad_x(12.0)
-        .framed(k, k.radius.md, k.c.surface_base)
         .text_style(LABEL)
         .label(custom_label)
         .on_edit(|s: &mut AppState| &mut s.settings_content.workflow_retention.custom_days)
@@ -449,11 +442,9 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         "data-cleanup-workflow-confirm",
         t("settings.dataCleanup.confirmTitle"),
     )
-    .open(true)
-    .open_epoch(epoch)
+    .open_at(epoch)
     .width(CLEANUP_CONFIRM_WIDTH)
-    .fit()
-    .body_max_height(180.0)
+    .fit_body(180.0)
     .on_close(move |s: &mut AppState| answer(s, epoch, false))
     .child(
         k.muted_text(message, LABEL)

@@ -17,8 +17,8 @@ use crate::{
         dialog::Dialog,
     },
     views::privilege_view::{
-        grant_dialog, privilege_view, GrantDialogVm, PrivilegeAction, PrivilegeGrantVm,
-        PrivilegeHostPort, PrivilegeVm, ViewMode,
+        grant_dialog, privilege_view, GrantDialogVm, PrivilegeAction, PrivilegeHostPort,
+        PrivilegeVm, ViewMode,
     },
 };
 
@@ -121,15 +121,7 @@ pub(super) fn poll(state: &mut AppState) -> bool {
     state.navigator_objects.grant.submitting = false;
     match reply {
         Ok(Reply::Privileges(grants)) => {
-            panel.vm.grants = grants
-                .into_iter()
-                .map(|grant| PrivilegeGrantVm {
-                    grantee: grant.grantee,
-                    object_schema: grant.object_schema,
-                    object_name: grant.object_name,
-                    privilege: grant.privilege,
-                })
-                .collect();
+            panel.vm.grants = grants;
             panel.vm.reset_expansion();
         }
         Ok(Reply::PrivilegesGranted) if granting => {
@@ -258,15 +250,7 @@ fn action(state: &mut AppState, tab: u32, action: PrivilegeAction) {
                 kind: ConfirmKind::Warning,
                 ..Default::default()
             });
-            panel.reviewed = Some(Operation::RevokeTablePrivilege {
-                database,
-                grant: datazen_ui_api::PrivilegeGrant {
-                    grantee: grant.grantee,
-                    object_schema: grant.object_schema,
-                    object_name: grant.object_name,
-                    privilege: grant.privilege,
-                },
-            });
+            panel.reviewed = Some(Operation::RevokeTablePrivilege { database, grant });
         }
         PrivilegeAction::Grant {
             username,
@@ -409,8 +393,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         Dialog::new("priv-grant-dialog", t("common.grantPrivileges"))
             .open(true)
             .width(420.0)
-            .fit()
-            .body_max_height(400.0)
+            .fit_body(400.0)
             .header_pad((16.0, 12.0))
             .body_pad((16.0, 0.0))
             .without_dividers()

@@ -4,20 +4,12 @@
 //! [`super::model_profile_form`] for the file-size rule. The module doc,
 //! slot table and key/delta tables live there.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{text, El};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
 
 use datazen_ui_api::{AiDataEgressLevel, AiToolPermissionPolicy};
 
 use crate::components::ai::AiSafetyPreset;
-use crate::i18n::t;
 use crate::icons::{ICON_LAYERS, ICON_SHIELD};
-use crate::ui::field::TextField;
 use crate::ui::palette::{
     ai_preset_amber_border, ai_preset_blue_border, ai_preset_emerald_border,
     ai_shield_cloud_strict, ai_shield_enterprise_balanced, ai_shield_local_trust,
@@ -28,25 +20,6 @@ use crate::views::settings::ai::model_profile_form_controls::LocalCliField;
 use crate::views::settings::ai::use_model_profile_draft::{
     normalize_ai_providers, provider_type_from_str, SafetyPresetKey,
 };
-
-/// One of the always-on gate sliders behind its cast: the slot's typed
-/// signature plus the integer type React's `parseInt` lands on.
-#[derive(Clone, Copy)]
-enum GateSlot<S: 'static> {
-    U32(fn(&mut S, u32)),
-    Usize(fn(&mut S, usize)),
-    U64(fn(&mut S, u64)),
-}
-
-impl<S: 'static> GateSlot<S> {
-    fn call(&self, s: &mut S, v: f64) {
-        match self {
-            GateSlot::U32(f) => f(s, v as u32),
-            GateSlot::Usize(f) => f(s, v as usize),
-            GateSlot::U64(f) => f(s, v as u64),
-        }
-    }
-}
 
 impl<'a, S: 'static> ModelProfileForm<'a, S> {
     // ---- tab 1: basic configuration -------------------------------------------
@@ -143,10 +116,8 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             );
             tab = tab.child(self.setting_row(t("settings.ai.localCliWorkspace"), workspace, k));
         } else {
-            let api_key = TextField::new(format!("{}-api-key", self.key), &draft.api_key)
+            let api_key = TextField::standard(format!("{}-api-key", self.key), &draft.api_key)
                 .height(self.input_height())
-                .border(1.0, k.c.border_base)
-                .fill(k.c.bg_base)
                 .secure()
                 .placeholder(t("settings.ai.apiKeyPlaceholder"));
             let api_key = self
@@ -253,11 +224,9 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             layer,
         ));
 
-        if let Some(error) = (self.slots.config_error)(s) {
-            tab = tab.child(
-                typography::error_caption(k, error).key(format!("{}-config-error", self.key)),
-            );
-        }
+        tab.push_some((self.slots.config_error)(s), |error| {
+            typography::error_caption(k, error).key(format!("{}-config-error", self.key))
+        });
         tab
     }
 
@@ -341,95 +310,70 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         );
         tab = tab.child(self.setting_row(label, egress, k));
 
-        // The sample-rows slider, only while sample_masked.
-        if draft.safety_gate.data_egress_level == AiDataEgressLevel::SampleMasked {
-            let slot = self.slots.on_gate_max_sample_rows;
-            tab = tab.child(self.setting_row(
-                &format!("{} (1-10)", t("settings.ai.maxSampleRows")),
-                self.slider_row(
-                    format!("{}-max-sample-rows", self.key),
-                    draft.safety_gate.max_sample_rows as f64,
-                    1.0,
-                    10.0,
-                    1.0,
-                    24.0,
-                    k,
-                    move |state: &mut S, v: f64| (slot)(state, v as u32),
-                ),
+        let gate = &draft.safety_gate;
+        let slots = self.slots;
+        if gate.data_egress_level == AiDataEgressLevel::SampleMasked {
+            tab = tab.child(self.slider_row(
                 k,
-            ));
-        }
-
-        // The five always-on sliders: key, label, value, min, max, step, the
-        // readout width, and the slot behind the cast.
-        let sliders: [(&str, String, f64, f64, f64, f64, f32, GateSlot<S>); 5] = [
-            (
-                "max-tool-rounds",
-                format!("{} (1-50)", t("settings.ai.maxToolRounds")),
-                draft.safety_gate.max_tool_rounds as f64,
-                1.0,
-                50.0,
-                1.0,
-                32.0,
-                GateSlot::Usize(self.slots.on_gate_max_tool_rounds),
-            ),
-            (
-                "api-retries",
-                format!("{} (0-10)", t("settings.ai.apiRetries")),
-                draft.safety_gate.api_retries as f64,
-                0.0,
-                10.0,
-                1.0,
+                "max-sample-rows",
+                t("settings.ai.maxSampleRows"),
+                gate.max_sample_rows as f64,
+                1..=10,
+                1,
                 24.0,
-                GateSlot::U32(self.slots.on_gate_api_retries),
-            ),
-            (
-                "max-tool-tokens",
-                format!("{} (1000-200000)", t("settings.ai.maxToolTokens")),
-                draft.safety_gate.max_tool_tokens as f64,
-                1000.0,
-                200000.0,
-                1000.0,
-                64.0,
-                GateSlot::Usize(self.slots.on_gate_max_tool_tokens),
-            ),
-            (
-                "max-tool-result-bytes",
-                format!("{} (256-65536)", t("settings.ai.maxToolResultBytes")),
-                draft.safety_gate.max_tool_result_bytes as f64,
-                256.0,
-                65536.0,
-                256.0,
-                64.0,
-                GateSlot::Usize(self.slots.on_gate_max_tool_result_bytes),
-            ),
-            (
-                "max-tool-duration-secs",
-                format!("{} (10-1800)", t("settings.ai.maxToolDurationSecs")),
-                draft.safety_gate.max_tool_duration_secs as f64,
-                10.0,
-                1800.0,
-                10.0,
-                40.0,
-                GateSlot::U64(self.slots.on_gate_max_tool_duration_secs),
-            ),
-        ];
-        for (suffix, label, value, min, max, step, value_w, slot) in sliders {
-            tab = tab.child(self.setting_row(
-                &label,
-                self.slider_row(
-                    format!("{}-{suffix}", self.key),
-                    value,
-                    min,
-                    max,
-                    step,
-                    value_w,
-                    k,
-                    move |state: &mut S, v: f64| slot.call(state, v),
-                ),
-                k,
+                move |s, value| (slots.on_gate_max_sample_rows)(s, value as _),
             ));
         }
+        tab = tab.child(self.slider_row(
+            k,
+            "max-tool-rounds",
+            t("settings.ai.maxToolRounds"),
+            gate.max_tool_rounds as f64,
+            1..=50,
+            1,
+            32.0,
+            move |s, value| (slots.on_gate_max_tool_rounds)(s, value as _),
+        ));
+        tab = tab.child(self.slider_row(
+            k,
+            "api-retries",
+            t("settings.ai.apiRetries"),
+            gate.api_retries as f64,
+            0..=10,
+            1,
+            24.0,
+            move |s, value| (slots.on_gate_api_retries)(s, value as _),
+        ));
+        tab = tab.child(self.slider_row(
+            k,
+            "max-tool-tokens",
+            t("settings.ai.maxToolTokens"),
+            gate.max_tool_tokens as f64,
+            1_000..=200_000,
+            1_000,
+            64.0,
+            move |s, value| (slots.on_gate_max_tool_tokens)(s, value as _),
+        ));
+        tab = tab.child(self.slider_row(
+            k,
+            "max-tool-result-bytes",
+            t("settings.ai.maxToolResultBytes"),
+            gate.max_tool_result_bytes as f64,
+            256..=65_536,
+            256,
+            64.0,
+            move |s, value| (slots.on_gate_max_tool_result_bytes)(s, value as _),
+        ));
+        tab = tab.child(self.slider_row(
+            k,
+            "max-tool-duration-secs",
+            t("settings.ai.maxToolDurationSecs"),
+            gate.max_tool_duration_secs as f64,
+            10..=1_800,
+            10,
+            40.0,
+            move |s, value| (slots.on_gate_max_tool_duration_secs)(s, value as _),
+        ));
 
         let policies = [
             (

@@ -75,10 +75,8 @@
 
 use std::rc::Rc;
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text, tok, El, Key, Mods, PhysicalInput, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::{tok, Key, Mods, PhysicalInput, TextEdit};
 
 mod content_pane;
 mod contributions;
@@ -103,35 +101,19 @@ use super::settings_ui::{
     keymap_select, quote_policy_select, section_title, setting_row, toggle_row,
     ToggleRow as ToggleRowSpec,
 };
-use crate::i18n::t;
 use crate::icons::{settings_section_icon, ICON_ARROW_LEFT};
 use crate::platform::capabilities::PlatformCapabilities;
 use crate::settings_catalog::{SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS};
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::path_input::PathInput;
 use crate::ui::select::Select;
 use crate::ui::slider::Slider;
 
-// The Settings rail inherits the browser's platform sans stack. As with
-// Appearance's reserved caption, keep named native faces scoped to these
-// labels and retain Rune's bundled sans fallback for unavailable glyphs.
-const fn nav_text(style: TextStyle) -> TextStyle {
-    if cfg!(target_arch = "wasm32") {
-        style
-    } else {
-        style.family(tok::Family::Named(
-            "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-        ))
-    }
-}
-
 /// `text-[13px]` — the nav item label.
-const NAV_ITEM_TEXT: TextStyle = nav_text(TextStyle::new(13.0, 400.0).lh(19.5));
+const NAV_ITEM_TEXT: TextStyle = TextStyle::new(13.0, 400.0).lh(19.5);
 /// `text-[13px] font-medium` — the active nav item label.
-const NAV_ITEM_ACTIVE: TextStyle = nav_text(TextStyle::new(13.0, 500.0).lh(19.5));
+const NAV_ITEM_ACTIVE: TextStyle = TextStyle::new(13.0, 500.0).lh(19.5);
 /// `text-[11px] font-semibold` — the nav group label.
-const NAV_GROUP_TEXT: TextStyle = nav_text(TextStyle::new(11.0, 600.0).lh(16.5).tracking(0.55));
+const NAV_GROUP_TEXT: TextStyle = TextStyle::new(11.0, 600.0).lh(16.5).tracking(0.55);
 /// `text-xs` — the version line, the keymap rows, the back button.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
 /// `text-xs` semibold — the keymap card's header.
@@ -418,9 +400,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 
     // ---- the host action slots ----
 
-    pub fn on_back(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_back = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_back(&mut S);
     }
 
     crate::ui::setters! {
@@ -485,9 +466,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             .pr(9.0)
             .pb(12.0)
             .gap(2.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(rune::ScrollSpec::default())
             .fill(k.c.surface_weak) // bg-surface-alt
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base);
 

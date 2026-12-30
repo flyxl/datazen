@@ -1,18 +1,11 @@
 //! Rendering half of the `NamedViewMenu` port; see the parent module.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{el, Key, KeyEvent, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_BOOKMARK, ICON_CHEVRON_DOWN, ICON_TRASH};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 use super::{
     is_name_taken, normalize_view_name, scoped, MenuState, NamedView, NamedViewAction, NamedViewVm,
@@ -105,7 +98,7 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
             .radius(crate::ui::BUTTON_RADIUS)
             .hover(k.c.surface_raised)
             .expanded(open)
-            .on_press_tx(press(&self.on_action, NamedViewAction::Trigger))
+            .on_press(press(&self.on_action, NamedViewAction::Trigger))
             .child(icon(&ICON_BOOKMARK, 14.0).color(k.c.text_faint))
             .child(typography::faint_caption(k, trigger_label))
             .child(icon(&ICON_CHEVRON_DOWN, 12.0).color(k.c.text_muted));
@@ -170,7 +163,7 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                 panel = panel.child(
                     typography::caption(k, t("filter.view.nameLabel")).key("named-view-name-label"),
                 );
-                let mut name_field = TextField::new("named-view-name-input", &vm.name)
+                let mut name_field = TextField::standard("named-view-name-input", &vm.name)
                     .pad_x(8.0)
                     .text_style(k.ty.text_xsmall)
                     .placeholder(t("filter.view.namePlaceholder"))
@@ -191,12 +184,13 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                 }
                 panel = panel.child(name_field.build(dark));
                 let trimmed = normalize_view_name(&vm.name.text);
-                if is_name_taken(vm, &trimmed) && !vm.name.text.trim().is_empty() {
-                    panel = panel.child(
+                panel.push_if(
+                    is_name_taken(vm, &trimmed) && !vm.name.text.trim().is_empty(),
+                    || {
                         typography::warning_caption(k, t("filter.view.nameExists"))
-                            .key("named-view-name-taken"),
-                    );
-                }
+                            .key("named-view-name-taken")
+                    },
+                );
                 if vm.dirty {
                     panel = panel.child(
                         typography::caption(k, t("filter.view.draftNotAppliedHint"))
@@ -238,14 +232,12 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                 );
             }
             MenuState::List => {
-                if !vm.notice.is_empty() {
-                    panel = panel.child(
-                        typography::caption(k, vm.notice.clone())
-                            .key("named-view-notice")
-                            .min_w(0.0)
-                            .wrap(),
-                    );
-                }
+                panel.push_if(!vm.notice.is_empty(), || {
+                    typography::caption(k, vm.notice.clone())
+                        .key("named-view-notice")
+                        .min_w(0.0)
+                        .wrap()
+                });
                 let views = scoped(vm);
                 if views.is_empty() {
                     panel = panel.child(
@@ -255,11 +247,9 @@ impl<'a, S: 'static> NamedViewMenu<'a, S> {
                             .py(12.0),
                     );
                 } else {
-                    let mut list = layout::full_column("named-view-list").max_h(256.0).scroll(
-                        rune::ScrollSpec {
-                            stick_bottom: false,
-                        },
-                    );
+                    let mut list = layout::full_column("named-view-list")
+                        .max_h(256.0)
+                        .scroll(rune::ScrollSpec::default());
                     list = list.child(el().key("named-view-item").a11y_hidden());
                     for (index, view) in views.iter().enumerate() {
                         list = list.child(view_row(
@@ -325,7 +315,7 @@ fn kit_button<S: 'static>(
 ) -> El {
     let mut button = button::small(label, ButtonVariant::Neutral).disabled(disabled);
     if !disabled {
-        button = button.on_press_tx(press(on_action, action));
+        button = button.on_press(press(on_action, action));
     }
     button.build_keyed(k, key)
 }
@@ -363,7 +353,7 @@ fn view_row<S: 'static>(
 ) -> El {
     let row_key = format!("named-view-item-{}", view.id);
     if renaming_id == Some(view.id.as_str()) {
-        let mut field = TextField::new("named-view-rename-input", rename_value)
+        let mut field = TextField::standard("named-view-rename-input", rename_value)
             .height(24.0)
             .pad_x(4.0)
             .text_style(k.ty.text_xsmall)
@@ -398,34 +388,31 @@ fn view_row<S: 'static>(
     let apply_key = format!("named-view-apply-{}", view.id);
     let run = press(on_action, NamedViewAction::Apply(id.clone()));
     let apply = crate::ui::button::action(&apply_key, view.name.clone())
-        .min_w(0.0)
-        .grow(1.0)
+        .flex_width()
         .child(typography::compact(k, view.name.clone()).truncate())
-        .on_press_tx(run.clone());
+        .on_press(run.clone());
     let mut line = row()
         .gap(4.0)
         .w_full()
         .center_y()
         .child(crate::ui::dialog::focused_enter(apply, apply_key, run));
-    if view.is_default {
-        line = line.child(
-            k.accent_text(
-                t("filter.view.defaultBadge"),
-                rune::TextStyle::new(10.0, 400.0),
-            )
-            .key(format!("named-view-default-badge-{}", view.id)),
-        );
-    }
-    if !view.is_default {
-        line = line.child(inline_button(
+    line.push_if(view.is_default, || {
+        k.accent_text(
+            t("filter.view.defaultBadge"),
+            rune::TextStyle::new(10.0, 400.0),
+        )
+        .key(format!("named-view-default-badge-{}", view.id))
+    });
+    line.push_if(!view.is_default, || {
+        inline_button(
             k,
             &format!("named-view-set-default-{}", view.id),
             t("filter.view.setDefault"),
             10.0,
             on_action,
             NamedViewAction::SetDefault(id.clone()),
-        ));
-    }
+        )
+    });
     line = line.child(inline_button(
         k,
         &format!("named-view-rename-{}", view.id),

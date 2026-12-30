@@ -116,20 +116,15 @@
 // silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{send_or_stop, wire_button};
+use crate::ui::field::FieldFrame;
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use rune::{row, text, El, TextEdit, Tx};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::TextEdit;
 
 use super::ai_chat_input_area_state::{AiChatInputAreaState, AiLoadedSkill, ConflictResolution};
 use super::ai_chat_panel::AutoContextChip;
-use crate::i18n::t;
 use crate::icons::ICON_BOOK_OPEN;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::{ai_amber_border, ai_amber_fill, ai_amber_text};
 
 /// `AiChatPanel`'s input area (`AiChatPanel.tsx:777–949`). The caller owns
@@ -188,18 +183,10 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
         if state.show_egress_notice() || state.show_loaded_skills() {
             root = root.child(self.egress_wrap(dark));
         }
-        if state.show_auto_context() {
-            root = root.child(self.auto_context_row(dark));
-        }
-        if state.show_injection() {
-            root = root.child(self.injection_row(dark));
-        }
-        if state.show_kv_chip() {
-            root = root.child(self.kv_chip(dark));
-        }
-        if state.show_conflict_bar() {
-            root = root.child(self.conflict_bar(dark));
-        }
+        root.push_if(state.show_auto_context(), || self.auto_context_row(dark));
+        root.push_if(state.show_injection(), || self.injection_row(dark));
+        root.push_if(state.show_kv_chip(), || self.kv_chip(dark));
+        root.push_if(state.show_conflict_bar(), || self.conflict_bar(dark));
         root.child(self.input_row(dark))
     }
 
@@ -207,12 +194,10 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
     /// above the loaded-skills row, 4pt apart (`mt-1`).
     fn egress_wrap(&self, dark: bool) -> El {
         let mut wrap = layout::flexible_stack("ai-chat-input-egress-wrap", 4.0);
-        if self.state.show_egress_notice() {
-            wrap = wrap.child(self.egress_notice(dark));
-        }
-        if self.state.show_loaded_skills() {
-            wrap = wrap.child(self.loaded_skills_row(dark));
-        }
+        wrap.push_if(self.state.show_egress_notice(), || self.egress_notice(dark));
+        wrap.push_if(self.state.show_loaded_skills(), || {
+            self.loaded_skills_row(dark)
+        });
         wrap
     }
 
@@ -230,24 +215,20 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
             .radius(k.radius.sm)
             .border(1.0, ai_amber_border(dark))
             .fill(ai_amber_fill(dark));
-        if let Some(summary) = state.egress_summary_text() {
-            notice = notice.child(
-                text(summary.to_string())
-                    .key("ai-egress-summary")
-                    .font(k.ty.text_xsmall_medium)
-                    .color(ai_amber_text(dark))
-                    .wrap(),
-            );
-        }
-        if let Some(database) = state.egress_database_label() {
-            notice = notice.child(
-                text(database)
-                    .key("ai-egress-database")
-                    .font(k.ty.text_xsmall)
-                    .color(k.alpha(ai_amber_text(dark), 0.70))
-                    .wrap(),
-            );
-        }
+        notice.push_some(state.egress_summary_text(), |summary| {
+            text(summary.to_string())
+                .key("ai-egress-summary")
+                .font(k.ty.text_xsmall_medium)
+                .color(ai_amber_text(dark))
+                .wrap()
+        });
+        notice.push_some(state.egress_database_label(), |database| {
+            text(database)
+                .key("ai-egress-database")
+                .font(k.ty.text_xsmall)
+                .color(k.alpha(ai_amber_text(dark), 0.70))
+                .wrap()
+        });
         for (index, message) in state.egress_messages().into_iter().enumerate() {
             notice = notice.child(
                 text(message)
@@ -389,22 +370,22 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
                 t("chat.injection.readOnlyHint"),
             ));
         }
-        if injection.is_some_and(|i| i.has_connection_notes) {
-            chips = chips.child(self.injection_chip(
+        chips.push_if(injection.is_some_and(|i| i.has_connection_notes), || {
+            self.injection_chip(
                 dark,
                 "ai-injection-notes",
                 t("chat.injection.notes").to_string(),
                 t("chat.injection.readOnlyHint"),
-            ));
-        }
-        if injection.is_some_and(|i| i.shows_priority()) {
-            chips = chips.child(self.injection_chip(
+            )
+        });
+        chips.push_if(injection.is_some_and(|i| i.shows_priority()), || {
+            self.injection_chip(
                 dark,
                 "ai-injection-priority",
                 t("chat.injection.priority").to_string(),
                 t("chat.injection.priorityHint"),
-            ));
-        }
+            )
+        });
         chips
     }
 
@@ -528,7 +509,7 @@ impl<'a, S: 'static> AiChatInputArea<'a, S> {
             .gap(6.0)
             .px(12.0)
             .py(8.0)
-            .framed(k, k.radius.md, k.c.layer_01);
+            .field_frame(k, state.input().focused);
         let mut text_field = TextField::new("ai-input-text", state.input())
             .height(36.0)
             .pad_x(8.0)

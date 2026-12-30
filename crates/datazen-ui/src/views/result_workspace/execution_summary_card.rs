@@ -17,15 +17,10 @@
 //! When the owner supplies SQL and handles copy, it also clears `copied`
 //! after 2000ms. The compact native totals don't mount that optional block.
 
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El};
-
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_CLOCK, ICON_COPY, ICON_TABLE};
-use crate::ui::kit::{kit, KitBorder};
 
 const ROOT_KEY: &str = "execution-summary-card";
 pub const TITLE_KEY: &str = "execution-summary-title";
@@ -165,13 +160,12 @@ pub fn build<S: 'static>(
 
     let mut root = layout::full_column(ROOT_KEY).h_full().gap(0.0).child(
         layout::full_row("execution-summary-body")
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .center()
             .child(card),
     );
-    if let Some(status) = status_bar {
-        root = root.child(layout::full_row(STATUS_KEY).child(status));
-    }
+    root.push_some(status_bar, |status| {
+        layout::full_row(STATUS_KEY).child(status)
+    });
     root
 }

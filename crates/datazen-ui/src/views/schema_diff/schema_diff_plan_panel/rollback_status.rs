@@ -19,14 +19,11 @@
 //! formatted by the caller (React's `t(key, { count })`), exactly as the
 //! i18n table's contract says.
 
-use rune::{col, icon, row, El, TextStyle};
+use crate::ui::prelude::*;
 
 use crate::commands::schema_diff::rollback_completeness_counts;
 use crate::commands::schema_diff::wire::SchemaDiffPlanVm;
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_X};
-use crate::ui::kit::kit;
-use crate::ui::typography::styled_text;
 
 /// The rollback status line (React's `PlanRollbackStatus`): `None` when
 /// the plan has no statements.

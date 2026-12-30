@@ -8,16 +8,11 @@
 //! constants and React testid keys it reads are the parent module's
 //! privates.
 
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use std::rc::Rc;
+use crate::ui::prelude::*;
 
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextStyle};
-use rune_kit::Kit;
+use rune::{Color, ScrollSpec};
 
 use crate::components::chart::chart_canvas::ChartCanvas;
-use crate::i18n::t;
 use crate::icons::ICON_ALERT_TRIANGLE;
 use crate::support::formatters::format_last_connected;
 use crate::ui::palette;
@@ -38,8 +33,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// React's `flex min-h-0 flex-1` row: the index list and the content.
     pub(super) fn body_row(&self, k: &Kit, dark: bool) -> El {
         layout::full_row(format!("{ROOT_KEY}-body"))
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .child(self.list_column(k, dark))
             .child(self.content_column(k, dark))
     }
@@ -92,9 +86,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         }
         // React's `<ul className="overflow-auto py-1">`.
         let mut list = layout::vertical_pane(format!("{ROOT_KEY}-list-scroll"))
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .py(LIST_PY);
         for entry in &self.state.index {
             list = list.child(self.entry_button(k, dark, entry));
@@ -149,11 +141,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
                     .mt(ALERT_MT), // React mt-0.5
             );
         }
-        if let Some(on_select) = self.on_select.as_ref() {
-            let on_select = Rc::clone(on_select);
-            let id = entry.id.clone();
-            button = button.on_press(move |s: &mut S| on_select(s, id.clone()));
-        }
+        button = button.on_optional_press_with(&self.on_select, &entry.id);
         button
     }
 
@@ -164,9 +152,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     fn content_column(&self, k: &Kit, dark: bool) -> El {
         let mut column = layout::split_column(format!("{ROOT_KEY}-content")).min_h(0.0);
         if let Some(render) = self.typed_table {
-            if self.typed_view_toggle {
-                column = column.child(self.view_toggle_row(k));
-            }
+            column.push_if(self.typed_view_toggle, || self.view_toggle_row(k));
             return column.child(render(k));
         }
         // React's gate is `loadedRun?.status === 'ok'` alone — the switch
@@ -235,10 +221,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             button = button.hover_group();
             label_el = label_el.group_color(k.c.text_weak);
         }
-        if let Some(on_change) = self.on_view_mode_change.as_ref() {
-            let on_change = Rc::clone(on_change);
-            button = button.on_press(move |s: &mut S| on_change(s, mode));
-        }
+        button = button.on_optional_press_with(&self.on_view_mode_change, &mode);
         button.child(label_el)
     }
 

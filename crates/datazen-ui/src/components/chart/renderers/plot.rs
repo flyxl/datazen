@@ -1,5 +1,6 @@
 //! Shared state, data plan and paint order for Cartesian charts.
 
+use crate::ui::layout::Flexible;
 use rune::{canvas, Color, El, Shape};
 use rune_kit::Kit;
 use std::{cell::RefCell, collections::BTreeSet, marker::PhantomData, rc::Rc};
@@ -174,11 +175,7 @@ impl<S: 'static, T: PlotSeries> ChartRenderer<S> for Renderer<T> {
 }
 
 pub(super) fn layer(key: impl Into<String>, shape: Shape) -> El {
-    canvas(shape)
-        .key(key.into())
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+    canvas(shape).key(key.into()).cover_parent()
 }
 
 /// One series' paint plan.

@@ -98,27 +98,15 @@ pub struct ObjectSelectionState {
 }
 
 impl ObjectSelectionState {
-    /// `catalogLoadState`.
-    pub fn catalog_load_state(&self) -> CatalogLoadState {
-        self.catalog_load_state
-    }
-
-    /// `sourceObjects` / `targetObjects`.
-    pub fn source_objects(&self) -> &[SchemaDiffObjectIdentityVm] {
-        &self.source_objects
-    }
-
-    pub fn target_objects(&self) -> &[SchemaDiffObjectIdentityVm] {
-        &self.target_objects
-    }
-
-    /// `selectedSourceKeys` / `selectedTargetKeys` (insertion order).
-    pub fn selected_source_keys(&self) -> &[String] {
-        &self.selected_source_keys
-    }
-
-    pub fn selected_target_keys(&self) -> &[String] {
-        &self.selected_target_keys
+    crate::state_macros::getters! {
+        /// `catalogLoadState`.
+        pub catalog_load_state: CatalogLoadState;
+        /// `sourceObjects` / `targetObjects`.
+        pub source_objects: &[SchemaDiffObjectIdentityVm] => borrow;
+        pub target_objects: &[SchemaDiffObjectIdentityVm] => borrow;
+        /// `selectedSourceKeys` / `selectedTargetKeys` (insertion order).
+        pub selected_source_keys: &[String] => borrow;
+        pub selected_target_keys: &[String] => borrow;
     }
 
     /// `selectedSourceObjects` / `selectedTargetObjects`: the selected

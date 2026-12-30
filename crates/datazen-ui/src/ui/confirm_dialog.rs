@@ -31,6 +31,7 @@
 
 use crate::ui::button;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use crate::ui::typography::KitText;
 use std::rc::Rc;
@@ -235,7 +236,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         );
         if let Some(on_cancel) = &self.on_cancel {
             let on_cancel = Rc::clone(on_cancel);
-            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_cancel(s, tx));
+            cancel = cancel.on_press(move |s: &mut S, tx: &mut rune::Tx| on_cancel(s, tx));
         }
         let cancel = if desktop_style {
             desktop_footer_button(
@@ -266,7 +267,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         .disabled(self.confirm_disabled);
         if let Some(on_confirm) = &self.on_confirm {
             let on_confirm = Rc::clone(on_confirm);
-            confirm = confirm.on_press_tx(move |s: &mut S, tx| on_confirm(s, tx));
+            confirm = confirm.on_press(move |s: &mut S, tx: &mut rune::Tx| on_confirm(s, tx));
         }
         let label = self.confirm_label.unwrap_or_else(|| t("common.confirm"));
         let confirm = if desktop_style && self.kind == ConfirmKind::Warning {
@@ -336,7 +337,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             })
             .color(k.c.text_muted);
         message_row = message_row.child(if desktop_style {
-            message.grow(1.0).min_w(0.0).wrap()
+            message.flex_width().wrap()
         } else {
             message
         });

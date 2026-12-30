@@ -61,12 +61,9 @@
 
 use std::rc::Rc;
 
-use crate::ui::layout;
-use rune::{col, icon, row, text, El, TextStyle};
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::ICON_X;
-use crate::ui::kit::kit;
 use crate::views::wapp_icon::{WappIcon, WappIconImages};
 use crate::views::wapp_page_shell::WorkspaceTabVm;
 
@@ -133,8 +130,7 @@ impl<'a, S: 'static> WorkspaceTabBar<'a, S> {
                         // React: `flex min-w-0 flex-1 overflow-x-auto` — the
                         // horizontal viewport; the wheel already moves it,
                         // which is the redirect React's `onWheel` hand-rolls.
-                        .grow(1.0)
-                        .min_w(0.0)
+                        .flex_width()
                         .scroll_x()
                         .children(self.tabs.iter().map(|tab| self.entry(&k, dark, tab))),
                 ),

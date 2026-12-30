@@ -1,10 +1,6 @@
 //! Left search rail, result rows and per-mode controls.
 use super::*;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 fn all_header(heading: AllHeading, dark: bool, actions: Option<El>) -> El {
     let k = crate::ui::kit::kit(dark);
@@ -82,8 +78,7 @@ fn all_result(
                 .center_y()
                 .child(
                     styled_text(label, k.ty.mono, theme.text)
-                        .min_w(0.0)
-                        .grow(1.0)
+                        .flex_width()
                         .shrink()
                         .truncate(),
                 )
@@ -122,11 +117,10 @@ pub(in crate::views::native_kv) fn left_view(
         pane_owner(vm).filter(|owner| search.attached && search.owner.as_ref() == Some(owner))
     else {
         return col()
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .gap(4.0)
             .child(row().child(key_toggle))
-            .child(key_view.min_h(0.0).grow(1.0));
+            .child(key_view.flex_height());
     };
     let mut controls = layout::flexible_row("native-kv-search-modes")
         .min_h(if search.mode == Mode::Key { 28.0 } else { 40.0 })
@@ -145,14 +139,15 @@ pub(in crate::views::native_kv) fn left_view(
         controls = controls.child(
             control(key, label, theme)
                 .focus_selected(search.mode == mode)
-                .on_press_tx(move |s: &mut AppState, tx| show_mode(s, tx, &owner, mode)),
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
+                    show_mode(s, tx, &owner, mode)
+                }),
         );
     }
     let base = col()
         .key("native-kv-search-pane")
         .w(if console { 248.0 } else { 310.0 })
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .gap(4.0);
     if search.mode == Mode::Key {
         let refresh = crate::ui::button::hinted_action("native-kv-key-refresh", "Refresh keys")
@@ -193,7 +188,7 @@ pub(in crate::views::native_kv) fn left_view(
     } else {
         ("Search String values", "Value substring")
     };
-    let field = TextField::new(QUERY, search.draft())
+    let field = TextField::standard(QUERY, search.draft())
         .height(28.0)
         .label(label)
         .placeholder(placeholder)
@@ -357,11 +352,5 @@ pub(in crate::views::native_kv) fn left_view(
             )
             .child(actions)
     };
-    panel.child(
-        layout::pane("native-kv-value-results")
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(results),
-    )
+    panel.child(layout::scroll_pane("native-kv-value-results").child(results))
 }

@@ -1,4 +1,5 @@
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{col, row, text, ChromeInsets, El, ScrollSpec, Tx};
 
@@ -45,7 +46,7 @@ pub(crate) fn view(
     let content = body(state, step, dark, width, height, &mut layer);
     let fill_selection_error = tool == NativeTool::SchemaDiff && step == Objects;
     let content = if fill_selection_error {
-        content.min_h(0.0).grow(1.0)
+        content.flex_height()
     } else {
         content
     };
@@ -76,9 +77,7 @@ pub(crate) fn view(
     let scroll = layout::pane("migration-wizard-scroll")
         .shrink()
         .items_center()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(inner);
     let scroll = if tool == NativeTool::Transfer {
         scrollbars::overlay_vertical_panel::<AppState>(
@@ -108,8 +107,7 @@ pub(crate) fn view(
         .fill(c.surface_alt);
     rune_kit::root(
         layout::full_column(root)
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .fill(c.surface)
             .child(wizard_chrome::title_bar(tool, history_button, insets, dark))
             .children(wizard_sync::apply_job_status(state, dark))

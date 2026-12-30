@@ -15,17 +15,17 @@ use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::components::chart::renderers::line_chart_renderer::{
-    line_chart_plan, renderer_factory, LineChartRenderer, FormatSeams, ACTIVE_DOTS_KEY, AXES_KEY,
-    DOTS_KEY, GRID_KEY, HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_LABEL_PREFIX,
-    LEGEND_KEY, LEGEND_SWATCH_PREFIX, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY,
-    VALUE_PREFIX, VALUES_BAND_PREFIX, VALUES_KEY, X_AXIS_KEY, Y_AXIS_KEY,
-};
 use datazen_ui::components::chart::chart_canvas::{
     renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
 use datazen_ui::components::chart::log_scale_tooltip::CONTENT_KEY;
+use datazen_ui::components::chart::renderers::line_chart_renderer::{
+    line_chart_plan, renderer_factory, FormatSeams, LineChartRenderer, ACTIVE_DOTS_KEY, AXES_KEY,
+    DOTS_KEY, GRID_KEY, HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_KEY,
+    LEGEND_LABEL_PREFIX, LEGEND_SWATCH_PREFIX, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY,
+    VALUES_BAND_PREFIX, VALUES_KEY, VALUE_PREFIX, X_AXIS_KEY, Y_AXIS_KEY,
+};
 use datazen_ui::ui::kit::kit;
 
 fn env(dark: bool) -> Env {
@@ -195,7 +195,9 @@ fn runtime(sc: Scenario, size: (f32, f32)) -> Runtime<ChartState> {
         size,
         env(dark),
     );
-    for _ in 0..24 { rt.frame(1.0 / 60.0); }
+    for _ in 0..24 {
+        rt.frame(1.0 / 60.0);
+    }
     rt
 }
 
@@ -302,7 +304,10 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     // YAxis tickFormatter = logTickFormatter: the compact seam saw 10^v (the
     // same round trip the engine computed, so the spelling is not the assert).
     let top = &plan.y_ticks[0];
-    assert!((top.value - 2000.0_f64.log10()).abs() < 1e-9, "top tick first");
+    assert!(
+        (top.value - 2000.0_f64.log10()).abs() < 1e-9,
+        "top tick first"
+    );
     let want_top = format!("c:{}", 10.0_f64.powf(2000.0_f64.log10()));
     assert_eq!(top.label, want_top);
     let seen = compact.borrow();
@@ -322,7 +327,10 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     match a.points[0] {
         Some([x, y]) => {
             assert!((x - 0.25).abs() < 1e-6, "band centre: {x}");
-            assert!((y - (1.0 - 1.0 / span) as f32).abs() < 1e-6, "log10(10) in [0, span]: {y}");
+            assert!(
+                (y - (1.0 - 1.0 / span) as f32).abs() < 1e-6,
+                "log10(10) in [0, span]: {y}"
+            );
         }
         other => panic!("r0 has a point, got {other:?}"),
     }
@@ -361,9 +369,10 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
             .with("b", ChartValue::Number(2000.0)),
     ];
     let series = vec!["a".to_string(), "b".to_string()];
-    let hint = datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint(
-        &data, &series,
-    );
+    let hint =
+        datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint(
+            &data, &series,
+        );
     assert!(hint.use_log, "string numbers count: 2000/10 >= 10");
     assert_eq!(hint.domain_min, 10.0);
 
@@ -385,24 +394,36 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
     let nan_text = vec![ChartDataPoint::new()
         .with("a", ChartValue::Text("n/a".into()))
         .with("b", ChartValue::Number(1000.0))];
-    let hint = datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint(
-        &nan_text, &series,
-    );
+    let hint =
+        datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint(
+            &nan_text, &series,
+        );
     assert!(!hint.use_log, "the NaN string never counted as a value");
     let mapped = datazen_ui::components::chart::renderers::area_chart_renderer::map_to_log_scale(
-        &nan_text,
-        &series,
-        10.0,
+        &nan_text, &series, 10.0,
     );
     assert_eq!(mapped[0].get("a"), Some(&ChartValue::Text("n/a".into())));
     assert_eq!(mapped[0].get("__orig__a"), None, "v == null → continue");
-    assert_eq!(mapped[0].get("__orig__b"), Some(&ChartValue::Number(1000.0)));
+    assert_eq!(
+        mapped[0].get("__orig__b"),
+        Some(&ChartValue::Number(1000.0))
+    );
 
     // Through the line plan: the NaN row is a gap (no point, no dot, no label).
     let mut cfg = config(&["a", "b"]);
     cfg.show_values = true;
-    let plan = line_chart_plan(&nan_text, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
-    assert_eq!(plan.series[0].points, vec![None], "the NaN parse draws nothing");
+    let plan = line_chart_plan(
+        &nan_text,
+        &cfg,
+        &BTreeSet::new(),
+        true,
+        &FormatSeams::default(),
+    );
+    assert_eq!(
+        plan.series[0].points,
+        vec![None],
+        "the NaN parse draws nothing"
+    );
     assert_eq!(plan.series[0].labels, vec![None], "and labels nothing");
 }
 
@@ -434,7 +455,10 @@ fn null_slots_break_the_line_and_skip_their_dots_and_labels() {
             Some([(2.0 + 0.5) / 3.0, (1.0 - 30.0 / 32.0) as f32]),
         ]
     );
-    assert_eq!(plan.series[0].labels, vec![Some("10".into()), None, Some("30".into())]);
+    assert_eq!(
+        plan.series[0].labels,
+        vec![Some("10".into()), None, Some("30".into())]
+    );
     assert_eq!(
         plan.series[1].points,
         vec![
@@ -474,12 +498,15 @@ fn a_time_domain_positions_points_by_epoch_and_ticks_by_the_configured_values() 
     ];
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into()); // the time axis reads the epoch column
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0];
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0]);
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &seams);
 
     // X positions come from the epoch value scale, not the band index.
-    assert_eq!(plan.series[0].points, vec![Some([0.0, 0.75]), Some([0.75, 0.25])]);
+    assert_eq!(
+        plan.series[0].points,
+        vec![Some([0.0, 0.75]), Some([0.75, 0.25])]
+    );
     // Ticks come from config.timeTicks through the epoch seam.
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
     assert_eq!(labels, vec!["e:0", "e:50"]);
@@ -509,8 +536,8 @@ fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
     ];
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0, 150.0];
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0, 150.0]);
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
 
     // Rows 0/1 draw at their epoch fractions; the t=200 row is a gap.
@@ -537,7 +564,7 @@ fn a_time_domain_chart_mounts_neither_dot_layer_even_while_hovered() {
     let mut cfg = config(&["a", "b"]);
     cfg.chart_type = ChartType::Line;
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
+    cfg.time_domain = Some((0.0, 100.0));
     let data = vec![
         ChartDataPoint::new()
             .with("t", ChartValue::Number(0.0))
@@ -576,26 +603,41 @@ fn a_legend_press_hides_and_restores_a_series() {
     let mut rt = runtime(sc, (960.0, 640.0));
 
     assert!(has_key(&rt, "line-chart-series-a") && has_key(&rt, "line-chart-series-b"));
-    assert!(has_key(&rt, DOTS_KEY), "the categorical dot layer is mounted");
+    assert!(
+        has_key(&rt, DOTS_KEY),
+        "the categorical dot layer is mounted"
+    );
     assert!(has_key(&rt, LEGEND_KEY), "multiSeries mounts the legend");
 
     // Press the alpha legend entry → its line disappears, beta stays.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(engine.hidden_series().contains("a"), "engine owns the set");
-    assert!(!has_key(&rt, "line-chart-series-a"), "the hidden line is gone");
-    assert!(has_key(&rt, "line-chart-series-b"), "the other series stays");
+    assert!(
+        !has_key(&rt, "line-chart-series-a"),
+        "the hidden line is gone"
+    );
+    assert!(
+        has_key(&rt, "line-chart-series-b"),
+        "the other series stays"
+    );
     // React's formatter dims the hidden entry's name to 0.35.
     assert!(
         (element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity - 0.35).abs() < 1e-3,
         "the hidden label dims"
     );
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity,
+        1.0
+    );
 
     // Press again → restored.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(has_key(&rt, "line-chart-series-a"));
     assert!(engine.hidden_series().is_empty());
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity,
+        1.0
+    );
 }
 
 #[test]
@@ -603,7 +645,10 @@ fn a_single_series_mounts_no_legend() {
     let mut cfg = config(&["a"]);
     cfg.chart_type = ChartType::Line;
     let rt = runtime(scenario(cfg, near_data()), (960.0, 640.0));
-    assert!(!has_key(&rt, LEGEND_KEY), "React gates the legend on multiSeries");
+    assert!(
+        !has_key(&rt, LEGEND_KEY),
+        "React gates the legend on multiSeries"
+    );
     assert!(has_key(&rt, "line-chart-series-a"));
 }
 
@@ -656,7 +701,11 @@ fn the_line_grid_axes_series_and_dot_canvases_fill_the_plot_rect() {
     for w in ticks.windows(2) {
         assert!(w[0].rect[1] < w[1].rect[1], "ticks run top to bottom");
     }
-    assert_eq!(ticks[0].text.as_deref(), Some("28"), "the top tick is the domain max");
+    assert_eq!(
+        ticks[0].text.as_deref(),
+        Some("28"),
+        "the top tick is the domain max"
+    );
 
     // Legend entries: one per series.
     let items = keys_with(&rt, LEGEND_ITEM_PREFIX);
@@ -675,7 +724,11 @@ fn the_categorical_x_key_reads_the_configured_column_and_the_index_fallback() {
     ];
     let plan = line_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
-    assert_eq!(labels, vec!["Jan", "February-long-mont…"], "the truncation arm");
+    assert_eq!(
+        labels,
+        vec!["Jan", "February-long-mont…"],
+        "the truncation arm"
+    );
 
     // The fallback: no xAxis → recharts reads the '__index' column the
     // transform writes (absent from these rows → the empty tick).
@@ -738,7 +791,10 @@ fn pressing_inside_a_data_point_rect_routes_its_row_index() {
     let c0 = element(&rt, &format!("{HIT_CELL_PREFIX}0")).rect;
     let c1 = element(&rt, &format!("{HIT_CELL_PREFIX}1")).rect;
     assert!((c0[2] - plot[2] * 0.5).abs() <= 1.0, "{c0:?} vs {plot:?}");
-    assert!((c1[0] - (c0[0] + c0[2])).abs() <= 1.0, "{c1:?} after {c0:?}");
+    assert!(
+        (c1[0] - (c0[0] + c0[2])).abs() <= 1.0,
+        "{c1:?} after {c0:?}"
+    );
     assert!((c0[1] - plot[1]).abs() <= 1.0 && (c0[3] - plot[3]).abs() <= 1.0);
     assert!(has_key(&rt, HIT_ZONE_KEY));
 }
@@ -753,7 +809,10 @@ fn hovering_a_row_mounts_the_active_dots_and_leaving_clears_them() {
     let mut rt = runtime(sc, (960.0, 640.0));
 
     // The per-point `dot` layer rides from the first frame (r: 3 discs).
-    assert!(has_key(&rt, DOTS_KEY), "dot mounts with the categorical chart");
+    assert!(
+        has_key(&rt, DOTS_KEY),
+        "dot mounts with the categorical chart"
+    );
     // The `activeDot` layer only mounts over the hovered row.
     assert!(!has_key(&rt, ACTIVE_DOTS_KEY));
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
@@ -765,7 +824,10 @@ fn hovering_a_row_mounts_the_active_dots_and_leaving_clears_them() {
     for key in [DOTS_KEY, ACTIVE_DOTS_KEY] {
         let r = element(&rt, key).rect;
         for i in 0..4 {
-            assert!((r[i] - plot[i]).abs() <= 0.5, "{key} dim {i}: {r:?} vs {plot:?}");
+            assert!(
+                (r[i] - plot[i]).abs() <= 0.5,
+                "{key} dim {i}: {r:?} vs {plot:?}"
+            );
         }
     }
 
@@ -797,7 +859,13 @@ fn hiding_a_series_drops_its_discs_but_keeps_the_layer_mounted() {
         &FormatSeams::default(),
     );
     assert!(plan.series[0].hidden && !plan.series[1].hidden);
-    assert_eq!(plan.series[0].points, vec![Some([0.25, (18.0 / 28.0) as f32]), Some([0.75, (8.0 / 28.0) as f32])]);
+    assert_eq!(
+        plan.series[0].points,
+        vec![
+            Some([0.25, (18.0 / 28.0) as f32]),
+            Some([0.75, (8.0 / 28.0) as f32])
+        ]
+    );
 }
 
 // ---- The tooltip mounts -----------------------------------------------------------
@@ -835,17 +903,24 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
     sc.seams = Some(recording_seams(compact));
     let mut rt = runtime(sc, (960.0, 640.0));
 
-    assert!(!has_key(&rt, CONTENT_KEY), "no tooltip before the pointer arrives");
+    assert!(
+        !has_key(&rt, CONTENT_KEY),
+        "no tooltip before the pointer arrives"
+    );
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}1"));
     assert!(has_key(&rt, CONTENT_KEY), "T136's box is mounted");
 
     // The formatter arms: the __orig__ slot read back through the seam.
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-0").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-0")
+            .text
+            .as_deref(),
         Some("a : c:20")
     );
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-1").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-1")
+            .text
+            .as_deref(),
         Some("b : c:2000")
     );
 
@@ -915,7 +990,13 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
     let mut cfg = config(&["a", "b"]);
     cfg.chart_type = ChartType::Line;
     cfg.show_values = true;
-    let plan = line_chart_plan(&near_data(), &cfg, &BTreeSet::new(), true, &FormatSeams::default());
+    let plan = line_chart_plan(
+        &near_data(),
+        &cfg,
+        &BTreeSet::new(),
+        true,
+        &FormatSeams::default(),
+    );
     assert_eq!(
         plan.series[0].labels,
         vec![Some("10".into()), Some("20".into())],
@@ -953,20 +1034,28 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
 
     // A numeric-parsing text slot keeps its string (the display arm reads
     // the slot itself, not the parsed number).
-    let text_data = vec![
-        ChartDataPoint::new()
-            .with("a", ChartValue::Text("10".into()))
-            .with("b", ChartValue::Number(15.0)),
-    ];
-    let plan = line_chart_plan(&text_data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
+    let text_data = vec![ChartDataPoint::new()
+        .with("a", ChartValue::Text("10".into()))
+        .with("b", ChartValue::Number(15.0))];
+    let plan = line_chart_plan(
+        &text_data,
+        &cfg,
+        &BTreeSet::new(),
+        true,
+        &FormatSeams::default(),
+    );
     assert_eq!(plan.series[0].labels, vec![Some("10".into())]);
     // A non-parsing text is toNumber's null: a gap with no label at all.
-    let nan_text = vec![
-        ChartDataPoint::new()
-            .with("a", ChartValue::Text("n/a".into()))
-            .with("b", ChartValue::Number(15.0)),
-    ];
-    let plan = line_chart_plan(&nan_text, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
+    let nan_text = vec![ChartDataPoint::new()
+        .with("a", ChartValue::Text("n/a".into()))
+        .with("b", ChartValue::Number(15.0))];
+    let plan = line_chart_plan(
+        &nan_text,
+        &cfg,
+        &BTreeSet::new(),
+        true,
+        &FormatSeams::default(),
+    );
     assert_eq!(plan.series[0].labels, vec![None]);
 
     // showValues off → no labels at all.
@@ -977,7 +1066,10 @@ fn the_label_list_shows_the_value_display_and_the_log_round_trip() {
         true,
         &FormatSeams::default(),
     );
-    assert!(plan.series.iter().all(|s| s.labels.iter().all(|l| l.is_none())));
+    assert!(plan
+        .series
+        .iter()
+        .all(|s| s.labels.iter().all(|l| l.is_none())));
 }
 
 #[test]
@@ -989,7 +1081,11 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
     let rt = runtime(sc, (960.0, 640.0));
 
     assert!(has_key(&rt, VALUES_KEY), "the LabelList overlay is mounted");
-    assert_eq!(keys_with(&rt, VALUES_BAND_PREFIX).len(), 2, "one band per row");
+    assert_eq!(
+        keys_with(&rt, VALUES_BAND_PREFIX).len(),
+        2,
+        "one band per row"
+    );
     assert_eq!(
         element(&rt, "line-chart-value-0-a").text.as_deref(),
         Some("10")
@@ -1002,7 +1098,10 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
     // The labels ride their band's top: same x slot as the band column.
     let plot = element(&rt, PLOT_KEY).rect;
     let band0 = element(&rt, "line-chart-values-band-0").rect;
-    assert!((band0[2] - plot[2] * 0.5).abs() <= 1.0, "{band0:?} vs {plot:?}");
+    assert!(
+        (band0[2] - plot[2] * 0.5).abs() <= 1.0,
+        "{band0:?} vs {plot:?}"
+    );
     let value0 = element(&rt, "line-chart-value-0-a").rect;
     assert!(
         (value0[0] + value0[2] * 0.5 - (band0[0] + band0[2] * 0.5)).abs() <= 2.0,
@@ -1029,7 +1128,11 @@ fn the_label_list_overlay_mounts_bands_and_labels_and_hides_with_the_series() {
         has_key(&rt2, "line-chart-value-0-b"),
         "the visible series keeps its labels"
     );
-    assert_eq!(keys_with(&rt2, VALUES_BAND_PREFIX).len(), 2, "the bands stay");
+    assert_eq!(
+        keys_with(&rt2, VALUES_BAND_PREFIX).len(),
+        2,
+        "the bands stay"
+    );
 }
 
 // ---- The overlap dash map ---------------------------------------------------------
@@ -1046,7 +1149,11 @@ fn the_dash_map_wires_the_pattern_into_the_line_plan() {
         &FormatSeams::default(),
     );
     assert!(plan.series[0].dash.is_none(), "the first stays solid");
-    assert_eq!(plan.series[1].dash, Some(&[8.0_f32, 4.0][..]), "the second '8 4'");
+    assert_eq!(
+        plan.series[1].dash,
+        Some(&[8.0_f32, 4.0][..]),
+        "the second '8 4'"
+    );
 
     // Distant series stay solid.
     let far = vec![point("r0", 10.0, 80.0), point("r1", 20.0, 90.0)];
@@ -1139,7 +1246,11 @@ fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.y_domain, [0.0, 8.0], "positive data includes the zero baseline");
+    assert_eq!(
+        plan.y_domain,
+        [0.0, 8.0],
+        "positive data includes the zero baseline"
+    );
     assert!((plan.y_ticks[0].value - 8.0).abs() < 1e-12);
 }
 
@@ -1157,10 +1268,24 @@ fn categorical_line_ticks_match_default_recharts_3_10_1_oracles() {
         (&[-0.007, -0.003], [-0.007, -0.006, -0.005, -0.004, -0.003]),
     ];
     for &(values, expected) in cases {
-        let input: Vec<_> = values.iter().enumerate().map(|(i, &v)| point(&i.to_string(), v, v)).collect();
-        let plan = line_chart_plan(&input, &config(&["a"]), &BTreeSet::new(), false, &FormatSeams::default());
+        let input: Vec<_> = values
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| point(&i.to_string(), v, v))
+            .collect();
+        let plan = line_chart_plan(
+            &input,
+            &config(&["a"]),
+            &BTreeSet::new(),
+            false,
+            &FormatSeams::default(),
+        );
         for (tick, want) in plan.y_ticks.iter().rev().zip(expected) {
-            assert!((tick.value - want).abs() < 1e-10, "input {values:?}: {} vs {want}", tick.value);
+            assert!(
+                (tick.value - want).abs() < 1e-10,
+                "input {values:?}: {} vs {want}",
+                tick.value
+            );
         }
     }
 }
@@ -1182,7 +1307,9 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
     let swatch_b = element(&rt, &format!("{LEGEND_SWATCH_PREFIX}b"));
     assert_eq!(swatch_b.fill, palette[1]);
     assert_eq!(
-        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).text.as_deref(),
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a"))
+            .text
+            .as_deref(),
         Some("a")
     );
     let swatch_rect = element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a")).rect;
@@ -1223,7 +1350,11 @@ fn series_colours_come_from_the_kit_palette_in_order_and_wrap_at_five() {
     let k = kit(true);
     let want = datazen_ui::components::chart::renderers::area_chart_renderer::series_palette(k);
     for (i, series) in plan.series.iter().enumerate() {
-        assert_eq!(series.color, want[i % want.len()], "series {i} wraps the palette");
+        assert_eq!(
+            series.color,
+            want[i % want.len()],
+            "series {i} wraps the palette"
+        );
     }
 }
 

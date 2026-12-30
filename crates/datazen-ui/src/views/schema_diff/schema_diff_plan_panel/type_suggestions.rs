@@ -40,18 +40,14 @@
 //! the rows are hand-laid-out `row`s in a `col` (same borders/dividers);
 //! pixel classes → points (×0.75).
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El, TextEdit, TextStyle};
+use rune::TextEdit;
 
 use crate::commands::schema_diff::wire::{ColumnTypeOverrideVm, TypeSuggestionVm};
-use crate::i18n::t;
 use crate::icons::ICON_ALERT_TRIANGLE;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 /// React `COMMON_MYSQL_TEXT_TYPES`: the datalist's suggestions.
 pub const COMMON_MYSQL_TEXT_TYPES: [&str; 7] = [
@@ -212,10 +208,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                     .color(k.c.warning.icon),
             );
         if !self.regenerating {
-            if let Some(on_apply) = &self.on_apply {
-                let on_apply = Rc::clone(on_apply);
-                apply = apply.on_press(move |s: &mut S| on_apply(s));
-            }
+            apply = apply.on_optional_press(&self.on_apply);
             apply = apply.hover(k.alpha(k.c.warning.fg, 0.30)); // hover:bg-yellow-500/30
         }
         Some(
@@ -245,8 +238,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                     .font(TextStyle::new(9.0, 500.0).mono()) // font-mono font-medium
                     .color(k.c.text_base)
                     .pr(9.0) // React pr-3
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .truncate(),
             )
             .child(
@@ -265,7 +257,7 @@ impl<'a, S: 'static> TypeSuggestionsNotice<'a, S> {
                 // reference borrows self).
                 let accessor = Rc::clone(accessor);
                 let mut field =
-                    TextField::new(format!("type-suggestion-input-{}", sug.column), edit)
+                    TextField::standard(format!("type-suggestion-input-{}", sug.column), edit)
                         .height(21.0) // React h-7
                         .width(96.0) // React w-32
                         .pad_x(6.0) // React px-2

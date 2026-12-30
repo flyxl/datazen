@@ -3,18 +3,11 @@
 //! the clear-history control. Grouping and filtering are pure ports of
 //! `historyGroups.ts`; commands go through the shared host port.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::i18n::t;
 use crate::icons::ICON_TRASH;
 use crate::support::formatters::format_last_connected;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
-use rune::{col, row, text, El};
 
 use super::{
     bottom_border, icon_button, HistoryEntryVm, HistoryScope, QuerySidebarAction,
@@ -130,14 +123,12 @@ pub fn build<S: 'static>(
     if !vm.history.is_empty() {
         aside = aside.child(search_row(vm, on_action, search_edit, dark));
         aside = aside.child(scope_row(vm, on_action, dark));
-        if vm.scope_fallback(&groups) {
-            aside = aside.child(
-                layout::full_row(FALLBACK_KEY)
-                    .px(12.0)
-                    .py(6.0)
-                    .child(typography::caption(k, t("query.historyScopeFallbackHint"))),
-            );
-        }
+        aside.push_if(vm.scope_fallback(&groups), || {
+            layout::full_row(FALLBACK_KEY)
+                .px(12.0)
+                .py(6.0)
+                .child(typography::caption(k, t("query.historyScopeFallbackHint")))
+        });
     }
 
     if vm.history.is_empty() {
@@ -199,11 +190,10 @@ pub(crate) fn search_row<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut field = TextField::new(HISTORY_SEARCH_KEY, &vm.history_search)
+    let mut field = TextField::standard(HISTORY_SEARCH_KEY, &vm.history_search)
         .height(30.0)
         .grow()
         .pad_x(8.0)
-        .framed(k, 4.0, k.c.page)
         .text_style(k.ty.text_small)
         .placeholder(t("query.searchHistory"));
     if let Some(edit) = search_edit {

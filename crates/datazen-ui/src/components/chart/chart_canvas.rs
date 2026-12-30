@@ -26,13 +26,9 @@
 //!
 //! All colors/fonts come from `kit(dark)` tokens; no raw `oklch`, no recharts.
 
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-
-use rune::{El, Tx};
-
-use crate::ui::kit::kit;
 
 /// Outer padded container, mirroring React `absolute inset-0` + `p-4`/`p-1`.
 pub const CANVAS_KEY: &str = "chart-canvas";
@@ -46,7 +42,9 @@ pub const PAD_COMPACT: f32 = 4.0;
 
 // ---- View models mirroring `packages/frontend/src/types/chart.ts` ----------
 
-pub use datazen_ui_api::{AggregationType, ChartSortBy as ChartSort, ChartType, InferredFieldType};
+pub use datazen_ui_api::{
+    AggregationType, ChartConfig, ChartSortBy as ChartSort, ChartType, InferredFieldType,
+};
 
 pub const ALL_CHART_TYPES: [ChartType; 5] = ChartType::ALL;
 
@@ -138,53 +136,6 @@ impl ChartDataPoint {
 
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
-    }
-}
-
-/// Mirror of `ChartConfig`.
-#[derive(Clone, Debug, PartialEq)]
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-pub struct ChartConfig {
-    pub chart_type: ChartType,
-    pub x_axis: Option<String>,
-    pub y_axes: Vec<String>,
-    pub group_by: Option<String>,
-    pub aggregation: AggregationType,
-    pub sort_by: ChartSort,
-    pub show_legend: bool,
-    pub show_grid: bool,
-    pub show_values: bool,
-    pub color_scheme: String,
-    pub time_domain: Option<[f64; 2]>,
-    pub time_ticks: Vec<f64>,
-}
-
-/// Mirror of React `DEFAULT_CHART_CONFIG`.
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-impl Default for ChartConfig {
-    fn default() -> Self {
-        Self {
-            chart_type: ChartType::Bar,
-            x_axis: None,
-            y_axes: Vec::new(),
-            group_by: None,
-            aggregation: AggregationType::None,
-            sort_by: ChartSort::None,
-            show_legend: true,
-            show_grid: true,
-            show_values: false,
-            color_scheme: "default".to_string(),
-            time_domain: None,
-            time_ticks: Vec::new(),
-        }
-    }
-}
-
-#[allow(dead_code)] // reusable VM; consumed by the chart-view track
-impl ChartConfig {
-    crate::ui::setters! {
-        /// Set the chart type (builder for tests and the future view track).
-        pub chart_type: ChartType;
     }
 }
 

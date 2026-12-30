@@ -71,11 +71,8 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use rune::{El, ScrollSpec, Tx};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::ScrollSpec;
 
 use super::ai_chat_header::{AiChatHeader, AiChatTab};
 use super::ai_chat_input_area::AiChatInputArea;
@@ -83,9 +80,7 @@ use super::ai_chat_message_list::AiChatMessageList;
 use super::ai_chat_panel_state::AiChatPanelState;
 use super::ai_message_content::AiMessageCodeWiring;
 use crate::components::ai::ai_code_block_state::SqlDialect;
-use crate::i18n::t;
 use crate::icons::{ICON_SETTINGS, ICON_SPARKLES};
-use crate::ui::kit::kit;
 
 /// `AiChatPanel`'s shell (`AiChatPanel.tsx:385–949`): the unconfigured
 /// early return, the tab switch, and the S3 + S4 + S5 assembly. The
@@ -215,13 +210,10 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
     /// the panel itself; this shell is the mount point.
     fn workflows(content: Option<El>) -> El {
         layout::flexible_column("ai-chat-workflows")
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .px(12.0)
             .py(8.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(layout::flexible_column("ai-workflows-panel").children(content))
     }
 
@@ -371,7 +363,7 @@ impl<'a, S: 'static> AiChatPanel<'a, S> {
             });
             let at_bottom = Rc::clone(access);
             list = list.on_at_bottom(move |state: &mut S, at: bool| {
-                at_bottom(state).list_mut().set_at_bottom(at);
+                at_bottom(state).list_mut().report_viewport(at);
             });
             // T167: the per-message `AiCodeBlock` wiring — the slots live
             // on each message's bubble state and the panel's closures

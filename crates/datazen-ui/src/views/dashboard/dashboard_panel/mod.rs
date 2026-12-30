@@ -1,55 +1,15 @@
 //! Shared dashboard editor models and the add-report card.
-use super::chart_widget_tile::TileViewMode;
-use crate::components::chart::chart_canvas::ChartConfig;
 use crate::{i18n::t, icons::ICON_PLUS};
 use rune::{col, icon, text, El, TextStyle};
 use rune_kit::Kit;
 
 pub(in crate::views) const DASHBOARD_CARD_MIN_H: f32 = 320.0;
 
-pub use datazen_ui_api::WidgetLayout as WidgetLayoutVm;
-
-/// React `RefreshMode` (`'manual' | 'onOpen' | 'interval'`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RefreshModeVm {
-    #[default]
-    Manual,
-    OnOpen,
-    Interval,
-}
-
-impl RefreshModeVm {
-    /// Parse the wire spelling (`onOpen`, the camel-case literal).
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "onOpen" => Self::OnOpen,
-            "interval" => Self::Interval,
-            _ => Self::Manual,
-        }
-    }
-}
-
-/// React `RefreshPolicy`; the default is React's `DEFAULT_REFRESH`
-/// (`{ mode: 'manual' }`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RefreshPolicyVm {
-    pub mode: RefreshModeVm,
-    pub refresh_sec: Option<u32>,
-}
-
-/// React `DashboardWidget`, the panel-flavoured slice: the T069 tile's
-/// fields plus the panel's own business (`workflowId`, `layout`, `refresh`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct PanelWidgetVm {
-    pub id: String,
-    pub title: String,
-    pub workflow_id: String,
-    pub view_mode: TileViewMode,
-    pub chart_config: Option<ChartConfig>,
-    pub layout: WidgetLayoutVm,
-    pub refresh: RefreshPolicyVm,
-    pub enabled: bool,
-}
+// Expose the editor's existing names using the dashboard contract directly.
+pub use datazen_ui_api::dashboard_types::{
+    DashboardWidget as PanelWidgetVm, RefreshMode as RefreshModeVm,
+    RefreshPolicy as RefreshPolicyVm, WidgetLayout as WidgetLayoutVm,
+};
 
 /// React `editorHiddenSql` (`{ connectionId, sql }`) — also the T201 seam's
 /// `hiddenSql` prop.

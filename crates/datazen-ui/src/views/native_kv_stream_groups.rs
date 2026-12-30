@@ -165,7 +165,7 @@ pub(super) fn view(
             line = line.child(if i == 1 || i == 2 {
                 cell.w(76.0)
             } else {
-                cell.min_w(0.0).grow(1.0)
+                cell.flex_width()
             });
         }
         line
@@ -174,8 +174,7 @@ pub(super) fn view(
         .role("table")
         .key("native-kv-stream-group-table")
         .label("Consumer groups")
-        .min_w(0.0)
-        .w_full()
+        .fit_width()
         .child(line(
             ["Group", "Consumers", "Pending", "Last delivered ID"].map(String::from),
             true,

@@ -1,16 +1,13 @@
-use crate::i18n::t;
 use crate::icons::{
     ICON_HISTORY, ICON_PENCIL, ICON_PLAY, ICON_SPARKLES, ICON_WAND_SPARKLES, ICON_X,
 };
 use crate::state_def::AppState;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::field::TextField;
+use crate::ui::prelude::*;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::workflow::page_model::{
     WorkflowPanel, WorkflowRunPanel, WorkflowSideTab, WorkflowVariableItem,
 };
-use rune::{col, el, icon, row, text, Color, El, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{el, Color, TextEdit};
 
 /// The variables row's `px-4 py-3` and the `mb-3` between it and the fields.
 const VARIABLES_PAD_X: f32 = 16.0;
@@ -56,8 +53,7 @@ pub(super) fn panel_tab_bar(state: &AppState, k: &Kit, dark: bool) -> El {
     bar.child(
         row()
             .key("workflow-panel-tabs-scroll")
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .h_full()
             .scroll_x()
             .child(tabs),
@@ -116,14 +112,12 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
                 .shrink(),
         );
     }
-    if executing {
-        tab_button = tab_button.child(
-            Spinner::new(format!("workflow-tab-{}-spinner", panel.id()))
-                .size(SpinnerSize::Sm)
-                .tone(SpinnerTone::Accent)
-                .build(dark),
-        );
-    }
+    tab_button.push_if(executing, || {
+        Spinner::new(format!("workflow-tab-{}-spinner", panel.id()))
+            .size(SpinnerSize::Sm)
+            .tone(SpinnerTone::Accent)
+            .build(dark)
+    });
 
     let close_key = format!("workflow-tab-{}-close", panel.id());
     let focus_tab_key = format!("workflow-tab-{}", panel.id());
@@ -155,7 +149,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         // Existing input/rail/History focus survives when its node survives.
         close = close.keeps_text_selection();
     }
-    let close = close.on_press_tx(move |state: &mut AppState, tx: &mut rune::Tx| {
+    let close = close.on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
         let restore = !tx.by_keys()
             && tx.button() == rune::PointerButton::Primary
             && is_final_archive(state, &close_id)
@@ -289,24 +283,23 @@ fn variable_field(
             })
             .color(k.c.text_faint),
     );
-    if variable.required {
-        label = label.child(
-            text("*".to_owned())
-                .key(format!("workflow-variable-{}-required", variable.name))
-                .color(k.c.danger.fg),
-        );
-    }
-    if let Some(description) = variable.description.as_deref().filter(|d| !d.is_empty()) {
-        label = label.child(
+    label.push_if(variable.required, || {
+        text("*".to_owned())
+            .key(format!("workflow-variable-{}-required", variable.name))
+            .color(k.c.danger.fg)
+    });
+    label.push_some(
+        variable.description.as_deref().filter(|d| !d.is_empty()),
+        |description| {
             text(format!("({description})"))
                 .font(TextStyle {
                     size: 11.0,
                     line_height: 14.0,
                     ..k.ty.text_xsmall
                 })
-                .color(k.c.text_faint),
-        );
-    }
+                .color(k.c.text_faint)
+        },
+    );
     let input = if variable.var_type == "connection" {
         // The connection variable's Select — the same listbox pattern the
         // form's connection select takes; the open state rides the page's
@@ -345,7 +338,7 @@ fn variable_field(
             })
             .build(k, layer)
     } else {
-        TextField::new(format!("workflow-variable-{}", variable.name), edit)
+        TextField::standard(format!("workflow-variable-{}", variable.name), edit)
             .height(VARIABLE_INPUT_H)
             .placeholder(variable.description.clone().unwrap_or_default())
             .on_edit(move |state: &mut AppState| state.edit_workflow_variable(&panel_id, &name))

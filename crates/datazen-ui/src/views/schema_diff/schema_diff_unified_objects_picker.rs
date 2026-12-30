@@ -27,22 +27,17 @@
 //!   `-object-row-{side}-{kind}-{i}`, `-object-retry`,
 //!   `-cross-dialect-objects-note`, `-clear-object-selections`).
 //!
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, tok, El};
-use rune_kit::{ButtonVariant, Kit};
+use rune::tok;
 
 use crate::commands::schema_diff::identity::{
     schema_diff_object_identity_key, SchemaDiffObjectIdentityVm, SchemaDiffObjectKindVm,
     OBJECT_KINDS,
 };
 use crate::commands::schema_diff::selection::{ObjectLoadErrors, ObjectSide};
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
-use crate::ui::kit::kit;
 use crate::ui::theme::colors;
 use crate::ui::toggle::Checkbox;
 
@@ -221,8 +216,7 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
         header = header.child(
             col()
                 .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(4.0)
                 .child(k.base_text(t("schemaDiff.schemaObjects").to_owned(), tok::type_::LABEL))
                 .child(
@@ -235,12 +229,9 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                 ),
         );
         if any_errors {
-            let mut retry = button::small(t("schemaDiff.objectRetry"), ButtonVariant::Ghost)
-                .disabled(self.loading);
-            if let Some(on_retry) = &self.on_retry {
-                let on_retry = Rc::clone(on_retry);
-                retry = retry.on_press(move |s: &mut S| on_retry(s));
-            }
+            let retry = button::small(t("schemaDiff.objectRetry"), ButtonVariant::Ghost)
+                .disabled(self.loading)
+                .on_optional_press(&self.on_retry);
             header = header.child(retry.build_keyed(&k, "schema-diff-object-retry"));
         }
         section = section.child(header);
@@ -261,27 +252,22 @@ impl<'a, S: 'static> SchemaDiffUnifiedObjectsPicker<'a, S> {
                     tok::type_::LABEL,
                 ));
             if has_selected {
-                let mut clear =
-                    button::small(t("schemaDiff.clearObjectSelections"), ButtonVariant::Ghost);
-                if let Some(on_clear) = &self.on_clear_selections {
-                    let on_clear = Rc::clone(on_clear);
-                    clear = clear.on_press(move |s: &mut S| on_clear(s));
-                }
+                let clear =
+                    button::small(t("schemaDiff.clearObjectSelections"), ButtonVariant::Ghost)
+                        .on_optional_press(&self.on_clear_selections);
                 note = note.child(clear.build_keyed(&k, "schema-diff-clear-object-selections"));
             }
             section = section.child(note);
         }
 
         // The partial-load warning line.
-        if any_errors {
-            section = section.child(
-                k.warning_text(
-                    t("schemaDiff.objectPartialLoad").to_owned(),
-                    tok::type_::LABEL,
-                )
-                .key("schema-diff-object-partial-load"),
-            );
-        }
+        section.push_if(any_errors, || {
+            k.warning_text(
+                t("schemaDiff.objectPartialLoad").to_owned(),
+                tok::type_::LABEL,
+            )
+            .key("schema-diff-object-partial-load")
+        });
 
         // The body: the loading line or the two side lists.
         if self.loading {

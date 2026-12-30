@@ -1,14 +1,12 @@
 //! Explicit host approval for a Wapp's retained database session.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{dialog::Dialog, kit::kit},
     views::workspace::wapp_page_host::WappSessionApprovalRequest,
 };
-use rune_kit::ButtonVariant;
 
 /// The host prompt shown before any stateful database resource is opened.
 pub fn view(request: &WappSessionApprovalRequest, epoch: u64, dark: bool) -> Dialog {

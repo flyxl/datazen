@@ -104,19 +104,15 @@
 // production consumers; until they land this crate's tests are the only
 // callers.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use rune::{col, el, row, text, El, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::{el, TextEdit};
 
 use datazen_ui_api::{
     AiDataEgressLevel, AiProviderType, AiToolPermissionPolicy, ModelInfo, ProviderListItem,
 };
 
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CIRCLE_CHECK, ICON_SETTINGS_2, ICON_SHIELD};
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use crate::ui::palette::{
     ai_amber_border, ai_amber_fill, ai_shield_enterprise_balanced, ai_shield_local_trust,
 };
@@ -218,6 +214,61 @@ pub struct ModelProfileFormSlots<S: 'static> {
     pub cli_path_edit: fn(&mut S) -> &mut TextEdit,
     pub cli_workspace_edit: fn(&mut S) -> &mut TextEdit,
 }
+
+/// Bind the same controlled draft to onboarding and settings. Each callback
+/// must be a non-capturing function pointer, so the caller supplies a field
+/// path. Network actions, save policy and the mutable draft hook remain local.
+macro_rules! native_profile_slots {
+    ($($draft:ident).+; reset_catalog: $reset:expr; $($field:ident: $value:expr,)+) => {
+        $crate::views::ai::model_profile_form::ModelProfileFormSlots {
+            draft: |s| &s.$($draft).+,
+            providers: |_| &[],
+            on_set_tab: |s, tab| s.$($draft).+.tab = tab,
+            on_provider_change: |s, provider| {
+                ($reset)(s);
+                s.$($draft).+.handle_provider_change(provider, &[]);
+            },
+            on_protocol_change: |s, protocol| {
+                ($reset)(s);
+                s.$($draft).+.handle_protocol_change(&protocol);
+            },
+            on_apply_preset: |s, preset| {
+                ($reset)(s);
+                s.$($draft).+.apply_preset(preset);
+            },
+            on_toggle_manual_model: |s| {
+                let draft = &mut s.$($draft).+;
+                draft.manual_model_input = !draft.manual_model_input;
+            },
+            on_egress_change: |s, value| s.$($draft).+.set_gate_data_egress(value),
+            on_gate_max_sample_rows: |s, value| s.$($draft).+.set_gate_max_sample_rows(value),
+            on_gate_max_tool_rounds: |s, value| s.$($draft).+.set_gate_max_tool_rounds(value),
+            on_gate_api_retries: |s, value| s.$($draft).+.set_gate_api_retries(value),
+            on_gate_max_tool_tokens: |s, value| s.$($draft).+.set_gate_max_tool_tokens(value),
+            on_gate_max_tool_result_bytes: |s, value| s.$($draft).+.set_gate_max_tool_result_bytes(value),
+            on_gate_max_tool_duration_secs: |s, value| s.$($draft).+.set_gate_max_tool_duration_secs(value),
+            on_db_policy_change: |s, value| s.$($draft).+.set_gate_db_tool_policy(value),
+            on_mcp_policy_change: |s, value| s.$($draft).+.set_gate_mcp_tool_policy(value),
+            on_toggle_default: |s| {
+                let draft = &mut s.$($draft).+;
+                draft.is_default = !draft.is_default;
+            },
+            on_toggle_sql_confirm: |s| {
+                let draft = &mut s.$($draft).+;
+                draft.set_gate_require_sql_confirm(!draft.safety_gate.require_sql_confirm);
+            },
+            name_edit: |s| &mut s.$($draft).+.name,
+            api_key_edit: |s| &mut s.$($draft).+.api_key,
+            endpoint_edit: |s| &mut s.$($draft).+.endpoint,
+            model_edit: |s| &mut s.$($draft).+.model,
+            max_tokens_edit: |s| &mut s.$($draft).+.max_tokens,
+            cli_path_edit: |s| &mut s.$($draft).+.local_cli_path,
+            cli_workspace_edit: |s| &mut s.$($draft).+.local_cli_workspace,
+            $($field: $value,)+
+        }
+    };
+}
+pub(crate) use native_profile_slots;
 
 impl<S: 'static> Clone for ModelProfileFormSlots<S> {
     fn clone(&self) -> Self {
@@ -487,8 +538,7 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
                     .key("ai-profile-high-risk-message")
                     .font(k.ty.text_xsmall)
                     .color(ai_shield_enterprise_balanced(dark))
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .wrap(),
             );
 

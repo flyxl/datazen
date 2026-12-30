@@ -1,6 +1,6 @@
 //! Ordered migration counters. Consumers choose how to interpret absent and invalid values.
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct Progress<T> {
         pub read: Option<T>,

@@ -61,19 +61,13 @@
 //! `TextField` (the ported-dialog convention); `Plus` is the registry
 //! `ICON_PLUS` at 12pt (React `h-3 w-3`).
 
-use crate::ui::button;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::ICON_PLUS;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// React's `Dashboard` projection — the dialog reads only `id` and `name`.
@@ -312,10 +306,8 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
         panel.c.bg_icon_button_contrast = colors.accent;
         panel.c.submit_highlight = colors.accent.alpha(0.0);
         let mut dialog = Dialog::new(self.key, t("dashboard.addToDashboard"))
-            .open(true)
-            .open_epoch(self.state.open_epoch)
-            .fit()
-            .body_max_height(448.0); // 70vh at the 640pt minimum window
+            .open_at(self.state.open_epoch)
+            .fit_body(448.0); // 70vh at the 640pt minimum window
 
         dialog = dialog.footer(self.cancel_button(&panel));
         dialog = dialog.footer(self.confirm_button(&panel));
@@ -471,11 +463,10 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
 
     /// The create-new branch: title, name field, select-existing link.
     fn create_branch(self, k: &Kit, dark: bool) -> El {
-        let mut field = TextField::new("dashboard-new-panel-name", &self.state.new_name)
+        let mut field = TextField::standard("dashboard-new-panel-name", &self.state.new_name)
             .placeholder(t("dashboard.name"))
             .height(40.0)
-            .pad_x(12.0)
-            .framed(k, k.radius.md, k.c.surface_float);
+            .pad_x(12.0);
         if let Some(edit) = self.name_edit {
             field = edit(field);
         }
@@ -510,9 +501,7 @@ impl<'a, S: 'static> AddToDashboardDialog<'a, S> {
             .child(field);
         // The back-link only exists while at least one dashboard was listed
         // (React `{dashboards.length > 0 && …}`).
-        if !self.state.dashboards.is_empty() {
-            branch = branch.child(existing_link);
-        }
+        branch.push_if(!self.state.dashboards.is_empty(), || existing_link);
         branch
     }
 }

@@ -1,7 +1,5 @@
 //! Named integer projection presentation. No run/lease/selection controls.
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{
     dashboard_types::{NativeWorkflowDashboardColumn, NativeWorkflowDashboardTable},
     native_dashboard_workflow_widget::{
@@ -9,10 +7,6 @@ use datazen_ui_api::{
     },
     ChartConfig, ChartType, NativeDashboardQueryChart,
 };
-use rune::{col, row, text, El};
-use rune_kit::Kit;
-
-use crate::i18n::t;
 
 fn valid(table: &ProjectionTable) -> bool {
     !table.series.is_empty()
@@ -23,7 +17,8 @@ fn valid(table: &ProjectionTable) -> bool {
 }
 
 pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, k: &Kit) -> El {
-    if !valid(table) {
+    let single = table.series.is_empty();
+    if !single && !valid(table) {
         return text(t("dashboard.projectionSeriesUnavailable"))
             .key(key)
             .role("status")
@@ -36,16 +31,31 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
     let names = std::iter::once(table.column.as_str())
         .chain(table.series.iter().map(|series| series.column.as_str()))
         .collect::<Vec<_>>();
-    let minimums = names
+    // A single value column flexes inside the scroll viewport. Named series
+    // share surplus width equally after reserving their individual minima.
+    let mut widths = names
         .iter()
         .map(|name| (name.len() as f32 * 8.0 + 24.0).max(112.0))
         .collect::<Vec<_>>();
-    let required = minimums.iter().sum::<f32>() + 40.0;
-    let width = available.max(required);
-    let widths = minimums
-        .into_iter()
-        .map(|w| w + (width - required) / names.len() as f32)
-        .collect::<Vec<_>>();
+    let width = if single {
+        available
+            .max(72.0 + table.column.len() as f32 * 8.0)
+            .max(160.0)
+    } else {
+        let required = widths.iter().sum::<f32>() + 40.0;
+        let extra = (available - required).max(0.0) / widths.len() as f32;
+        for w in &mut widths {
+            *w += extra;
+        }
+        available.max(required)
+    };
+    let size = |cell: El, w: f32| {
+        if single {
+            cell.flex_width()
+        } else {
+            cell.w(w).min_w(w)
+        }
+    };
     let mut header = row()
         .key("actual-projection-header")
         .role("row")
@@ -64,14 +74,15 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
         );
     for (index, (name, w)) in names.iter().zip(widths.iter()).enumerate() {
         header = header.child(
-            col()
-                .role("columnheader")
-                .w(*w)
-                .min_w(*w)
+            size(col().role("columnheader"), *w)
                 .px(8.0)
                 .child(
                     typography::strong_caption(k, (*name).to_owned())
-                        .key(format!("projection-series-column-{index}"))
+                        .key(if single {
+                            "actual-projection-column".to_owned()
+                        } else {
+                            format!("projection-series-column-{index}")
+                        })
                         .selectable(true)
                         .truncate(),
                 )
@@ -110,11 +121,13 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
         for (column, (value, w)) in cells.zip(widths.iter()).enumerate() {
             let display = value.map_or_else(|| "NULL".to_owned(), |value| value.to_string());
             line = line.child(
-                text(display)
-                    .key(format!("projection-series-cell-{index}-{column}"))
+                size(text(display), *w)
+                    .key(if single {
+                        format!("projection-value-{index}")
+                    } else {
+                        format!("projection-series-cell-{index}-{column}")
+                    })
                     .role("cell")
-                    .w(*w)
-                    .min_w(*w)
                     .px(8.0)
                     .font(k.ty.text_xsmall)
                     .color(if value.is_some() {
@@ -128,18 +141,14 @@ pub(super) fn output(table: &ProjectionTable, key: String, label: Option<&str>, 
         }
         grid = grid.child(line);
     }
-    if table.rows.is_empty() {
-        grid = grid.child(
-            text(t("dashboard.workflowProjectionOutputEmpty"))
-                .role("status")
-                .px(8.0)
-                .color(k.c.text_muted),
-        );
-    }
+    grid.push_if(table.rows.is_empty(), || {
+        text(t("dashboard.workflowProjectionOutputEmpty"))
+            .role("status")
+            .px(8.0)
+            .color(k.c.text_muted)
+    });
     layout::full_column(key)
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(0.0)
+        .flex_pane()
         .gap(4.0)
         .children(label.map(|label| typography::caption(k, label)))
         .child(layout::pane(viewport).min_w(0.0).scroll_xy().child(grid))
@@ -257,7 +266,7 @@ pub(super) fn chart(
     dark: bool,
     k: &Kit,
 ) -> El {
-    let container = layout::full_column(key).min_h(0.0).min_w(0.0).grow(1.0);
+    let container = layout::full_column(key).flex_pane();
     let Some(model) = configured_model(table, choice) else {
         return container.child(
             text(t("dashboard.projectionSeriesChartUnavailable"))
@@ -295,6 +304,51 @@ pub(super) fn chart(
 mod tests {
     use super::*;
     use datazen_ui_api::native_dashboard_workflow_widget::ProjectionNumericSeries;
+
+    #[test]
+    fn projection_table_preserves_keys_and_distinguishes_missing_values() {
+        fn view(model: &ProjectionTable, _: &mut rune::Cx<ProjectionTable>) -> El {
+            output(model, "projection".into(), None, crate::ui::kit::kit(false))
+        }
+        let mut model = ProjectionTable {
+            column: "id".into(),
+            rows: vec![1, 2],
+            series: Vec::new(),
+        };
+        for named in [false, true] {
+            if named {
+                model.series.push(ProjectionNumericSeries {
+                    column: "amount".into(),
+                    values: vec![None, Some(0)],
+                });
+            }
+            let mut rt = rune::Runtime::new(
+                model.clone(),
+                view,
+                (480.0, 240.0),
+                rune::Env::new(false, 1.0),
+            );
+            for _ in 0..4 {
+                rt.frame(0.02);
+            }
+            let elements = rt.elements();
+            let visible = |key: &str| {
+                elements
+                    .iter()
+                    .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                    .and_then(|e| e.text.as_deref())
+            };
+            if named {
+                assert_eq!(visible("projection-series-column-1"), Some("amount"));
+                assert_eq!(visible("projection-series-cell-0-1"), Some("NULL"));
+                assert_eq!(visible("projection-series-cell-1-1"), Some("0"));
+            } else {
+                assert_eq!(visible("actual-projection-column"), Some("id"));
+                assert_eq!(visible("projection-value-0"), Some("1"));
+                assert_eq!(visible("projection-value-1"), Some("2"));
+            }
+        }
+    }
 
     #[test]
     fn named_projection_chart_keeps_exact_x_and_null_distinct_from_zero() {

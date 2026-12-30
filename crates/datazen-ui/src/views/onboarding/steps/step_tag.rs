@@ -33,9 +33,7 @@
 //! accent at those alphas (the `brand_sidebar.rs` ruling); `inline-block`
 //! inside the flex row is `shrink`.
 
-use crate::ui::typography::KitText;
-use rune::{row, El, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
 
 /// The pill label's type (React `text-[11px] font-semibold uppercase
 /// tracking-wider`): 11px → 8.25pt, weight 600, +0.05em tracking.

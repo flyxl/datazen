@@ -22,15 +22,8 @@
 //! - `schema-diff-option-row-{change}`: `~ change: target -> source` row
 //! - `schema-diff-identical`: the fallback line when nothing differs
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{Color, El};
-
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
+use crate::ui::prelude::*;
+use rune::Color;
 
 // ---------------------------------------------------------------------------
 // View models (mirror the React `TableSchemaDiff` / nested types)
@@ -398,14 +391,12 @@ impl SchemaDiffPanel {
             ));
         }
 
-        if diff.is_identical() {
-            root = root.child(
-                typography::faint_caption(k, t("schemaDiff.schemaIdentical"))
-                    .key("schema-diff-identical")
-                    .fit_width()
-                    .wrap_anywhere(),
-            );
-        }
+        root.push_if(diff.is_identical(), || {
+            typography::faint_caption(k, t("schemaDiff.schemaIdentical"))
+                .key("schema-diff-identical")
+                .fit_width()
+                .wrap_anywhere()
+        });
 
         root
     }

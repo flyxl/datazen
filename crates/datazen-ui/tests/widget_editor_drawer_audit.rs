@@ -27,7 +27,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, Cx, El, Env, KeyEvent, Key, Mods, Runtime, TextEdit, Tx};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
 use datazen_ui::components::chart::chart_canvas::{ChartConfig, ChartType};
 use datazen_ui::i18n::t;
@@ -38,11 +38,11 @@ use datazen_ui::views::dashboard::dashboard_panel::{
     HiddenSqlVm, RefreshModeVm, RefreshPolicyVm, WidgetLayoutVm, WorkflowListItemVm,
 };
 use datazen_ui::views::dashboard::widget_editor_drawer::{
-    AlertOperatorVm, ConnectionOptionVm, IntervalUnit, RefreshPreset, WidgetDraftVm,
-    WidgetEditorDrawer, WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm,
-    MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC, clamp_refresh_sec, default_alert,
-    default_hidden_sql, normalize_refresh_policy, refresh_policy_to_preset,
-    sec_to_unit_and_value, should_warn_refresh_sec,
+    clamp_refresh_sec, default_alert, default_hidden_sql, normalize_refresh_policy,
+    refresh_policy_to_preset, sec_to_unit_and_value, should_warn_refresh_sec, AlertOperatorVm,
+    ConnectionOptionVm, IntervalUnit, RefreshPreset, WidgetDraftVm, WidgetEditorDrawer,
+    WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm, MIN_REFRESH_SEC,
+    REFRESH_WARN_BELOW_SEC,
 };
 
 /// `Date.now()` for the T146 card's builds (the sibling audits' clock).
@@ -65,8 +65,16 @@ fn base_widget() -> WidgetDraftVm {
             y_axes: vec!["v".to_owned()],
             ..Default::default()
         }),
-        layout: WidgetLayoutVm { x: 0, y: 0, w: 6, h: 4 },
-        refresh: RefreshPolicyVm { mode: RefreshModeVm::Interval, refresh_sec: Some(45) },
+        layout: WidgetLayoutVm {
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+        },
+        refresh: RefreshPolicyVm {
+            mode: RefreshModeVm::Interval,
+            refresh_sec: Some(45),
+        },
         enabled: true,
         alert: None,
     }
@@ -74,27 +82,46 @@ fn base_widget() -> WidgetDraftVm {
 
 /// `base_widget` with a different title and refresh policy.
 fn widget_with(title: &str, refresh: RefreshPolicyVm) -> WidgetDraftVm {
-    WidgetDraftVm { title: title.to_owned(), refresh, ..base_widget() }
+    WidgetDraftVm {
+        title: title.to_owned(),
+        refresh,
+        ..base_widget()
+    }
 }
 
 fn interval(sec: u32) -> RefreshPolicyVm {
-    RefreshPolicyVm { mode: RefreshModeVm::Interval, refresh_sec: Some(sec) }
+    RefreshPolicyVm {
+        mode: RefreshModeVm::Interval,
+        refresh_sec: Some(sec),
+    }
 }
 
 fn manual() -> RefreshPolicyVm {
-    RefreshPolicyVm { mode: RefreshModeVm::Manual, refresh_sec: None }
+    RefreshPolicyVm {
+        mode: RefreshModeVm::Manual,
+        refresh_sec: None,
+    }
 }
 
 /// React's `hiddenSql` prop: { connectionId: 'c1', sql: 'SELECT 1 AS v' }.
 fn hidden_sql() -> HiddenSqlVm {
-    HiddenSqlVm { connection_id: "c1".to_owned(), sql: "SELECT 1 AS v".to_owned() }
+    HiddenSqlVm {
+        connection_id: "c1".to_owned(),
+        sql: "SELECT 1 AS v".to_owned(),
+    }
 }
 
 /// React's `userWorkflows` prop.
 fn workflows() -> Vec<WorkflowListItemVm> {
     vec![
-        WorkflowListItemVm { id: "wf-1".to_owned(), name: "Workflow One".to_owned() },
-        WorkflowListItemVm { id: "wf-2".to_owned(), name: "Workflow Two".to_owned() },
+        WorkflowListItemVm {
+            id: "wf-1".to_owned(),
+            name: "Workflow One".to_owned(),
+        },
+        WorkflowListItemVm {
+            id: "wf-2".to_owned(),
+            name: "Workflow Two".to_owned(),
+        },
     ]
 }
 
@@ -125,17 +152,19 @@ impl AuditState {
         workflows: Vec<WorkflowListItemVm>,
     ) -> Self {
         let mut drawer = WidgetEditorDrawerState::default();
-        assert!(drawer.needs_resync(true, Some(widget), hidden), "the mount always re-seeds");
+        assert!(
+            drawer.needs_resync(true, Some(widget), hidden),
+            "the mount always re-seeds"
+        );
         drawer.begin_open(Some(widget), hidden, is_new, dashboard, "fresh-id");
         drawer.deliver_connections(vec![ConnectionOptionVm {
             id: "c1".to_owned(),
             name: "Conn 1".to_owned(),
         }]);
         Self {
-            sql_edit: TextEdit::new(hidden.map_or_else(
-                || default_hidden_sql().sql,
-                |h| h.sql.clone(),
-            )),
+            sql_edit: TextEdit::new(
+                hidden.map_or_else(|| default_hidden_sql().sql, |h| h.sql.clone()),
+            ),
             drawer,
             workflows,
             dark: true,
@@ -149,7 +178,13 @@ impl AuditState {
 
     /// The React suite's default scene: the baseWidget over hidden SQL.
     fn hidden() -> Self {
-        Self::open(&base_widget(), Some(&hidden_sql()), false, Some("d1"), Vec::new())
+        Self::open(
+            &base_widget(),
+            Some(&hidden_sql()),
+            false,
+            Some("d1"),
+            Vec::new(),
+        )
     }
 }
 
@@ -201,7 +236,10 @@ fn runtime(scene: AuditState) -> Runtime<AuditState> {
         scene,
         view,
         (WIN_W, WIN_H),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     settle(&mut rt);
     rt
@@ -214,7 +252,9 @@ fn settle(rt: &mut Runtime<AuditState>) {
 }
 
 fn maybe(rt: &Runtime<AuditState>, key: &str) -> Option<rune::ElementInfo> {
-    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn has(rt: &Runtime<AuditState>, key: &str) -> bool {
@@ -228,7 +268,9 @@ fn text_of(rt: &Runtime<AuditState>, key: &str) -> String {
 /// Whether some non-exiting element shows exactly `expected` (a closed
 /// select's current label, the read-only field's id).
 fn shows(rt: &Runtime<AuditState>, expected: &str) -> bool {
-    rt.elements().iter().any(|e| !e.exiting && e.text.as_deref() == Some(expected))
+    rt.elements()
+        .iter()
+        .any(|e| !e.exiting && e.text.as_deref() == Some(expected))
 }
 
 /// A kit button's label is its keyed `label` child under the button's path.
@@ -269,7 +311,10 @@ fn type_into(rt: &mut Runtime<AuditState>, key: &str, text: &str) {
     rt.frame(1.0 / 60.0);
     rt.key(KeyEvent {
         key: Key::Command('a'),
-        mods: Mods { cmd: true, ..Mods::default() },
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
     });
     rt.frame(1.0 / 60.0);
     rt.paste(text);
@@ -283,23 +328,42 @@ fn type_into(rt: &mut Runtime<AuditState>, key: &str, text: &str) {
 #[test]
 fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
     let mut state = WidgetEditorDrawerState::default();
-    assert!(state.needs_resync(true, Some(&base_widget()), None), "a closed state needs the effect");
-    assert!(!state.needs_resync(false, Some(&base_widget()), None), "React's gate is `if (open)`");
+    assert!(
+        state.needs_resync(true, Some(&base_widget()), None),
+        "a closed state needs the effect"
+    );
+    assert!(
+        !state.needs_resync(false, Some(&base_widget()), None),
+        "React's gate is `if (open)`"
+    );
 
-    state.begin_open(Some(&base_widget()), Some(&hidden_sql()), false, Some("d1"), "fresh");
+    state.begin_open(
+        Some(&base_widget()),
+        Some(&hidden_sql()),
+        false,
+        Some("d1"),
+        "fresh",
+    );
     assert!(
         !state.needs_resync(true, Some(&base_widget()), Some(&hidden_sql())),
         "the pair is served"
     );
     assert!(
-        state.needs_resync(true, Some(&widget_with("Other", manual())), Some(&hidden_sql())),
+        state.needs_resync(
+            true,
+            Some(&widget_with("Other", manual())),
+            Some(&hidden_sql())
+        ),
         "a widget change re-runs it"
     );
     assert!(
         state.needs_resync(
             true,
             Some(&base_widget()),
-            Some(&HiddenSqlVm { connection_id: "c2".to_owned(), sql: "SELECT 1 AS v".to_owned() })
+            Some(&HiddenSqlVm {
+                connection_id: "c2".to_owned(),
+                sql: "SELECT 1 AS v".to_owned()
+            })
         ),
         "a hidden-SQL change re-runs it"
     );
@@ -308,7 +372,10 @@ fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
     assert_eq!(state.draft.title, "Tile");
     assert_eq!(state.title_edit.text, "Tile");
     assert_eq!(state.hidden_sql, hidden_sql());
-    assert_eq!(state.interval_edit.text, "45", "secToUnitAndValue(45).value");
+    assert_eq!(
+        state.interval_edit.text, "45",
+        "secToUnitAndValue(45).value"
+    );
     assert_eq!(state.y_axes_edit.text, "v");
     assert_eq!(state.alert_column_edit.text, "");
     assert_eq!(state.threshold_edit.text, "0");
@@ -331,8 +398,20 @@ fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
         vec!["v".to_owned()],
         "DEFAULT_CHART_CONFIG with yAxes ['v']"
     );
-    assert_eq!(state.draft.layout, WidgetLayoutVm { x: 0, y: 0, w: 6, h: 4 });
-    assert_eq!(state.draft.refresh, RefreshPolicyVm::default(), "DEFAULT_REFRESH is manual");
+    assert_eq!(
+        state.draft.layout,
+        WidgetLayoutVm {
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4
+        }
+    );
+    assert_eq!(
+        state.draft.refresh,
+        RefreshPolicyVm::default(),
+        "DEFAULT_REFRESH is manual"
+    );
     assert!(state.draft.enabled);
     assert_eq!(
         state.hidden_sql,
@@ -345,7 +424,10 @@ fn the_open_effect_reseeds_the_drafts_and_every_editing_surface() {
     state.apply_title_text();
     state.close();
     assert!(!state.open);
-    assert_eq!(state.draft.title, "Typed", "React's drafts survive the close");
+    assert_eq!(
+        state.draft.title, "Typed",
+        "React's drafts survive the close"
+    );
     state.begin_open(Some(&base_widget()), None, false, None, "fresh");
     assert_eq!(state.draft.title, "Tile", "the next open re-seeds");
 }
@@ -383,7 +465,10 @@ fn the_refresh_vocabulary_matches_types_dashboard() {
             mode: RefreshModeVm::OnOpen,
             refresh_sec: Some(45),
         }),
-        RefreshPolicyVm { mode: RefreshModeVm::OnOpen, refresh_sec: None }
+        RefreshPolicyVm {
+            mode: RefreshModeVm::OnOpen,
+            refresh_sec: None
+        }
     );
 
     // shouldWarnRefreshSec: interval mode with a sub-warning interval.
@@ -403,7 +488,10 @@ fn the_refresh_vocabulary_matches_types_dashboard() {
     }));
 
     // refreshPolicyToPreset.
-    assert_eq!(refresh_policy_to_preset(RefreshModeVm::Manual, None), RefreshPreset::Manual);
+    assert_eq!(
+        refresh_policy_to_preset(RefreshModeVm::Manual, None),
+        RefreshPreset::Manual
+    );
     assert_eq!(
         refresh_policy_to_preset(RefreshModeVm::OnOpen, Some(45)),
         RefreshPreset::OnOpen
@@ -445,14 +533,26 @@ fn the_refresh_vocabulary_matches_types_dashboard() {
 #[test]
 fn set_refresh_preset_applies_the_literals_and_the_custom_clamp() {
     let mut state = WidgetEditorDrawerState::default();
-    state.begin_open(Some(&widget_with("Tile", interval(45))), None, false, None, "x");
-    assert!(state.interval_row_visible(), "45s derives the custom preset");
+    state.begin_open(
+        Some(&widget_with("Tile", interval(45))),
+        None,
+        false,
+        None,
+        "x",
+    );
+    assert!(
+        state.interval_row_visible(),
+        "45s derives the custom preset"
+    );
 
     for (preset, refresh) in [
         (RefreshPreset::Manual, manual()),
         (
             RefreshPreset::OnOpen,
-            RefreshPolicyVm { mode: RefreshModeVm::OnOpen, refresh_sec: None },
+            RefreshPolicyVm {
+                mode: RefreshModeVm::OnOpen,
+                refresh_sec: None,
+            },
         ),
         (RefreshPreset::Daily, interval(86400)),
         (RefreshPreset::Hourly, interval(3600)),
@@ -467,34 +567,59 @@ fn set_refresh_preset_applies_the_literals_and_the_custom_clamp() {
     // The custom arm clamps the standing seconds and forces the row.
     state.set_refresh_preset(RefreshPreset::Custom);
     assert!(state.force_custom_refresh);
-    assert_eq!(state.draft.refresh, interval(3600), "the standing hourly seconds");
+    assert_eq!(
+        state.draft.refresh,
+        interval(3600),
+        "the standing hourly seconds"
+    );
     assert!(state.interval_row_visible());
 
     state.draft.refresh.refresh_sec = Some(10);
     state.set_refresh_preset(RefreshPreset::Custom);
-    assert_eq!(state.draft.refresh.refresh_sec, Some(30), "clampRefreshSec(10)");
+    assert_eq!(
+        state.draft.refresh.refresh_sec,
+        Some(30),
+        "clampRefreshSec(10)"
+    );
 }
 
 #[test]
 fn interval_typing_and_unit_switches_clamp_through_the_minimum() {
     let mut state = WidgetEditorDrawerState::default();
-    state.begin_open(Some(&widget_with("Tile", interval(45))), None, false, None, "x");
+    state.begin_open(
+        Some(&widget_with("Tile", interval(45))),
+        None,
+        false,
+        None,
+        "x",
+    );
 
     // Typing 4 seconds clamps to the minimum and re-derives the field.
     state.interval_edit.replace_text("4".to_owned());
     state.apply_interval_text();
     assert_eq!(state.draft.refresh.refresh_sec, Some(30));
-    assert_eq!(state.interval_edit.text, "30", "the controlled value re-derives");
+    assert_eq!(
+        state.interval_edit.text, "30",
+        "the controlled value re-derives"
+    );
 
     // Math.max(1, Number(v) || 1): NaN and 0 both fall to 1 — proven against
     // the standing minutes unit (a 0 would clamp to 30, not 60).
     state.draft.refresh.refresh_sec = Some(120); // (minutes, 2)
     state.interval_edit.replace_text("abc".to_owned());
     state.apply_interval_text();
-    assert_eq!(state.draft.refresh.refresh_sec, Some(60), "NaN falls to 1 minute");
+    assert_eq!(
+        state.draft.refresh.refresh_sec,
+        Some(60),
+        "NaN falls to 1 minute"
+    );
     state.interval_edit.replace_text("0".to_owned());
     state.apply_interval_text();
-    assert_eq!(state.draft.refresh.refresh_sec, Some(60), "0 falls to 1 minute");
+    assert_eq!(
+        state.draft.refresh.refresh_sec,
+        Some(60),
+        "0 falls to 1 minute"
+    );
 
     // A real value multiplies by the standing unit.
     state.interval_edit.replace_text("90".to_owned());
@@ -541,7 +666,11 @@ fn the_y_axes_and_threshold_parses_normalize_like_react() {
     assert_eq!(state.threshold_edit.text, "3");
     state.threshold_edit.replace_text(String::new());
     state.apply_threshold_text();
-    assert_eq!(state.draft.alert.as_ref().unwrap().threshold, 0.0, "blank text is JS's 0");
+    assert_eq!(
+        state.draft.alert.as_ref().unwrap().threshold,
+        0.0,
+        "blank text is JS's 0"
+    );
     assert_eq!(state.threshold_edit.text, "0");
 }
 
@@ -556,10 +685,13 @@ fn the_alert_rule_seeds_its_defaults_and_edits_its_fields() {
     assert_eq!(state.draft.alert.as_ref().unwrap(), &default_alert());
     let alert = state.draft.alert.as_ref().unwrap();
     assert_eq!(alert.op.as_str(), ">");
-    assert_eq!(alert.metric.kind, "column");
+    assert_eq!(alert.metric.kind.as_str(), "column");
     assert_eq!(alert.metric.agg, None);
     assert_eq!(alert.cooldown_sec, 300);
-    assert_eq!(alert.channels, vec!["app".to_owned()]);
+    assert_eq!(
+        serde_json::to_value(&alert.channels).unwrap(),
+        serde_json::json!(["app"])
+    );
 
     // Edits while armed (the unedited fields ride along, as spreads keep them).
     state.alert_column_edit.replace_text("amount".to_owned());
@@ -575,6 +707,15 @@ fn the_alert_rule_seeds_its_defaults_and_edits_its_fields() {
     assert!(state.draft.alert.is_none());
     assert_eq!(state.alert_column_edit.text, "");
     assert_eq!(state.threshold_edit.text, "0");
+
+    // Every picker label maps back to its exact wire operator.
+    assert_eq!(
+        AlertOperatorVm::ALL.map(AlertOperatorVm::as_str),
+        [">", ">=", "<", "<=", "==", "!="]
+    );
+    for op in AlertOperatorVm::ALL {
+        assert_eq!(AlertOperatorVm::from_str(op.as_str()), op);
+    }
 
     // The operator parse falls back to React's default.
     assert_eq!(AlertOperatorVm::from_str("nonsense"), AlertOperatorVm::Gt);
@@ -593,22 +734,46 @@ fn the_save_guards_and_the_normalized_payload() {
     );
     let payload = state.save_payload().unwrap();
     assert_eq!(payload.widget.title, "My Tile");
-    assert_eq!(payload.widget.refresh, interval(30), "normalizeRefreshPolicy clamps 10 up");
+    assert_eq!(
+        payload.widget.refresh,
+        interval(30),
+        "normalizeRefreshPolicy clamps 10 up"
+    );
     assert_eq!(payload.widget.id, "w1");
-    assert_eq!(payload.widget.layout, WidgetLayoutVm { x: 0, y: 0, w: 6, h: 4 });
+    assert_eq!(
+        payload.widget.layout,
+        WidgetLayoutVm {
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4
+        }
+    );
     assert_eq!(payload.hidden_sql.as_ref(), Some(&hidden_sql()));
-    assert!(payload.alert.is_none());
+    assert!(payload.widget.alert.is_none());
 
     // Guard 1: a blank title (whitespace included) saves nothing.
     for title in ["", "   "] {
-        state.begin_open(Some(&widget_with(title, interval(45))), None, false, None, "x");
-        assert!(state.save_payload().is_none(), "{title:?} is blank after the trim");
+        state.begin_open(
+            Some(&widget_with(title, interval(45))),
+            None,
+            false,
+            None,
+            "x",
+        );
+        assert!(
+            state.save_payload().is_none(),
+            "{title:?} is blank after the trim"
+        );
     }
 
     // Guard 2: a hidden drawer without a connection or with blank SQL.
     state.begin_open(
         Some(&base_widget()),
-        Some(&HiddenSqlVm { connection_id: String::new(), sql: "SELECT 1 AS v".to_owned() }),
+        Some(&HiddenSqlVm {
+            connection_id: String::new(),
+            sql: "SELECT 1 AS v".to_owned(),
+        }),
         false,
         None,
         "x",
@@ -616,7 +781,10 @@ fn the_save_guards_and_the_normalized_payload() {
     assert!(state.save_payload().is_none(), "no connection");
     state.begin_open(
         Some(&base_widget()),
-        Some(&HiddenSqlVm { connection_id: "c1".to_owned(), sql: "   ".to_owned() }),
+        Some(&HiddenSqlVm {
+            connection_id: "c1".to_owned(),
+            sql: "   ".to_owned(),
+        }),
         false,
         None,
         "x",
@@ -633,7 +801,13 @@ fn the_save_guards_and_the_normalized_payload() {
 #[test]
 fn the_dirty_guard_and_the_monitor_gate_read_the_saved_widget() {
     let mut state = WidgetEditorDrawerState::default();
-    state.begin_open(Some(&base_widget()), Some(&hidden_sql()), false, Some("d1"), "x");
+    state.begin_open(
+        Some(&base_widget()),
+        Some(&hidden_sql()),
+        false,
+        Some("d1"),
+        "x",
+    );
     assert!(!state.is_dirty(), "the seeds equal the props");
 
     state.title_edit.replace_text("Typed".to_owned());
@@ -654,7 +828,13 @@ fn the_dirty_guard_and_the_monitor_gate_read_the_saved_widget() {
 
     // React's mount gate (lines 313-323): dashboardId && widget && !isNew &&
     // widget.refresh.mode === 'interval' — the SAVED widget, not the draft.
-    state.begin_open(Some(&base_widget()), Some(&hidden_sql()), false, Some("d1"), "x");
+    state.begin_open(
+        Some(&base_widget()),
+        Some(&hidden_sql()),
+        false,
+        Some("d1"),
+        "x",
+    );
     assert_eq!(state.monitor_card_pair(), Some(("d1", "w1")));
     state.set_refresh_preset(RefreshPreset::Manual);
     assert_eq!(
@@ -662,12 +842,28 @@ fn the_dirty_guard_and_the_monitor_gate_read_the_saved_widget() {
         Some(("d1", "w1")),
         "the draft's mode does not gate the card"
     );
-    state.begin_open(Some(&base_widget()), Some(&hidden_sql()), true, Some("d1"), "x");
+    state.begin_open(
+        Some(&base_widget()),
+        Some(&hidden_sql()),
+        true,
+        Some("d1"),
+        "x",
+    );
     assert_eq!(state.monitor_card_pair(), None, "isNew gates");
     state.begin_open(Some(&base_widget()), Some(&hidden_sql()), false, None, "x");
     assert_eq!(state.monitor_card_pair(), None, "no dashboard id gates");
-    state.begin_open(Some(&widget_with("Tile", manual())), Some(&hidden_sql()), false, Some("d1"), "x");
-    assert_eq!(state.monitor_card_pair(), None, "a manual saved widget gates");
+    state.begin_open(
+        Some(&widget_with("Tile", manual())),
+        Some(&hidden_sql()),
+        false,
+        Some("d1"),
+        "x",
+    );
+    assert_eq!(
+        state.monitor_card_pair(),
+        None,
+        "a manual saved widget gates"
+    );
 }
 
 // ---- Runtime evidence ---------------------------------------------------------
@@ -675,7 +871,13 @@ fn the_dirty_guard_and_the_monitor_gate_read_the_saved_widget() {
 #[test]
 fn a_closed_drawer_builds_nothing() {
     // React test 1: `if (!open) return null`.
-    let mut closed = AuditState::open(&base_widget(), Some(&hidden_sql()), false, Some("d1"), Vec::new());
+    let mut closed = AuditState::open(
+        &base_widget(),
+        Some(&hidden_sql()),
+        false,
+        Some("d1"),
+        Vec::new(),
+    );
     closed.drawer.close();
     let mut layer = Vec::new();
     WidgetEditorDrawer::<AuditState>::new(&closed.drawer, &closed.workflows, NOW_MS)
@@ -696,21 +898,36 @@ fn the_open_drawer_renders_the_shell_and_its_keys() {
     assert!(has(&rt, "widget-editor-drawer-close"));
     assert!(has(&rt, "widget-editor-drawer-body"));
     assert!(has(&rt, "widget-editor-drawer-footer"));
-    assert_eq!(text_of(&rt, "widget-editor-drawer-title"), t("dashboard.editWidget"));
+    assert_eq!(
+        text_of(&rt, "widget-editor-drawer-title"),
+        t("dashboard.editWidget")
+    );
 
     // The title field.
     assert!(has(&rt, "widget-editor-title"));
     assert!(has(&rt, "widget-editor-title-field"));
-    assert_eq!(text_of(&rt, "widget-editor-title-label"), t("dashboard.widgetTitle"));
+    assert_eq!(
+        text_of(&rt, "widget-editor-title-label"),
+        t("dashboard.widgetTitle")
+    );
 
     // The hidden-SQL branch (React's hiddenSqlProp != null).
     assert!(has(&rt, "widget-editor-connection"));
     assert!(has(&rt, "widget-editor-connection-select-trigger"));
-    assert_eq!(text_of(&rt, "widget-editor-connection-label"), t("dashboard.connection"));
+    assert_eq!(
+        text_of(&rt, "widget-editor-connection-label"),
+        t("dashboard.connection")
+    );
     assert!(has(&rt, "widget-editor-sql"));
-    assert!(has(&rt, "dashboard-sql-editor"), "the h-40 border box testid");
+    assert!(
+        has(&rt, "dashboard-sql-editor"),
+        "the h-40 border box testid"
+    );
     assert!(has(&rt, "sql-editor"), "the seam's surface inside it");
-    assert!(!has(&rt, "widget-editor-workflow-block"), "the workflow branch is absent");
+    assert!(
+        !has(&rt, "widget-editor-workflow-block"),
+        "the workflow branch is absent"
+    );
 
     // The refresh policy and its custom interval row (45s).
     assert!(has(&rt, "widget-editor-refresh-mode"));
@@ -742,27 +959,58 @@ fn the_panel_is_right_anchored_and_the_scrim_is_forty_percent_black() {
     let panel = maybe(&rt, "widget-editor-drawer-panel").expect("the aside is laid out");
     let [x, y, w, h] = panel.rect;
     assert!((w - 448.0).abs() < 0.5, "React max-w-md, got {w}");
-    assert!((x + w - WIN_W).abs() < 0.5, "flex justify-end anchors the right edge, got {x}");
+    assert!(
+        (x + w - WIN_W).abs() < 0.5,
+        "flex justify-end anchors the right edge, got {x}"
+    );
     assert!(y.abs() < 0.5, "inset-0 top, got {y}");
     assert!((y + h - WIN_H).abs() < 0.5, "h-full, got {h}");
 
     let scrim = maybe(&rt, "widget-editor-drawer-scrim").expect("the scrim is laid out");
     assert_eq!(scrim.fill, rune::Color::BLACK.alpha(0.4), "bg-black/40");
     let [sx, sy, sw, sh] = scrim.rect;
-    assert!(sx.abs() < 0.5 && sy.abs() < 0.5, "absolute inset-0 at {sx},{sy}");
-    assert!((sw - WIN_W).abs() < 0.5 && (sh - WIN_H).abs() < 0.5, "the scrim covers the window");
+    assert!(
+        sx.abs() < 0.5 && sy.abs() < 0.5,
+        "absolute inset-0 at {sx},{sy}"
+    );
+    assert!(
+        (sw - WIN_W).abs() < 0.5 && (sh - WIN_H).abs() < 0.5,
+        "the scrim covers the window"
+    );
 
     // The SQL editor box is React's h-40.
     let sql_box = maybe(&rt, "dashboard-sql-editor").expect("the box is laid out");
-    assert!((sql_box.rect[3] - 160.0).abs() < 0.5, "h-40, got {}", sql_box.rect[3]);
+    assert!(
+        (sql_box.rect[3] - 160.0).abs() < 0.5,
+        "h-40, got {}",
+        sql_box.rect[3]
+    );
 }
 
 #[test]
 fn the_header_and_footer_follow_the_new_flag() {
-    let new_rt = runtime(AuditState::open(&base_widget(), None, true, Some("d1"), workflows()));
-    assert_eq!(text_of(&new_rt, "widget-editor-drawer-title"), t("dashboard.newWidget"));
-    let rt = runtime(AuditState::open(&base_widget(), None, false, Some("d1"), workflows()));
-    assert_eq!(text_of(&rt, "widget-editor-drawer-title"), t("dashboard.editWidget"));
+    let new_rt = runtime(AuditState::open(
+        &base_widget(),
+        None,
+        true,
+        Some("d1"),
+        workflows(),
+    ));
+    assert_eq!(
+        text_of(&new_rt, "widget-editor-drawer-title"),
+        t("dashboard.newWidget")
+    );
+    let rt = runtime(AuditState::open(
+        &base_widget(),
+        None,
+        false,
+        Some("d1"),
+        workflows(),
+    ));
+    assert_eq!(
+        text_of(&rt, "widget-editor-drawer-title"),
+        t("dashboard.editWidget")
+    );
 
     // The X's accessible label (React's aria-label, the test's own lookup).
     assert_eq!(
@@ -770,7 +1018,10 @@ fn the_header_and_footer_follow_the_new_flag() {
         Some(t("common.close").to_owned())
     );
     // The footer pair.
-    assert_eq!(button_label(&rt, "widget-editor-cancel"), t("common.cancel"));
+    assert_eq!(
+        button_label(&rt, "widget-editor-cancel"),
+        t("common.cancel")
+    );
     assert_eq!(button_label(&rt, "widget-editor-save"), t("common.save"));
 }
 
@@ -781,10 +1032,18 @@ fn the_dense_refresh_warning_mounts_below_the_threshold() {
     let warn = maybe(&rt, "refresh-sec-warn").expect("data-testid refresh-sec-warn");
     assert_eq!(
         warn.text.as_deref(),
-        Some(t("dashboard.refreshSecWarn").replace("{sec}", "60").as_str()),
+        Some(
+            t("dashboard.refreshSecWarn")
+                .replace("{sec}", "60")
+                .as_str()
+        ),
         "t('dashboard.refreshSecWarn', sec 60)"
     );
-    assert_eq!(warn.text_color, Some(palette::alert_amber(true)), "React text-amber-500");
+    assert_eq!(
+        warn.text_color,
+        Some(palette::alert_amber(true)),
+        "React text-amber-500"
+    );
     assert_eq!(
         text_of(&rt, "widget-editor-interval-hint"),
         t("dashboard.refreshSecHint").replace("{min}", "30"),
@@ -795,18 +1054,36 @@ fn the_dense_refresh_warning_mounts_below_the_threshold() {
 #[test]
 fn manual_and_preset_modes_hide_the_interval_row() {
     // React test 3: manual shows no warning (and no interval row at all).
-    let rt = runtime(AuditState::open(&widget_with("Tile", manual()), None, false, None, workflows()));
+    let rt = runtime(AuditState::open(
+        &widget_with("Tile", manual()),
+        None,
+        false,
+        None,
+        workflows(),
+    ));
     assert!(!has(&rt, "refresh-sec-warn"));
     assert!(!has(&rt, "widget-editor-refresh-interval"));
 
     // An hourly interval is a preset: no row either.
-    let rt = runtime(AuditState::open(&widget_with("Tile", interval(3600)), None, false, None, Vec::new()));
+    let rt = runtime(AuditState::open(
+        &widget_with("Tile", interval(3600)),
+        None,
+        false,
+        None,
+        Vec::new(),
+    ));
     assert!(!has(&rt, "widget-editor-refresh-interval"));
     assert!(!has(&rt, "refresh-sec-warn"));
 
     // Choosing custom from manual mounts the row at the minimum (the manual
     // policy has no seconds: ?? MIN_REFRESH_SEC) and arms the warning.
-    let mut rt = runtime(AuditState::open(&widget_with("Tile", manual()), None, false, None, workflows()));
+    let mut rt = runtime(AuditState::open(
+        &widget_with("Tile", manual()),
+        None,
+        false,
+        None,
+        workflows(),
+    ));
     press(&mut rt, "widget-editor-refresh-mode-select-trigger");
     press(&mut rt, "option4"); // custom
     assert!(has(&rt, "widget-editor-refresh-interval-row"));
@@ -830,21 +1107,34 @@ fn saving_fires_the_slot_with_the_normalized_payload_and_hidden_sql() {
     let saved = rt.state.saves[0].clone();
     assert_eq!(saved.widget.title, "My Tile", "draft.title.trim()");
     assert_eq!(saved.widget.refresh.mode, RefreshModeVm::Interval);
-    assert!(saved.widget.refresh.refresh_sec.unwrap() >= 30, "clamped up to the minimum");
+    assert!(
+        saved.widget.refresh.refresh_sec.unwrap() >= 30,
+        "clamped up to the minimum"
+    );
     assert_eq!(saved.widget.refresh.refresh_sec, Some(30));
-    assert_eq!(saved.hidden_sql, Some(hidden_sql()), "the pair passes through unchanged");
+    assert_eq!(
+        saved.hidden_sql,
+        Some(hidden_sql()),
+        "the pair passes through unchanged"
+    );
 }
 
 #[test]
 fn every_field_edits_the_draft_and_saves() {
     // React test 5: title edit, enabled toggle, refresh mode change.
-    let widget = WidgetDraftVm { workflow_id: "wf-1".to_owned(), ..widget_with("Original", manual()) };
+    let widget = WidgetDraftVm {
+        workflow_id: "wf-1".to_owned(),
+        ..widget_with("Original", manual())
+    };
     let mut rt = runtime(AuditState::open(&widget, None, false, None, workflows()));
 
     type_into(&mut rt, "widget-editor-title-field", "Updated Title");
     assert_eq!(rt.state.drawer.draft.title, "Updated Title");
     press(&mut rt, "widget-editor-enabled");
-    assert!(!rt.state.drawer.draft.enabled, "the checkbox flips the draft");
+    assert!(
+        !rt.state.drawer.draft.enabled,
+        "the checkbox flips the draft"
+    );
     press(&mut rt, "widget-editor-refresh-mode-select-trigger");
     press(&mut rt, "option1"); // onOpen
     assert_eq!(rt.state.drawer.draft.refresh.mode, RefreshModeVm::OnOpen);
@@ -856,7 +1146,10 @@ fn every_field_edits_the_draft_and_saves() {
     assert!(!saved.widget.enabled);
     assert_eq!(saved.widget.refresh.mode, RefreshModeVm::OnOpen);
     assert_eq!(saved.widget.refresh.refresh_sec, None);
-    assert!(saved.hidden_sql.is_none(), "a workflow drawer passes no hidden pair");
+    assert!(
+        saved.hidden_sql.is_none(),
+        "a workflow drawer passes no hidden pair"
+    );
 }
 
 #[test]
@@ -867,12 +1160,18 @@ fn the_hidden_sql_seam_edits_and_its_guards_block_blank_saves() {
     assert_eq!(rt.state.drawer.hidden_sql.sql, "SELECT 2 AS v");
     press(&mut rt, "widget-editor-save");
     assert_eq!(rt.state.saves.len(), 1);
-    assert_eq!(rt.state.saves[0].hidden_sql.as_ref().unwrap().sql, "SELECT 2 AS v");
+    assert_eq!(
+        rt.state.saves[0].hidden_sql.as_ref().unwrap().sql,
+        "SELECT 2 AS v"
+    );
 
     // React's second guard, live: no connection lands nothing.
     let mut rt = runtime(AuditState::open(
         &base_widget(),
-        Some(&HiddenSqlVm { connection_id: String::new(), sql: "SELECT 1 AS v".to_owned() }),
+        Some(&HiddenSqlVm {
+            connection_id: String::new(),
+            sql: "SELECT 1 AS v".to_owned(),
+        }),
         false,
         Some("d1"),
         Vec::new(),
@@ -890,11 +1189,20 @@ fn the_hidden_sql_seam_edits_and_its_guards_block_blank_saves() {
 #[test]
 fn the_workflow_branch_selects_and_opens_the_editor() {
     // React test 7: the bound workflow shows, and the editor link fires.
-    let widget = WidgetDraftVm { workflow_id: "wf-1".to_owned(), ..base_widget() };
+    let widget = WidgetDraftVm {
+        workflow_id: "wf-1".to_owned(),
+        ..base_widget()
+    };
     let mut rt = runtime(AuditState::open(&widget, None, false, None, workflows()));
-    assert_eq!(rt.state.drawer.draft.workflow_id, "wf-1", "the select's value is the bound id");
+    assert_eq!(
+        rt.state.drawer.draft.workflow_id, "wf-1",
+        "the select's value is the bound id"
+    );
     press(&mut rt, "widget-open-workflow-editor");
-    assert_eq!(rt.state.workflow_opens, 1, "onOpenWorkflowEditor fired once");
+    assert_eq!(
+        rt.state.workflow_opens, 1,
+        "onOpenWorkflowEditor fired once"
+    );
 
     // Choosing another workflow re-binds the draft.
     press(&mut rt, "widget-editor-workflow-select-trigger");
@@ -902,27 +1210,49 @@ fn the_workflow_branch_selects_and_opens_the_editor() {
     assert_eq!(rt.state.drawer.draft.workflow_id, "wf-2");
 
     // React's gate: {onOpenWorkflowEditor && draft.workflowId && …}.
-    let empty = WidgetDraftVm { workflow_id: String::new(), ..base_widget() };
+    let empty = WidgetDraftVm {
+        workflow_id: String::new(),
+        ..base_widget()
+    };
     let rt = runtime(AuditState::open(&empty, None, false, None, workflows()));
-    assert!(!has(&rt, "widget-open-workflow-editor"), "no bound workflow: no link");
+    assert!(
+        !has(&rt, "widget-open-workflow-editor"),
+        "no bound workflow: no link"
+    );
 }
 
 #[test]
 fn the_workflow_readonly_field_without_user_workflows() {
-    let rt = runtime(AuditState::open(&base_widget(), None, false, None, Vec::new()));
+    let rt = runtime(AuditState::open(
+        &base_widget(),
+        None,
+        false,
+        None,
+        Vec::new(),
+    ));
     assert!(has(&rt, "widget-editor-workflow-readonly"));
-    assert!(!has(&rt, "widget-editor-workflow-select-trigger"), "no select without workflows");
+    assert!(
+        !has(&rt, "widget-editor-workflow-select-trigger"),
+        "no select without workflows"
+    );
     assert!(shows(&rt, "wf-hidden"), "the read-only field shows the id");
     // React: `{onOpenWorkflowEditor && draft.workflowId && …}` — a truthy id
     // shows the link even with an empty workflows list; clearing the id
     // removes it.
-    assert!(has(&rt, "widget-open-workflow-editor"), "a truthy id shows the link");
+    assert!(
+        has(&rt, "widget-open-workflow-editor"),
+        "a truthy id shows the link"
+    );
     let mut rt = rt;
     rt.update(|s, _| s.drawer.draft.workflow_id.clear());
     settle(&mut rt);
     assert!(!has(&rt, "widget-open-workflow-editor"), "no id, no link");
     let field = maybe(&rt, "widget-editor-workflow-readonly").unwrap();
-    assert!((field.rect[3] - 40.0).abs() < 0.5, "React Input h-10, got {}", field.rect[3]);
+    assert!(
+        (field.rect[3] - 40.0).abs() < 0.5,
+        "React Input h-10, got {}",
+        field.rect[3]
+    );
 }
 
 #[test]
@@ -951,14 +1281,20 @@ fn enabling_the_alert_rule_mounts_fields_and_saves_the_config() {
     type_into(&mut rt, "widget-editor-alert-column-field", "amount");
     type_into(&mut rt, "widget-editor-alert-threshold-field", "3.");
     assert_eq!(rt.state.drawer.draft.alert.as_ref().unwrap().threshold, 3.0);
-    assert_eq!(rt.state.drawer.threshold_edit.text, "3", "the controlled value normalizes");
+    assert_eq!(
+        rt.state.drawer.threshold_edit.text, "3",
+        "the controlled value normalizes"
+    );
     press(&mut rt, "widget-editor-alert-operator-select-trigger");
     press(&mut rt, "option1"); // '>='
-    assert_eq!(rt.state.drawer.draft.alert.as_ref().unwrap().op.as_str(), ">=");
+    assert_eq!(
+        rt.state.drawer.draft.alert.as_ref().unwrap().op.as_str(),
+        ">="
+    );
 
     press(&mut rt, "widget-editor-save");
     let saved = rt.state.saves[0].clone();
-    let alert = saved.alert.expect("the rule rides the payload");
+    let alert = saved.widget.alert.expect("the rule rides the payload");
     assert_eq!(alert.metric.column, "amount");
     assert_eq!(alert.op.as_str(), ">=");
     assert_eq!(alert.threshold, 3.0);
@@ -967,7 +1303,13 @@ fn enabling_the_alert_rule_mounts_fields_and_saves_the_config() {
 
 #[test]
 fn chart_fields_hide_under_the_table_view() {
-    let mut rt = runtime(AuditState::open(&widget_with("Tile", manual()), None, false, None, workflows()));
+    let mut rt = runtime(AuditState::open(
+        &widget_with("Tile", manual()),
+        None,
+        false,
+        None,
+        workflows(),
+    ));
     assert!(has(&rt, "widget-editor-chart-type-select-trigger"));
     assert!(has(&rt, "widget-editor-y-axes-field"));
 
@@ -975,7 +1317,13 @@ fn chart_fields_hide_under_the_table_view() {
     press(&mut rt, "widget-editor-chart-type-select-trigger");
     press(&mut rt, "option1"); // line
     assert_eq!(
-        rt.state.drawer.draft.chart_config.as_ref().unwrap().chart_type,
+        rt.state
+            .drawer
+            .draft
+            .chart_config
+            .as_ref()
+            .unwrap()
+            .chart_type,
         ChartType::Line
     );
 
@@ -999,9 +1347,15 @@ fn chart_fields_hide_under_the_table_view() {
     assert!(has(&rt, "widget-editor-y-axes-field"));
 
     // React's second gate: draft.chartConfig must exist.
-    let bare = WidgetDraftVm { chart_config: None, ..widget_with("Tile", manual()) };
+    let bare = WidgetDraftVm {
+        chart_config: None,
+        ..widget_with("Tile", manual())
+    };
     let rt = runtime(AuditState::open(&bare, None, false, None, workflows()));
-    assert!(!has(&rt, "widget-editor-chart-type-select-trigger"), "no config, no chart fields");
+    assert!(
+        !has(&rt, "widget-editor-chart-type-select-trigger"),
+        "no config, no chart fields"
+    );
 }
 
 #[test]
@@ -1011,7 +1365,10 @@ fn cancel_and_close_fire_onclose_and_reopen_reseeds() {
     press(&mut rt, "widget-editor-cancel");
     assert_eq!(rt.state.closes, 1);
     assert!(!rt.state.drawer.open);
-    assert!(!has(&rt, "widget-editor-drawer"), "unmounted on the next build");
+    assert!(
+        !has(&rt, "widget-editor-drawer"),
+        "unmounted on the next build"
+    );
 
     // The header X (React's aria-label={t('common.close')}).
     let mut rt = runtime(AuditState::hidden());
@@ -1022,7 +1379,9 @@ fn cancel_and_close_fire_onclose_and_reopen_reseeds() {
     // React's scrim is aria-hidden and handler-less: a press there closes
     // nothing (the port's own documented delta from the usual scrim-close).
     let mut rt = runtime(AuditState::hidden());
-    let (x, y) = rt.find("widget-editor-drawer-scrim").expect("the scrim is laid out");
+    let (x, y) = rt
+        .find("widget-editor-drawer-scrim")
+        .expect("the scrim is laid out");
     rt.pointer_move(x, y);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(x, y);
@@ -1033,7 +1392,13 @@ fn cancel_and_close_fire_onclose_and_reopen_reseeds() {
 
     // Reopening re-seeds the drafts (the effect's dep array changed).
     rt.update(|s, _| {
-        s.drawer.begin_open(Some(&base_widget()), Some(&hidden_sql()), false, Some("d1"), "fresh");
+        s.drawer.begin_open(
+            Some(&base_widget()),
+            Some(&hidden_sql()),
+            false,
+            Some("d1"),
+            "fresh",
+        );
     });
     settle(&mut rt);
     assert!(has(&rt, "widget-editor-drawer"));
@@ -1044,7 +1409,13 @@ fn cancel_and_close_fire_onclose_and_reopen_reseeds() {
 fn an_empty_title_keeps_the_save_landing_nothing() {
     // React test 10: the blank title blocks onSave; the button is never
     // disabled, so the press lands nothing (the same observable nothing).
-    let mut rt = runtime(AuditState::open(&widget_with("", interval(45)), None, false, None, workflows()));
+    let mut rt = runtime(AuditState::open(
+        &widget_with("", interval(45)),
+        None,
+        false,
+        None,
+        workflows(),
+    ));
     press(&mut rt, "widget-editor-save");
     assert!(rt.state.saves.is_empty(), "React's early return");
     assert!(has(&rt, "widget-editor-save"), "the button stays mounted");
@@ -1074,13 +1445,34 @@ fn the_monitor_card_mounts_under_its_gate_and_fires_its_slots() {
         Some("d1"),
         Vec::new(),
     ));
-    assert!(!has(&rt, "monitor-schedule-authorization"), "a manual saved widget mounts no card");
+    assert!(
+        !has(&rt, "monitor-schedule-authorization"),
+        "a manual saved widget mounts no card"
+    );
 
-    let rt = runtime(AuditState::open(&base_widget(), Some(&hidden_sql()), true, Some("d1"), Vec::new()));
-    assert!(!has(&rt, "monitor-schedule-authorization"), "isNew mounts no card");
+    let rt = runtime(AuditState::open(
+        &base_widget(),
+        Some(&hidden_sql()),
+        true,
+        Some("d1"),
+        Vec::new(),
+    ));
+    assert!(
+        !has(&rt, "monitor-schedule-authorization"),
+        "isNew mounts no card"
+    );
 
-    let rt = runtime(AuditState::open(&base_widget(), Some(&hidden_sql()), false, None, Vec::new()));
-    assert!(!has(&rt, "monitor-schedule-authorization"), "no dashboard id mounts no card");
+    let rt = runtime(AuditState::open(
+        &base_widget(),
+        Some(&hidden_sql()),
+        false,
+        None,
+        Vec::new(),
+    ));
+    assert!(
+        !has(&rt, "monitor-schedule-authorization"),
+        "no dashboard id mounts no card"
+    );
 
     // The card's authorize press runs through the drawer's slot (T146's own
     // audit covers the card), and the draft edits drive its dirty prop.
@@ -1088,7 +1480,10 @@ fn the_monitor_card_mounts_under_its_gate_and_fires_its_slots() {
     assert!(!rt.state.drawer.is_dirty());
     press(&mut rt, "monitor-schedule-authorize");
     assert_eq!(rt.state.monitor_authorizes, 1);
-    assert!(rt.state.drawer.monitor.busy, "the host applied the card's begin_change");
+    assert!(
+        rt.state.drawer.monitor.busy,
+        "the host applied the card's begin_change"
+    );
     type_into(&mut rt, "widget-editor-title-field", "Typed");
     assert!(rt.state.drawer.is_dirty());
 }
@@ -1097,8 +1492,14 @@ fn the_monitor_card_mounts_under_its_gate_and_fires_its_slots() {
 fn one_listbox_is_open_at_a_time_and_choosing_closes_it() {
     let mut rt = runtime(AuditState::hidden());
     press(&mut rt, "widget-editor-refresh-mode-select-trigger");
-    assert!(has(&rt, "widget-editor-refresh-mode-select-content"), "the listbox is mounted");
-    assert_eq!(rt.state.drawer.open_select, Some(WidgetEditorSelect::RefreshPreset));
+    assert!(
+        has(&rt, "widget-editor-refresh-mode-select-content"),
+        "the listbox is mounted"
+    );
+    assert_eq!(
+        rt.state.drawer.open_select,
+        Some(WidgetEditorSelect::RefreshPreset)
+    );
     assert!(rt.find("option0").is_some(), "the preset rows are laid out");
 
     // The trigger toggles closed.
@@ -1108,7 +1509,10 @@ fn one_listbox_is_open_at_a_time_and_choosing_closes_it() {
     // Another select opens its own listbox (one at a time).
     press(&mut rt, "widget-editor-view-mode-select-trigger");
     assert!(has(&rt, "widget-editor-view-mode-select-content"));
-    assert_eq!(rt.state.drawer.open_select, Some(WidgetEditorSelect::ViewMode));
+    assert_eq!(
+        rt.state.drawer.open_select,
+        Some(WidgetEditorSelect::ViewMode)
+    );
     assert!(!has(&rt, "widget-editor-refresh-mode-select-content"));
 
     // Choosing closes it (the set_* appliers).
@@ -1120,12 +1524,28 @@ fn one_listbox_is_open_at_a_time_and_choosing_closes_it() {
 #[test]
 fn typing_the_interval_clamps_to_the_minimum_and_arms_the_warning() {
     let mut rt = runtime(AuditState::hidden());
-    assert!(has(&rt, "widget-editor-refresh-interval-row"), "45s is custom");
-    assert!(has(&rt, "refresh-sec-warn"), "45 seconds is below the 60s threshold");
+    assert!(
+        has(&rt, "widget-editor-refresh-interval-row"),
+        "45s is custom"
+    );
+    assert!(
+        has(&rt, "refresh-sec-warn"),
+        "45 seconds is below the 60s threshold"
+    );
     type_into(&mut rt, "widget-editor-interval-value", "4");
-    assert_eq!(rt.state.drawer.draft.refresh.refresh_sec, Some(30), "clampRefreshSec(4 * 1)");
-    assert_eq!(rt.state.drawer.interval_edit.text, "30", "the controlled value re-derives");
-    assert!(has(&rt, "refresh-sec-warn"), "30 < 60 keeps the warning armed");
+    assert_eq!(
+        rt.state.drawer.draft.refresh.refresh_sec,
+        Some(30),
+        "clampRefreshSec(4 * 1)"
+    );
+    assert_eq!(
+        rt.state.drawer.interval_edit.text, "30",
+        "the controlled value re-derives"
+    );
+    assert!(
+        has(&rt, "refresh-sec-warn"),
+        "30 < 60 keeps the warning armed"
+    );
 }
 
 /// React's `ui/Select` displays the matched option's LABEL on the closed
@@ -1140,12 +1560,24 @@ fn typing_the_interval_clamps_to_the_minimum_and_arms_the_warning() {
 #[test]
 fn the_closed_triggers_show_the_matched_option_label() {
     let rt = runtime(AuditState::hidden());
-    assert!(shows(&rt, t("dashboard.refreshPreset.custom")), "45s renders the custom label");
-    assert!(shows(&rt, "bar"), "the chart type shows its label (the wire spelling)");
+    assert!(
+        shows(&rt, t("dashboard.refreshPreset.custom")),
+        "45s renders the custom label"
+    );
+    assert!(
+        shows(&rt, "bar"),
+        "the chart type shows its label (the wire spelling)"
+    );
 
-    let widget = WidgetDraftVm { workflow_id: "wf-1".to_owned(), ..base_widget() };
+    let widget = WidgetDraftVm {
+        workflow_id: "wf-1".to_owned(),
+        ..base_widget()
+    };
     let rt = runtime(AuditState::open(&widget, None, false, None, workflows()));
-    assert!(shows(&rt, "Workflow One"), "the bound workflow's name, not its id");
+    assert!(
+        shows(&rt, "Workflow One"),
+        "the bound workflow's name, not its id"
+    );
 
     // The open listbox rows are the localized option labels.
     let mut rt = runtime(AuditState::hidden());

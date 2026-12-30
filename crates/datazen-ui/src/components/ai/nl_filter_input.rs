@@ -55,18 +55,11 @@
 //!   — the React comment's own point: forcing it through the error
 //!   component would mislabel it.
 
-use crate::ui::button;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{col, row, El};
-use rune_kit::{ButtonVariant, Kit};
-
 use crate::hooks::use_ai_keyboard::AiKeyboardInput;
-use crate::i18n::t;
 use crate::icons::{ICON_SPARKLES, ICON_X};
 use crate::table_data_connection_state::ColumnSchema;
 use crate::ui::banner::{Banner, BannerVariant};
@@ -280,22 +273,18 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             root = root.child(col().pl(36.0).child(banner));
         }
         // The validation warning — a plain warning line, `role=alert`.
-        if let Some(warning) = vm.validation_error.clone() {
-            root = root.child(
-                k.warning_text(warning, k.ty.text_xsmall)
-                    .key("nl-filter-input-validation")
-                    .role("alert")
-                    .wrap()
-                    .min_w(0.0),
-            );
-        }
+        root.push_some(vm.validation_error.clone(), |warning| {
+            k.warning_text(warning, k.ty.text_xsmall)
+                .key("nl-filter-input-validation")
+                .role("alert")
+                .wrap()
+                .min_w(0.0)
+        });
         // The no-filters note.
         if let Some(filters) = &vm.parsed_filters {
-            if filters.is_empty() {
-                root = root.child(
-                    typography::caption(k, t("smartFilter.noFilters")).key("nl-filter-input-empty"),
-                );
-            }
+            root.push_if(filters.is_empty(), || {
+                typography::caption(k, t("smartFilter.noFilters")).key("nl-filter-input-empty")
+            });
         }
         // The parsed-count status.
         if let Some(filters) = &vm.parsed_filters {
@@ -374,12 +363,11 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
         // plain read-only line without one (the unwired ruling).
         let input_el = match self.input_edit {
             Some(edit) => {
-                let mut field = crate::ui::field::TextField::new("nl-filter-input-field", edit)
-                    .pad_x(0.0)
-                    .border(0.0, k.c.border_base)
-                    .fill(rune::Color::TRANSPARENT)
-                    .placeholder(t("smartFilter.placeholder"))
-                    .disabled(vm.is_parsing);
+                let mut field =
+                    crate::ui::field::TextField::standard("nl-filter-input-field", edit)
+                        .pad_x(0.0)
+                        .placeholder(t("smartFilter.placeholder"))
+                        .disabled(vm.is_parsing);
                 if let Some(on_input_edit) = &self.callbacks.on_input_edit {
                     let accessor = Rc::clone(on_input_edit);
                     field = field.on_edit(move |s: &mut S| accessor(s));
@@ -392,8 +380,7 @@ impl<'a, S: 'static> NlFilterInput<'a, S> {
             }
             None => typography::body(k, vm.input.clone())
                 .key("nl-filter-input-field")
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         };
         line = line.child(crate::ui::layout::split_column("nl-filter-input-slot").child(input_el));

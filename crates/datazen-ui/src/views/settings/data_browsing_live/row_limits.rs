@@ -1,9 +1,6 @@
 //! Page size, query row limit and their shared numeric popover.
 use super::super::settings_content_state::PAGE_SIZE_OPTIONS;
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::KitText;
 
 // Original presets stay in order; Native additionally discloses its existing
 // validated custom size rather than placing a duplicate editor in the route.
@@ -154,12 +151,8 @@ fn preset(
                 state.settings_content.close_select();
                 choose(state, value, tx);
             }
-        })
-        .build(&preset_field_kit(k), overlays)
-        .h(FIELD_HEIGHT)
-        .outlined(k, 9.0)
-        .pl(3.0)
-        .pr(8.0);
+        });
+    let field = select_trigger(field, &field_kit(k), overlays);
     if state.settings_content.open_select.is_some() {
         return field;
     }
@@ -185,7 +178,7 @@ fn preset(
 }
 
 fn data_browsing_route(state: &AppState) -> bool {
-    state.active == crate::types::Section::Settings && state.settings_section() == "dataBrowsing"
+    state.in_settings_section("dataBrowsing")
 }
 
 /// Both native number editors share the same modal behavior. Only the
@@ -300,7 +293,7 @@ pub(super) fn pool_default_row(state: &AppState, size: u32, k: &Kit) -> El {
         .build_keyed(k, CustomRows::Pool.trigger())
         .focusable(true)
         .label(format!("{label}: {size}"))
-        .on_press_tx(|state: &mut AppState, tx| {
+        .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
             if !data_browsing_route(state) || state.settings_content.open_select.is_some() {
                 return;
             }
@@ -417,9 +410,8 @@ pub(super) fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays:
         .child(k.base_text(title, k.ty.ui_medium))
         .child(k.muted_text(hint, k.ty.ui_compact))
         .child(
-            TextField::new(field.input(), field.draft(state))
+            TextField::standard(field.input(), field.draft(state))
                 .height(FIELD_HEIGHT)
-                .framed(k, k.radius.md, k.c.bg_base)
                 .label(match field {
                     CustomRows::Page => t("settings.defaultPageSize"),
                     CustomRows::Result => t("settings.maxRows"),
@@ -451,7 +443,7 @@ pub(super) fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays:
                 button::regular(t("common.cancel"), ButtonVariant::Ghost)
                     .build_keyed(k, format!("{}-cancel", field.key()))
                     .focusable(true)
-                    .on_press_tx(dismiss_custom_rows),
+                    .on_press(dismiss_custom_rows),
             )
             .child(
                 Button::new(t("common.save"))
@@ -466,7 +458,7 @@ pub(super) fn mount_custom_rows(state: &AppState, dark: bool, k: &Kit, overlays:
                     )
                     .focusable(true)
                     .label(save_label)
-                    .on_press_tx(commit_custom_rows),
+                    .on_press(commit_custom_rows),
             ),
     );
     overlays.push(rune_kit::popover::anchored(

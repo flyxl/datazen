@@ -1,16 +1,11 @@
 //! Native saved tunnel editors, probes and reference review.
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{
     BuiltinLanguage, HttpProxyScheme, HttpProxyTunnelConfig, NativeHttpProxyDefinition,
     NativeTunnelInspectionRow, NativeTunnelPassword, NativeTunnelReferenceStatus,
     NativeTunnelStoreError, SavedTunnelKind,
 };
-use rune::{col, row, text, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::TextEdit;
 
 use super::settings_ui::section_title;
 use crate::{
@@ -18,7 +13,6 @@ use crate::{
         HttpProxyScheme as FieldScheme, HttpProxyTunnelFields, HttpProxyValue,
     },
     i18n::t,
-    types::Section,
     ui::{dialog::Dialog, field::TextField, kit::kit, label::Label},
     AppState,
 };
@@ -51,6 +45,7 @@ pub(crate) struct NativeTunnels {
     list_error: bool,
     copy_failed: bool,
     epoch: u64,
+    editor: Option<SavedTunnelKind>,
     form: HttpProxyEditor,
     ssh: ssh_editor::Editor,
     websocket: websocket_editor::Editor,
@@ -60,17 +55,12 @@ pub(crate) struct NativeTunnels {
 
 impl NativeTunnels {
     fn modal_open(&self) -> bool {
-        self.form.open
-            || self.ssh.open
-            || self.websocket.open
-            || self.deletion.is_some()
-            || self.probe.dialog.open
+        self.editor.is_some() || self.deletion.is_some() || self.probe.dialog.open
     }
 }
 
 #[derive(Default)]
 struct HttpProxyEditor {
-    open: bool,
     id: Option<String>,
     name: TextEdit,
     value: HttpProxyValue,
@@ -83,7 +73,6 @@ impl HttpProxyEditor {
     fn from_saved(saved: NativeHttpProxyDefinition) -> Self {
         let proxy = saved.proxy;
         Self {
-            open: true,
             id: Some(saved.id),
             name: TextEdit::new(saved.name),
             value: HttpProxyValue {
@@ -190,6 +179,7 @@ impl AppState {
             .value
             .password
             .replace_text(String::new());
+        self.native_tunnels.editor = None;
         self.native_tunnels.form = HttpProxyEditor::default();
         self.native_tunnels.ssh = ssh_editor::Editor::default();
         self.native_tunnels.websocket = websocket_editor::Editor::default();
@@ -199,21 +189,22 @@ impl AppState {
 }
 
 fn is_current(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "tunnels"
-        && state.desktop.supports_native_saved_tunnels()
+    state.in_settings_section("tunnels") && state.desktop.supports_native_saved_tunnels()
+}
+
+// Re-resolve the ticket on activation: a refresh may have retired the row.
+fn available_row<'a>(state: &'a AppState, ticket: &str) -> Option<&'a NativeTunnelInspectionRow> {
+    let info = &state.native_tunnels;
+    if !is_current(state) || !info.loaded || info.modal_open() {
+        return None;
+    }
+    info.rows
+        .iter()
+        .find(|row| row.ticket.as_deref() == Some(ticket))
 }
 
 fn inspect(state: &mut AppState, ticket: &str) {
-    if !is_current(state)
-        || !state.native_tunnels.loaded
-        || state.native_tunnels.modal_open()
-        || !state
-            .native_tunnels
-            .rows
-            .iter()
-            .any(|row| row.ticket.as_deref() == Some(ticket))
-    {
+    if available_row(state, ticket).is_none() {
         return;
     }
     let result = state.desktop.inspect_native_tunnel_references(ticket);
@@ -234,38 +225,81 @@ fn inspection_copy(language: BuiltinLanguage, status: NativeTunnelReferenceStatu
     }
 }
 
-fn open(state: &mut AppState, id: Option<&str>) {
-    if !is_current(state) || !state.native_tunnels.loaded || state.native_tunnels.modal_open() {
-        return;
+fn editor_prefix(state: &AppState, kind: SavedTunnelKind) -> Option<&'static str> {
+    match kind {
+        SavedTunnelKind::HttpProxy => Some("tunnel"),
+        SavedTunnelKind::Ssh if state.desktop.supports_native_saved_ssh() => Some("tunnel-ssh"),
+        SavedTunnelKind::WebSocket if state.desktop.supports_native_tunnel_probe() => {
+            Some("tunnel-websocket")
+        }
+        _ => None,
     }
-    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
-        return;
-    };
-    state.native_tunnels.form = match id {
-        None => HttpProxyEditor {
-            open: true,
-            ..HttpProxyEditor::default()
-        },
-        Some(id) => match state.desktop.native_http_proxy_definition(id) {
-            Ok(record) => HttpProxyEditor::from_saved(record),
-            Err(_) => {
-                state.refresh_native_tunnels();
-                state.native_tunnels.list_error = true;
-                return;
-            }
-        },
-    };
-    state.native_tunnels.epoch = epoch;
 }
 
+fn open(state: &mut AppState, kind: SavedTunnelKind, id: Option<&str>) {
+    let info = &state.native_tunnels;
+    if !is_current(state)
+        || !info.loaded
+        || info.modal_open()
+        || editor_prefix(state, kind).is_none()
+    {
+        return;
+    }
+    let Some(epoch) = info.epoch.checked_add(1) else {
+        return;
+    };
+    match kind {
+        SavedTunnelKind::Ssh => state.native_tunnels.ssh = ssh_editor::load(state, id),
+        SavedTunnelKind::WebSocket => {
+            state.native_tunnels.websocket = websocket_editor::load(state, id)
+        }
+        SavedTunnelKind::HttpProxy => {
+            state.native_tunnels.form = match id {
+                None => HttpProxyEditor::default(),
+                Some(id) => match state.desktop.native_http_proxy_definition(id) {
+                    Ok(record) => HttpProxyEditor::from_saved(record),
+                    Err(_) => {
+                        state.refresh_native_tunnels();
+                        state.native_tunnels.list_error = true;
+                        return;
+                    }
+                },
+            };
+        }
+    }
+    state.native_tunnels.epoch = epoch;
+    state.native_tunnels.editor = Some(kind);
+}
+
+// Every opening gets a new epoch, including transitions between editor kinds.
 fn owns_draft(state: &AppState, epoch: u64) -> bool {
-    is_current(state) && state.native_tunnels.form.open && state.native_tunnels.epoch == epoch
+    let info = &state.native_tunnels;
+    is_current(state) && info.editor.is_some() && info.epoch == epoch
 }
 
 fn dismiss(state: &mut AppState, epoch: u64) {
     if owns_draft(state, epoch) {
         state.retire_native_tunnel_editor();
     }
+}
+
+fn editor_footer(
+    k: &Kit,
+    prefix: &str,
+    epoch: u64,
+    save: Option<Button>,
+    submit: impl Fn(&mut AppState, &mut rune::Tx) + Clone + 'static,
+) -> El {
+    let mut footer = row().gap(8.0).justify_end().child(button::activated(
+        button::regular(t("common.cancel"), ButtonVariant::Outline),
+        k,
+        format!("{prefix}-cancel"),
+        move |s, _| dismiss(s, epoch),
+    ));
+    if let Some(save) = save {
+        footer = footer.child(button::activated(save, k, format!("{prefix}-save"), submit));
+    }
+    footer
 }
 
 fn save(state: &mut AppState, epoch: u64) {
@@ -297,9 +331,6 @@ fn save(state: &mut AppState, epoch: u64) {
 
 fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     let form = &state.native_tunnels.form;
-    if !form.open {
-        return;
-    }
     let epoch = state.native_tunnels.epoch;
     let mut field_overlays = Vec::new();
     let fields = HttpProxyTunnelFields::new(
@@ -328,7 +359,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 .build(dark),
         )
         .child(
-            TextField::new("tunnel-edit-name", &form.name)
+            TextField::standard("tunnel-edit-name", &form.name)
                 .height(32.0)
                 .label(name_label)
                 .placeholder(t("settings.tunnels.editor.namePlaceholder"))
@@ -361,8 +392,8 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     let identity = if wide {
         row()
             .items_start()
-            .child(name.min_w(0.0).grow(1.0))
-            .child(kind.min_w(0.0).grow(1.0))
+            .child(name.flex_width())
+            .child(kind.flex_width())
     } else {
         col().child(name.w_full()).child(kind.w_full())
     };
@@ -405,14 +436,12 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
         || !form.value.host.text.is_empty()
         || form.value.port.text != "8080"
     {
-        if let Some(message) = form.validation_message() {
-            body = body.child(
-                k.muted_text(t(message), k.ty.text_xsmall)
-                    .key("tunnel-edit-validation")
-                    .role("status")
-                    .wrap(),
-            );
-        }
+        body.push_some(form.validation_message(), |message| {
+            k.muted_text(t(message), k.ty.text_xsmall)
+                .key("tunnel-edit-validation")
+                .role("status")
+                .wrap()
+        });
     }
     if let Some(error) = form.save_error {
         let key = match error {
@@ -428,8 +457,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     }
 
     Dialog::new(KEY, t(title))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(540.0)
         .fill_height()
         .max_height(680.0)
@@ -442,14 +470,14 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
                 .justify_end()
                 .child(
                     button::small(t("common.cancel"), ButtonVariant::Outline)
-                        .on_press(move |s| dismiss(s, epoch))
+                        .on_press(move |s: &mut _| dismiss(s, epoch))
                         .build_keyed(k, "tunnel-edit-cancel"),
                 )
                 .child(
                     Button::new(t("common.save"))
                         .control_size(ControlSize::Small)
                         .disabled(form.proxy().is_none())
-                        .on_press(move |s| save(s, epoch))
+                        .on_press(move |s: &mut _| save(s, epoch))
                         .build_keyed(k, "tunnel-edit-save"),
                 ),
         )
@@ -458,14 +486,7 @@ fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
 }
 
 fn copy(state: &mut AppState, ticket: &str) {
-    if !is_current(state)
-        || state.native_tunnels.modal_open()
-        || !state
-            .native_tunnels
-            .rows
-            .iter()
-            .any(|row| row.ticket.as_deref() == Some(ticket))
-    {
+    if available_row(state, ticket).is_none() {
         return;
     }
     let suffix = crate::i18n::with_language(state.builtin_language(), || {
@@ -497,33 +518,25 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .flex_width(),
         );
     if info.loaded && !info.list_error {
-        heading = heading.child(
-            button::small(t("settings.tunnels.create"), ButtonVariant::Outline)
-                .on_press(|s: &mut AppState| open(s, None))
-                .build_keyed(k, "tunnel-create")
-                .h(28.0)
-                .px(9.0),
-        );
-    }
-    if info.loaded && !info.list_error && state.desktop.supports_native_saved_ssh() {
-        heading = heading.child(
-            button::small(
-                t("settings.nativeTunnels.createSsh"),
-                ButtonVariant::Outline,
-            )
-            .on_press(|s: &mut AppState| ssh_editor::open(s, None))
-            .build_keyed(k, "tunnel-ssh-create"),
-        );
-    }
-    if info.loaded && !info.list_error && state.desktop.supports_native_tunnel_probe() {
-        heading = heading.child(
-            button::small(
-                t("settings.nativeTunnels.createWebSocket"),
-                ButtonVariant::Outline,
-            )
-            .on_press(|s: &mut AppState| websocket_editor::open(s, None))
-            .build_keyed(k, "tunnel-websocket-create"),
-        );
+        for (kind, label) in [
+            (SavedTunnelKind::HttpProxy, "settings.tunnels.create"),
+            (SavedTunnelKind::Ssh, "settings.nativeTunnels.createSsh"),
+            (
+                SavedTunnelKind::WebSocket,
+                "settings.nativeTunnels.createWebSocket",
+            ),
+        ] {
+            if let Some(prefix) = editor_prefix(state, kind) {
+                let create = button::small(t(label), ButtonVariant::Outline)
+                    .on_press(move |s: &mut _| open(s, kind, None))
+                    .build_keyed(k, format!("{prefix}-create"));
+                heading = heading.child(if kind == SavedTunnelKind::HttpProxy {
+                    create.h(28.0).px(9.0)
+                } else {
+                    create
+                });
+            }
+        }
     }
     let scope_key = if state.desktop.supports_native_saved_ssh() {
         "settings.nativeTunnels.sshScope"
@@ -535,15 +548,13 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
         .key("tunnel-supported-scope")
         .wrap();
     let mut panel = layout::stack("settings-tunnels-section", 16.0).child(heading);
-    if info.copy_failed {
-        panel = panel.child(
-            text(t("settings.tunnels.copyFailed"))
-                .key("tunnel-copy-error")
-                .role("status")
-                .wrap()
-                .color(k.c.danger.fg),
-        );
-    }
+    panel.push_if(info.copy_failed, || {
+        text(t("settings.tunnels.copyFailed"))
+            .key("tunnel-copy-error")
+            .role("status")
+            .wrap()
+            .color(k.c.danger.fg)
+    });
     if info.list_error {
         panel = panel
             .child(
@@ -625,83 +636,49 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         .build_keyed(k, format!("tunnel-inspect-{}", id)),
                 );
             }
-            if summary.kind == SavedTunnelKind::Ssh && state.desktop.supports_native_saved_ssh() {
-                let ssh_id = id.clone();
+            let kind = summary.kind;
+            if let Some(prefix) = editor_prefix(state, kind) {
+                let edit_id = id.clone();
                 item = item.child(
                     button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| ssh_editor::open(s, Some(&ssh_id)))
-                        .build_keyed(k, format!("tunnel-ssh-edit-{}", id)),
+                        .on_press(move |s: &mut _| open(s, kind, Some(&edit_id)))
+                        .build_keyed(k, format!("{prefix}-edit-{id}")),
                 );
             }
-            if summary.kind == SavedTunnelKind::WebSocket
-                && state.desktop.supports_native_tunnel_probe()
-            {
-                let websocket_id = id.clone();
-                item = item.child(
-                    button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| {
-                            websocket_editor::open(s, Some(&websocket_id))
-                        })
-                        .build_keyed(k, format!("tunnel-websocket-edit-{id}")),
-                );
-            }
-            if summary.kind == SavedTunnelKind::HttpProxy {
-                let button_key = format!("tunnel-edit-{}", id);
-                let proxy_id = id.clone();
-                item = item.child(
-                    button::small(t("settings.tunnels.edit"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| open(s, Some(&proxy_id)))
-                        .build_keyed(k, button_key),
-                );
-            }
-            if state.desktop.supports_native_tunnel_copy() {
-                if let Some(ticket) = inspection_row.ticket.clone() {
-                    let key = format!("tunnel-copy-{id}");
-                    let pointer_ticket = ticket.clone();
-                    let button = button::small(t("settings.tunnels.copy"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| copy(s, &pointer_ticket))
-                        .build_keyed(k, key.clone());
-                    item = item.child(crate::ui::dialog::focused_enter(
-                        button,
+            if let Some(ticket) = &inspection_row.ticket {
+                let action = |label, key, run: fn(&mut AppState, &str)| {
+                    let ticket = ticket.clone();
+                    button::activated(
+                        button::small(t(label), ButtonVariant::Ghost),
+                        k,
                         key,
-                        move |s, _| copy(s, &ticket),
-                    ));
-                }
-            }
-            if state.desktop.supports_native_tunnel_probe() {
-                if let Some(ticket) = inspection_row.ticket.clone() {
+                        move |s, _| run(s, &ticket),
+                    )
+                };
+                item.push_if(state.desktop.supports_native_tunnel_copy(), || {
+                    action("settings.tunnels.copy", format!("tunnel-copy-{id}"), copy)
+                });
+                item.push_if(state.desktop.supports_native_tunnel_probe(), || {
                     let kind = match summary.kind {
                         SavedTunnelKind::Ssh => "ssh",
                         SavedTunnelKind::HttpProxy => "http-proxy",
                         SavedTunnelKind::WebSocket => "websocket",
                     };
-                    let key = format!("tunnel-{kind}-test-{id}");
-                    let pointer_ticket = ticket.clone();
-                    let button = button::small(t("settings.tunnels.test"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| probe::open(s, &pointer_ticket))
-                        .build_keyed(k, key.clone());
-                    item = item.child(crate::ui::dialog::focused_enter(
-                        button,
-                        key,
-                        move |s, _| probe::open(s, &ticket),
-                    ));
-                }
+                    action(
+                        "settings.tunnels.test",
+                        format!("tunnel-{kind}-test-{id}"),
+                        probe::open,
+                    )
+                });
+                item.push_if(state.desktop.supports_native_tunnel_delete(), || {
+                    action(
+                        "common.delete",
+                        format!("tunnel-delete-{id}"),
+                        deletion::open,
+                    )
+                });
             }
-            if state.desktop.supports_native_tunnel_delete() {
-                if let Some(ticket) = inspection_row.ticket.clone() {
-                    let key = format!("tunnel-delete-{id}");
-                    let pointer_ticket = ticket.clone();
-                    let button = button::small(t("common.delete"), ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| deletion::open(s, &pointer_ticket))
-                        .build_keyed(k, key.clone());
-                    item = item.child(crate::ui::dialog::focused_enter(
-                        button,
-                        key,
-                        move |s, _| deletion::open(s, &ticket),
-                    ));
-                }
-            }
-            let mut entry = col().min_w(0.0).w_full().child(item);
+            let mut entry = col().fit_width().child(item);
             if let Some(status) = current {
                 entry = entry.child(
                     k.muted_text(inspection_copy(language, status), k.ty.text_xsmall)
@@ -729,9 +706,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     }
     // Settings content scrolls; the bounded dialog and its dropdowns belong
     // to the shared window overlay, not to this short section panel.
-    ssh_editor::dialog(state, dark, k, layer);
-    websocket_editor::dialog(state, dark, k, layer);
-    dialog(state, dark, k, layer);
+    match info.editor {
+        Some(SavedTunnelKind::Ssh) => ssh_editor::dialog(state, dark, k, layer),
+        Some(SavedTunnelKind::WebSocket) => websocket_editor::dialog(state, dark, k, layer),
+        Some(SavedTunnelKind::HttpProxy) => dialog(state, dark, k, layer),
+        None => {}
+    }
     deletion::dialog(state, k, layer);
     probe::dialog(state, dark, k, layer);
     layout::full_column("settings-section-tunnels").child(panel)

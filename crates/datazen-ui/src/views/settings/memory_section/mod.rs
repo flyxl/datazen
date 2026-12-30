@@ -71,40 +71,27 @@
 // Mounted by the Native Settings → AI view; the same migrated surface is
 // exercised by the focused component audit in `tests/memory_section_audit.rs`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::AiMemoryEntry;
-use rune::{col, row, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
+use rune::TextEdit;
+use rune_kit::State;
 
 use super::memory_section_state::{
     MemoryExportFormat, MemorySectionState, MemorySelect, MEMORY_CLOUD_POLICIES,
     MEMORY_EXTRACTION_TOKEN_ESTIMATE, MEMORY_KINDS, MEMORY_STATUSES,
 };
 use crate::hooks::use_i18n::UseI18n;
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_DOWNLOAD, ICON_PENCIL, ICON_REFRESH, ICON_TRASH, ICON_X};
 use crate::ui::badge::{Badge, BadgeTone};
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 use crate::views::settings::settings_ui::{section_title, toggle_row, ToggleRow as ToggleRowSpec};
 
 /// React `text-xs` / `text-[11px]` / `text-[9px]` / `text-[10px]`.
-const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0)
-    .family(rune::tok::Family::Named(
-        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-    ))
-    .lh(16.0);
-const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0)
-    .family(rune::tok::Family::Named(
-        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-    ))
-    .lh(16.0);
+const TEXT_XS: TextStyle = crate::ui::typography::SMALL;
+const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
 const TEXT_9: TextStyle = TextStyle::new(9.0, 400.0);
 const TEXT_10: TextStyle = TextStyle::new(10.0, 400.0);
 
@@ -236,15 +223,15 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 .border(1.0, k.c.border_muted)
                 .fill(k.c.layer_01.alpha(0.4))
                 .child(
-                    k.muted_text(t("settings.ai.memory.privacyTitle"), TextStyle::new(11.0, 500.0)
-                                .family(rune::tok::Family::Named(
-                                    "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-                                ))
-                                .lh(16.0))
-                        .key("ai-memory-privacy-title"),
+                    k.muted_text(
+                        t("settings.ai.memory.privacyTitle"),
+                        TextStyle::new(11.0, 500.0).lh(16.0),
+                    )
+                    .key("ai-memory-privacy-title"),
                 )
                 .child(
-                    k.muted_text(t("settings.ai.memory.privacyBody"), TEXT_11).key("ai-memory-privacy-body")
+                    k.muted_text(t("settings.ai.memory.privacyBody"), TEXT_11)
+                        .key("ai-memory-privacy-body")
                         .wrap(),
                 ),
         );
@@ -264,40 +251,29 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .border(1.0, k.c.border_base.alpha(0.8))
             .fill(k.c.surface_base);
 
-        let no_write: Rc<dyn Fn(&mut S, bool)> = Rc::new(|_s: &mut S, _v: bool| {});
-        // The enable toggle (the first-use gate rides the host slot).
-        card = card.child(toggle_row::<S>(
-            k,
-            layer,
-            ToggleRowSpec {
-                key: "ai-memory-enabled".to_owned(),
-                label: t("settings.ai.memory.enable"),
-                hint: Some(t("settings.ai.memory.enableHint")),
-                checked: state.memory.enabled,
-                disabled: false,
-            },
-            self.callbacks
-                .on_toggle_enabled
-                .clone()
-                .unwrap_or_else(|| Rc::clone(&no_write)),
-        ));
-
-        // Auto-learn.
-        card = card.child(toggle_row::<S>(
-            k,
-            layer,
-            ToggleRowSpec {
-                key: "ai-memory-auto-learn".to_owned(),
-                label: t("settings.ai.memory.autoLearn"),
-                hint: Some(t("settings.ai.memory.autoLearnHint")),
-                checked: state.memory.auto_learn,
-                disabled: false,
-            },
-            self.callbacks
-                .on_set_auto_learn
-                .clone()
-                .unwrap_or_else(|| no_write),
-        ));
+        for (spec, callback) in [
+            (
+                ToggleRowSpec::new(
+                    "ai-memory-enabled",
+                    t("settings.ai.memory.enable"),
+                    state.memory.enabled,
+                )
+                .hint(t("settings.ai.memory.enableHint")),
+                &self.callbacks.on_toggle_enabled,
+            ),
+            (
+                ToggleRowSpec::new(
+                    "ai-memory-auto-learn",
+                    t("settings.ai.memory.autoLearn"),
+                    state.memory.auto_learn,
+                )
+                .hint(t("settings.ai.memory.autoLearnHint")),
+                &self.callbacks.on_set_auto_learn,
+            ),
+        ] {
+            let change = callback.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+            card.push_child(toggle_row(k, layer, spec, change));
+        }
 
         // The cost line, only while auto-learn is on.
         if state.memory.auto_learn {
@@ -344,13 +320,10 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 layout::split_column("ai-memory-policy-meta")
                     .shrink()
                     .gap(2.0)
-                    .child(
-                        k.muted_text(t("settings.ai.memory.cloudPolicy"), TextStyle::new(14.0, 400.0)
-                                    .family(rune::tok::Family::Named(
-                                        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-                                    ))
-                                    .lh(20.0)),
-                    )
+                    .child(k.muted_text(
+                        t("settings.ai.memory.cloudPolicy"),
+                        crate::ui::typography::BODY,
+                    ))
                     .child(
                         k.muted_text(t("settings.ai.memory.cloudPolicyHint"), TEXT_11)
                             .wrap(),
@@ -384,18 +357,12 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             ));
             first_use =
                 first_use.child(k.muted_text(t("settings.ai.memory.firstUseBody"), TEXT_XS));
-            let mut confirm = Button::new(t("settings.ai.memory.firstUseConfirm"))
+            let confirm = Button::new(t("settings.ai.memory.firstUseConfirm"))
                 .variant(ButtonVariant::Submit) // React primary
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.callbacks.on_confirm_enable {
-                let f = Rc::clone(f);
-                confirm = confirm.on_press(move |s: &mut S| f(s));
-            }
-            let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
-            if let Some(f) = &self.callbacks.on_cancel_enable {
-                let f = Rc::clone(f);
-                cancel = cancel.on_press(move |s: &mut S| f(s));
-            }
+                .control_size(ControlSize::Large)
+                .on_optional_press(&self.callbacks.on_confirm_enable);
+            let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
+                .on_optional_press(&self.callbacks.on_cancel_enable);
             first_use = first_use.child(
                 row()
                     .key("ai-memory-first-use-buttons")
@@ -406,12 +373,10 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             card = card.child(first_use);
         }
 
-        if !state.memory.enabled {
-            card = card.child(
-                k.muted_text(t("settings.ai.memory.disabledNote"), TEXT_11)
-                    .key("ai-memory-disabled-note"),
-            );
-        }
+        card.push_if(!state.memory.enabled, || {
+            k.muted_text(t("settings.ai.memory.disabledNote"), TEXT_11)
+                .key("ai-memory-disabled-note")
+        });
 
         card
     }

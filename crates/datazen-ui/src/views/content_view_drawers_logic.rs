@@ -68,46 +68,30 @@ pub enum PanelKind {
     Other,
 }
 
-/// Why a result cannot be written back (`GridReadOnlyReason`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadOnlyReason {
-    UnknownOrigin,
-    AmbiguousOrigin,
-    MultiTable,
-    Aggregate,
-    Distinct,
-    SetOperation,
-    DerivedSource,
-    View,
-    NoPrimaryKey,
-    KeyNotSelected,
-    SessionReadOnly,
-    KeyValueNull,
-    DuplicateIdentity,
-    RowNotFound,
+crate::state_macros::named_enum! {
+    /// Why a result cannot be written back (`GridReadOnlyReason`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ReadOnlyReason {
+        UnknownOrigin => "unknownOrigin",
+        AmbiguousOrigin => "ambiguousOrigin",
+        MultiTable => "multiTable",
+        Aggregate => "aggregate",
+        Distinct => "distinct",
+        SetOperation => "setOperation",
+        DerivedSource => "derivedSource",
+        View => "view",
+        NoPrimaryKey => "noPrimaryKey",
+        KeyNotSelected => "keyNotSelected",
+        SessionReadOnly => "sessionReadOnly",
+        KeyValueNull => "keyValueNull",
+        DuplicateIdentity => "duplicateIdentity",
+        RowNotFound => "rowNotFound",
+    }
+    /// The `query.gridReadOnly.<reason>` i18n suffix.
+    pub fn as_str;
 }
 
 impl ReadOnlyReason {
-    /// The `query.gridReadOnly.<reason>` i18n suffix.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::UnknownOrigin => "unknownOrigin",
-            Self::AmbiguousOrigin => "ambiguousOrigin",
-            Self::MultiTable => "multiTable",
-            Self::Aggregate => "aggregate",
-            Self::Distinct => "distinct",
-            Self::SetOperation => "setOperation",
-            Self::DerivedSource => "derivedSource",
-            Self::View => "view",
-            Self::NoPrimaryKey => "noPrimaryKey",
-            Self::KeyNotSelected => "keyNotSelected",
-            Self::SessionReadOnly => "sessionReadOnly",
-            Self::KeyValueNull => "keyValueNull",
-            Self::DuplicateIdentity => "duplicateIdentity",
-            Self::RowNotFound => "rowNotFound",
-        }
-    }
-
     /// React `gridReadOnlyMessageKey(reason)`.
     pub fn message_key(self) -> String {
         format!("query.gridReadOnly.{}", self.as_str())

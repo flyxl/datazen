@@ -42,6 +42,7 @@
 #![allow(dead_code)]
 
 use crate::ui::typography;
+use rune_kit::{DateValue, TimeValue};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -214,7 +215,7 @@ impl<'a> TemporalValueInput<'a> {
         let key = self.key.clone();
         let message = validation_error(self.kind, &self.edit.text, self.nullable);
 
-        let mut field = TextField::new(format!("{key}-input"), self.edit)
+        let mut field = TextField::standard(format!("{key}-input"), self.edit)
             .height(self.height)
             .placeholder(self.placeholder.clone().unwrap_or_default());
         if let Some(label) = self.label {
@@ -252,10 +253,6 @@ impl<'a> TemporalValueInput<'a> {
     }
 }
 
-/// Validate `typed` and return the canonical committed value.
-///
-/// `Err` carries the user-facing message; an empty nullable value commits as
-/// `""` (the host maps it to SQL `NULL`).
 fn restore_focus(tx: &mut Tx, target: Option<&str>) {
     if let Some(target) = target {
         tx.return_focus(target, tx.by_keys());
@@ -264,134 +261,85 @@ fn restore_focus(tx: &mut Tx, target: Option<&str>) {
     }
 }
 
+/// Validate `typed` and return the canonical committed value.
+///
+/// `Err` carries the user-facing message; an empty nullable value commits as
+/// `""` (the host maps it to SQL `NULL`).
 fn committed_value(
     kind: TemporalKind,
     typed: &str,
     nullable: bool,
 ) -> Result<String, &'static str> {
-    if let Some(error) = validation_error(kind, typed, nullable) {
-        return Err(error);
-    }
-    if typed.is_empty() {
-        return Ok(String::new());
-    }
-    Ok(match kind {
-        TemporalKind::Time => canonical_time(typed).unwrap_or_else(|| typed.to_owned()),
-        TemporalKind::Date | TemporalKind::DateTime => typed.to_owned(),
-    })
+    let time = validate(kind, typed, nullable)?;
+    Ok(time.map_or_else(|| typed.to_owned(), |clock| clock.to_string()))
 }
 
-/// The error for `typed`, if it is not a valid value of `kind`.
 pub(crate) fn validation_error(
     kind: TemporalKind,
     typed: &str,
     nullable: bool,
 ) -> Option<&'static str> {
+    validate(kind, typed, nullable).err()
+}
+
+// Only standalone times are normalized. Dates and timestamps retain the
+// user's exact spelling, including the separator and optional seconds.
+fn validate(
+    kind: TemporalKind,
+    typed: &str,
+    nullable: bool,
+) -> Result<Option<TimeValue>, &'static str> {
     if typed.is_empty() {
         return if nullable {
-            None
+            Ok(None)
         } else {
-            Some(t("cellEditor.notNull"))
+            Err(t("cellEditor.notNull"))
         };
     }
+    let clock = |s: &str| TimeValue::parse(s).filter(|_| s.trim() == s);
     let valid = match kind {
+        TemporalKind::Time => return clock(typed).map(Some).ok_or_else(|| kind.invalid_message()),
         TemporalKind::Date => valid_date(typed),
-        TemporalKind::Time => valid_time(typed),
-        TemporalKind::DateTime => valid_datetime(typed),
+        TemporalKind::DateTime => typed
+            .split_once(['T', ' '])
+            .is_some_and(|(date, time)| valid_date(date) && clock(time).is_some()),
     };
-    if valid {
-        None
-    } else {
-        Some(kind.invalid_message())
-    }
+    valid.then_some(None).ok_or_else(|| kind.invalid_message())
 }
 
-fn digits(s: &str, len: usize) -> bool {
-    s.len() == len && s.bytes().all(|b| b.is_ascii_digit())
-}
-
-fn number(s: &str) -> Option<u32> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse().ok()
-}
-
-/// `YYYY-MM-DD`, including a real calendar day (leap years included).
 fn valid_date(text: &str) -> bool {
-    parse_date(text).is_some()
+    // SQL cell text also accepts proleptic year zero, outside the picker's
+    // range. Its calendar repeats every 400 years.
+    if let Some(rest) = text.strip_prefix("0000-") {
+        return rest.len() == 5 && DateValue::parse(&format!("0400-{rest}")).is_some();
+    }
+    text.len() == 10 && DateValue::parse(text).is_some()
 }
 
-fn parse_date(text: &str) -> Option<(u32, u32, u32)> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return None;
-    }
-    let (year, month, day) = (
-        number(&text[0..4])?,
-        number(&text[5..7])?,
-        number(&text[8..10])?,
-    );
-    if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
-        return None;
-    }
-    Some((year, month, day))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn days_in_month(year: u32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-fn is_leap(year: u32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-/// `H:MM` or `H:MM:SS` with one or two hour digits and 24h ranges.
-fn valid_time(text: &str) -> bool {
-    parse_time(text).is_some()
-}
-
-fn parse_time(text: &str) -> Option<(u32, u32, u32)> {
-    let parts: Vec<&str> = text.split(':').collect();
-    if parts.len() != 2 && parts.len() != 3 {
-        return None;
-    }
-    let hour = number(parts[0])?;
-    if parts[0].len() > 2 || !digits(parts[1], 2) {
-        return None;
-    }
-    let minute = number(parts[1])?;
-    let second = if parts.len() == 3 {
-        if !digits(parts[2], 2) {
-            return None;
+    #[test]
+    fn database_cell_formats_survive_picker_validation() {
+        use TemporalKind::*;
+        for (kind, input, expected) in [
+            (Date, "0000-02-29", "0000-02-29"),
+            (DateTime, "2024-02-29 1:02", "2024-02-29 1:02"),
+            (Time, "1:02", "01:02:00"),
+        ] {
+            assert_eq!(committed_value(kind, input, false).as_deref(), Ok(expected));
         }
-        number(parts[2])?
-    } else {
-        0
-    };
-    if hour > 23 || minute > 59 || second > 59 {
-        return None;
+        for (kind, input) in [
+            (Date, "0000-02-30"),
+            (Date, "2023-02-29"),
+            (Time, " 9:30"),
+            (Time, "09:30 "),
+            (DateTime, "2024-02-29T 1:02"),
+            (DateTime, "2024-02-29  1:02"),
+            (DateTime, "2024-02-29T24:00"),
+        ] {
+            assert!(validation_error(kind, input, true).is_some(), "{input}");
+        }
     }
-    Some((hour, minute, second))
-}
-
-fn canonical_time(text: &str) -> Option<String> {
-    let (hour, minute, second) = parse_time(text)?;
-    Some(format!("{hour:02}:{minute:02}:{second:02}"))
-}
-
-/// `YYYY-MM-DD[T ]H:MM[:SS]`; the date and time halves are validated as above.
-fn valid_datetime(text: &str) -> bool {
-    let Some(split) = text.find(['T', ' ']) else {
-        return false;
-    };
-    let (date, rest) = text.split_at(split);
-    let time = &rest[1..];
-    parse_date(date).is_some() && parse_time(time).is_some()
 }

@@ -31,37 +31,25 @@
 //! - `history-entry-card-{id}-error`: error wrapper (if present)
 //! - `history-entry-card-{id}-error-msg*`: CopyableError subtree
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, text, El, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::{ICON_EXTERNAL_LINK, ICON_STAR, ICON_TRASH};
 use crate::ui::copyable::{CopyButton as Copyable, CopyableError, BUTTON_SM};
 use crate::ui::toggle::Checkbox;
 
-/// Action emitted by a history entry card control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HistoryEntryAction {
-    Copy,
-    Open,
-    Delete,
-    Favorite,
-}
-
-impl HistoryEntryAction {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Copy => "copy",
-            Self::Open => "open",
-            Self::Delete => "delete",
-            Self::Favorite => "favorite",
-        }
+crate::state_macros::named_enum! {
+    /// Action emitted by a history entry card control.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum HistoryEntryAction {
+        Copy => "copy",
+        Open => "open",
+        Delete => "delete",
+        Favorite => "favorite",
     }
+    pub fn as_str;
 }
 
 /// Minimal view model for one history entry row.
@@ -165,9 +153,8 @@ impl<S: 'static> HistoryEntryCard<S> {
         };
 
         // --- meta (left side of header) ---
-        let mut meta = crate::ui::layout::control_group(format!("{root_key}-meta"), 8.0)
-            .grow(1.0)
-            .min_w(0.0);
+        let mut meta =
+            crate::ui::layout::control_group(format!("{root_key}-meta"), 8.0).flex_width();
 
         // select checkbox (kit base: Checkbox). Label kept for accessibility.
         let mut cb = Checkbox::new(format!("{root_key}-select"), selected)
@@ -177,9 +164,7 @@ impl<S: 'static> HistoryEntryCard<S> {
             let tid = id.clone();
             cb = cb.on_toggle(move |s: &mut S| toggle(s, tid.clone()));
         }
-        if !read_only || selectable {
-            meta = meta.child(cb.build(&k));
-        }
+        meta.push_if(!read_only || selectable, || cb.build(&k));
 
         // success/failure dot
         let dot_color = if entry.success {
@@ -268,7 +253,7 @@ impl<S: 'static> HistoryEntryCard<S> {
                 let press_id = row_id.clone();
                 let button = button::small(t(label), ButtonVariant::Ghost)
                     .help(t("query.historyCopyTitle"))
-                    .on_press_tx(move |s: &mut S, tx| press(s, press_id.clone(), tx))
+                    .on_press(move |s: &mut S, tx: &mut rune::Tx| press(s, press_id.clone(), tx))
                     .build_keyed(&k, control_key.clone());
                 actions = actions.child(crate::ui::dialog::focused_enter(
                     button,

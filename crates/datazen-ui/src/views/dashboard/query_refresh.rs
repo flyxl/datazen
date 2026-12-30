@@ -1,13 +1,11 @@
 //! Explicit refresh for an attached query chart and its saved target.
 use std::collections::BTreeMap;
 
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{
     AdapterJob, NativeDashboardCaptureError as Error, NativeDashboardQueryRefresh,
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{icon, El};
-use rune_kit::Kit;
 
 use crate::{
     i18n::t,

@@ -158,7 +158,7 @@ impl ToastRegion {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Stateful toast host: owns a [`ToastStack`], steps it, and renders from its entries.
     ///
     /// The host does not spawn timers. Feed clock-driven `tick(now)` (or `step(Tick)`) and honor

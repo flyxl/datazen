@@ -47,17 +47,14 @@ mod requirements;
 mod rollback_status;
 mod type_suggestions;
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, ScrollSpec, Span, TextEdit, TextStyle};
+use rune::{ScrollSpec, Span, TextEdit};
 
 use crate::commands::schema_diff::wire::{
     ColumnTypeOverrideVm, SchemaDiffPlanVm, TypeSuggestionVm,
 };
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 pub use type_suggestions::COMMON_MYSQL_TEXT_TYPES;
@@ -135,12 +132,10 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         panel = panel.child(self.options_row(dark));
 
         // --- The cross-dialect note. ---
-        if !self.plan.same_dialect {
-            panel = panel.child(
-                k.warning_text(t("schemaDiff.crossDialectNote").to_owned(), type_sm())
-                    .key("schema-diff-cross-dialect-note"),
-            );
-        }
+        panel.push_if(!self.plan.same_dialect, || {
+            k.warning_text(t("schemaDiff.crossDialectNote").to_owned(), type_sm())
+                .key("schema-diff-cross-dialect-note")
+        });
 
         // --- The type-suggestions notice. ---
         let suggestions: &[TypeSuggestionVm] = match &self.plan.type_suggestions {
@@ -148,9 +143,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
             _ => &[],
         };
         if !suggestions.is_empty() {
-            if let Some(notice) = self.suggestions_notice(suggestions).build(dark) {
-                panel = panel.child(notice);
-            }
+            panel.extend_children(self.suggestions_notice(suggestions).build(dark));
         }
 
         // --- The warnings box. ---
@@ -192,17 +185,13 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         );
 
         // --- The requirements section. ---
-        if let Some(section) = plan_requirements(&self.plan.requirements, dark) {
-            panel = panel.child(section);
-        }
+        panel.extend_children(plan_requirements(&self.plan.requirements, dark));
 
         // --- The statement cards (or the empty-plan line). ---
         let mut statements = layout::stack("schema-diff-plan-statements", 8.0) // React space-y-2
             .max_h(192.0) // React max-h-64 (256px converted to native points).
             .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }); // overflow-auto
+            .scroll(ScrollSpec::default()); // overflow-auto
         if self.plan.statements.is_empty() {
             statements = statements.child(
                 layout::full_column("schema-diff-empty-plan")
@@ -233,9 +222,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
         panel = panel.child(statements);
 
         // --- The rollback status line. ---
-        if let Some(status) = plan_rollback_status(self.plan, dark) {
-            panel = panel.child(status);
-        }
+        panel.extend_children(plan_rollback_status(self.plan, dark));
         panel
     }
 
@@ -293,10 +280,7 @@ impl<'a, S: 'static> SchemaDiffPlanPanel<'a, S> {
                     .spans(vec![Span::new(0, label.len()).underline(k.c.text_accent)]),
             );
         if !self.regenerating {
-            if let Some(on_regenerate) = &self.callbacks.on_regenerate {
-                let on_regenerate = Rc::clone(on_regenerate);
-                regenerate = regenerate.on_press(move |s: &mut S| on_regenerate(s));
-            }
+            regenerate = regenerate.on_optional_press(&self.callbacks.on_regenerate);
         }
         options.child(regenerate)
     }

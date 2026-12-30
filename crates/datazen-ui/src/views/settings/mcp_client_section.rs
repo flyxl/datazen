@@ -102,20 +102,16 @@
 // No production consumer yet (the settings view wiring track mounts
 // the section); this crate's tests are the callers meanwhile.
 
+use crate::ui::field::FieldFrame;
 use crate::views::settings::settings_ui::plain_title;
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text_input, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, State};
+use crate::ui::prelude::*;
+use rune::{text_input, TextEdit};
+use rune_kit::State;
 
 use super::mcp_client_section_state::{McpClientSectionState, McpClientStatus, McpServerConfigVm};
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_TRASH};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Switch;
 use crate::views::settings::setting_hint::SettingHint;
@@ -224,15 +220,15 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         ));
 
         // The global error strip: message + the close link.
-        if let Some(message) = &state.mcp_error {
-            body = body.child(danger_strip::<S>(
+        body.push_some(state.mcp_error.as_ref(), |message| {
+            danger_strip::<S>(
                 &k,
                 "mcp-client-error".to_owned(),
                 message,
                 t("common.close"),
                 self.callbacks.on_clear_mcp_error.clone(),
-            ));
-        }
+            )
+        });
 
         // The saved-configs heading (React wraps it in the
         // `mcp-saved-configs` testid div).
@@ -242,12 +238,10 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             t("mcpClient.savedConfigs"),
         )));
 
-        if state.saved_configs.is_empty() && !state.show_form {
-            body = body.child(
-                k.muted_text(t("mcpClient.noSavedConfigs"), TextStyle::new(12.0, 400.0))
-                    .key("mcp-client-inventory-empty"),
-            );
-        }
+        body.push_if(state.saved_configs.is_empty() && !state.show_form, || {
+            k.muted_text(t("mcpClient.noSavedConfigs"), TextStyle::new(12.0, 400.0))
+                .key("mcp-client-inventory-empty")
+        });
 
         if !state.saved_configs.is_empty() {
             let mut list = layout::stack("mcp-saved-config-list", 4.0);
@@ -355,32 +349,22 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
                 .control_size(ControlSize::ExtraLarge);
             if state.mcp_connecting {
                 button = button.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.callbacks.on_connect {
-                let f = Rc::clone(f);
-                let id = config.id.clone();
-                button = button.on_press(move |s: &mut S| f(s, id.clone()));
+            } else {
+                button = button.on_optional_press_with(&self.callbacks.on_connect, &config.id);
             }
             head = head.child(button.build_keyed(k, key));
         }
 
-        let mut edit = Button::new(t("mcpClient.edit"))
+        let edit = Button::new(t("mcpClient.edit"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::ExtraLarge);
-        if let Some(f) = &self.callbacks.on_edit {
-            let f = Rc::clone(f);
-            let id = config.id.clone();
-            edit = edit.on_press(move |s: &mut S| f(s, id.clone()));
-        }
+            .control_size(ControlSize::ExtraLarge)
+            .on_optional_press_with(&self.callbacks.on_edit, &config.id);
         head = head.child(edit.build_keyed(k, format!("mcp-config-edit-{}", config.id)));
 
-        let mut delete = Button::new(t("mcpClient.delete"))
+        let delete = Button::new(t("mcpClient.delete"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::ExtraLarge);
-        if let Some(f) = &self.callbacks.on_delete {
-            let f = Rc::clone(f);
-            let id = config.id.clone();
-            delete = delete.on_press(move |s: &mut S| f(s, id.clone()));
-        }
+            .control_size(ControlSize::ExtraLarge)
+            .on_optional_press_with(&self.callbacks.on_delete, &config.id);
         head = head.child(delete.build_keyed(k, format!("mcp-config-delete-{}", config.id)));
 
         card = card.child(head);
@@ -416,7 +400,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         // ID: disabled while editing; the invalid hint below.
         let id_lens = Rc::clone(&self.id_edit);
-        let id_input = TextField::new("mcp-server-id", &state.draft.id)
+        let id_input = TextField::standard("mcp-server-id", &state.draft.id)
             .height(36.0)
             .placeholder("my-mcp-server")
             .disabled(state.editing_id.is_some())
@@ -431,7 +415,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
         // Name.
         let name_lens = Rc::clone(&self.name_edit);
-        let name_input = TextField::new("mcp-server-name", &state.draft.name)
+        let name_input = TextField::standard("mcp-server-name", &state.draft.name)
             .height(36.0)
             .placeholder("My Server")
             .on_edit::<S>(move |s: &mut S| name_lens(s));
@@ -479,9 +463,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             .min_h(76.0)
             .px(12.0)
             .py(8.0)
-            .radius(k.radius.md)
-            .border(1.0, k.c.border_base)
-            .fill(k.c.surface_base)
+            .field_frame(k, state.draft.args.focused)
             .placeholder("--flag1\n--flag2", k.c.text_faint)
             .caret(k.c.text_base, k.selection())
             .on_edit(move |s: &mut S| args_lens(s))
@@ -497,12 +479,8 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         let mut env_head = layout::aligned_row("mcp-server-env-head", 8.0).justify_between();
         env_head =
             env_head.child(k.muted_text(t("mcpClient.envVars"), TextStyle::new(14.0, 400.0)));
-        let mut add_env =
-            button::small(format!("+ {}", t("mcpClient.addEnv")), ButtonVariant::Ghost);
-        if let Some(f) = &self.callbacks.on_add_env {
-            let f = Rc::clone(f);
-            add_env = add_env.on_press(move |s: &mut S| f(s));
-        }
+        let add_env = button::small(format!("+ {}", t("mcpClient.addEnv")), ButtonVariant::Ghost)
+            .on_optional_press(&self.callbacks.on_add_env);
         env_head = env_head.child(add_env.build_keyed(k, "mcp-add-env"));
 
         let mut env = layout::stack("mcp-server-env", 8.0).child(env_head);
@@ -513,23 +491,20 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             let key_lens = Rc::clone(&self.env_key_edit);
             let value_lens = Rc::clone(&self.env_value_edit);
             let mut row_el = layout::aligned_row(format!("mcp-env-row-{i}"), 8.0);
-            let key_input = TextField::new(format!("mcp-env-key-{i}"), &row_edit.key)
+            let key_input = TextField::standard(format!("mcp-env-key-{i}"), &row_edit.key)
                 .height(36.0)
                 .placeholder(t("mcpClient.envKey"))
                 .grow()
                 .on_edit::<S>(move |s: &mut S| key_lens(s, i));
-            let value_input = TextField::new(format!("mcp-env-value-{i}"), &row_edit.value)
+            let value_input = TextField::standard(format!("mcp-env-value-{i}"), &row_edit.value)
                 .height(36.0)
                 .placeholder(t("mcpClient.envValue"))
                 .grow()
                 .on_edit::<S>(move |s: &mut S| value_lens(s, i));
-            let mut remove = button::small("", ButtonVariant::Ghost)
+            let remove = button::small("", ButtonVariant::Ghost)
                 .icon(&ICON_TRASH)
-                .help(t("mcpClient.removeEnv"));
-            if let Some(f) = &self.callbacks.on_remove_env {
-                let f = Rc::clone(f);
-                remove = remove.on_press(move |s: &mut S| f(s, i));
-            }
+                .help(t("mcpClient.removeEnv"))
+                .on_optional_press_with(&self.callbacks.on_remove_env, &i);
             row_el = row_el
                 .child(key_input.build(dark))
                 .child(value_input.build(dark))
@@ -541,37 +516,27 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         // The two toggles: the draft's booleans flip through the host
         // state (the section holds its state by shared reference); an
         // unwired slot renders a press that does nothing.
-        let no_flip: Rc<dyn Fn(&mut S, bool)> = Rc::new(|_s: &mut S, _next: bool| {});
-        form = form.child(toggle_row::<S>(
-            k,
-            layer,
-            ToggleRowSpec {
-                key: "mcp-form-enabled".to_owned(),
-                label: t("mcpClient.enabled"),
-                hint: None,
-                checked: state.draft.enabled,
-                disabled: false,
-            },
-            self.callbacks
-                .on_draft_enabled
-                .clone()
-                .unwrap_or_else(|| Rc::clone(&no_flip)),
-        ));
-        form = form.child(toggle_row::<S>(
-            k,
-            layer,
-            ToggleRowSpec {
-                key: "mcp-form-enabled-for-ai".to_owned(),
-                label: t("mcpClient.enabledForAi"),
-                hint: None,
-                checked: state.draft.enabled_for_ai,
-                disabled: false,
-            },
-            self.callbacks
-                .on_draft_enabled_for_ai
-                .clone()
-                .unwrap_or_else(|| no_flip),
-        ));
+        for (spec, callback) in [
+            (
+                ToggleRowSpec::new(
+                    "mcp-form-enabled",
+                    t("mcpClient.enabled"),
+                    state.draft.enabled,
+                ),
+                &self.callbacks.on_draft_enabled,
+            ),
+            (
+                ToggleRowSpec::new(
+                    "mcp-form-enabled-for-ai",
+                    t("mcpClient.enabledForAi"),
+                    state.draft.enabled_for_ai,
+                ),
+                &self.callbacks.on_draft_enabled_for_ai,
+            ),
+        ] {
+            let change = callback.clone().unwrap_or_else(|| Rc::new(|_, _| {}));
+            form.push_child(toggle_row(k, layer, spec, change));
+        }
 
         // The error line: saveError ?? duplicateId (the derived one).
         if state.save_error.is_some() || state.id_duplicate() {
@@ -596,17 +561,13 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         .control_size(ControlSize::ExtraLarge);
         if state.save_disabled() {
             save = save.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.callbacks.on_save {
-            let f = Rc::clone(f);
-            save = save.on_press(move |s: &mut S| f(s));
+        } else {
+            save = save.on_optional_press(&self.callbacks.on_save);
         }
-        let mut cancel = Button::new(t("common.cancel"))
+        let cancel = Button::new(t("common.cancel"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::ExtraLarge);
-        if let Some(f) = &self.callbacks.on_cancel {
-            let f = Rc::clone(f);
-            cancel = cancel.on_press(move |s: &mut S| f(s));
-        }
+            .control_size(ControlSize::ExtraLarge)
+            .on_optional_press(&self.callbacks.on_cancel);
         buttons = buttons
             .child(save.build_keyed(k, "mcp-save"))
             .child(cancel.build_keyed(k, "mcp-server-cancel"));
@@ -617,13 +578,10 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
 
     /// The `+ 添加 MCP 服务` button.
     fn add_server_button(&self, k: &Kit) -> El {
-        let mut add = Button::new(t("mcpClient.addServer"))
+        let add = Button::new(t("mcpClient.addServer"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::ExtraLarge);
-        if let Some(f) = &self.callbacks.on_add_server {
-            let f = Rc::clone(f);
-            add = add.on_press(move |s: &mut S| f(s));
-        }
+            .control_size(ControlSize::ExtraLarge)
+            .on_optional_press(&self.callbacks.on_add_server);
         layout::full_row("mcp-add-server-row").child(add.build_keyed(k, "mcp-add-server"))
     }
 
@@ -644,8 +602,7 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
         // The expand trigger: chevron + name + the tool count.
         let mut trigger = row()
             .key(format!("mcp-server-tools-toggle-{}", server.server_id))
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_width()
             .gap(4.0)
             .center_y();
         let chevron = if expanded {
@@ -660,21 +617,14 @@ impl<'a, S: 'static> McpClientSection<'a, S> {
             format!("({} {})", server.tool_count, t("mcpClient.tools")),
             TextStyle::new(12.0, 400.0),
         ));
-        if let Some(f) = &self.callbacks.on_toggle_tools {
-            let f = Rc::clone(f);
-            let id = server.server_id.clone();
-            trigger = trigger.on_press(move |s: &mut S| f(s, id.clone()));
-        }
+        trigger =
+            trigger.on_optional_press_with(&self.callbacks.on_toggle_tools, &server.server_id);
         head = head.child(trigger);
 
-        let mut disconnect = Button::new(t("mcpClient.disconnect"))
+        let disconnect = Button::new(t("mcpClient.disconnect"))
             .variant(ButtonVariant::Outline) // React secondary
-            .control_size(ControlSize::ExtraLarge);
-        if let Some(f) = &self.callbacks.on_disconnect {
-            let f = Rc::clone(f);
-            let id = server.server_id.clone();
-            disconnect = disconnect.on_press(move |s: &mut S| f(s, id.clone()));
-        }
+            .control_size(ControlSize::ExtraLarge)
+            .on_optional_press_with(&self.callbacks.on_disconnect, &server.server_id);
         head = head.child(
             disconnect.build_keyed(k, format!("mcp-server-disconnect-{}", server.server_id)),
         );
@@ -743,10 +693,7 @@ fn danger_strip<S: 'static>(
         .border(1.0, k.alpha(k.c.danger.fg, 0.3))
         .fill(k.alpha(k.c.danger.fg, 0.1));
     strip = strip.child(k.error_text(message.to_owned(), TextStyle::new(12.0, 400.0)));
-    let mut close = button::small(close_label, ButtonVariant::Ghost);
-    if let Some(f) = on_close {
-        close = close.on_press(move |s: &mut S| f(s));
-    }
+    let close = button::small(close_label, ButtonVariant::Ghost).on_optional_press(&on_close);
     strip = strip.child(close.build_keyed(k, format!("{key}-close")));
     strip
 }

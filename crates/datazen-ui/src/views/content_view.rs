@@ -290,7 +290,7 @@ pub fn build(
     let slot = if dialog_layer.is_empty() {
         slot.size(0.0, 0.0)
     } else {
-        slot.absolute(0.0, 0.0).w_full().h_full()
+        slot.cover_parent()
     };
     root.child(slot.children(dialog_layer))
 }

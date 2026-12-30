@@ -29,13 +29,10 @@
 //! `conn-detail-readonly-reason`, `conn-detail-row-<n>`,
 //! `conn-kv-key-props-sidebar`, `conn-ai-*`.
 
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-
-use crate::i18n::t;
 use crate::ui::bind_action as emit;
 #[path = "content_view_drawers_logic.rs"]
 pub mod logic;
@@ -273,14 +270,12 @@ fn key_props_sidebar<S: 'static>(state: &DrawerState, on_action: &Option<ActionF
         .shrink()
         .label("kv-key-props-sidebar")
         .on_press(emit(on_action, DrawerAction::CloseDetail));
-    if state.detail_open {
-        wrapper = wrapper.child(
-            text(t("detail.title"))
-                .key("conn-kv-key-props-title")
-                .label("open")
-                .wrap(),
-        );
-    }
+    wrapper.push_if(state.detail_open, || {
+        text(t("detail.title"))
+            .key("conn-kv-key-props-title")
+            .label("open")
+            .wrap()
+    });
     wrapper
 }
 

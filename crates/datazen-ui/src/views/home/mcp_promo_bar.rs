@@ -1,13 +1,11 @@
 //! The connection landing page's compact MCP command and clipboard action.
 
-use crate::ui::button::{self, KeyedButton};
-use rune::{col, icon, row, text, tok, El, Tx};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::tok;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_TERMINAL};
 use crate::state_def::AppState;
-use crate::ui::{kit::kit, palette};
+use crate::ui::palette;
 use crate::views::connection_workspace_home::{copy_home_row, home_row_copied};
 
 pub use crate::views::connection_workspace_home::HOME_COPY_FEEDBACK_MS as MCP_COPIED_FEEDBACK_MS;
@@ -52,8 +50,7 @@ pub fn build_mcp_promo_bar(vm: &McpPromoVm, state: &AppState, theme: tok::Theme,
         )
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .child(
                     text("DataZen MCP Server")
                         .font(crate::ui::typography::BODY_SEMIBOLD)
@@ -118,7 +115,7 @@ fn copy_button(command: String, state: &AppState, dark: bool) -> El {
                         .color(color),
                 )
         })
-        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+        .on_press(move |state: &mut AppState, tx: &mut Tx| {
             copy_home_row(state, tx, MCP_COPY_ROW_ID, &command);
         })
         .build_keyed(k, "home-mcp-copy-button")

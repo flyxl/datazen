@@ -10,8 +10,8 @@ mod common;
 use datazen_ui::test_support::*;
 
 use datazen_ui::i18n::t;
+use rune::rune_json::Value;
 use rune::{ElementInfo, Key, KeyEvent, Mods};
-use serde_json::Value;
 
 /// Controlled connections: ids are addressable (`c00` …) and names/engines are
 /// distinct so filtering by each of the three fields can be told apart.

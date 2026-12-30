@@ -35,11 +35,10 @@
 //! All colour/type/radius values come from `kit(dark)`; no colour literal or new
 //! glyph is authored here.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, El, TextEdit};
+use rune::TextEdit;
 
 use super::connection_defaults::{DEFAULT_ENGINE, DEFAULT_FORM};
 use crate::components::connection::connection_advanced_settings::{
@@ -51,22 +50,22 @@ use crate::components::connection::file_connection_fields::{
 use crate::components::connection::standard_connection_fields::{
     StandardConnectionFields, StandardFieldsValue,
 };
-use crate::i18n::t;
 use crate::ui::bind_action as press;
 use crate::ui::copyable::CopyableError;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::label::Label;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-/// React `form.formVariant` union (the three built-in variants; a driver form
-/// is a separate extension point and is always `None` in this port).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormVariant {
-    File,
-    Index,
-    Standard,
+crate::state_macros::named_enum! {
+    /// React `form.formVariant` union (the three built-in variants; a driver form
+    /// is a separate extension point and is always `None` in this port).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FormVariant {
+        File => "file",
+        Index => "index",
+        Standard => "standard",
+    }
+    pub fn value;
 }
 
 impl FormVariant {
@@ -75,14 +74,6 @@ impl FormVariant {
             "file" => FormVariant::File,
             "index" => FormVariant::Index,
             _ => FormVariant::Standard,
-        }
-    }
-
-    pub fn value(self) -> &'static str {
-        match self {
-            FormVariant::File => "file",
-            FormVariant::Index => "index",
-            FormVariant::Standard => "standard",
         }
     }
 }
@@ -235,19 +226,10 @@ fn input_field<S: 'static>(
     dark: bool,
 ) -> El {
     let k = kit(dark);
-    let mut field = TextField::new(key, value)
+    let mut field = TextField::standard(key, value)
         .height(32.0)
         .pad_x(10.0)
-        .radius(k.radius.sm)
-        .fill(k.c.surface_base)
-        .border(
-            1.0,
-            if error {
-                k.c.danger.border
-            } else {
-                k.c.border_base
-            },
-        );
+        .invalid(error, k.c.danger.border);
     if let Some(ph) = placeholder {
         field = field.placeholder(ph);
     }
@@ -572,8 +554,7 @@ impl<S: 'static> ConnectionFormBody<S> {
                 col()
                     .key("new-conn-test-ok")
                     .role("status")
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .radius(k.radius.md)
                     .fill(k.alpha(k.c.success.fg, 0.10))
                     .border(1.0, k.alpha(k.c.success.fg, 0.20))
@@ -586,13 +567,11 @@ impl<S: 'static> ConnectionFormBody<S> {
                     ),
             );
         }
-        if !vm.test_err.is_empty() {
-            result = result.child(
-                CopyableError::new("new-conn-test-error", vm.test_err.clone())
-                    .copy_button(true)
-                    .build::<S>(k),
-            );
-        }
+        result.push_if(!vm.test_err.is_empty(), || {
+            CopyableError::new("new-conn-test-error", vm.test_err.clone())
+                .copy_button(true)
+                .build::<S>(k)
+        });
         root.child(result)
     }
 }

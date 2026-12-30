@@ -69,19 +69,17 @@
 //! * `transition-colors` is a CSS transition; rune paints the states directly
 //!   and no animation is ported.
 
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{el, icon, text, El};
+use rune::el;
 
 use super::chart_canvas::{ChartConfig, ChartType, ALL_CHART_TYPES};
-use crate::i18n::t;
 use crate::icons::{
     ICON_CHART_COLUMN, ICON_CHART_LINE, ICON_CHART_PIE, ICON_CHART_SCATTER, ICON_DOWNLOAD,
     ICON_MAXIMIZE_2, ICON_TRENDING_UP, ICON_WORKSPACE,
 };
-use rune_kit::Kit;
 
-use crate::ui::kit::kit;
 use crate::ui::menu::{Item, Menu, Placement};
 use crate::ui::toggle::Checkbox;
 
@@ -289,7 +287,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
                 .child(self.split_button(k));
         }
 
-        bar = bar.child(el().key(SPACER_KEY).grow(1.0).min_w(0.0)); // React `flex-1`
+        bar = bar.child(el().key(SPACER_KEY).flex_width()); // React `flex-1`
 
         // ---- Expand button -------------------------------------------------
         if let Some(on_expand) = self.callbacks.on_expand.as_ref() {
@@ -423,10 +421,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
         }
         button = button.child(glyph);
 
-        if let Some(on_toggle_split) = self.callbacks.on_toggle_split.as_ref() {
-            let on_toggle_split = Rc::clone(on_toggle_split);
-            button = button.on_press(move |s: &mut S| on_toggle_split(s));
-        }
+        button = button.on_optional_press(&self.callbacks.on_toggle_split);
         button
     }
 
@@ -434,7 +429,7 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
     fn export_trigger(&self, k: &Kit) -> El {
         let c = &k.c;
         let label = t("chart.export");
-        let mut trigger = crate::ui::button::hinted_action(EXPORT_BUTTON_KEY, label)
+        let trigger = crate::ui::button::hinted_action(EXPORT_BUTTON_KEY, label)
             .items_center()
             .gap(4.0) // React `gap-1`
             .px(BUTTON_PAD_X)
@@ -455,11 +450,8 @@ impl<'a, S: 'static> ChartToolbar<'a, S> {
                     .font(k.ty.text_xsmall) // React `text-xs` = 12px
                     .color(c.text_muted)
                     .group_color(c.text_weak), // `hover:text-fg-secondary`
-            );
-        if let Some(on_export_toggle) = self.callbacks.on_export_toggle.as_ref() {
-            let on_export_toggle = Rc::clone(on_export_toggle);
-            trigger = trigger.on_press(move |s: &mut S| on_export_toggle(s));
-        }
+            )
+            .on_optional_press(&self.callbacks.on_export_toggle);
         trigger
     }
 }

@@ -32,7 +32,7 @@ pub(crate) fn preview_sql_button<S: 'static>(
     let pointer = on_press.clone();
     let button = button
         .hover(k.c.surface_hover)
-        .on_press_tx(move |s: &mut S, tx| {
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
             tx.focus("filter-preview-sql", tx.by_keys() || tx.focus_visible());
             pointer(s);
         });

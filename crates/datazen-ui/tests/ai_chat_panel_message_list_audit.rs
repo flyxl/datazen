@@ -93,7 +93,10 @@ fn count_key<S>(rt: &Runtime<S>, key: &str) -> usize {
         .count()
 }
 
-fn find_json<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_json<'a>(
+    node: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if node.get("key").and_then(|v| v.as_str()) == Some(key) {
         return Some(node);
     }

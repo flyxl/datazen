@@ -57,12 +57,8 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{col, row, El, Key, KeyEvent, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::{Key, KeyEvent};
 
 use super::column_presentation_dialog::{
     ColumnPresentationDraft, InterpretationChoice, PresentationMode, SourceTimeZoneChoice,
@@ -74,11 +70,8 @@ use super::column_presentation_dialog_state::{
 };
 use super::column_presentation_plan::{ColumnPresentationPreview, TimestampPresenter};
 use super::column_presentation_rules::ValuePresentationRegistry;
-use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::{RadioGroup, RadioItem};
 
 /// Body cap: the scrolling region's max height (the T012 body cap — React
@@ -175,13 +168,13 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         if !state.time_enabled(snapshot) {
             body = body.child(self.not_enabled_block(dark, host, snapshot));
         }
-        if state.contribution_missing(registry) {
-            body = body.child(self.status_box(
+        body.push_if(state.contribution_missing(registry), || {
+            self.status_box(
                 k,
                 "column-presentation-contribution-missing",
                 t("settings.valuePresentation.contributionMissing"),
-            ));
-        }
+            )
+        });
         body = body.child(
             typography::secondary(
                 k,
@@ -198,13 +191,13 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             body = body.child(self.custom_form(dark, host, &draft, &mut select_layer));
         }
         body = body.child(self.preview_block(k, &draft, &preview, has_sample));
-        if state.save_disabled() {
-            body = body.child(self.status_box(
+        body.push_if(state.save_disabled(), || {
+            self.status_box(
                 k,
                 "column-presentation-no-source",
                 t("columnPresentation.noSource"),
-            ));
-        }
+            )
+        });
         if let Some(error) = state.error() {
             if let Some(banner) = Banner::new("column-presentation-error", error)
                 .variant(BannerVariant::Plain)
@@ -221,10 +214,8 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
         );
         let close_host = Rc::clone(host);
         Dialog::new("column-presentation-dialog", title)
-            .open(true)
-            .open_epoch(state.open_epoch())
-            .fit()
-            .body_max_height(BODY_MAX_HEIGHT)
+            .open_at(state.open_epoch())
+            .fit_body(BODY_MAX_HEIGHT)
             .on_close(move |state: &mut S| close_host(state).close())
             .child(body)
             .footer(self.actions_row(dark, host))
@@ -288,13 +279,11 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                     .key("column-presentation-not-enabled-text"),
             )
             .child(enable);
-        if let Some(enable_error) = state.enable_error() {
-            block = block.child(
-                k.error_text(enable_error.to_string(), k.ty.text_xsmall)
-                    .key("column-presentation-enable-error")
-                    .role("alert"),
-            );
-        }
+        block.push_some(state.enable_error(), |enable_error| {
+            k.error_text(enable_error.to_string(), k.ty.text_xsmall)
+                .key("column-presentation-enable-error")
+                .role("alert")
+        });
         block
     }
 
@@ -394,7 +383,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                          read: fn(&State) -> &rune::TextEdit,
                          edit: fn(&mut State) -> &mut rune::TextEdit| {
             let owner = Rc::clone(host);
-            let field = TextField::new(key, read(state))
+            let field = TextField::standard(key, read(state))
                 .height(FIELD_HEIGHT)
                 .placeholder(DISPLAY_IANA_PLACEHOLDER.to_owned())
                 .on_edit(move |s: &mut S| edit(owner(s)))
@@ -407,22 +396,28 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
             .child(menu(Field::Interpretation))
             .child(menu(Field::Format))
             .child(menu(Field::DisplayTimeZone));
-        if draft.display_time_zone_kind == TimeZoneKindChoice::Iana {
-            form = form.child(zone_name(
-                "column-presentation-display-iana-name",
-                State::display_iana_name_edit_ref,
-                State::display_iana_name_edit,
-            ));
-        }
+        form.push_if(
+            draft.display_time_zone_kind == TimeZoneKindChoice::Iana,
+            || {
+                zone_name(
+                    "column-presentation-display-iana-name",
+                    State::display_iana_name_edit_ref,
+                    State::display_iana_name_edit,
+                )
+            },
+        );
         if state.show_source_time_zone() {
             form = form.child(menu(Field::SourceTimeZone));
-            if draft.source_time_zone_kind == SourceTimeZoneChoice::Iana {
-                form = form.child(zone_name(
-                    "column-presentation-source-iana-name",
-                    State::source_iana_name_edit_ref,
-                    State::source_iana_name_edit,
-                ));
-            }
+            form.push_if(
+                draft.source_time_zone_kind == SourceTimeZoneChoice::Iana,
+                || {
+                    zone_name(
+                        "column-presentation-source-iana-name",
+                        State::source_iana_name_edit_ref,
+                        State::source_iana_name_edit,
+                    )
+                },
+            );
         }
         form
     }
@@ -457,12 +452,10 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                 }
                 _ => None,
             };
-            if let Some(badge) = badge {
-                head = head.child(
-                    typography::accent_caption(k, badge.to_string())
-                        .key("column-presentation-preview-unix-badge"),
-                );
-            }
+            head.push_some(badge, |badge| {
+                typography::accent_caption(k, badge.to_string())
+                    .key("column-presentation-preview-unix-badge")
+            });
         }
         let mut block = crate::ui::layout::stack("column-presentation-preview", 6.0)
             .radius(k.radius.md)

@@ -7,13 +7,14 @@ use crate::{
     i18n::t,
     state_def::AppState,
     types::QuerySidebarPanel,
-    ui::{
-        kit::kit,
-        menu::{context_menu, Item},
-    },
+    ui::{kit::kit, menu::Item},
 };
 
-use super::{consume, current, Request, Target};
+use super::{
+    confirmation, consume_current, live_database_drop_attachment, live_schema_attachment,
+    Authority, Request, Target,
+};
+use crate::navigator_commands::Action;
 
 /// Each action carries the label and the closure for the same live lease.
 /// Optional groups get a separator only when they have something to show.
@@ -24,6 +25,47 @@ pub(super) struct Actions {
     pub backup: Vec<Item<AppState>>,
     pub close: Option<Item<AppState>>,
     pub drop_object: Option<Item<AppState>>,
+}
+
+// The displayed object and the open session may refer to different databases.
+// Preserve both identities until the confirmation revalidates the action.
+pub(super) fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
+    let Authority::Live(token) = &request.owner else {
+        return None;
+    };
+    let session = state.desktop.native_query_tool_target()?;
+    let action = match &request.target {
+        Target::Database(db) => {
+            if live_database_drop_attachment(state, db)?.attachment_token != *token
+                || !state.desktop.supports_native_drop_database(&session, db)
+            {
+                return None;
+            }
+            Action::DropDatabase(session, db.clone())
+        }
+        Target::Schema { database, schema } => {
+            if live_schema_attachment(state, database, schema)?.attachment_token != *token
+                || !state
+                    .desktop
+                    .supports_native_drop_schema(&session, database, schema)
+            {
+                return None;
+            }
+            Action::DropSchema(session, database.clone(), schema.clone())
+        }
+        Target::Table(_) => return None,
+    };
+    let shown = request.target.clone();
+    let token = token.clone();
+    Some(
+        request.action(confirmation::label(&action), move |state, request, tx| {
+            if request.target == shown
+                && matches!(request.owner, Authority::Live(current) if current == token)
+            {
+                confirmation::open(state, action.clone(), token.clone(), request.opener, tx);
+            }
+        }),
+    )
 }
 
 pub(super) fn query_target(
@@ -94,27 +136,12 @@ pub(super) fn actions(
     });
 
     let mut actions = Actions::default();
-    let refresh_lease = request.lease.clone();
     actions
         .main
-        .push(Item::new(t("connWin.refresh")).on_select(move |state| {
-            let Some(request) = consume(state, &refresh_lease) else {
-                return;
-            };
-            if current(state, &request) {
-                state.refresh_catalog();
-            }
-        }));
-
+        .push(request.action(t("connWin.refresh"), |state, _, _| state.refresh_catalog()));
     if can_query {
-        let query_lease = request.lease.clone();
         actions.main.push(
-            Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
-                let Some(request) =
-                    consume(state, &query_lease).filter(|request| current(state, request))
-                else {
-                    return;
-                };
+            request.action(t("common.newQuery"), move |state, request, tx| {
                 let Some((database, _)) = target_parts(request.target) else {
                     return;
                 };
@@ -133,14 +160,8 @@ pub(super) fn actions(
         );
     }
 
-    let history_lease = request.lease.clone();
     actions.main.push(
-        Item::new(t("main.ctx.queryHistory")).on_select(move |state| {
-            let Some(request) =
-                consume(state, &history_lease).filter(|request| current(state, request))
-            else {
-                return;
-            };
+        request.action(t("main.ctx.queryHistory"), move |state, request, _| {
             let Some((database, _)) = target_parts(request.target) else {
                 return;
             };
@@ -149,14 +170,8 @@ pub(super) fn actions(
     );
 
     if let (Some(target), Some(connection_name)) = (file_target, file_name) {
-        let file_lease = request.lease.clone();
         actions.main.push(
-            Item::new(t("common.executeSqlFile")).on_select_tx(move |state, tx| {
-                let Some(request) =
-                    consume(state, &file_lease).filter(|request| current(state, request))
-                else {
-                    return;
-                };
+            request.action(t("common.executeSqlFile"), move |state, request, tx| {
                 if state.desktop.read_native_safe_mode() != Ok(false) {
                     return;
                 }
@@ -183,7 +198,7 @@ pub(super) fn actions(
 
     let migration_lease = request.lease.clone();
     actions.migration = super::super::migration_menu::items(state, move |state| {
-        let request = consume(state, &migration_lease).filter(|request| current(state, request))?;
+        let request = consume_current(state, &migration_lease)?;
         let (database, schema) = target_parts(request.target)?;
         Some(crate::native_transfer_state::MigrationSource {
             connection: state.desktop_connection.clone()?,
@@ -200,9 +215,7 @@ pub(super) fn mount(request: &Request, dark: bool, layer: &mut Vec<El>, actions:
         Target::Schema { .. } => "navigator-sqlite-schema",
         Target::Table(_) => return,
     };
-    let close_lease = request.lease.clone();
-    let anchor = rune::el().size(0.0, 0.0).a11y_hidden();
-    let mut menu = context_menu::<AppState>(key, anchor, Some(request.point)).items(actions.main);
+    let mut menu = request.menu(key).items(actions.main);
     for group in [actions.migration, actions.backup] {
         if !group.is_empty() {
             menu = menu.separator().items(group);
@@ -211,9 +224,5 @@ pub(super) fn mount(request: &Request, dark: bool, layer: &mut Vec<El>, actions:
     for item in [actions.close, actions.drop_object].into_iter().flatten() {
         menu = menu.separator().item(item);
     }
-    let _ = menu
-        .on_close(move |state| {
-            let _ = consume(state, &close_lease);
-        })
-        .build(kit(dark), layer);
+    let _ = menu.build(kit(dark), layer);
 }

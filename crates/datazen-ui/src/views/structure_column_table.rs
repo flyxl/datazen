@@ -7,25 +7,16 @@
 //! every edit is emitted as a host action (no fake IPC). Rune has no native
 //! drag payload, so drag intents carry the row index only.
 //!
-//! ## Removal stage
-//!
-//! No production host mounts this table yet; the structure editor will own the
-//! drafts and apply the patches. Per-item allow annotations carry that removal
-//! stage until then.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use rune_kit::SortDir;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::{ICON_LAYOUT, ICON_TRASH};
 use crate::ui::bind_action as emit;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 const ROOT: &str = "structure-column-table";
@@ -39,15 +30,9 @@ const UNIQUE_WIDTH: f32 = 57.0;
 const VALUE_WIDTH: f32 = 120.0;
 const REMOVE_WIDTH: f32 = 30.0;
 
-const DISABLED_KEY: &str = "structEditor.capDisabled";
+use crate::structure_editor::control_hints::CONTROL_DISABLED_KEY as DISABLED_KEY;
 
-/// React `mode: 'create' | 'alter'`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EditorMode {
-    #[default]
-    Create,
-    Alter,
-}
+pub use crate::structure_editor::StructureChangeMode as EditorMode;
 
 /// One `StructureCapabilityFlag` the table gates on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -473,8 +458,8 @@ fn column_row<S: 'static>(
         on_action,
         dark,
     ));
-    if show_comment {
-        row_el = row_el.child(text_field::<S>(
+    row_el.push_if(show_comment, || {
+        text_field::<S>(
             ColumnField::Comment,
             &column.comment,
             &column.id,
@@ -483,8 +468,8 @@ fn column_row<S: 'static>(
             edits,
             on_action,
             dark,
-        ));
-    }
+        )
+    });
 
     let can_drop = vm.can(column, Capability::DropColumn) || vm.is_new(column);
     let mut remove = rune_kit::IconButton::new(&ICON_TRASH)
@@ -541,14 +526,10 @@ fn text_field<S: 'static>(
         ColumnField::DefaultValue => "structView.defaultValue",
         ColumnField::Comment => "structView.comment",
     };
-    let palette = crate::ui::theme::colors(dark);
-    let mut input = TextField::new(&key, edit)
+    let mut input = TextField::standard(&key, edit)
         .grow()
         .label(t(label))
-        .pad_x(12.0)
-        .radius(8.0)
-        .fill(palette.surface)
-        .border(1.0, palette.edge);
+        .pad_x(12.0);
     input = match field {
         ColumnField::Name => input.placeholder("column_name"),
         ColumnField::DefaultValue => input.placeholder("NULL"),

@@ -1,12 +1,9 @@
 //! The query-result shell that switches between the live table and chart.
 
-use crate::ui::layout;
-use rune::{icon, row, text, El};
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::{ICON_BAR_CHART_3, ICON_TABLE_2};
 use crate::types::ResultView;
-use crate::ui::kit::kit;
 use crate::AppState;
 
 const ROOT_KEY: &str = "result-workspace";
@@ -122,14 +119,10 @@ pub(crate) fn mount(
         .fill(k.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
         .child(switcher)
-        .children(header_actions.map(|actions| {
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .justify_end()
-                .center_y()
-                .child(actions)
-        }));
+        .children(
+            header_actions
+                .map(|actions| row().flex_width().justify_end().center_y().child(actions)),
+        );
 
     let content = if view == ResultView::Table {
         layout::pane(TABLE_SLOT_KEY).min_w(0.0)

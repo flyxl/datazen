@@ -5,10 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use rune::{row, text, El};
-
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
+use crate::ui::prelude::*;
 
 pub const FOOTER_KEY: &str = "connections-shortcut-footer";
 pub const REACT_KEY: &str = "home-shortcut-footer";

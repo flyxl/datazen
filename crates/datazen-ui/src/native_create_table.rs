@@ -9,6 +9,7 @@ use crate::structure_editor::{
     StructureEditorUiConfig,
 };
 use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use crate::views::table_structure_editor::{
     self as editor, StructureEditorAction, StructureEditorActionFn, StructureEditorVm,
 };
@@ -392,8 +393,7 @@ pub(crate) fn view(state: &AppState, dark: bool) -> Option<El> {
     );
     Some(
         crate::ui::layout::full_column("native-create-table")
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .children((!flow.schemas.is_empty()).then_some(schemas))
             .children(views),
     )

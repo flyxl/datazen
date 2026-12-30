@@ -79,17 +79,12 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::{DiagnosisResult, QueryActionBuildResult, QueryDiagnosisContext};
-use rune::{row, text, El, ScrollSpec};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use rune::ScrollSpec;
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN_TO_LINE, ICON_SETTINGS, ICON_STETHOSCOPE, ICON_X};
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// React's `max-h-[200px]` on the body (`DiagnosisPanel.tsx:112`): the
@@ -224,17 +219,14 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         // primary button with the 10pt settings glyph. The kit has no
         // 10pt row, so the button renders at its smallest control size —
         // the mapping the shell's `h-7` → small precedent follows.
-        let mut settings = button::small(
+        let settings = button::small(
             t("settings.ai.goToConfigure").to_string(),
             ButtonVariant::Contrast,
         )
         .icon(&ICON_SETTINGS)
         .help(t("settings.ai.goToConfigure"))
-        .build_keyed(&k, "diagnosis-panel-unconfigured-settings");
-        if let Some(open) = &self.callbacks.on_open_settings {
-            let open = Rc::clone(open);
-            settings = settings.on_press(move |s: &mut S| open(s));
-        }
+        .build_keyed(&k, "diagnosis-panel-unconfigured-settings")
+        .on_optional_press(&self.callbacks.on_open_settings);
 
         // React's notice row: `flex items-center gap-2 text-xs
         // text-fg-muted` — stethoscope, the line, the button.
@@ -363,9 +355,7 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
     fn body(&self, k: &rune_kit::Kit) -> El {
         let mut body = layout::full_column("diagnosis-panel-body")
             .max_h(BODY_MAX_HEIGHT)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .px(12.0)
             .py(8.0)
             .items_stretch();
@@ -405,9 +395,9 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
         }
 
         // `diagnosis`: the three sections.
-        if let Some(diagnosis) = &self.state.diagnosis {
-            body = body.child(self.result(k, diagnosis));
-        }
+        body.push_some(self.state.diagnosis.as_ref(), |diagnosis| {
+            self.result(k, diagnosis)
+        });
 
         // The idle prompt: `!diagnosis && !isDiagnosing && !diagnosisError`.
         if self.state.diagnosis.is_none()

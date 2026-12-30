@@ -1,11 +1,7 @@
 //! Quick Look for the owned table grid and row detail routes.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{col, text, text_input, El, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::prelude::*;
+use rune::{text_input, TextEdit};
 
 use super::{
     freeze::{blocks_grid_keys, header_lease, HeaderLease},
@@ -426,8 +422,7 @@ pub(super) fn mount<S: 'static>(
     let on_cancel = request_close.clone();
     let plain = |raw: &str| {
         col()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .padding(12.0)
             .framed(k, 9.0, k.c.surface_base)
             .child(
@@ -503,11 +498,9 @@ pub(super) fn mount<S: 'static>(
         280.0
     };
     let mut dialog = Dialog::new(modal, &look.column)
-        .open(true)
-        .open_epoch(ticket.0)
-        .fit()
+        .open_at(ticket.0)
         .width(672.0)
-        .body_max_height(max_body)
+        .fit_body(max_body)
         .header_pad((21.0, 18.0))
         .body_pad((21.0, 17.0))
         .footer_pad((21.0, 12.0))

@@ -61,14 +61,10 @@
 //! * The summary counts render as plain numbers (React interpolates JS
 //!   numbers with no grouping into `export.willExport`).
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{el, El, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::el;
 
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use crate::components::data_table::data_export_dialog_options::{
@@ -78,10 +74,8 @@ use crate::components::export::export_column_picker::{
     ExportColumnPicker, ExportColumnPickerColumn, IsSelectedFn, PickerActionFn, ToggleColumnFn,
 };
 use crate::components::export::export_success_panel::ExportSuccessPanel;
-use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// React's `status` union: form / exporting / success / aborted.
@@ -469,8 +463,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
         let exporting = vm.status == DataExportStatus::Exporting;
 
         let mut dialog = Dialog::new(key, t("common.exportData"))
-            .open(true)
-            .open_epoch(vm.open_epoch)
+            .open_at(vm.open_epoch)
             // React's dialog panel: `w-full max-w-xl`.
             .width(576.0)
             .fit()
@@ -651,9 +644,7 @@ impl<'a, S: 'static> DataExportDialog<'a, S> {
 
         // The column picker (React shares one picker between both export
         // dialogs; its key sits under this dialog's prefix).
-        if let Some(picker) = self.picker(s, dark) {
-            form = form.child(picker);
-        }
+        form.extend_children(self.picker(s, dark));
 
         // The "will export" summary.
         form = form.child(self.summary(k));
@@ -840,7 +831,7 @@ fn footer_button<S: 'static>(
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
         let button = button
-            .on_press_tx(move |state: &mut S, tx| press(state, tx))
+            .on_press(move |state: &mut S, tx: &mut rune::Tx| press(state, tx))
             .build_keyed(kit, key.clone());
         focused_enter(button, key, move |state, tx| action(state, tx))
     } else {

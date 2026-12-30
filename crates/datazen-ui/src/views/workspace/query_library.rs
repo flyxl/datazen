@@ -5,6 +5,7 @@ use crate::icons::{ICON_CLOCK, ICON_CODE_2, ICON_QUERY_LIBRARY_BOOKMARK, ICON_RE
 use crate::query_history_state::QueryLibraryDock;
 use crate::state_def::AppState;
 use crate::types::QuerySidebarPanel::{self, Favorites, History, Snippets};
+use crate::ui::layout::Flexible;
 use rune::{icon, row, tok, El, Key, Mods, Tx};
 
 pub(super) fn label_key(panel: QuerySidebarPanel) -> &'static str {
@@ -113,8 +114,7 @@ pub(super) fn header(
         .gap(6.0)
         .child(
             crate::ui::typography::title(theme, title.to_owned())
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         )
         .children(refresh)
@@ -169,7 +169,7 @@ pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {
                     })
                     .a11y_hidden(),
             )
-            .on_press_tx(toggle);
+            .on_press(toggle);
         button = if active {
             button.fill(theme.control_off)
         } else {

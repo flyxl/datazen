@@ -1,4 +1,5 @@
 //! Stateless controls shared by dashboard reports and history.
+use crate::ui::layout::Flexible;
 use rune::{icon, text, El, TextStyle};
 use rune_kit::Kit;
 
@@ -13,7 +14,7 @@ const BUTTON_SIDE: f32 = 24.0;
 /// Visual shell only: callers supply all actions and keep their own capability
 /// and ownership checks. In particular this helper never synthesizes controls.
 pub(in crate::views) fn card_header_shell(key: impl Into<String>, title: El) -> El {
-    crate::ui::layout::aligned_row(key, HEADER_GAP).child(title.grow(1.0).min_w(0.0).truncate())
+    crate::ui::layout::aligned_row(key, HEADER_GAP).child(title.flex_width().truncate())
 }
 
 pub(in crate::views) fn header_icon(

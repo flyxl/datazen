@@ -51,6 +51,7 @@
 
 use crate::ui::kit::KitBorder;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography;
 use crate::ui::typography::KitText;
 use std::{collections::BTreeSet, rc::Rc};
@@ -198,7 +199,7 @@ impl JsonViewer {
         let modes_bar = self.build_modes_bar(k, &available_modes, active_mode);
         let mut root = layout::stack(self.key.clone(), 8.0).child(modes_bar);
         if self.grow {
-            root = root.grow(1.0).min_h(0.0);
+            root = root.flex_height();
         }
         if let Some(h) = self.height {
             root = root.h(h);
@@ -278,9 +279,7 @@ impl JsonViewer {
         let body = layout::full_column(format!("{}-{suffix}", self.key))
             .min_h(0.0)
             .max_h(360.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(rune::ScrollSpec::default())
             .framed(k, k.radius.md, k.c.layer_01)
             .padding(8.0);
         if self.grow || self.height.is_some() {

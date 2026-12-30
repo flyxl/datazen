@@ -129,23 +129,20 @@
 // machine seam).
 #![allow(dead_code)]
 
-use crate::ui::button::KeyedButton;
+use crate::ui::button::{KeyedButton, OptionalPress};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use rune::{col, rich, row, text, El, ScrollSpec, Span, TextEdit, TextStyle};
+use rune::{rich, ScrollSpec, Span, TextEdit};
 
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use crate::ui::prelude::*;
 
 use crate::components::connection::connection_form_body::{
     ConnectionFormBody, FormAction, FormBodyVm,
 };
 use crate::components::connection::file_connection_fields::FileFieldsAction;
 use crate::components::db_type_badge::DbTypeBadge;
-use crate::i18n::t;
 use crate::icons::ICON_FLASK_CONICAL;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 use super::step_tag::step_tag;
 
@@ -491,9 +488,7 @@ impl<S: 'static> ManualConnectionStep<S> {
             .min_h(0.0) // min-h-0 (yields before it scrolls)
             .px(3.0) // px-1
             .pb(6.0) // pb-2
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }); // overflow-y-auto
+            .scroll(ScrollSpec::default()); // overflow-y-auto
         if db_types.is_empty() {
             // React's empty branch: `px-3 py-2 text-xs text-fg-muted`.
             list = list.child(
@@ -549,9 +544,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .px(24.0)
                     .pr(33.0) // p-6 plus the desktop scrollbar gutter
                     .py(24.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    }) // overflow-y-auto
+                    .scroll(ScrollSpec::default()) // overflow-y-auto
                     .child(body),
             )
             .child(footer(k, &step, on_test, on_save, form_width));
@@ -598,17 +591,13 @@ impl<S: 'static> ManualConnectionStep<S> {
 /// the h-8 height and xs mono type. Without the step-VM accessor the
 /// field is disabled — the honest inert control (the T103 rule).
 fn search_field<S: 'static>(step: &ManualStepVm, edit: Option<&QueryEditFn<S>>, dark: bool) -> El {
-    let k = kit(dark);
-    let mut field = TextField::new(
+    let mut field = TextField::standard(
         "onboarding-step-s1-manual-driver-search-input",
         &step.driver_query,
     )
     .height(32.0) // h-8
     .w_full()
-    .pad_x(9.0) // the Input base's px-3
-    .radius(6.75) // rounded-[9px]
-    .fill(k.c.surface_base)
-    .border(1.0, k.c.border_base)
+    .pad_x(9.0)
     .text_style(TextStyle::new(9.0, 400.0).mono()) // text-xs font-mono
     .placeholder(t("newConn.searchDrivers"));
     match edit {
@@ -693,7 +682,7 @@ fn footer<S: 'static>(
 ) -> El {
     // The Test button: secondary (Outline), disabled while testing, its
     // label swapping to the testing pack entry.
-    let mut test = Button::new(if step.testing {
+    let test = Button::new(if step.testing {
         t("newConn.testing").to_owned()
     } else {
         t("onboarding.s1.testBtn").to_owned()
@@ -701,10 +690,8 @@ fn footer<S: 'static>(
     .variant(ButtonVariant::Outline) // React secondary (T022)
     .control_size(ControlSize::ExtraLarge) // React md (h-9)
     .icon(&ICON_FLASK_CONICAL) // <FlaskConical className="h-3.5 w-3.5" />
-    .disabled(step.testing);
-    if let Some(on_test) = on_test {
-        test = test.on_press(move |s: &mut S| on_test(s));
-    }
+    .disabled(step.testing)
+    .on_optional_press(&on_test);
 
     // The result line: flex-1 text-xs font-mono — green on ok, red on
     // fail, muted and empty while none (React's `!testResult` arm).
@@ -722,13 +709,11 @@ fn footer<S: 'static>(
 
     // The Save button: primary (Contrast), the journey's only way forward
     // — locked until a test has passed (`disabled={!tested}`).
-    let mut save = Button::new(t("common.save").to_owned())
+    let save = Button::new(t("common.save").to_owned())
         .variant(ButtonVariant::Submit) // React primary (T018)
         .control_size(ControlSize::ExtraLarge) // React md (h-9)
-        .disabled(!step.tested);
-    if let Some(on_save) = on_save {
-        save = save.on_press(move |s: &mut S| on_save(s));
-    }
+        .disabled(!step.tested)
+        .on_optional_press(&on_save);
 
     let compact = form_width.is_some_and(|w| w < 360.0);
     let padding = if form_width.is_some_and(|w| w < 270.0) {
@@ -761,7 +746,7 @@ fn footer<S: 'static>(
     if compact {
         // Give the connection status its own line when there is no room
         // beside the controls; neither button may overflow the frame.
-        let footer = footer.child(actions.child(rune::el().grow(1.0).min_w(0.0)).child(save));
+        let footer = footer.child(actions.child(rune::el().flex_width()).child(save));
         if step.test_result.is_some() {
             footer.child(result)
         } else {

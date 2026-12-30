@@ -15,15 +15,12 @@
 //! / `ICON_X` / `ICON_SEARCH` stand in.
 //!
 //! The native result workspace owns filtering and commits accepted replacements.
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Key, KeyEvent, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_COPY, ICON_FILTER, ICON_SEARCH, ICON_X};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 const BAR_KEY: &str = "result-find-bar";
 pub(crate) const RESULT_FIND_BAR_HEIGHT: f32 = 57.0;
@@ -66,7 +63,7 @@ pub struct PlanItemVm {
     pub value: String,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// React `ResultFindBarProps` as a cloneable VM.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ResultFindBarVm {
@@ -119,7 +116,7 @@ pub enum FindAction {
     Close,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Injected host port: actions plus the two text accessors the fields edit.
     pub struct FindHostPort<S> {
         pub on_action: Option<Rc<dyn Fn(&mut S, FindAction, &mut Tx) + 'static>>,
@@ -165,7 +162,7 @@ fn option_row<S: 'static>(
     }
     .to_owned();
     let choose = emit(host, action);
-    el = el.on_press_tx(move |state: &mut S, tx| {
+    el = el.on_press(move |state: &mut S, tx: &mut rune::Tx| {
         choose(state, tx);
         tx.return_focus(trigger.clone(), tx.by_keys() || tx.focus_visible());
     });
@@ -201,7 +198,7 @@ pub(crate) fn build_with_input<S: 'static>(
 
     // Needle field: edits the bound TextEdit; Escape closes, Enter walks to the
     // replacement when one is available (React's onKeyDown).
-    let mut needle_field = TextField::new(NEEDLE_KEY, needle)
+    let mut needle_field = TextField::standard(NEEDLE_KEY, needle)
         .height(24.0)
         .width(176.0)
         .label(t("resultFind.open"))
@@ -267,7 +264,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .focusable(true)
         .help(t("resultFind.columnLabel"))
         .child(typography::compact(k, column_label));
-    column_trigger = column_trigger.on_press_tx(emit(host, FindAction::ToggleColumnOptions));
+    column_trigger = column_trigger.on_press(emit(host, FindAction::ToggleColumnOptions));
     find_row = find_row.child(column_trigger);
 
     // Operator select trigger + optional dropdown.
@@ -285,7 +282,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .focusable(true)
         .help(t("resultFind.operatorLabel"))
         .child(typography::compact(k, op_label));
-    operator_trigger = operator_trigger.on_press_tx(emit(host, FindAction::ToggleOperatorOptions));
+    operator_trigger = operator_trigger.on_press(emit(host, FindAction::ToggleOperatorOptions));
     find_row = find_row.child(operator_trigger);
 
     // Match case toggle: aria-pressed in React, shown by accent fill here.
@@ -311,7 +308,7 @@ pub(crate) fn build_with_input<S: 'static>(
     if !vm.query.match_case {
         match_case = match_case.hover(k.c.surface_hover);
     }
-    match_case = match_case.on_press_tx(emit(host, FindAction::ToggleMatchCase));
+    match_case = match_case.on_press(emit(host, FindAction::ToggleMatchCase));
     find_row = find_row.child(match_case);
 
     find_row = find_row.child(typography::caption(k, vm.match_count_text()).key(COUNT_KEY));
@@ -326,7 +323,7 @@ pub(crate) fn build_with_input<S: 'static>(
         .help(t("resultFind.close"))
         .child(icon(&ICON_X, 14.0).color(k.c.text_muted));
     let emit_close = emit(host, FindAction::Close);
-    close = close.on_press_tx(move |s: &mut S, tx| {
+    close = close.on_press(move |s: &mut S, tx: &mut rune::Tx| {
         on_close(s, tx);
         emit_close(s, tx);
     });
@@ -406,7 +403,7 @@ pub(crate) fn build_with_input<S: 'static>(
         replace_row = replace_row.child(icon(&ICON_COPY, 14.0).color(k.c.text_muted));
         let fallback = TextEdit::new(vm.replacement.clone());
         let replacement = replacement_input.unwrap_or(&fallback);
-        let mut replacement_field = TextField::new(REPLACEMENT_KEY, replacement)
+        let mut replacement_field = TextField::standard(REPLACEMENT_KEY, replacement)
             .height(24.0)
             .width(176.0)
             .disabled(vm.busy)
@@ -441,7 +438,7 @@ pub(crate) fn build_with_input<S: 'static>(
                 next = next
                     .hover(k.c.surface_hover)
                     .hover_border(k.c.border_hover)
-                    .on_press_tx(emit(host, FindAction::ReplaceNext { item: item.clone() }));
+                    .on_press(emit(host, FindAction::ReplaceNext { item: item.clone() }));
             }
         }
         replace_row = replace_row.child(next);
@@ -457,7 +454,7 @@ pub(crate) fn build_with_input<S: 'static>(
             all = all
                 .hover(k.c.surface_hover)
                 .hover_border(k.c.border_hover)
-                .on_press_tx(emit(host, FindAction::ReplaceAll));
+                .on_press(emit(host, FindAction::ReplaceAll));
         }
         replace_row = replace_row.child(all);
         root = root.child(replace_row);

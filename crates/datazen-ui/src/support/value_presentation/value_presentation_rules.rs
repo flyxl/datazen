@@ -177,6 +177,7 @@ pub enum ValuePresentationRuleValidation {
 fn read_identifier_value(
     value: Option<&serde_json::Value>,
     path: &str,
+    limit: usize,
     problems: &mut Vec<ValuePresentationRuleProblem>,
 ) -> Option<String> {
     let text = match value {
@@ -198,10 +199,10 @@ fn read_identifier_value(
         ));
         return None;
     }
-    if trimmed.chars().count() > MAX_MATCH_VALUE_LENGTH {
+    if trimmed.chars().count() > limit {
         problems.push(ValuePresentationRuleProblem::new(
             path,
-            &format!("must be at most {MAX_MATCH_VALUE_LENGTH} characters"),
+            &format!("must be at most {limit} characters"),
         ));
         return None;
     }
@@ -753,9 +754,12 @@ fn read_name_pattern(
     let mut pattern: Option<ValuePresentationNamePattern> = None;
     match object.get("kind").and_then(serde_json::Value::as_str) {
         Some("exact") => {
-            if let Some(exact) =
-                read_identifier_value(object.get("value"), &format!("{path}.value"), problems)
-            {
+            if let Some(exact) = read_identifier_value(
+                object.get("value"),
+                &format!("{path}.value"),
+                MAX_MATCH_VALUE_LENGTH,
+                problems,
+            ) {
                 pattern = Some(ValuePresentationNamePattern::Exact { value: exact });
             }
             for key in object.keys() {
@@ -846,41 +850,30 @@ fn read_rule_match(
         }
     };
     let mut r#match = ValuePresentationRuleMatch::default();
-    let mut condition_count = 0usize;
-    if let Some(connection) = object.get("connectionId") {
-        condition_count += 1;
-        if let Some(v) = read_identifier_value(Some(connection), "match.connectionId", problems) {
-            r#match.connection_id = Some(v);
+    let mut has_condition = false;
+    for (key, field) in [
+        ("connectionId", &mut r#match.connection_id),
+        ("database", &mut r#match.database),
+        ("namespace", &mut r#match.namespace),
+    ] {
+        if let Some(value) = object.get(key) {
+            has_condition = true;
+            *field = read_identifier_value(
+                Some(value),
+                &format!("match.{key}"),
+                MAX_MATCH_VALUE_LENGTH,
+                problems,
+            );
         }
     }
-    if let Some(database) = object.get("database") {
-        condition_count += 1;
-        if let Some(v) = read_identifier_value(Some(database), "match.database", problems) {
-            r#match.database = Some(v);
-        }
-    }
-    if let Some(namespace) = object.get("namespace") {
-        condition_count += 1;
-        if let Some(v) = read_identifier_value(Some(namespace), "match.namespace", problems) {
-            r#match.namespace = Some(v);
-        }
-    }
-    if let Some(table) = object.get("table") {
-        condition_count += 1;
-        if let Some(v) = read_name_pattern(Some(table), "match.table", problems) {
-            r#match.table = Some(v);
-        }
-    }
-    if let Some(column) = object.get("column") {
-        condition_count += 1;
-        if let Some(v) = read_name_pattern(Some(column), "match.column", problems) {
-            r#match.column = Some(v);
-        }
-    }
-    if let Some(type_name) = object.get("databaseTypeName") {
-        condition_count += 1;
-        if let Some(v) = read_name_pattern(Some(type_name), "match.databaseTypeName", problems) {
-            r#match.database_type_name = Some(v);
+    for (key, field) in [
+        ("table", &mut r#match.table),
+        ("column", &mut r#match.column),
+        ("databaseTypeName", &mut r#match.database_type_name),
+    ] {
+        if let Some(value) = object.get(key) {
+            has_condition = true;
+            *field = read_name_pattern(Some(value), &format!("match.{key}"), problems);
         }
     }
     for key in object.keys() {
@@ -894,7 +887,7 @@ fn read_rule_match(
             ));
         }
     }
-    if condition_count == 0 {
+    if !has_condition {
         problems.push(ValuePresentationRuleProblem::new(
             "match",
             "at least one match condition is required",
@@ -920,42 +913,18 @@ pub fn validate_value_presentation_rule(
     };
     let mut problems: Vec<ValuePresentationRuleProblem> = Vec::new();
 
-    let mut name: Option<String> = None;
-    match object.get("name") {
-        Some(serde_json::Value::String(name_value)) => {
-            let trimmed = name_value.trim();
-            if trimmed.is_empty() {
-                problems.push(ValuePresentationRuleProblem::new(
-                    "name",
-                    "must not be empty",
-                ));
-            } else if trimmed.chars().any(char::is_whitespace) {
-                problems.push(ValuePresentationRuleProblem::new(
-                    "name",
-                    "must not contain whitespace",
-                ));
-            } else if trimmed.chars().count() > MAX_RULE_NAME_LENGTH {
-                problems.push(ValuePresentationRuleProblem::new(
-                    "name",
-                    &format!("must be at most {MAX_RULE_NAME_LENGTH} characters"),
-                ));
-            } else {
-                name = Some(trimmed.to_string());
-            }
-        }
-        _ => problems.push(ValuePresentationRuleProblem::new(
-            "name",
-            "expected a string",
-        )),
-    }
-
-    let mut enabled: Option<bool> = None;
-    match object.get("enabled") {
-        Some(serde_json::Value::Bool(value)) => enabled = Some(*value),
-        _ => problems.push(ValuePresentationRuleProblem::new(
+    let name = read_identifier_value(
+        object.get("name"),
+        "name",
+        MAX_RULE_NAME_LENGTH,
+        &mut problems,
+    );
+    let enabled = object.get("enabled").and_then(serde_json::Value::as_bool);
+    if enabled.is_none() {
+        problems.push(ValuePresentationRuleProblem::new(
             "enabled",
             "expected a boolean",
-        )),
+        ));
     }
 
     let r#match = read_rule_match(object.get("match"), &mut problems);

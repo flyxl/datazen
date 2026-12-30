@@ -32,7 +32,6 @@ use datazen::table_editing::change_set::{
 use datazen::table_editing::ports::ArtifactChunkReader;
 use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, TableColumnSource};
 use datazen::workflow::application::registry::WorkflowRegistry;
-use datazen::workflow::domain::error::WorkflowError;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility};
 use datazen_driver_api::filters::{FilterCondition, FilterOperator, SortCondition};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableType, Value as Cell};
@@ -61,6 +60,8 @@ pub(crate) fn host_registry() -> DriverRegistry {
 
 #[path = "live/binary_cell_file.rs"]
 mod binary_cell_file;
+mod workflow_host;
+use workflow_host::LiveWorkflowHost;
 #[path = "live/grid_export.rs"]
 mod grid_export;
 #[path = "live_table_targets.rs"]
@@ -5711,170 +5712,6 @@ async fn commit_edits(
     .await
     .map_err(|error| error.to_string())?;
     Ok(response.affected_rows as u32)
-}
-
-/// Run one SQL statement through the runtime (N7): `execute_at_target` in
-/// owned-session mode — the runtime opens a session at the live connection's
-/// target, executes the statement, and the artifacts carry the driver's rows.
-/// The first statement's result becomes the grid's page; a failed execution is
-/// its error sentence. Cancellation is the UI's generation semantics (Q5/Q6):
-/// a stale delivery is dropped on arrival, and the runtime's idle policy reaps
-/// the session behind it.
-/// The value search's scan (T4): every table of the live session's
-/// database, every column of the table, one `search_table_values` per
-/// column — the hit list is the columns with matching rows, the same
-/// per-column answers the React dialog's scan gives the front end.
-/// The workflow engine's host (T8): the four methods the shared executor
-/// calls back with. The queries and catalog reads run over the live
-/// session's own driver — the engine runs on the worker's runtime, the same
-/// one the session's pool belongs to.
-struct LiveWorkflowHost {
-    session: Arc<Mutex<LiveSession>>,
-    /// The connection store, for the connection names the report carries:
-    /// the host builds its own use case over the shared repository.
-    repository: Arc<dyn ConnectionRepository>,
-}
-
-#[async_trait::async_trait]
-impl datazen::workflow::application::host::WorkflowHost for LiveWorkflowHost {
-    async fn connection_name(&self, id: &str) -> Result<String, WorkflowError> {
-        let scope = crate::host_connection_scope();
-        let service = ConnectionService::new(Arc::clone(&self.repository));
-        let config = service
-            .get(&scope, id)
-            .await
-            .map_err(|error| WorkflowError::Step(error.to_string()))?
-            .ok_or_else(|| WorkflowError::Step(format!("no connection '{id}' in the store")))?;
-        Ok(config.name)
-    }
-
-    async fn execute_command(
-        &self,
-        step: &datazen::workflow::domain::command::WorkflowCommandStep,
-        workflow_connection: Option<&str>,
-        _permission_mode: Option<datazen::execution::domain::permission::McpPermissionMode>,
-        deadline: Option<tokio::time::Instant>,
-    ) -> Result<datazen_driver_api::CommandResult, WorkflowError> {
-        // The deadline is the engine's contract: a command that cannot start
-        // before it passes is refused here, not run past it.
-        if deadline.is_some_and(|deadline| deadline <= tokio::time::Instant::now()) {
-            return Err(WorkflowError::Step(
-                "the workflow deadline passed before the command ran".into(),
-            ));
-        }
-        let (driver, handle, database, connection) = {
-            let session = self.session.lock().expect("the live session lock");
-            if !session.is_open() {
-                return Err(WorkflowError::Step("the live session is not open".into()));
-            }
-            (
-                session.driver.clone().expect("the session driver"),
-                session.handle.clone().expect("the session handle"),
-                session
-                    .database
-                    .clone()
-                    .unwrap_or_else(|| local_db::CATALOG.into()),
-                session.connection.clone().unwrap_or_default(),
-            )
-        };
-        // The step's connection — or the workflow's — must be the live one;
-        // the engine's report names connections, the host runs one.
-        let resolved = datazen::workflow::application::command_runtime::resolve_connection_id(
-            step,
-            workflow_connection,
-        )?;
-        if resolved != connection {
-            return Err(WorkflowError::Step(format!(
-                "the workflow's connection '{resolved}' is not the live session"
-            )));
-        }
-        let not_wired = |command: &str| {
-            WorkflowError::Step(format!(
-                "the native host runs query and catalog read commands; '{command}' is not wired"
-            ))
-        };
-        match step.command.as_str() {
-            "query" => {
-                let sql = step
-                    .input
-                    .get("sql")
-                    .and_then(|value| value.as_str())
-                    .ok_or_else(|| WorkflowError::Step("a query command needs sql".into()))?;
-                let limit = step
-                    .input
-                    .get("limit")
-                    .and_then(|value| value.as_u64())
-                    .unwrap_or(datazen::workflow::engine::executor::WORKFLOW_QUERY_ROW_LIMIT as u64)
-                    as usize;
-                let result = driver
-                    .query(&handle, sql)
-                    .await
-                    .map_err(|error| WorkflowError::Step(error.to_string()))?;
-                let truncated = result.rows.len() > limit;
-                let statement = datazen_driver_api::StatementResult {
-                    sql: sql.to_owned(),
-                    columns: result.columns,
-                    rows: result.rows.into_iter().take(limit).collect(),
-                    rows_affected: result.rows_affected,
-                    execution_time_ms: result.execution_time_ms,
-                    truncated,
-                };
-                let multi = datazen_driver_api::MultiQueryResult {
-                    results: vec![statement],
-                    total_time_ms: result_execution_ms_alias(&step.id),
-                };
-                Ok(datazen_driver_api::CommandResult::new(
-                    serde_json::to_value(&multi)
-                        .map_err(|error| WorkflowError::Step(error.to_string()))?,
-                ))
-            }
-            "list_tables" => {
-                let tables = driver
-                    .get_tables(&handle, &database, None)
-                    .await
-                    .map_err(|error| WorkflowError::Step(error.to_string()))?;
-                let names: Vec<&str> = tables.iter().map(|table| table.name.as_str()).collect();
-                Ok(datazen_driver_api::CommandResult::new(
-                    serde_json::json!({ "tables": names }),
-                ))
-            }
-            "get_schema" | "describe_table" => {
-                let table = step
-                    .input
-                    .get("table")
-                    .and_then(|value| value.as_str())
-                    .ok_or_else(|| not_wired(&step.command))?;
-                let schema = driver
-                    .get_table_schema(&handle, table, &database, None)
-                    .await
-                    .map_err(|error| WorkflowError::Step(error.to_string()))?;
-                Ok(datazen_driver_api::CommandResult::new(serde_json::json!({
-                    "table": schema.table_name,
-                    "columns": schema.columns.iter().map(|column| column.name.clone()).collect::<Vec<_>>(),
-                })))
-            }
-            other => Err(not_wired(other)),
-        }
-    }
-
-    async fn complete_ai(&self, _prompt: String) -> Result<String, WorkflowError> {
-        // The honest answer: the native host has no AI backend configured.
-        Err(WorkflowError::Step(
-            "AI is not configured in the native host".into(),
-        ))
-    }
-
-    async fn sql_dialect(&self, _connection_id: &str) -> datazen::sql_template::SqlTemplateDialect {
-        // The host links sqlite this phase; its literals are the standard
-        // dialect's.
-        datazen::sql_template::SqlTemplateDialect::Standard
-    }
-}
-
-/// The total-time field the query command's result carries: the step's own
-/// clock is the driver's execution time; there is no separate wall to add.
-fn result_execution_ms_alias(_step_id: &str) -> u64 {
-    0
 }
 
 /// Run one workflow through the shared engine over the live session (T8):

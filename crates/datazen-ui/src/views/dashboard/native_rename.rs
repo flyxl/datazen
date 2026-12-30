@@ -1,9 +1,7 @@
 //! Inline renaming for the real native Dashboard toolbar.
-use crate::ui::button::KeyedButton;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use datazen_ui_api::{native_dashboard_board_rename as host, NativeDashboardBoard};
-use rune::{row, text, El, Key, Mods, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{Key, Mods, TextEdit};
 
 use crate::{
     i18n::t,
@@ -161,8 +159,7 @@ pub(in crate::views) fn title(
     let label = t("dashboard.name");
     let mut title = row()
         .key("dashboard-exact-title")
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .gap(4.0)
         .center_y();
     if let Some(draft) = rename
@@ -171,7 +168,7 @@ pub(in crate::views) fn title(
         .filter(|draft| draft.expected.id == board.id)
     {
         let epoch = rename.epoch;
-        let field = TextField::new(INPUT, &draft.name)
+        let field = TextField::standard(INPUT, &draft.name)
             .label(label)
             .width(192.0)
             .shrink()
@@ -209,7 +206,7 @@ pub(in crate::views) fn title(
             && draft.name.preedit().is_none();
         let save = crate::ui::button::regular(t("common.save"), ButtonVariant::Ghost)
             .disabled(!can_save)
-            .on_press_tx(move |state: &mut AppState, tx| {
+            .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                 state.save_native_dashboard_rename(epoch, false, tx);
             })
             .build_keyed(k, SAVE);
@@ -221,7 +218,7 @@ pub(in crate::views) fn title(
             save
         };
         let cancel = crate::ui::button::regular(t("common.cancel"), ButtonVariant::Ghost)
-            .on_press_tx(move |state: &mut AppState, tx| {
+            .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                 state.end_native_dashboard_rename(epoch, false, tx)
             })
             .build_keyed(k, CANCEL);
@@ -251,7 +248,7 @@ pub(in crate::views) fn title(
                     .color(k.c.text_muted)
                     .a11y_hidden(),
             )
-            .on_press_tx(activate.clone());
+            .on_press(activate.clone());
         title = title.child(focused_enter(button, OPENER.into(), activate));
     } else {
         title = title.child(typography::strong_caption(k, board.name.clone()).truncate());

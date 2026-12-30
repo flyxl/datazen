@@ -14,18 +14,18 @@ use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint;
-use datazen_ui::components::chart::renderers::bar_chart_renderer::{
-    bar_chart_plan, renderer_factory, BarChartRenderer, FormatSeams, AXES_KEY, GRID_KEY,
-    HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_LABEL_PREFIX, LEGEND_SWATCH_PREFIX,
-    LEGEND_KEY, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY, VALUE_PREFIX, VALUES_KEY,
-    X_AXIS_KEY, Y_AXIS_KEY,
-};
 use datazen_ui::components::chart::chart_canvas::{
     renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
 use datazen_ui::components::chart::log_scale_tooltip::CONTENT_KEY;
+use datazen_ui::components::chart::renderers::area_chart_renderer::compute_log_scale_hint;
+use datazen_ui::components::chart::renderers::bar_chart_renderer::{
+    bar_chart_plan, renderer_factory, BarChartRenderer, FormatSeams, AXES_KEY, GRID_KEY,
+    HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_KEY, LEGEND_LABEL_PREFIX,
+    LEGEND_SWATCH_PREFIX, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY, VALUES_KEY,
+    VALUE_PREFIX, X_AXIS_KEY, Y_AXIS_KEY,
+};
 use datazen_ui::ui::kit::kit;
 
 fn env(dark: bool) -> Env {
@@ -324,7 +324,11 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     // The bar rects follow the mapped values through the domain: the max
     // value's bar fills its whole slot from the baseline, the min sits one
     // span-share up.
-    assert_rect(plan.series[1].rects[1], [0.75, 0.0, 0.225, 1.0], "b r1 = max");
+    assert_rect(
+        plan.series[1].rects[1],
+        [0.75, 0.0, 0.225, 1.0],
+        "b r1 = max",
+    );
     let h = (1.0 / span) as f32;
     assert_rect(
         plan.series[0].rects[0],
@@ -393,7 +397,10 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.series[0].rects[0], None, "'n/a' is not a drawable value");
+    assert_eq!(
+        plan.series[0].rects[0], None,
+        "'n/a' is not a drawable value"
+    );
     assert_eq!(plan.series[0].labels[0], None, "and has no label to show");
     assert_eq!(
         plan.y_domain,
@@ -433,8 +440,16 @@ fn grouped_bars_split_their_band_with_the_category_gap_and_series_slots() {
         &FormatSeams::default(),
     );
     assert_eq!(single.y_domain, [0.0, 20.0]);
-    assert_rect(single.series[0].rects[0], [0.025, 0.5, 0.45, 0.5], "a alone r0");
-    assert_rect(single.series[0].rects[1], [0.525, 0.0, 0.45, 1.0], "a alone r1");
+    assert_rect(
+        single.series[0].rects[0],
+        [0.025, 0.5, 0.45, 0.5],
+        "a alone r0",
+    );
+    assert_rect(
+        single.series[0].rects[1],
+        [0.525, 0.0, 0.45, 1.0],
+        "a alone r1",
+    );
 }
 
 #[test]
@@ -451,8 +466,16 @@ fn negative_mixed_and_flat_data_get_their_own_domains_and_zero_baselines() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.y_domain, [-5.0, 0.0]);
-    assert_rect(plan.series[0].rects[0], [0.025, 0.0, 0.225, 1.0], "a r0 = min");
-    assert_rect(plan.series[1].rects[1], [0.75, 0.0, 0.225, 0.2], "b r1 = -1");
+    assert_rect(
+        plan.series[0].rects[0],
+        [0.025, 0.0, 0.225, 1.0],
+        "a r0 = min",
+    );
+    assert_rect(
+        plan.series[1].rects[1],
+        [0.75, 0.0, 0.225, 0.2],
+        "b r1 = -1",
+    );
 
     // Mixed data: the zero line runs mid-plot; negatives hang below it,
     // positives rise above it.
@@ -465,8 +488,16 @@ fn negative_mixed_and_flat_data_get_their_own_domains_and_zero_baselines() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.y_domain, [-2.0, 3.0]);
-    assert_rect(plan.series[0].rects[0], [0.05, 0.6, 0.45, 0.4], "a r0 below zero");
-    assert_rect(plan.series[1].rects[0], [0.5, 0.0, 0.45, 0.6], "b r0 above zero");
+    assert_rect(
+        plan.series[0].rects[0],
+        [0.05, 0.6, 0.45, 0.4],
+        "a r0 below zero",
+    );
+    assert_rect(
+        plan.series[1].rects[0],
+        [0.5, 0.0, 0.45, 0.6],
+        "b r0 above zero",
+    );
 
     // Flat positive data widens by one and clamps the baseline to the bottom:
     // a zero-height rect — the slot and the label stay, the fill does not.
@@ -479,12 +510,25 @@ fn negative_mixed_and_flat_data_get_their_own_domains_and_zero_baselines() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.y_domain, [5.0, 6.0]);
-    assert_rect(plan.series[0].rects[0], [0.05, 1.0, 0.45, 0.0], "flat = no fill");
-    assert_eq!(plan.series[0].labels[0], None, "…and showValues is off here");
+    assert_rect(
+        plan.series[0].rects[0],
+        [0.05, 1.0, 0.45, 0.0],
+        "flat = no fill",
+    );
+    assert_eq!(
+        plan.series[0].labels[0], None,
+        "…and showValues is off here"
+    );
 
     let mut values_config = config(&["a", "b"]);
     values_config.show_values = true;
-    let plan = bar_chart_plan(&flat, &values_config, &BTreeSet::new(), true, &FormatSeams::default());
+    let plan = bar_chart_plan(
+        &flat,
+        &values_config,
+        &BTreeSet::new(),
+        true,
+        &FormatSeams::default(),
+    );
     assert_eq!(
         plan.series[0].labels[0],
         Some("5".to_string()),
@@ -540,7 +584,11 @@ fn hiding_a_series_keeps_the_others_bars_in_their_slots() {
     );
     assert_eq!(plan.y_domain, [0.0, 25.0], "b's max still spans the domain");
     assert!(plan.series[0].hidden && !plan.series[1].hidden);
-    assert_rect(plan.series[1].rects[0], [0.25, 0.4, 0.225, 0.6], "b r0 unmoved");
+    assert_rect(
+        plan.series[1].rects[0],
+        [0.25, 0.4, 0.225, 0.6],
+        "b r0 unmoved",
+    );
 
     // Through the tree: hide alpha — its canvas unmounts, beta's bars and
     // label keep their rects.
@@ -589,7 +637,10 @@ fn pressing_inside_a_data_point_band_routes_its_row_index() {
     let c0 = element(&rt, &format!("{HIT_CELL_PREFIX}0")).rect;
     let c1 = element(&rt, &format!("{HIT_CELL_PREFIX}1")).rect;
     assert!((c0[2] - plot[2] * 0.5).abs() <= 1.0, "{c0:?} vs {plot:?}");
-    assert!((c1[0] - (c0[0] + c0[2])).abs() <= 1.0, "{c1:?} after {c0:?}");
+    assert!(
+        (c1[0] - (c0[0] + c0[2])).abs() <= 1.0,
+        "{c1:?} after {c0:?}"
+    );
     assert!((c0[1] - plot[1]).abs() <= 1.0 && (c0[3] - plot[3]).abs() <= 1.0);
     assert!(has_key(&rt, HIT_ZONE_KEY));
 }
@@ -616,19 +667,28 @@ fn a_legend_press_hides_and_restores_a_series() {
         (element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity - 0.35).abs() < 1e-3,
         "the hidden label dims"
     );
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity,
+        1.0
+    );
 
     // Press again → restored.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(has_key(&rt, &format!("{SERIES_KEY_PREFIX}a")));
     assert!(engine.hidden_series().is_empty());
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity,
+        1.0
+    );
 }
 
 #[test]
 fn a_single_series_mounts_no_legend() {
     let rt = runtime(scenario(config(&["a"]), near_data()), (960.0, 640.0));
-    assert!(!has_key(&rt, LEGEND_KEY), "React gates the legend on multiSeries");
+    assert!(
+        !has_key(&rt, LEGEND_KEY),
+        "React gates the legend on multiSeries"
+    );
     assert!(has_key(&rt, &format!("{SERIES_KEY_PREFIX}a")));
 }
 
@@ -641,11 +701,15 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
     assert_eq!(item.role, "button", "the legend entry is a pressable");
     assert_eq!(item.label.as_deref(), Some("a"));
     assert_eq!(
-        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).text.as_deref(),
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a"))
+            .text
+            .as_deref(),
         Some("a")
     );
     assert_eq!(
-        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).text.as_deref(),
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b"))
+            .text
+            .as_deref(),
         Some("b")
     );
     // The swatch is the series colour: colors[0] / colors[1] in order.
@@ -707,7 +771,12 @@ fn the_grid_axes_and_series_canvases_fill_the_plot_rect() {
         "a real plot region, got {plot:?}"
     );
 
-    for key in [GRID_KEY, AXES_KEY, "bar-chart-series-a", "bar-chart-series-b"] {
+    for key in [
+        GRID_KEY,
+        AXES_KEY,
+        "bar-chart-series-a",
+        "bar-chart-series-b",
+    ] {
         let r = element(&rt, key).rect;
         for i in 0..4 {
             assert!(
@@ -739,7 +808,11 @@ fn the_grid_axes_and_series_canvases_fill_the_plot_rect() {
     for w in ticks.windows(2) {
         assert!(w[0].rect[1] < w[1].rect[1], "ticks run top to bottom");
     }
-    assert_eq!(ticks[0].text.as_deref(), Some("25"), "the top tick is the domain max");
+    assert_eq!(
+        ticks[0].text.as_deref(),
+        Some("25"),
+        "the top tick is the domain max"
+    );
 
     // Legend entries: one per series.
     let items = keys_with(&rt, LEGEND_ITEM_PREFIX);
@@ -771,17 +844,24 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
     sc.seams = Some(recording_seams(compact));
     let mut rt = runtime(sc, (960.0, 640.0));
 
-    assert!(!has_key(&rt, CONTENT_KEY), "no tooltip before the pointer arrives");
+    assert!(
+        !has_key(&rt, CONTENT_KEY),
+        "no tooltip before the pointer arrives"
+    );
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}1"));
     assert!(has_key(&rt, CONTENT_KEY), "T136's box is mounted");
 
     // The formatter arms: the __orig__ slot read back through the seam.
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-0").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-0")
+            .text
+            .as_deref(),
         Some("a : c:20")
     );
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-1").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-1")
+            .text
+            .as_deref(),
         Some("b : c:2000")
     );
 
@@ -857,8 +937,14 @@ fn show_values_mounts_the_label_list_in_the_bars_slots() {
         (label[0] - (plot[0] + 0.025 * plot[2])).abs() <= 1.5,
         "slot x = band + 5%: {label:?} vs {plot:?}"
     );
-    assert!((label[2] - 0.225 * plot[2]).abs() <= 1.5, "slot w = 45%/2: {label:?} vs {plot:?}");
-    assert!((label[1] - plot[1]).abs() <= 2.0, "the label rides the band's top: {label:?} vs {plot:?}");
+    assert!(
+        (label[2] - 0.225 * plot[2]).abs() <= 1.5,
+        "slot w = 45%/2: {label:?} vs {plot:?}"
+    );
+    assert!(
+        (label[1] - plot[1]).abs() <= 2.0,
+        "the label rides the band's top: {label:?} vs {plot:?}"
+    );
 }
 
 #[test]
@@ -874,7 +960,11 @@ fn show_values_under_the_log_hint_labels_the_round_tripped_magnitude() {
     let want_a1 = format!("c:{}", 10.0_f64.powf(20.0_f64.log10()));
     assert_eq!(plan.series[0].labels[1], Some(want_a1), "10^log10(20)");
     let want_b1 = format!("c:{}", 10.0_f64.powf(2000.0_f64.log10()));
-    assert_eq!(plan.series[1].labels[1], Some(want_b1), "the round-tripped magnitude");
+    assert_eq!(
+        plan.series[1].labels[1],
+        Some(want_b1),
+        "the round-tripped magnitude"
+    );
     let seen = compact.borrow();
     assert!(
         seen.iter().any(|v| (v - 2000.0).abs() < 1e-6),
@@ -906,7 +996,11 @@ fn the_format_seams_see_the_axis_tick_and_compact_values() {
 
     assert_eq!(plan.x_key, "label");
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
-    assert_eq!(labels, vec!["t:r0", "t:r1"], "the label column feeds the seam");
+    assert_eq!(
+        labels,
+        vec!["t:r0", "t:r1"],
+        "the label column feeds the seam"
+    );
     assert_eq!(
         axis_seen.borrow().as_slice(),
         ["r0", "r1"],
@@ -957,7 +1051,10 @@ fn shrinking_the_data_under_a_hover_unmounts_the_tooltip() {
     for _ in 0..24 {
         rt.frame(1.0 / 60.0);
     }
-    assert!(!has_key(&rt, TOOLTIP_KEY), "the gone row unmounts the tooltip");
+    assert!(
+        !has_key(&rt, TOOLTIP_KEY),
+        "the gone row unmounts the tooltip"
+    );
 }
 
 // ---- The grid's invisible arm + the empty chart ---------------------------------------
@@ -1175,12 +1272,10 @@ fn text_slots_show_verbatim_in_the_label_list_and_the_plain_tooltip() {
     // verbatim — the number coercions that *plot* it (toNumber trims) never
     // round-trip the display. Probe: the text arms trimmed/cleared
     // (`s.trim()`, `String::new()`) survived the 24 pins.
-    let data = vec![
-        ChartDataPoint::new()
-            .with("label", ChartValue::Text("r0".into()))
-            .with("a", ChartValue::Text(" 12 ".into()))
-            .with("b", ChartValue::Number(15.0)),
-    ];
+    let data = vec![ChartDataPoint::new()
+        .with("label", ChartValue::Text("r0".into()))
+        .with("a", ChartValue::Text(" 12 ".into()))
+        .with("b", ChartValue::Number(15.0))];
     let mut cfg = config(&["a", "b"]);
     cfg.show_values = true;
     let plan = bar_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
@@ -1197,16 +1292,18 @@ fn text_slots_show_verbatim_in_the_label_list_and_the_plain_tooltip() {
     );
     // The bar still plots the *coerced* 12: the domain is [0, 15], so the
     // a bar tops at 1 - 12/15 = 0.2 with height 0.8 (and the b bar fills).
-    assert_rect(plan.series[0].rects[0], [0.05, 0.2, 0.45, 0.8], "a r0 plots 12");
+    assert_rect(
+        plan.series[0].rects[0],
+        [0.05, 0.2, 0.45, 0.8],
+        "a r0 plots 12",
+    );
     assert_rect(plan.series[1].rects[0], [0.5, 0.0, 0.45, 1.0], "b r0 fills");
 
     // And through the tree: the label and the plain tooltip both keep the
     // verbatim text.
     let mut rt = runtime(scenario(cfg, data), (960.0, 640.0));
     assert_eq!(
-        element(&rt, &format!("{VALUE_PREFIX}0-a"))
-            .text
-            .as_deref(),
+        element(&rt, &format!("{VALUE_PREFIX}0-a")).text.as_deref(),
         Some(" 12 ")
     );
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
@@ -1324,7 +1421,10 @@ fn the_legend_row_declares_its_22pt_row_and_8pt_swatches() {
     // Probe: 22 → 23 and the 8pt chip → 9 both survived.
     let rt = runtime(bar_scenario(near_data()), (960.0, 640.0));
     let legend = element(&rt, LEGEND_KEY).rect;
-    assert!((legend[3] - 22.0).abs() <= 0.5, "the legend row is 22pt: {legend:?}");
+    assert!(
+        (legend[3] - 22.0).abs() <= 0.5,
+        "the legend row is 22pt: {legend:?}"
+    );
     let swatch = element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a")).rect;
     assert!(
         (swatch[2] - 8.0).abs() <= 0.5 && (swatch[3] - 8.0).abs() <= 0.5,
@@ -1351,8 +1451,15 @@ fn negative_flat_data_hangs_its_bars_from_the_clamped_top_zero_line() {
         true,
         &FormatSeams::default(),
     );
-    assert_eq!(plan.y_domain, [-5.0, -4.0], "flat widens upward, not to zero");
-    assert!((plan.y_ticks[0].value - (-4.0)).abs() < 1e-12, "the top tick is -4");
+    assert_eq!(
+        plan.y_domain,
+        [-5.0, -4.0],
+        "flat widens upward, not to zero"
+    );
+    assert!(
+        (plan.y_ticks[0].value - (-4.0)).abs() < 1e-12,
+        "the top tick is -4"
+    );
     assert_eq!(plan.y_ticks[0].label, "-4");
     assert_rect(
         plan.series[0].rects[0],
@@ -1398,7 +1505,10 @@ fn a_bar_chart_with_no_y_axes_keeps_the_frame_and_still_ticks_the_x_bands() {
     assert!(has_key(&rt, ROOT_KEY) && has_key(&rt, GRID_KEY) && has_key(&rt, AXES_KEY));
     assert!(has_key(&rt, Y_AXIS_KEY) && has_key(&rt, X_AXIS_KEY));
     assert!(!has_key(&rt, LEGEND_KEY));
-    assert!(keys_with(&rt, SERIES_KEY_PREFIX).is_empty(), "no series canvases");
+    assert!(
+        keys_with(&rt, SERIES_KEY_PREFIX).is_empty(),
+        "no series canvases"
+    );
     let hit_cells: Vec<String> = keys_with(&rt, HIT_CELL_PREFIX)
         .into_iter()
         .filter(|k| k != HIT_ZONE_KEY)
@@ -1431,8 +1541,8 @@ fn the_bar_x_axis_has_no_time_domain_arm_and_never_calls_the_epoch_seam() {
     };
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0];
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0]);
     // 150 sits outside the [0, 100] window the area engine would hide.
     let data = vec![
         ChartDataPoint::new()

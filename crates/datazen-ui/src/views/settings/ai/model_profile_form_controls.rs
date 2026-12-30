@@ -4,13 +4,9 @@
 //! path fields, the single-open select, and the slider+readout row — split
 //! out of [`super::model_profile_form`] for the file-size rule.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{col, row, El, TextEdit, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::TextEdit;
 
-use crate::ui::field::TextField;
 use crate::ui::select::Select;
 use crate::ui::slider::Slider;
 use crate::ui::toggle::Switch;
@@ -33,12 +29,13 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
     /// React's `SettingRow` (settingsUi.tsx, the T397 stand-in): a 160pt
     /// label column beside a growing control column.
     pub(super) fn setting_row(&self, label: &str, control: El, k: &Kit) -> El {
-        layout::full_row(format!("{}-row-{}", self.key, row_key_of(label)))
+        let key = format!("{}-row-{}", self.key, row_key_of(label));
+        layout::full_row(key.clone())
             .gap(16.0)
             .items_start()
             .child(
                 col()
-                    .key(format!("{}-row-{}-label", self.key, row_key_of(label)))
+                    .key(format!("{key}-label"))
                     // React's `w-40 shrink-0`: a fixed 160pt column that a
                     // wide control cannot squeeze (`.shrink()` here once let
                     // the `flex-1` control starve it to 0).
@@ -49,11 +46,10 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
             )
             .child(
                 col()
-                    .key(format!("{}-row-{}-control", self.key, row_key_of(label)))
+                    .key(format!("{key}-control"))
                     // React's `min-w-0 flex-1`: grow into the leftover, not a
                     // full-width basis.
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .child(control),
             )
     }
@@ -105,10 +101,8 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         access: fn(&mut S) -> &mut TextEdit,
         k: &Kit,
     ) -> El {
-        let field = TextField::new(key, edit)
+        let field = TextField::standard(key, edit)
             .height(self.input_height())
-            .border(1.0, k.c.border_base)
-            .fill(k.c.bg_base)
             .placeholder(placeholder);
         self.bind_edit(field, access).build(k.dark)
     }
@@ -126,10 +120,8 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         let draft_mut = self.slots.draft_mut;
         let path_access = self.slots.cli_path_edit;
         let workspace_access = self.slots.cli_workspace_edit;
-        let field_el = TextField::new(key.to_owned(), edit)
+        let field_el = TextField::standard(key.to_owned(), edit)
             .height(self.input_height())
-            .border(1.0, k.c.border_base)
-            .fill(k.c.bg_base)
             .placeholder(placeholder);
         let field_el = match field {
             LocalCliField::Path => field_el.on_edit(move |state: &mut S| {
@@ -181,33 +173,34 @@ impl<'a, S: 'static> ModelProfileForm<'a, S> {
         )
     }
 
-    /// A slider with its mono value readout (React's `flex items-center
-    /// gap-3` + the `w-*` span). The slider grows; the readout is fixed.
+    /// Use the same integer limits for the caption, keyboard and drag range.
     pub(super) fn slider_row(
         &self,
-        key: impl Into<String>,
-        value: f64,
-        min: f64,
-        max: f64,
-        step: f64,
-        value_w: f32,
         k: &Kit,
+        suffix: &str,
+        label: &str,
+        value: f64,
+        range: std::ops::RangeInclusive<u32>,
+        step: u32,
+        value_w: f32,
         on_change: impl Fn(&mut S, f64) + 'static,
     ) -> El {
-        let key: String = key.into();
+        let key = format!("{}-{suffix}", self.key);
+        let (min, max) = range.into_inner();
         let slider = Slider::new(key.clone(), value)
-            .min(min)
-            .max(max)
-            .step(step)
+            .min(min.into())
+            .max(max.into())
+            .step(step.into())
             .on_change(on_change)
             .build(k.dark);
-        layout::aligned_row(format!("{}-slider-row", key), 12.0)
-            .child(layout::split_column(format!("{}-track-col", key)).child(slider))
+        let control = layout::aligned_row(format!("{key}-slider-row"), 12.0)
+            .child(layout::split_column(format!("{key}-track-col")).child(slider))
             .child(
                 k.base_text(format!("{}", value as i64), MONO_XS.mono())
-                    .key(format!("{}-value", key))
+                    .key(format!("{key}-value"))
                     .w(value_w),
-            )
+            );
+        self.setting_row(&format!("{label} ({min}-{max})"), control, k)
     }
 
     /// Bind a text field's edit to one of the draft's buffers.

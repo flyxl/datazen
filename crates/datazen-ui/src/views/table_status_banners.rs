@@ -10,17 +10,11 @@
 //! `data_grid::view` mounts this strip for Native table pages; the Native
 //! table transaction state bridge supplies its snapshot and retry action.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, text, El};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 
 /// Host-owned projection of the banner props.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

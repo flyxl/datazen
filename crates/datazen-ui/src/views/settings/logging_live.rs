@@ -2,7 +2,7 @@
 use super::settings_content_state::{SettingsField, SettingsSelect};
 use super::{settings_shell, startup_diagnostics_live};
 use crate::ui::typography::styled_text;
-use crate::{i18n::t, state_def::AppState, types::Section};
+use crate::{i18n::t, state_def::AppState};
 use rune::tok::{self, type_};
 use rune::El;
 
@@ -72,8 +72,7 @@ pub(super) fn view(
 }
 
 fn owns_native_log_level(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "logging"
+    state.in_settings_section("logging")
         && matches!(state.settings_content.native_logging_route, Some(Ok(_)))
 }
 

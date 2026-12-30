@@ -144,13 +144,12 @@ impl<S: 'static> ThemedIcon<S> {
         pub images: ThemedIconImages => Some;
     }
 
-    /// The `datazen:theme-pack-changed` notification seam: the host
-    /// runs it when the pack changes, exactly the bump React's listener
-    /// performs. In immediate mode the next frame re-resolves anyway;
-    /// this seam is for the host-side bookkeeping (cache flushes).
-    pub fn on_pack_changed(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_pack_changed = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The `datazen:theme-pack-changed` notification seam: the host
+        /// runs it when the pack changes, exactly the bump React's listener
+        /// performs. In immediate mode the next frame re-resolves anyway;
+        /// this seam is for the host-side bookkeeping (cache flushes).
+        on_pack_changed(&mut S);
     }
 
     /// What `id` resolves to — the resolver's answer, without a

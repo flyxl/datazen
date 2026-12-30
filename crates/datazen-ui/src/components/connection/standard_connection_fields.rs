@@ -14,12 +14,10 @@
 
 use std::rc::Rc;
 
-use rune::{col, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::label::Label;
+use crate::ui::prelude::*;
 
 type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
@@ -102,23 +100,14 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
     ) -> El {
         let k = kit(dark);
         let invalid = !error.is_empty();
-        let mut input = TextField::new(key, edit)
+        let mut input = TextField::standard(key, edit)
             .height(if self.onboarding_width.is_some() {
                 40.0
             } else {
                 32.0
             })
             .pad_x(10.0)
-            .radius(k.radius.sm)
-            .fill(k.c.surface_base)
-            .border(
-                1.0,
-                if invalid {
-                    k.c.danger.border
-                } else {
-                    k.c.border_base
-                },
-            );
+            .invalid(invalid, k.c.danger.border);
         if let Some(ph) = placeholder {
             input = input.placeholder(ph);
         }
@@ -152,14 +141,12 @@ impl<'a, S: 'static> StandardConnectionFields<'a, S> {
                 .build(dark),
         );
         block = block.child(input.build(dark));
-        if invalid {
-            block = block.child(
-                crate::ui::typography::error_caption(k, error)
-                    .key(format!("{key}-error"))
-                    .min_w(0.0)
-                    .wrap(),
-            );
-        }
+        block.push_if(invalid, || {
+            crate::ui::typography::error_caption(k, error)
+                .key(format!("{key}-error"))
+                .min_w(0.0)
+                .wrap()
+        });
         block
     }
 

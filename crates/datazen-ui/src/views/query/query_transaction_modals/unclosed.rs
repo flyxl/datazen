@@ -1,11 +1,8 @@
 //! The unclosed-transaction confirm dialog (React `txUnclosedOpen` branch).
 
-use rune::El;
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 
 use super::LiveAction;
 use super::{emit, footer_button, QueryTransactionHostPort, QueryTransactionModalAction as Action};

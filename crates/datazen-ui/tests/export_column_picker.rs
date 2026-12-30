@@ -198,7 +198,10 @@ fn the_columns_render_in_display_order_with_type_labels_and_a_pk_chip() {
         ]
     );
     assert_eq!(text_of(&rt, &format!("{PREFIX}-column-id-name")), "id");
-    fn a11y_node<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    fn a11y_node<'a>(
+        tree: &'a rune::rune_json::Value,
+        key: &str,
+    ) -> Option<&'a rune::rune_json::Value> {
         if tree["key"] == key {
             return Some(tree);
         }

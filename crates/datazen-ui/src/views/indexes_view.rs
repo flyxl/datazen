@@ -32,20 +32,14 @@
 //! Not composed into the content-view slot yet: drop the per-item
 //! `#[allow(dead_code)]` annotations when the host mounts this view.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{el, icon as rune_icon, row, El, Icon, TextEdit};
+use rune::{el, icon as rune_icon, Icon, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_TABLE, ICON_TRASH};
 use crate::relation_metadata::{ColumnSchema, IndexInfo};
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub(super) mod dialogs;
@@ -143,7 +137,7 @@ pub type IndexesActionFn<S> = Rc<dyn Fn(&mut S, IndexesAction) + 'static>;
 pub type IndexesVmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut IndexesViewState + 'static>;
 type PressFn<S> = Rc<dyn Fn(&mut S) + 'static>;
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The two host-request channels: all actions, and the optional navigation to
     /// the table-structure editor (React's `onEditStructure` prop).
     pub struct IndexesHostPort<S> {
@@ -397,9 +391,7 @@ fn button<S: 'static>(
         .center_y()
         .framed(k, crate::ui::BUTTON_RADIUS, k.c.surface_raised)
         .child(styled_text(label, k.ty.text_small, fg).key(format!("{key}-label")));
-    if let Some(icon) = icon {
-        element = element.child(rune_icon(icon, 14.0).color(fg));
-    }
+    element.push_some(icon, |icon| rune_icon(icon, 14.0).color(fg));
     index_control(element, key.to_owned(), press)
 }
 
@@ -571,9 +563,7 @@ fn table<S: 'static>(
     let mut body = crate::ui::layout::pane(TABLE_KEY)
         .min_w(0.0)
         .clip_soft(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .child(head_row(dark));
     for index in &state.indexes {
         body = body.child(index_row(index, identity, host, dark));

@@ -41,15 +41,9 @@
 // compare step's own summary slot; until then the component tests are the
 // only callers.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::typography::styled_text;
-use rune::{row, text, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
 /// The summary builder. `S` is the host state that owns the report and the
@@ -135,14 +129,12 @@ impl<S: 'static> CompareSummary<S> {
                     .font(crate::ui::typography::SMALL)
                     .color(k.c.text_muted),
             );
-        if stats.incompatible > 0 {
-            strip = strip.child(
-                text(count_of("sync.summaryIncompatible", stats.incompatible))
-                    .key("data-sync-summary-incompatible")
-                    .font(crate::ui::typography::SMALL)
-                    .color(k.c.warning.fg),
-            );
-        }
+        strip.push_if(stats.incompatible > 0, || {
+            text(count_of("sync.summaryIncompatible", stats.incompatible))
+                .key("data-sync-summary-incompatible")
+                .font(crate::ui::typography::SMALL)
+                .color(k.c.warning.fg)
+        });
         if self.on_copy_report.is_some()
             || self.on_copy_report_tx.is_some()
             || self.on_explain_diff.is_some()
@@ -165,7 +157,7 @@ impl<S: 'static> CompareSummary<S> {
                         })
                         .variant(ButtonVariant::Ghost)
                         .control_size(ControlSize::Small)
-                        .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
+                        .on_press(move |s: &mut S, tx: &mut Tx| callback(s, tx))
                         .build_keyed(&k, "data-sync-copy-report")
                         .h(28.0)
                         .px(9.0),

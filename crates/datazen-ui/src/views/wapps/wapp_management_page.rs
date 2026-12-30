@@ -52,25 +52,18 @@
 //! | remove-confirm panel / message / warning glyph | `wapp-remove-dialog*` (from the `ui/dialog` base), `wapp-remove-dialog-message`, `-warning` |
 //! | remove-confirm cancel / confirm | `extension-remove-cancel`, `extension-remove-confirm` (React's shared `confirm-dialog-*` testids, renamed: the running-execution close host already owns those keys and the single-key runtime cannot host both) |
 
-use crate::i18n::t;
 use crate::icons::{ICON_DOWNLOAD, ICON_PACKAGE_OPEN};
 use crate::state_def::AppState;
-use crate::ui::button::{self, KeyedButton};
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
 use crate::ui::palette;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::views::wapps::wapp_card::wapp_card;
 use crate::views::wapps::wapp_summary::{
     all_wapp_groups, filtered_wapps, wapp_counts, WappFilter, WappSummaryVm,
 };
 use datazen_ui_api::WappListError;
 use rune::tok;
-use rune::{col, icon, text, Color, El, ScrollSpec, TextCase, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{Color, ScrollSpec, TextCase};
 
 /// React's `max-w-5xl` content column (64rem in points at scale 1).
 const CONTENT_MAX_WIDTH: f32 = 1024.0;
@@ -111,9 +104,7 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         .fill(k.c.page)
         .flex_height()
         .w_full()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
 
     // React: `mx-auto max-w-5xl px-6 py-6` — the centered column the blocks
     // stack inside (`mt-4`/`mt-3`/`mt-4` between them, spelled as margins so
@@ -176,14 +167,12 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
         );
     }
 
-    if state.wapps_pending.is_some() {
-        content = content.child(
-            text(t("common.loading"))
-                .key("extension-page-loading")
-                .color(k.c.text_muted)
-                .mt(12.0),
-        );
-    }
+    content.push_if(state.wapps_pending.is_some(), || {
+        text(t("common.loading"))
+            .key("extension-page-loading")
+            .color(k.c.text_muted)
+            .mt(12.0)
+    });
 
     if filtered.is_empty() {
         // A failed or unknown stock snapshot does not establish an empty
@@ -247,15 +236,13 @@ pub fn wapp_management_page(state: &AppState, theme: tok::Theme, dark: bool) -> 
     }
 
     // Keep the read-only disclosure without moving the React-compatible grid.
-    if read_only && !state.wapps.is_empty() {
-        content = content.child(
-            k.muted_text(t("extensions.page.nativeReadOnly"), k.ty.body)
-                .key("extension-page-read-only")
-                .w_full()
-                .wrap()
-                .mt(12.0),
-        );
-    }
+    content.push_if(read_only && !state.wapps.is_empty(), || {
+        k.muted_text(t("extensions.page.nativeReadOnly"), k.ty.body)
+            .key("extension-page-read-only")
+            .w_full()
+            .wrap()
+            .mt(12.0)
+    });
 
     page.child(content)
 }
@@ -275,15 +262,13 @@ fn page_header(state: &AppState, k: &'static Kit, dark: bool, show_counts: bool)
         )
         .key("extension-page-title"),
     );
-    if show_counts {
-        title = title.child(
-            crate::ui::typography::faint_caption(
-                k,
-                t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()),
-            )
-            .key("extension-page-count"),
-        );
-    }
+    title.push_if(show_counts, || {
+        crate::ui::typography::faint_caption(
+            k,
+            t("extensions.page.count").replace("{count}", &state.wapps.len().to_string()),
+        )
+        .key("extension-page-count")
+    });
     header = header.child(
         layout::split_column("extension-page-heading")
             .child(title)
@@ -357,13 +342,12 @@ fn search_row(
     let _ = dark; // the TextField build carries the appearance
     let mut search = layout::aligned_row("extension-page-search", 8.0).flex_wrap();
     search = search.child(
-        TextField::new("extension-search-input", &state.wapp_search)
+        TextField::standard("extension-search-input", &state.wapp_search)
             // React: `h-8 max-w-xs text-xs` on the shared Input base.
             .height(32.0)
             .width(320.0)
             .shrink()
             .pad_x(12.0)
-            .framed(k, k.radius.md, k.c.bg_base)
             .text_style(k.ty.text_xsmall)
             .placeholder(t("extensions.page.searchPlaceholder"))
             .on_edit(|state: &mut AppState| &mut state.wapp_search)
@@ -495,8 +479,7 @@ pub fn wapp_remove_confirm_dialog(state: &AppState, dark: bool) -> Dialog {
         .unwrap_or_default();
     let k = kit(dark);
     Dialog::new("wapp-remove-dialog", t("extensions.page.uninstallTitle"))
-        .open(true)
-        .open_epoch(state.wapp_remove_epoch)
+        .open_at(state.wapp_remove_epoch)
         // React's `max-w-lg` on the packages/ui Dialog.
         .width(512.0)
         .fit()

@@ -112,7 +112,7 @@ pub(super) fn view(vm: &KvWorkbench, theme: Theme) -> El {
         .gap(4.0)
         .px(12.0)
         .py(8.0)
-        .scroll(rune::ScrollSpec { stick_bottom: true });
+        .scroll(rune::ScrollSpec::stick_bottom());
     let other = if vm.tools.request.is_some() {
         "Working…"
     } else if vm.tools.output == LATEST {

@@ -5,22 +5,17 @@ use std::io::Read;
 const MAX_INPUT: usize = 256;
 const MAX_OUTPUT: usize = 4096;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Framing {
-    Gzip,
-    Zlib,
-    RawDeflate,
+crate::state_macros::named_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum Framing {
+        Gzip => "Invalid or truncated GZip stream.",
+        Zlib => "Invalid or truncated Zlib stream.",
+        RawDeflate => "Invalid or truncated Raw Deflate stream.",
+    }
+    fn invalid;
 }
 
 impl Framing {
-    fn invalid(self) -> &'static str {
-        match self {
-            Self::Gzip => "Invalid or truncated GZip stream.",
-            Self::Zlib => "Invalid or truncated Zlib stream.",
-            Self::RawDeflate => "Invalid or truncated Raw Deflate stream.",
-        }
-    }
-
     pub(super) fn decode(self, stored: &[u8]) -> Result<Vec<u8>, &'static str> {
         if stored.is_empty() {
             return Err(self.invalid());

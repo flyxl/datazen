@@ -8,7 +8,7 @@ use datazen_ui_api::{
 };
 use rune::Tx;
 
-use super::{consume_current, Authority, Request, Target};
+use super::{Authority, Request, Target};
 use crate::views::navigator::native_objects;
 use crate::{
     i18n::t,
@@ -87,7 +87,6 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
         Action::DraftDdl,
     )));
     let submenu_lease = Rc::clone(&request.lease);
-    let query_lease = Rc::clone(&request.lease);
     vec![
         Item::new(t("schemaTree.generateSql"))
             .submenu(children, request.sql_open)
@@ -100,8 +99,8 @@ pub(super) fn query_items(state: &AppState, request: &Request) -> Vec<Item<AppSt
                     menu.sql_open = open;
                 }
             }),
-        Item::new(t("common.newQuery")).on_select_tx(move |state, tx| {
-            let Some((owner, target)) = take_target(state, &query_lease) else {
+        request.action(t("common.newQuery"), |state, request, tx| {
+            let Some((owner, target)) = take_target(state, request) else {
                 return;
             };
             let context = TableContext {
@@ -169,14 +168,10 @@ pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item
         .native_drop_relation_kind(target)
         .map(|kind| DropRelation(target.clone(), kind));
     truncate.into_iter().chain(drop).map(|action| {
-        let lease = Rc::clone(&request.lease);
         let expected = target.clone();
         let owner = request.owner.clone();
         let attachment = attachment.clone();
-        Item::new(super::confirmation::label(&action)).on_select_tx(move |state: &mut AppState, tx| {
-            let Some(request) = consume_current(state, &lease) else {
-                return;
-            };
+        request.action(super::confirmation::label(&action), move |state, request, tx| {
             if request.owner != owner
                 || !matches!(request.target, Target::Table(t) if t == expected)
                 || !matches!(request.owner, Authority::Live(token) if token == attachment.attachment_token)
@@ -193,9 +188,8 @@ pub(super) fn destructive_items(state: &AppState, request: &Request) -> Vec<Item
 }
 
 fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
-    let lease = Rc::clone(&request.lease);
-    Item::new(t(label)).on_select_tx(move |state, tx| {
-        let Some((owner, target)) = take_target(state, &lease) else {
+    request.action(t(label), move |state, request, tx| {
+        let Some((owner, target)) = take_target(state, request) else {
             return;
         };
         let operation = match action {
@@ -221,9 +215,8 @@ fn item(label: &str, request: &Request, action: Action) -> Item<AppState> {
 
 fn take_target(
     state: &mut AppState,
-    lease: &Rc<()>,
+    request: Request,
 ) -> Option<(Attachment, NativeStructureTarget)> {
-    let request = consume_current(state, lease)?;
     let (Target::Table(target), Authority::Live(token)) = (request.target, request.owner) else {
         return None;
     };

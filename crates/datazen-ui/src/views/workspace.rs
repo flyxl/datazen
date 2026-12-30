@@ -1,19 +1,13 @@
 //! View functions for the DataZen Rune UI.
 
 use super::*;
-use crate::i18n::t;
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 
 use crate::constants::*;
 use crate::splitter;
 use crate::state_def::AppState;
 use crate::types::{ResultView, Section, TableView};
 use rune::tok;
-use rune::{col, row, text, El};
-
-use rune::Tx;
 
 // The windows/workspace subtree ports. One mod line per ported React file;
 // the workspace/ directory mirrors the React layout (WappIcon.tsx is its
@@ -316,7 +310,7 @@ pub fn view_switcher(state: &AppState, dark: bool) -> El {
                     })
                     .a11y_hidden(),
             )
-            .on_press_tx(activate.clone());
+            .on_press(activate.clone());
         if view == TableView::Ddl || is_view {
             tab = crate::ui::dialog::focused_enter(tab, key.to_owned(), activate);
         }
@@ -528,8 +522,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     crate::query_editor_tabs::execution_review::mount(state, dark, layer);
     super::result_workspace::live_write::preview(state, dark, layer);
     let mut main = crate::ui::layout::split_column("query-main")
-        .min_h(0.0)
-        .h_full()
+        .fit_height()
         .child(query_toolbar::view(state, theme, dark, layer))
         .child(editor)
         .children(notice);
@@ -792,11 +785,7 @@ fn query_sidebar(
     };
 
     let content = if dock_panel == Favorites {
-        crate::ui::layout::pane("query-favorites-dock-scroll")
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(content)
+        crate::ui::layout::scroll_pane("query-favorites-dock-scroll").child(content)
     } else {
         content
     };
@@ -806,9 +795,7 @@ fn query_sidebar(
         .py(9.0)
         .fill(background);
     let sidebar = if dock_panel == History {
-        sidebar.pl(0.0).pr(10.0).scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        sidebar.pl(0.0).pr(10.0).scroll(rune::ScrollSpec::default())
     } else {
         sidebar.px(8.0)
     };
@@ -899,9 +886,9 @@ fn query_favorites_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El 
         }
     };
     let mut panel = crate::ui::layout::stack("query-favorites-panel", 4.0);
-    if let Some(root) = state.desktop.favorites_root() {
-        panel = panel.child(root_hint(&root, dark));
-    }
+    panel.push_some(state.desktop.favorites_root(), |root| {
+        root_hint(&root, dark)
+    });
     if rows.is_empty() {
         panel = panel.child(
             typography::secondary_label(theme, t("query.noFavorites")).key("query-favorites-empty"),

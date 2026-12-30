@@ -1,8 +1,5 @@
 use super::*;
-use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The three permission mode cards.
@@ -39,7 +36,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 let f = Rc::clone(f);
                 radio = radio.on_toggle(move |s: &mut S| f(s, mode));
             }
-            card = card.child(radio.build(k).grow(1.0).min_w(0.0));
+            card = card.child(radio.build(k).flex_width());
             card = card.child(
                 SettingHint::new(
                     format!("mcp-permission-hint-{}", mode.as_str()),
@@ -85,7 +82,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                         .gap(8.0)
                         .center_y()
                         .framed(k, k.radius.md, k.c.surface_base)
-                        .child(checkbox.build(k).grow(1.0).min_w(0.0))
+                        .child(checkbox.build(k).flex_width())
                         .child(k.muted_text(
                             short_id,
                             TextStyle {
@@ -116,32 +113,29 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let state = self.state;
 
         let db_lens = Rc::clone(&self.database_scope_edit);
-        let db_input = TextField::new("mcp-scope-databases", &state.database_scope)
+        let db_input = TextField::standard("mcp-scope-databases", &state.database_scope)
             .w_full()
             .placeholder(t("mcp.scope.placeholder"))
             .on_edit::<S>(move |s: &mut S| db_lens(s));
         let ns_lens = Rc::clone(&self.namespace_scope_edit);
-        let ns_input = TextField::new("mcp-scope-namespaces", &state.namespace_scope)
+        let ns_input = TextField::standard("mcp-scope-namespaces", &state.namespace_scope)
             .w_full()
             .placeholder(t("mcp.scope.placeholder"))
             .on_edit::<S>(move |s: &mut S| ns_lens(s));
 
         let mut footer = row().key("mcp-scope-footer").gap(12.0).center_y();
-        if state.scope_saved(self.now) {
-            footer = footer.child(
-                k.success_text(t("mcp.scope.saved"), TEXT_XS)
-                    .key("mcp-scope-saved"),
-            );
-        }
+        footer.push_if(state.scope_saved(self.now), || {
+            k.success_text(t("mcp.scope.saved"), TEXT_XS)
+                .key("mcp-scope-saved")
+        });
         if !state.draft_override {
             let mut save = Button::new(t("mcp.scope.save"))
                 .variant(ButtonVariant::Submit) // React primary
                 .control_size(ControlSize::Regular);
             if !state.scope_dirty() {
                 save = save.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.callbacks.on_save_scope {
-                let f = Rc::clone(f);
-                save = save.on_press(move |s: &mut S| f(s));
+            } else {
+                save = save.on_optional_press(&self.callbacks.on_save_scope);
             }
             footer = footer.child(save.build_keyed(k, "mcp-scope-save"));
         }

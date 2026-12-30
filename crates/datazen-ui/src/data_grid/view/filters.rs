@@ -1,15 +1,11 @@
 use super::*;
 use crate::components::data_table::table_filter_toolbar;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::styled_text;
 use crate::{
     components::filter::{FilterCondition, FilterConditionChip, FilterValue},
     data_grid::filter_sql::{self, condition_key, editable, picker, Draft, Picker},
     AppState,
 };
 use datazen_ui_api::FilterConnector as Logic;
-use rune_kit::ButtonVariant;
 
 fn condition_chip(f: &datazen_ui_api::FilterCondition) -> FilterCondition {
     let value = f
@@ -142,7 +138,7 @@ impl Conditions<'_> {
             .child(picker(state, owner, Picker::Operator(index), layer, k));
         if filter_sql::needs_value(draft.operator) {
             let column = state.grid.column_name(draft.column).unwrap_or("-");
-            let input = TextField::new(&value_key, &draft.value)
+            let input = TextField::standard(&value_key, &draft.value)
                 .on_edit(move |s: &mut AppState| {
                     let grid = &mut s.grid;
                     index
@@ -155,8 +151,7 @@ impl Conditions<'_> {
                     filter_sql::finish_row_edit(s, owner, index, tx)
                 })
                 .height(28.0)
-                .grow()
-                .border(1.0, k.c.border_base);
+                .grow();
             let input = if index == 0 {
                 input.pad_x(8.0).radius(4.0).label(format!(
                     "{column}: {}",
@@ -233,15 +228,10 @@ pub(super) fn filter_bar(
 ) -> El {
     let column = state.grid.column_name(state.filter_column).unwrap_or("-");
     let label = text(format!("in: {column}")).font(label_style()).color(ink);
-    let chip = row()
-        .key("filter-column")
-        .h(24.0)
-        .px(8.0)
-        .center_y()
-        .radius(crate::ui::BUTTON_RADIUS)
+    let chip = compact_button("filter-column")
         .fill(well)
         .on_press(|state: &mut crate::AppState| state.cycle_filter_column());
-    let field = TextField::new("filter-input", &state.filter_editor)
+    let field = TextField::standard("filter-input", &state.filter_editor)
         .text_style(label_style())
         .on_edit(|state: &mut crate::AppState| &mut state.filter_editor)
         .on_submit(|state: &mut crate::AppState, tx| {
@@ -260,13 +250,12 @@ pub(super) fn filter_bar(
     if let Some(filter) = state.selected_bound_value_filter() {
         let label = format!("{} · {}", t("valueSearch.title"), filter.value);
         bar = bar.child(
-            crate::ui::button::action("value-search-clear-locate", t("common.clear"))
+            compact_button("value-search-clear-locate")
+                .role("button")
+                .label(t("common.clear"))
+                .focusable(true)
                 .help(label.clone())
-                .h(24.0)
-                .px(8.0)
                 .max_w(220.0)
-                .center_y()
-                .radius(crate::ui::BUTTON_RADIUS)
                 .fill(well)
                 .child(text(label).font(label_style()).truncate())
                 .on_press(|state: &mut crate::AppState| state.clear_bound_value_filter()),
@@ -371,7 +360,6 @@ pub(super) fn filter_bar(
                         .height(28.0)
                         .grow()
                         .pad_x(8.0)
-                        .framed(k, 4.0, k.c.layer_01)
                         .placeholder(contains)
                         .label(format!("{column}: {contains}"))
                         .build(dark),

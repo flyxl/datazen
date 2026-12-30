@@ -16,19 +16,13 @@
 //! React's only testid is `object-filter-dialog` (the panel). The controls use
 //! the `object-filter-*` prefix; every visible string is an exact locale key.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{El, Key, Mods, TextEdit, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{Key, Mods, TextEdit};
 
-use crate::i18n::t;
 use crate::ui::bind_action as press;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
-use crate::ui::kit::KitBorder;
 use crate::ui::toggle::Checkbox;
 
 /// The three editable preferences, mirroring React's `ObjectFilterPrefs`.
@@ -193,10 +187,9 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         }
 
         let pattern_field = |key, edit| {
-            TextField::new(key, edit)
+            TextField::standard(key, edit)
                 .height(40.0)
                 .pad_x(12.0)
-                .framed(k, 9.0, k.c.surface_raised_base)
                 .text_style(TextStyle {
                     size: 13.0,
                     ..k.ty.mono
@@ -291,7 +284,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
             if let Some(dismiss) = self.dismiss_tx.clone() {
                 let keyboard = dismiss.clone();
                 cancel = focused_enter(
-                    cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx)),
+                    cancel.on_press(move |state: &mut S, tx: &mut rune::Tx| dismiss(state, tx)),
                     "object-filter-cancel".into(),
                     move |state, tx| keyboard(state, tx),
                 );
@@ -299,8 +292,7 @@ impl<'a, S: 'static> ObjectFilterDialog<'a, S> {
         }
         let mut dialog = Dialog::new("object-filter-dialog", t("common.objectFilter"))
             .open(true)
-            .fit()
-            .body_max_height(360.0)
+            .fit_body(360.0)
             .header_pad((21.0, 17.5))
             .body_pad((21.0, 17.0))
             .footer_pad((21.0, 12.0))

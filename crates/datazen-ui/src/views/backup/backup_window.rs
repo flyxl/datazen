@@ -154,23 +154,15 @@
 // callers for the port's own suite, so the dead-code lint stays silenced
 // here rather than in a crate-wide allow.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{popover, ButtonVariant, Dismiss, Kit, Placement};
+use rune::{Color, TextEdit};
+use rune_kit::{popover, Dismiss, Placement};
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_HARD_DRIVE};
 use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, primary_kit};
+use crate::ui::kit::primary_kit;
 use crate::ui::theme::colors;
 use crate::ui::toggle::Checkbox;
 
@@ -373,23 +365,17 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         pub restore_confirm: RestoreConfirm => Some;
     }
 
-    /// React `handleRestore`: the start button's press in restore
-    /// mode (see [`super::backup_run`]).
-    pub fn on_start_restore(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_start_restore = Some(Rc::new(move |state, _| f(state)));
-        self
+    crate::ui::tx_callbacks! {
+        /// React `handleRestore`: the start button's press in restore
+        /// mode (see [`super::backup_run`]).
+        on_start_restore()
+        pub on_start_restore_tx;
     }
 
-    pub fn on_start_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_start_restore = Some(Rc::new(f));
-        self
-    }
-
-    /// The log copy button's press: the host copies the joined log and
-    /// arms the feedback timer.
-    pub fn on_copy_log(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy_log = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The log copy button's press: the host copies the joined log and
+        /// arms the feedback timer.
+        on_copy_log(&mut S, &mut Tx);
     }
 
     crate::ui::setters! {
@@ -401,19 +387,11 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         pub log_auto_scroll: bool;
     }
 
-    /// The restore confirm dialog's confirm button: the host
-    /// resumes the restore with the `overwrite` option.
-    pub fn on_confirm_restore(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_confirm_restore = Some(Rc::new(move |state, _| f(state)));
-        self
-    }
-
-    pub fn on_confirm_restore_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_confirm_restore = Some(Rc::new(f));
-        self
-    }
-
     crate::ui::tx_callbacks! {
+        /// The restore confirm dialog's confirm button: the host
+        /// resumes the restore with the `overwrite` option.
+        on_confirm_restore()
+        pub on_confirm_restore_tx;
         /// The restore confirm dialog's cancel / close / Escape: the
         /// host aborts the restore before executing.
         on_cancel_restore()
@@ -436,13 +414,10 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let vm = self.view_vm();
         let mut layer: Vec<El> = Vec::new();
         let mut root = layout::full_column("backup-window")
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .fill(k.c.page);
         root = root.child(self.chrome(&vm));
-        if !vm.is_restore {
-            root = root.child(self.file_name_row(k));
-        }
+        root.push_if(!vm.is_restore, || self.file_name_row(k));
         let mut body = layout::full_row("backup-window-body").flex_height();
         body = body.child(self.connections_column(&vm, k));
         body = body.child(self.databases_column(&vm, k));
@@ -496,11 +471,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// The file-name row, backup mode only: the `backup.fileName`
     /// label, the 192pt field, and the hint.
     fn file_name_row(&self, k: &Kit) -> El {
-        let mut field = TextField::new("backup-file-name", &self.edits.file_name)
+        let mut field = TextField::standard("backup-file-name", &self.edits.file_name)
             .width(192.0)
-            .label(t("backup.fileName"))
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base);
+            .label(t("backup.fileName"));
         if let Some(edit) = &self.callbacks.on_file_name_edit {
             let edit = edit.clone();
             field = field.on_edit(move |s: &mut S| edit(s));
@@ -524,17 +497,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
 
     /// Column 1 (200pt): the connection search and the grouped list.
     fn connections_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
-        let mut search = TextField::new("backup-search-connection", &self.edits.search_conn)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
+        let mut search = TextField::standard("backup-search-connection", &self.edits.search_conn)
             .placeholder(t("backup.searchConnection").to_owned());
         if let Some(edit) = &self.callbacks.on_search_conn_edit {
             let edit = edit.clone();
             search = search.on_edit(move |s: &mut S| edit(s));
         }
-        let mut list = layout::pane("backup-connection-list").scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        let mut list = layout::scroll_pane("backup-connection-list");
         for group in vm.grouped() {
             list = list.child(self.group_block(&group, vm, k));
         }
@@ -663,17 +632,13 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
     /// with the empty states React renders when nothing is loaded or
     /// nothing is selected.
     fn databases_column(&self, vm: &BackupWindowVm, k: &Kit) -> El {
-        let mut search = TextField::new("backup-search-database", &self.edits.search_db)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_base)
+        let mut search = TextField::standard("backup-search-database", &self.edits.search_db)
             .placeholder(t("backup.searchDatabase").to_owned());
         if let Some(edit) = &self.callbacks.on_search_db_edit {
             let edit = edit.clone();
             search = search.on_edit(move |s: &mut S| edit(s));
         }
-        let mut list = layout::pane("backup-database-list").scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        let mut list = layout::scroll_pane("backup-database-list");
         for db in vm.filtered_dbs() {
             list = list.child(self.database_row(db, vm, k));
         }
@@ -768,15 +733,11 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             if !vm.is_restore {
                 column = column.child(self.option_dropdown_trigger(k));
                 self.option_dropdown_panel(vm, k, layer);
-                if !vm.enabled_options.is_empty() {
-                    column = column.child(self.option_chips(vm, k));
-                }
+                column.push_if(!vm.enabled_options.is_empty(), || self.option_chips(vm, k));
                 column = column.child(self.compress_checkbox(vm, k));
             }
         }
-        if !vm.status_message.is_empty() {
-            column = column.child(self.status_block(vm, k));
-        }
+        column.push_if(!vm.status_message.is_empty(), || self.status_block(vm, k));
         column = column.child(self.progress_log_area(vm, k));
         column = column.child(self.start_button(vm));
         column
@@ -912,9 +873,9 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
             .py(8.0)
             .framed(k, 6.0, k.c.layer_01)
             .child(message);
-        if vm.backing || vm.progress.is_some() {
-            block = block.child(self.progress_bar(vm, k));
-        }
+        block.push_if(vm.backing || vm.progress.is_some(), || {
+            self.progress_bar(vm, k)
+        });
         block
     }
 
@@ -982,7 +943,7 @@ impl<'a, S: 'static> BackupWindow<'a, S> {
         let enabled = vm.can_start();
         let mut button = button::extra_large(label, ButtonVariant::Neutral)
             .disabled(!enabled)
-            .on_press_tx(move |s: &mut S, tx| start_for_pointer(s, tx))
+            .on_press(move |s: &mut S, tx: &mut rune::Tx| start_for_pointer(s, tx))
             .build_keyed(&primary_kit(self.dark), key)
             .min_w(120.0);
         if enabled {

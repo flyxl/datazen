@@ -1,10 +1,8 @@
 //! Render the native host's connection-scoped history without doing IO during a frame.
-use crate::i18n::t;
 use crate::query_history_state::HistoryMenu;
 use crate::state_def::AppState;
 use crate::support::formatters::{format_last_connected, parse_zoned_instant};
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use crate::views::query::query_sidebar_section::{
     history::{group_history, history_entry_content, scope_row, search_row},
     HistoryEntryVm, HistoryScope, HistorySection, QuerySidebarAction, QuerySidebarActionFn,
@@ -14,7 +12,6 @@ use datazen_ui_api::{
     ToolbarQueryHistoryEffectiveScope, ToolbarQueryHistoryEntry, ToolbarQueryHistorySearchError,
 };
 use rune::tok;
-use rune::{El, Tx};
 use std::{collections::HashMap, rc::Rc};
 
 fn toolbar_metadata(entry: &ToolbarQueryHistoryEntry) -> Vec<String> {
@@ -193,12 +190,12 @@ fn panel_with_search_mode(
             fallback,
         )
     };
-    if fallback {
-        panel = panel.child(notice(
+    panel.push_if(fallback, || {
+        notice(
             "history-scope-fallback-hint",
             t("query.historyScopeFallbackHint").to_owned(),
-        ));
-    }
+        )
+    });
     let with_truncation_notice = |panel: El| {
         let shown = entries.len();
         if total > shown as u64 {
@@ -284,7 +281,7 @@ fn panel_with_search_mode(
                 let (primary_owner, primary_connection, primary_id) =
                     (owner.clone(), connection.clone(), id.clone());
                 card = card
-                    .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |s: &mut AppState, tx: &mut Tx| {
                         s.apply_toolbar_history(
                             &primary_owner,
                             &primary_connection,

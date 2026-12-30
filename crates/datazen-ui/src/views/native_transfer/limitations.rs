@@ -1,8 +1,5 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{col, row, El, Key, Mods, TextStyle, Tx};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::{Key, Mods};
 
 use crate::{
     i18n::t,
@@ -83,7 +80,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .w_full()
             .gap(8.0)
             .child(k.muted_text("•", style).w(8.0))
-            .child(k.muted_text(t(key), style).min_w(0.0).grow(1.0).wrap())
+            .child(k.muted_text(t(key), style).flex_width().wrap())
     }));
     let mut checkbox_kit = k.clone();
     checkbox_kit.ty.text_xsmall = style;
@@ -114,8 +111,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .px(18.0);
     Dialog::new(panel, t(&title))
         .open(true)
-        .fit()
-        .body_max_height(420.0)
+        .fit_body(420.0)
         .header_pad((21.0, 17.0))
         .body_pad((21.0, 17.0))
         .footer_pad((21.0, 12.0))

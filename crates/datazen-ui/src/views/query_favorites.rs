@@ -1,12 +1,10 @@
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use crate::ui::{
     field::TextField,
     toolbar::{form_error, small_action},
 };
 use rune::tok::{self};
-use rune::El;
 
 /// The favorites section (T6): save the current query, list the host's
 /// favorites, open one into a query tab, rename one (the file stays), delete
@@ -20,7 +18,7 @@ pub fn favorites_section(state: &AppState, theme: tok::Theme, dark: bool) -> El 
                 .gap(8.0)
                 .center_y()
                 .child(
-                    TextField::new("favorite-title-input", &state.favorite_title)
+                    TextField::standard("favorite-title-input", &state.favorite_title)
                         .height(24.0)
                         .grow()
                         .min_width(0.0)

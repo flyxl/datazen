@@ -14,18 +14,12 @@
 //! The Native Navigator host mounts the grant form and mutation confirmations
 //! in the shared modal layer so the privilege tree stays in the background.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_REFRESH};
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 mod grant_dialog;
 mod grants;
@@ -148,13 +142,11 @@ pub fn privilege_view<S: 'static>(
             .child(refresh_button),
     );
 
-    if vm.loading {
-        root = root.child(
-            layout::full_row("priv-loading")
-                .gap(6.0)
-                .child(typography::caption(k, t("common.loading"))),
-        );
-    }
+    root.push_if(vm.loading, || {
+        layout::full_row("priv-loading")
+            .gap(6.0)
+            .child(typography::caption(k, t("common.loading")))
+    });
     if let Some(error) = &vm.error {
         root = root.child(typography::error_caption(k, error.clone()).key("priv-error"));
     }
@@ -182,11 +174,9 @@ pub fn privilege_view<S: 'static>(
 
     // SQL box: the executed statement and the panel database pin are separate
     // host inputs, matching React's queryCommands.executeQuery call shape.
-    let mut sql_field = TextField::new("priv-sql-input", &vm.sql)
+    let mut sql_field = TextField::standard("priv-sql-input", &vm.sql)
         .height(56.0)
-        .pad_x(10.0)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base);
+        .pad_x(10.0);
     if let Some(accessor) = sql_edit.clone() {
         sql_field = sql_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
     }

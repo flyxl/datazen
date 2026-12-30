@@ -80,19 +80,17 @@
 //!   fill={colors[idx % len]}` colours by ROW index, and the port keeps the
 //!   row-indexed palette read.
 
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{canvas, col, el, row, text, El, Shape, Tx};
+use rune::{canvas, el, Shape};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
 use super::series::{js_string, series_palette, to_number};
-use crate::ui::kit::{kit, KitBorder};
-use rune_kit::Kit;
 
 // ---- Keys -------------------------------------------------------------------
 
@@ -391,9 +389,7 @@ fn hit_cell<S: 'static>(
         owner.and_then(|row| plan.slices.iter().find(|slice| slice.row == row)),
         hovered_cell,
     ) {
-        if (r, c) == (hr, hc) {
-            cell = cell.child(tooltip_el(slice, k));
-        }
+        cell.push_if((r, c) == (hr, hc), || tooltip_el(slice, k));
     }
     cell
 }
@@ -557,22 +553,12 @@ fn build_el<S: 'static>(
         .aspect_fit(1.0)
         .min_w(0.0)
         .min_h(0.0)
-        .child(
-            canvas(pie_shape(plan))
-                .key(PIE_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
-        );
+        .child(canvas(pie_shape(plan)).key(PIE_KEY).cover_parent());
     // The hit raster: the rows grow equally (1/16 each) and the cells take
     // 1/16 of the width — the grid tiles the plot with no overlaps.
     let clear_state = Rc::clone(state);
-    let mut zone = col()
-        .key(HIT_ZONE_KEY)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
+    let mut zone = col().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
+        move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 let mut st = clear_state.borrow_mut();
                 st.hovered = None; // the pointer left the chart
@@ -580,12 +566,10 @@ fn build_el<S: 'static>(
                 // recharts' tooltip has no exit animation: it unmounts at once.
                 tx.instant();
             }
-        });
+        },
+    );
     for r in 0..HIT_GRID {
-        let mut grid_row = row()
-            .key(format!("pie-chart-hit-row-{r}"))
-            .grow(1.0)
-            .min_h(0.0);
+        let mut grid_row = row().key(format!("pie-chart-hit-row-{r}")).flex_height();
         for c in 0..HIT_GRID {
             grid_row = grid_row.child(
                 hit_cell(ctx, plan, r, c, hovered_cell, k, state)
@@ -605,13 +589,9 @@ fn build_el<S: 'static>(
         .child(plot);
 
     // The label row (the showValues gate, React 26-32).
-    if ctx.config.show_values {
-        root = root.child(labels_row(plan, k));
-    }
+    root.push_if(ctx.config.show_values, || labels_row(plan, k));
 
     // The legend (the showLegend gate, React 52 — not multiSeries).
-    if ctx.config.show_legend {
-        root = root.child(legend_row(plan, k));
-    }
+    root.push_if(ctx.config.show_legend, || legend_row(plan, k));
     root
 }

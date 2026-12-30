@@ -17,19 +17,14 @@
 //! the snapshot and polling, and supplies the stateful Rune chart renderers.
 
 use crate::ui::bind_action as emit;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{icon, row, El, ScrollSpec};
-use rune_kit::ButtonVariant;
+use rune::ScrollSpec;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CLOCK, ICON_GAUGE, ICON_LOADER2, ICON_REFRESH};
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 use crate::ui::select::Select;
 use crate::ui::tabs::{TabItem, Tabs};
 
@@ -113,33 +108,18 @@ pub struct TrendPointVm {
     pub v: f64,
 }
 
-/// React `viewTab` union.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ViewTab {
-    #[default]
-    Dashboard,
-    Variables,
-    Details,
-}
-
-impl ViewTab {
+crate::state_macros::named_enum! {
+    /// React `viewTab` union.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ViewTab {
+        #[default]
+        Dashboard => "dashboard",
+        Variables => "variables",
+        Details => "details",
+    }
+    pub fn as_str;
     /// Narrow React's bare `Tabs` string through `SUB_TABS.find(...)`.
-    pub fn from_id(id: &str) -> Option<Self> {
-        match id {
-            "dashboard" => Some(Self::Dashboard),
-            "variables" => Some(Self::Variables),
-            "details" => Some(Self::Details),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Dashboard => "dashboard",
-            Self::Variables => "variables",
-            Self::Details => "details",
-        }
-    }
+    pub fn from_id;
 }
 
 /// The full view snapshot the host fills each frame.
@@ -208,7 +188,7 @@ pub(crate) fn build_with_charts<S: 'static>(
     };
 
     let k = kit(dark);
-    let mut root = layout::full_column(ROOT).h_full().min_h(0.0).gap(0.0);
+    let mut root = layout::full_column(ROOT).fit_height().gap(0.0);
 
     // ── Header ──────────────────────────────────────────────────────────────
     let mut header = layout::full_row("server-status-header")
@@ -254,14 +234,12 @@ pub(crate) fn build_with_charts<S: 'static>(
         );
     }
     header = header.child(row().grow(1.0));
-    if let Some(updated) = vm.last_updated_at {
-        header = header.child(
-            layout::control_group(LAST_UPDATED_KEY, 4.0)
-                .help(t("serverStatus.lastUpdatedTitle"))
-                .child(icon(&ICON_CLOCK, 12.0).color(k.c.text_muted))
-                .child(typography::caption(k, format_clock(updated))),
-        );
-    }
+    header.push_some(vm.last_updated_at, |updated| {
+        layout::control_group(LAST_UPDATED_KEY, 4.0)
+            .help(t("serverStatus.lastUpdatedTitle"))
+            .child(icon(&ICON_CLOCK, 12.0).color(k.c.text_muted))
+            .child(typography::caption(k, format_clock(updated)))
+    });
     let mut layer = Vec::new();
     header = header.child(auto_refresh_select(vm, &on_action, dark, &mut layer));
     header = header.child(refresh_button(vm, &on_action, dark));
@@ -296,9 +274,7 @@ pub(crate) fn build_with_charts<S: 'static>(
     root.child(
         layout::pane("server-status-body")
             .padding(14.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(body),
     )
     .children(layer)

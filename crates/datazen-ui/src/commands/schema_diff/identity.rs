@@ -1,17 +1,21 @@
 //! Stable identities used by catalog selection and saved setups.
 use serde::{Deserialize, Serialize};
 
-/// React `SchemaDiffObjectKind` = `'view' | DatabaseObjectKind` — the
-/// object categories a unified plan can address beyond tables (tables
-/// themselves travel as the plan's `tables` string list, not identities).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SchemaDiffObjectKindVm {
-    View,
-    Function,
-    Procedure,
-    Trigger,
-    Sequence,
-    Type,
+crate::state_macros::named_enum! {
+    /// React `SchemaDiffObjectKind` = `'view' | DatabaseObjectKind` — the
+    /// object categories a unified plan can address beyond tables (tables
+    /// themselves travel as the plan's `tables` string list, not identities).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SchemaDiffObjectKindVm {
+        View => "view",
+        Function => "function",
+        Procedure => "procedure",
+        Trigger => "trigger",
+        Sequence => "sequence",
+        Type => "type",
+    }
+    pub fn wire_str;
+    pub fn from_wire_str;
 }
 
 impl serde::Serialize for SchemaDiffObjectKindVm {
@@ -38,27 +42,6 @@ pub const OBJECT_KINDS: [SchemaDiffObjectKindVm; 6] = [
     SchemaDiffObjectKindVm::Procedure,
     SchemaDiffObjectKindVm::Trigger,
 ];
-
-impl SchemaDiffObjectKindVm {
-    /// The wire spelling (the `as_str` twin of the ui-api kind enums).
-    pub fn wire_str(self) -> &'static str {
-        match self {
-            Self::View => "view",
-            Self::Function => "function",
-            Self::Procedure => "procedure",
-            Self::Trigger => "trigger",
-            Self::Sequence => "sequence",
-            Self::Type => "type",
-        }
-    }
-
-    /// The wire spelling's parse twin (serde + host conversion use it).
-    pub fn from_wire_str(value: &str) -> Option<Self> {
-        OBJECT_KINDS
-            .into_iter()
-            .find(|kind| kind.wire_str() == value)
-    }
-}
 
 /// React `SchemaDiffObjectIdentity` (= backend-client's
 /// `SchemaDiffDatabaseObject`), the six fields the key reads. The

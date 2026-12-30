@@ -1,15 +1,7 @@
 //! Redis connection overview layout, extracted from the workbench renderer.
 use super::{control, AppState, KvWorkbench};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{
-    col, row, text,
-    tok::{self},
-    El, TextStyle,
-};
+use crate::ui::prelude::*;
+use rune::tok;
 
 #[derive(Default)]
 struct OverviewSections<'a> {
@@ -66,16 +58,14 @@ fn overview_card(
             )
             .truncate(),
         );
-    if let Some(source) = source {
-        header = header.child(
-            k.muted_text(source, TextStyle::new(10.0, 400.0).lh(14.0).mono())
-                .px(6.0)
-                .py(2.0)
-                .radius(3.0)
-                .fill(k.c.surface_raised)
-                .truncate(),
-        );
-    }
+    header.push_some(source, |source| {
+        k.muted_text(source, TextStyle::new(10.0, 400.0).lh(14.0).mono())
+            .px(6.0)
+            .py(2.0)
+            .radius(3.0)
+            .fill(k.c.surface_raised)
+            .truncate()
+    });
     header = header.child(rune::el().grow(1.0));
     crate::ui::layout::flexible_column(key)
         .outlined(k, 8.0)
@@ -95,8 +85,8 @@ fn overview_columns(left: El, right: El, wide: bool) -> El {
             .fit_width()
             .gap(8.0)
             .items_stretch()
-            .child(col().min_w(0.0).grow(1.0).child(left))
-            .child(col().min_w(0.0).grow(1.0).child(right))
+            .child(col().flex_width().child(left))
+            .child(col().flex_width().child(right))
     } else {
         col().fit_width().gap(8.0).child(left).child(right)
     }
@@ -209,14 +199,12 @@ fn overview_memory_meter(memory: datazen_ui_api::native_kv::KvOverviewMemory, da
         }
         meter = meter.child(track);
     }
-    if matches!(usage, OverviewMemoryUsage::Unavailable) {
-        meter = meter.child(
-            text("Memory usage unavailable")
-                .key("native-kv-overview-memory-unavailable")
-                .color(k.c.text_muted)
-                .wrap(),
-        );
-    }
+    meter.push_if(matches!(usage, OverviewMemoryUsage::Unavailable), || {
+        text("Memory usage unavailable")
+            .key("native-kv-overview-memory-unavailable")
+            .color(k.c.text_muted)
+            .wrap()
+    });
     meter
 }
 
@@ -342,25 +330,21 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
     // workspace on macOS. Match the page's leading content edge locally so
     // overview cards and wrapped quick actions land on the same grid.
     contents = contents.pl(13.0);
-    if state.cluster {
-        contents = contents.child(
-            text("Cluster browsing covers one shard. Exact names search all shards.")
-                .key("native-kv-cluster-scope")
-                .color(theme.text)
-                .wrap(),
-        );
-    }
-    if let Some(error) = &state.scan_error {
-        contents = contents.child(
-            text(format!("Key scan failed: {error}"))
-                .key("native-kv-overview-db-error")
-                .color(theme.text)
-                .wrap(),
-        );
-    }
+    contents.push_if(state.cluster, || {
+        text("Cluster browsing covers one shard. Exact names search all shards.")
+            .key("native-kv-cluster-scope")
+            .color(theme.text)
+            .wrap()
+    });
+    contents.push_some(state.scan_error.as_ref(), |error| {
+        text(format!("Key scan failed: {error}"))
+            .key("native-kv-overview-db-error")
+            .color(theme.text)
+            .wrap()
+    });
     if state.overview_result.as_ref().is_some_and(Result::is_err) || state.scan_error.is_some() {
         contents = contents.child(row().child(
-            control("native-kv-overview-retry", "Retry", theme).on_press_tx(
+            control("native-kv-overview-retry", "Retry", theme).on_press(
                 |s: &mut AppState, tx: &mut rune::Tx| {
                     s.kv_refresh_overview();
                     tx.focus("native-kv-overview-refresh", tx.by_keys());
@@ -465,8 +449,8 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
             theme,
             dark,
         ));
-        if !state.databases.is_empty() {
-            contents = contents.child(overview_card(
+        contents.push_if(!state.databases.is_empty(), || {
+            overview_card(
                 "native-kv-overview-workbench-card",
                 "Workbench",
                 None,
@@ -474,22 +458,15 @@ pub(super) fn view(app: &AppState, state: &KvWorkbench, theme: tok::Theme, dark:
                 0.0,
                 theme,
                 dark,
-            ));
-        }
+            )
+        });
     }
 
     crate::ui::layout::full_column("native-kv-overview-page")
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .color(theme.text)
         .child(banner)
-        .child(
-            crate::ui::layout::pane("native-kv-overview-scroll")
-                .scroll(rune::ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(contents),
-        )
+        .child(crate::ui::layout::scroll_pane("native-kv-overview-scroll").child(contents))
 }
 
 #[cfg(test)]

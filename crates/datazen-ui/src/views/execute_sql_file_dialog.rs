@@ -21,40 +21,27 @@
 //! progress lines. Replace those stand-ins with the shared confirm/log ports
 //! when they land, then drop the per-item allows.
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Tx};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_X};
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 
 pub const DIALOG_KEY: &str = "content-view-sql-file-dialog";
 pub const EXECUTE_KEY: &str = "sql-file-execute";
 pub const STATUS_KEY: &str = "sql-file-status";
 
-/// React `StatusKind`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SqlFileStatusKind {
-    #[default]
-    Idle,
-    Running,
-    Success,
-    Error,
-}
-
-impl SqlFileStatusKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Running => "running",
-            Self::Success => "success",
-            Self::Error => "error",
-        }
+crate::state_macros::named_enum! {
+    /// React `StatusKind`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SqlFileStatusKind {
+        #[default]
+        Idle => "idle",
+        Running => "running",
+        Success => "success",
+        Error => "error",
     }
+    pub fn as_str;
 }
 
 /// The three `useState` values around the host execution.
@@ -119,7 +106,7 @@ pub struct SqlFileRequest {
     pub database: String,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Host ports behind the dialog. `on_confirm` gates execution like React's
     /// `confirmBeforeExecute`; a missing port means "confirmed".
     pub struct ExecuteSqlFileHostPort<S> {
@@ -213,9 +200,7 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
             // running state instead of inventing one.
             _ => None,
         };
-        if let Some(glyph) = icon_el {
-            status = status.child(glyph);
-        }
+        status.extend_children(icon_el);
         status = status.child(
             text(vm.state.status_message.clone())
                 .key(format!("{STATUS_KEY}-text"))
@@ -237,11 +222,9 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
         dialog = dialog.child(status);
     }
 
-    let mut cancel =
-        button::extra_large(t("common.close"), ButtonVariant::Ghost).disabled(vm.state.running);
-    if let Some(on_close) = host.on_close.clone() {
-        cancel = cancel.on_press(move |s: &mut S| on_close(s));
-    }
+    let cancel = button::extra_large(t("common.close"), ButtonVariant::Ghost)
+        .disabled(vm.state.running)
+        .on_optional_press(&host.on_close);
     dialog = dialog.footer(cancel.build_keyed(k, format!("{DIALOG_KEY}-cancel")));
 
     let execute_label = if vm.state.running {
@@ -271,7 +254,7 @@ pub(crate) fn build_execute_sql_file_dialog<S: 'static>(
         });
     }
     if let Some(ask) = ask.filter(|_| !disabled) {
-        execute = execute.on_press_tx(ask);
+        execute = execute.on_press(ask);
     }
     let mut execute_button = execute.build_keyed(k, EXECUTE_KEY);
     if let Some(ask) = ask.filter(|_| !disabled) {

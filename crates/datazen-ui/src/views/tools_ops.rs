@@ -1,16 +1,11 @@
 //! View functions for the DataZen Rune UI.
 
 use super::*;
-use crate::i18n::t;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 
 use crate::state_def::AppState;
-use crate::ui::field::TextField;
 use datazen_ui_api::WorkspaceApi;
 use rune::tok;
-use rune::{col, row, El};
 
 use crate::ui::palette;
 
@@ -22,7 +17,7 @@ pub fn value_search_tool(state: &AppState, theme: tok::Theme, dark: bool) -> El 
 
 fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let control = |key: &str| crate::ui::toolbar::compact_action(key, theme);
-    let field = TextField::new("value-search-input", &state.value_search_value)
+    let field = TextField::standard("value-search-input", &state.value_search_value)
         .height(24.0)
         .width(220.0)
         .on_edit(|state: &mut AppState| &mut state.value_search_value);
@@ -54,24 +49,20 @@ fn value_search_content(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .on_press(AppState::cancel_value_search),
         );
     let mut section = col().w_full().gap(8.0).child(form);
-    if state.value_search_loading.is_some() {
-        section = section.child(
-            layout::full_row("value-search-loading")
-                .h(20.0)
-                .center_y()
-                .child(typography::secondary_label(
-                    theme,
-                    t("valueSearch.status.running"),
-                )),
-        );
-    }
-    if let Some(error) = &state.value_search_error {
-        section = section.child(
-            control("value-search-error")
-                .w_full()
-                .child(typography::secondary_label(theme, error.clone())),
-        );
-    }
+    section.push_if(state.value_search_loading.is_some(), || {
+        layout::full_row("value-search-loading")
+            .h(20.0)
+            .center_y()
+            .child(typography::secondary_label(
+                theme,
+                t("valueSearch.status.running"),
+            ))
+    });
+    section.push_some(state.value_search_error.as_ref(), |error| {
+        control("value-search-error")
+            .w_full()
+            .child(typography::secondary_label(theme, error.clone()))
+    });
     if !state.value_search_hits.is_empty() {
         let mut list = layout::stack("value-search-hits", 4.0);
         for (index, hit) in state.value_search_hits.iter().enumerate() {
@@ -215,17 +206,15 @@ pub fn transfer_tool(state: &AppState, theme: tok::Theme) -> El {
                 .on_press(|state: &mut AppState| state.begin_transfer_confirm()),
         );
     }
-    if let Some(error) = &state.transfer_error {
-        section = section.child(
-            layout::full_row("transfer-error")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .fill(theme.control_off)
-                .child(typography::secondary_label(theme, error.clone())),
-        );
-    }
+    section.push_some(state.transfer_error.as_ref(), |error| {
+        layout::full_row("transfer-error")
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .fill(theme.control_off)
+            .child(typography::secondary_label(theme, error.clone()))
+    });
     if let Some(job) = state.transfer_job {
         section = section.child(
             layout::full_row("transfer-job")
@@ -369,17 +358,15 @@ pub fn compare_tool(state: &AppState, theme: tok::Theme) -> El {
                     .on_press(|state: &mut AppState| state.refresh_compare_progress()),
             ),
     );
-    if let Some(error) = &state.compare_error {
-        section = section.child(
-            layout::full_row("compare-error")
-                .h(24.0)
-                .px(8.0)
-                .center_y()
-                .radius(6.0)
-                .fill(theme.control_off)
-                .child(typography::secondary_label(theme, error.clone())),
-        );
-    }
+    section.push_some(state.compare_error.as_ref(), |error| {
+        layout::full_row("compare-error")
+            .h(24.0)
+            .px(8.0)
+            .center_y()
+            .radius(6.0)
+            .fill(theme.control_off)
+            .child(typography::secondary_label(theme, error.clone()))
+    });
     if let Some(snapshot) = &state.compare_snapshot {
         section = section.child(progress_panel(snapshot, "compare", theme));
     }

@@ -72,18 +72,18 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     .gap(4.0)
                     .child(muted_label(k, t("workflows.form.database")))
                     .child(
-                        TextField::new("workflow-create-default-db", &draft.create_database_text)
-                            .outlined(k, k.radius.sm)
-                            .height(INPUT_H)
-                            .on_edit(move |s: &mut S| {
-                                &mut (slots.draft_mut)(s).create_database_text
-                            })
-                            .on_change(move |s: &mut S, _| {
-                                let draft = (slots.draft_mut)(s);
-                                draft.database = (!draft.create_database_text.text.is_empty())
-                                    .then(|| draft.create_database_text.text.clone());
-                            })
-                            .build(dark),
+                        TextField::standard(
+                            "workflow-create-default-db",
+                            &draft.create_database_text,
+                        )
+                        .height(INPUT_H)
+                        .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).create_database_text)
+                        .on_change(move |s: &mut S, _| {
+                            let draft = (slots.draft_mut)(s);
+                            draft.database = (!draft.create_database_text.text.is_empty())
+                                .then(|| draft.create_database_text.text.clone());
+                        })
+                        .build(dark),
                     ),
             );
         } else if connection_allows_multi_db(
@@ -165,11 +165,14 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     .gap(4.0)
                     .child(muted_label(k, t("workflows.schedule.interval")))
                     .child(
-                        TextField::new("workflow-form-schedule-interval", &draft.schedule_interval)
-                            .disabled(protected)
-                            .height(INPUT_H)
-                            .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).schedule_interval)
-                            .build(dark),
+                        TextField::standard(
+                            "workflow-form-schedule-interval",
+                            &draft.schedule_interval,
+                        )
+                        .disabled(protected)
+                        .height(INPUT_H)
+                        .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).schedule_interval)
+                        .build(dark),
                     )
                     .child(
                         text(if protected {

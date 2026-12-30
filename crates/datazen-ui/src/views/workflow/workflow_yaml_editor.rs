@@ -29,12 +29,9 @@
 //! mocks CodeMirror away and asserts the host `data-testid`); the port's
 //! pins live in `tests/workflow_yaml_editor.rs`, driving the real surface.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{col, row, text, El};
+use crate::ui::prelude::*;
 
 use crate::sql_editor::{editor_font, line_row, split_lines};
-use crate::ui::kit::{kit, KitBorder};
 use crate::AppState;
 
 use super::yaml_lint::{param_ref_diagnostics, YamlLintDiagnostic};
@@ -68,7 +65,7 @@ pub(crate) fn workflow_yaml_editor(state: &AppState, dark: bool) -> El {
         .map(|(i, sel)| (sel.head, i == editor.selection().main_index()))
         .collect();
 
-    let mut document = col().key("yaml-editor-field").grow(1.0).min_h(0.0);
+    let mut document = col().key("yaml-editor-field").flex_height();
     for (n, (start, line)) in split_lines(doc).into_iter().enumerate() {
         document = document.child(
             row()

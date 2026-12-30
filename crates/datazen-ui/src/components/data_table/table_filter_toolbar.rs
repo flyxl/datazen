@@ -23,16 +23,12 @@
 //! VM, the expression parser and the filter state. Until then every reusable
 //! item carries a per-item `#[allow(dead_code)]` with this stage.
 
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, El, Key, KeyEvent, TextEdit, Tx};
-use rune_kit::Kit;
+use rune::{Key, KeyEvent, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::ICON_FILTER;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 const ROOT: &str = "table-filter-toolbar";
 pub const TOGGLE_KEY: &str = "table-filter-toggle";
@@ -141,15 +137,13 @@ pub fn build<S: 'static>(
     });
     bar = bar.child(toggle);
 
-    if vm.has_named_view {
-        bar = bar.child(
-            row()
-                .key(NAMED_VIEW_KEY)
-                .h(28.0)
-                .center_y()
-                .child(typography::caption(k, t("filter.filter"))),
-        );
-    }
+    bar.push_if(vm.has_named_view, || {
+        row()
+            .key(NAMED_VIEW_KEY)
+            .h(28.0)
+            .center_y()
+            .child(typography::caption(k, t("filter.filter")))
+    });
     bar = bar.child(
         row()
             .key(NL_INPUT_KEY)
@@ -160,7 +154,7 @@ pub fn build<S: 'static>(
 
     // Quick filter: bound to the host TextEdit; Enter applies, an empty input
     // clears, and typing clears the host-owned error on the next frame.
-    let mut field = TextField::new(QUICK_KEY, quick_filter)
+    let mut field = TextField::standard(QUICK_KEY, quick_filter)
         .disabled(vm.quick_disabled())
         .placeholder(t("filter.quickPlaceholder"));
     if let Some(accessor) = quick_edit {
@@ -274,8 +268,7 @@ fn error_strip(error: &str, _k: &Kit, dark: bool) -> El {
     row()
         .key(ERROR_KEY)
         .role("alert")
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .px(8.0)
         .py(4.0)
         .fill(k.c.layer_02)

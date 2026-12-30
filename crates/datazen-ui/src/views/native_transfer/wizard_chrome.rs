@@ -1,21 +1,18 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use rune::{icon, row, text, ChromeInsets, El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::ChromeInsets;
 
 use crate::{
     i18n::t,
     icons::{ICON_BOOK_OPEN, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT},
     native_transfer_state::{MigrationStep, NativeTool},
     state_def::AppState,
-    ui::{dialog::focused_enter, kit::kit, theme::colors},
+    ui::{kit::kit, theme::colors},
 };
 
 pub(super) fn card(dark: bool) -> El {
     let c = colors(dark);
     rune::col()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .gap(12.0)
         .padding(16.0)
         .radius(12.0)
@@ -57,7 +54,7 @@ pub(super) fn title_bar(
             button::regular(caption, ButtonVariant::Outline)
                 .label_with(|_, ink| icon(&ICON_BOOK_OPEN, 12.0).color(ink))
                 .help(caption)
-                .on_press_tx(|state: &mut AppState, tx| {
+                .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
                     let url = datazen_ui_api::build_docs_url(
                         state.builtin_language().code(),
                         Some("schemaDiff"),
@@ -85,7 +82,7 @@ pub(super) fn title_bar(
         .fill(c.titlebar)
         .window_drag()
         .child(
-            row().w(0.0).grow(1.0).min_w(0.0).justify_center().child(
+            row().w(0.0).flex_width().justify_center().child(
                 text(t(tool.wizard().title))
                     .key(format!("{}-window-title", tool.wizard().prefix))
                     .font(TextStyle::new(12.0, 500.0).lh(18.0))
@@ -113,9 +110,9 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
             (c.surface_raised, c.fg_muted, c.fg_muted)
         };
         let mut group = row().items_center().gap(4.0);
-        if index > 0 {
-            group = group.child(icon(&ICON_CHEVRON_RIGHT, 12.0).color(c.fg_muted));
-        }
+        group.push_if(index > 0, || {
+            icon(&ICON_CHEVRON_RIGHT, 12.0).color(c.fg_muted)
+        });
         group.child(
             crate::ui::layout::control_group(format!("{}-step-{name}", tool.wizard().prefix), 6.0)
                 .px(8.0)
@@ -159,6 +156,19 @@ pub(super) fn stepper(tool: NativeTool, current: MigrationStep, dark: bool) -> E
         )
 }
 
+/// A missing action must disable pointer and keyboard activation together.
+pub(super) fn action_button(
+    button: Button,
+    k: &Kit,
+    key: impl Into<String>,
+    action: Option<impl Fn(&mut AppState, &mut Tx) + Clone + 'static>,
+) -> El {
+    match action {
+        Some(press) => button::activated(button, k, key, press),
+        None => button.disabled(true).build_keyed(k, key),
+    }
+}
+
 pub(super) fn nav_button(
     key: &'static str,
     caption: &str,
@@ -185,19 +195,10 @@ pub(super) fn outline_button(
     dark: bool,
     action: Option<fn(&mut AppState, &mut Tx)>,
 ) -> El {
-    let button = button::extra_large(caption, ButtonVariant::Outline).disabled(action.is_none());
-    let element = match action {
-        Some(action) => button.on_press_tx(action),
-        None => button,
-    }
-    .build_keyed(kit(dark), key)
-    .h(36.0)
-    .px(18.0);
-    if let Some(action) = action {
-        focused_enter(element, key.into(), action)
-    } else {
-        element
-    }
+    let button = button::extra_large(caption, ButtonVariant::Outline);
+    action_button(button, kit(dark), key, action)
+        .h(36.0)
+        .px(18.0)
 }
 
 pub(super) fn execute_button(
@@ -230,8 +231,7 @@ fn wizard_button(
         } else {
             ButtonVariant::GhostMuted
         },
-    )
-    .disabled(action.is_none());
+    );
     if let Some(glyph) = glyph {
         button = button.icon(glyph);
     }
@@ -259,16 +259,7 @@ fn wizard_button(
         });
     }
     let button_kit = primary.unwrap_or_else(|| kit(dark));
-    let element = match action {
-        Some(action) => button.on_press_tx(action),
-        None => button,
-    }
-    .build_keyed(button_kit, key)
-    .h(36.0)
-    .px(16.0);
-    if let Some(action) = action {
-        focused_enter(element, key.into(), action)
-    } else {
-        element
-    }
+    action_button(button, button_kit, key, action)
+        .h(36.0)
+        .px(16.0)
 }

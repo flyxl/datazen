@@ -4,47 +4,35 @@
 mod buttons;
 mod structured;
 mod text_pane;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 pub(crate) use buttons::preview_sql_button;
 use buttons::{error_banner, small_ghost_button, small_text_button};
 use std::rc::Rc;
-
-use rune::{col, icon, row, text, El};
 
 use crate::components::filter::{
     condition_summary, FilterCondition, FilterConditionChip, FilterConnector, FilterConnectorLabel,
     FilterConnectorToggle, FilterValue,
 };
-use crate::i18n::t;
 use crate::icons::{
     ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_DOWNLOAD, ICON_PLUS, ICON_TERMINAL,
 };
 use crate::support::cell_types::CellTypeHints;
 use crate::table_data_filter_utils::{filter_draft_equals_applied, is_complete_filter};
 use crate::ui::banner::{Banner, BannerVariant};
-use crate::ui::kit::{kit, KitBorder};
 
 pub use super::filter::FilterColumn;
 
-/// The pane the panel shows (`FilterPanelMode`): the structured editor,
-/// Any Column, or Raw SQL.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FilterPanelMode {
-    Structured,
-    AnyColumn,
-    RawSql,
-}
-
-impl FilterPanelMode {
-    /// The tab's key id (`filter-mode-{value}`).
-    pub fn id(self) -> &'static str {
-        match self {
-            FilterPanelMode::Structured => "structured",
-            FilterPanelMode::AnyColumn => "anyColumn",
-            FilterPanelMode::RawSql => "rawSql",
-        }
+crate::state_macros::named_enum! {
+    /// The pane the panel shows (`FilterPanelMode`): the structured editor,
+    /// Any Column, or Raw SQL.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum FilterPanelMode {
+        Structured => "structured",
+        AnyColumn => "anyColumn",
+        RawSql => "rawSql",
     }
+    /// The tab's key id (`filter-mode-{value}`).
+    pub fn id;
 }
 
 /// The API owns the stable order and spelling of the shared operators.
@@ -334,15 +322,13 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             root = root.disabled(true);
         }
         root = root.child(self.header_row(dark));
-        if self.open {
-            root = root.child(match body {
-                Some(body) if self.mode_row_visible() => {
-                    col().w_full().child(self.mode_row(dark)).child(body)
-                }
-                Some(body) => body,
-                None => self.open_body(dark),
-            });
-        }
+        root.push_if(self.open, || match body {
+            Some(body) if self.mode_row_visible() => {
+                col().w_full().child(self.mode_row(dark)).child(body)
+            }
+            Some(body) => body,
+            None => self.open_body(dark),
+        });
         Some(root)
     }
 
@@ -389,8 +375,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .role("button")
             .label(t("filter.filter"))
             .expanded(self.open)
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .items_center()
             .gap(6.0)
             .px(4.0)
@@ -428,20 +413,17 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                     .shrink(),
             );
         }
-        if self.dirty() {
-            toggle = toggle.child(
-                text(t("filter.unapplied"))
-                    .key("unapplied")
-                    .font(k.ty.small)
-                    .color(crate::ui::palette::ai_amber_text(dark))
-                    .shrink(),
-            );
-        }
+        toggle.push_if(self.dirty(), || {
+            text(t("filter.unapplied"))
+                .key("unapplied")
+                .font(k.ty.small)
+                .color(crate::ui::palette::ai_amber_text(dark))
+                .shrink()
+        });
         toggle = toggle.child(
             text(summary)
                 .key("summary")
-                .min_w(0.0)
-                .grow(1.0)
+                .flex_width()
                 .truncate()
                 .font(k.ty.text_xsmall)
                 .color(k.c.text_faint),
@@ -459,19 +441,17 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
         // The closed add button: open + add-empty in one press (React
         // calls `onOpenChange(true)` then `addEmpty()`).
-        if !self.open {
-            header = header.child(self.add_button(k, "filter-add-closed"));
-        }
+        header.push_if(!self.open, || self.add_button(k, "filter-add-closed"));
         // The clear button, with a badge to clear.
-        if badge_count > 0 {
-            header = header.child(small_text_button(
+        header.push_if(badge_count > 0, || {
+            small_text_button(
                 k,
                 "filter-clear",
                 t("filter.clear"),
                 self.loading,
                 self.callbacks.on_clear.clone(),
-            ));
-        }
+            )
+        });
         header
     }
 }
@@ -488,9 +468,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .gap(6.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
             .items_stretch();
-        if self.mode_row_visible() {
-            body = body.child(self.mode_row(dark));
-        }
+        body.push_if(self.mode_row_visible(), || self.mode_row(dark));
         if self.mode == FilterPanelMode::AnyColumn && self.callbacks.on_apply_any_column.is_some() {
             body = body.child(self.any_column_pane(dark));
         } else if self.mode == FilterPanelMode::RawSql
@@ -543,10 +521,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 tab = tab.fill(k.alpha(k.c.bg_accent, 0.15));
             }
             if !self.loading {
-                if let Some(on_mode_change) = &self.callbacks.on_mode_change {
-                    let on_mode_change = Rc::clone(on_mode_change);
-                    tab = tab.on_press(move |s: &mut S| on_mode_change(s, mode));
-                }
+                tab = tab.on_optional_press_with(&self.callbacks.on_mode_change, &mode);
             } else {
                 tab = tab.disabled(true);
             }

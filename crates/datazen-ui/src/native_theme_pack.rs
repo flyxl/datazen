@@ -1,5 +1,4 @@
 use crate::state_def::AppState;
-use crate::types::Section;
 use crate::ui::theme::{
     native_theme_palettes_from_css, set_native_theme_palettes, NativeThemePalettes,
 };
@@ -35,7 +34,7 @@ impl AppState {
         let pack_id = match self.read_theme_pack_id() {
             Ok(pack_id) => pack_id,
             Err(error) => {
-                if self.active == Section::Settings && self.settings_section() == "appearance" {
+                if self.in_settings_section("appearance") {
                     self.appearance_error = Some(error);
                 }
                 return;
@@ -43,7 +42,7 @@ impl AppState {
         };
         let Some(pack_id) = pack_id else {
             set_native_theme_palettes(None);
-            if self.active == Section::Settings && self.settings_section() == "appearance" {
+            if self.in_settings_section("appearance") {
                 self.appearance_error = None;
             }
             return;
@@ -60,13 +59,13 @@ impl AppState {
         match applied {
             Ok(palettes) => {
                 set_native_theme_palettes(Some(palettes));
-                if self.active == Section::Settings && self.settings_section() == "appearance" {
+                if self.in_settings_section("appearance") {
                     self.appearance_error = None;
                 }
             }
             Err(error) => {
                 set_native_theme_palettes(None);
-                if self.active == Section::Settings && self.settings_section() == "appearance" {
+                if self.in_settings_section("appearance") {
                     self.appearance_error = Some(error);
                 }
             }
@@ -74,10 +73,7 @@ impl AppState {
     }
 
     pub(crate) fn save_theme_pack(&mut self, choice: PackChoice) {
-        if self.active != Section::Settings
-            || self.settings_section() != "appearance"
-            || !self.desktop.supports_native_theme_packs()
-        {
+        if !self.in_settings_section("appearance") || !self.desktop.supports_native_theme_packs() {
             return;
         }
         let next = match choice {

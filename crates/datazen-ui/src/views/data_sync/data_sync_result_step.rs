@@ -39,13 +39,8 @@
 // The production consumer is the Data Sync window track (T268); until it
 // wires the step in, the component tests are the only callers.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::typography::styled_text;
-use rune::{text, El, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
 use crate::views::data_sync::compare_summary::CompareSummary;
 use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
@@ -194,7 +189,7 @@ impl<S: 'static> DataSyncResultStep<S> {
                     })
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
-                    .on_press_tx(move |s: &mut S, tx: &mut Tx| callback(s, tx))
+                    .on_press(move |s: &mut S, tx: &mut Tx| callback(s, tx))
                     .build_keyed(&k, "data-sync-re-compare")
                     .h(28.0),
             );

@@ -45,26 +45,18 @@
 
 use std::collections::{HashMap, HashSet};
 
-/// React `TableType` (`types/connection.ts:98`) — the relation kinds the
-/// catalog lists.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableTypeVm {
-    Table,
-    View,
-    MaterializedView,
-    SystemTable,
-}
-
-impl TableTypeVm {
-    /// The wire spelling (`relation.kind`).
-    pub fn wire_str(self) -> &'static str {
-        match self {
-            Self::Table => "table",
-            Self::View => "view",
-            Self::MaterializedView => "materializedView",
-            Self::SystemTable => "systemTable",
-        }
+crate::state_macros::named_enum! {
+    /// React `TableType` (`types/connection.ts:98`) — the relation kinds the
+    /// catalog lists.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TableTypeVm {
+        Table => "table",
+        View => "view",
+        MaterializedView => "materializedView",
+        SystemTable => "systemTable",
     }
+    /// The wire spelling (`relation.kind`).
+    pub fn wire_str;
 }
 
 /// React `TableInfo` (`types/connection.ts:113`) — one `listTables` row.
@@ -78,24 +70,17 @@ pub struct TableInfoVm {
     pub row_count: Option<u64>,
 }
 
-/// React `SchemaDiffTablePick['origin']` — the stable UI identity for
-/// source/target metadata rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TablePickOriginVm {
-    Both,
-    SourceOnly,
-    TargetOnly,
-}
-
-impl TablePickOriginVm {
-    /// The React literal spellings.
-    pub fn wire_str(self) -> &'static str {
-        match self {
-            Self::Both => "both",
-            Self::SourceOnly => "source-only",
-            Self::TargetOnly => "target-only",
-        }
+crate::state_macros::named_enum! {
+    /// React `SchemaDiffTablePick['origin']` — the stable UI identity for
+    /// source/target metadata rows.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum TablePickOriginVm {
+        Both => "both",
+        SourceOnly => "source-only",
+        TargetOnly => "target-only",
     }
+    /// The React literal spellings.
+    pub fn wire_str;
 }
 
 /// React `SchemaDiffTablePick` (`schemaDiffTableNames.ts:41`).

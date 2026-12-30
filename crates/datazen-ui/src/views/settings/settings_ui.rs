@@ -28,30 +28,20 @@
 //!
 //! The switch knob's CSS shadow is not yet implemented.
 
-use crate::ui::field::TextField;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, Color, El, TextStyle};
-use rune_kit::Kit;
+use rune::Color;
 
 use crate::ui::palette;
 use crate::views::settings::setting_hint::SettingHint;
 
-/// The scroll surface and the input can share a fill. Keep a visible
-/// boundary at rest and leave the focus ring to the kit.
-pub(super) fn input<'a>(
-    k: &Kit,
-    key: &str,
-    label: &str,
-    edit: &'a rune::TextEdit,
-) -> TextField<'a> {
-    TextField::new(key, edit)
+/// Match the adjacent Select field. Focus changes the edge, never the fill.
+pub(super) fn input<'a>(key: &str, label: &str, edit: &'a rune::TextEdit) -> TextField<'a> {
+    TextField::standard(key, edit)
         .label(crate::i18n::t(label))
         .height(36.0)
-        .outlined(k, 8.0)
+        .pad_x(12.0)
 }
 
 pub(super) fn workflow_order_select(
@@ -97,6 +87,32 @@ pub(super) fn quote_policy_select(
 
 /// `text-sm leading-5` — 14/400 in a 20pt line box.
 const TEXT_SM: TextStyle = crate::ui::typography::BODY;
+
+/// Keep the listbox theme intact. Rune falls back to the neutral button
+/// shadow when the input elevation is empty, so clear both on this copy.
+pub(super) fn field_kit(kit: &Kit) -> Kit {
+    let mut field = kit.clone();
+    field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
+    field.elevation.button_neutral.clear();
+    field.ty.ui_compact = TEXT_SM;
+    field.c.icon_muted = kit.c.text_faint;
+    field
+}
+
+pub(super) fn select_trigger(
+    select: crate::ui::select::Select,
+    field: &Kit,
+    layer: &mut Vec<El>,
+) -> El {
+    select
+        .build(field, layer)
+        .h(36.0)
+        .radius(9.0)
+        .border(1.0, field.c.border_base)
+        .pl(3.0)
+        .pr(8.0)
+}
+
 /// `min-h-9` — minimum height of the label column.
 const LABEL_MIN_HEIGHT: f32 = 36.0;
 /// `w-40` — the label column.
@@ -197,6 +213,42 @@ pub struct ToggleRow<'a> {
     pub disabled: bool,
 }
 
+impl<'a> ToggleRow<'a> {
+    pub(super) fn new(key: impl Into<String>, label: &'a str, checked: bool) -> Self {
+        Self {
+            key: key.into(),
+            label,
+            checked,
+            hint: None,
+            disabled: false,
+        }
+    }
+
+    crate::ui::setters! {
+        pub(super) hint: &'a str => Some;
+    }
+}
+
+// Native and embedded editor settings use identical labels and interaction keys.
+impl ToggleRow<'static> {
+    pub(super) fn table_prefix(checked: bool) -> Self {
+        Self::new(
+            "settings-completion-table-prefix",
+            t("settings.editorCompletionIncludeTablePrefix"),
+            checked,
+        )
+    }
+
+    pub(super) fn fk_prediction(checked: bool) -> Self {
+        Self::new(
+            "settings-toggle-enableFkPrediction",
+            t("settings.enableFkPrediction"),
+            checked,
+        )
+        .hint(t("settings.enableFkPredictionHint"))
+    }
+}
+
 /// `ToggleRow({ label, hint, checked, onChange, testId, disabled })`:
 /// the label left, the pill switch right. `on_change` fires only
 /// when enabled (the React click guard), with the **next** value.
@@ -272,6 +324,58 @@ pub fn toggle_row<S: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_inputs_match_the_select_before_and_after_focus_in_both_themes() {
+        use rune::{Env, Runtime, TextEdit};
+
+        for dark in [false, true] {
+            let k = crate::ui::kit::kit(dark);
+            let mut rt = Runtime::new(
+                (TextEdit::new(""), dark),
+                |(edit, dark): &(TextEdit, bool), _| {
+                    let k = crate::ui::kit::kit(*dark);
+                    let select = crate::ui::select::Select::new("rule-mode", &["Exact", "Regex"])
+                        .current(Some("Exact"))
+                        .on_toggle(|_: &mut (TextEdit, bool)| {})
+                        .width(100.0)
+                        .build(k, &mut Vec::new());
+                    let field = input("rule-value", "common.name", edit)
+                        .on_edit(|s: &mut (TextEdit, bool)| &mut s.0)
+                        .build(*dark);
+                    row().w_full().child(select).child(field.grow(1.0))
+                },
+                (320., 64.),
+                Env {
+                    system_dark: dark,
+                    scale: 1.0,
+                },
+            );
+            let check = |rt: &Runtime<(TextEdit, bool)>, border| {
+                let elements = rt.elements();
+                let find = |key: &str| {
+                    elements
+                        .iter()
+                        .find(|item| item.key.as_deref() == Some(key))
+                        .unwrap_or_else(|| panic!("missing {key}"))
+                };
+                let field = find("rule-value");
+                assert_eq!(field.fill, find("rule-mode-trigger").fill);
+                assert_eq!(field.fill, k.c.bg_base);
+                assert_ne!(field.fill, k.c.surface_base);
+                assert_eq!(field.border_color, Some(border));
+            };
+            rt.frame(0.0);
+            check(&rt, k.c.border_base);
+            let (x, y) = rt.find("rule-value").unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.02);
+            rt.frame(0.02);
+            assert!(rt.state.0.focused);
+            check(&rt, k.c.border_focus);
+        }
+    }
 
     #[test]
     fn the_geometry_is_the_react_literal() {

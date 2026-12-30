@@ -1,3 +1,4 @@
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
 use datazen_ui_api::native_transfer::{
@@ -273,10 +274,9 @@ fn field(
     dark: bool,
     projection: fn(&mut AppState) -> &mut TextEdit,
 ) -> El {
-    TextField::new(key, edit)
+    TextField::standard(key, edit)
         .height(36.0)
         .pad_x(10.0)
-        .radius(9.0)
         .placeholder(placeholder)
         .on_edit(projection)
         .build(dark)
@@ -387,10 +387,9 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .build(kit(dark), layer)
             .h(36.0)
     };
-    let batch = TextField::new("data-transfer-batch-size", &form.batch_size)
+    let batch = TextField::standard("data-transfer-batch-size", &form.batch_size)
         .height(36.0)
         .pad_x(10.0)
-        .radius(9.0)
         .label(t("transfer.batchSize"))
         .on_edit(|s: &mut AppState| &mut s.native_transfer.sql_file.batch_size)
         .build(dark);
@@ -409,8 +408,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     || draft.write_mode == TransferWriteMode::DropCreateInsert))
                 .then(|| {
                     row()
-                        .w_full()
-                        .min_w(0.0)
+                        .fit_width()
                         .gap(8.0)
                         .items_start()
                         .padding(8.0)
@@ -432,8 +430,7 @@ pub(super) fn mode(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                         .child(
                             col()
                                 .w(0.0)
-                                .min_w(0.0)
-                                .grow(1.0)
+                                .flex_width()
                                 .child(
                                     note(t("transfer.mapping.targetDefaultCollation"), dark).wrap(),
                                 )

@@ -4,7 +4,7 @@ use crate::data_grid::DataGrid;
 use crate::state_def::AppState;
 use crate::types::{Section, Tool};
 use crate::views::next_connection;
-use datazen_ui_api::{DesktopAdapter, WorkspaceApi};
+use datazen_ui_api::WorkspaceApi;
 use rune::{FileDialogOptions, FileDialogResult, Tx};
 
 impl AppState {

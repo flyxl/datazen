@@ -24,11 +24,9 @@
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
 
-use rune::{row, El, TextEdit};
+use rune::TextEdit;
 
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 /// A pair-bound editor over two text drafts.
 ///
@@ -84,7 +82,7 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
         let mut line = row().key(self.key.clone()).gap(4.0).center_y().min_w(0.0);
 
         line = line.child(
-            TextField::new(format!("{}-lower", self.key), self.lower)
+            TextField::standard(format!("{}-lower", self.key), self.lower)
                 .width(80.0)
                 .pad_x(8.0)
                 .placeholder(self.placeholder.clone())
@@ -96,20 +94,18 @@ impl<'a, S: 'static> FilterBetweenInput<'a, S> {
                 .key(format!("{}-connector", self.key)),
         );
         line = line.child(
-            TextField::new(format!("{}-upper", self.key), self.upper)
+            TextField::standard(format!("{}-upper", self.key), self.upper)
                 .width(80.0)
                 .pad_x(8.0)
                 .placeholder(self.placeholder)
                 .on_edit(self.on_upper)
                 .build(dark),
         );
-        if inverted {
-            line = line.child(
-                k.warning_text(self.inverted_label.clone(), k.ty.small)
-                    .key(format!("{}-inverted", self.key))
-                    .help(self.inverted_label),
-            );
-        }
+        line.push_if(inverted, || {
+            k.warning_text(self.inverted_label.clone(), k.ty.small)
+                .key(format!("{}-inverted", self.key))
+                .help(self.inverted_label)
+        });
         line
     }
 }

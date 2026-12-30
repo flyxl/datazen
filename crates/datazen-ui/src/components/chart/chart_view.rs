@@ -98,13 +98,11 @@
 //!   when an empty arm renders. This port evaluates the same chain before
 //!   the early returns, and everything downstream is identical.
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, El, ScrollSpec};
-use rune_kit::Kit;
+use rune::{el, ScrollSpec};
 
 use super::chart_canvas::{
     ChartCanvas, ChartConfig, ChartDataPoint, ChartField, ChartRenderer, ChartType,
@@ -112,9 +110,7 @@ use super::chart_canvas::{
 };
 use super::chart_empty_state::{ChartEmptyReason, ChartEmptyState};
 use super::chart_toolbar::{ChartToolbar, ExportFormat};
-use crate::i18n::t;
 use crate::icons::ICON_MINIMIZE_2;
-use crate::ui::kit::kit;
 
 /// The view root, React's `flex flex-1 flex-col min-h-0`.
 pub const ROOT_KEY: &str = "chart-view";
@@ -227,18 +223,7 @@ pub enum StatementCell {
     NonScalar,
 }
 
-/// Lean mirror of `ChartRecommendation`: the five fields
-/// `recommendationToConfig` copies. The full wire shape (confidence, reason)
-/// lives with the `datazen-ui-api` chart vocabulary (T090) and the
-/// `lib/chart/recommend.ts` track.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ChartRecommendation {
-    pub chart_type: ChartType,
-    pub x_axis: Option<String>,
-    pub y_axes: Vec<String>,
-    pub group_by: Option<String>,
-    pub aggregation: super::chart_canvas::AggregationType,
-}
+pub use datazen_ui_api::ChartRecommendation;
 
 /// Lean mirror of `lib/chart/transform.ts`'s `TransformResult` — the pivot
 /// output the renderers and this view consume. Owned by that lib task; the
@@ -481,10 +466,9 @@ impl<'a, S: 'static> ChartView<'a, S> {
         self
     }
 
-    /// React `onDataPointClick`, threaded to every non-overlay canvas.
-    pub fn on_data_point_click(mut self, f: impl Fn(&mut S, usize) + 'static) -> Self {
-        self.on_data_point_click = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React `onDataPointClick`, threaded to every non-overlay canvas.
+        on_data_point_click(&mut S, usize);
     }
 
     /// The AxisConfigurator slot (T300): an injected panel renders from
@@ -643,9 +627,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
     fn area(&self, k: &Kit, dark: bool, d: &Derived) -> El {
         let mut area = crate::ui::layout::split_column(AREA_KEY)
             .min_h(0.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }); // `overflow-y-auto`
+            .scroll(ScrollSpec::default()); // `overflow-y-auto`
         if d.show_empty_canvas {
             area = area.child(ChartEmptyState::new(ChartEmptyReason::NoConfig).build(dark));
         } else if d.show_split {
@@ -732,10 +714,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
 
     fn overlay(&self, k: &Kit, dark: bool, d: &Derived) -> El {
         let c = &k.c;
-        let mut close = close_button(k);
-        if let Some(on_close) = self.callbacks.on_close.clone() {
-            close = close.on_press(move |s: &mut S| on_close(s));
-        }
+        let close = close_button(k).on_optional_press(&self.callbacks.on_close);
         let overlay = col()
             .key(OVERLAY_KEY)
             // React `fixed inset-0 top-10 z-50`: pinned to the window's edges
@@ -826,7 +805,7 @@ impl<'a, S: 'static> ChartView<'a, S> {
                     .group_color(c.text_weak), // `hover:text-fg-secondary`
             );
         if let Some(on_export) = self.on_export.clone() {
-            button = button.on_press_tx(move |s: &mut S, tx| on_export(s, tx, format));
+            button = button.on_press(move |s: &mut S, tx: &mut rune::Tx| on_export(s, tx, format));
         }
         button
     }

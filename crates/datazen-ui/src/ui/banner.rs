@@ -43,6 +43,7 @@
 //! The dismiss control is focusable, labelled with the caller-supplied label,
 //! and runs its handler on press via `El::on_press`.
 
+use crate::ui::layout::Flexible;
 use rune::{col, icon, row, El};
 use rune_kit::Kit;
 
@@ -127,7 +128,7 @@ impl Banner {
             .selectable(true)
             .wrap_anywhere();
         let text_el = if is_row {
-            text_el.grow(1.0).min_w(0.0)
+            text_el.flex_width()
         } else {
             text_el
         };

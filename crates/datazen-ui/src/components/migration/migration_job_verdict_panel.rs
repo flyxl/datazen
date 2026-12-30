@@ -74,12 +74,8 @@
 
 use std::rc::Rc;
 
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::ui::badge::{Badge, BadgeTone};
 use crate::ui::copyable::CopyableError;
 
@@ -140,31 +136,23 @@ impl CancelDisposition {
     }
 }
 
-/// React `UncertaintyReason`. `None` returns no badge at all.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UncertaintyReason {
-    #[default]
-    None,
-    NoCheckpoint,
-    RecoveryRejected,
-    EffectOutcomeUnknown,
-    MissingEvidence,
-    ManualReviewRequired,
+crate::state_macros::named_enum! {
+    /// React `UncertaintyReason`. `None` returns no badge at all.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum UncertaintyReason {
+        #[default]
+        None => "none",
+        NoCheckpoint => "noCheckpoint",
+        RecoveryRejected => "recoveryRejected",
+        EffectOutcomeUnknown => "effectOutcomeUnknown",
+        MissingEvidence => "missingEvidence",
+        ManualReviewRequired => "manualReviewRequired",
+    }
+    /// Exact `data-uncertainty` value from React.
+    pub fn as_str;
 }
 
 impl UncertaintyReason {
-    /// Exact `data-uncertainty` value from React.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::NoCheckpoint => "noCheckpoint",
-            Self::RecoveryRejected => "recoveryRejected",
-            Self::EffectOutcomeUnknown => "effectOutcomeUnknown",
-            Self::MissingEvidence => "missingEvidence",
-            Self::ManualReviewRequired => "manualReviewRequired",
-        }
-    }
-
     /// Exact i18n key from React's `uncertaintyKey()`; `None` mounts no badge.
     pub fn key(self) -> Option<&'static str> {
         match self {
@@ -224,7 +212,7 @@ pub struct PlanInfo {
     pub selection_revision: Option<u64>,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The whole controlled panel. Fields mirror `MigrationJobVerdictPanelProps`;
     /// every optional string is passed through unchanged (all UI copy goes through
     /// `t()` with the exact React keys).
@@ -325,16 +313,14 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             .key(format!("{prefix}-cancel"))
             .wrap(),
         );
-        if vm.cancel_requested && !vm.cancel_acknowledged {
-            root = root.child(
-                k.warning_text(
-                    t("migration.cancel.unknownJob"),
-                    crate::ui::typography::BODY,
-                )
-                .key(format!("{prefix}-cancel-unknown-job"))
-                .wrap(),
-            );
-        }
+        root.push_if(vm.cancel_requested && !vm.cancel_acknowledged, || {
+            k.warning_text(
+                t("migration.cancel.unknownJob"),
+                crate::ui::typography::BODY,
+            )
+            .key(format!("{prefix}-cancel-unknown-job"))
+            .wrap()
+        });
 
         if let Some(progress) = vm.progress.as_ref() {
             let counts = format!(
@@ -363,16 +349,14 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
                 .key(format!("{prefix}-rows")),
         );
 
-        if vm.replayed {
-            root = root.child(
-                k.muted_text(
-                    t("migration.verdict.replayedReceipt"),
-                    crate::ui::typography::BODY,
-                )
-                .key(format!("{prefix}-replayed"))
-                .wrap(),
-            );
-        }
+        root.push_if(vm.replayed, || {
+            k.muted_text(
+                t("migration.verdict.replayedReceipt"),
+                crate::ui::typography::BODY,
+            )
+            .key(format!("{prefix}-replayed"))
+            .wrap()
+        });
 
         root = build_boundaries(root, k, &prefix, &vm);
 
@@ -392,24 +376,20 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
 
         root = build_recovery(root, k, &prefix, &vm);
 
-        if let Some(key) = verdict.uncertainty.key() {
-            root = root.child(
-                Badge::new(format!("{prefix}-uncertainty"), t(key))
-                    .tone(BadgeTone::Warning)
-                    .build(dark),
-            );
-        }
+        root.push_some(verdict.uncertainty.key(), |key| {
+            Badge::new(format!("{prefix}-uncertainty"), t(key))
+                .tone(BadgeTone::Warning)
+                .build(dark)
+        });
 
-        if verdict.requires_reconcile {
-            root = root.child(
-                k.warning_text(
-                    t("migration.verdict.requiresReconcile"),
-                    crate::ui::typography::BODY,
-                )
-                .key(format!("{prefix}-reconcile"))
-                .wrap(),
-            );
-        }
+        root.push_if(verdict.requires_reconcile, || {
+            k.warning_text(
+                t("migration.verdict.requiresReconcile"),
+                crate::ui::typography::BODY,
+            )
+            .key(format!("{prefix}-reconcile"))
+            .wrap()
+        });
 
         if let Some(message) = vm.error.as_ref() {
             let error_key = format!("{prefix}-error");
@@ -559,15 +539,13 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
     }
 
     if vm.recovery_verdict.is_some() {
-        if let Some(through) = vm.recovery_resume_through {
-            root = root.child(
-                k.muted_text(
-                    format!("{}: {}", t("migration.verdict.resumeThrough"), through),
-                    crate::ui::typography::BODY,
-                )
-                .key(format!("{prefix}-recovery-resume-through")),
-            );
-        }
+        root.push_some(vm.recovery_resume_through, |through| {
+            k.muted_text(
+                format!("{}: {}", t("migration.verdict.resumeThrough"), through),
+                crate::ui::typography::BODY,
+            )
+            .key(format!("{prefix}-recovery-resume-through"))
+        });
     }
     root
 }

@@ -1,13 +1,8 @@
 //! Shared manual-update card from React's `ManualUpdateSection` face.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
-
-use crate::i18n::t;
 use crate::views::settings::settings_ui::section_title;
 
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
@@ -30,9 +25,8 @@ impl<S: 'static> ManualUpdateSection<S> {
         }
     }
 
-    pub fn on_open_releases(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_open_releases = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_open_releases(&mut S, &mut Tx);
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -51,8 +45,8 @@ impl<S: 'static> ManualUpdateSection<S> {
         let mut open_releases =
             button::extra_large(t("settings.updater.openReleases"), ButtonVariant::Outline);
         if let Some(on_open_releases) = self.on_open_releases {
-            open_releases =
-                open_releases.on_press_tx(move |state: &mut S, tx| on_open_releases(state, tx));
+            open_releases = open_releases
+                .on_press(move |state: &mut S, tx: &mut rune::Tx| on_open_releases(state, tx));
         }
         section.child(
             crate::ui::layout::aligned_row("update-manual-actions", 12.0)

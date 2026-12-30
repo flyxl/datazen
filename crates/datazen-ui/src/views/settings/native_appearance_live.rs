@@ -1,4 +1,6 @@
-use crate::{types::Section, AppState};
+#[cfg(test)]
+use crate::types::Section;
+use crate::AppState;
 use rune::El;
 
 use super::appearance_section::{
@@ -8,7 +10,7 @@ use super::appearance_section::{
 const NATIVE_SCHEME_LISTBOX: usize = 0;
 
 fn active(state: &AppState) -> bool {
-    state.active == Section::Settings && state.settings_section() == "appearance"
+    state.in_settings_section("appearance")
 }
 
 fn set_listbox(state: &mut AppState, open: Option<usize>) {

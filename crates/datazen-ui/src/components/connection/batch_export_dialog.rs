@@ -38,21 +38,17 @@
 //! All colours, type and radii come from the kit palette; there are no raw
 //! colour literals here.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, El, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::el;
 
 use crate::components::connection::batch_export_parts::{
     FormatSelector, ModeOptions, OutputOptions, TableSelection,
 };
-use crate::i18n::t;
 use crate::icons::ICON_CHECK;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone, SpinnerVariant};
 
 /// React's `status` union: form / exporting / success / aborted.
@@ -304,11 +300,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 (height * 0.7).min((height - 136.0).max(0.0))
             });
         let mut dialog = Dialog::new(key, t("batchExport.title"))
-            .open(true)
-            .open_epoch(vm.open_epoch)
+            .open_at(vm.open_epoch)
             .width(512.0)
-            .fit()
-            .body_max_height(body_limit)
+            .fit_body(body_limit)
             .header_pad((18.0, 14.0))
             .body_pad((18.0, 14.0))
             .footer_pad((16.0, 10.0))
@@ -353,7 +347,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 Some(cb) => {
                     let press = cb.clone();
                     focused_enter(
-                        close.on_press_tx(move |s, tx| press(s, tx)),
+                        close.on_press(move |s: &mut _, tx: &mut rune::Tx| press(s, tx)),
                         button_key,
                         move |s, tx| cb(s, tx),
                     )
@@ -370,11 +364,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             } else {
                 t("export.cancelExport")
             };
-            let mut cancel = button::regular(label, ButtonVariant::Neutral)
-                .disabled(!exporting || vm.cancelling);
-            if let Some(cb) = self.callbacks.on_cancel_export.clone() {
-                cancel = cancel.on_press(move |s: &mut S| cb(s));
-            }
+            let cancel = button::regular(label, ButtonVariant::Neutral)
+                .disabled(!exporting || vm.cancelling)
+                .on_optional_press(&self.callbacks.on_cancel_export);
             buttons.push(cancel.build_keyed(k, format!("{key}-footer-cancel-export")));
         }
 
@@ -386,7 +378,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
             Some(cb) => {
                 let press = cb.clone();
                 focused_enter(
-                    cancel.on_press_tx(move |s, tx| press(s, tx)),
+                    cancel.on_press(move |s: &mut _, tx: &mut rune::Tx| press(s, tx)),
                     cancel_key,
                     move |s, tx| cb(s, tx),
                 )
@@ -420,7 +412,9 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                 let press = cb.clone();
                 let click_request = request.clone();
                 focused_enter(
-                    export.on_press_tx(move |s, tx| press(s, click_request.clone(), tx)),
+                    export.on_press(move |s: &mut _, tx: &mut rune::Tx| {
+                        press(s, click_request.clone(), tx)
+                    }),
                     export_key,
                     move |s, tx| cb(s, request.clone(), tx),
                 )
@@ -539,9 +533,7 @@ impl<'a, S: 'static> BatchExportDialog<'a, S> {
                             .font(k.ty.text_small)
                             .color(k.c.text_base),
                     );
-                if let Some(track) = track {
-                    col = col.child(track);
-                }
+                col.extend_children(track);
                 vec![col]
             }
             BatchExportStatus::Form => Vec::new(),

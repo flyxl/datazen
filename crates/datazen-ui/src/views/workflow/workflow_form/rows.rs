@@ -1,9 +1,7 @@
 //! The visual editor's variable rows and step cards.
 use super::command::command_fields;
 use super::*;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::field::FieldFrame;
 use rune_kit::TextArea;
 impl<'a, S: 'static> WorkflowForm<'a, S> {
     // ── variables ────────────────────────────────────────────────────────
@@ -174,7 +172,7 @@ fn variable_row<S: 'static>(
 
     // name input, w-[25%] → a 5/16 grow share of the row.
     var_row = var_row.child(
-        TextField::new(format!("{key}-name"), &var.name)
+        TextField::standard(format!("{key}-name"), &var.name)
             .disabled(name_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varName"))
@@ -235,7 +233,7 @@ fn variable_row<S: 'static>(
 
     // description input, w-[35%].
     var_row = var_row.child(
-        TextField::new(format!("{key}-description"), &var.description)
+        TextField::standard(format!("{key}-description"), &var.description)
             .disabled(metadata_locked)
             .height(INPUT_H)
             .placeholder(t("workflows.form.varDesc"))
@@ -322,7 +320,7 @@ fn step_card<S: 'static>(
 
     // step id input, `h-7 w-28`.
     head = head.child(
-        TextField::new(format!("{key}-id"), &step.id)
+        TextField::standard(format!("{key}-id"), &step.id)
             .disabled(
                 form.saved_steps
                     .iter()
@@ -495,8 +493,7 @@ fn step_card<S: 'static>(
                 .gap(4.0)
                 .child(muted_label(k, t("workflows.form.database")))
                 .child(
-                    TextField::new(format!("{key}-create-db"), &step.create_database_text)
-                        .outlined(k, k.radius.sm)
+                    TextField::standard(format!("{key}-create-db"), &step.create_database_text)
                         .height(INPUT_H)
                         .placeholder(t("workflows.form.databaseInherit"))
                         .on_edit(move |s: &mut S| {
@@ -587,7 +584,9 @@ fn step_card<S: 'static>(
                 .min_h(SQL_FRAME_H)
                 .child(
                     field
+                        .plain()
                         .build(k)
+                        .field_frame(k, step.sql.focused)
                         .key(format!("{key}-sql-input"))
                         .h(SQL_FRAME_H),
                 ),
@@ -606,7 +605,9 @@ fn step_card<S: 'static>(
                         None => panic!("step row {i} edits a draft that rebuilt"),
                     },
                 )
+                .plain()
                 .build(k)
+                .field_frame(k, step.prompt.focused)
                 .key(format!("{key}-prompt")),
         );
     }

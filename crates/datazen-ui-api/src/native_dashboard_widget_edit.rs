@@ -124,7 +124,7 @@ pub struct PreparedPendingQuery {
     pub sql: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScheduleGrant {
     pub expires_at: String,
     pub revoked: bool,

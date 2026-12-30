@@ -3,14 +3,13 @@
 use crate::components::query::query_execution_status::{
     CancelActionState, CancelCapability, QueryExecutionStatus, QueryExecutionStatusVm, QueryPhase,
 };
-use crate::i18n::t;
 use crate::icons;
+use crate::native_query_transactions::TransactionCommand;
 use crate::state_def::AppState;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
+use crate::ui::toolbar::{ToolbarButton, ToolbarButtonVariant};
 use crate::views::query::toolbar::refresh_completion_button;
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, Tx};
 use std::rc::Rc;
 
 use super::{native_explain, query_library, query_snippets_menu};
@@ -170,7 +169,7 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
     button
         .focusable(true)
         .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-        .on_press_tx(move |s: &mut AppState, tx| {
+        .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
             if pointer_owner.owns_current_query(s) && ready(s) {
                 s.format_query(tx);
             }
@@ -189,6 +188,58 @@ fn query_format_toolbar_button(state: &AppState, theme: tok::Theme, dark: bool) 
             }
             true
         })
+}
+
+fn command(key: &str, label: &str, glyph: &'static rune::Icon) -> ToolbarButton<AppState> {
+    ToolbarButton::new(key, label).icon(glyph).icon_only(true)
+}
+
+fn transaction_controls(
+    mut bar: El,
+    state: &AppState,
+    running: bool,
+    dark: bool,
+    theme: tok::Theme,
+) -> El {
+    if !state.desktop.supports_native_query_transactions() {
+        return bar;
+    }
+    use TransactionCommand::*;
+    let action = |command_type| {
+        let button = match command_type {
+            Begin => command("sql-tx-begin", t("query.beginTx"), &icons::ICON_PLAY),
+            Commit => command("sql-tx-commit", t("query.commitTx"), &icons::ICON_CHECK),
+            Rollback => command("sql-tx-rollback", t("query.rollbackTx"), &icons::ICON_X)
+                .variant(ToolbarButtonVariant::Danger),
+        };
+        button
+            .disabled(running)
+            .on_press(move |s| s.query_transaction(command_type))
+            .build(dark)
+            .size(28.0, 28.0)
+    };
+    if !state.selected_query_transaction_open() {
+        return bar.child(action(Begin));
+    }
+    bar = bar.child(
+        row()
+            .key("query-toolbar-transaction-divider")
+            .size(1.0, 16.0)
+            .fill(theme.separator)
+            .a11y_hidden(),
+    );
+    bar.child(action(Commit)).child(action(Rollback)).child(
+        row()
+            .key("query-in-transaction")
+            .role("status")
+            .label(t("query.inTransaction"))
+            .h(24.0)
+            .px(6.0)
+            .center_y()
+            .radius(4.0)
+            .fill(crate::ui::theme::colors(dark).accent.alpha(0.15))
+            .child(typography::label(theme, "TX".to_owned())),
+    )
 }
 
 fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Option<El>) -> El {
@@ -218,22 +269,12 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             cancel_state: CancelActionState::Available,
             ..Default::default()
         };
-        match QueryExecutionStatus::new()
+        QueryExecutionStatus::new()
             .vm(vm)
             .stop_key("sql-cancel")
-            .on_cancel(|state: &mut AppState| state.cancel_query())
+            .on_cancel(AppState::cancel_query)
             .build(dark)
-        {
-            Some(status) => status,
-            None => query_toolbar_icon(
-                RUN_KEY,
-                t("query.run"),
-                &icons::ICON_PLAY,
-                theme,
-                dark,
-                true,
-            ),
-        }
+            .unwrap_or(icon)
     } else if run_disabled {
         icon.disabled(true).layer_opacity(0.5)
     } else {
@@ -244,16 +285,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             ordinary_run,
         )
     };
-    let run_button = |key, label, glyph, disabled, run: fn(&mut AppState)| {
-        crate::ui::toolbar::ToolbarButton::<AppState>::new(key, label)
-            .icon(glyph)
-            .icon_only(true)
-            .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-            .disabled(disabled)
-            .on_press(run)
-            .build(dark)
-            .size(28.0, 28.0)
-    };
+    let render = |button: ToolbarButton<AppState>| button.build(dark).size(28.0, 28.0);
     let mut bar = row()
         .key("query-toolbar-content")
         .h_full()
@@ -263,15 +295,10 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         .children(database_picker)
         .child(run);
     if !running && (!state.desktop.supports_native_query_stop() || state.native_query_selected()) {
-        bar = bar.child(
-            crate::ui::toolbar::ToolbarButton::<AppState>::new("sql-cancel", t("common.cancel"))
-                .icon(&icons::ICON_X)
-                .icon_only(true)
-                .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-                .on_press(|s| s.cancel_query())
-                .build(dark)
-                .size(28.0, 28.0),
-        );
+        bar = bar.child(render(
+            command("sql-cancel", t("common.cancel"), &icons::ICON_X)
+                .on_press(AppState::cancel_query),
+        ));
     }
     if state.query_ask_enabled() || state.query_ask_available() {
         let label = if state.query_ask_enabled() {
@@ -279,12 +306,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         } else {
             t("query.executionStrategy.currentStatement")
         };
-        let button = crate::ui::toolbar::ToolbarButton::<AppState>::new(STRATEGY_KEY, label)
-            .icon(&icons::ICON_FILTER)
-            .icon_only(true)
-            .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-            .build(dark)
-            .size(28.0, 28.0)
+        let button = render(command(STRATEGY_KEY, label, &icons::ICON_FILTER))
             .help(format!("{}: {label}", t("query.executionStrategy.title")));
         if state.query_loading.is_none() && state.native_query.is_none() {
             let toggle = |s: &mut AppState, _: &mut rune::Tx| s.toggle_query_ask();
@@ -304,54 +326,35 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         || !state.has_query_shortcut_context()
         || state.sql.doc().trim().is_empty()
         || state.sql.composition().is_some();
-    let save = crate::ui::toolbar::ToolbarButton::<AppState>::new(
-        "editor-save-button",
-        t("query.close.saveFile"),
-    )
-    .icon(&icons::ICON_SAVE)
-    .icon_only(true)
-    .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-    .disabled(save_disabled)
-    .build(dark)
-    .size(28.0, 28.0);
+    const SAVE: &str = "editor-save-button";
+    let save =
+        render(command(SAVE, t("query.close.saveFile"), &icons::ICON_SAVE).disabled(save_disabled));
     bar = bar.child(if save_disabled {
         save
     } else {
-        let action = |state: &mut AppState, tx: &mut Tx| state.save_query_file(tx);
-        crate::ui::dialog::on_activate(save.focusable(true), "editor-save-button".into(), action)
+        crate::ui::dialog::on_activate(save.focusable(true), SAVE.into(), AppState::save_query_file)
     });
     if state.has_query_favorite_shortcut_context() {
-        bar = bar.child(
-            crate::ui::toolbar::ToolbarButton::<AppState>::new(
+        bar = bar.child(render(
+            command(
                 "editor-favorite-button",
                 t("hub.addFavorite"),
+                &icons::ICON_STAR,
             )
-            .icon(&icons::ICON_STAR)
-            .icon_only(true)
-            .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
             .disabled(save_disabled)
-            .on_press(|s| s.open_query_favorite())
-            .build(dark)
-            .size(28.0, 28.0),
-        );
+            .on_press(AppState::open_query_favorite),
+        ));
+    }
+    let mut nl2sql = command(
+        "query-nl2sql-toggle",
+        t("nl2sql.title"),
+        &icons::ICON_SPARKLES,
+    );
+    if state.query_nl2sql.visible {
+        nl2sql = nl2sql.variant(ToolbarButtonVariant::Secondary);
     }
     bar = bar
-        .child(
-            crate::ui::toolbar::ToolbarButton::<AppState>::new(
-                "query-nl2sql-toggle",
-                t("nl2sql.title"),
-            )
-            .icon(&icons::ICON_SPARKLES)
-            .icon_only(true)
-            .variant(if state.query_nl2sql.visible {
-                crate::ui::toolbar::ToolbarButtonVariant::Secondary
-            } else {
-                crate::ui::toolbar::ToolbarButtonVariant::Ghost
-            })
-            .on_press(|state| state.toggle_query_nl2sql())
-            .build(dark)
-            .size(28.0, 28.0),
-        )
+        .child(render(nl2sql.on_press(AppState::toggle_query_nl2sql)))
         .child(
             row()
                 .key("query-toolbar-format-divider")
@@ -410,12 +413,14 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
         });
     if state.desktop.supports_native_query_script() {
         let script_disabled = run_disabled || state.query_loading.is_some();
-        bar = bar.child(run_button(
-            "sql-run-script",
-            t("query.runSelectScript"),
-            &icons::ICON_CODE,
-            script_disabled,
-            AppState::run_query_script,
+        bar = bar.child(render(
+            command(
+                "sql-run-script",
+                t("query.runSelectScript"),
+                &icons::ICON_CODE,
+            )
+            .disabled(script_disabled)
+            .on_press(AppState::run_query_script),
         ));
     }
     if let Some((scope, label)) = state.query_tool_entry() {
@@ -426,82 +431,14 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             }
         };
         bar = bar.child(crate::ui::dialog::on_activate(
-            crate::ui::toolbar::ToolbarButton::<AppState>::new(KEY, &label)
-                .icon(&icons::ICON_TERMINAL)
-                .icon_only(true)
-                .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-                .build(dark)
-                .size(28.0, 28.0)
+            render(command(KEY, &label, &icons::ICON_TERMINAL))
                 .focusable(true)
                 .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark)),
             KEY.to_owned(),
             toggle,
         ));
     }
-    if state.desktop.supports_native_query_transactions() {
-        if state.selected_query_transaction_open() {
-            bar = bar
-                .child(
-                    row()
-                        .key("query-toolbar-transaction-divider")
-                        .size(1.0, 16.0)
-                        .fill(theme.separator)
-                        .a11y_hidden(),
-                )
-                .child(
-                    crate::ui::toolbar::ToolbarButton::<AppState>::new(
-                        "sql-tx-commit",
-                        t("query.commitTx"),
-                    )
-                    .icon(&icons::ICON_CHECK)
-                    .icon_only(true)
-                    .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-                    .disabled(running)
-                    .on_press(|s| s.query_transaction("Commit"))
-                    .build(dark)
-                    .size(28.0, 28.0),
-                )
-                .child(
-                    crate::ui::toolbar::ToolbarButton::<AppState>::new(
-                        "sql-tx-rollback",
-                        t("query.rollbackTx"),
-                    )
-                    .icon(&icons::ICON_X)
-                    .icon_only(true)
-                    .variant(crate::ui::toolbar::ToolbarButtonVariant::Danger)
-                    .disabled(running)
-                    .on_press(|s| s.query_transaction("Rollback"))
-                    .build(dark)
-                    .size(28.0, 28.0),
-                )
-                .child(
-                    row()
-                        .key("query-in-transaction")
-                        .role("status")
-                        .label(t("query.inTransaction"))
-                        .h(24.0)
-                        .px(6.0)
-                        .center_y()
-                        .radius(4.0)
-                        .fill(crate::ui::theme::colors(dark).accent.alpha(0.15))
-                        .child(typography::label(theme, "TX".to_owned())),
-                );
-        } else {
-            bar = bar.child(
-                crate::ui::toolbar::ToolbarButton::<AppState>::new(
-                    "sql-tx-begin",
-                    t("query.beginTx"),
-                )
-                .icon(&icons::ICON_PLAY)
-                .icon_only(true)
-                .variant(crate::ui::toolbar::ToolbarButtonVariant::Ghost)
-                .disabled(running)
-                .on_press(|s| s.query_transaction("Begin transaction"))
-                .build(dark)
-                .size(28.0, 28.0),
-            );
-        }
-    }
+    bar = transaction_controls(bar, state, running, dark, theme);
     // CodeMirror finds from its editor shortcut. Keep the same shortcut
     // reachable from the Native toolbar for users who discover actions by eye.
     let find_label = t("query.nativeFind.open");
@@ -518,7 +455,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
             .center()
             .radius(crate::ui::BUTTON_RADIUS)
             .child(rune::icon(&icons::ICON_SEARCH, 14.0).color(theme.text_secondary))
-            .on_press_tx(crate::sql_editor::find_dock::open),
+            .on_press(crate::sql_editor::find_dock::open),
     );
     let safe_mode_label = t("settings.safeMode");
     let safe_mode = (state.desktop.read_native_safe_mode().ok() == Some(true)).then(|| {

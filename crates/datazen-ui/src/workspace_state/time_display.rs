@@ -169,7 +169,7 @@ impl AppState {
             && self.effective_structured_filter().is_empty()
             && self.manual_sort_for_table(&owner.table).is_none()
             && self.effective_table_page_size(&owner.table) == size
-            && [25, 50, 100, 200, 500].contains(&size)
+            && crate::constants::PAGE_SIZE_OPTIONS.contains(&size)
             && self.table_page_size_owner(&owner.table).as_ref() == Some(owner)
             && self.is_canonical_file_engine(&attachment.engine)
             && attachment.connection == owner.connection

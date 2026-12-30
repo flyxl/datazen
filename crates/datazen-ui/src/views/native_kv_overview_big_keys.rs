@@ -1,8 +1,6 @@
 //! Redis overview key sample, rendered from the host's bounded memory report.
 use super::{AppState, KvWorkbench};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_kv::{KvOverviewBigKey, KvOverviewBigKeysStatus};
 use rune::{
     text,

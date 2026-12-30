@@ -22,23 +22,17 @@
 //! removal stage "drop when the structure editor host wires this table".
 
 use crate::ui::bind_action as emit;
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, TextEdit};
+use rune::TextEdit;
 use rune_kit::SortDir;
 
-use crate::i18n::t;
 use crate::icons::{ICON_TRASH, ICON_X};
 use crate::structure_editor::control_hints::{cap_enabled, CONTROL_DISABLED_KEY};
 use crate::structure_editor::{
     StructureCapabilities, StructureCapabilityFlag, StructureIndexDraft,
 };
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 pub const ROOT_KEY: &str = "structure-index-table";
@@ -237,15 +231,16 @@ fn index_row<S: 'static>(
         .cloned()
         .unwrap_or_else(|| TextEdit::new(draft.name.clone()));
 
-    let mut name_field = TextField::new(format!("structure-index-name-{}", draft.id), &name_edit)
-        .grow()
-        .min_width(120.0)
-        .text_style(k.ty.text_small)
-        .placeholder(if suggested.is_empty() {
-            "idx_name"
-        } else {
-            &suggested
-        });
+    let mut name_field =
+        TextField::standard(format!("structure-index-name-{}", draft.id), &name_edit)
+            .grow()
+            .min_width(120.0)
+            .text_style(k.ty.text_small)
+            .placeholder(if suggested.is_empty() {
+                "idx_name"
+            } else {
+                &suggested
+            });
     if let Some(edit) = edits.clone().filter(|_| can_edit) {
         let lens = edit.clone();
         let id = draft.id.clone();

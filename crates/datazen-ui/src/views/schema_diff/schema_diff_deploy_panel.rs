@@ -57,19 +57,13 @@
 //! bullet glyph in the kit stack); the status text keeps the wire
 //! vocabulary ('committed', not a translated label — React does the same).
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, El, TextEdit, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::copyable::CopyableError;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 // The wire vocabulary + the two pure helpers live in `commands/schema_diff`
@@ -308,18 +302,13 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
             .control_size(ControlSize::Regular) // React size="md"
             .disabled(disabled);
             if !disabled {
-                if let Some(deploy_cb) = &this.on_deploy {
-                    let deploy_cb = Rc::clone(deploy_cb);
-                    deploy = deploy.on_press(move |s: &mut S| deploy_cb(s));
-                }
+                deploy = deploy.on_optional_press(&this.on_deploy);
             }
             panel = panel.child(deploy.build_keyed(&k, "schema-diff-deploy"));
         }
 
         // --- The result receipt. ---
-        if let Some(result) = this.result {
-            panel = panel.child(this.result_box(&k, result));
-        }
+        panel.push_some(this.result, |result| this.result_box(&k, result));
 
         panel
     }
@@ -387,21 +376,17 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
         let mut row = layout::control_group(format!("{}-transaction-row", self.key), 8.0)
             .child(checkbox.build(k))
             .child(k.base_text(t("schemaDiff.useTransaction").to_owned(), type_sm()));
-        if readiness.transaction_required {
-            row = row.child(
-                k.muted_text(
-                    format!("({})", t("schemaDiff.transactionRequired")),
-                    type_xs(),
-                )
-                .key(format!("{}-required-hint", self.key)),
-            );
-        }
-        if !readiness.tx_supported {
-            row = row.child(
-                k.muted_text(format!("({})", t("schemaDiff.txUnsupported")), type_xs())
-                    .key(format!("{}-unsupported-hint", self.key)),
-            );
-        }
+        row.push_if(readiness.transaction_required, || {
+            k.muted_text(
+                format!("({})", t("schemaDiff.transactionRequired")),
+                type_xs(),
+            )
+            .key(format!("{}-required-hint", self.key))
+        });
+        row.push_if(!readiness.tx_supported, || {
+            k.muted_text(format!("({})", t("schemaDiff.txUnsupported")), type_xs())
+                .key(format!("{}-unsupported-hint", self.key))
+        });
         row
     }
 
@@ -424,8 +409,9 @@ impl<'a, S: 'static> SchemaDiffDeployPanel<'a, S> {
         dark: bool,
         confirm_edit: Option<Box<dyn FnOnce(TextField<'a>) -> TextField<'a>>>,
     ) -> El {
-        let mut field = TextField::new(format!("{}-confirm-input", self.key), self.confirm_text)
-            .placeholder(DESTRUCTIVE_CONFIRM_TOKEN);
+        let mut field =
+            TextField::standard(format!("{}-confirm-input", self.key), self.confirm_text)
+                .placeholder(DESTRUCTIVE_CONFIRM_TOKEN);
         if let Some(edit) = confirm_edit {
             field = edit(field);
         }

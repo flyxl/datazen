@@ -1,8 +1,6 @@
 //! Read-only, server-wide Redis slow log. The controller owns request identity.
 use super::{control, AppState};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_kv::KvSlowLogEntry;
 use rune::{
     col, row, text,
@@ -155,22 +153,14 @@ fn table(entries: &[KvSlowLogEntry], dark: bool) -> El {
         );
     }
     layout::flexible_column("native-kv-slowlog-x")
-        .min_h(0.0)
-        .grow(1.0)
+        .flex_height()
         .scroll_x()
         .child(
             col()
                 .w(widths.iter().sum())
-                .h_full()
-                .min_h(0.0)
+                .fit_height()
                 .child(header)
-                .child(
-                    layout::pane("native-kv-slowlog-y")
-                        .scroll(rune::ScrollSpec {
-                            stick_bottom: false,
-                        })
-                        .child(rows),
-                ),
+                .child(layout::scroll_pane("native-kv-slowlog-y").child(rows)),
         )
 }
 

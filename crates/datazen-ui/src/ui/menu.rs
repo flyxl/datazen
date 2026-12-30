@@ -31,23 +31,15 @@ pub enum Entry<S: 'static> {
     Label(String),
 }
 
-type SelectFn<S> = Box<dyn Fn(&mut S) + 'static>;
+type SelectFn<S> = Rc<dyn Fn(&mut S)>;
 type SelectTxFn<S> = Box<dyn Fn(&mut S, &mut Tx) + 'static>;
 type SubmenuFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
 type ScrimPointerMoveFn<S> = Rc<dyn Fn(&mut S, PointerEvent, &mut Tx) + 'static>;
 
-/// A menu item or submenu trigger.
+/// Only callbacks and nested entries depend on the final menu key and close policy.
 pub struct Item<S: 'static> {
-    label: String,
-    icon: Option<&'static Icon>,
-    lead: Option<El>,
-    shortcut: Option<String>,
-    badge: Option<String>,
-    description: Option<String>,
-    danger: bool,
-    checked: Option<bool>,
+    inner: rune_kit::MenuItem,
     submenu: Option<(Vec<Entry<S>>, bool)>,
-    state: Option<State>,
     disabled: bool,
     on_select: Option<SelectTxFn<S>>,
     on_submenu_change: Option<SubmenuFn<S>>,
@@ -56,33 +48,27 @@ pub struct Item<S: 'static> {
 impl<S: 'static> Item<S> {
     pub fn new(label: impl Into<String>) -> Self {
         Self {
-            label: label.into(),
-            icon: None,
-            lead: None,
-            shortcut: None,
-            badge: None,
-            description: None,
-            danger: false,
-            checked: None,
+            inner: rune_kit::MenuItem::new(label),
             submenu: None,
-            state: None,
             disabled: false,
             on_select: None,
             on_submenu_change: None,
         }
     }
 
-    crate::ui::setters! {
-        pub icon: &'static Icon => Some;
-        pub lead: El => Some;
-        pub checked: bool => Some;
-        pub state: State => Some;
-        pub shortcut: impl Into<String> => Into::into => Some;
-        pub badge: impl Into<String> => Into::into => Some;
-        pub description: impl Into<String> => Into::into => Some;
+    crate::ui::kit_methods! {
+        pub icon: &'static Icon;
+        pub lead: El;
+        pub checked: bool;
+        pub state: State;
+        pub shortcut: impl Into<String>;
+        pub badge: impl Into<String>;
+        pub description: impl Into<String>;
         pub danger: bool;
-        pub disabled: bool;
     }
+
+    // Apply disabled last so state(Hover) cannot reactivate a disabled item.
+    crate::ui::setters! { pub disabled: bool; }
 
     /// Make this item a submenu trigger with nested entries.
     pub fn submenu(mut self, entries: Vec<Entry<S>>, open: bool) -> Self {
@@ -105,48 +91,10 @@ impl<S: 'static> Item<S> {
         self
     }
 
-    fn into_kit(self, key: String, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuItem {
-        let Item {
-            label,
-            icon,
-            lead,
-            shortcut,
-            badge,
-            description,
-            danger,
-            checked,
-            submenu,
-            state,
-            disabled,
-            on_select,
-            on_submenu_change,
-        } = self;
-
-        let is_leaf = submenu.is_none();
-        let mut mi = rune_kit::MenuItem::new(label);
-
-        if let Some(icon) = icon {
-            mi = mi.icon(icon);
-        }
-        if let Some(lead) = lead {
-            mi = mi.lead(lead);
-        }
-        if let Some(shortcut) = shortcut {
-            mi = mi.shortcut(shortcut);
-        }
-        if let Some(badge) = badge {
-            mi = mi.badge(badge);
-        }
-        if let Some(description) = description {
-            mi = mi.description(description);
-        }
-        if danger {
-            mi = mi.danger(true);
-        }
-        if let Some(checked) = checked {
-            mi = mi.checked(checked);
-        }
-        if let Some((entries, open)) = submenu {
+    fn into_kit(self, key: String, close: Option<SelectFn<S>>) -> rune_kit::MenuItem {
+        let is_leaf = self.submenu.is_none();
+        let mut mi = self.inner.disabled(self.disabled);
+        if let Some((entries, open)) = self.submenu {
             let kit_entries = entries
                 .into_iter()
                 .enumerate()
@@ -156,12 +104,7 @@ impl<S: 'static> Item<S> {
                 .collect();
             mi = mi.submenu(kit_entries, open);
         }
-        if let Some(state) = state {
-            mi = mi.state(state);
-        }
-        mi = mi.disabled(disabled);
-
-        if let Some(change) = on_submenu_change.filter(|_| !is_leaf) {
+        if let Some(change) = self.on_submenu_change.filter(|_| !is_leaf) {
             let change_from_keyboard = change.clone();
             mi = mi.on_submenu(move |s: &mut S, open| change_from_keyboard(s, open));
             let submenu_key = format!("{key}-sub-menu");
@@ -171,21 +114,16 @@ impl<S: 'static> Item<S> {
                     tx.focus(submenu_key.clone(), true);
                 }
             });
-        } else if let Some(f) = on_select {
-            if is_leaf {
-                if let Some(close) = close {
-                    mi = mi.on_select_tx(move |s: &mut S, tx| {
-                        f(s, tx);
-                        close(s);
-                    });
-                } else {
-                    mi = mi.on_select_tx(f);
-                }
+        } else if let Some(f) = self.on_select {
+            if let Some(close) = close.filter(|_| is_leaf) {
+                mi = mi.on_select_tx(move |s: &mut S, tx| {
+                    f(s, tx);
+                    close(s);
+                });
             } else {
                 mi = mi.on_select_tx(f);
             }
         }
-
         mi
     }
 }
@@ -203,7 +141,7 @@ impl<S: 'static> Entry<S> {
         Entry::Label(label.into())
     }
 
-    fn into_kit(self, key: String, close: Option<Rc<dyn Fn(&mut S)>>) -> rune_kit::MenuEntry {
+    fn into_kit(self, key: String, close: Option<SelectFn<S>>) -> rune_kit::MenuEntry {
         match self {
             Entry::Item(item) => rune_kit::MenuEntry::item(item.into_kit(key, close)),
             Entry::Separator => rune_kit::MenuEntry::Separator,
@@ -214,13 +152,11 @@ impl<S: 'static> Entry<S> {
 
 pub struct Menu<S: 'static> {
     key: String,
-    trigger: Option<El>,
+    inner: rune_kit::Menu,
     entries: Vec<Entry<S>>,
     open: bool,
     min_width: Option<f32>,
     at: Option<(f32, f32)>,
-    placement: Option<Placement>,
-    gutter: Option<f32>,
     standard: bool,
     modal_scope: Option<String>,
     on_close: Option<SelectFn<S>>,
@@ -231,32 +167,35 @@ pub struct Menu<S: 'static> {
 
 impl<S: 'static> Menu<S> {
     pub fn new(key: impl Into<String>) -> Self {
+        let key = key.into();
+        Self::from_kit(rune_kit::Menu::new(&key), key, false)
+    }
+
+    fn from_kit(inner: rune_kit::Menu, key: String, context: bool) -> Self {
         Self {
-            key: key.into(),
-            trigger: None,
+            key,
+            inner,
             entries: Vec::new(),
             open: false,
             min_width: None,
             at: None,
-            placement: None,
-            gutter: None,
             standard: false,
             modal_scope: None,
             on_close: None,
             on_scrim_pointer_move: None,
             close_on_select: true,
-            context: false,
+            context,
         }
     }
 
-    crate::ui::setters! {
-        pub trigger: El => Some;
-        pub min_width: f32 => Some;
-        pub placement: Placement => Some;
-        /// The gap between the anchor and the panel (the kit's default is 6pt;
-        /// a dropdown with React's `mt-1` passes 4pt).
-        pub gutter: f32 => Some;
+    crate::ui::kit_methods! {
+        pub trigger: El;
+        pub placement: Placement;
+        /// The gap between the anchor and the panel.
+        pub gutter: f32;
     }
+
+    crate::ui::setters! { pub min_width: f32 => Some; }
 
     pub fn item(mut self, item: Item<S>) -> Self {
         self.entries.push(Entry::Item(item));
@@ -265,9 +204,7 @@ impl<S: 'static> Menu<S> {
 
     /// Append items in order. Equivalent to calling `item` repeatedly.
     pub fn items(mut self, items: impl IntoIterator<Item = Item<S>>) -> Self {
-        for item in items {
-            self.entries.push(Entry::Item(item));
-        }
+        self.entries.extend(items.into_iter().map(Entry::Item));
         self
     }
 
@@ -307,7 +244,7 @@ impl<S: 'static> Menu<S> {
     /// Called when the menu closes via Escape or an outside press, and (by default)
     /// after a leaf item is selected.
     pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Box::new(f));
+        self.on_close = Some(Rc::new(f));
         self
     }
 
@@ -319,73 +256,36 @@ impl<S: 'static> Menu<S> {
     }
 
     pub fn build(self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let Menu {
-            key,
-            trigger,
-            entries,
-            open,
-            min_width,
-            at,
-            placement,
-            gutter,
-            standard,
-            modal_scope,
-            on_close,
-            on_scrim_pointer_move,
-            close_on_select,
-            context,
-        } = self;
-
-        let close_rc = on_close.map(|f| Rc::new(f) as Rc<dyn Fn(&mut S)>);
-        let has_close = close_rc.is_some();
-        let close_for_items = if close_on_select {
-            close_rc.clone()
-        } else {
-            None
-        };
-
-        let mut menu = if context {
-            let point = at.map(|(x, y)| PointerPress { x, y });
-            let trigger = trigger.unwrap_or_else(|| rune::row());
-            let mut m = rune_kit::context_menu(&key, trigger, point);
-            if open && point.is_none() {
-                m = m.open(true);
-            }
-            m
-        } else {
-            let mut m = rune_kit::Menu::new(&key);
-            if let Some(trigger) = trigger {
-                m = m.trigger(trigger);
-            }
-            m = m.open(open);
-            if let Some((x, y)) = at {
-                m = m.at(x, y);
-            }
-            m
-        };
+        let has_close = self.on_close.is_some();
+        let close_for_items = self.on_close.clone().filter(|_| self.close_on_select);
+        // A secondary-press point opens a context menu even if the caller
+        // didn't explicitly set open. A dropdown always obeys its open flag.
+        let mut menu = self
+            .inner
+            .open(self.open || (self.context && self.at.is_some()));
+        if let Some((x, y)) = self.at {
+            menu = menu.at(x, y);
+        }
 
         // `standard()` resets the kit's default min_width, so it runs before an
         // explicit `min_width` override.
-        if standard {
+        if self.standard {
             menu = menu.standard();
         }
-        if let Some(w) = min_width {
+        if let Some(w) = self.min_width {
             menu = menu.min_width(w);
         }
-        if let Some(p) = placement {
-            menu = menu.placement(p);
-        }
-        if let Some(g) = gutter {
-            menu = menu.gutter(g);
-        }
         // Always wire Esc/outside dismissal to the close callback when provided.
-        if let Some(close) = close_rc {
+        if let Some(close) = self.on_close {
             menu = menu.on_close(move |s: &mut S| close(s));
         }
 
-        for (index, entry) in entries.into_iter().enumerate() {
-            menu = match entry.into_kit(format!("{key}-item{index}"), close_for_items.clone()) {
+        for (index, entry) in self.entries.into_iter().enumerate() {
+            menu = match entry
+                .into_kit(format!("{}-item{index}", self.key), close_for_items.clone())
+            {
                 rune_kit::MenuEntry::Item(item) => menu.item(*item),
+                rune_kit::MenuEntry::Custom(row) => menu.custom(row),
                 rune_kit::MenuEntry::Separator => menu.separator(),
                 rune_kit::MenuEntry::Label(label) => menu.group_label(label),
             };
@@ -393,8 +293,8 @@ impl<S: 'static> Menu<S> {
 
         let layer_start = layer.len();
         let trigger = menu.build(k, layer);
-        if open && has_close {
-            if let Some(on_pointer_move) = on_scrim_pointer_move {
+        if self.open && has_close {
+            if let Some(on_pointer_move) = self.on_scrim_pointer_move {
                 if let Some(scrim) = layer.get_mut(layer_start) {
                     let scrim = std::mem::replace(scrim, rune::el());
                     layer[layer_start] =
@@ -403,7 +303,7 @@ impl<S: 'static> Menu<S> {
                         });
                 }
             }
-            if let Some(scope) = modal_scope {
+            if let Some(scope) = self.modal_scope {
                 if let Some(surface) = layer.get_mut(layer_start + 1) {
                     let surface = std::mem::replace(surface, rune::el());
                     layer[layer_start + 1] = surface.modal_scope(scope);
@@ -421,8 +321,9 @@ pub fn context_menu<S: 'static>(
     trigger: El,
     point: Option<PointerPress>,
 ) -> Menu<S> {
-    let mut menu = Menu::new(key).trigger(trigger).open(point.is_some());
-    menu.context = true;
+    let key = key.into();
+    let inner = rune_kit::context_menu(&key, trigger, None);
+    let mut menu = Menu::from_kit(inner, key, true).open(point.is_some());
     if let Some(p) = point {
         menu = menu.at(p.x, p.y);
     }

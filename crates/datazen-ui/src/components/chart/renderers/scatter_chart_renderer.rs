@@ -88,13 +88,11 @@
 //! * The hit cells are `a11y_hidden` (a 1000-row chart would otherwise be a
 //!   wall of buttons); the legend entry is a plain labelled row.
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{canvas, col, el, row, text, Align, El, LineCap, Shape, Tx};
+use rune::{canvas, el, Align, LineCap, Shape};
 
 use super::super::chart_canvas::{
     ChartConfig, ChartDataPoint, ChartRenderContext, ChartRenderer, ChartType, ChartValue,
@@ -104,8 +102,6 @@ use super::super::chart_canvas::{
 /// re-exported so the scatter engine's callers wire it through this module.
 pub use super::series::FormatSeams;
 use super::series::{js_string, lean_y_domain, series_palette, to_number};
-use crate::ui::kit::{kit, KitBorder};
-use rune_kit::Kit;
 
 // ---- Keys -------------------------------------------------------------------
 
@@ -601,49 +597,30 @@ fn build_el<S: 'static>(
         .child(
             canvas(grid_shape(plan, k, ctx.config.show_grid))
                 .key(GRID_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
+                .cover_parent(),
         )
-        .child(
-            canvas(axes_shape(k))
-                .key(AXES_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
-        )
-        .child(
-            canvas(dots_shape(plan))
-                .key(DOTS_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
-        );
+        .child(canvas(axes_shape(k)).key(AXES_KEY).cover_parent())
+        .child(canvas(dots_shape(plan)).key(DOTS_KEY).cover_parent());
     if let Some(row) = hovered {
         if let Some(Some(point)) = plan.points.get(row) {
             plot = plot.child(
                 canvas(cursor_shape(*point, k))
                     .key(CURSOR_KEY)
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full(),
+                    .cover_parent(),
             );
         }
     }
 
     // The hit raster over everything painted.
     let clear_state = Rc::clone(state);
-    let mut zone = el()
-        .key(HIT_ZONE_KEY)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
+    let mut zone = el().key(HIT_ZONE_KEY).cover_parent().on_hover_change(
+        move |_s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 clear_state.borrow_mut().hovered = None;
                 tx.instant(); // recharts' tooltip unmounts at once
             }
-        });
+        },
+    );
     for r in 0..HIT_GRID {
         let mut grid_row = row()
             .key(format!("scatter-chart-hit-row-{r}"))

@@ -27,18 +27,10 @@
 //! the existing Rune key `import-password-input` so a later view binding can
 //! reuse it. All colours/types/radii come from `kit(dark)`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
+use rune::TextEdit;
 
 /// React `importFileDisplayName`: the last `/` or `\` segment of a path.
 pub fn import_file_display_name(path: &str) -> &str {
@@ -221,17 +213,15 @@ impl<S: 'static> ConnectionImportFields<S> {
         let mut root = layout::flexible_stack("connection-import-fields", 16.0);
 
         // React lines 33-35: the file-flow format hint (app flow hides it).
-        if !vm.app_import {
-            root = root.child(
-                k.faint_text(
-                    t("connShare.importFormatsHint"),
-                    TextStyle::new(12.0, 400.0).lh(19.5),
-                )
-                .key("import-formats-hint")
-                .min_w(0.0)
-                .wrap(),
-            );
-        }
+        root.push_if(!vm.app_import, || {
+            k.faint_text(
+                t("connShare.importFormatsHint"),
+                TextStyle::new(12.0, 400.0).lh(19.5),
+            )
+            .key("import-formats-hint")
+            .min_w(0.0)
+            .wrap()
+        });
 
         // React lines 37-67: the app-flow data path block.
         if vm.app_import {
@@ -252,10 +242,9 @@ impl<S: 'static> ConnectionImportFields<S> {
                     .key("import-data-path-label"),
             );
 
-            let mut path_field = TextField::new("import-data-path", &vm.data_path)
+            let mut path_field = TextField::standard("import-data-path", &vm.data_path)
                 .height(40.0)
                 .pad_x(4.0)
-                .framed(k, 8.0, k.c.bg_base)
                 .placeholder(t("connShare.dataPathPlaceholder"));
             // Use the component's own disabled state: it skips the `on_edit`
             // binding, so a busy field genuinely cannot take a caret (an
@@ -337,16 +326,13 @@ impl<S: 'static> ConnectionImportFields<S> {
         if vm.app_import || vm.selected_file.is_some() {
             let mut label = layout::aligned_row("import-password-label", 4.0)
                 .child(k.muted_text(t("connShare.password"), label_font));
-            if !vm.password_required {
-                label = label.child(
-                    typography::faint_caption(k, format!("({})", t("connShare.passwordOptional")))
-                        .key("import-password-optional"),
-                );
-            }
-            let mut pf = TextField::new("import-password-input", &vm.password)
+            label.push_if(!vm.password_required, || {
+                typography::faint_caption(k, format!("({})", t("connShare.passwordOptional")))
+                    .key("import-password-optional")
+            });
+            let mut pf = TextField::standard("import-password-input", &vm.password)
                 .height(40.0)
                 .pad_x(4.0)
-                .framed(k, 8.0, k.c.bg_base)
                 .secure()
                 .placeholder(t("connShare.passwordImportPlaceholder"));
             if vm.submitting {
@@ -373,8 +359,7 @@ impl<S: 'static> ConnectionImportFields<S> {
                 col()
                     .key("connection-import-error")
                     .role("alert")
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .radius(k.radius.md)
                     .fill(k.alpha(k.c.danger.fg, 0.10))
                     .border(1.0, k.alpha(k.c.danger.fg, 0.20))

@@ -57,17 +57,13 @@
 //! | failure screen / sentence / retry | `main-load-error`, `main-load-error-message`, `main-load-retry` |
 
 use crate::constants::*;
-use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::kit;
-use crate::ui::layout;
 use crate::ui::palette;
+use crate::ui::prelude::*;
 use crate::views::{connection_page, modal_layer, query_selected, running_execution_close_host};
 use rune::tok::type_;
-use rune::{col, text, Align, Cx, El};
-use rune_kit::ButtonVariant;
+use rune::{Align, Cx};
 
 /// The main window's root view: the React `MainPage` composition, branch by
 /// branch, over the chrome and dialog layer the shell already owns.
@@ -182,8 +178,7 @@ fn main_load_error_body(state: &AppState, dark: bool) -> El {
         .key("main-load-error")
         // React: `flex flex-1 flex-col items-center justify-center gap-4 px-6`.
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .center()
         .gap(16.0)
         .px(24.0)

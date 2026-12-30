@@ -5,18 +5,12 @@
 //! consuming layout space. Every control emits an [`IndexesAction`] through the
 //! injected host port; the SQL strings are pure helpers from the parent module.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{col, el, icon as rune_icon, row, text, El, Icon, ScrollSpec, TextStyle};
+use crate::ui::prelude::*;
+use rune::{el, icon as rune_icon, Icon, ScrollSpec};
 
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_CHECK, ICON_PLUS, ICON_TRASH};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, solid_danger};
+use crate::ui::kit::solid_danger;
 use crate::ui::select::Select;
-use rune_kit::{ButtonVariant, Kit};
 
 use super::{
     build_create_index_sql, build_drop_index_sql, emit, index_control, suggested_index_name,
@@ -88,9 +82,7 @@ pub fn build_create<S: 'static>(
     let k = kit(dark);
     layer.push(
         el().key("idx-create-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .fill(k.c.scrim)
             .a11y_hidden(),
     );
@@ -98,11 +90,10 @@ pub fn build_create<S: 'static>(
     // The name input is only editable when the host supplies a VM accessor;
     // without one it is a bound, disabled display (React's value is still read
     // for SQL generation).
-    let mut field = TextField::new("idx-name-input", &state.index_name)
+    let mut field = TextField::standard("idx-name-input", &state.index_name)
         .label(t("indexes.indexName"))
         .height(32.0)
         .text_style(k.ty.text_small)
-        .framed(k, 6.0, k.c.surface_base)
         .pad_x(8.0);
     if let Some(vm_edit) = vm_edit {
         let table = identity.table_name.clone();
@@ -126,9 +117,7 @@ pub fn build_create<S: 'static>(
         .min_h(0.0)
         .padding(8.0)
         .framed(k, 6.0, k.c.surface_base)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
     for column in &state.columns {
         let checked = state.selected_cols.iter().any(|c| c == &column.name);
         let order = state
@@ -167,12 +156,10 @@ pub fn build_create<S: 'static>(
                         dark,
                     )),
             );
-        if let Some(order) = order {
-            option = option.child(
-                typography::accent_caption(k, format!("#{order}"))
-                    .key(format!("idx-col-order-{}", column.name)),
-            );
-        }
+        option.push_some(order, |order| {
+            typography::accent_caption(k, format!("#{order}"))
+                .key(format!("idx-col-order-{}", column.name))
+        });
         let press = emit(
             &host.on_action,
             IndexesAction::ToggleColumn(column.name.clone()),
@@ -230,9 +217,7 @@ pub fn build_create<S: 'static>(
         .framed(k, 10.0, k.c.surface_base)
         .padding(21.0)
         .gap(12.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(
             k.base_text(t("common.newIndex"), TextStyle::new(16.0, 600.0).lh(24.0))
                 .key("idx-create-title"),
@@ -325,9 +310,7 @@ pub fn build_create<S: 'static>(
     });
     layer.push(
         el().key("idx-create-layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .padding(16.0)
             .center()
             .child(card),
@@ -347,9 +330,7 @@ pub fn build_delete<S: 'static>(
     let k = kit(dark);
     layer.push(
         el().key("idx-delete-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .fill(k.c.scrim)
             .a11y_hidden(),
     );
@@ -422,9 +403,7 @@ pub fn build_delete<S: 'static>(
     });
     layer.push(
         el().key("idx-delete-layer")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .padding(16.0)
             .center()
             .child(card),

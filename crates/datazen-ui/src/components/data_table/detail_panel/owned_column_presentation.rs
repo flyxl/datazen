@@ -1,9 +1,6 @@
 use std::rc::Rc;
 
-use rune::El;
-use rune_kit::Kit;
-
-use crate::i18n::t;
+use crate::ui::prelude::*;
 
 /// The migrated field-row action for opening the shared column display dialog.
 pub(super) fn build<S: 'static>(

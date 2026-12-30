@@ -21,17 +21,11 @@
 //! `-input` / `-browse`. ADB controls use the same `new-conn-adb-*` prefix.
 //! All strings come from the locale pack; no key is invented.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::label::Label;
 use crate::ui::path_input::PathInput;
 use crate::ui::select::Select;
@@ -292,13 +286,11 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
                     .build(dark),
             )
             .child(path.build(dark));
-        if !database_error.is_empty() {
-            path_block = path_block.child(
-                typography::error_caption(k, database_error)
-                    .key("new-conn-db-file-path-error")
-                    .wrap(),
-            );
-        }
+        path_block.push_if(!database_error.is_empty(), || {
+            typography::error_caption(k, database_error)
+                .key("new-conn-db-file-path-error")
+                .wrap()
+        });
 
         let mut root = layout::stack("new-conn-file-fields", 12.0)
             .child(path_block)
@@ -336,20 +328,16 @@ impl<'a, S: 'static> FileConnectionFields<'a, S> {
                     .on_press(act(FileFieldsAction::Pull)),
             );
         }
-        if !state.error.is_empty() {
-            root = root.child(
-                typography::error_caption(k, state.error.clone())
-                    .key("new-conn-adb-error")
-                    .wrap(),
-            );
-        }
-        if !state.success.is_empty() {
-            root = root.child(
-                k.success_text(state.success.clone(), k.ty.text_xsmall)
-                    .key("new-conn-adb-success")
-                    .wrap(),
-            );
-        }
+        root.push_if(!state.error.is_empty(), || {
+            typography::error_caption(k, state.error.clone())
+                .key("new-conn-adb-error")
+                .wrap()
+        });
+        root.push_if(!state.success.is_empty(), || {
+            k.success_text(state.success.clone(), k.ty.text_xsmall)
+                .key("new-conn-adb-success")
+                .wrap()
+        });
         root
     }
 }
@@ -363,10 +351,9 @@ fn build_package_section<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let filter_value = TextEdit::new(state.package_filter.text.clone());
-    let mut filter = TextField::new("new-conn-adb-package-filter", &filter_value)
+    let mut filter = TextField::standard("new-conn-adb-package-filter", &filter_value)
         .height(32.0)
         .pad_x(10.0)
-        .radius(k.radius.sm)
         .placeholder(t("newConn.adbSearchPackage"));
     if let Some(edit) = filter_edit {
         let edit = edit.clone();

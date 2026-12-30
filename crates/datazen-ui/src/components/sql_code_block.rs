@@ -226,10 +226,9 @@ impl<'a, S: 'static> SqlCodeBlock<'a, S> {
         }
     }
 
-    /// React's `onChange` prop: presence makes the block editable.
-    pub fn on_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onChange` prop: presence makes the block editable.
+        on_change(&mut S, String);
     }
 
     /// The wire that binds the editable surface to the host's state

@@ -17,7 +17,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::components::connection::connection_form_body::FormBodyVm;
-use crate::views::ai::model_profile_form::{ModelFormSelect, ModelProfileFormSlots};
+use crate::views::ai::model_profile_form::{
+    native_profile_slots, ModelFormSelect, ModelProfileFormSlots,
+};
 use crate::views::ai::use_model_profile_draft::{ModelProfileDraft, SaveRequest};
 use crate::views::onboarding::steps::import_step::ImportStepVm;
 use crate::views::onboarding::steps::manual_connection_step::ManualStepVm;
@@ -64,7 +66,7 @@ type Detect = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// same encrypted store Settings → AI edits (React's hook `onSave`).
 type AiSave = Box<dyn Fn(AiModelProfile) -> Result<(), ()>>;
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     struct Journey {
         state: WizardState = WizardState::initial(),
         save: Option<Save>,
@@ -392,8 +394,9 @@ fn done_step(s: &Journey, dark: bool) -> El {
 /// provider list is built-in. Only trusted loopback Ollama and the fixed
 /// official OpenAI catalog have explicit network actions.
 fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
-    ModelProfileFormSlots {
-        draft: |s| &s.ai_draft,
+    native_profile_slots! {
+        ai_draft;
+        reset_catalog: Journey::retire_catalog;
         draft_mut: |s| &mut s.ai_draft,
         open: |s| s.ai_open,
         set_open: |s, value| s.ai_open = value,
@@ -413,21 +416,10 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         },
         fetching_remote_models: |s| s.ai_catalog.pending == Some(false),
         remote_models: |s| &s.ai_catalog.models,
-        providers: |_| &[],
         validate_ok: |s| s.ai_catalog.reachable,
-        on_set_tab: |s, tab| s.ai_draft.tab = tab,
-        on_provider_change: |s, provider| {
-            s.retire_catalog();
-            s.ai_draft.handle_provider_change(provider, &[]);
-        },
-        on_protocol_change: |s, protocol| {
-            s.retire_catalog();
-            s.ai_draft.handle_protocol_change(&protocol);
-        },
         on_fetch_models: s
             .allows_catalog(false)
             .then_some(|s: &mut Journey| s.start_catalog(false)),
-        on_toggle_manual_model: |s| s.ai_draft.manual_model_input = !s.ai_draft.manual_model_input,
         on_model_change: |s, value| {
             s.invalidate_catalog_result();
             s.ai_draft.model = TextEdit::new(value);
@@ -435,26 +427,6 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         on_validate: s
             .allows_catalog(true)
             .then_some(|s: &mut Journey| s.start_catalog(true)),
-        on_apply_preset: |s, preset| {
-            s.retire_catalog();
-            s.ai_draft.apply_preset(preset);
-        },
-        on_egress_change: |s, value| s.ai_draft.set_gate_data_egress(value),
-        on_gate_max_sample_rows: |s, value| s.ai_draft.set_gate_max_sample_rows(value),
-        on_gate_max_tool_rounds: |s, value| s.ai_draft.set_gate_max_tool_rounds(value),
-        on_gate_api_retries: |s, value| s.ai_draft.set_gate_api_retries(value),
-        on_gate_max_tool_tokens: |s, value| s.ai_draft.set_gate_max_tool_tokens(value),
-        on_gate_max_tool_result_bytes: |s, value| s.ai_draft.set_gate_max_tool_result_bytes(value),
-        on_gate_max_tool_duration_secs: |s, value| {
-            s.ai_draft.set_gate_max_tool_duration_secs(value)
-        },
-        on_db_policy_change: |s, value| s.ai_draft.set_gate_db_tool_policy(value),
-        on_mcp_policy_change: |s, value| s.ai_draft.set_gate_mcp_tool_policy(value),
-        on_toggle_default: |s| s.ai_draft.is_default = !s.ai_draft.is_default,
-        on_toggle_sql_confirm: |s| {
-            s.ai_draft
-                .set_gate_require_sql_confirm(!s.ai_draft.safety_gate.require_sql_confirm)
-        },
         // The inline variant renders no action row of its own; the journey
         // footer's Finish is the primary action (the four stay wired to the
         // same handlers for the form's own confirm dialog).
@@ -462,13 +434,6 @@ fn ai_slots(s: &Journey) -> ModelProfileFormSlots<Journey> {
         on_save: finish_ai,
         on_cancel_high_risk: |s| s.ai_draft.show_high_risk_modal = false,
         on_confirm_high_risk: confirm_high_risk_ai,
-        name_edit: |s| &mut s.ai_draft.name,
-        api_key_edit: |s| &mut s.ai_draft.api_key,
-        endpoint_edit: |s| &mut s.ai_draft.endpoint,
-        model_edit: |s| &mut s.ai_draft.model,
-        max_tokens_edit: |s| &mut s.ai_draft.max_tokens,
-        cli_path_edit: |s| &mut s.ai_draft.local_cli_path,
-        cli_workspace_edit: |s| &mut s.ai_draft.local_cli_workspace,
     }
 }
 

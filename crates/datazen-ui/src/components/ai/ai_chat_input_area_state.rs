@@ -140,61 +140,22 @@ impl AiChatInputAreaState {
         &self.input.text
     }
 
-    /// The draft buffer, for the input field's edit binding.
-    pub fn input(&self) -> &TextEdit {
-        &self.input
-    }
-
-    pub fn is_streaming(&self) -> bool {
-        self.is_streaming
-    }
-
-    pub fn snapshot(&self) -> Option<&AiChatContextSnapshot> {
-        self.snapshot.as_ref()
-    }
-
-    pub fn loaded_skills(&self) -> &[AiLoadedSkill] {
-        &self.loaded_skills
-    }
-
-    pub fn injection(&self) -> Option<&AiInjection> {
-        self.injection.as_ref()
-    }
-
-    pub fn kv_key_name(&self) -> Option<&str> {
-        self.kv_key_name.as_deref()
-    }
-
-    pub fn pending_conflict(&self) -> Option<&AiPendingDraft> {
-        self.pending_conflict.as_ref()
-    }
-
-    pub fn egress_summary(&self) -> Option<&str> {
-        self.egress_summary.as_deref()
-    }
-
-    pub fn egress_database(&self) -> Option<&str> {
-        self.egress_database.as_deref()
-    }
-
-    pub fn egress_relaxed(&self) -> bool {
-        self.egress_relaxed
-    }
-
-    pub fn egress_has_context_files(&self) -> bool {
-        self.egress_has_context_files
-    }
-
-    pub fn context_items_count(&self) -> usize {
-        self.context_items_count
-    }
-
-    pub fn db_session_id(&self) -> Option<&str> {
-        self.db_session_id.as_deref()
-    }
-
-    pub fn database(&self) -> Option<&str> {
-        self.database.as_deref()
+    crate::state_macros::getters! {
+        /// The draft buffer, for the input field's edit binding.
+        pub input: &TextEdit => borrow;
+        pub is_streaming: bool;
+        pub snapshot: Option<&AiChatContextSnapshot> => as_ref;
+        pub loaded_skills: &[AiLoadedSkill] => borrow;
+        pub injection: Option<&AiInjection> => as_ref;
+        pub kv_key_name: Option<&str> => as_deref;
+        pub pending_conflict: Option<&AiPendingDraft> => as_ref;
+        pub egress_summary: Option<&str> => as_deref;
+        pub egress_database: Option<&str> => as_deref;
+        pub egress_relaxed: bool;
+        pub egress_has_context_files: bool;
+        pub context_items_count: usize;
+        pub db_session_id: Option<&str> => as_deref;
+        pub database: Option<&str> => as_deref;
     }
 
     /// React's `AiInput` send gate (`AiInput.tsx:70`): non-blank input

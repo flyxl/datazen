@@ -20,53 +20,39 @@
 use crate::support::chart_field_inference::{ChartField, InferredFieldType};
 use datazen_ui_api::{AggregationType, ChartType};
 
-/// React's `ChartRecommendation`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ChartRecommendation {
-    pub chart_type: ChartType,
-    pub xAxis: Option<String>,
-    pub yAxes: Vec<String>,
-    pub group_by: Option<String>,
-    pub aggregation: AggregationType,
-    /// React's confidence (0.5–0.9 in the cascade).
-    pub confidence: f64,
-    /// The i18n key of the reason line (`chart.recommend.*`).
-    pub reason: &'static str,
-}
+pub use datazen_ui_api::ChartRecommendation;
 
 /// `recommendChart(fields, rowCount)`: the first rule whose shape matches
 /// wins, exactly in React's order.
 pub fn recommend_chart(fields: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {
-    let numerics: Vec<&ChartField> = fields
-        .iter()
-        .filter(|f| f.inferred_type == InferredFieldType::Numeric)
-        .collect();
-    let datetimes: Vec<&ChartField> = fields
-        .iter()
-        .filter(|f| f.inferred_type == InferredFieldType::Datetime)
-        .collect();
-    let categoricals: Vec<&ChartField> = fields
-        .iter()
-        .filter(|f| f.inferred_type == InferredFieldType::Categorical)
-        .collect();
+    // Only the first three numeric columns, two categories and the
+    // first time field can affect the ordered recommendation rules.
+    let matching = |kind| {
+        fields
+            .iter()
+            .filter(move |field| field.inferred_type == kind)
+    };
+    let numerics: Vec<_> = matching(InferredFieldType::Numeric).take(3).collect();
+    let first = numerics.first()?;
+    let mut categories = matching(InferredFieldType::Categorical);
+    let series = || numerics.iter().map(|field| field.name.clone()).collect();
 
     // A datetime axis plus at least one numeric: a time series.
-    if !datetimes.is_empty() && !numerics.is_empty() {
+    if let Some(time) = matching(InferredFieldType::Datetime).next() {
         return Some(ChartRecommendation {
             chart_type: ChartType::Line,
-            xAxis: Some(datetimes[0].name.clone()),
-            yAxes: numerics.iter().take(3).map(|f| f.name.clone()).collect(),
+            x_axis: Some(time.name.clone()),
+            y_axes: series(),
             group_by: None,
             aggregation: AggregationType::None,
             confidence: 0.9,
-            reason: "chart.recommend.timeSeries",
+            reason: "chart.recommend.timeSeries".to_owned(),
         });
     }
 
     // A categorical axis plus at least one numeric: distribution or
     // comparison.
-    if !categoricals.is_empty() && !numerics.is_empty() {
-        let cat = categoricals[0];
+    if let Some(cat) = categories.next() {
         // React's `(cat.distinctCount ?? rowCount) / rowCount`; the port's
         // inference always fills the count.
         let distinct_ratio = cat.distinct_count as f64 / row_count as f64;
@@ -75,12 +61,12 @@ pub fn recommend_chart(fields: &[ChartField], row_count: usize) -> Option<ChartR
         if cat.distinct_count <= 8 && row_count <= 20 {
             return Some(ChartRecommendation {
                 chart_type: ChartType::Pie,
-                xAxis: Some(cat.name.clone()),
-                yAxes: vec![numerics[0].name.clone()],
+                x_axis: Some(cat.name.clone()),
+                y_axes: vec![first.name.clone()],
                 group_by: None,
                 aggregation: AggregationType::None,
                 confidence: 0.8,
-                reason: "chart.recommend.distribution",
+                reason: "chart.recommend.distribution".to_owned(),
             });
         }
 
@@ -88,42 +74,42 @@ pub fn recommend_chart(fields: &[ChartField], row_count: usize) -> Option<ChartR
         // there is one, aggregated when the axis is dense.
         return Some(ChartRecommendation {
             chart_type: ChartType::Bar,
-            xAxis: Some(cat.name.clone()),
-            yAxes: numerics.iter().take(3).map(|f| f.name.clone()).collect(),
-            group_by: categoricals.get(1).map(|f| f.name.clone()),
+            x_axis: Some(cat.name.clone()),
+            y_axes: series(),
+            group_by: categories.next().map(|f| f.name.clone()),
             aggregation: if distinct_ratio < 0.5 {
                 AggregationType::Sum
             } else {
                 AggregationType::None
             },
             confidence: 0.85,
-            reason: "chart.recommend.comparison",
+            reason: "chart.recommend.comparison".to_owned(),
         });
     }
 
     // Two numerics and nothing else: a correlation scatter.
-    if numerics.len() >= 2 && categoricals.is_empty() && datetimes.is_empty() {
+    if let Some(second) = numerics.get(1) {
         return Some(ChartRecommendation {
             chart_type: ChartType::Scatter,
-            xAxis: Some(numerics[0].name.clone()),
-            yAxes: vec![numerics[1].name.clone()],
+            x_axis: Some(first.name.clone()),
+            y_axes: vec![second.name.clone()],
             group_by: None,
             aggregation: AggregationType::None,
             confidence: 0.7,
-            reason: "chart.recommend.correlation",
+            reason: "chart.recommend.correlation".to_owned(),
         });
     }
 
     // One numeric over enough rows: a bare trend area.
-    if numerics.len() == 1 && row_count > 5 {
+    if row_count > 5 {
         return Some(ChartRecommendation {
             chart_type: ChartType::Area,
-            xAxis: None,
-            yAxes: vec![numerics[0].name.clone()],
+            x_axis: None,
+            y_axes: vec![first.name.clone()],
             group_by: None,
             aggregation: AggregationType::None,
             confidence: 0.5,
-            reason: "chart.recommend.trend",
+            reason: "chart.recommend.trend".to_owned(),
         });
     }
 
@@ -160,8 +146,8 @@ mod tests {
         ];
         let rec = recommend_chart(&fields, 30).unwrap_or_else(|| panic!("a rule fired"));
         assert_eq!(rec.chart_type, ChartType::Line);
-        assert_eq!(rec.xAxis.as_deref(), Some("day"));
-        assert_eq!(rec.yAxes, ["amount"]);
+        assert_eq!(rec.x_axis.as_deref(), Some("day"));
+        assert_eq!(rec.y_axes, ["amount"]);
         assert_eq!(rec.group_by, None);
         assert_eq!(rec.aggregation, AggregationType::None);
         assert_eq!(rec.confidence, 0.9);
@@ -188,7 +174,7 @@ mod tests {
             field("d", InferredFieldType::Numeric, 25),
         ];
         let rec = recommend_chart(&fields, 30).unwrap();
-        assert_eq!(rec.yAxes, ["a", "b", "c"]);
+        assert_eq!(rec.y_axes, ["a", "b", "c"]);
     }
 
     #[test]
@@ -199,8 +185,8 @@ mod tests {
         ];
         let rec = recommend_chart(&fields, 10).unwrap();
         assert_eq!(rec.chart_type, ChartType::Pie);
-        assert_eq!(rec.xAxis.as_deref(), Some("kind"));
-        assert_eq!(rec.yAxes, ["amount"]);
+        assert_eq!(rec.x_axis.as_deref(), Some("kind"));
+        assert_eq!(rec.y_axes, ["amount"]);
         assert_eq!(rec.confidence, 0.8);
         assert_eq!(rec.reason, "chart.recommend.distribution");
     }
@@ -238,8 +224,8 @@ mod tests {
         ];
         let rec = recommend_chart(&fields, 30).unwrap();
         assert_eq!(rec.chart_type, ChartType::Scatter);
-        assert_eq!(rec.xAxis.as_deref(), Some("x"));
-        assert_eq!(rec.yAxes, ["y"]);
+        assert_eq!(rec.x_axis.as_deref(), Some("x"));
+        assert_eq!(rec.y_axes, ["y"]);
         assert_eq!(rec.confidence, 0.7);
         assert_eq!(rec.reason, "chart.recommend.correlation");
     }
@@ -249,8 +235,8 @@ mod tests {
         let fields = vec![field("amount", InferredFieldType::Numeric, 25)];
         let rec = recommend_chart(&fields, 6).unwrap();
         assert_eq!(rec.chart_type, ChartType::Area);
-        assert_eq!(rec.xAxis, None);
-        assert_eq!(rec.yAxes, ["amount"]);
+        assert_eq!(rec.x_axis, None);
+        assert_eq!(rec.y_axes, ["amount"]);
         assert_eq!(rec.confidence, 0.5);
         assert_eq!(rec.reason, "chart.recommend.trend");
         // Five rows or fewer: not even the trend rule fires.

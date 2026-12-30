@@ -24,19 +24,13 @@
 //! `-clear-all`, `-reset-default`, `-summary`, `-error`, `-success`, `-aborted`,
 //! `-cancel-export`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Tx};
-use rune_kit::ButtonVariant;
-
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
-use crate::i18n::t;
 use crate::ui::bind_action as emit_action;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -50,24 +44,19 @@ pub struct ExportColumn {
     pub is_primary_key: bool,
 }
 
-/// React `ExportScope`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ExportScope {
-    #[default]
-    CurrentPage,
-    Selected,
-    EntireTable,
+crate::state_macros::named_enum! {
+    /// React `ExportScope`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ExportScope {
+        #[default]
+        CurrentPage => "current_page",
+        Selected => "selected",
+        EntireTable => "entire_table",
+    }
+    pub fn value;
 }
 
 impl ExportScope {
-    pub fn value(self) -> &'static str {
-        match self {
-            Self::CurrentPage => "current_page",
-            Self::Selected => "selected",
-            Self::EntireTable => "entire_table",
-        }
-    }
-
     pub fn from_value(value: &str) -> Self {
         match value {
             "selected" => Self::Selected,
@@ -405,9 +394,8 @@ pub(crate) fn build_tx<S: 'static>(
     let body_el = build_body(vm, &on_action, column_picker, dark, layer);
     let mut dialog = Dialog::new(ROOT, t("common.exportData"))
         .open(true)
-        .fit()
         .width(if vm.navigator { 576.0 } else { 480.0 })
-        .body_max_height(320.0)
+        .fit_body(320.0)
         .description(description)
         .child(layout::flexible_row(format!("{ROOT}-body")).child(body_el));
     let primary = if vm.navigator {
@@ -435,7 +423,7 @@ pub(crate) fn build_tx<S: 'static>(
         focused_enter(
             button::extra_large(label, variant)
                 .disabled(disabled)
-                .on_press_tx(press.clone())
+                .on_press(press.clone())
                 .build_keyed(k, &key),
             key,
             move |state, tx| {
@@ -526,13 +514,11 @@ fn build_body<S: 'static>(
         }
         _ => {}
     }
-    if vm.export_locked() {
-        body = body.child(
-            text(t("export.disabledByDriver"))
-                .key(format!("{ROOT}-locked").to_owned())
-                .wrap(),
-        );
-    }
+    body.push_if(vm.export_locked(), || {
+        text(t("export.disabledByDriver"))
+            .key(format!("{ROOT}-locked").to_owned())
+            .wrap()
+    });
 
     // Format select + disabled reasons.
     let options = vm.format_options();

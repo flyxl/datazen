@@ -2,21 +2,14 @@
 //! the host-owned VM from `document_connection_view.rs`; no state or IPC lives
 //! in this module. Keys mirror the React structure (see the main module docs).
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::{ICON_PLUS, ICON_REFRESH, ICON_TRASH};
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::ui::table::{CellValue, Column, DataTable, Row};
 
@@ -154,21 +147,18 @@ fn build_documents<S: 'static>(
         .key("doc-view-sidebar")
         .w(224.0)
         .shrink()
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .gap(8.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(rune::ScrollSpec::default());
     sidebar = sidebar.child(
         text(t("docView.databases"))
             .key("doc-view-databases")
             .color(k.c.text_muted)
             .wrap(),
     );
-    if vm.loading_databases {
-        sidebar = sidebar.child(loading_row("doc-view-db-loading", dark));
-    }
+    sidebar.push_if(vm.loading_databases, || {
+        loading_row("doc-view-db-loading", dark)
+    });
     for db in &vm.databases {
         let action = DocAction::SelectDb(db.clone());
         sidebar = sidebar.child(
@@ -186,7 +176,7 @@ fn build_documents<S: 'static>(
         );
     }
     sidebar = sidebar.child(
-        TextField::new(
+        TextField::standard(
             "doc-view-collection-search",
             &TextEdit::new(vm.collection_filter.clone()),
         )
@@ -203,14 +193,15 @@ fn build_documents<S: 'static>(
     if vm.collections_loading {
         sidebar = sidebar.child(loading_row("doc-view-collections-loading", dark));
     }
-    if !vm.collections_loading && vm.filtered_collections().is_empty() {
-        sidebar = sidebar.child(
+    sidebar.push_if(
+        !vm.collections_loading && vm.filtered_collections().is_empty(),
+        || {
             text(t("docView.noCollections"))
                 .key("doc-view-no-collections")
                 .color(k.c.text_muted)
-                .wrap(),
-        );
-    }
+                .wrap()
+        },
+    );
     for collection in vm.filtered_collections() {
         let action = DocAction::SelectCollection(collection.clone());
         sidebar = sidebar.child(
@@ -237,16 +228,12 @@ fn build_documents<S: 'static>(
     if let (Some(db), Some(collection)) = (vm.selected_db.as_ref(), vm.selected_collection.as_ref())
     {
         main = main.child(build_toolbar(vm, db, collection, on_action, filter, dark));
-        if !vm.filter_error.is_empty() {
-            main = main.child(
-                CopyableError::new("doc-view-filter-error", vm.filter_error.clone()).build::<S>(k),
-            );
-        }
-        if !vm.docs_error.is_empty() {
-            main = main.child(
-                CopyableError::new("doc-view-docs-error", vm.docs_error.clone()).build::<S>(k),
-            );
-        }
+        main.push_if(!vm.filter_error.is_empty(), || {
+            CopyableError::new("doc-view-filter-error", vm.filter_error.clone()).build::<S>(k)
+        });
+        main.push_if(!vm.docs_error.is_empty(), || {
+            CopyableError::new("doc-view-docs-error", vm.docs_error.clone()).build::<S>(k)
+        });
         let mut content = layout::full_row("doc-view-content")
             .flex_height()
             .min_w(0.0);
@@ -280,7 +267,7 @@ fn build_toolbar<S: 'static>(
 ) -> El {
     let k = kit(dark);
     let filter = filter.unwrap_or_else(|| {
-        TextField::new("doc-view-filter", &TextEdit::new(vm.filter_text.clone()))
+        TextField::standard("doc-view-filter", &TextEdit::new(vm.filter_text.clone()))
             .width(220.0)
             .shrink()
             .placeholder("{\"status\":\"paid\"}")
@@ -306,14 +293,12 @@ fn build_toolbar<S: 'static>(
         .child(filter)
         .child(apply)
         .children((!vm.host_read_only).then_some(insert));
-    if vm.result.is_some() {
-        toolbar = toolbar.child(
-            text(t("docView.docCount").replace("{count}", &vm.doc_count().to_string()))
-                .key("doc-view-doc-count")
-                .color(k.c.text_muted)
-                .wrap(),
-        );
-    }
+    toolbar.push_if(vm.result.is_some(), || {
+        text(t("docView.docCount").replace("{count}", &vm.doc_count().to_string()))
+            .key("doc-view-doc-count")
+            .color(k.c.text_muted)
+            .wrap()
+    });
     toolbar
 }
 
@@ -435,28 +420,20 @@ fn build_detail_editor<S: 'static>(
         .key("doc-view-detail")
         .w(420.0)
         .shrink()
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .gap(8.0)
         .child(header);
-    if !has_id && !vm.insert_mode {
-        detail = detail.child(
-            text(t("docView.noIdHint"))
-                .key("doc-view-detail-no-id")
-                .color(k.c.text_muted)
-                .wrap(),
-        );
-    }
-    if !vm.edit_error.is_empty() {
-        detail = detail.child(
-            CopyableError::new("doc-view-detail-error", vm.edit_error.clone()).build::<S>(k),
-        );
-    }
+    detail.push_if(!has_id && !vm.insert_mode, || {
+        text(t("docView.noIdHint"))
+            .key("doc-view-detail-no-id")
+            .color(k.c.text_muted)
+            .wrap()
+    });
+    detail.push_if(!vm.edit_error.is_empty(), || {
+        CopyableError::new("doc-view-detail-error", vm.edit_error.clone()).build::<S>(k)
+    });
     detail.child(editor.unwrap_or_else(|| {
-        layout::pane("doc-view-detail-edit")
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+        layout::scroll_pane("doc-view-detail-edit")
             .framed(k, k.radius.md, k.c.layer_01)
             .padding(8.0)
             .child(
@@ -501,7 +478,7 @@ fn build_queries<S: 'static>(
                 ),
         );
     root = root.child(editor.unwrap_or_else(|| {
-        TextField::new("doc-view-query-editor", &TextEdit::new(query.sql.clone()))
+        TextField::standard("doc-view-query-editor", &TextEdit::new(query.sql.clone()))
             .height(120.0)
             .disabled(true)
             .build(dark)
@@ -537,14 +514,15 @@ fn build_queries<S: 'static>(
                 .build(dark),
         );
     }
-    if query.results.is_empty() && !query.running && query.error.is_empty() {
-        root = root.child(
+    root.push_if(
+        query.results.is_empty() && !query.running && query.error.is_empty(),
+        || {
             layout::full_row("doc-view-query-hint")
                 .flex_height()
                 .center()
-                .child(text(t("docView.queryHint")).color(k.c.text_muted).wrap()),
-        );
-    }
+                .child(text(t("docView.queryHint")).color(k.c.text_muted).wrap())
+        },
+    );
     root
 }
 

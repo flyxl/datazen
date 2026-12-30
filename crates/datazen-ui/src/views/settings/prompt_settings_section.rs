@@ -51,26 +51,19 @@
 //! The multi-line editor and its vertical size belong to the current draft;
 //! resizing does not modify the text or its persisted override.
 
+use crate::ui::field::FieldFrame;
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{
-    col, el, icon, row, text, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx,
-};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::{el, text_input, Cursor, Phase, ScrollSpec, TextEdit};
 
 use crate::commands::ai::wire::{
     prompt_list_request, prompt_remove_override_request, prompt_set_override_request, PromptInfo,
     PromptOverrideEntry, PromptScenario, PromptSource,
 };
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
-use crate::i18n::t;
 use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::confirm_dialog::ConfirmKind;
-use crate::ui::kit::{kit, KitBorder};
-use crate::ui::layout;
 use crate::ui::select::Select;
 use crate::views::settings::setting_hint::SettingHint;
 use crate::views::settings::settings_ui::{plain_row, section_title};
@@ -340,10 +333,9 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         self
     }
 
-    /// The current draft's local height, not a save or an adapter operation.
-    pub fn on_resize_draft(mut self, f: impl Fn(&mut S, usize, f32) + 'static) -> Self {
-        self.on_resize_draft = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The current draft's local height, not a save or an adapter operation.
+        on_resize_draft(&mut S, usize, f32);
     }
 
     crate::ui::setters! {
@@ -431,12 +423,10 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         ));
 
         // The feedback line.
-        if let Some(key) = state.feedback(self.now) {
-            body = body.child(
-                k.success_text(t(key), TextStyle::new(12.0, 400.0))
-                    .key("prompt-settings-feedback"),
-            );
-        }
+        body.push_some(state.feedback(self.now), |key| {
+            k.success_text(t(key), TextStyle::new(12.0, 400.0))
+                .key("prompt-settings-feedback")
+        });
 
         // The scenario cards.
         let cards = state
@@ -580,11 +570,8 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
         let mut frame = layout::full_column("prompt-edit-system-frame")
             .h(height)
             .min_h(height)
-            .radius(k.radius.md)
-            .clip_rounded(k.radius.md)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base)
-            .focus_within_ring(2.0, 0.0, k.alpha(k.c.bg_accent, 0.25))
+            .field_frame(k, state.edit_system.focused)
+            .clip_rounded(crate::ui::field::FIELD_RADIUS)
             .child(viewport);
         if let Some(resize) = self
             .on_resize_draft
@@ -614,9 +601,8 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
     }
 
     fn form(&self, k: &Kit, scenario: &'static str, frame: El) -> El {
-        let primary = crate::ui::kit::accent_submit(k);
         let save = prompt_button(
-            &primary,
+            k,
             "prompt-edit-save".into(),
             t("common.save"),
             ButtonVariant::Submit,
@@ -668,9 +654,7 @@ impl<'a, S: 'static> PromptSettingsSection<'a, S> {
             .max_h(96.0)
             .radius(k.radius.sm)
             .fill(k.c.surface_weak)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(
                 // Put the padding inside the scrolling content so the
                 // final line can be scrolled fully into view.
@@ -759,8 +743,7 @@ fn prompt_source_badge(k: &Kit, scenario: &str, source: PromptSource) -> El {
         .child(
             styled_text(label, TextStyle::new(10.0, 500.0).lh(15.0), fg)
                 .key(format!("{key}-text"))
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate()
                 .a11y_hidden(),
         )

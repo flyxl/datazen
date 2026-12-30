@@ -356,8 +356,7 @@ pub(super) fn view(
             .font(rune::TextStyle::new(11.0, 600.0).lh(14.0).tracking(0.45))
             .text_case(rune::TextCase::Uppercase)
             .color(kit.c.text_base)
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_width()
             .truncate(),
     );
     let result = crate::ui::layout::flexible_stack("native-kv-overview-recent", 6.0);
@@ -392,7 +391,7 @@ pub(super) fn view(
     };
     let clear_button = super::control(clear_key, "Clear", clear_theme)
         .focus_ring(2.0, 0.0, kit.c.border_focus)
-        .on_press_tx(clear.clone());
+        .on_press(clear.clone());
     let heading = if state.waiting_control() {
         heading
     } else {
@@ -426,12 +425,11 @@ pub(super) fn view(
         .child(
             text(entry.key.clone())
                 .color(kit.c.text_base)
-                .min_w(0.0)
-                .grow(1.0)
+                .flex_width()
                 .truncate(),
         )
         .child(kit.muted_text(format!("{kind} · {db} · {age}"), type_::LABEL))
-        .on_press_tx(action.clone());
+        .on_press(action.clone());
         result = result.child(crate::ui::dialog::focused_enter(item, key, action));
     }
     result

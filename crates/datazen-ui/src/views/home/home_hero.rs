@@ -1,6 +1,7 @@
 //! The connections landing and the component preview share the same counts,
 //! driver icons, badge cap and accessible labels.
 
+use crate::ui::layout::Flexible;
 use rune::{col, rich, row, text, tok, Color, El, Span, TextStyle};
 
 use crate::components::db_type_badge::driver_badge;
@@ -96,8 +97,7 @@ pub(crate) fn render(vm: &HomeHeroVm, theme: tok::Theme, dark: bool, parity_layo
         .gap(16.0)
         .child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(4.0)
                 .child(
                     text(t("connWin.home.selectConnectionTitle"))

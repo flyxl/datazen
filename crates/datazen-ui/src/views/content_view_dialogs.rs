@@ -17,15 +17,12 @@
 //! `content-view-create-user-dialog`; each with `-body`, `-context`, `-cancel`,
 //! `-confirm`, plus React's `sql-file-execute` / `sql-file-status`.
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{El, TextEdit};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use crate::views::create_database_dialog::{
     build_snapshot as build_db_snapshot, AdminCreateAction, AdminCreateState, DB_SPEC,
 };
@@ -417,9 +414,8 @@ fn shell<S: 'static>(
         .unwrap_or_else(|| format!("{key}-context"));
     let mut dialog = Dialog::new(key, title)
         .open(true)
-        .fit()
         .width(480.0)
-        .body_max_height(280.0)
+        .fit_body(280.0)
         .child(
             crate::ui::layout::flexible_row(format!("{key}-body")).child(
                 crate::ui::typography::secondary_label(theme, context.to_owned())

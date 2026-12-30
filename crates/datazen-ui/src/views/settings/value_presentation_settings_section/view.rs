@@ -1,19 +1,13 @@
 //! Native display preferences, preview and editable rule list.
 use super::ValuePresentationSettingsSectionState as Section;
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::views::settings::settings_ui::input;
 use crate::views::settings::value_presentation_controls::{
     save_button, MenuRows, Menus, TEXT_SM, TEXT_SM_MEDIUM, TEXT_SM_SEMIBOLD,
 };
 use crate::views::settings::value_presentation_rule_editor::ValuePresentationRuleEditor;
 use crate::views::settings::value_presentation_section_helpers::format_preview_sample;
-use rune::{El, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
 
 use crate::views::settings::settings_ui::{plain_row, toggle_row, ToggleRow};
 /// `text-xs` — the descriptions and the mono rule match.
@@ -54,11 +48,10 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
         }
     }
 
-    /// `updateValuePresentationSettings(updater)` — the host runs
-    /// the rail.
-    pub fn on_save(mut self, f: impl Fn(&mut S, SavePlan) + 'static) -> Self {
-        self.on_save = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// `updateValuePresentationSettings(updater)` — the host runs
+        /// the rail.
+        on_save(&mut S, SavePlan);
     }
 
     /// The section (the border-top tail fragment).
@@ -137,13 +130,12 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             section = section.child(toggle_row::<S>(
                 k,
                 layer,
-                ToggleRow {
-                    key: "value-presentation-enable".to_owned(),
-                    label: t("settings.valuePresentation.enable"),
-                    hint: Some(t("settings.valuePresentation.enableHint")),
-                    checked: state.draft.enabled,
-                    disabled: false,
-                },
+                ToggleRow::new(
+                    "value-presentation-enable",
+                    t("settings.valuePresentation.enable"),
+                    state.draft.enabled,
+                )
+                .hint(t("settings.valuePresentation.enableHint")),
                 on_change,
             ));
         }
@@ -175,7 +167,6 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
 
         if zone == TimeZoneKindChoice::Iana {
             let field = input(
-                k,
                 "value-presentation-iana-name",
                 "settings.valuePresentation.ianaName",
                 &state.iana_name,
@@ -202,12 +193,10 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
                     "settings.valuePresentation.ianaUnknown",
                 ),
             ] {
-                if invalid {
-                    block = block.child(
-                        k.error_text(t(label).to_owned(), TEXT_XS)
-                            .key("value-presentation-iana-error"),
-                    );
-                }
+                block.push_if(invalid, || {
+                    k.error_text(t(label).to_owned(), TEXT_XS)
+                        .key("value-presentation-iana-error")
+                });
             }
             section = section.child(plain_row(
                 k,
@@ -248,12 +237,10 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
             }
             InterpretationChoice::Native | InterpretationChoice::Text => None,
         };
-        if let Some(label) = badge {
-            preview_head = preview_head.child(
-                k.accent_text(t(label).to_owned(), TEXT_XS)
-                    .key("value-presentation-preview-unix-badge"),
-            );
-        }
+        preview_head.push_some(badge, |label| {
+            k.accent_text(t(label).to_owned(), TEXT_XS)
+                .key("value-presentation-preview-unix-badge")
+        });
         let result_line = match &preview {
             TimestampPreviewResult::Text { text: hit, .. } => typography::code(k, hit.clone()),
             TimestampPreviewResult::Unchanged { reason, .. } => {
@@ -297,12 +284,10 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
         section = section.child(self.rules_card(k, layer));
 
         // The error.
-        if let Some(error) = &state.error {
-            section = section.child(
-                k.error_text(error.clone(), TEXT_SM)
-                    .key("value-presentation-error"),
-            );
-        }
+        section.push_some(state.error.as_ref(), |error| {
+            k.error_text(error.clone(), TEXT_SM)
+                .key("value-presentation-error")
+        });
 
         // The footer.
         let label = if state.saving {
@@ -330,12 +315,10 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
         let mut footer = layout::aligned_row("value-presentation-footer", 8.0)
             .child(save)
             .child(reset);
-        if state.shows_saved() {
-            footer = footer.child(
-                k.success_text(t("settings.valuePresentation.saved").to_owned(), TEXT_XS)
-                    .key("value-presentation-saved"),
-            );
-        }
+        footer.push_if(state.shows_saved(), || {
+            k.success_text(t("settings.valuePresentation.saved").to_owned(), TEXT_XS)
+                .key("value-presentation-saved")
+        });
         section.child(footer)
     }
 

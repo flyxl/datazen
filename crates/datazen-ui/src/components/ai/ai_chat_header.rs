@@ -109,17 +109,13 @@
 use super::chat_actions::{activate, wire_button};
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{row, text, Color, El, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
+use crate::ui::prelude::*;
+use rune::Color;
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_BOOK_OPEN, ICON_HISTORY, ICON_MESSAGE_SQUARE, ICON_SHIELD, ICON_TRASH, ICON_WAND_SPARKLES,
 };
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::{
     ai_shield_cloud_strict, ai_shield_enterprise_balanced, ai_shield_local_trust,
 };
@@ -311,64 +307,22 @@ pub struct AiChatHeaderState {
 }
 
 impl AiChatHeaderState {
-    pub fn tab(&self) -> AiChatTab {
-        self.tab
-    }
-
-    pub fn session_history_open(&self) -> bool {
-        self.session_history_open
-    }
-
-    pub fn agent_mode(&self) -> AiAgentMode {
-        self.agent_mode
-    }
-
-    pub fn template_id(&self) -> &str {
-        &self.template_id
-    }
-
-    pub fn templates(&self) -> &[AiPromptTemplate] {
-        &self.templates
-    }
-
-    pub fn template_open(&self) -> bool {
-        self.template_open
-    }
-
-    pub fn profiles(&self) -> &[AiProfile] {
-        &self.profiles
-    }
-
-    pub fn active_profile_id(&self) -> &str {
-        &self.active_profile_id
-    }
-
-    pub fn profile_open(&self) -> bool {
-        self.profile_open
-    }
-
-    pub fn sharing(&self) -> bool {
-        self.sharing
-    }
-
-    pub fn can_share(&self) -> bool {
-        self.can_share
-    }
-
-    pub fn share_error(&self) -> Option<&str> {
-        self.share_error.as_deref()
-    }
-
-    pub fn session_migration_error(&self) -> Option<&str> {
-        self.session_migration_error.as_deref()
-    }
-
-    pub fn session_migration_success(&self) -> u32 {
-        self.session_migration_success
-    }
-
-    pub fn has_messages(&self) -> bool {
-        self.has_messages
+    crate::state_macros::getters! {
+        pub tab: AiChatTab;
+        pub session_history_open: bool;
+        pub agent_mode: AiAgentMode;
+        pub template_id: &str => borrow;
+        pub templates: &[AiPromptTemplate] => borrow;
+        pub template_open: bool;
+        pub profiles: &[AiProfile] => borrow;
+        pub active_profile_id: &str => borrow;
+        pub profile_open: bool;
+        pub sharing: bool;
+        pub can_share: bool;
+        pub share_error: Option<&str> => as_deref;
+        pub session_migration_error: Option<&str> => as_deref;
+        pub session_migration_success: u32;
+        pub has_messages: bool;
     }
 
     /// React's `setTab`.
@@ -974,14 +928,12 @@ impl<'a, S: 'static> AiChatHeader<'a, S> {
             .px(12.0)
             .py(4.0)
             .child(switch.build(k));
-        if !state.can_share {
-            row_el = row_el.child(
-                text(t("chat.shareEditor.unavailable"))
-                    .key("ai-share-editor-unavailable")
-                    .font(k.ty.text_xsmall)
-                    .color(k.c.text_muted.alpha(0.7)),
-            );
-        }
+        row_el.push_if(!state.can_share, || {
+            text(t("chat.shareEditor.unavailable"))
+                .key("ai-share-editor-unavailable")
+                .font(k.ty.text_xsmall)
+                .color(k.c.text_muted.alpha(0.7))
+        });
         if let Some(error) = state.share_error() {
             let message = t("chat.shareEditor.error").replacen("{error}", error, 1);
             row_el = row_el.child(
@@ -1003,7 +955,7 @@ fn divider(key: &str, fill: Color) -> El {
 
 /// A flexible spacer: React's `ml-auto` on the template select.
 fn el_spacer() -> El {
-    rune::el().key("ai-agent-mode-spacer").grow(1.0).min_w(0.0)
+    rune::el().key("ai-agent-mode-spacer").flex_width()
 }
 
 /// [`wire_button`] for callbacks that take one argument (the tab, the mode).

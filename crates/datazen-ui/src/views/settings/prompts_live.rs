@@ -9,10 +9,9 @@ use rune::{text, El, TextEdit, Tx};
 use super::prompt_settings_section::{
     scenario_key, PromptSettingsSection, PromptSettingsSectionState,
 };
-use crate::{
-    hooks::confirm_dialog::ConfirmDialogHost, i18n::t, state_def::AppState, types::Section,
-    ui::kit::kit,
-};
+#[cfg(test)]
+use crate::types::Section;
+use crate::{hooks::confirm_dialog::ConfirmDialogHost, i18n::t, state_def::AppState, ui::kit::kit};
 
 const UNAVAILABLE: &str = "Local prompt settings are unavailable.";
 
@@ -36,7 +35,7 @@ enum Pending {
 
 impl AppState {
     pub(crate) fn tick_native_prompts(&mut self, now: f64) -> bool {
-        let active = self.active == Section::Settings && self.settings_section() == "prompts";
+        let active = self.in_settings_section("prompts");
         self.prompt_settings.clock = now;
         if active != self.prompt_settings.mounted {
             self.prompt_settings.mounted = active;
@@ -200,7 +199,7 @@ impl AppState {
     }
 
     fn answer_native_prompt_reset(&mut self, epoch: u64, dialog: u64, ok: bool) {
-        if self.active != Section::Settings || self.settings_section() != "prompts" {
+        if !self.in_settings_section("prompts") {
             return;
         }
         let ui = &mut self.prompt_settings;
@@ -221,8 +220,7 @@ impl AppState {
 /// The window modal layer owns reset geometry and native Escape/focus handling.
 pub(crate) fn mount_reset_confirmation(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let ui = &state.prompt_settings;
-    if state.active != Section::Settings
-        || state.settings_section() != "prompts"
+    if !state.in_settings_section("prompts")
         || !ui.mounted
         || ui.pending.is_some()
         || ui.reset_plan.is_none()
@@ -264,8 +262,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     }
     let expected = ui.epoch;
     let ready = move |state: &AppState| {
-        state.active == Section::Settings
-            && state.settings_section() == "prompts"
+        state.in_settings_section("prompts")
             && state.prompt_settings.epoch == expected
             && state.prompt_settings.pending.is_none()
     };

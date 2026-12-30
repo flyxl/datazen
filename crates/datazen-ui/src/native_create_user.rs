@@ -15,7 +15,7 @@ use crate::{
     views::create_user_dialog::{CreateUserAction, CreateUserState},
 };
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct NativeCreateUser {
         pub(crate) dialog: CreateUserState = CreateUserState::default(),
         active: bool,

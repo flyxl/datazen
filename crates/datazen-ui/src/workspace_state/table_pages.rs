@@ -97,16 +97,21 @@ impl AppState {
         Some((owner.tab, owner.session, *read))
     }
 
+    /// Keep the rendered control, its toggle, and late selection events in sync.
+    pub(crate) fn table_page_size_editable(&self) -> bool {
+        self.table_loading.is_none()
+            && self.commit_loading.is_none()
+            && !self.grid.is_editing()
+            && self.grid.dirty_cells() == 0
+    }
+
     pub(crate) fn choose_table_page_size(&mut self, tab: u32, session: u32, read: u32, size: u32) {
-        if ![25, 50, 100, 200, 500].contains(&size)
+        if !crate::constants::PAGE_SIZE_OPTIONS.contains(&size)
             || self.active != Section::Workspace
             || self.table_view != TableView::Data
             || self.read_generation != read
-            || self.table_loading.is_some()
             || self.table_read_error.is_some()
-            || self.commit_loading.is_some()
-            || self.grid.is_editing()
-            || self.grid.dirty_cells() != 0
+            || !self.table_page_size_editable()
             || !self.grid.has_page()
         {
             return;
@@ -424,9 +429,12 @@ impl AppState {
             self.table_next_probe = Some(probe);
         }
     }
+    pub(crate) fn can_prev_table_page(&self) -> bool {
+        !self.table_page_size_change_in_flight() && self.grid.has_page() && self.grid.page() > 0
+    }
+
     pub fn prev_table_page(&mut self) {
-        if self.table_page_size_change_in_flight() || !self.grid.has_page() || self.grid.page() == 0
-        {
+        if !self.can_prev_table_page() {
             return;
         }
         self.table_page = self.table_page.saturating_sub(1);

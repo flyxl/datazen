@@ -293,7 +293,7 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
             ink,
         ))
         .child(
-            TextField::new(INPUT, &editor.goto_input)
+            TextField::standard(INPUT, &editor.goto_input)
                 .height(24.0)
                 .width(120.0)
                 .label(label)
@@ -313,9 +313,9 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
                 .build(dark),
         )
         .child(
-            button(GO, go_label, ink)
-                .help(go_label)
-                .on_press_tx(move |state: &mut AppState, tx| finish(state, tx, &go, true)),
+            button(GO, go_label, ink).help(go_label).on_press(
+                move |state: &mut AppState, tx: &mut rune::Tx| finish(state, tx, &go, true),
+            ),
         )
         .child(
             crate::ui::button::hinted_action(CLOSE, close_label)
@@ -325,6 +325,8 @@ pub(super) fn panel(editor: &SqlEditor, ink: rune::Color, dark: bool) -> El {
                 .radius(crate::ui::BUTTON_RADIUS)
                 .hover(k.c.surface_raised)
                 .child(styled_text("×", editor_font(), ink).a11y_hidden())
-                .on_press_tx(move |state: &mut AppState, tx| finish(state, tx, &close, false)),
+                .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
+                    finish(state, tx, &close, false)
+                }),
         )
 }

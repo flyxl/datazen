@@ -13,20 +13,13 @@
 //! `conn-toolbar-kv-context-bar`. The pre-existing `toolbar-new-query` key is
 //! kept as a zero-size marker so older probes still find the new-query action.
 //!
-//! Driver-contributed KV slots and the four lucide glyphs missing from the
-//! icon registry (GitFork / Code2 / KeyRound / BookOpen / MessageSquare) cannot
-//! be reproduced here: the slot is represented by its keyed container only, and
-//! the closest registered glyph is used. No inline icon or colour literal is
-//! added. `compact` is a VM field (React measures with a ResizeObserver).
+//! `compact` is supplied by the VM or computed from the measured catalog toolbar.
 
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
 use rune::tok::{self, type_};
-use rune::{col, icon, row, El, Tx};
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_CONNECTIONS, ICON_DOWNLOAD, ICON_PANEL_LEFT_CLOSE, ICON_PANEL_LEFT_OPEN,
     ICON_PANEL_RIGHT_CLOSE, ICON_PANEL_RIGHT_OPEN, ICON_PLUS, ICON_SETTINGS, ICON_SPARKLES,
@@ -55,22 +48,12 @@ pub fn estimate_expanded_toolbar_width(
 
 /// React `contentToolbarExpandedMinWidth` — the exact left-button arithmetic.
 pub fn content_toolbar_expanded_min_width(vm: &ContentToolbarVm) -> f32 {
-    let mut left_buttons = 0usize;
-    if vm.show_new_query {
-        left_buttons += 1;
-    }
-    if vm.show_new_table {
-        left_buttons += 1;
-    }
-    if vm.show_er_diagram {
-        left_buttons += 1;
-    }
-    if vm.show_objects {
-        left_buttons += 2;
-    }
-    if vm.show_batch_export && vm.show_new_query {
-        left_buttons += 1;
-    }
+    // The width estimate budgets two buttons for object browsing and privileges.
+    let left_buttons = usize::from(vm.show_new_query)
+        + usize::from(vm.show_new_table)
+        + usize::from(vm.show_er_diagram)
+        + 2 * usize::from(vm.show_objects)
+        + usize::from(vm.can_export());
     let right_cluster = 120.0;
     let detail_toggle = if vm.detail_panel_applicable {
         36.0
@@ -121,15 +104,16 @@ pub struct ContentToolbarVm {
     pub new_query_aria: String,
     /// Section title shown at the left edge (existing `content-toolbar-title`).
     pub title: String,
-    /// The docs and AI buttons are React's always-on right cluster. The Rune
-    /// host has no docs-window / AI-chat adapter yet, so it leaves these false
-    /// to keep the existing focus order; the controlled component still
-    /// renders them for a view that wires the actions.
+    /// The host chooses which right-side actions are available.
     pub show_docs: bool,
     pub show_ai: bool,
 }
 
 impl ContentToolbarVm {
+    fn can_export(&self) -> bool {
+        self.show_batch_export && self.show_new_query
+    }
+
     /// React `showAiChat`: no relay (relational) or a KV panel with a key.
     pub fn show_ai_chat(&self) -> bool {
         self.kv_panel
@@ -138,80 +122,44 @@ impl ContentToolbarVm {
     }
 }
 
-type Action<S> = Rc<dyn Fn(&mut S)>;
 type ActionTx<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
-crate::defaults::state_with_defaults! {
-    struct Actions<S> {
-        new_query: Option<Action<S>>,
-        create_table: Option<Action<S>>,
-        er_diagram: Option<Action<S>>,
-        objects: Option<Action<S>>,
-        privileges: Option<Action<S>>,
-        batch_export: Option<ActionTx<S>>,
-        docs: Option<Action<S>>,
-        ai_chat: Option<Action<S>>,
-        detail: Option<Action<S>>,
-        detail_tx: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
-    }
-}
-
-/// Builder for the ported toolbar.
 pub struct ContentToolbar<'a, S: 'static> {
     vm: &'a ContentToolbarVm,
-    actions: Actions<S>,
+    callbacks: Callbacks<S>,
+    on_batch_export: Option<ActionTx<S>>,
+    detail_tx: Option<ActionTx<S>>,
+}
+
+crate::ui::callback_group! {
+    Callbacks<S> for ContentToolbar<'_, S> {
+        on_new_query(&mut S);
+        on_create_table(&mut S);
+        on_er_diagram(&mut S);
+        on_objects(&mut S);
+        on_privileges(&mut S);
+        on_docs(&mut S);
+        on_ai_chat(&mut S);
+        on_detail(&mut S);
+    }
 }
 
 impl<'a, S: 'static> ContentToolbar<'a, S> {
     pub fn new(vm: &'a ContentToolbarVm) -> Self {
         Self {
             vm,
-            actions: Actions::default(),
+            callbacks: Callbacks::default(),
+            on_batch_export: None,
+            detail_tx: None,
         }
     }
 
-    pub fn on_new_query(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.new_query = Some(Rc::new(f));
-        self
-    }
-    pub fn on_create_table(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.create_table = Some(Rc::new(f));
-        self
-    }
-    pub fn on_er_diagram(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.er_diagram = Some(Rc::new(f));
-        self
-    }
-    pub fn on_objects(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.objects = Some(Rc::new(f));
-        self
-    }
-    pub fn on_privileges(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.privileges = Some(Rc::new(f));
-        self
-    }
-    pub fn on_batch_export(self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_batch_export_tx(move |state, _| f(state))
-    }
-    pub(crate) fn on_batch_export_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.actions.batch_export = Some(Rc::new(f));
-        self
-    }
-    pub fn on_docs(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.docs = Some(Rc::new(f));
-        self
-    }
-    pub fn on_ai_chat(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.ai_chat = Some(Rc::new(f));
-        self
-    }
-    pub fn on_detail(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.actions.detail = Some(Rc::new(f));
-        self
+    crate::ui::tx_callbacks! {
+        on_batch_export() pub(crate) on_batch_export_tx;
     }
 
     pub(crate) fn on_detail_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.actions.detail_tx = Some(Rc::new(f));
+        self.detail_tx = Some(Rc::new(f));
         self
     }
 
@@ -251,190 +199,137 @@ impl<'a, S: 'static> ContentToolbar<'a, S> {
             bar = bar.border_sides([0.0, 0.0, 1.0, 0.0], palette.edge);
         }
 
-        if !vm.title.is_empty() {
-            bar = bar.child(
-                crate::ui::typography::secondary_label(theme, &vm.title)
-                    .key("content-toolbar-title"),
-            );
-        }
+        bar.push_if(!vm.title.is_empty(), || {
+            crate::ui::typography::secondary_label(theme, &vm.title).key("content-toolbar-title")
+        });
 
-        if vm.has_context_bar {
-            bar = bar.child(
-                row()
-                    .key("conn-toolbar-kv-context-bar")
-                    .label("kv-context-bar")
-                    .flex_width()
-                    .h(TOOLBAR_HEIGHT),
-            );
-        }
+        bar.push_if(vm.has_context_bar, || {
+            row()
+                .key("conn-toolbar-kv-context-bar")
+                .label("kv-context-bar")
+                .flex_width()
+                .h(TOOLBAR_HEIGHT)
+        });
 
-        if vm.show_new_query {
-            bar = bar.child(button(
+        let callbacks = self.callbacks;
+        bar.push_if(vm.show_new_query, || {
+            button(
                 &theme,
                 "conn-toolbar-new-query",
-                Some("toolbar-new-query"),
                 &vm.new_query_label,
                 &vm.new_query_aria,
                 &ICON_PLUS,
                 compact,
                 false,
                 primary,
-                &self.actions.new_query,
-            ));
-        }
-        if vm.show_new_table {
-            bar = bar.child(button(
-                &theme,
-                "content-toolbar-new-table",
-                None,
-                t("common.newTable"),
-                t("common.newTable"),
-                &ICON_TABLE,
-                compact,
-                false,
-                secondary,
-                &self.actions.create_table,
-            ));
-        }
-        if vm.show_er_diagram {
-            // React tags both the wrapper span and the inner button; the e2e
-            // helper queries the inner key.
-            let inner = button(
-                &theme,
+            )
+            .child(
+                col()
+                    .key("toolbar-new-query")
+                    .size(0.0, 0.0)
+                    .absolute(0.0, 0.0)
+                    .a11y_hidden(),
+            )
+            .on_optional_press(&callbacks.on_new_query)
+        });
+
+        let command = |key: &str, title: &str, glyph| {
+            let label = t(title);
+            button(&theme, key, label, label, glyph, compact, false, secondary)
+        };
+        bar.push_if(vm.show_new_table, || {
+            command("content-toolbar-new-table", "common.newTable", &ICON_TABLE)
+                .on_optional_press(&callbacks.on_create_table)
+        });
+        bar.push_if(vm.show_er_diagram, || {
+            // Keep the separate wrapper and activation keys for keyboard and e2e queries.
+            let diagram = command(
                 "content-toolbar-er-diagram-button",
-                None,
-                t("common.erDiagram"),
-                t("common.erDiagram"),
+                "common.erDiagram",
                 &crate::icons::ICON_GIT_FORK,
-                compact,
-                false,
-                secondary,
-                &self.actions.er_diagram,
-            );
-            bar = bar.child(row().key("content-toolbar-er-diagram").child(inner));
-        }
-        if vm.show_objects {
-            bar = bar.child(button(
-                &theme,
+            )
+            .on_optional_press(&callbacks.on_er_diagram);
+            row().key("content-toolbar-er-diagram").child(diagram)
+        });
+        bar.push_if(vm.show_objects, || {
+            command(
                 "content-toolbar-objects",
-                None,
-                t("objects.title"),
-                t("objects.title"),
+                "objects.title",
                 &ICON_CONNECTIONS,
-                compact,
-                false,
-                secondary,
-                &self.actions.objects,
-            ));
-        }
-        if self.actions.privileges.is_some() {
-            bar = bar.child(button(
-                &theme,
+            )
+            .on_optional_press(&callbacks.on_objects)
+        });
+        bar.push_if(callbacks.on_privileges.is_some(), || {
+            command(
                 "content-toolbar-privileges",
-                None,
-                t("privileges.title"),
-                t("privileges.title"),
+                "privileges.title",
                 &ICON_SETTINGS,
-                compact,
-                false,
-                secondary,
-                &self.actions.privileges,
-            ));
-        }
-        if vm.show_batch_export && vm.show_new_query {
-            let mut export = button::<S>(
-                &theme,
-                "conn-toolbar-export",
-                None,
-                t("batchExport.title"),
-                t("batchExport.title"),
-                &ICON_DOWNLOAD,
-                compact,
-                false,
-                secondary,
-                &None,
-            );
-            if let Some(action) = self.actions.batch_export {
-                let press = action.clone();
-                export = crate::ui::dialog::focused_enter(
-                    export.on_press_tx(move |state: &mut S, tx| press(state, tx)),
-                    "conn-toolbar-export".into(),
-                    move |state, tx| action(state, tx),
-                );
+            )
+            .on_optional_press(&callbacks.on_privileges)
+        });
+        bar.push_if(vm.can_export(), || {
+            const KEY: &str = "conn-toolbar-export";
+            let export = command(KEY, "batchExport.title", &ICON_DOWNLOAD);
+            match self.on_batch_export {
+                Some(action) => {
+                    crate::ui::dialog::on_activate(export, KEY.into(), move |state, tx| {
+                        action(state, tx)
+                    })
+                }
+                None => export,
             }
-            bar = bar.child(export);
-        }
+        });
 
-        if !vm.has_context_bar {
-            bar = bar.child(row().flex_width());
-        }
+        bar.push_if(!vm.has_context_bar, || row().flex_width());
 
-        if vm.show_docs {
-            bar = bar.child(button(
-                &theme,
+        // Trailing controls always show icons, including on wide screens.
+        let trailing = |key: &str, title: &str, glyph, active| {
+            button(&theme, key, title, title, glyph, true, active, None)
+        };
+        bar.push_if(vm.show_docs, || {
+            trailing(
                 "content-toolbar-docs",
-                None,
-                t("docs.openAiHelp"),
                 t("docs.openAiHelp"),
                 &ICON_TERMINAL,
-                true,
                 false,
-                None,
-                &self.actions.docs,
-            ));
-        }
-
-        if vm.show_ai && vm.show_ai_chat() {
-            // React keeps the visible "AI" label but sets `title` to the KV
-            // context tooltip whenever a KV panel relay is present.
-            let ai_title = if vm.kv_panel.is_some() {
+            )
+            .on_optional_press(&callbacks.on_docs)
+        });
+        bar.push_if(vm.show_ai && vm.show_ai_chat(), || {
+            let title = if vm.kv_panel.is_some() {
                 t("redis.ai.context.tooltip")
             } else {
                 "AI"
             };
-            bar = bar.child(button(
-                &theme,
-                "conn-toolbar-ai",
-                None,
-                "AI",
-                ai_title,
-                &ICON_SPARKLES,
-                true,
-                vm.ai_chat_open,
-                None,
-                &self.actions.ai_chat,
-            ));
-        }
-
-        if vm.detail_panel_applicable {
-            // DetailPanelToggle swaps its title with the open state.
-            let detail_title = if vm.detail_open {
-                t("detail.hide")
+            trailing("conn-toolbar-ai", title, &ICON_SPARKLES, vm.ai_chat_open)
+                .on_optional_press(&callbacks.on_ai_chat)
+        });
+        bar.push_if(vm.detail_panel_applicable, || {
+            let title = t(if vm.detail_open {
+                "detail.hide"
             } else {
-                t("detail.show")
+                "detail.show"
+            });
+            let glyph = match (self.detail_tx.is_some(), vm.detail_open) {
+                (true, true) => &ICON_PANEL_RIGHT_CLOSE,
+                (true, false) => &ICON_PANEL_RIGHT_OPEN,
+                (false, true) => &ICON_PANEL_LEFT_CLOSE,
+                (false, false) => &ICON_PANEL_LEFT_OPEN,
             };
-            let mut toggle = button(
-                &theme,
+            let toggle = trailing(
                 "content-toolbar-detail-toggle",
-                None,
-                detail_title,
-                detail_title,
-                match (self.actions.detail_tx.is_some(), vm.detail_open) {
-                    (true, true) => &ICON_PANEL_RIGHT_CLOSE,
-                    (true, false) => &ICON_PANEL_RIGHT_OPEN,
-                    (false, true) => &ICON_PANEL_LEFT_CLOSE,
-                    (false, false) => &ICON_PANEL_LEFT_OPEN,
-                },
-                true,
+                title,
+                glyph,
                 vm.detail_open,
-                None,
-                &self.actions.detail,
-            );
-            if let Some(action) = self.actions.detail_tx.clone() {
-                toggle = toggle.on_press_tx(move |state: &mut S, tx| action(state, tx));
+            )
+            .on_optional_press(&callbacks.on_detail);
+            match self.detail_tx {
+                Some(action) => {
+                    toggle.on_press(move |state: &mut S, tx: &mut rune::Tx| action(state, tx))
+                }
+                None => toggle,
             }
-            bar = bar.child(toggle);
-        }
+        });
         bar
     }
 }
@@ -448,17 +343,15 @@ struct ButtonPaint {
     border: rune::Color,
 }
 
-fn button<S: 'static>(
+fn button(
     theme: &tok::Theme,
     key: &str,
-    legacy_key: Option<&str>,
     label: &str,
     aria: &str,
     glyph: &'static rune::Icon,
     compact: bool,
     active: bool,
     paint: Option<ButtonPaint>,
-    action: &Option<Action<S>>,
 ) -> El {
     let mut el = crate::ui::button::action(key, aria)
         .h(32.0)
@@ -488,24 +381,12 @@ fn button<S: 'static>(
     } else if !active {
         el = el.hover(theme.hover);
     }
-    if !compact {
-        el = el.child(styled_text(
+    el.push_if(!compact, || {
+        styled_text(
             label,
             type_::LABEL,
             paint.map_or(theme.text, |p| p.foreground),
-        ));
-    }
-    if let Some(legacy) = legacy_key {
-        el = el.child(
-            col()
-                .key(legacy)
-                .size(0.0, 0.0)
-                .absolute(0.0, 0.0)
-                .a11y_hidden(),
-        );
-    }
-    if let Some(action) = action.clone() {
-        el = el.on_press(move |s: &mut S| action(s));
-    }
+        )
+    });
     el
 }

@@ -290,28 +290,13 @@ impl ColumnPresentationDialogState {
         }
     }
 
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub fn saving(&self) -> bool {
-        self.saving
-    }
-
-    pub fn enabling(&self) -> bool {
-        self.enabling
-    }
-
-    pub fn enable_error(&self) -> Option<&str> {
-        self.enable_error.as_deref()
-    }
-
-    pub fn save_requests(&self) -> &[ColumnPresentationSaveRequest] {
-        &self.save_requests
-    }
-
-    pub fn enable_requests(&self) -> &[ColumnPresentationEnableRequest] {
-        &self.enable_requests
+    crate::state_macros::getters! {
+        pub error: Option<&str> => as_deref;
+        pub saving: bool;
+        pub enabling: bool;
+        pub enable_error: Option<&str> => as_deref;
+        pub save_requests: &[ColumnPresentationSaveRequest] => borrow;
+        pub enable_requests: &[ColumnPresentationEnableRequest] => borrow;
     }
 
     /// Drain save intents after the host has decided how to persist them.

@@ -1,5 +1,6 @@
 //! Native Redis workbench layout and cached detail editor.
 use super::{control, folders, tools, tree, AppState, KvWorkbench, TextField, MAX_KEYS};
+use crate::ui::layout::Flexible;
 use rune::{
     col, row, text,
     tok::{self, type_},
@@ -127,7 +128,7 @@ pub(super) fn redis_workbench(
                         .center_y()
                         .gap(4.0)
                         .child(
-                            TextField::new("native-kv-pattern", &state.filter)
+                            TextField::standard("native-kv-pattern", &state.filter)
                                 .height(28.0)
                                 .width(72.0)
                                 .placeholder("Search keys")
@@ -230,12 +231,9 @@ pub(super) fn redis_workbench(
         .children(super::typed_create::status(state, theme));
     left = left.child(
         col()
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .w_full()
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(rune::ScrollSpec::default())
             .child(keys),
     );
 
@@ -255,9 +253,7 @@ pub(super) fn redis_workbench(
         } else {
             "native-kv-right-pane"
         })
-        .min_w(0.0)
-        .min_h(0.0)
-        .grow(1.0)
+        .flex_pane()
         .child(nav)
         .children(
             state
@@ -294,7 +290,7 @@ fn database_action(
     theme: tok::Theme,
     action: impl Fn(&mut AppState, &mut rune::Tx) + Copy + 'static,
 ) -> El {
-    control(key, label, theme).on_press_tx(action).on_key({
+    control(key, label, theme).on_press(action).on_key({
         let key = key.to_owned();
         move |s: &mut AppState, event, tx| {
             if tx.focused() != Some(key.as_str()) || event.mods != rune::Mods::default() {
@@ -408,9 +404,7 @@ fn database_actions(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     crate::ui::layout::flexible_stack("native-kv-db-actions", 6.0)
         .padding(8.0)
         .max_h(160.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .fill(kit.c.layer_01)
         .border_sides([0.0, 0.0, 1.0, 0.0], kit.c.border_base)
         .child(toolbar)

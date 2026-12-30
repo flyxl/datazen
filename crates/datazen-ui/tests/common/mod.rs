@@ -990,12 +990,12 @@ impl DesktopAdapter for DashboardsJobHost {
 
 #[allow(dead_code)]
 pub fn glyph_ids(system: &mut rune::text::TextSystem, text: &str) -> Vec<u32> {
-    use parley::PositionedLayoutItem;
+    use rune::text::engine::PositionedItem;
     let layout = system.layout_rich(text, &[], datazen_ui::type_::LABEL, 2.0, None);
     let mut ids = Vec::new();
     for line in layout.lines() {
         for item in line.items() {
-            if let PositionedLayoutItem::GlyphRun(run) = item {
+            if let PositionedItem::GlyphRun(run) = item {
                 ids.extend(run.glyphs().map(|g| g.id));
             }
         }

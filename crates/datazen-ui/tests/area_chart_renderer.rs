@@ -13,18 +13,18 @@ use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::components::chart::renderers::area_chart_renderer::{
-    area_chart_plan, build_overlap_dash_map, compute_log_scale_hint, dashed_segments,
-    map_to_log_scale, renderer_factory, AreaChartRenderer, FormatSeams, AXES_KEY, DOTS_KEY,
-    GRID_KEY, HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_LABEL_PREFIX,
-    LEGEND_SWATCH_PREFIX, LEGEND_KEY, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY,
-    X_AXIS_KEY, Y_AXIS_KEY,
-};
 use datazen_ui::components::chart::chart_canvas::{
     renderer_note_key, ChartCanvas, ChartConfig, ChartDataPoint, ChartType, ChartValue,
     PlaceholderChartRenderer,
 };
 use datazen_ui::components::chart::log_scale_tooltip::CONTENT_KEY;
+use datazen_ui::components::chart::renderers::area_chart_renderer::{
+    area_chart_plan, build_overlap_dash_map, compute_log_scale_hint, dashed_segments,
+    map_to_log_scale, renderer_factory, AreaChartRenderer, FormatSeams, AXES_KEY, DOTS_KEY,
+    GRID_KEY, HIT_CELL_PREFIX, HIT_ZONE_KEY, LEGEND_ITEM_PREFIX, LEGEND_KEY, LEGEND_LABEL_PREFIX,
+    LEGEND_SWATCH_PREFIX, PLOT_KEY, ROOT_KEY, SERIES_KEY_PREFIX, TOOLTIP_KEY, X_AXIS_KEY,
+    Y_AXIS_KEY,
+};
 use datazen_ui::ui::kit::kit;
 
 fn env(dark: bool) -> Env {
@@ -194,7 +194,9 @@ fn runtime(sc: Scenario, size: (f32, f32)) -> Runtime<ChartState> {
         size,
         env(dark),
     );
-    for _ in 0..24 { rt.frame(1.0 / 60.0); }
+    for _ in 0..24 {
+        rt.frame(1.0 / 60.0);
+    }
     rt
 }
 
@@ -301,7 +303,10 @@ fn the_log_hint_maps_series_that_span_magnitudes_into_log10_space() {
     // YAxis tickFormatter = logTickFormatter: the compact seam saw 10^v (the
     // same round trip the engine computed, so the spelling is not the assert).
     let top = &plan.y_ticks[0];
-    assert!((top.value - 2000.0_f64.log10()).abs() < 1e-9, "top tick first");
+    assert!(
+        (top.value - 2000.0_f64.log10()).abs() < 1e-9,
+        "top tick first"
+    );
     let want_top = format!("c:{}", 10.0_f64.powf(2000.0_f64.log10()));
     assert_eq!(top.label, want_top);
     let seen = compact.borrow();
@@ -410,7 +415,10 @@ fn string_series_values_pass_the_ts_number_coercions_into_the_pipeline() {
     let mapped = map_to_log_scale(&nan_text, &series, 10.0);
     assert_eq!(mapped[0].get("a"), Some(&ChartValue::Text("n/a".into())));
     assert_eq!(mapped[0].get("__orig__a"), None, "v == null → continue");
-    assert_eq!(mapped[0].get("__orig__b"), Some(&ChartValue::Number(1000.0)));
+    assert_eq!(
+        mapped[0].get("__orig__b"),
+        Some(&ChartValue::Number(1000.0))
+    );
 }
 
 #[test]
@@ -439,12 +447,15 @@ fn a_time_domain_positions_points_by_epoch_and_ticks_by_the_configured_values() 
     ];
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into()); // the time axis reads the epoch column
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0];
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0]);
     let plan = area_chart_plan(&data, &cfg, &BTreeSet::new(), true, &seams);
 
     // X positions come from the epoch value scale, not the band index.
-    assert_eq!(plan.series[0].points, vec![Some([0.0, 0.75]), Some([0.75, 0.25])]);
+    assert_eq!(
+        plan.series[0].points,
+        vec![Some([0.0, 0.75]), Some([0.75, 0.25])]
+    );
     // Ticks come from config.timeTicks through the epoch seam.
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
     assert_eq!(labels, vec!["e:0", "e:50"]);
@@ -468,20 +479,32 @@ fn a_legend_press_hides_and_restores_a_series() {
     // Press the alpha legend entry → its area disappears, beta stays.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(engine.hidden_series().contains("a"), "engine owns the set");
-    assert!(!has_key(&rt, "area-chart-series-a"), "the hidden area is gone");
-    assert!(has_key(&rt, "area-chart-series-b"), "the other series stays");
+    assert!(
+        !has_key(&rt, "area-chart-series-a"),
+        "the hidden area is gone"
+    );
+    assert!(
+        has_key(&rt, "area-chart-series-b"),
+        "the other series stays"
+    );
     // React's formatter dims the hidden entry's name to 0.35.
     assert!(
         (element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity - 0.35).abs() < 1e-3,
         "the hidden label dims"
     );
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).opacity,
+        1.0
+    );
 
     // Press again → restored.
     click_key_center(&mut rt, &format!("{LEGEND_ITEM_PREFIX}a"));
     assert!(has_key(&rt, "area-chart-series-a"));
     assert!(engine.hidden_series().is_empty());
-    assert_eq!(element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity, 1.0);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).opacity,
+        1.0
+    );
 }
 
 #[test]
@@ -489,7 +512,10 @@ fn a_single_series_mounts_no_legend() {
     let mut cfg = config(&["a"]);
     cfg.chart_type = ChartType::Area;
     let rt = runtime(scenario(cfg, near_data()), (960.0, 640.0));
-    assert!(!has_key(&rt, LEGEND_KEY), "React gates the legend on multiSeries");
+    assert!(
+        !has_key(&rt, LEGEND_KEY),
+        "React gates the legend on multiSeries"
+    );
     assert!(has_key(&rt, "area-chart-series-a"));
 }
 
@@ -504,7 +530,12 @@ fn the_area_grid_and_axes_canvases_fill_the_plot_rect() {
         "a real plot region, got {plot:?}"
     );
 
-    for key in [GRID_KEY, AXES_KEY, "area-chart-series-a", "area-chart-series-b"] {
+    for key in [
+        GRID_KEY,
+        AXES_KEY,
+        "area-chart-series-a",
+        "area-chart-series-b",
+    ] {
         let r = element(&rt, key).rect;
         for i in 0..4 {
             assert!(
@@ -536,7 +567,11 @@ fn the_area_grid_and_axes_canvases_fill_the_plot_rect() {
     for w in ticks.windows(2) {
         assert!(w[0].rect[1] < w[1].rect[1], "ticks run top to bottom");
     }
-    assert_eq!(ticks[0].text.as_deref(), Some("25"), "the top tick is the domain max");
+    assert_eq!(
+        ticks[0].text.as_deref(),
+        Some("25"),
+        "the top tick is the domain max"
+    );
 
     // Legend entries: one per series.
     let items = keys_with(&rt, LEGEND_ITEM_PREFIX);
@@ -576,7 +611,10 @@ fn pressing_inside_a_data_point_rect_routes_its_row_index() {
     let c0 = element(&rt, &format!("{HIT_CELL_PREFIX}0")).rect;
     let c1 = element(&rt, &format!("{HIT_CELL_PREFIX}1")).rect;
     assert!((c0[2] - plot[2] * 0.5).abs() <= 1.0, "{c0:?} vs {plot:?}");
-    assert!((c1[0] - (c0[0] + c0[2])).abs() <= 1.0, "{c1:?} after {c0:?}");
+    assert!(
+        (c1[0] - (c0[0] + c0[2])).abs() <= 1.0,
+        "{c1:?} after {c0:?}"
+    );
     assert!((c0[1] - plot[1]).abs() <= 1.0 && (c0[3] - plot[3]).abs() <= 1.0);
     assert!(has_key(&rt, HIT_ZONE_KEY));
 }
@@ -590,17 +628,24 @@ fn hovering_a_row_mounts_the_log_scale_tooltip_and_leaving_clears_it() {
     sc.seams = Some(recording_seams(compact));
     let mut rt = runtime(sc, (960.0, 640.0));
 
-    assert!(!has_key(&rt, CONTENT_KEY), "no tooltip before the pointer arrives");
+    assert!(
+        !has_key(&rt, CONTENT_KEY),
+        "no tooltip before the pointer arrives"
+    );
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}1"));
     assert!(has_key(&rt, CONTENT_KEY), "T136's box is mounted");
 
     // The formatter arms: the __orig__ slot read back through the seam.
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-0").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-0")
+            .text
+            .as_deref(),
         Some("a : c:20")
     );
     assert_eq!(
-        element(&rt, "chart-log-scale-tooltip-item-1").text.as_deref(),
+        element(&rt, "chart-log-scale-tooltip-item-1")
+            .text
+            .as_deref(),
         Some("b : c:2000")
     );
 
@@ -626,7 +671,10 @@ fn hovering_a_row_mounts_the_plain_tooltip_and_the_active_dots() {
 
     assert!(!has_key(&rt, "area-chart-tooltip"));
     hover_key_center(&mut rt, &format!("{HIT_CELL_PREFIX}0"));
-    assert!(has_key(&rt, "area-chart-tooltip"), "the plain contentStyle box");
+    assert!(
+        has_key(&rt, "area-chart-tooltip"),
+        "the plain contentStyle box"
+    );
     assert_eq!(
         element(&rt, "area-chart-tooltip-item-0").text.as_deref(),
         Some("a : 10")
@@ -670,7 +718,9 @@ fn overlapping_series_get_dashes_and_distant_ones_stay_solid() {
     assert_eq!(m.get("b").and_then(|d| *d), None);
 
     // A single series never overlaps (React gates the map on multiSeries).
-    assert!(build_overlap_dash_map(&far, &["a".to_string()]).values().all(|d| d.is_none()));
+    assert!(build_overlap_dash_map(&far, &["a".to_string()])
+        .values()
+        .all(|d| d.is_none()));
 }
 
 #[test]
@@ -693,10 +743,7 @@ fn dash_patterns_cut_a_polyline_into_on_runs() {
     let elbow = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]];
     assert_eq!(
         dashed_segments(&elbow, &[2.0, 2.0]),
-        vec![
-            vec![[0.0, 0.0], [2.0, 0.0]],
-            vec![[4.0, 0.0], [4.0, 2.0]]
-        ]
+        vec![vec![[0.0, 0.0], [2.0, 0.0]], vec![[4.0, 0.0], [4.0, 2.0]]]
     );
 }
 
@@ -758,7 +805,7 @@ fn series_colours_come_from_the_kit_palette_in_order_and_wrap_at_five() {
         k.c.warning.fg,
         k.c.danger.fg,
         k.c.text_accent,
-        k.c.info.fg,    // i % 5 wraps
+        k.c.info.fg, // i % 5 wraps
         k.c.success.fg,
     ];
     for (i, (s, w)) in plan.series.iter().zip(want).enumerate() {
@@ -778,16 +825,23 @@ fn the_legend_reads_the_series_and_the_axes_take_the_recharts_defaults() {
     assert_eq!(item.role, "button", "the legend entry is a pressable");
     assert_eq!(item.label.as_deref(), Some("a"));
     assert_eq!(
-        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a")).text.as_deref(),
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}a"))
+            .text
+            .as_deref(),
         Some("a"),
         "the entry announces the series name"
     );
     assert_eq!(
-        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b")).text.as_deref(),
+        element(&rt, &format!("{LEGEND_LABEL_PREFIX}b"))
+            .text
+            .as_deref(),
         Some("b")
     );
     // The swatch is the series colour: colors[0] / colors[1] in order.
-    assert_eq!(element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a")).fill, k.c.info.fg);
+    assert_eq!(
+        element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a")).fill,
+        k.c.info.fg
+    );
     assert_eq!(
         element(&rt, &format!("{LEGEND_SWATCH_PREFIX}b")).fill,
         k.c.success.fg
@@ -831,7 +885,11 @@ fn the_dash_map_reads_the_log_mapped_rows_and_wires_the_pattern_into_the_plan() 
     );
     assert!(plan.log_hint.use_log, "1000/10 = 100 spans magnitudes");
     for s in &plan.series {
-        assert!(s.dash.is_none(), "on the mapped rows nothing overlaps: {:?}", s.key);
+        assert!(
+            s.dash.is_none(),
+            "on the mapped rows nothing overlaps: {:?}",
+            s.key
+        );
     }
 
     // The wiring: an overlapping pair really lands in the SeriesPlan —
@@ -844,7 +902,10 @@ fn the_dash_map_reads_the_log_mapped_rows_and_wires_the_pattern_into_the_plan() 
         true,
         &FormatSeams::default(),
     );
-    assert!(plan.series[0].dash.is_none(), "the first overlapping series stays solid");
+    assert!(
+        plan.series[0].dash.is_none(),
+        "the first overlapping series stays solid"
+    );
     assert_eq!(
         plan.series[1].dash,
         Some(&[8.0_f32, 4.0][..]),
@@ -896,7 +957,10 @@ fn null_and_nan_slots_keep_the_transforms_skip_arms() {
             .with("b", ChartValue::Number(2000.0)),
     ];
     let hint = compute_log_scale_hint(&data, &series);
-    assert!(hint.use_log, "b spans 1..2000; the null and the NaN never count");
+    assert!(
+        hint.use_log,
+        "b spans 1..2000; the null and the NaN never count"
+    );
     let mapped = map_to_log_scale(&data, &series, hint.domain_min);
 
     // null: untouched, nothing stashed.
@@ -925,16 +989,14 @@ fn the_categorical_x_key_reads_the_configured_column_and_the_index_fallback() {
     let data = vec![point("r0", 10.0, 15.0), point("r1", 20.0, 25.0)];
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("label".into());
-    let plan = area_chart_plan(
-        &data,
-        &cfg,
-        &BTreeSet::new(),
-        true,
-        &FormatSeams::default(),
-    );
+    let plan = area_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     assert_eq!(plan.x_key, "label");
     let labels: Vec<&str> = plan.x_ticks.iter().map(|t| t.label.as_str()).collect();
-    assert_eq!(labels, vec!["r0", "r1"], "the label column feeds formatAxisTick");
+    assert_eq!(
+        labels,
+        vec!["r0", "r1"],
+        "the label column feeds formatAxisTick"
+    );
 
     // The fallback: no xAxis → recharts reads the '__index' column the
     // transform writes.
@@ -983,15 +1045,9 @@ fn time_domain_rows_outside_the_domain_stay_gaps_and_ticks_clamp_to_the_plot() {
     ];
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0, 150.0];
-    let plan = area_chart_plan(
-        &data,
-        &cfg,
-        &BTreeSet::new(),
-        true,
-        &FormatSeams::default(),
-    );
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0, 150.0]);
+    let plan = area_chart_plan(&data, &cfg, &BTreeSet::new(), true, &FormatSeams::default());
 
     // Rows 0/1 draw at their epoch fractions; the t=200 row is a gap.
     assert_eq!(
@@ -1018,7 +1074,7 @@ fn a_time_domain_chart_mounts_no_active_dots_even_while_hovered() {
     let mut cfg = config(&["a", "b"]);
     cfg.chart_type = ChartType::Area;
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
+    cfg.time_domain = Some((0.0, 100.0));
     let data = vec![
         ChartDataPoint::new()
             .with("t", ChartValue::Number(0.0))
@@ -1092,13 +1148,7 @@ fn an_empty_chart_keeps_an_honest_frame() {
     // legend, no rows. The lean domain is an honest [0, 1] and nothing gets
     // dashed by an undefined range.
     let cfg = config(&["a", "b"]);
-    let plan = area_chart_plan(
-        &[],
-        &cfg,
-        &BTreeSet::new(),
-        true,
-        &FormatSeams::default(),
-    );
+    let plan = area_chart_plan(&[], &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     assert_eq!(plan.row_count, 0);
     assert_eq!(plan.y_domain, [0.0, 1.0]);
     assert!(plan.x_ticks.is_empty() && plan.grid_xs.is_empty());
@@ -1137,7 +1187,10 @@ fn negative_mixed_and_flat_data_get_their_own_domain_kinds() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.y_domain, [-5.0, 0.0]);
-    assert!((plan.y_ticks[0].value - 0.0).abs() < 1e-12, "the top tick is 0");
+    assert!(
+        (plan.y_ticks[0].value - 0.0).abs() < 1e-12,
+        "the top tick is 0"
+    );
     assert!((plan.y_ticks[4].value - (-5.0)).abs() < 1e-12);
 
     let mixed = vec![point("r0", -2.0, 3.0)];
@@ -1285,10 +1338,7 @@ fn an_overlap_probe_treats_null_as_zero_and_an_absent_slot_as_skipped() {
             .with("a", ChartValue::Number(5.0))
             .with("b", ChartValue::Number(5.0)),
     ];
-    let m = build_overlap_dash_map(
-        &with_null,
-        &["a".to_string(), "b".to_string()],
-    );
+    let m = build_overlap_dash_map(&with_null, &["a".to_string(), "b".to_string()]);
     assert_eq!(
         m.get("b").and_then(|d| *d),
         None,
@@ -1301,10 +1351,7 @@ fn an_overlap_probe_treats_null_as_zero_and_an_absent_slot_as_skipped() {
             .with("a", ChartValue::Number(5.0))
             .with("b", ChartValue::Number(5.0)),
     ];
-    let m = build_overlap_dash_map(
-        &with_absent,
-        &["a".to_string(), "b".to_string()],
-    );
+    let m = build_overlap_dash_map(&with_absent, &["a".to_string(), "b".to_string()]);
     assert_eq!(
         m.get("b").and_then(|d| *d),
         Some(&[8.0_f32, 4.0][..]),
@@ -1380,12 +1427,7 @@ fn null_and_nan_slots_leave_gaps_in_the_series_geometry() {
     // Series a: row 0 draws, rows 1/2 are gaps, row 3 draws (bands (i+0.5)/4).
     assert_eq!(
         plan.series[0].points,
-        vec![
-            Some([0.125, 0.6]),
-            None,
-            None,
-            Some([0.875, 0.2]),
-        ],
+        vec![Some([0.125, 0.6]), None, None, Some([0.875, 0.2]),],
         "null and NaN leave gaps, not centred points"
     );
     // Series b is present everywhere.
@@ -1418,10 +1460,7 @@ fn the_dash_index_counts_only_the_overlapping_series() {
             .with("b", ChartValue::Number(101.0))
             .with("c", ChartValue::Number(101.5)),
     ];
-    let m = build_overlap_dash_map(
-        &data,
-        &["a".to_string(), "b".to_string(), "c".to_string()],
-    );
+    let m = build_overlap_dash_map(&data, &["a".to_string(), "b".to_string(), "c".to_string()]);
     assert_eq!(
         m.get("a").and_then(|d| *d),
         None,
@@ -1621,7 +1660,10 @@ fn the_legend_row_declares_its_22pt_row_and_8pt_swatches() {
     // pinned as the layout regression guards they are.
     let rt = runtime(area_scenario(near_data()), (960.0, 640.0));
     let legend = element(&rt, LEGEND_KEY).rect;
-    assert!((legend[3] - 22.0).abs() <= 0.5, "the legend row is 22pt: {legend:?}");
+    assert!(
+        (legend[3] - 22.0).abs() <= 0.5,
+        "the legend row is 22pt: {legend:?}"
+    );
     let swatch = element(&rt, &format!("{LEGEND_SWATCH_PREFIX}a")).rect;
     assert!(
         (swatch[2] - 8.0).abs() <= 0.5 && (swatch[3] - 8.0).abs() <= 0.5,
@@ -1646,7 +1688,10 @@ fn negative_flat_data_widens_upward_not_to_zero() {
         &FormatSeams::default(),
     );
     assert_eq!(plan.y_domain, [-5.0, -4.0]);
-    assert!((plan.y_ticks[0].value - (-4.0)).abs() < 1e-12, "the top tick is -4");
+    assert!(
+        (plan.y_ticks[0].value - (-4.0)).abs() < 1e-12,
+        "the top tick is -4"
+    );
 }
 
 // ---- The empty time frame and the degenerate domain (React 63-67) -----------------
@@ -1659,8 +1704,8 @@ fn an_empty_time_domain_chart_and_a_degenerate_domain_stay_honest() {
     // dividing by zero.
     let mut cfg = config(&["a", "b"]);
     cfg.x_axis = Some("t".into());
-    cfg.time_domain = Some([0.0, 100.0]);
-    cfg.time_ticks = vec![0.0, 50.0];
+    cfg.time_domain = Some((0.0, 100.0));
+    cfg.time_ticks = Some(vec![0.0, 50.0]);
     let empty = area_chart_plan(&[], &cfg, &BTreeSet::new(), true, &FormatSeams::default());
     assert_eq!(empty.row_count, 0);
     assert!(
@@ -1671,8 +1716,8 @@ fn an_empty_time_domain_chart_and_a_degenerate_domain_stay_honest() {
     // d0 == d1: every row centres (0.5), the tick centres too.
     let mut degenerate = config(&["a", "b"]);
     degenerate.x_axis = Some("t".into());
-    degenerate.time_domain = Some([100.0, 100.0]);
-    degenerate.time_ticks = vec![150.0];
+    degenerate.time_domain = Some((100.0, 100.0));
+    degenerate.time_ticks = Some(vec![150.0]);
     let data = vec![
         ChartDataPoint::new()
             .with("t", ChartValue::Number(50.0))

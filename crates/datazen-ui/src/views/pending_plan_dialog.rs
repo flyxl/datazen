@@ -15,17 +15,10 @@
 //! `-warning-{i}`, ...) named after their React elements; the dialog base adds
 //! its own `-header` / `-body` / `-footer` keys.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{El, TextStyle, Tx};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::ui::dialog::{on_activate, Dialog};
-use crate::ui::kit::{kit, KitBorder};
 
 pub const DIALOG_KEY: &str = "pending-plan-dialog";
 pub const CLOSE_KEY: &str = "pending-plan-close";
@@ -126,12 +119,10 @@ pub(crate) fn mount<S: 'static>(
 
     let statements = plan.statements();
     let mut sql_list = layout::stack("pending-plan-sql-list", 8.0);
-    if statements.is_empty() {
-        sql_list = sql_list.child(
-            k.muted_text(t("tableData.noPendingChanges"), text_xs)
-                .key("pending-plan-no-changes"),
-        );
-    }
+    sql_list.push_if(statements.is_empty(), || {
+        k.muted_text(t("tableData.noPendingChanges"), text_xs)
+            .key("pending-plan-no-changes")
+    });
     for (at, statement) in statements.iter().enumerate() {
         let mut card = layout::flexible_column(format!("pending-plan-statement-{at}"))
             .padding(8.0)
@@ -203,11 +194,9 @@ pub(crate) fn mount<S: 'static>(
     })
     .unwrap_or(420.0);
     Dialog::new(DIALOG_KEY, t("tableData.previewTitle"))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .description(plan.description())
-        .fit()
-        .body_max_height(body_height)
+        .fit_body(body_height)
         .body_scrollbar::<S>("pending-plan-body-content")
         .footer_height(53.0)
         .child(body)

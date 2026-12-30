@@ -1,15 +1,14 @@
 //! Guarded edits for one exact saved report.
-use crate::ui::button;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
 use datazen_ui_api::{
     native_dashboard_widget_edit::{
         validate_title, EditorDetails, Error, LeaseId, Outcome, PendingTarget, Source, Target,
     },
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{col, row, text, El, Key, Mods, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit, TextArea};
+use rune::{Key, Mods, TextEdit};
+use rune_kit::TextArea;
 
 use crate::{
     i18n::t,
@@ -581,7 +580,7 @@ pub(crate) fn button(
             t("dashboard.editWidget"),
             &crate::icons::ICON_PENCIL,
         )
-        .on_press_tx(open.clone())
+        .on_press(open.clone())
     } else {
         button::regular(
             t(
@@ -596,7 +595,7 @@ pub(crate) fn button(
             ),
             ButtonVariant::Ghost,
         )
-        .on_press_tx(open.clone())
+        .on_press(open.clone())
         .build(k)
         .key(key.clone())
     };
@@ -648,11 +647,10 @@ pub(crate) fn overlay(
     let save = move |state: &mut AppState, tx: &mut Tx| state.save_widget_title_edit(serial, tx);
     let cancel =
         move |state: &mut AppState, tx: &mut Tx| state.cancel_widget_title_edit(serial, tx);
-    let field = TextField::new(INPUT, &draft.title)
+    let field = TextField::standard(INPUT, &draft.title)
         .label(t("dashboard.widgetTitle"))
         .height(40.0)
         .text_style(rune::TextStyle::new(12.0, 500.0).mono())
-        .framed(k, k.radius.md, k.c.page)
         .on_edit(widget_input(serial, |edit| {
             let draft = edit.draft.as_mut()?;
             draft.invalid = false;
@@ -688,7 +686,7 @@ pub(crate) fn overlay(
     let can_save = draft.can_save();
     let save_button = button::large(t("common.save"), ButtonVariant::Contrast)
         .disabled(!can_save)
-        .on_press_tx(save)
+        .on_press(save)
         .build(k)
         .h(32.0)
         .key(SAVE);
@@ -697,11 +695,8 @@ pub(crate) fn overlay(
     } else {
         save_button
     };
-    let cancel_button = button::large(t("common.cancel"), ButtonVariant::Ghost)
-        .on_press_tx(cancel)
-        .build(k)
-        .h(32.0)
-        .key(CANCEL);
+    let cancel_button = button::large(t("common.cancel"), ButtonVariant::Ghost);
+    let cancel_button = button::activated(cancel_button, k, CANCEL, cancel).h(32.0);
     let source = match &draft.target.source {
         Source::LegacyReport | Source::SavedSqlReport => "dashboard.legacyReportDisplayTitleOnly",
         Source::Projection { .. } => "dashboard.nativeReportManualWorkflow",
@@ -751,7 +746,7 @@ pub(crate) fn overlay(
                 .w_full()
                 .justify_end()
                 .gap(8.0)
-                .child(focused_enter(cancel_button, CANCEL.into(), cancel))
+                .child(cancel_button)
                 .child(save_button),
         );
     Some(controls::overlay(
@@ -959,7 +954,7 @@ fn create_overlay(
     let can_save = draft.selected.is_some()
         && draft.title.preedit().is_none()
         && valid_title(&draft.title.text);
-    let field = TextField::new(CREATE_INPUT, &draft.title)
+    let field = TextField::standard(CREATE_INPUT, &draft.title)
         .label(t("dashboard.nativeWidgetTitleField"))
         .on_edit(widget_input(serial, |edit| {
             Some(&mut edit.creation.as_mut()?.title)
@@ -968,11 +963,8 @@ fn create_overlay(
         .w_full();
     let list = col()
         .w_full()
-        .min_h(0.0)
-        .grow(1.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .flex_height()
+        .scroll(rune::ScrollSpec::default())
         .gap(4.0)
         .children(draft.choices.iter().map(|choice| {
             let chosen = draft.selected.as_ref() == Some(&choice.id);
@@ -1181,7 +1173,7 @@ fn pending_overlay(
     let serial = state.native_dashboard_selection.widget_edit.serial;
     let cancel = move |s: &mut AppState, tx: &mut Tx| s.finish_pending_query(serial, false, tx);
     let save = move |s: &mut AppState, tx: &mut Tx| s.finish_pending_query(serial, true, tx);
-    let title = TextField::new(PENDING_TITLE, &draft.title)
+    let title = TextField::standard(PENDING_TITLE, &draft.title)
         .label(t("dashboard.nativeWidgetTitleField"))
         .on_edit(pending_input(serial, |d| &mut d.title))
         .build(dark)
@@ -1190,7 +1182,9 @@ fn pending_overlay(
         .placeholder("SELECT ...")
         .rows(6)
         .on_edit(pending_input(serial, |d| &mut d.sql))
+        .plain()
         .build(k)
+        .field_frame(k, draft.sql.focused)
         .key(PENDING_SQL)
         .w_full()
         .h(154.0);
@@ -1202,14 +1196,7 @@ fn pending_overlay(
     } else {
         "dashboard.addPendingQuery"
     });
-    let close_key = "dashboard-pending-query-close";
-    let close = rune_kit::IconButton::new(&crate::icons::ICON_X)
-        .variant(rune_kit::IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Large)
-        .label(t("common.close"))
-        .on_press_tx(cancel)
-        .build(k)
-        .key(close_key);
+    let close = super::native_overlay::close_icon(k, "dashboard-pending-query-close", cancel);
     let header = crate::ui::layout::full_row("dashboard-pending-query-header")
         .shrink()
         .px(16.0)
@@ -1224,12 +1211,10 @@ fn pending_overlay(
                 .font(k.ty.body)
                 .color(k.c.text_base),
         )
-        .child(focused_enter(close, close_key.to_owned(), cancel));
+        .child(close);
     let body = crate::ui::layout::pane("dashboard-pending-query-body")
         .min_w(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .child(
             col()
                 .fit_width()

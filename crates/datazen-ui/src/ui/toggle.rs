@@ -8,15 +8,9 @@
 //! The container mirrors `RadioGroup::build` (label, description, `items` column, spacing) and
 //! names each row `{group}-item-{index}` instead.
 
-// The views that call this land in later migration tasks; `tests/components.rs` is the only
-// caller today, so the lib target would otherwise warn about every item.
-
 use crate::ui::typography::styled_text;
 use rune::{col, el, icon, El};
 use rune_kit::{headless, Acts, ControlSize, Kit, RadioItem as KitRadioItem, Switch as KitSwitch};
-
-type SwitchBind = Box<dyn FnOnce(KitSwitch) -> KitSwitch>;
-type RadioBind = Box<dyn FnOnce(KitRadioItem) -> KitRadioItem>;
 
 /// A row that toggles one boolean: a compact box and its label.
 pub struct Checkbox {
@@ -140,140 +134,80 @@ impl Checkbox {
 /// A row that toggles one boolean: a sliding control and its label.
 pub struct Switch {
     key: String,
-    checked: bool,
-    label: Option<String>,
-    description: Option<String>,
+    inner: KitSwitch,
     disabled: bool,
-    control_size: ControlSize,
-    web: bool,
-    standard: bool,
-    hide_label: bool,
-    binds: Vec<SwitchBind>,
 }
 
 impl Switch {
     pub fn new(key: impl Into<String>, checked: bool) -> Switch {
         Switch {
             key: key.into(),
-            checked,
-            label: None,
-            description: None,
+            inner: KitSwitch::new(checked).control_size(ControlSize::Mini),
             disabled: false,
-            control_size: ControlSize::Mini,
-            web: false,
-            standard: false,
-            hide_label: false,
-            binds: Vec::new(),
         }
     }
 
-    crate::ui::setters! {
-        pub label: impl Into<String> => Into::into => Some;
+    crate::ui::kit_methods! {
+        pub label: impl Into<String>;
         /// A second line under the label.
-        pub description: impl Into<String> => Into::into => Some;
-    }
-
-    /// Keep the label for accessibility only (the kit's `hide_label`):
-    /// the row already shows it, as React's `aria-label`-only switches do.
-    pub fn hide_label(mut self) -> Switch {
-        self.hide_label = true;
-        self
-    }
-
-    crate::ui::setters! {
-        pub disabled: bool;
+        pub description: impl Into<String>;
         /// The control's size; compact by default (a 36 × 16 track).
         pub control_size: ControlSize;
     }
 
-    /// The web track (24 × 16 with a 12 point thumb) instead of the compact native one.
-    pub fn web(mut self) -> Switch {
-        self.web = true;
+    crate::ui::setters! { pub disabled: bool; }
+
+    /// Keep the label for accessibility when the row already shows it.
+    pub fn hide_label(mut self) -> Switch {
+        self.inner = self.inner.hide_label();
         self
     }
 
-    /// The macOS standard control (28 × 16, its label in the standard ink).
+    pub fn web(mut self) -> Switch {
+        self.inner = self.inner.web();
+        self
+    }
+
     pub fn standard(mut self) -> Switch {
-        self.standard = true;
+        self.inner = self.inner.standard();
         self
     }
 
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Switch {
-        self.binds.push(Box::new(move |s| s.on_toggle(f)));
+        self.inner = self.inner.on_toggle(f);
         self
     }
 
     pub fn build(self, k: &Kit) -> El {
-        let mut kit = KitSwitch::new(self.checked)
-            .disabled(self.disabled)
-            .control_size(self.control_size);
-        if self.web {
-            kit = kit.web();
-        }
-        if self.standard {
-            kit = kit.standard();
-        }
-        if self.hide_label {
-            kit = kit.hide_label();
-        }
-        if let Some(label) = self.label.as_deref() {
-            kit = kit.label(label);
-        }
-        if let Some(description) = self.description.as_deref() {
-            kit = kit.description(description);
-        }
-        let root = self
-            .binds
-            .into_iter()
-            .fold(kit, |kit, bind| bind(kit))
-            .build(k);
-        root.key(self.key)
+        self.inner.disabled(self.disabled).build(k).key(self.key)
     }
 }
 
 /// One row of a [`RadioGroup`]: a circular control, its label and an optional description.
 pub struct RadioItem {
-    label: String,
-    checked: bool,
-    description: Option<String>,
+    inner: KitRadioItem,
     disabled: bool,
-    binds: Vec<RadioBind>,
 }
 
 impl RadioItem {
     pub fn new(label: impl Into<String>, checked: bool) -> RadioItem {
         RadioItem {
-            label: label.into(),
-            checked,
-            description: None,
+            inner: KitRadioItem::new(label, checked),
             disabled: false,
-            binds: Vec::new(),
         }
     }
 
-    pub fn description(mut self, description: impl Into<String>) -> RadioItem {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> RadioItem {
-        self.disabled = disabled;
-        self
-    }
+    crate::ui::kit_methods! { pub description: impl Into<String>; }
+    crate::ui::setters! { pub disabled: bool; }
 
     /// A press anywhere on the row (the control or the label) selects it.
     pub fn on_select<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> RadioItem {
-        self.binds.push(Box::new(move |i| i.on_select(f)));
+        self.inner = self.inner.on_select(f);
         self
     }
 
     fn into_kit(self, group_disabled: bool) -> KitRadioItem {
-        let mut kit =
-            KitRadioItem::new(self.label, self.checked).disabled(self.disabled || group_disabled);
-        if let Some(description) = self.description.as_deref() {
-            kit = kit.description(description);
-        }
-        self.binds.into_iter().fold(kit, |kit, bind| bind(kit))
+        self.inner.disabled(self.disabled || group_disabled)
     }
 }
 

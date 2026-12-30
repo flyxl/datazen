@@ -34,15 +34,9 @@
 //! `language-pack-install-error`, `language-pack-install-back`,
 //! `language-pack-install-confirm`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
-
-use crate::i18n::t;
 use crate::ui::badge::Badge;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
@@ -208,7 +202,7 @@ fn control<S: 'static>(
     if let Some(action) = action.filter(|_| !disabled) {
         let press = action.clone();
         button = focused_enter(
-            button.on_press_tx(move |s, tx| press(s, tx)),
+            button.on_press(move |s: &mut _, tx: &mut rune::Tx| press(s, tx)),
             key.to_owned(),
             move |s, tx| action(s, tx),
         );
@@ -277,8 +271,7 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
             t("settings.languagePacks.install.title"),
         )
         .open(true)
-        .fit()
-        .body_max_height(400.0)
+        .fit_body(400.0)
         .header_pad((21.0, 18.0))
         .body_pad((21.0, 17.0))
         .footer_pad((21.0, 12.0))
@@ -323,15 +316,13 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                         ),
                     ),
             );
-            if let Some(author) = &preview.manifest.author {
-                review = review.child(
-                    k.muted_text(
-                        t("settings.languagePacks.install.author").replace("{author}", author),
-                        caption,
-                    )
-                    .wrap(),
-                );
-            }
+            review.push_some(preview.manifest.author.as_ref(), |author| {
+                k.muted_text(
+                    t("settings.languagePacks.install.author").replace("{author}", author),
+                    caption,
+                )
+                .wrap()
+            });
             let mut domains = col().key("language-pack-review-domains").gap(6.0);
             domains = domains.child(k.muted_text(
                 t("settings.languagePacks.install.domains").to_owned(),
@@ -372,14 +363,12 @@ impl<'a, S: 'static> InstallLanguagePackDialog<'a, S> {
                 state.inspecting || state.installing,
                 self.on_pick,
             )));
-            if let Some(error) = &state.error {
-                select = select.child(
-                    CopyableError::new("language-pack-install-error", error)
-                        .copy_button(true)
-                        .text_style(crate::ui::typography::BODY)
-                        .build::<S>(k),
-                );
-            }
+            select.push_some(state.error.as_ref(), |error| {
+                CopyableError::new("language-pack-install-error", error)
+                    .copy_button(true)
+                    .text_style(crate::ui::typography::BODY)
+                    .build::<S>(k)
+            });
             dialog = dialog.child(select);
         }
 

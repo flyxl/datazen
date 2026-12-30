@@ -1,12 +1,10 @@
 //! Read-only acknowledgement of an error from the live Transfer worker.
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use crate::{
     i18n::t,
     state_def::AppState,
     ui::{copyable::CopyableError, dialog::Dialog, kit::kit},
 };
-use rune::{col, El};
-use rune_kit::ButtonVariant;
 
 fn current(state: &AppState, epoch: u32) -> Option<&str> {
     if state.native_transfer_error_scope()
@@ -33,10 +31,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
     };
     let k = kit(dark);
     Dialog::new("native-transfer-error-dialog", t("transfer.error"))
-        .open(true)
-        .open_epoch(u64::from(epoch))
-        .fit()
-        .body_max_height(360.0)
+        .open_at(u64::from(epoch))
+        .fit_body(360.0)
         .child(
             col()
                 .key("native-transfer-error")
@@ -46,7 +42,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> bool {
             button::small(t("common.copy"), ButtonVariant::Ghost)
                 .build_keyed(k, "native-transfer-error-copy")
                 .focus_highlight(k.c.hover)
-                .on_press_tx(move |s: &mut AppState, tx| {
+                .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                     if let Some(message) = current(s, epoch) {
                         tx.copy(message);
                     }

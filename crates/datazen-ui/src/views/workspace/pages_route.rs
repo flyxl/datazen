@@ -1,3 +1,4 @@
+use crate::ui::layout::Flexible;
 use std::{collections::BTreeSet, rc::Rc};
 
 use datazen_ui_api::WappListError;
@@ -86,7 +87,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
                 .w_full()
                 .wrap(),
         )
-        .child(col().w_full().grow(1.0).min_h(0.0).child(workspace))
+        .child(col().w_full().flex_height().child(workspace))
 }
 
 pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {

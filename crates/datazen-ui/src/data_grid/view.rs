@@ -1,7 +1,4 @@
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use std::borrow::Cow;
 
 use datazen_ui_api::{
@@ -9,14 +6,13 @@ use datazen_ui_api::{
     types::{DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS},
     NativeTableRowCount,
 };
-use rune::{col, el, row, text, El, GrowthSpec, LiveRegion, ScrollPos, TextStyle};
+use rune::{el, GrowthSpec, LiveRegion, ScrollPos};
 
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN_WIDE_NARROW, ICON_ARROW_UP_DOWN, ICON_ARROW_UP_NARROW_WIDE};
 use crate::ui::palette;
+use crate::ui::toolbar::compact_button;
 
 use super::{field_filter, freeze, DataGrid, GUTTER_W, ROW_H};
-use crate::ui::field::TextField;
 use crate::ui::scrollbars;
 mod cells;
 mod feedback;
@@ -223,19 +219,14 @@ impl CellPaint {
     }
 
     fn row_background(self, row_index: u32, gp: palette::GridPalette) -> rune::Color {
-        if self.query_result || self.catalog_view {
-            let colors = &crate::ui::kit::kit(self.dark).c;
-            if self.alternating_rows && row_index % 2 == 1 {
-                colors.surface_base.mix(colors.surface_raised, 0.5)
+        if self.alternating_rows && row_index % 2 == 1 {
+            if self.dark {
+                gp.zebra_odd_dark
             } else {
-                colors.surface_base
+                gp.zebra_odd_light
             }
-        } else if !self.alternating_rows || row_index % 2 == 0 {
-            gp.zebra_even
-        } else if self.dark {
-            gp.zebra_odd_dark
         } else {
-            gp.zebra_odd_light
+            gp.zebra_even
         }
     }
 }

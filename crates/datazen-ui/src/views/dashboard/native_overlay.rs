@@ -1,18 +1,60 @@
 //! Shared layout for the native query and workflow history views.
 //! Callers own the data, actions, and focus restoration for each session.
 use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
-use crate::ui::button::KeyedButton;
+use crate::ui::button::{self, KeyedButton};
 use crate::{
     i18n::t,
     ui::{
-        dialog::focused_enter,
         layout::Flexible,
         typography::{self, KitText},
     },
     AppState,
 };
 use rune::{col, el, row, Color, El, ScrollSpec, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+
+pub(super) fn close_icon(
+    k: &Kit,
+    key: &'static str,
+    close: impl Fn(&mut AppState, &mut Tx) + Copy + 'static,
+) -> El {
+    let icon = IconButton::new(&crate::icons::ICON_X)
+        .variant(IconButtonVariant::Ghost)
+        .control_size(ControlSize::Large)
+        .label(t("common.close"))
+        .on_press(close)
+        .build_keyed(k, key);
+    crate::ui::dialog::focused_enter(icon, key.into(), close)
+}
+
+/// The same keys identify the selected control when the caller restores focus.
+pub(super) fn view_buttons(
+    k: &Kit,
+    show_chart: bool,
+    prefix: &str,
+    select: impl Fn(&mut AppState, &mut Tx, bool, &str) + Clone + 'static,
+) -> [El; 2] {
+    [true, false].map(|chart| {
+        let (suffix, label) = if chart {
+            ("chart", "dashboard.viewChart")
+        } else {
+            ("table", "dashboard.viewTable")
+        };
+        let key = format!("{prefix}-{suffix}");
+        let variant = if chart == show_chart {
+            ButtonVariant::Contrast
+        } else {
+            ButtonVariant::Ghost
+        };
+        let select = select.clone();
+        button::activated(
+            button::regular(t(label), variant),
+            k,
+            key.clone(),
+            move |state, tx| select(state, tx, chart, &key),
+        )
+    })
+}
 
 pub(super) fn header(k: &Kit) -> El {
     row()
@@ -27,13 +69,11 @@ pub(super) fn header(k: &Kit) -> El {
 
 pub(super) fn run_list(key: impl Into<String>, k: &Kit) -> El {
     col()
-        .key(key)
+        .key(key.into())
         .w(LIST_W)
         .min_h(0.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
 }
 
 pub(super) fn history(
@@ -67,14 +107,10 @@ pub(super) fn history(
         .child(row().w_full().flex_height().child(list).child(detail));
     row()
         .key(overlay_key)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .cover_parent()
         .justify_end()
         .child(
-            el().absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+            el().cover_parent()
                 .a11y_hidden()
                 .fill(Color::BLACK.alpha(SCRIM_ALPHA)),
         )
@@ -89,9 +125,7 @@ pub(super) fn expansion(
 ) -> El {
     col()
         .key(key)
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .cover_parent()
         .min_h(0.0)
         .fill(k.c.page)
         .role("dialog")
@@ -105,14 +139,12 @@ pub(super) fn collapse_header(
     key: &'static str,
     close: impl Fn(&mut AppState, &mut Tx) + Copy + 'static,
 ) -> El {
-    let button = crate::ui::button::regular(t("dashboard.collapse"), ButtonVariant::Ghost)
-        .on_press_tx(close)
-        .build_keyed(k, key);
+    let button = button::regular(t("dashboard.collapse"), ButtonVariant::Ghost);
     header(k)
         .child(
             k.base_text(title.to_owned(), k.ty.body)
                 .flex_width()
                 .truncate(),
         )
-        .child(focused_enter(button, key.to_owned(), close))
+        .child(button::activated(button, k, key, close))
 }

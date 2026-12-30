@@ -103,19 +103,17 @@
 //! half of the React component (the run-index column, the entry rows, the
 //! view switch and the loaded run's states).
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 mod body;
 
 use std::rc::Rc;
 
-use rune::{col, el, row, text, Color, El, TextStyle};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{el, Color};
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::components::chart::chart_canvas::ChartDataPoint;
-use crate::i18n::t;
 use crate::icons::ICON_X;
 use crate::ui::banner::{Banner, BannerVariant};
-use crate::ui::kit::kit;
 use crate::ui::palette;
 use crate::views::dashboard::chart_widget_tile::{
     ChartWidgetVm, TileViewMode, WidgetRunStatus, WidgetRunVm,
@@ -192,7 +190,7 @@ impl RunIndexEntryVm {
 
 // ---- State ------------------------------------------------------------------
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Every `useState` of the React component plus the open flag and the two
     /// fetch tokens, kept in the owning state `S`.
     #[derive(Clone, Debug)]
@@ -453,9 +451,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         // inert — only the header button closes the drawer.
         layer.push(
             el().key(format!("{ROOT_KEY}-scrim"))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+                .cover_parent()
                 .fill(Color::BLACK.alpha(SCRIM_ALPHA))
                 .a11y_hidden(),
         );
@@ -464,9 +460,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
         layer.push(
             row()
                 .key(ROOT_KEY)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+                .cover_parent()
                 .justify_end()
                 .child(self.aside(&k, dark)),
         );
@@ -485,9 +479,7 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
             .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base) // border-l
             .fill(k.c.bg_base) // bg-surface
             .child(self.header(k));
-        if let Some(banner) = self.index_error_banner(k) {
-            aside = aside.child(banner);
-        }
+        aside.extend_children(self.index_error_banner(k));
         // React's `shadow-xl`; the dialog's elevation mapping.
         let aside = k.elevate(aside, &k.elevation.overlay);
         aside.child(self.body_row(k, dark))
@@ -497,14 +489,11 @@ impl<'a, S: 'static> RunHistoryDrawer<'a, S> {
     /// border-b border-edge px-4 py-3` with the title block and the ghost
     /// close button.
     fn header(&self, k: &Kit) -> El {
-        let mut close = IconButton::new(&ICON_X)
+        let close = IconButton::new(&ICON_X)
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::Large) // React h-7 w-7, glyph h-4 w-4
-            .label(t("common.close"));
-        if let Some(on_close) = self.on_close.as_ref() {
-            let on_close = Rc::clone(on_close);
-            close = close.on_press(move |s: &mut S| on_close(s));
-        }
+            .label(t("common.close"))
+            .on_optional_press(&self.on_close);
         let close = close.build_keyed(k, format!("{ROOT_KEY}-close"));
 
         crate::ui::layout::full_row(format!("{ROOT_KEY}-header"))

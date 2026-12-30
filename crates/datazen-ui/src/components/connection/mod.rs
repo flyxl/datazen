@@ -19,6 +19,7 @@ pub mod save_tunnel_dialog;
 pub mod shared;
 pub mod ssh_tunnel_fields;
 pub mod standard_connection_fields;
+mod tunnel_controls;
 pub mod tunnel_field_contracts;
 pub mod use_connection_clipboard_fill;
 pub mod use_connection_import;

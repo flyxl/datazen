@@ -287,24 +287,12 @@ impl ColumnPresentationPlan {
         self
     }
 
-    pub fn column_name(&self) -> &str {
-        &self.column_name
-    }
-
-    pub fn status(&self) -> ColumnPresentationStatus {
-        self.status
-    }
-
-    pub fn renderer_id(&self) -> Option<&str> {
-        self.renderer_id.as_deref()
-    }
-
-    pub fn reason(&self) -> Option<&str> {
-        self.reason
-    }
-
-    pub fn matched_rule_name(&self) -> Option<&str> {
-        self.matched_rule_name.as_deref()
+    crate::state_macros::getters! {
+        pub column_name: &str => borrow;
+        pub status: ColumnPresentationStatus;
+        pub renderer_id: Option<&str> => as_deref;
+        pub reason: Option<&str>;
+        pub matched_rule_name: Option<&str> => as_deref;
     }
 
     pub fn present(&self, value: &serde_json::Value) -> PresentationResult {

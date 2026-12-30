@@ -167,6 +167,18 @@ impl Dialog {
         pub description: impl Into<String> => Into::into => Some;
     }
 
+    /// Show a new generation of the same dialog. Keep its scroll identity
+    /// stable across renders until the caller advances the epoch.
+    pub(crate) fn open_at(self, epoch: u64) -> Self {
+        self.open(true).open_epoch(epoch)
+    }
+
+    /// Fit the content while bounding the scrollable body, excluding the
+    /// header and footer from the height limit.
+    pub(crate) fn fit_body(self, max_height: f32) -> Self {
+        self.fit().body_max_height(max_height)
+    }
+
     /// Sizes the panel to its header, body and footer instead of the standard
     /// 368pt height, for short dialogs such as a confirmation. The body is not
     /// grown: give it [`Dialog::body_max_height`] when its content can outgrow
@@ -273,10 +285,10 @@ impl Dialog {
             let close_key = format!("{}-close", self.key);
             let activated = f.clone();
             Some(Box::new(move |e| {
-                focused_enter(e.on_press_tx(button), close_key, activated)
+                focused_enter(e.on_press(button), close_key, activated)
             }))
         } else {
-            Some(Box::new(move |e| e.on_press_tx(button)))
+            Some(Box::new(move |e| e.on_press(button)))
         };
         self.close = Some(Box::new(move |e| e.modal_tx(true, f)));
         self
@@ -345,12 +357,14 @@ impl Dialog {
         // so the body scrolls only when the caller caps it; nothing there may
         // grow, or the panel would measure no height for it.
         let definite = !(self.fit && self.height.is_none());
+        // Rune includes bottom padding in the scroll extent. The pinned
+        // footer supplies its own inset, while standalone bodies need both.
+        let flush = !self.footer.is_empty() && (definite || self.body_max_height.is_some());
         let mut body = layout::full_column(format!("{}-body", self.key))
             .px(self.body_pad.0)
-            .py(self.body_pad.1)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .pt(self.body_pad.1)
+            .pb(if flush { 0.0 } else { self.body_pad.1 })
+            .scroll(ScrollSpec::default())
             .children(self.body);
         if definite {
             body = body.flex_height();
@@ -423,18 +437,14 @@ impl Dialog {
         layer.push(
             rune::el()
                 .key(format!("{}-scrim", self.key))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+                .cover_parent()
                 .fill(Color::BLACK.alpha(SCRIM_ALPHA))
                 .a11y_hidden(),
         );
         layer.push(
             rune::el()
                 .key(format!("{}-layer", self.key))
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+                .cover_parent()
                 .px(LAYER_PAD)
                 .py(if self.viewport_height.is_some() {
                     0.0
@@ -454,7 +464,7 @@ pub(crate) fn on_activate<S: 'static>(
     key: String,
     action: impl Fn(&mut S, &mut Tx) + Clone + 'static,
 ) -> El {
-    focused_enter(el.on_press_tx(action.clone()), key, action)
+    focused_enter(el.on_press(action.clone()), key, action)
 }
 
 /// Give a focused dialog or toolbar button HTML-style Return activation.

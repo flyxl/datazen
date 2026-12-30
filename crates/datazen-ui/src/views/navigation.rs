@@ -3,6 +3,7 @@
 use super::navigator::{folder_live, navigator_toolbar, port_host};
 use crate::components::connection::connection_share_dialog::ImportSource;
 use crate::state_def::AppState;
+use crate::ui::layout::Flexible;
 use rune::tok;
 use rune::{col, El};
 use std::rc::Rc;
@@ -70,8 +71,7 @@ pub fn navigator_panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     col()
         .key("datazen-navigator")
         .w(state.navigator_width() as f32)
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .fill(theme.bg)
         .children(children)
         .child(tree)

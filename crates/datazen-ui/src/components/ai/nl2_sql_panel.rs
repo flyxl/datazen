@@ -60,21 +60,16 @@
 //! * **The citation rows are mono 10pt buttons** — the same shape the
 //!   expanded rows' references use.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::Color;
 
 use crate::components::ai::ai_egress_notice::{AiEgressNotice, ContextItem, ContextKind};
 use crate::components::ai::ai_input::{AiInput, AiInputState};
 use crate::components::ai::chat_bubble::AiMemoryReference;
 use crate::components::ai::context_picker::{ContextPicker, ContextPickerState, PickerPosition};
 use crate::components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState};
-use crate::i18n::t;
 use crate::icons::{ICON_BOOK_OPEN, ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_SQUARE, ICON_TRASH};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
@@ -256,10 +251,9 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         self
     }
 
-    /// Publish context-chip changes to the host state.
-    pub fn on_items_change(mut self, f: impl Fn(&mut S, Vec<ContextItem>) + 'static) -> Self {
-        self.on_items_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// Publish context-chip changes to the host state.
+        on_items_change(&mut S, Vec<ContextItem>);
     }
 
     /// Mount the migrated ContextPicker below the input and bind its state,
@@ -320,12 +314,10 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             }
             panel = panel.child(context_picker.build(self.dark));
         }
-        if let Some(sql) = preview_sql(self.vm) {
-            panel = panel.child(self.preview_card(k, dialect, sql));
-        }
-        if !self.vm.memory_used.is_empty() {
-            panel = panel.child(self.memory_card(k));
-        }
+        panel.push_some(preview_sql(self.vm), |sql| {
+            self.preview_card(k, dialect, sql)
+        });
+        panel.push_if(!self.vm.memory_used.is_empty(), || self.memory_card(k));
         if let Some(error) = self.vm.error.clone().filter(|e| !e.is_empty()) {
             panel = panel.child(self.error_bar(k, error));
         }
@@ -353,8 +345,7 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             .child(
                 typography::caption(k, t("common.aiNotConfigured"))
                     .key("nl2sql-panel-not-configured-text")
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .wrap(),
             )
             .child(settings.build_keyed(k, "nl2sql-panel-open-settings"))
@@ -369,9 +360,7 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         let mut row = layout::full_column("nl2sql-panel-egress-row")
             .px(8.0)
             .pt(8.0);
-        if let Some(notice) = notice {
-            row = row.child(notice);
-        }
+        row.extend_children(notice);
         let _ = k;
         row
     }
@@ -404,7 +393,7 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                     .help(t("common.copy"));
                 if let Some(on_copy_tx) = &self.callbacks.on_copy_tx {
                     let action = Rc::clone(on_copy_tx);
-                    copy = copy.on_press_tx(move |s: &mut S, tx: &mut Tx| action(s, tx));
+                    copy = copy.on_press(move |s: &mut S, tx: &mut Tx| action(s, tx));
                 } else if let Some(on_copy) = &self.callbacks.on_copy {
                     let action = Rc::clone(on_copy);
                     copy = copy.on_press(move |s: &mut S| action(s));
@@ -481,14 +470,12 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                 })
                 .color(k.c.text_muted),
             );
-        if vm.is_generating {
-            header = header.child(
-                Spinner::new("nl2sql-preview-spinner")
-                    .size(SpinnerSize::Sm)
-                    .tone(SpinnerTone::Accent)
-                    .build(self.dark),
-            );
-        }
+        header.push_if(vm.is_generating, || {
+            Spinner::new("nl2sql-preview-spinner")
+                .size(SpinnerSize::Sm)
+                .tone(SpinnerTone::Accent)
+                .build(self.dark)
+        });
         let code_state = SqlCodeBlockState::new(sql, dialect);
         col()
             .key("nl2sql-preview-card")

@@ -83,13 +83,16 @@ pub enum Tool {
     ValueSearch,
 }
 
-/// A3: the panel shown in the query workspace's sidebar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum QuerySidebarPanel {
-    #[default]
-    Favorites,
-    History,
-    Snippets,
+crate::state_macros::named_enum! {
+    /// A3: the panel shown in the query workspace's sidebar.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum QuerySidebarPanel {
+        #[default]
+        Favorites => "Favorites",
+        History => "History",
+        Snippets => "Snippets",
+    }
+    pub fn label;
 }
 
 impl QuerySidebarPanel {
@@ -98,14 +101,6 @@ impl QuerySidebarPanel {
         QuerySidebarPanel::History,
         QuerySidebarPanel::Snippets,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            QuerySidebarPanel::Favorites => "Favorites",
-            QuerySidebarPanel::History => "History",
-            QuerySidebarPanel::Snippets => "Snippets",
-        }
-    }
 }
 
 /// A5: how the result workspace presents query results.

@@ -47,14 +47,11 @@
 //! `px-3`/`py-2` 9/6pt); the row `type="button"` semantics become the
 //! `button` role (Return activation follows the shell's focus rules).
 
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Key, Mods, ScrollSpec, TextStyle};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
+use rune::{Key, Mods, ScrollSpec};
 
 type SelectFn<S> = Rc<dyn Fn(&mut S, String) + 'static>;
 
@@ -124,10 +121,8 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
         );
 
         // --- The scrolling row list (or the empty hint). ---
-        let mut list =
-            crate::ui::layout::vertical_pane("schema-diff-table-list-rows").scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+        let mut list = crate::ui::layout::vertical_pane("schema-diff-table-list-rows")
+            .scroll(ScrollSpec::default());
         if self.tables.is_empty() {
             list = list.child(
                 crate::ui::layout::full_column("schema-diff-table-list-empty")
@@ -205,8 +200,7 @@ impl<'a, S: 'static> SchemaDiffTableListPanel<'a, S> {
             text(name.to_owned())
                 .font(k.ty.text_xsmall.mono()) // text-xs font-mono
                 .color(k.c.text_base)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         );
         if has_diff == Some(true) {

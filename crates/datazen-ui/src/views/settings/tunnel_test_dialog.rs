@@ -44,19 +44,14 @@
 //! (Rune has no async await here), everything else is the React
 //! file's verbatim.
 
-use crate::ui::button;
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::{types::SavedTunnelSummary, SavedTunnelKind};
-use rune::{col, row, El, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
 use crate::ui::label::Label;
 
 /// The `host` input's default (and placeholder).
@@ -78,7 +73,7 @@ fn is_valid_port(value: &str) -> bool {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The dialog's state.
     #[derive(Clone, PartialEq)]
     pub struct TunnelTestDialogState {
@@ -305,11 +300,10 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         );
         {
             let host_edit = host_edit_of::<S>(&self.dialog_edit);
-            let field = TextField::new("tunnel-test-host", &state.host)
+            let field = TextField::standard("tunnel-test-host", &state.host)
                 .height(40.0)
                 .w_full()
                 .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
-                .framed(k, 8.0, k.c.surface_base)
                 .pad_x(12.0)
                 .placeholder(DEFAULT_TARGET_HOST)
                 .label(t("settings.tunnels.test.targetHost"))
@@ -329,11 +323,10 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
         );
         {
             let port_edit = port_edit_of::<S>(&self.dialog_edit);
-            let field = TextField::new("tunnel-test-port", &state.port)
+            let field = TextField::standard("tunnel-test-port", &state.port)
                 .height(40.0)
                 .w_full()
                 .text_style(TextStyle::new(13.0, 500.0).lh(20.0).mono())
-                .framed(k, 8.0, k.c.surface_base)
                 .pad_x(12.0)
                 .placeholder("5432")
                 .label(t("settings.tunnels.test.targetPort"))
@@ -376,13 +369,11 @@ impl<'a, S: 'static> TunnelTestDialog<'a, S> {
                 body = body.child(banner);
             }
         }
-        if let Some(key) = state.target_hint() {
-            body = body.child(
-                k.muted_text(t(key).to_owned(), TEXT_11.lh(16.5))
-                    .key("tunnel-test-target-hint")
-                    .wrap(),
-            );
-        }
+        body.push_some(state.target_hint(), |key| {
+            k.muted_text(t(key).to_owned(), TEXT_11.lh(16.5))
+                .key("tunnel-test-target-hint")
+                .wrap()
+        });
         dialog = dialog.child(body);
 
         // The footer: the close + the run.

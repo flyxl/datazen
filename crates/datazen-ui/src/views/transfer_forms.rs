@@ -1,15 +1,12 @@
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use crate::ui::{
     field::TextField,
     toolbar::{form_error, small_action},
 };
 use datazen_ui_api::ProgressSnapshot;
 use rune::tok::{self};
-use rune::{row, El};
-use rune::{FileDialogOptions, TextEdit, Tx};
+use rune::{FileDialogOptions, TextEdit};
 
 /// The backup page: start, stop, and the same progress panel as exports.
 pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
@@ -21,7 +18,7 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
         .radius(crate::ui::BUTTON_RADIUS)
         .fill(theme.control_off)
         .child(typography::label(theme, t("backup.startBackup")));
-    let start = start.on_press_tx(|state: &mut AppState, tx: &mut Tx| state.begin_backup_form(tx));
+    let start = start.on_press(|state: &mut AppState, tx: &mut Tx| state.begin_backup_form(tx));
     let mut section = layout::stack("backup-section", 6.0)
         .child(typography::title(theme, "Backup".to_owned()))
         .child(
@@ -41,12 +38,10 @@ pub fn backup_section(state: &AppState, theme: tok::Theme) -> El {
                         .on_press(|state: &mut AppState| state.refresh_backup_progress())
                 })),
         );
-    if state.current_backup_source().is_none() {
-        section = section.child(
-            typography::secondary_label(theme, t("backup.unsupportedType"))
-                .key("backup-source-unavailable"),
-        );
-    }
+    section.push_if(state.current_backup_source().is_none(), || {
+        typography::secondary_label(theme, t("backup.unsupportedType"))
+            .key("backup-source-unavailable")
+    });
     if let Some(error) = &state.backup_error {
         section = section.child(form_error("backup-error", error, theme));
     }
@@ -75,7 +70,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                     typography::secondary_label(theme, "Step 1 · Source".to_owned()),
                 )
                 .child(
-                    TextField::new("import-source-input", &state.import_source)
+                    TextField::standard("import-source-input", &state.import_source)
                         .height(24.0)
                         .width(240.0)
                         .on_edit(|state: &mut AppState| &mut state.import_source)
@@ -84,7 +79,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .child(
                     crate::ui::toolbar::compact_action("import-browse", theme)
                         .child(typography::label(theme, "Browse…"))
-                        .on_press_tx(|_state: &mut AppState, tx: &mut Tx| {
+                        .on_press(|_state: &mut AppState, tx: &mut Tx| {
                             // T2: an Open dialog fills the source input; a
                             // dialog that cannot show says so honestly.
                             let options = FileDialogOptions {
@@ -121,7 +116,7 @@ pub fn import_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         typography::secondary_label(theme, "Step 2 · Target table".to_owned()),
                     )
                     .child(
-                        TextField::new("import-target-input", &state.import_target)
+                        TextField::standard("import-target-input", &state.import_target)
                             .height(24.0)
                             .width(180.0)
                             .on_edit(|state: &mut AppState| &mut state.import_target)
@@ -177,7 +172,7 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                         .on_press(|state: &mut AppState| state.cycle_export_format()),
                 )
                 .child(
-                    TextField::new("export-range-input", &state.export_range)
+                    TextField::standard("export-range-input", &state.export_range)
                         .height(24.0)
                         .width(220.0)
                         .on_edit(|state: &mut AppState| &mut state.export_range)
@@ -186,9 +181,7 @@ pub fn export_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 .child(
                     crate::ui::toolbar::compact_action("export-start", theme)
                         .child(typography::label(theme, t("export.export")))
-                        .on_press_tx(|state: &mut AppState, tx: &mut Tx| {
-                            state.begin_export_form(tx)
-                        }),
+                        .on_press(|state: &mut AppState, tx: &mut Tx| state.begin_export_form(tx)),
                 ),
         );
     if let Some(error) = &state.export_error {

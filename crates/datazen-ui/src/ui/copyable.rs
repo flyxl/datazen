@@ -49,6 +49,7 @@
 //! | label  | kit-internal `label` (hidden from AT)      |
 
 use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use std::time::Duration;
 
 use crate::ui::typography::{styled_text, KitText};
@@ -133,7 +134,7 @@ impl<'a> CopyButton<'a> {
     pub fn on_copy_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let text = self.text.to_owned();
         self.acts.push(Box::new(move |e: El| {
-            e.on_press_tx(move |s: &mut S, tx: &mut Tx| {
+            e.on_press(move |s: &mut S, tx: &mut Tx| {
                 tx.copy(text.clone());
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
                 f(s, tx);
@@ -147,7 +148,7 @@ impl<'a> CopyButton<'a> {
     /// clipboard changes.
     pub fn on_copy_guarded_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         self.acts.push(Box::new(move |e: El| {
-            e.on_press_tx(move |state: &mut S, tx: &mut Tx| f(state, tx))
+            e.on_press(move |state: &mut S, tx: &mut Tx| f(state, tx))
         }));
         self
     }
@@ -183,7 +184,7 @@ impl<'a> CopyButton<'a> {
         }
         if self.acts.is_empty() {
             let text = self.text.to_owned();
-            e = e.on_press_tx(move |_s: &mut S, tx: &mut Tx| {
+            e = e.on_press(move |_s: &mut S, tx: &mut Tx| {
                 tx.copy(text.clone());
                 tx.wake_after(Duration::from_millis(COPIED_FEEDBACK_MS));
             });
@@ -240,7 +241,7 @@ impl CopyableError {
     pub fn on_copy_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
         let message = self.message.clone();
         self.on_copy = Some(Box::new(move |e: El| {
-            e.on_press_tx(move |state: &mut S, tx: &mut Tx| {
+            e.on_press(move |state: &mut S, tx: &mut Tx| {
                 tx.copy(message.clone());
                 // Schedule a wake so the runtime produces a frame at/after expiry
                 // for timed feedback revert (caller/state decide visibility).
@@ -276,7 +277,7 @@ impl CopyableError {
         };
 
         if self.copy_button {
-            msg = msg.grow(1.0).min_w(0.0);
+            msg = msg.flex_width();
         }
 
         let root = if self.copy_button {
@@ -303,7 +304,7 @@ impl CopyableError {
                 btn = handle(btn);
             } else {
                 let message = self.message.clone();
-                btn = btn.on_press_tx(move |_state: &mut S, tx: &mut Tx| {
+                btn = btn.on_press(move |_state: &mut S, tx: &mut Tx| {
                     tx.copy(message.clone());
                     // Schedule a wake so the runtime produces a frame at/after expiry
                     // for timed feedback revert (caller/state decide visibility).

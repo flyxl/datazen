@@ -62,26 +62,19 @@
 //! | table preview | `<prefix>-step-<i>-table`, `-table-head`, `-table-col-<j>`, `-table-row-<r>`, `-table-cell-<r>-<j>` (on the cell's text — a keyed container never carries text), `-table-more` |
 //! | AI result | `<prefix>-step-<i>-ai-result` |
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::BTreeSet;
 
-use rune::{el, icon, row, text, El, ScrollSpec, TextStyle, Transition};
-use rune_kit::Kit;
+use rune::{el, ScrollSpec, Transition};
 
 use super::step_result_utils::{
     is_chartable_preview, js_string, step_to_statement_preview, StatementPreview,
     StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus,
 };
-use crate::i18n::t;
 use crate::icons::{
     ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
     ICON_SKIP_FORWARD, ICON_TABLE,
 };
-use crate::ui::kit::{kit, KitBorder};
 
 /// The chart frame's fixed height (React `style={{ height: 260 }}`).
 const CHART_HEIGHT: f32 = 260.0;
@@ -162,9 +155,7 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
         for (index, step) in ordered.into_iter().enumerate() {
             panel = panel.child(step_row(step, index, index == last, s, &self.slots, &ctx));
         }
-        if let Some(error) = &result.error {
-            panel = panel.child(workflow_error(error, &ctx));
-        }
+        panel.push_some(result.error.as_ref(), |error| workflow_error(error, &ctx));
         // React's `result.finalOutput && …`: an empty final output renders
         // nothing (the lite projection never fills it).
         if !result.final_output.is_empty() {
@@ -342,22 +333,18 @@ fn step_row<S: 'static>(
                 .min_w(0.0)
                 .truncate(),
         );
-    if let Some(step_type) = &step.step_type {
-        row_el = row_el.child(
-            typography::faint_caption(k, format!("[{step_type}]"))
-                .key(ctx.step(index, "-type"))
-                .shrink(),
-        );
-    }
-    if let Some(connection) = &step.connection_name {
-        row_el = row_el.child(
-            text(connection.clone())
-                .key(ctx.step(index, "-connection"))
-                .font(ctx.f10)
-                .color(k.c.text_accent)
-                .shrink(),
-        );
-    }
+    row_el.push_some(step.step_type.as_ref(), |step_type| {
+        typography::faint_caption(k, format!("[{step_type}]"))
+            .key(ctx.step(index, "-type"))
+            .shrink()
+    });
+    row_el.push_some(step.connection_name.as_ref(), |connection| {
+        text(connection.clone())
+            .key(ctx.step(index, "-connection"))
+            .font(ctx.f10)
+            .color(k.c.text_accent)
+            .shrink()
+    });
     // `ml-auto shrink-0`: a growing spacer pushes the time to the edge.
     let step_id = step.step_id.clone();
     let toggle = slots.toggle;
@@ -381,9 +368,7 @@ fn step_row<S: 'static>(
             k.c.border_base,
         )
         .child(row_el);
-    if expanded {
-        wrapper = wrapper.child(step_body(step, index, s, slots, ctx));
-    }
+    wrapper.push_if(expanded, || step_body(step, index, s, slots, ctx));
     wrapper
 }
 
@@ -434,17 +419,15 @@ fn step_body<S: 'static>(
         );
     }
 
-    if let Some(error) = &step.error {
-        body = body.child(
-            text(error.clone())
-                .key(ctx.step(index, "-error"))
-                .font(ctx.f11)
-                .color(k.c.danger.fg)
-                .fit_width()
-                .wrap_anywhere()
-                .selectable(true),
-        );
-    }
+    body.push_some(step.error.as_ref(), |error| {
+        text(error.clone())
+            .key(ctx.step(index, "-error"))
+            .font(ctx.f11)
+            .color(k.c.danger.fg)
+            .fit_width()
+            .wrap_anywhere()
+            .selectable(true)
+    });
 
     if let Some(preview) = step_to_statement_preview(step) {
         if !preview.columns.is_empty() && !preview.rows.is_empty() {
@@ -680,9 +663,7 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
         .outlined(k, k.radius.sm)
         .max_h(160.0)
         .transition(Transition::none())
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(head);
 
     let body_rows = preview.rows.len().min(PREVIEW_ROWS);

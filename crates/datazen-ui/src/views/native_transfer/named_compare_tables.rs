@@ -20,9 +20,7 @@ pub(super) fn mount(state: &AppState, side: TransferSide, theme: tok::Theme) -> 
         .max_h(96.0)
         .gap(2.0)
         .key(format!("native-compare-{prefix}-table-options"))
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
     for table in &catalog.tables {
         let selected = catalog.choice.table.as_ref() == Some(table);
         let choice = TransferChoice {

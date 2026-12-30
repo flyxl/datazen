@@ -141,7 +141,7 @@ pub fn format_limit(limit: Option<f64>) -> String {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The host-owned edit buffers for one recordset editor, mirroring
     /// `ColumnMappingRowHost`: the shell owns one and re-seeds it from the
     /// model whenever a patch lands (see [`RecordsetHost::resync`]).

@@ -1,18 +1,11 @@
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use crate::views::settings::settings_ui::{plain_row, plain_title};
+use crate::views::settings::settings_ui::plain_row;
 
 impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The editor section.
     pub(super) fn editor_section(&mut self, k: &Kit, layer: &mut Vec<El>) -> El {
         let mirror = &self.state.mirror;
-        let mut body = layout::stack("settings-section-editor", 20.0).child(plain_title(
-            k,
-            "settings-editor-title",
-            t("settings.editor"),
-        ));
+        let mut body = Self::section_stack(k, "editor", t("settings.editor"));
 
         // The font size slider + its "{n}px" readout.
         let mut slider = Slider::<S>::new("settings-font-size", mirror.editor_font_size)
@@ -40,23 +33,18 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 
         // The font family input.
         if let Some(lens) = &self.callbacks.font_family_edit {
-            let edit = Rc::clone(lens);
-            let mut field = TextField::new("settings-font-family", &self.state.font_family_edit)
-                .height(36.0)
-                .on_edit::<S>(move |s: &mut S| edit(s));
-            if let Some(f) = &self.callbacks.on_update_field {
-                let f = Rc::clone(f);
-                let read = Rc::clone(lens);
-                field = field.on_change(move |s: &mut S, _tx| {
-                    let text = read(s).text.clone();
-                    f(s, SettingsField::EditorFontFamily(text));
-                });
-            }
+            let lens = lens.clone();
+            let field = self.edit_field(
+                TextField::standard("settings-font-family", &self.state.font_family_edit)
+                    .height(36.0),
+                move |state| lens(state),
+                |text| Some(SettingsField::EditorFontFamily(text.to_owned())),
+            );
             body = body.child(plain_row(
                 k,
                 "settings-font-family-row",
                 t("settings.fontFamily"),
-                field.build(self.dark),
+                field,
             ));
         }
 
@@ -106,26 +94,14 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         body = body.child(self.field_toggle(
             k,
             layer,
-            ToggleRowSpec {
-                key: "settings-completion-table-prefix".to_owned(),
-                label: t("settings.editorCompletionIncludeTablePrefix"),
-                hint: None,
-                checked: mirror.editor_completion_include_table_prefix,
-                disabled: false,
-            },
+            ToggleRowSpec::table_prefix(mirror.editor_completion_include_table_prefix),
             SettingsField::CompletionIncludeTablePrefix,
         ));
 
         body = body.child(self.field_toggle(
             k,
             layer,
-            ToggleRowSpec {
-                key: "settings-toggle-enableFkPrediction".to_owned(),
-                label: t("settings.enableFkPrediction"),
-                hint: Some(t("settings.enableFkPredictionHint")),
-                checked: mirror.enable_fk_prediction,
-                disabled: false,
-            },
+            ToggleRowSpec::fk_prediction(mirror.enable_fk_prediction),
             SettingsField::EnableFkPrediction,
         ));
 
@@ -184,32 +160,26 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             let mut controls =
                 layout::control_group(format!("settings-keymap-controls-{action}"), 8.0);
             if let Some(lens) = &self.callbacks.keymap_edit {
-                let edit = Rc::clone(lens);
-                let action_id: &'static str = action;
-                let mut field = TextField::new(
+                let lens = lens.clone();
+                let action = *action;
+                let field = TextField::standard(
                     format!("settings-keymap-input-{action}"),
                     self.state.keymap_edit(action),
                 )
                 .height(28.0)
                 .width(128.0)
                 .text_style(TEXT_11_MONO.mono())
-                .placeholder("e.g. Mod-Enter")
-                .on_edit::<S>(move |s: &mut S| edit(s, action_id));
-                if let Some(f) = &self.callbacks.on_update_field {
-                    let f = Rc::clone(f);
-                    let read = Rc::clone(lens);
-                    field = field.on_change(move |s: &mut S, _tx| {
-                        let text = read(s, action_id).text.clone();
-                        f(
-                            s,
-                            SettingsField::CustomKeymapEdit {
-                                action: action_id,
-                                input: text,
-                            },
-                        );
-                    });
-                }
-                controls = controls.child(field.build(self.dark));
+                .placeholder("e.g. Mod-Enter");
+                controls = controls.child(self.edit_field(
+                    field,
+                    move |state| lens(state, action),
+                    move |text| {
+                        Some(SettingsField::CustomKeymapEdit {
+                            action,
+                            input: text.to_owned(),
+                        })
+                    },
+                ));
             }
             controls = controls.child(
                 row()

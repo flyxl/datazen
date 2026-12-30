@@ -2,16 +2,10 @@
 //! rescan button, the sync-folder hint, empty state, per-row open/delete and a
 //! native context menu. Every command goes through the shared host port.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, El};
-
-use crate::i18n::t;
 use crate::icons::{ICON_REFRESH, ICON_TRASH};
-use crate::ui::kit::kit;
 
 use super::{
     bottom_border, icon_button, FavoriteVm, QuerySidebarAction, QuerySidebarActionFn,
@@ -52,18 +46,14 @@ pub fn build<S: 'static>(
         .child(header)
         .child(bottom_border(dark));
 
-    if let Some(root) = vm.favorites_root.as_deref() {
-        aside = aside.child(root_hint(root, dark));
-    }
+    aside.push_some(vm.favorites_root.as_deref(), |root| root_hint(root, dark));
 
-    if vm.favorites.is_empty() {
-        aside = aside.child(
-            layout::full_row("query-no-favorites")
-                .px(12.0)
-                .py(16.0)
-                .child(typography::secondary(k, t("query.noFavorites"))),
-        );
-    }
+    aside.push_if(vm.favorites.is_empty(), || {
+        layout::full_row("query-no-favorites")
+            .px(12.0)
+            .py(16.0)
+            .child(typography::secondary(k, t("query.noFavorites")))
+    });
     for (at, favorite) in vm.favorites.iter().enumerate() {
         let key = format!("favorite-item-{at}");
         aside = aside.child(favorite_row(
@@ -130,7 +120,7 @@ pub(crate) fn favorite_row<S: 'static>(
                 .fit_width(),
         );
     if let Some(callback) = on_open {
-        open = open.on_press_tx(move |s: &mut S, tx: &mut rune::Tx| callback(s, tx));
+        open = open.on_press(move |s: &mut S, tx: &mut rune::Tx| callback(s, tx));
     } else if let Some(callback) = on_action.clone() {
         let fav = favorite.clone();
         open = open.on_press(move |s: &mut S| {

@@ -27,19 +27,14 @@
 //! The connection landing mounts this section from
 //! `views/connections_home/recent.rs` and supplies its host actions.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon as rune_icon, row, text, El, Key, KeyEvent, Tx};
+use rune::{icon as rune_icon, Key, KeyEvent};
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_CHECK, ICON_CHEVRON_RIGHT, ICON_CLOCK, ICON_COPY, ICON_LOADER2, ICON_PLAY,
 };
-use crate::ui::kit::{kit, KitBorder};
 
 pub const MAX_VISIBLE: usize = 5;
 pub const COPIED_FEEDBACK_MS: u64 = 2000;
@@ -159,7 +154,7 @@ fn chrono_date(timestamp_ms: i64) -> String {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Host requests behind the three actions.
     pub struct RecentQueriesHostPort<S> {
         pub on_select: Option<Rc<dyn Fn(&mut S, &str) + 'static>>,
@@ -183,14 +178,12 @@ pub fn build<S: 'static>(vm: &RecentQueriesVm, dark: bool, host: RecentQueriesHo
             )
             .child(view_all(dark, &host)),
     );
-    if !vm.entries.is_empty() || vm.show_empty_state {
-        section = section.child(
-            layout::full_column(CARD_KEY)
-                .framed(k, 12.0, k.c.layer_02)
-                .padding(16.0)
-                .child(card_body(vm, dark, &host)),
-        );
-    }
+    section.push_if(!vm.entries.is_empty() || vm.show_empty_state, || {
+        layout::full_column(CARD_KEY)
+            .framed(k, 12.0, k.c.layer_02)
+            .padding(16.0)
+            .child(card_body(vm, dark, &host))
+    });
     if vm.loading {
         section = section.child(
             layout::aligned_row("connections-recent-loading", 8.0)

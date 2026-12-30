@@ -70,20 +70,15 @@
 
 #![allow(dead_code)] // reusable port; the settings view track wires the "ai" section
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{icon, row, tok, El, TextEdit, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::{tok, TextEdit};
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
-use crate::i18n::t;
 use crate::icons::{ICON_FOLDER_OPEN, ICON_PLUS, ICON_SPARKLES};
 use crate::ui::confirm_dialog::ConfirmKind;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::tooltip::Tooltip;
 use crate::views::settings::ai::model_profile_list_item::ModelProfileListItem;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
@@ -406,9 +401,13 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
 
             // ContextDirSetting: PathInput (grow) + save + open-dir.
             let mut dir_row = layout::aligned_row(format!("{key}-dir"), 8.0);
-            let mut field = TextField::new(format!("{key}-dir-input"), &state.context_dir_draft)
-                .height(40.0)
-                .grow();
+            let mut field = crate::ui::path_input::path_field(
+                format!("{key}-dir-input"),
+                &state.context_dir_draft,
+                40.0,
+                dark,
+                false,
+            );
             if let Some(edit) = &self.context_dir_edit {
                 let edit = edit.clone();
                 field = field.on_edit(move |s: &mut S| edit(s));
@@ -429,7 +428,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                         .variant(IconButtonVariant::Ghost)
                         .control_size(ControlSize::ExtraLarge)
                         .label(t("common.browse"))
-                        .on_press_tx(move |s: &mut S, tx| on_browse(s, tx))
+                        .on_press(move |s: &mut S, tx: &mut rune::Tx| on_browse(s, tx))
                         .build_keyed(&k, format!("{key}-dir-browse")),
                 );
             }
@@ -445,7 +444,7 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .control_size(ControlSize::ExtraLarge);
             if let Some(on_save) = &self.callbacks.on_save_context_dir {
                 let on_save = Rc::clone(on_save);
-                save_button = save_button.on_press_tx(move |s: &mut S, tx: &mut Tx| on_save(s, tx));
+                save_button = save_button.on_press(move |s: &mut S, tx: &mut Tx| on_save(s, tx));
             }
             dir_row = dir_row.child(save_button.build_keyed(&k, format!("{key}-dir-save")));
 
@@ -453,30 +452,19 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 .variant(IconButtonVariant::Ghost)
                 .control_size(ControlSize::ExtraLarge)
                 .label(t("context.openDir")); // React's title + aria-label
-            if let Some(on_open) = &self.callbacks.on_open_context_dir {
-                let on_open = Rc::clone(on_open);
-                open_button = open_button.on_press(move |s: &mut S| on_open(s));
-            }
+            open_button = open_button.on_optional_press(&self.callbacks.on_open_context_dir);
             dir_row = dir_row.child(open_button.build_keyed(&k, format!("{key}-dir-open")));
             section = section.child(dir_row);
         }
 
         // The configured content sections: `{settingsConfig && <…/>}`.
         if self.settings_config.is_some() {
-            if let Some(context) = self.context_settings {
-                section = section.child(context);
-            }
-            if let Some(skills) = self.skills_section {
-                section = section.child(skills);
-            }
-            if let Some(memory) = self.memory_section {
-                section = section.child(memory);
-            }
+            section.extend_children(self.context_settings);
+            section.extend_children(self.skills_section);
+            section.extend_children(self.memory_section);
         }
         // AiToolBridgeSection mounts unconditionally.
-        if let Some(bridge) = self.tool_bridge_section {
-            section = section.child(bridge);
-        }
+        section.extend_children(self.tool_bridge_section);
 
         // The models header: title + hint, the configured badge, the add
         // button.
@@ -498,42 +486,34 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
                 tok::type_::LABEL,
             )
             .key(format!("{key}-configured"));
-        let mut add_button = Button::new(t("settings.ai.addModel"))
+        let add_button = Button::new(t("settings.ai.addModel"))
             .variant(ButtonVariant::Submit) // React primary (T022 mapping)
             .control_size(ControlSize::Large)
-            .icon(&ICON_PLUS);
-        if let Some(on_add) = &self.callbacks.on_add_model {
-            let on_add = Rc::clone(on_add);
-            add_button = add_button.on_press(move |s: &mut S| on_add(s));
-        }
+            .icon(&ICON_PLUS)
+            .on_optional_press(&self.callbacks.on_add_model);
         section = section.child(
             layout::aligned_row(format!("{key}-models-header"), 12.0)
                 .pb(13.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base.alpha(0.6))
-                .child(header_title.w(0.0).min_w(0.0).grow(1.0))
+                .child(header_title.w(0.0).flex_width())
                 .child(badge)
                 .child(add_button.build_keyed(&k, "add-ai-model-button")),
         );
 
         // The error line (React text-red-500).
-        if let Some(error) = self.config_error {
-            section = section.child(
-                k.error_text(error.to_owned(), tok::type_::LABEL)
-                    .selectable(true)
-                    .key(format!("{key}-error")),
-            );
-        }
+        section.push_some(self.config_error, |error| {
+            k.error_text(error.to_owned(), tok::type_::LABEL)
+                .selectable(true)
+                .key(format!("{key}-error"))
+        });
 
         // The empty state or the profile list.
         if profiles.is_empty() {
-            let mut empty_add = Button::new(t("settings.ai.addModel"))
+            let empty_add = Button::new(t("settings.ai.addModel"))
                 .variant(ButtonVariant::Outline) // React secondary
                 .control_size(ControlSize::Large)
-                .icon(&ICON_PLUS);
-            if let Some(on_add) = &self.callbacks.on_add_model {
-                let on_add = Rc::clone(on_add);
-                empty_add = empty_add.on_press(move |s: &mut S| on_add(s));
-            }
+                .icon(&ICON_PLUS)
+                .on_optional_press(&self.callbacks.on_add_model);
             section = section.child(
                 layout::stack("ai-models-empty", 12.0)
                     .center()
@@ -599,13 +579,12 @@ impl<'a, S: 'static> AiSettingsSection<'a, S> {
             let egress = toggle_row::<S>(
                 &k,
                 layer,
-                ToggleRowSpec {
-                    key: format!("{key}-egress"),
-                    label: t("settings.ai.strictEgress"),
-                    hint: Some(t("settings.ai.strictEgressHint")),
+                ToggleRowSpec::new(
+                    format!("{key}-egress"),
+                    t("settings.ai.strictEgress"),
                     checked,
-                    disabled: false,
-                },
+                )
+                .hint(t("settings.ai.strictEgressHint")),
                 Rc::new(move |state, next| {
                     if let Some(on_toggle) = &on_toggle {
                         on_toggle(state, next, title.clone(), message.clone());

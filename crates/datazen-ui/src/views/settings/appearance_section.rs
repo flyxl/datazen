@@ -49,30 +49,19 @@
 use crate::views::settings::settings_ui::plain_row;
 use std::rc::Rc;
 
-use crate::ui::typography::KitText;
-use rune::tok::Family;
-use rune::{col, row, tok, El, TextStyle};
+use crate::ui::prelude::*;
+use rune::tok;
 
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
-use crate::views::settings::settings_ui::{plain_title, setting_row};
+use crate::views::settings::settings_ui::{field_kit, plain_title, setting_row};
 
 // CSS h-9 and text-sm/leading-5 in the original Settings fields.
 const FIELD_HEIGHT: f32 = 36.0;
 const FIELD_RADIUS: f32 = 9.0;
 const FIELD_TEXT: TextStyle = crate::ui::typography::BODY;
 
-// Match the original Settings document's platform font preference for this
-// reserved text group only. Rune cannot resolve browser-only aliases such as
-// -apple-system and BlinkMacSystemFont. Use installed named system faces,
-// including Arial and its common Linux metrically compatible fallback, then
-// leave Rune's registered fallback in place for missing glyphs or families.
-const MORE_FAMILY: Family = Family::Named(
-    "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-);
-const MORE_TITLE_TEXT: TextStyle = crate::ui::typography::BODY_MEDIUM.family(MORE_FAMILY);
-const MORE_HELP_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0).family(MORE_FAMILY);
+const MORE_TITLE_TEXT: TextStyle = crate::ui::typography::BODY_MEDIUM;
+const MORE_HELP_TEXT: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
 
 /// Appearance uses the original Select's real border box, not the kit's
 /// half-point outside input shadow. Keep the kit's anchored listbox,
@@ -84,10 +73,8 @@ fn appearance_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec<El>) -
         .h(FIELD_HEIGHT)
         .radius(FIELD_RADIUS)
         .border(1.0, kit.c.border_base)
-        // The kit already puts 8pt before the value. CSS px-2.5 plus
-        // the 1px inside border yields 11px. The kit's larger chevron
-        // frame needs a 2pt larger right inset to align its center.
-        .pl(3.0)
+        // The field label now starts directly inside the trigger padding.
+        .pl(11.0)
         .pr(8.0)
 }
 
@@ -116,17 +103,6 @@ fn appearance_scheme_select(select: Select, kit: &rune_kit::Kit, layer: &mut Vec
         }
     }
     trigger
-}
-
-fn appearance_field_kit(kit: &rune_kit::Kit) -> rune_kit::Kit {
-    let mut field_kit = (*kit).clone();
-    // In Rune, an empty input elevation *inherits* the neutral button's
-    // drop shadow and ring. Clear that fallback in this local clone too.
-    field_kit.elevation = field_kit.elevation.with_input(Vec::<rune::Shadow>::new());
-    field_kit.elevation.button_neutral.clear();
-    field_kit.ty.ui_compact = FIELD_TEXT;
-    field_kit.c.icon_muted = kit.c.text_faint;
-    field_kit
 }
 
 /// The sentinel option value representing the built-in default theme
@@ -364,7 +340,7 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
         // surface. Select reads layer_01 only for the opened listbox
         // frame; use a local kit so all field, focus and option ink and
         // the separate Theme Pack select remain unchanged.
-        let mut scheme_kit = appearance_field_kit(k);
+        let mut scheme_kit = field_kit(k);
         scheme_kit.c.layer_01 = k.c.layer_02;
         let mut scheme_control = appearance_scheme_select(scheme_select, &scheme_kit, layer);
         if open_flag::<S>(&self.open_select, s).is_none() {
@@ -437,7 +413,7 @@ impl<'a, S: 'static> AppearanceSection<'a, S> {
                         }
                     });
             }
-            let pack_control = appearance_select(pack_select, &appearance_field_kit(k), layer);
+            let pack_control = appearance_select(pack_select, &field_kit(k), layer);
             section = section.child(setting_row(
                 &k,
                 layer,
@@ -552,7 +528,7 @@ mod appearance_field_tests {
     fn appearance_field_disables_the_neutral_button_shadow_fallback_only_locally() {
         for dark in [false, true] {
             let shared = kit(dark);
-            let field = appearance_field_kit(shared);
+            let field = field_kit(shared);
 
             assert!(field.elevation.input().is_empty());
             assert!(!shared.elevation.input().is_empty());

@@ -7,29 +7,7 @@ use crate::support::chart_field_inference::{self as inference, ChartResult, Char
 use crate::ui::table::{Column as GridColumn, DataTable as GridTable};
 use rune::El;
 
-/// React `ViewMode` (`'chart' | 'table'`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TileViewMode {
-    Chart,
-    Table,
-}
-
-impl TileViewMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Chart => "chart",
-            Self::Table => "table",
-        }
-    }
-
-    /// Parse a wire `ViewMode`; unknown values fall back to React's default.
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "table" => Self::Table,
-            _ => Self::Chart,
-        }
-    }
-}
+pub use datazen_ui_api::dashboard_types::ViewMode as TileViewMode;
 
 /// The slice of React's `DashboardWidget` the tile reads (the host converts
 /// the wire type; `layout` / `refresh` / `alert` are the panel's business).
@@ -42,26 +20,7 @@ pub struct ChartWidgetVm {
     pub enabled: bool,
 }
 
-/// React `WidgetRunStatus`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WidgetRunStatus {
-    Ok,
-    Error,
-    Timeout,
-}
-
-impl WidgetRunStatus {
-    /// Parse a wire status; unknown values fall back to `error` so a malformed
-    /// payload cannot paint a success state. (Also the run-history drawer's
-    /// index-entry parser, T175.)
-    pub fn from_str(value: &str) -> Self {
-        match value {
-            "ok" => Self::Ok,
-            "timeout" => Self::Timeout,
-            _ => Self::Error,
-        }
-    }
-}
+pub use datazen_ui_api::dashboard_types::WidgetRunStatus;
 
 /// The slice of React's `WidgetRun` the tile reads. `rows` keeps the JS value
 /// space ([`ChartValue`]) so the inference pass sees real cells; `row_count`

@@ -1,12 +1,7 @@
 //! A recovered history run starts at scope review. The comparison still requires a press.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::{
-    i18n::t,
-    native_transfer_state::SyncRecoveryScope,
-    state_def::AppState,
-    ui::{dialog::focused_enter, kit::kit},
-};
+use crate::ui::button;
+use crate::{i18n::t, native_transfer_state::SyncRecoveryScope, state_def::AppState, ui::kit::kit};
 use datazen_ui_api::native_transfer::NativeSyncHistoryReview;
 use rune::{col, tok, El};
 use rune_kit::ButtonVariant;
@@ -73,14 +68,7 @@ fn keyboard_button(
     enabled: bool,
     on_press: fn(&mut AppState),
 ) -> El {
-    let mut button = button::small(label, ButtonVariant::Neutral).disabled(!enabled);
-    if enabled {
-        button = button.on_press(on_press);
-    }
-    let element = button.build_keyed(kit(dark), key);
-    if enabled {
-        focused_enter(element, key.into(), move |state, _| on_press(state))
-    } else {
-        element
-    }
+    let button = button::small(label, ButtonVariant::Neutral);
+    let press = move |s: &mut AppState, _: &mut rune::Tx| on_press(s);
+    super::wizard_chrome::action_button(button, kit(dark), key, enabled.then_some(press))
 }

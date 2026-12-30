@@ -76,16 +76,10 @@
 //! above. Nothing else is dropped: the section's border, padding, gap and
 //! text sizes are Tailwind's values verbatim.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, text, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
-
-use crate::i18n::t;
 use crate::support::formatters::parse_zoned_instant;
-use crate::ui::kit::kit;
 use crate::views::locale_string;
 
 // ---- Geometry (Tailwind, verbatim) ------------------------------------------
@@ -104,16 +98,8 @@ fn type_xs() -> TextStyle {
 
 // ---- The grant projection ---------------------------------------------------
 
-/// The slice of React's `MonitorScheduleGrantSummary` the card reads (the
-/// host converts the wire type; `id` / `workflowRevision` / the scope lists
-/// are the drawer's and the backend's business).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MonitorGrantVm {
-    /// RFC3339 from the backend; unparseable text counts as expired
-    /// (React's `Date.parse` → `NaN`).
-    pub expires_at: String,
-    pub revoked: bool,
-}
+/// The card treats an unparseable RFC3339 expiry as expired.
+pub use datazen_ui_api::native_dashboard_widget_edit::ScheduleGrant as MonitorGrantVm;
 
 // ---- State ------------------------------------------------------------------
 
@@ -344,10 +330,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
             .control_size(ControlSize::Large) // React size="sm" (h-7)
             .disabled(disabled);
         if !disabled {
-            if let Some(authorize) = &self.on_authorize {
-                let authorize = Rc::clone(authorize);
-                button = button.on_press(move |s: &mut S| authorize(s));
-            }
+            button = button.on_optional_press(&self.on_authorize);
         }
         button.build_keyed(k, "monitor-schedule-authorize")
     }
@@ -366,10 +349,7 @@ impl<'a, S: 'static> MonitorScheduleAuthorization<'a, S> {
         let mut button = button::large(t("dashboard.scheduleRevoke"), ButtonVariant::Ghost) // React size="sm" (h-7)
             .disabled(disabled);
         if !disabled {
-            if let Some(revoke) = &self.on_revoke {
-                let revoke = Rc::clone(revoke);
-                button = button.on_press(move |s: &mut S| revoke(s));
-            }
+            button = button.on_optional_press(&self.on_revoke);
         }
         button.build_keyed(k, "monitor-schedule-revoke")
     }

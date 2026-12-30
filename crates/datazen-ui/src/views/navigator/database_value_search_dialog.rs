@@ -12,20 +12,13 @@
 //! (`value-search-input`, `-mode`, `-start`, `-scope`, `-types`, `-results`,
 //! `value-search-result-{key}`, `value-search-locate-{key}`, …).
 //!
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Key, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::Key;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_LOCATE, ICON_SEARCH, ICON_SQUARE};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -61,7 +54,7 @@ fn select_el<S: 'static>(
         select = select.width(width);
         row().key(key).w(width)
     } else {
-        row().key(key).grow(1.0).min_w(0.0)
+        row().key(key).flex_width()
     };
     if !disabled {
         let opened = vm.select_open_values.get(key).copied().unwrap_or(false);
@@ -148,7 +141,7 @@ pub fn database_value_search_dialog<S: 'static>(
                 }
             }
         });
-    let mut body = col().w_full().min_w(0.0).gap(12.0);
+    let mut body = col().fit_width().gap(12.0);
 
     // One start action shared by the button and the value field's Enter key,
     // mirroring React's `start()` (guarded by value, targets and busy state).
@@ -165,7 +158,7 @@ pub fn database_value_search_dialog<S: 'static>(
     });
 
     // Search line: value + match mode + start/pause/resume/cancel.
-    let mut value_field = TextField::new("value-search-input", &vm.value)
+    let mut value_field = TextField::standard("value-search-input", &vm.value)
         .pad_x(8.0)
         .grow()
         .placeholder(t("valueSearch.placeholder"))
@@ -218,15 +211,15 @@ pub fn database_value_search_dialog<S: 'static>(
     );
     let mut search_line = search_line.child(mode_select);
     let status = vm.progress.as_ref().map(|p| p.status);
-    if !busy {
-        search_line = search_line.child(button(
+    search_line.push_if(!busy, || {
+        button(
             "value-search-start",
             t("valueSearch.start").to_owned(),
             dark,
             vm.value.text.trim().is_empty() || targets.is_empty(),
             start_action.clone(),
-        ));
-    }
+        )
+    });
     match status {
         Some(SearchStatus::Running) => {
             search_line = search_line.child(button(
@@ -339,7 +332,7 @@ pub fn database_value_search_dialog<S: 'static>(
     if vm.scope == SearchScope::Selected {
         let mut picker =
             layout::stack("value-search-table-picker", 6.0).border(1.0, k.c.border_base);
-        let mut filter_field = TextField::new("value-search-table-filter", &vm.picker_filter)
+        let mut filter_field = TextField::standard("value-search-table-filter", &vm.picker_filter)
             .height(24.0)
             .pad_x(8.0)
             .placeholder(t("valueSearch.pickerPlaceholder"))
@@ -353,15 +346,13 @@ pub fn database_value_search_dialog<S: 'static>(
             .iter()
             .filter(|target| target_key(target).to_lowercase().contains(&needle))
             .collect();
-        let mut options = col().w_full().max_h(160.0).scroll(rune::ScrollSpec {
-            stick_bottom: false,
+        let mut options = col()
+            .w_full()
+            .max_h(160.0)
+            .scroll(rune::ScrollSpec::default());
+        options.push_if(rows.is_empty(), || {
+            typography::caption(k, t("valueSearch.pickerEmpty")).key("value-search-picker-empty")
         });
-        if rows.is_empty() {
-            options = options.child(
-                typography::caption(k, t("valueSearch.pickerEmpty"))
-                    .key("value-search-picker-empty"),
-            );
-        }
         for target in rows {
             let key = target_key(target);
             let mut option = Checkbox::new(
@@ -389,19 +380,16 @@ pub fn database_value_search_dialog<S: 'static>(
         body = body.child(picker);
     }
 
-    if vm.type_scope != TypeScope::Text {
-        body = body.child(
-            typography::caption(k, t("valueSearch.types.note")).key("value-search-types-note"),
-        );
-    }
+    body.push_if(vm.type_scope != TypeScope::Text, || {
+        typography::caption(k, t("valueSearch.types.note")).key("value-search-types-note")
+    });
     body = body.child(
         k.muted_text(
             t("valueSearch.costNote").replace("{count}", &targets.len().to_string()),
             TextStyle::new(10.0, 400.0).lh(15.0),
         )
         .key("value-search-cost-note")
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .wrap(),
     );
 
@@ -423,8 +411,7 @@ pub fn database_value_search_dialog<S: 'static>(
                     .framed(k, 6.0, k.c.layer_01)
                     .child(
                         text(line)
-                            .min_w(0.0)
-                            .grow(1.0)
+                            .flex_width()
                             .truncate()
                             .font(TextStyle::new(10.0, 400.0))
                             .color(k.c.text_base),
@@ -481,9 +468,7 @@ pub fn database_value_search_dialog<S: 'static>(
             .max_h(256.0)
             .padding(4.0)
             .outlined(k, 6.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
         for result in &hits {
             box_el = box_el.child(result_row(result, false, vm, dark, &host));
         }
@@ -502,26 +487,22 @@ pub fn database_value_search_dialog<S: 'static>(
         .iter()
         .filter(|result| result.matches == Some(0))
         .collect();
-    if !zero.is_empty() {
-        body = body.child(summary(zero, false, vm.zero_expanded, &host, k));
-    }
+    body.push_if(!zero.is_empty(), || {
+        summary(zero, false, vm.zero_expanded, &host, k)
+    });
     let errors: Vec<&SearchResult> = results
         .iter()
         .filter(|result| result.matches.is_none())
         .collect();
-    if !errors.is_empty() {
-        body = body.child(summary(errors, true, vm.errors_expanded, &host, k));
-    }
-    if all_targets.is_empty() {
-        body = body.child(
-            row()
-                .gap(6.0)
-                .child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted))
-                .child(
-                    typography::caption(k, t("valueSearch.noTables")).key("value-search-no-tables"),
-                ),
-        );
-    }
+    body.push_if(!errors.is_empty(), || {
+        summary(errors, true, vm.errors_expanded, &host, k)
+    });
+    body.push_if(all_targets.is_empty(), || {
+        row()
+            .gap(6.0)
+            .child(icon(&ICON_SEARCH, 14.0).color(k.c.text_muted))
+            .child(typography::caption(k, t("valueSearch.noTables")).key("value-search-no-tables"))
+    });
     dialog.child(body).build(k, layer);
     layer.extend(popovers);
 }
@@ -552,7 +533,7 @@ fn summary<S: 'static>(
     if let Some(change) = host.on_toggle_summary.clone() {
         let click = change.clone();
         button = focused_enter(
-            button.on_press(move |s| click(s, errors)),
+            button.on_press(move |s: &mut _| click(s, errors)),
             key.to_owned(),
             move |s, _| change(s, errors),
         );
@@ -594,12 +575,7 @@ fn result_row<S: 'static>(
         .center_y();
     let name_key = format!("value-search-{variant}name-{key}");
     let locate_key = format!("value-search-{variant}locate-{key}");
-    let mut name = row()
-        .key(name_key.clone())
-        .min_w(0.0)
-        .grow(1.0)
-        .gap(4.0)
-        .center_y();
+    let mut name = row().key(name_key.clone()).flex_width().gap(4.0).center_y();
     if let Some(schema) = result.schema.as_deref().filter(|name| !name.is_empty()) {
         name = name.child(k.muted_text(format!("{schema}."), TextStyle::new(10.0, 400.0)));
     }
@@ -640,11 +616,11 @@ fn result_row<S: 'static>(
             name.role("button")
                 .label(result.table.clone())
                 .focusable(true)
-                .on_press_tx(action.clone()),
+                .on_press(action.clone()),
             name_key,
             action.clone(),
         );
-        let locate = focused_enter(locate.on_press_tx(action.clone()), locate_key, action);
+        let locate = focused_enter(locate.on_press(action.clone()), locate_key, action);
         return row_el.child(name).child(badge).child(locate);
     }
     row_el.child(name).child(badge).child(locate)

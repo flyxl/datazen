@@ -16,7 +16,7 @@ pub(crate) const CREATE_SCHEMA: &str = "create_schema";
 pub(crate) const CREATE_USER: &str = "create_user";
 pub(crate) const GRANT_PRIVILEGES: &str = "grant_privileges";
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct AdminCreate {
         pub(crate) dialog: AdminCreateDialogState =
             AdminCreateDialogState::new(config("", CREATE_DATABASE, None)),

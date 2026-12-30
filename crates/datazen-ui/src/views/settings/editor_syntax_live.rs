@@ -1,17 +1,14 @@
 //! Built-in syntax themes for the actual native SQL workspace.
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use crate::views::settings::settings_ui::plain_row;
 use datazen_ui_api::{EditorFontFamily, SqlSyntaxTheme, SQL_SYNTAX_PRESETS};
-use rune::{col, Color, El, Span, TextStyle};
-use rune_kit::Kit;
+use rune::{Color, Span};
 
 use super::{
     settings_content_state::SettingsSelect,
     settings_ui::{self, setting_row, ToggleRow},
 };
 use crate::components::sql_syntax_preview::{preset_for, sample_token_spans};
-use crate::i18n::t;
 use crate::icons::{ICON_SYNTAX_CHEVRON_DOWN, ICON_SYNTAX_CHEVRON_UP};
 use crate::sql_editor::SyntaxPalette;
 use crate::state_def::AppState;
@@ -28,9 +25,7 @@ pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Sele
     field
         .open(state.settings_content.open_select == Some(which))
         .on_toggle(move |state: &mut AppState| {
-            if state.active == crate::types::Section::Settings
-                && state.settings_section() == "editor"
-            {
+            if state.in_settings_section("editor") {
                 state.settings_content.toggle_select(which);
             }
         })
@@ -54,7 +49,7 @@ pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El
             }
         },
     );
-    let field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    let field = settings_ui::select_trigger(select, &settings_ui::field_kit(kit), overlays);
     plain_row(kit, "settings-editor-font-family-row", label, field)
 }
 
@@ -78,7 +73,7 @@ pub(super) fn completion_quote_policy_row(
             }
         },
     );
-    let mut field = editor_preference_trigger(select, &editor_field_kit(kit), overlays);
+    let mut field = settings_ui::select_trigger(select, &settings_ui::field_kit(kit), overlays);
     if state.settings_content.open_select.is_none() {
         field = open_on_enter(
             field,
@@ -101,17 +96,10 @@ pub(super) fn completion_include_table_prefix_row(
     kit: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
-    let label = t("settings.editorCompletionIncludeTablePrefix");
     settings_ui::toggle_row(
         kit,
         overlays,
-        ToggleRow {
-            key: "settings-completion-table-prefix".to_owned(),
-            label,
-            hint: None,
-            checked: state.editor_completion_include_table_prefix(),
-            disabled: false,
-        },
+        ToggleRow::table_prefix(state.editor_completion_include_table_prefix()),
         std::rc::Rc::new(AppState::save_editor_completion_include_table_prefix),
     )
 }
@@ -185,8 +173,7 @@ fn open_on_enter(trigger: El, key: &'static str, which: SettingsSelect) -> El {
         if event.key != rune::Key::Enter
             || event.mods != rune::Mods::default()
             || tx.focused() != Some(key)
-            || state.active != crate::types::Section::Settings
-            || state.settings_section() != "editor"
+            || !state.in_settings_section("editor")
             || state.settings_content.open_select.is_some()
         {
             return false;
@@ -198,36 +185,12 @@ fn open_on_enter(trigger: El, key: &'static str, which: SettingsSelect) -> El {
     })
 }
 
-/// The original setting uses a 1pt inside edge on a 36pt field, not
-/// the generic Kit control's softer outside elevation.
-fn editor_preference_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>) -> El {
-    select
-        .build(kit, overlays)
-        .h(36.0)
-        .radius(9.0)
-        .border(1.0, kit.c.border_base)
-        // Match the original px-2.5 plus its border; the inner Kit
-        // value slot already contributes most of the leading inset.
-        .pl(3.0)
-        .pr(8.0)
-}
-
-fn editor_field_kit(kit: &Kit) -> Kit {
-    let mut field = (*kit).clone();
-    field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
-    // The kit uses button-neutral as a fallback for an empty input list.
-    field.elevation.button_neutral.clear();
-    field.ty.ui_compact = crate::ui::typography::BODY;
-    field.c.icon_muted = kit.c.text_faint;
-    field
-}
-
 pub(super) fn stock_select_trigger(select: Select, kit: &Kit, overlays: &mut Vec<El>) -> El {
-    editor_preference_trigger(select, &syntax_field_kit(kit), overlays)
+    settings_ui::select_trigger(select, &syntax_field_kit(kit), overlays)
 }
 
 fn syntax_field_kit(kit: &Kit) -> Kit {
-    let mut field = editor_field_kit(kit);
+    let mut field = settings_ui::field_kit(kit);
     field.glyph.chevron_down = &ICON_SYNTAX_CHEVRON_DOWN;
     field.glyph.chevron_up = &ICON_SYNTAX_CHEVRON_UP;
     field
@@ -341,7 +304,7 @@ mod visual_tests {
     fn only_the_syntax_theme_field_uses_the_original_select_chevrons() {
         for dark in [false, true] {
             let shared = crate::ui::kit::kit(dark);
-            let font_family = editor_field_kit(shared);
+            let font_family = settings_ui::field_kit(shared);
             let syntax = syntax_field_kit(shared);
             assert!(std::ptr::eq(
                 font_family.glyph.chevron_down,

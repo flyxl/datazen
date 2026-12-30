@@ -6,6 +6,7 @@ use super::super::home::{
 };
 use super::{banners, cards, home_hero, recent};
 use crate::state_def::AppState;
+use crate::ui::layout::Flexible;
 use datazen_ui_api::ConnectionProfile;
 use rune::tok;
 use rune::{col, El, ScrollSpec};
@@ -39,10 +40,8 @@ pub(super) fn landing(
     let page = crate::ui::layout::pane("connection-list")
         .pl(inset_x)
         .pr(inset_right)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-    let mut scroll_content = col().w_full().min_w(0.0).pt(inset_y);
+        .scroll(ScrollSpec::default());
+    let mut scroll_content = col().fit_width().pt(inset_y);
     for banner in banners(state, theme) {
         scroll_content = scroll_content.child(banner);
     }

@@ -116,19 +116,15 @@
 // production consumer (the first-run window's `import.rs` wiring over the
 // T346 import machine).
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, ScrollSpec, TextStyle};
-
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::ScrollSpec;
 
 use crate::components::connection::connection_import_fields::{
     ConnectionImportFields, ImportAction, ImportVm,
 };
-use crate::i18n::t;
 use crate::icons::{ICON_CIRCLE_CHECK, ICON_FLASK_CONICAL};
-use crate::ui::kit::kit;
 use crate::views::onboarding::onboarding_wizard::{ImportApp, ImportSource};
 // The T323 absorb: the summary the import produces lives in `wizard_state.rs`
 // (the state machine's `IMPORT_SUCCESS` payload); re-exported here so the
@@ -350,20 +346,14 @@ impl<S: 'static> ImportStep<S> {
             .key("onboarding-import-form-scroll")
             .grow(1.0) // flex-1
             .min_h(0.0) // min-h-0
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }) // overflow-y-auto
+            .scroll(ScrollSpec::default()) // overflow-y-auto
             .px(21.0)
             .pr(if written > 0 { 30.0 } else { 21.0 }) // border + p-5; overflow gutter
             .py(21.0)
             .child(fields);
-        if let Some(field) = manual_file {
-            scroll = scroll.child(field);
-        }
+        scroll.extend_children(manual_file);
         if written > 0 {
-            if let Some(result) = &import_result {
-                scroll = scroll.child(success_banner(&k, result));
-            }
+            scroll.push_some(import_result.as_ref(), |result| success_banner(&k, result));
         }
 
         // The footer's primary label: the hook's `primaryActionLabel`
@@ -374,7 +364,7 @@ impl<S: 'static> ImportStep<S> {
         } else {
             t("connShare.importAction")
         };
-        let mut submit = Button::new(if imp.busy {
+        let submit = Button::new(if imp.busy {
             t("onboarding.s1.importing").to_owned()
         } else {
             primary.to_owned()
@@ -382,10 +372,8 @@ impl<S: 'static> ImportStep<S> {
         .variant(ButtonVariant::Submit) // React primary (T018)
         .control_size(ControlSize::ExtraLarge) // React md (h-9)
         .icon(&ICON_FLASK_CONICAL) // <FlaskConical className="h-3.5 w-3.5" />
-        .disabled(imp.busy);
-        if let Some(on_submit) = on_submit {
-            submit = submit.on_press(move |s: &mut S| on_submit(s));
-        }
+        .disabled(imp.busy)
+        .on_optional_press(&on_submit);
 
         // The card's footer: `flex shrink-0 items-center gap-3 border-t
         // border-edge bg-surface-alt px-5 py-3`.

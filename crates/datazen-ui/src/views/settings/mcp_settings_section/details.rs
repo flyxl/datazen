@@ -1,8 +1,5 @@
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The Cursor/Claude agent config snippet card.
@@ -31,10 +28,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 },
             );
             if !selected {
-                if let Some(f) = &self.callbacks.on_set_agent_target {
-                    let f = Rc::clone(f);
-                    tab = tab.on_press(move |s: &mut S| f(s, target));
-                }
+                tab = tab.on_optional_press_with(&self.callbacks.on_set_agent_target, &target);
             }
             head = head.child(tab.build_keyed(k, format!("mcp-agent-tab-{}", target_key(target))));
         }
@@ -50,18 +44,15 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             )
             .build(k, layer),
         );
-        let mut copy = button::small(
+        let copy = button::small(
             if state.copied(now) {
                 t("mcp.config.copied")
             } else {
                 t("mcp.config.copy")
             },
             ButtonVariant::Ghost,
-        );
-        if let Some(f) = &self.callbacks.on_copy_snippet {
-            let f = Rc::clone(f);
-            copy = copy.on_press(move |s: &mut S| f(s));
-        }
+        )
+        .on_optional_press(&self.callbacks.on_copy_snippet);
         head = head.child(copy.build_keyed(k, "mcp-agent-copy"));
         card = card.child(head);
 
@@ -103,16 +94,10 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                 .build(k, layer),
             );
         let mut actions = row().gap(8.0).center_y();
-        let mut enable_all = button::small(t("mcp.tools.enableAll"), ButtonVariant::Ghost);
-        if let Some(f) = &self.callbacks.on_enable_all {
-            let f = Rc::clone(f);
-            enable_all = enable_all.on_press(move |s: &mut S| f(s));
-        }
-        let mut disable_all = button::small(t("mcp.tools.disableAll"), ButtonVariant::Ghost);
-        if let Some(f) = &self.callbacks.on_disable_all {
-            let f = Rc::clone(f);
-            disable_all = disable_all.on_press(move |s: &mut S| f(s));
-        }
+        let enable_all = button::small(t("mcp.tools.enableAll"), ButtonVariant::Ghost)
+            .on_optional_press(&self.callbacks.on_enable_all);
+        let disable_all = button::small(t("mcp.tools.disableAll"), ButtonVariant::Ghost)
+            .on_optional_press(&self.callbacks.on_disable_all);
         actions = actions
             .child(enable_all.build_keyed(k, "mcp-tools-enable-all"))
             .child(k.muted_text("|", TEXT_XS))
@@ -159,21 +144,18 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
     pub(super) fn tools_save_row(&self, k: &Kit, now: f64) -> El {
         let state = self.state;
         let mut footer = row().key("mcp-tools-footer").gap(12.0).center_y();
-        if !state.draft_override && state.tools_saved(now) {
-            footer = footer.child(
-                k.success_text(t("mcp.saved"), TEXT_XS)
-                    .key("mcp-tools-saved"),
-            );
-        }
+        footer.push_if(!state.draft_override && state.tools_saved(now), || {
+            k.success_text(t("mcp.saved"), TEXT_XS)
+                .key("mcp-tools-saved")
+        });
         if !state.draft_override {
             let mut save = Button::new(t("common.save"))
                 .variant(ButtonVariant::Submit) // React primary
                 .control_size(ControlSize::Regular);
             if !state.all_tools.is_empty() && !state.tools_dirty() {
                 save = save.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.callbacks.on_save_tools {
-                let f = Rc::clone(f);
-                save = save.on_press(move |s: &mut S| f(s));
+            } else {
+                save = save.on_optional_press(&self.callbacks.on_save_tools);
             }
             footer = footer.child(save.build_keyed(k, "mcp-tools-save"));
         }
@@ -199,9 +181,8 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
         let mut refresh = button::small(t("mcp.audit.refresh"), ButtonVariant::Ghost);
         if state.audit_loading {
             refresh = refresh.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.callbacks.on_refresh_audit {
-            let f = Rc::clone(f);
-            refresh = refresh.on_press(move |s: &mut S| f(s));
+        } else {
+            refresh = refresh.on_optional_press(&self.callbacks.on_refresh_audit);
         }
         head = head.child(refresh.build_keyed(k, "mcp-audit-refresh"));
         block = block.child(head);

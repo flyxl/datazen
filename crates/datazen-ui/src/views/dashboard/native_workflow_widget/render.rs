@@ -2,16 +2,11 @@
 use super::super::{
     native_overlay,
     native_projection_axes::{self, AxisPopup, AxisView},
-    native_projection_series,
+    native_projection_series::{self, output},
 };
 use super::{qualified, widget_key, View, CLOSE, EXPAND_CLOSE};
-use crate::ui::button::KeyedButton;
-use crate::ui::typography::KitText;
-use crate::ui::{
-    layout::{self, Flexible},
-    typography,
-};
-use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
+use crate::ui::prelude::*;
+use crate::{i18n::t, state_def::AppState, types::Section};
 use datazen_ui_api::{
     native_dashboard_workflow_widget::{
         Operation, ProjectionDisplay, ProjectionPresentation as ProjectionPreference,
@@ -19,8 +14,6 @@ use datazen_ui_api::{
     },
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{col, row, text, El, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
 fn control(target: &Target, operation: Operation, label: &str, key: String, k: &Kit) -> El {
     let target = target.clone();
@@ -28,10 +21,8 @@ fn control(target: &Target, operation: Operation, label: &str, key: String, k: &
         state.begin_native_workflow_widget(&target, operation.clone(), tx);
         tx.wake_after(std::time::Duration::from_millis(40));
     };
-    let button = crate::ui::button::regular(label, ButtonVariant::Ghost)
-        .on_press_tx(press.clone())
-        .build_keyed(k, key.clone());
-    focused_enter(button, key, press)
+    let button = button::regular(label, ButtonVariant::Ghost);
+    button::activated(button, k, key, press)
 }
 
 pub(in crate::views::dashboard) fn has_current_output(state: &AppState, target: &Target) -> bool {
@@ -150,12 +141,10 @@ fn presentation(
             let invoke = move |state: &mut AppState, tx: &mut rune::Tx| {
                 state.open_native_workflow_widget_expansion(&target, scope, &execution, tx);
             };
-            let expand = crate::ui::button::regular(t("dashboard.expand"), ButtonVariant::Ghost)
-                .on_press_tx(invoke.clone())
-                .build_keyed(k, expand_key.clone());
+            let expand = button::regular(t("dashboard.expand"), ButtonVariant::Ghost);
             result
                 .controls
-                .push(focused_enter(expand, expand_key, invoke));
+                .push(button::activated(expand, k, expand_key, invoke));
         }
     } else {
         result.controls.push(control(
@@ -270,18 +259,14 @@ pub(in crate::views::dashboard) fn overlay(
         return None;
     }
     let close = |state: &mut AppState, tx: &mut Tx| state.close_native_workflow_widget_drawer(tx);
-    let button = crate::ui::button::regular(t("common.close"), ButtonVariant::Ghost)
-        .on_press_tx(close)
-        .build_keyed(k, CLOSE);
+    let button = button::regular(t("common.close"), ButtonVariant::Ghost);
     let mut list = native_overlay::run_list(key("history-list"), k);
     if let Some(history) = view.history.as_ref() {
-        if history.is_empty() {
-            list = list.child(
-                text(t("dashboard.workflowProjectionHistoryEmpty"))
-                    .role("status")
-                    .color(k.c.text_muted),
-            );
-        }
+        list.push_if(history.is_empty(), || {
+            text(t("dashboard.workflowProjectionHistoryEmpty"))
+                .role("status")
+                .color(k.c.text_muted)
+        });
         for item in history {
             let stamp = chrono::DateTime::from_timestamp_millis(item.completed_at_ms as i64)
                 .map(|date| date.format("%Y-%m-%d %H:%M:%S%.3f UTC").to_string())
@@ -306,34 +291,24 @@ pub(in crate::views::dashboard) fn overlay(
             }
         }
     }
-    let mut detail = col().fit_width().min_h(0.0).grow(1.0);
-    if feature.pending {
-        detail = detail.child(
-            text(t("dashboard.workflowProjectionPending"))
-                .role("status")
-                .color(k.c.text_muted),
-        );
-    }
-    if view.failed {
-        detail = detail.child(
-            text(t("dashboard.workflowProjectionUnavailable"))
-                .role("status")
-                .color(k.c.danger.fg),
-        );
-    }
+    let mut detail = col().fit_width().flex_height();
+    detail.push_if(feature.pending, || {
+        text(t("dashboard.workflowProjectionPending"))
+            .role("status")
+            .color(k.c.text_muted)
+    });
+    detail.push_if(view.failed, || {
+        text(t("dashboard.workflowProjectionUnavailable"))
+            .role("status")
+            .color(k.c.danger.fg)
+    });
     if let Some(table) = view.detail.as_ref() {
         // Presentation belongs only to this loaded archival record. It
         // neither mutates the live widget preference nor uses its result.
         if view.pending_report && !view.failed && !feature.pending {
-            if let Some(execution) = view.selected_run.as_ref() {
-                detail = detail.child(history_views(
-                    &view.target,
-                    view.scope,
-                    execution,
-                    view.history_chart,
-                    k,
-                ));
-            }
+            detail.push_some(view.selected_run.as_ref(), |execution| {
+                history_views(&view.target, view.scope, execution, view.history_chart, k)
+            });
         }
         if view.pending_report && view.history_chart {
             let prefs = native_projection_series::defaults(table);
@@ -357,7 +332,7 @@ pub(in crate::views::dashboard) fn overlay(
         k,
         (key("history-overlay"), key("history-drawer")),
         &widget.title,
-        focused_enter(button, CLOSE.to_owned(), close),
+        button::activated(button, k, CLOSE, close),
         close,
         list,
         detail,
@@ -365,65 +340,38 @@ pub(in crate::views::dashboard) fn overlay(
 }
 
 fn history_views(target: &Target, scope: Ticket, execution: &str, chart: bool, k: &Kit) -> El {
-    row()
-        .gap(4.0)
-        .shrink()
-        .children([true, false].into_iter().map(|mode| {
-            let target = target.clone();
-            let execution = execution.to_owned();
-            let key = widget_key(
-                &target.widget,
-                if mode {
-                    "history-show-chart"
-                } else {
-                    "history-show-table"
-                },
-            );
-            let restore = key.clone();
-            let press = move |state: &mut AppState, tx: &mut Tx| {
-                if state.active != Section::Dashboards
-                    || state.dashboard_report_open
-                    || !state.native_dashboard_selection.admits_workflow_widget()
-                    || !qualified(state.desktop.as_ref(), &target, scope)
-                {
-                    return;
-                }
-                let feature = &mut state.native_dashboard_selection.workflow_widget;
-                if feature.pending {
-                    return;
-                }
-                let Some(view) = feature.state.as_mut().filter(|v| {
-                    v.target == target
-                        && v.scope == scope
-                        && v.qualified
-                        && v.pending_report
-                        && v.drawer_open
-                        && v.expansion.is_none()
-                        && !v.failed
-                        && v.detail.is_some()
-                        && v.selected_run.as_deref() == Some(execution.as_str())
-                }) else {
-                    return;
-                };
-                view.history_chart = mode;
-                tx.focus(restore.clone(), tx.by_keys() || tx.focus_visible());
-            };
-            let button = crate::ui::button::regular(
-                t(if mode {
-                    "dashboard.viewChart"
-                } else {
-                    "dashboard.viewTable"
-                }),
-                if mode == chart {
-                    ButtonVariant::Contrast
-                } else {
-                    ButtonVariant::Ghost
-                },
-            )
-            .on_press_tx(press.clone())
-            .build_keyed(k, key.clone());
-            focused_enter(button, key, press)
-        }))
+    let prefix = widget_key(&target.widget, "history-show");
+    let target = target.clone();
+    let execution = execution.to_owned();
+    let buttons = native_overlay::view_buttons(k, chart, &prefix, move |state, tx, mode, key| {
+        if state.active != Section::Dashboards
+            || state.dashboard_report_open
+            || !state.native_dashboard_selection.admits_workflow_widget()
+            || !qualified(state.desktop.as_ref(), &target, scope)
+        {
+            return;
+        }
+        let feature = &mut state.native_dashboard_selection.workflow_widget;
+        if feature.pending {
+            return;
+        }
+        let Some(view) = feature.state.as_mut().filter(|v| {
+            v.target == target
+                && v.scope == scope
+                && v.qualified
+                && v.pending_report
+                && v.drawer_open
+                && v.expansion.is_none()
+                && !v.failed
+                && v.detail.is_some()
+                && v.selected_run.as_deref() == Some(execution.as_str())
+        }) else {
+            return;
+        };
+        view.history_chart = mode;
+        tx.focus(key.to_owned(), tx.by_keys() || tx.focus_visible());
+    });
+    row().gap(4.0).shrink().children(buttons)
 }
 
 fn expanded_table(
@@ -531,9 +479,7 @@ fn expanded_table(
     let escape = |state: &mut AppState, tx: &mut Tx| state.escape_projection_expansion(tx);
     col()
         .key(widget_key(&widget.id, "expanded"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .cover_parent()
         .min_h(0.0)
         .min_w(0.0)
         .fill(k.c.bg_base)
@@ -564,49 +510,26 @@ fn projection_views(
     chart: bool,
     k: &Kit,
 ) -> El {
-    row()
-        .gap(4.0)
-        .shrink()
-        .children([true, false].into_iter().map(|mode| {
-            let target = target.clone();
-            let key = widget_key(
-                &target.widget,
-                if mode { "show-chart" } else { "show-table" },
-            );
-            let restore = key.clone();
-            let revision = revision.clone();
-            let on_press = move |state: &mut AppState, tx: &mut Tx| {
-                state.apply_projection_preference(
-                    &target,
-                    scope,
-                    &revision,
-                    None,
-                    Some(if mode {
-                        ProjectionDisplay::Chart
-                    } else {
-                        ProjectionDisplay::Table
-                    }),
-                    None,
-                    tx,
-                    Some(&restore),
-                );
-            };
-            let button = crate::ui::button::regular(
-                t(if mode {
-                    "dashboard.viewChart"
-                } else {
-                    "dashboard.viewTable"
-                }),
-                if mode == chart {
-                    ButtonVariant::Contrast
-                } else {
-                    ButtonVariant::Ghost
-                },
-            )
-            .on_press_tx(on_press.clone())
-            .build_keyed(k, key.clone());
-            focused_enter(button, key, on_press)
-        }))
+    let prefix = widget_key(&target.widget, "show");
+    let target = target.clone();
+    let revision = revision.clone();
+    let buttons = native_overlay::view_buttons(k, chart, &prefix, move |state, tx, mode, key| {
+        state.apply_projection_preference(
+            &target,
+            scope,
+            &revision,
+            None,
+            Some(if mode {
+                ProjectionDisplay::Chart
+            } else {
+                ProjectionDisplay::Table
+            }),
+            None,
+            tx,
+            Some(key),
+        );
+    });
+    row().gap(4.0).shrink().children(buttons)
 }
 
 fn projection_chart(
@@ -625,106 +548,4 @@ fn projection_chart(
         }
     };
     native_projection_series::chart(table, key, choice, dark, k)
-}
-
-fn output(table: &ProjectionTable, key: String, label: Option<&str>, k: &Kit) -> El {
-    if !table.series.is_empty() {
-        return native_projection_series::output(table, key, label, k);
-    }
-    let viewport_key = format!("{key}-viewport");
-    // A horizontal Rune scroller measures its child's intrinsic width,
-    // so a percent-width table inside it collapses to its minimum. Use
-    // the committed viewport width; preserve horizontal scrolling for
-    // long authentic column names instead of forcing a wider drawer.
-    let viewport_width = rune::memo::layout_with(&viewport_key, |rect| rect[2])
-        .filter(|width| width.is_finite() && *width > 0.0)
-        .unwrap_or(160.0);
-    let content_width = (72.0 + table.column.len() as f32 * 8.0).max(160.0);
-    let grid_width = viewport_width.max(content_width);
-    let mut grid = col()
-        .key("actual-projection-table")
-        .role("table")
-        .w(grid_width)
-        .min_w(grid_width)
-        .border(1.0, k.c.border_base);
-    let header = row()
-        .key("actual-projection-header")
-        .role("row")
-        .w_full()
-        .h(38.0)
-        .fill(k.c.layer_02)
-        .border(1.0, k.c.border_base)
-        .center_y()
-        .sticky_top(0.0)
-        .shrink()
-        .child(
-            k.muted_text("#", k.ty.text_xsmall)
-                .role("columnheader")
-                .w(40.0)
-                .px(8.0),
-        )
-        .child(
-            col()
-                .role("columnheader")
-                .flex_width()
-                .px(8.0)
-                .child(
-                    typography::strong_caption(k, table.column.clone())
-                        .key("actual-projection-column")
-                        .selectable(true)
-                        .truncate(),
-                )
-                .child(typography::caption(k, "integer")),
-        );
-    grid = grid.child(header);
-    for (index, value) in table.rows.iter().enumerate() {
-        let stripe = if index % 2 == 0 {
-            k.c.bg_base
-        } else {
-            k.c.layer_02
-        };
-        grid = grid.child(
-            row()
-                .key(format!("projection-row-{index}"))
-                .role("row")
-                .w_full()
-                .h(27.0)
-                .shrink()
-                .center_y()
-                .fill(stripe)
-                .child(
-                    k.muted_text((index + 1).to_string(), k.ty.text_xsmall)
-                        .role("rowheader")
-                        .w(40.0)
-                        .px(8.0),
-                )
-                .child(
-                    k.base_text(value.to_string(), k.ty.text_xsmall)
-                        .key(format!("projection-value-{index}"))
-                        .role("cell")
-                        .flex_width()
-                        .px(8.0)
-                        .selectable(true)
-                        .truncate(),
-                ),
-        );
-    }
-    if table.rows.is_empty() {
-        grid = grid.child(
-            text(t("dashboard.workflowProjectionOutputEmpty"))
-                .role("status")
-                .px(8.0)
-                .color(k.c.text_muted),
-        );
-    }
-    layout::full_column(key)
-        .flex_pane()
-        .gap(4.0)
-        .children(label.map(|label| typography::caption(k, label)))
-        .child(
-            layout::pane(viewport_key)
-                .min_w(0.0)
-                .scroll_xy()
-                .child(grid),
-        )
 }

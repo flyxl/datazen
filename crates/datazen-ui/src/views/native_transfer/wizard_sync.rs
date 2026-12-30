@@ -1,5 +1,4 @@
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use datazen_ui_api::DataSyncExecutionOutcome;
 mod compare;
 mod dialogs;
@@ -10,7 +9,6 @@ pub(super) use dialogs::mount_dialogs;
 use datazen_ui_api::native_data_sync::Operation;
 use datazen_ui_api::native_migration_profiles::{SyncConflictPolicy, SyncOptions};
 use rune::{col, row, text, tok::Family, El, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -210,13 +208,14 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
         let filter = form.sql_filter;
         let shows = |sql: &&String| matches_preview_filter(sql, filter);
         let copy_key = "data-sync-copy-sql";
-        let copy = crate::ui::button::regular(t("common.copy"), ButtonVariant::Outline)
-            .icon(&crate::icons::ICON_COPY)
-            .disabled(!preview.statements.iter().any(|sql| shows(&sql)))
-            .on_press_tx(copy_preview_sql)
-            .build_keyed(kit(dark), copy_key)
-            .h(30.0);
-        let copy = crate::ui::dialog::focused_enter(copy, copy_key.to_owned(), copy_preview_sql);
+        let copy = button::regular(t("common.copy"), ButtonVariant::Outline)
+            .icon(&crate::icons::ICON_COPY);
+        let action = preview
+            .statements
+            .iter()
+            .any(|sql| shows(&sql))
+            .then_some(copy_preview_sql);
+        let copy = super::wizard_chrome::action_button(copy, kit(dark), copy_key, action).h(30.0);
         let actions = row()
             .gap(4.0)
             .w_full()
@@ -263,9 +262,7 @@ pub(super) fn preview(state: &AppState, dark: bool, height: f32, layer: &mut Vec
             }));
         let scroll = layout::full_column("data-sync-sql-preview-scroll")
             .h((height - 376.0).max(104.0))
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(rune::ScrollSpec::default())
             .child(statements);
         panel = panel
             .child(

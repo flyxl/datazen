@@ -8,15 +8,13 @@
 //! The live table owns the draft and applies it through the same staging
 //! path as an in-place temporal edit.
 
-use crate::ui::button;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Popover};
+use rune::TextEdit;
+use rune_kit::Popover;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::temporal_input::{validation_error, TemporalKind, TemporalValueInput};
 
 const ROOT: &str = "set-value-date-dialog";
@@ -141,7 +139,7 @@ pub(crate) fn build_with_controls<S: 'static>(
     }
     let has_calendar = controls.calendar.is_some();
     let mut calendar_layer = Vec::new();
-    let field = picker.build(dark).grow(1.0).min_w(0.0);
+    let field = picker.build(dark).flex_width();
     let field = match controls.calendar {
         Some((popover, button)) => {
             let mut calendar_kit = k.clone();

@@ -1,10 +1,6 @@
 //! Exact board readback, separate from the singleton hidden-SQL bar flow.
 //! Entering this route or clicking a board must never execute a workflow.
-use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::sync::Arc;
 
 mod board_create;
@@ -20,8 +16,7 @@ use datazen_ui_api::{
     NativeDashboardQueryChartConfigUpdateError, NativeDashboardQueryRunScope,
     NativeDashboardQueryViewUpdate, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune::{col, row, text, tok, El, Mods, ScrollPos, ScrollSpec, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{tok, Mods, ScrollPos, ScrollSpec};
 
 use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
 
@@ -146,22 +141,17 @@ struct RetainedChartControls {
     notice: Option<ChartSaveNotice>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ChartSaveNotice {
-    Invalid,
-    Stale,
-    Unverified,
+crate::state_macros::named_enum! {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum ChartSaveNotice {
+        Invalid => "dashboard.nativeChartConfigInvalid",
+        Stale => "dashboard.nativeChartConfigStale",
+        Unverified => "dashboard.nativeChartConfigUnverified",
+    }
+    fn message;
 }
 
 impl ChartSaveNotice {
-    fn message(self) -> &'static str {
-        match self {
-            Self::Invalid => "dashboard.nativeChartConfigInvalid",
-            Self::Stale => "dashboard.nativeChartConfigStale",
-            Self::Unverified => "dashboard.nativeChartConfigUnverified",
-        }
-    }
-
     fn locked(self) -> bool {
         matches!(self, Self::Stale | Self::Unverified)
     }
@@ -927,17 +917,15 @@ pub(in crate::views) fn page(
     let mut report = crate::ui::layout::pane("dashboard-exact-selected")
         .gap(12.0)
         .padding(16.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-    if readback.widgets.is_empty() {
-        report = report.child(notice(
+        .scroll(ScrollSpec::default());
+    report.push_if(readback.widgets.is_empty(), || {
+        notice(
             k,
             "dashboard-exact-empty",
             "dashboard.nativeNoWidget",
             false,
-        ));
-    }
+        )
+    });
     let board = &readback.board.id;
     let basic_add = basic_report_add_available(state, board);
     let stock_add = state.desktop.supports_native_dashboard_sql_add() && !basic_add;
@@ -1014,9 +1002,7 @@ pub(in crate::views) fn page(
             }
             grid = grid.child(grid_row);
         }
-        if let Some(add) = add_report {
-            grid = grid.child(add);
-        }
+        grid.extend_children(add_report);
         report = report.child(grid);
     }
     let page = page.child(report);
@@ -1113,16 +1099,14 @@ fn expanded_chart(
             .child(k.base_text(title.to_owned(), k.ty.body).truncate())
             .child(
                 crate::ui::button::regular(label, ButtonVariant::Ghost)
-                    .on_press_tx(collapse)
+                    .on_press(collapse)
                     .build_keyed(k, CHART_COLLAPSE),
             ),
     )
     .child(
         crate::ui::layout::pane("dashboard-exact-chart-expanded-content")
             .padding(16.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(body),
     )
 }
@@ -1186,17 +1170,14 @@ fn expanded_query_chart(
     dark: bool,
     k: &Kit,
 ) -> El {
-    use super::query_result_chart::{fields, mount_retained, render_vm};
+    use super::query_result_chart::{fields, mount_retained};
     use crate::components::chart::axis_configurator::AxisConfigurator;
 
     let locked = open.config.notice.is_some_and(ChartSaveNotice::locked);
-    let model = render_vm(&chart.config);
     let canvas = col()
         .w_full()
         .flex_pane()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(mount_retained(chart, dark, None));
     let layout = crate::ui::layout::full_row("dashboard-exact-chart-config-layout").flex_height();
     let Some(revision) = chart.config_revision.as_ref() else {
@@ -1212,7 +1193,7 @@ fn expanded_query_chart(
         let for_change = revision.clone();
         let for_select = revision.clone();
         let for_collapse = revision.clone();
-        AxisConfigurator::<AppState>::new(&fields, &model, None)
+        AxisConfigurator::<AppState>::new(&fields, &chart.config, None)
             .collapsed(open.config.axis_collapsed)
             .on_collapsed_tx(move |state, value, tx| {
                 // A queued key/pointer event may arrive after the board or
@@ -1445,14 +1426,12 @@ fn captured_cells<'a>(
     if populated {
         headers = headers.sticky_top(0.0).shrink().fill(k.c.layer_02);
     }
-    if numbered {
-        headers = headers.child(
-            k.muted_text("#", k.ty.text_xsmall)
-                .role("columnheader")
-                .w(40.0)
-                .px(8.0),
-        );
-    }
+    headers.push_if(numbered, || {
+        k.muted_text("#", k.ty.text_xsmall)
+            .role("columnheader")
+            .w(40.0)
+            .px(8.0)
+    });
     for (index, (name, kind)) in columns.enumerate() {
         headers = headers.child(
             col()
@@ -1470,15 +1449,13 @@ fn captured_cells<'a>(
             .shrink()
             .center_y()
             .gap(8.0);
-        if numbered {
-            cells = cells.child(
-                k.muted_text((index + 1).to_string(), k.ty.text_xsmall)
-                    .role("rowheader")
-                    .key(format!("dashboard-query-retained-row-number-{index}"))
-                    .w(40.0)
-                    .px(8.0),
-            );
-        }
+        cells.push_if(numbered, || {
+            k.muted_text((index + 1).to_string(), k.ty.text_xsmall)
+                .role("rowheader")
+                .key(format!("dashboard-query-retained-row-number-{index}"))
+                .w(40.0)
+                .px(8.0)
+        });
         for (ordinal, value) in values.iter().enumerate() {
             let value = match value {
                 serde_json::Value::Null => "NULL".to_owned(),
@@ -1501,17 +1478,17 @@ fn captured_cells<'a>(
     } else {
         viewport.scroll_x().child(grid)
     });
-    if rows.is_empty() {
-        content = content.child(notice(k, "dashboard-exact-no-rows", empty, false));
-    }
-    if truncated {
-        content = content.child(notice(
+    content.push_if(rows.is_empty(), || {
+        notice(k, "dashboard-exact-no-rows", empty, false)
+    });
+    content.push_if(truncated, || {
+        notice(
             k,
             "dashboard-exact-truncated",
             "dashboard.nativeWorkflowTruncated",
             false,
-        ));
-    }
+        )
+    });
     content
 }
 
@@ -1596,19 +1573,14 @@ mod exact_table_card_floor_test {
         let b_tile = tile(state, &board, &b, theme, false, k)
             .0
             .min_h((b.layout.h.clamp(2, 12) as f32) * 80.0);
-        col()
-            .w_full()
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(
-                col()
-                    .w_full()
-                    .gap(12.0)
-                    .equal_columns(2)
-                    .child(a_tile)
-                    .child(b_tile),
-            )
+        col().w_full().scroll(ScrollSpec::default()).child(
+            col()
+                .w_full()
+                .gap(12.0)
+                .equal_columns(2)
+                .child(a_tile)
+                .child(b_tile),
+        )
     }
 
     #[test]

@@ -14,27 +14,21 @@ use serde_json::Value;
 
 use super::deps::sql_namespace::SqlNamespace;
 
-/// React `TableType` — the kinds a schema read can report.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TableType {
-    #[default]
-    Table,
-    SystemTable,
-    View,
-    MaterializedView,
+crate::state_macros::named_enum! {
+    /// React `TableType` — the kinds a schema read can report.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TableType {
+        #[default]
+        Table => "table",
+        SystemTable => "systemTable",
+        View => "view",
+        MaterializedView => "materializedView",
+    }
+    /// The wire string the driver API uses.
+    pub fn as_str;
 }
 
 impl TableType {
-    /// The wire string the driver API uses.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Table => "table",
-            Self::SystemTable => "systemTable",
-            Self::View => "view",
-            Self::MaterializedView => "materializedView",
-        }
-    }
-
     pub fn parse(raw: &str) -> Self {
         match raw {
             "systemTable" => Self::SystemTable,

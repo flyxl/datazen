@@ -1,9 +1,7 @@
 //! View functions for the DataZen Rune UI.
 
 use super::*;
-use crate::i18n::t;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 
 use crate::components::theme_toggle::{theme_icon_resolver, ThemeToggle};
 use crate::icons::{
@@ -12,8 +10,7 @@ use crate::icons::{
 use crate::state_def::AppState;
 use crate::types::Section;
 use rune::tok;
-use rune::Tx;
-use rune::{col, row, text, Color, El};
+use rune::Color;
 
 /// The original `bg-accent/20` over the fixed rail surface. These are
 /// the flat sRGB fills from Chromium in both default themes; a native
@@ -201,7 +198,7 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let new_query_aria = t("common.newQuery").to_owned();
     let show_new_query = state.active == Section::Workspace;
     let vm = ContentToolbarVm {
-        catalog_view_dark: state.selected_bound_view().then_some(dark),
+        catalog_view_dark: show_new_query.then_some(dark),
         show_new_query,
         show_objects: show_new_query && super::navigator::native_objects::browser::available(state),
         show_new_table: show_new_query && crate::native_create_table::available(state),
@@ -394,7 +391,7 @@ fn tab_strip_internal(
         .center()
         .radius(crate::ui::BUTTON_RADIUS)
         .child(typography::secondary_label(theme, "×"))
-        .on_press_tx(close.clone());
+        .on_press(close.clone());
         let close_button = crate::ui::dialog::focused_enter(close_button, close_key, close);
         let press_er = er.clone();
         let key_er = er.clone();
@@ -416,7 +413,7 @@ fn tab_strip_internal(
             } else {
                 view_palette.map_or(theme.bg, |p| p.surface_alt)
             })
-            .on_press_tx(move |state: &mut AppState, tx| {
+            .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                 activate_tab(state, id, press_er.as_ref(), tx);
             })
             .on_key(move |state: &mut AppState, event: &KeyEvent, tx| {
@@ -433,12 +430,8 @@ fn tab_strip_internal(
                 let Some(index) = ids.iter().position(|tab| tab.id == id) else {
                     return false;
                 };
-                let next = match event.key {
-                    Key::Right => (index + 1) % ids.len(),
-                    Key::Left => (index + ids.len() - 1) % ids.len(),
-                    Key::Home => 0,
-                    Key::End => ids.len() - 1,
-                    _ => return false,
+                let Some(next) = crate::ui::tabs::tab_target(&event.key, index, ids.len()) else {
+                    return false;
                 };
                 let next_id = ids[next].id;
                 activate_tab(state, next_id, key_er.as_ref(), tx);
@@ -499,9 +492,9 @@ fn tab_strip_internal(
         });
     }
     // A single scroll child otherwise expands to the viewport width in Rune.
-    if state.tabs.tabs().len() == 1 {
-        strip = strip.child(col().w(1.0).h(1.0).a11y_hidden());
-    }
+    strip.push_if(state.tabs.tabs().len() == 1, || {
+        col().w(1.0).h(1.0).a11y_hidden()
+    });
     if !context
         || state.tabs.tabs().is_empty()
         || !super::connection_workspace_home::connected_sql_home_available(state)

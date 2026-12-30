@@ -78,24 +78,12 @@ impl ImportState {
         self.source.is_app()
     }
 
-    pub fn password(&self) -> &str {
-        &self.password
-    }
-
-    pub fn data_path(&self) -> &str {
-        &self.data_path
-    }
-
-    pub fn path_found(&self) -> bool {
-        self.path_found
-    }
-
-    pub fn detecting(&self) -> bool {
-        self.detecting
-    }
-
-    pub fn submitting(&self) -> bool {
-        self.submitting
+    crate::state_macros::getters! {
+        pub password: &str => borrow;
+        pub data_path: &str => borrow;
+        pub path_found: bool;
+        pub detecting: bool;
+        pub submitting: bool;
     }
 
     pub fn busy(&self) -> bool {

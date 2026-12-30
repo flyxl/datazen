@@ -36,17 +36,12 @@
 //! `filter.previewSqlKind.{exact,estimated,unsupported}`, `common.{close,copy,copied}`.
 //! All exist in the locale packs; none is invented here.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{col, El, ScrollSpec, Tx};
-use rune_kit::ButtonVariant;
+use rune::ScrollSpec;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHECK, ICON_COPY};
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
@@ -63,25 +58,18 @@ const BODY_MAX_HEIGHT: f32 = 360.0;
 /// React’s pending region adds 2rem on each side vertically (`py-8`).
 const LOADING_PAD_Y: f32 = 32.0;
 
-/// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
-/// Rust kernel form, which `datazen-ui` does not depend on).
-// mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CountStrategy {
-    Exact,
-    Estimated,
-    Unsupported,
-}
-
-impl CountStrategy {
-    /// The wire value (`#[serde(rename_all = "camelCase")]`) and the i18n suffix.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Exact => "exact",
-            Self::Estimated => "estimated",
-            Self::Unsupported => "unsupported",
-        }
+crate::state_macros::named_enum! {
+    /// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
+    /// Rust kernel form, which `datazen-ui` does not depend on).
+    // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CountStrategy {
+        Exact => "exact",
+        Estimated => "estimated",
+        Unsupported => "unsupported",
     }
+    /// The wire value (`#[serde(rename_all = "camelCase")]`) and the i18n suffix.
+    pub fn as_str;
 }
 
 /// `TableReadPreviewSql` from `packages/backend-client`, mirrored minimally.
@@ -142,15 +130,10 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         pub copied: bool;
     }
 
-    /// The dialog's Escape / header-close / footer-Close handler.
-    pub fn on_close(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_close = Some(Rc::new(move |s, _| f(s)));
-        self
-    }
-
-    pub(crate) fn on_close_tx(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_close = Some(Rc::new(f));
-        self
+    crate::ui::tx_callbacks! {
+        /// The dialog's Escape / header-close / footer-Close handler.
+        on_close()
+        pub(crate) on_close_tx;
     }
 
     /// Called after the copy text is written and the 1500ms wake is scheduled;
@@ -246,9 +229,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             // scrollable so one long statement never pushes the footer away.
             let pre = layout::flexible_column(statement.key)
                 .max_h(PRE_MAX_HEIGHT)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(ScrollSpec::default())
                 .radius(9.0)
                 .fill(k.c.surface_weak)
                 .border(1.0, k.c.border_muted)
@@ -293,7 +274,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         if let Some(handler) = self.on_close.clone() {
             let pointer = handler.clone();
             close = crate::ui::dialog::focused_enter(
-                close.on_press_tx(move |s: &mut S, tx| pointer(s, tx)),
+                close.on_press(move |s: &mut S, tx: &mut rune::Tx| pointer(s, tx)),
                 "filter-sql-preview-close".into(),
                 move |s, tx| handler(s, tx),
             );

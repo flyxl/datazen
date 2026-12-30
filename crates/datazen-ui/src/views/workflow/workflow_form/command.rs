@@ -1,6 +1,6 @@
 //! Command selection and schema-driven input controls.
 use super::*;
-use crate::ui::kit::KitBorder;
+use crate::ui::field::FieldFrame;
 use crate::ui::typography::KitText;
 use rune_kit::TextArea;
 use serde_json::Value;
@@ -205,7 +205,9 @@ fn command_input_editor<S: 'static>(
                                     }
                                 }
                             })
+                            .plain()
                             .build(k)
+                            .field_frame(k, entry.focused)
                             .key(fkey),
                     ),
             );
@@ -232,8 +234,7 @@ fn command_input_editor<S: 'static>(
             .unwrap_or_default()
             .to_owned();
         let edit_key = entry_key.clone();
-        let mut field_editor = TextField::new(fkey.clone(), &entry)
-            .outlined(k, k.radius.sm)
+        let mut field_editor = TextField::standard(fkey.clone(), &entry)
             .height(INPUT_H)
             .placeholder(placeholder.clone())
             .on_edit(move |s: &mut S| input_edit_at(s, slots, &edit_key));
@@ -286,7 +287,9 @@ fn command_input_editor<S: 'static>(
                         }
                     }
                 })
+                .plain()
                 .build(k)
+                .field_frame(k, entry.focused)
                 .key(format!("{key}-raw")),
         );
     }

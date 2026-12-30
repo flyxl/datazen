@@ -1,12 +1,9 @@
 //! The live Query editor's scoped, opt-in Find/Replace panel. This is
 //! independent of searching loaded result rows and of the plain YAML editor.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_query_regex::Operation;
-use rune::{row, El, Key, KeyEvent, Mods, Tx};
+use rune::{Key, KeyEvent, Mods};
 
 use crate::{
     i18n::t,
@@ -179,20 +176,13 @@ fn button(key: &str, label: &str, ink: rune::Color, dark: bool) -> El {
         .child(styled_text(label.to_owned(), rune::tok::type_::LABEL, ink))
 }
 
-fn field<'a>(
-    key: &'static str,
-    edit: &'a rune::TextEdit,
-    label: &str,
-    dark: bool,
-) -> TextField<'a> {
-    let k = crate::ui::kit::kit(dark);
-    TextField::new(key, edit)
+fn field<'a>(key: &'static str, edit: &'a rune::TextEdit, label: &str) -> TextField<'a> {
+    TextField::standard(key, edit)
         .height(22.0)
         .width(148.0)
         .text_style(editor_font())
         .label(label)
         .placeholder(label)
-        .framed(k, 4.0, k.c.bg_base)
 }
 
 pub(super) fn panel(
@@ -216,7 +206,7 @@ pub(super) fn panel(
         )
         .label(label)
         .help(label)
-        .on_press_tx(move |state: &mut AppState, tx| {
+        .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
             if state.sql.find_open && owner.owns_current_query(state) {
                 if state.sql.find_regex {
                     state.begin_query_regex(Operation::SelectAll, tx);
@@ -280,7 +270,7 @@ pub(super) fn panel(
         .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.surface_raised)
         .child(styled_text("×", rune::tok::type_::LABEL, ink).a11y_hidden())
-        .on_press_tx(move |state: &mut AppState, tx| {
+        .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
             if state.sql.find_open
                 && owner
                     .as_ref()
@@ -310,23 +300,18 @@ pub(super) fn panel(
                     .center_y()
                     .scroll_x()
                     .child(
-                        field(
-                            FIND_INPUT,
-                            &editor.find_input,
-                            t("query.nativeFind.find"),
-                            dark,
-                        )
-                        .on_edit(|state: &mut AppState| &mut state.sql.find_input)
-                        .on_change(|state: &mut AppState, _| {
-                            state.cancel_query_regex();
-                            state.sql.find_unsafe_range = false;
-                        })
-                        .on_key(find_key)
-                        .build(dark),
+                        field(FIND_INPUT, &editor.find_input, t("query.nativeFind.find"))
+                            .on_edit(|state: &mut AppState| &mut state.sql.find_input)
+                            .on_change(|state: &mut AppState, _| {
+                                state.cancel_query_regex();
+                                state.sql.find_unsafe_range = false;
+                            })
+                            .on_key(find_key)
+                            .build(dark),
                     )
                     .child(
-                        button("sql-find-next", t("query.nativeFind.next"), ink, dark).on_press_tx(
-                            move |state: &mut AppState, tx| {
+                        button("sql-find-next", t("query.nativeFind.next"), ink, dark).on_press(
+                            move |state: &mut AppState, tx: &mut rune::Tx| {
                                 if next(state) {
                                     navigate(state, tx, true);
                                 }
@@ -335,7 +320,7 @@ pub(super) fn panel(
                     )
                     .child(
                         button("sql-find-prev", t("query.nativeFind.previous"), ink, dark)
-                            .on_press_tx(move |state: &mut AppState, tx| {
+                            .on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                                 if prev(state) {
                                     navigate(state, tx, false);
                                 }
@@ -381,7 +366,6 @@ pub(super) fn panel(
                         "sql-replace-input",
                         &editor.replace_input,
                         t("resultFind.replacementPlaceholder"),
-                        dark,
                     )
                     .on_edit(|state: &mut AppState| &mut state.sql.replace_input)
                     .on_change(|state: &mut AppState, _| state.cancel_query_regex())
@@ -395,11 +379,13 @@ pub(super) fn panel(
                         ink,
                         dark,
                     )
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        if current(state) {
-                            replace_next(state, tx);
-                        }
-                    }),
+                    .on_press(
+                        move |state: &mut AppState, tx: &mut rune::Tx| {
+                            if current(state) {
+                                replace_next(state, tx);
+                            }
+                        },
+                    ),
                 )
                 .child(
                     button(
@@ -408,16 +394,18 @@ pub(super) fn panel(
                         ink,
                         dark,
                     )
-                    .on_press_tx(move |state: &mut AppState, tx| {
-                        if !replace_all(state) {
-                            return;
-                        }
-                        if state.sql.find_regex {
-                            state.begin_query_regex(Operation::ReplaceAll, tx);
-                        } else {
-                            state.sql.replace_all_from_bar();
-                        }
-                    }),
+                    .on_press(
+                        move |state: &mut AppState, tx: &mut rune::Tx| {
+                            if !replace_all(state) {
+                                return;
+                            }
+                            if state.sql.find_regex {
+                                state.begin_query_regex(Operation::ReplaceAll, tx);
+                            } else {
+                                state.sql.replace_all_from_bar();
+                            }
+                        },
+                    ),
                 )
                 .child(
                     button("sql-add-cursor", t("query.nativeFind.addCursor"), ink, dark)

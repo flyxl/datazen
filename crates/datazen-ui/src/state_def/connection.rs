@@ -18,7 +18,7 @@ impl<E> ProbeState<E> {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct KvDraft {
         pub topology: KvTopology,
         pub read_only: bool,

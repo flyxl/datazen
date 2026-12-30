@@ -22,16 +22,12 @@
 //! `new-conn-ws-hint` follows the sibling `new-conn-http-proxy-hint` key so it
 //! can be observed in the runtime tree.
 
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
-use crate::ui::label::Label;
-use crate::ui::select::Select;
+use super::tunnel_controls::{field_block, field_pair, BoolFn, Choice, EditFn, Input};
 
 const ROOT: &str = "new-conn-ws-fields";
 
@@ -39,8 +35,6 @@ pub use super::tunnel_field_contracts::{
     is_ws_url_valid, WebSocketTunnelFieldsValue as WebSocketValue, WsMode,
 };
 
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
-type BoolFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut bool + 'static>;
 type ModeFn<S> = Rc<dyn Fn(&mut S, WsMode) + 'static>;
 
 /// Builder for the ported field group. `S` owns the text edits and handles the
@@ -82,71 +76,46 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         let mut root = layout::stack(ROOT, 12.0);
 
         let url = field_block(
-            "url",
+            "new-conn-ws-url",
             "newConn.wsUrl",
             "wss://relay.example.com/v1/tunnel",
             &value.url,
-            &self.url,
-            false,
-            true,
+            self.url,
+            Input::Required,
             dark,
         );
         root = root.child(url);
 
-        let labels = [t(WsMode::DatazenV1.label()), t(WsMode::RawBinary.label())];
-        let values = [WsMode::DatazenV1.value(), WsMode::RawBinary.value()];
-        let mut mode = Select::new("new-conn-ws-mode", &labels)
-            .values(&values)
-            .current(Some(t(value.mode.label())))
-            .label(t("newConn.wsMode"));
-        if let Some(accessor) = self.mode_open.clone() {
-            let open = accessor.clone();
-            mode = mode.open(value.mode_open).on_toggle(move |s: &mut S| {
-                *open(s) = true;
-            });
-            let open = accessor.clone();
-            mode = mode.on_close(move |s: &mut S| *open(s) = false);
-            if let Some(on_mode) = self.on_mode.clone() {
-                let open = accessor;
-                mode = mode.on_choose(move |s: &mut S, chosen: &str, _tx: &mut rune::Tx| {
-                    on_mode(s, WsMode::from_value(chosen));
-                    *open(s) = false;
-                });
-            }
-        } else {
-            // Without a host accessor the select simply never opens, never panics.
-            mode = mode.on_toggle(|_s: &mut S| {});
+        let mode = Choice {
+            key: "new-conn-ws-mode",
+            label: "newConn.wsMode",
+            required: false,
+            options: WsMode::ALL.map(|item| (item.value(), t(item.label()))),
+            current: value.mode.value(),
+            open: value.mode_open,
+            access: self.mode_open,
+            choose: self.on_mode,
+            decode: WsMode::from_value,
         }
-        let mode = layout::stack("new-conn-ws-mode-block", 4.0)
-            .child(Label::new("new-conn-ws-mode-label", t("newConn.wsMode")).build(dark))
-            .child(mode.build(&k, layer).h(36.0));
-
+        .build(dark, layer);
         let timeout = field_block(
-            "timeout",
+            "new-conn-ws-timeout",
             "newConn.wsTimeout",
             "30",
             &value.timeout,
-            &self.timeout,
-            false,
-            false,
+            self.timeout,
+            Input::Optional,
             dark,
         );
-        root = root.child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .child(col().grow(1.0).min_w(0.0).child(mode))
-                .child(col().grow(1.0).min_w(0.0).child(timeout)),
-        );
+        root = root.child(field_pair(mode, timeout));
 
         let token = field_block(
-            "token",
+            "new-conn-ws-token",
             "newConn.wsAuthToken",
             "",
             &value.auth_token,
-            &self.auth_token,
-            true,
-            false,
+            self.auth_token,
+            Input::Secret,
             dark,
         );
         root = root.child(token);
@@ -157,38 +126,3 @@ impl<'a, S: 'static> WebSocketTunnelFields<'a, S> {
         )
     }
 }
-
-fn field_block<S: 'static>(
-    suffix: &str,
-    label_key: &str,
-    placeholder: &str,
-    value: &TextEdit,
-    edit: &EditFn<S>,
-    secure: bool,
-    required: bool,
-    dark: bool,
-) -> El {
-    let k = kit(dark);
-    let key = format!("new-conn-ws-{suffix}");
-    let mut field = TextField::new(key.clone(), value)
-        .height(40.0)
-        .pad_x(10.0)
-        .framed(k, k.radius.sm, k.c.surface_base)
-        .placeholder(placeholder);
-    if secure {
-        field = field.secure();
-    }
-    let edit = edit.clone();
-    field = field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
-    layout::stack(format!("{key}-block"), 4.0)
-        .child(
-            Label::new(format!("{key}-label"), t(label_key))
-                .required(required)
-                .build(dark),
-        )
-        .child(field.build(dark))
-}
-
-// Leftover L1 (removal stage): when the tunnel settings editor mounts this group,
-// bind `mode_open` to its state slice, translate the mode press into its form
-// setter, and drop the per-item allows once `tunnelFieldContracts` lands.

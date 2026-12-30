@@ -3,11 +3,7 @@
 //! React uses the full content lane for a connecting status and splits a
 //! failed-open action pane from the saved Connections home.
 
-use crate::ui::button;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{col, text, El, Tx};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
 
 use crate::{
     i18n::t,
@@ -29,8 +25,7 @@ pub(super) fn connecting(state: &AppState, dark: bool) -> Option<El> {
             .role("status")
             .label(label.clone())
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .items_center()
             .justify_center()
             .gap(16.0)
@@ -65,7 +60,7 @@ pub(super) fn compose_home(state: &AppState, dark: bool, body: El) -> El {
     // home visible beside its retry action after a failed open.
     let home_lane = layout::pane("connection-open-home-lane").child(body);
     layout::pane("connection-open-composition")
-        .child(open_status.min_h(0.0).grow(1.0))
+        .child(open_status.flex_height())
         .child(home_lane)
 }
 

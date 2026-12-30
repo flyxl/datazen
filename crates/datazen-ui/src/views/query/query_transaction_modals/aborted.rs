@@ -1,11 +1,8 @@
 //! The aborted-transaction rollback prompt (React `txAbortedOpen` branch).
 
-use rune::{text, El};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::{kit, KitBorder};
 
 use super::LiveAction;
 use super::{

@@ -46,7 +46,7 @@ pub enum DropMarker {
     Group,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub struct TreeRowHostPort<S> {
         pub drop_marker: DropMarker = DropMarker::None,
         pub kv_count: Option<usize>,

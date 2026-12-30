@@ -26,25 +26,20 @@ use crate::commands::ai::AiRequest;
 // The view-models (React types/index.ts shapes the section reads)
 // ---------------------------------------------------------------------------
 
-/// `McpPermissionMode` (`SettingsMcpPermissionMode`, backend-client).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum McpPermissionMode {
-    ReadOnly,
-    #[default]
-    SafeWrite,
-    HighRiskWrite,
+crate::state_macros::named_enum! {
+    /// `McpPermissionMode` (`SettingsMcpPermissionMode`, backend-client).
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum McpPermissionMode {
+        ReadOnly => "read_only",
+        #[default]
+        SafeWrite => "safe_write",
+        HighRiskWrite => "high_risk_write",
+    }
+    /// The React literal (`'read_only' | 'safe_write' | 'high_risk_write'`).
+    pub fn as_str;
 }
 
 impl McpPermissionMode {
-    /// The React literal (`'read_only' | 'safe_write' | 'high_risk_write'`).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpPermissionMode::ReadOnly => "read_only",
-            McpPermissionMode::SafeWrite => "safe_write",
-            McpPermissionMode::HighRiskWrite => "high_risk_write",
-        }
-    }
-
     /// `MCP_PERMISSION_MODES`'s table order.
     pub const ALL: [McpPermissionMode; 3] = [
         McpPermissionMode::ReadOnly,
@@ -69,28 +64,19 @@ pub struct McpHttpStatusVm {
     pub token_configured: bool,
 }
 
-/// `McpAuditRecord['decision']`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum McpAuditDecision {
-    Allow,
-    Deny,
-    Timeout,
-    Cancel,
-    Read,
-}
-
-impl McpAuditDecision {
+crate::state_macros::named_enum! {
+    /// `McpAuditRecord['decision']`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum McpAuditDecision {
+        Allow => "allow",
+        Deny => "deny",
+        Timeout => "timeout",
+        Cancel => "cancel",
+        Read => "read",
+    }
     /// The persisted literal, rendered verbatim (React prints the raw
     /// string).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            McpAuditDecision::Allow => "allow",
-            McpAuditDecision::Deny => "deny",
-            McpAuditDecision::Timeout => "timeout",
-            McpAuditDecision::Cancel => "cancel",
-            McpAuditDecision::Read => "read",
-        }
-    }
+    pub fn as_str;
 }
 
 /// `McpAuditRecord` — one audit-log row.

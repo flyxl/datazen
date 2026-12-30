@@ -14,7 +14,7 @@ pub(super) fn activate<S: 'static>(
     el: El,
     action: impl Fn(&mut S, &mut Tx) + Clone + 'static,
 ) -> El {
-    el.on_press_tx(action.clone()).on_key(move |s, event, tx| {
+    el.on_press(action.clone()).on_key(move |s, event, tx| {
         if event.key != Key::Enter {
             return false;
         }

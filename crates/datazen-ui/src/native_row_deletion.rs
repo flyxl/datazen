@@ -163,7 +163,7 @@ pub(crate) fn button(state: &AppState, ink: Color) -> Option<El> {
         .px(8.0)
         .center_y()
         .child(styled_text(label, TextStyle::new(12.0, 400.0), ink))
-        .on_press_tx(AppState::toggle_row_deletion);
+        .on_press(AppState::toggle_row_deletion);
     Some(crate::ui::dialog::focused_enter(
         button,
         ACTION.into(),

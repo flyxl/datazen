@@ -1,3 +1,4 @@
+use crate::ui::layout::Flexible;
 use crate::{
     i18n::t,
     ui::{field::TextField, kit::kit},
@@ -68,19 +69,14 @@ pub(crate) fn poll_blur(state: &mut AppState, tx: &rune::Tx) -> bool {
 }
 
 pub(super) fn field(state: &AppState, owner: (u32, u32), dark: bool) -> El {
-    let k = kit(dark);
-    let border = if state.grid.quick_filter_error.is_some() {
-        k.c.danger.fg
-    } else {
-        k.c.border_base
-    };
-    TextField::new(INPUT_KEY, &state.filter_editor)
+    TextField::standard(INPUT_KEY, &state.filter_editor)
         .text_style(super::view::label_style())
         .grow()
         .pad_x(8.0)
-        .radius(4.0)
-        .fill(k.c.surface_base)
-        .border(1.0, border)
+        .invalid(
+            state.grid.quick_filter_error.is_some(),
+            kit(dark).c.danger.fg,
+        )
         .placeholder(t("filter.quickPlaceholder"))
         .label(t("filter.quickPlaceholder"))
         .disabled(state.table_loading.is_some())
@@ -116,8 +112,7 @@ pub(super) fn error(state: &AppState, dark: bool) -> Option<El> {
         row()
             .key("table-quick-filter-error")
             .role("alert")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .px(12.0)
             .py(4.0)
             .fill(k.c.danger.fg.alpha(0.10))

@@ -52,16 +52,12 @@
 
 use std::rc::Rc;
 
-use crate::ui::typography::KitText;
-use rune::{col, icon, text, El, Tx};
-use rune_kit::ControlSize;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_LIGHTBULB, ICON_MESSAGE_SQUARE, ICON_ROTATE_CCW, ICON_STETHOSCOPE, ICON_WAND_SPARKLES,
 };
 use crate::ui::copyable::CopyButton;
-use crate::ui::kit::kit;
 
 /// How long the "copied" label stays before reverting — React's
 /// `COPIED_FEEDBACK_MS` (`QueryErrorPanel.tsx:7`).
@@ -127,8 +123,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
             .child(
                 text(t("common.executionFailed"))
                     .key("query-error-title")
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .font(k.ty.text_xsmall_medium)
                     .color(c.danger.fg),
             )
@@ -156,9 +151,7 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
             .items_stretch()
             .child(header)
             .child(message);
-        if let Some(actions) = self.action_row(dark) {
-            panel = panel.child(actions);
-        }
+        panel.extend_children(self.action_row(dark));
         panel
     }
 
@@ -213,22 +206,22 @@ impl<'a, S: 'static> QueryErrorPanel<'a, S> {
                 &k,
             ));
         }
-        if let Some(on_fix_sql) = &self.callbacks.on_fix_sql {
-            row = row.child(action_button(
+        row.push_some(self.callbacks.on_fix_sql.as_ref(), |on_fix_sql| {
+            action_button(
                 "query-fix-sql",
                 (&ICON_WAND_SPARKLES, t("query.fixSql").to_string()),
                 Rc::clone(on_fix_sql),
                 &k,
-            ));
-        }
-        if let Some(on_retry) = &self.callbacks.on_retry {
-            row = row.child(action_button(
+            )
+        });
+        row.push_some(self.callbacks.on_retry.as_ref(), |on_retry| {
+            action_button(
                 self.retry_key,
                 (&ICON_ROTATE_CCW, t("common.retry").to_string()),
                 Rc::clone(on_retry),
                 &k,
-            ));
-        }
+            )
+        });
         if let Some(on_ask_in_chat) = &self.callbacks.on_ask_in_chat {
             row = row
                 .child(action_button(

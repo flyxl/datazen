@@ -2,7 +2,7 @@
 
 use crate::state_def::{AppState, FkBreadcrumb, StructureState};
 use crate::types::Section;
-use datazen_ui_api::{AdapterJob, ColumnFilter, DesktopAdapter, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{AdapterJob, ColumnFilter, DESKTOP_NOT_IMPLEMENTED};
 
 impl AppState {
     pub fn outbound_fk_of_focus(&self) -> Option<(datazen_ui_api::ForeignKeySpec, usize)> {

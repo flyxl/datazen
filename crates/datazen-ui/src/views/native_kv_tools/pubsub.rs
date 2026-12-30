@@ -5,6 +5,7 @@ use super::{
 };
 use crate::ui::button::KeyedButton;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use rune::{col, row, text, tok::Theme, El};
 pub(super) fn heading(theme: Theme) -> El {
     text("Pub/Sub: comma-separated channels or patterns")
@@ -133,9 +134,7 @@ fn pubsub_layout(
     theme: Theme,
     dark: bool,
 ) -> El {
-    let scroll = rune::ScrollSpec {
-        stick_bottom: false,
-    };
+    let scroll = rune::ScrollSpec::default();
     let panel = &state.tools;
     let live = &state.pubsub;
     let kit = crate::ui::kit::kit(dark);
@@ -150,7 +149,7 @@ fn pubsub_layout(
     } else {
         format!("{} of {} messages", shown.len(), live.rows.len())
     };
-    let search = TextField::new("native-kv-pubsub-filter", &live.filter)
+    let search = TextField::standard("native-kv-pubsub-filter", &live.filter)
         .label("Filter messages")
         .placeholder("Filter messages")
         .height(28.0)
@@ -261,16 +260,13 @@ fn pubsub_layout(
     }
     let messages = col()
         .key("native-kv-pubsub-messages")
-        .min_w(0.0)
-        .min_h(0.0)
-        .grow(1.0)
+        .flex_pane()
         .child(heading)
         .child(output);
     if wide {
         let kit = crate::ui::kit::kit(dark);
         layout::full_row("native-kv-pubsub-split")
-            .min_h(0.0)
-            .grow(1.0)
+            .flex_height()
             .items_stretch()
             .child(
                 col()

@@ -1,5 +1,6 @@
 use crate::ui::layout;
-use datazen_ui_api::{ChartConfig as ApiConfig, NativeDashboardQueryChart};
+use crate::ui::layout::Flexible;
+use datazen_ui_api::NativeDashboardQueryChart;
 use rune::El;
 
 use crate::components::chart::{
@@ -11,50 +12,19 @@ use crate::components::chart::{
 };
 use crate::AppState;
 
-pub(super) fn to_api_config(config: &ChartConfig) -> ApiConfig {
-    ApiConfig {
-        chart_type: config.chart_type,
-        x_axis: config.x_axis.clone(),
-        y_axes: config.y_axes.clone(),
-        group_by: config.group_by.clone(),
-        aggregation: config.aggregation,
-        sort_by: config.sort_by,
-        show_legend: config.show_legend,
-        show_grid: config.show_grid,
-        show_values: config.show_values,
-        color_scheme: config.color_scheme.clone(),
-        time_domain: config.time_domain.map(|[min, max]| (min, max)),
-        time_ticks: (!config.time_ticks.is_empty()).then(|| config.time_ticks.clone()),
-    }
+/// A new chart omits empty ticks. Saved charts preserve their wire encoding.
+pub(super) fn new_chart_config(mut config: ChartConfig) -> ChartConfig {
+    config.time_ticks = config.time_ticks.filter(|ticks| !ticks.is_empty());
+    config
 }
 
 /// Only fields represented by the configurator may change. In particular,
 /// preserve the exact dormant time encoding (empty ticks vs. absent).
-pub(super) fn config_update(current: &ApiConfig, next: &ChartConfig) -> Option<ApiConfig> {
-    if render_vm(current) == *next {
-        return None;
-    }
-    let mut config = to_api_config(next);
+pub(super) fn config_update(current: &ChartConfig, next: &ChartConfig) -> Option<ChartConfig> {
+    let mut config = next.clone();
     config.time_domain = current.time_domain;
     config.time_ticks = current.time_ticks.clone();
     (config != *current).then_some(config)
-}
-
-pub(super) fn render_vm(config: &ApiConfig) -> ChartConfig {
-    ChartConfig {
-        chart_type: config.chart_type,
-        x_axis: config.x_axis.clone(),
-        y_axes: config.y_axes.clone(),
-        group_by: config.group_by.clone(),
-        aggregation: config.aggregation,
-        sort_by: config.sort_by,
-        show_legend: config.show_legend,
-        show_grid: config.show_grid,
-        show_values: config.show_values,
-        color_scheme: config.color_scheme.clone(),
-        time_domain: config.time_domain.map(|(min, max)| [min, max]),
-        time_ticks: config.time_ticks.clone().unwrap_or_default(),
-    }
 }
 
 pub(super) fn mount_inline(chart: &NativeDashboardQueryChart, dark: bool) -> El {
@@ -66,19 +36,18 @@ pub(super) fn mount_retained(
     dark: bool,
     height: Option<f32>,
 ) -> El {
-    let config = render_vm(&chart.config);
     if chart.table.rows.is_empty() {
         let empty = layout::full_column("dashboard-exact-query-chart");
         let empty = match height {
             Some(height) => empty.h(height),
-            None => empty.grow(1.0).min_h(0.0),
+            None => empty.flex_height(),
         };
         return empty.child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
     }
     let result = statement_result(chart);
     mount_result(
         &result,
-        config,
+        &chart.config,
         dark,
         height,
         "dashboard-exact-query-chart",
@@ -86,10 +55,10 @@ pub(super) fn mount_retained(
     )
 }
 
-pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ApiConfig, dark: bool) -> El {
+pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ChartConfig, dark: bool) -> El {
     mount_result(
         result,
-        render_vm(config),
+        config,
         dark,
         Some(270.0),
         "dashboard-stock-scalar-chart",
@@ -99,20 +68,20 @@ pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ApiConfig, d
 
 fn mount_result(
     result: &StatementResult,
-    config: ChartConfig,
+    config: &ChartConfig,
     dark: bool,
     height: Option<f32>,
     key: &'static str,
     require_numeric: bool,
 ) -> El {
-    let transform = transform_data(result, &config);
+    let transform = transform_data(result, config);
     if require_numeric && !transform.data.iter().any(|row| transform.series_keys.iter().any(|series|
         matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(n)) if n.is_finite())
     )) {
         return layout::full_column(key).h(270.0)
             .child(ChartEmptyState::new(ChartEmptyReason::NoNumericField).build(dark));
     }
-    let config = render_config(&config, &transform.series_keys);
+    let config = render_config(config, &transform.series_keys);
     let renderers = NativeChartRenderers::default()
         .with_local_clock()
         .with_named_palette(&config.color_scheme);
@@ -128,7 +97,7 @@ fn mount_result(
 
 pub(super) fn history_chart_model(
     table: &datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable,
-    config: &ApiConfig,
+    config: &ChartConfig,
 ) -> Option<NativeDashboardQueryChart> {
     let exact = |axis: &str| {
         table
@@ -160,7 +129,7 @@ pub(super) fn history_chart_model(
     if table.rows.is_empty() {
         return Some(model);
     } // compatible schema, true No Data
-    let result = transform_data(&statement_result(&model), &render_vm(config));
+    let result = transform_data(&statement_result(&model), config);
     result.data.iter().any(|row| result.series_keys.iter().any(|series|
         matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(value)) if value.is_finite())
     )).then_some(model)
@@ -253,7 +222,7 @@ mod config_update_tests {
         let model = NativeDashboardQueryChart {
             preferred_display:
                 datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
-            config: ApiConfig::default(),
+            config: ChartConfig::default(),
             config_revision: None,
             table: NativeWorkflowDashboardTable {
                 columns: vec![NativeWorkflowDashboardColumn {
@@ -278,11 +247,36 @@ mod config_update_tests {
     }
 
     #[test]
+    fn report_creation_round_trips_the_display_fields_and_omits_empty_ticks() {
+        let mut display = ChartConfig {
+            chart_type: datazen_ui_api::ChartType::Area,
+            sort_by: datazen_ui_api::ChartSortBy::YDesc,
+            aggregation: datazen_ui_api::AggregationType::DistinctCount,
+            x_axis: Some("date".into()),
+            y_axes: vec!["amount".into()],
+            group_by: Some("region".into()),
+            time_domain: Some((1.0, 3.0)),
+            ..ChartConfig::default()
+        };
+        assert!(new_chart_config(display.clone()).time_ticks.is_none());
+        display.time_ticks = Some(Vec::new());
+        assert!(new_chart_config(display.clone()).time_ticks.is_none());
+        display.time_ticks = Some(vec![1.0, 2.0, 3.0]);
+        let encoded = serde_json::to_value(new_chart_config(display.clone())).unwrap();
+        assert_eq!(encoded["timeDomain"], serde_json::json!([1.0, 3.0]));
+        assert_eq!(
+            serde_json::from_value::<ChartConfig>(encoded).unwrap(),
+            display
+        );
+    }
+
+    #[test]
     fn changed_choice_keeps_dormant_time_encoding_and_same_choice_is_a_noop() {
-        let mut current = ApiConfig::default();
+        let mut current = ChartConfig::default();
         current.time_domain = Some((1.0, 2.0));
         current.time_ticks = Some(Vec::new());
-        let mut next = render_vm(&current);
+        let mut next = current.clone();
+        next.time_ticks = None;
         assert_eq!(config_update(&current, &next), None);
         next.color_scheme = "warm".into();
         let updated = config_update(&current, &next).expect("chart change");

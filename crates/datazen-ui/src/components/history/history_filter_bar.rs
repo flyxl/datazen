@@ -28,16 +28,12 @@
 //! - `history-filter-bar-sort-trigger`: sort select trigger
 //! - `history-filter-bar-reset-filters`: reset button (conditional)
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, El, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::ICON_SEARCH;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::select::Select;
 
 /// An option's stored value, display label and menu position belong together.
@@ -105,7 +101,7 @@ history_choices! {
     Failed => "failed", "query.historyStatusFailed";
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Filter/query state. Mirrors frontend `HistoryQueryState`.
     #[derive(Clone, Debug, PartialEq, Eq)]
         pub struct HistoryQueryState {
@@ -238,7 +234,7 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
         // icon inside the search container so icon.x >= input.x and icon.x + icon.w <= input.x + 40,
         // with TextField pad_x leaving visual space (equivalent placement).
         let search_input = if let Some(edit) = self.callbacks.on_search_edit.clone() {
-            TextField::new("history-filter-bar-search-field", self.search_edit)
+            TextField::standard("history-filter-bar-search-field", self.search_edit)
                 .height(32.0)
                 .pad_x(32.0)
                 .placeholder(t("query.searchHistory"))
@@ -263,7 +259,7 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
             .min_w(180.0)
             .h(32.0)
             .items_center()
-            .child(search_input.grow(1.0).min_w(0.0))
+            .child(search_input.flex_width())
             .child(
                 icon(&ICON_SEARCH, 16.0)
                     .key("history-filter-bar-search-icon")
@@ -358,10 +354,8 @@ impl<'a, S: 'static> HistoryFilterBar<'a, S> {
             || value.status != def.status
             || value.range != def.range;
         if changed {
-            let mut reset = button::small(t("common.reset"), ButtonVariant::Ghost);
-            if let Some(on_reset) = handlers.on_reset {
-                reset = reset.on_press(move |s: &mut S| on_reset(s));
-            }
+            let reset = button::small(t("common.reset"), ButtonVariant::Ghost)
+                .on_optional_press(&handlers.on_reset);
             bar = bar.child(reset.build_keyed(&k, "history-filter-bar-reset-filters"));
         }
 

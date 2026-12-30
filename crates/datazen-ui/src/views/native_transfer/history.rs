@@ -1,4 +1,5 @@
 //! Shared run history on the live migration tool routes.
+use crate::ui::layout::Flexible;
 use crate::{
     components::migration::migration_run_history_dialog::{
         MigrationRunHistoryDialog, MigrationRunRecord,
@@ -208,8 +209,7 @@ pub(super) fn header(
         .gap(8.0)
         .child(
             crate::ui::typography::title(theme, title.into())
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .wrap(),
         )
         .children(trigger);

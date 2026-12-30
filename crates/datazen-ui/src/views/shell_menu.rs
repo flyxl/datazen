@@ -1,5 +1,6 @@
 //! Live Windows/Linux titlebar menus and the macOS system Tools menu.
 
+use crate::ui::layout::Flexible;
 use rune::{row, text, ChromeInsets, Color, El, Key, KeyEvent, TextStyle, Tx};
 
 use crate::components::connection::connection_share_dialog::ImportSource;
@@ -86,8 +87,7 @@ pub(super) const THEME_SLOT_WIDTH: f32 = 32.0;
 pub(super) fn titlebar_label(label: impl Into<String>, ink: Color) -> El {
     row()
         .key("datazen-titlebar-title")
-        .grow(1.0)
-        .min_w(0.0)
+        .flex_width()
         .center()
         .child(
             text(label.into())

@@ -6,10 +6,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     /// The appearance section: the child slot + the appearance
     /// contributions.
     pub(super) fn appearance_section_body(&mut self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mut body = layout::stack("settings-section-appearance", 20.0);
-        body = body.children(self.section.take());
-        body = body.child(self.contributions_block(k, layer, ContributionTarget::Appearance));
-        body
+        layout::stack("settings-section-appearance", 20.0)
+            .children(self.section.take())
+            .child(self.contributions_block(k, layer, ContributionTarget::Appearance))
     }
 
     /// `renderSectionContributions(targetSection)`: the matched
@@ -21,105 +20,73 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         layer: &mut Vec<El>,
         target: ContributionTarget,
     ) -> El {
-        let matched: Vec<&SettingsContribution> = self
+        let mut groups = self
             .contributions
             .iter()
-            .filter(|contribution| contribution.target == target)
-            .collect();
-        if matched.is_empty() {
-            // React returns null: no divider, no gap.
-            return col().key(format!("settings-contributions-{:?}", target));
+            .filter(|group| group.target == target)
+            .peekable();
+        let key = format!("settings-contributions-{target:?}");
+        if groups.peek().is_none() {
+            return col().key(key);
         }
-
-        let mut block = layout::stack(format!("settings-contributions-{:?}", target), 24.0)
+        layout::stack(key, 24.0)
             .pt(16.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted); // border-t
-
-        for contribution in matched {
-            let mut group = layout::stack(
-                format!("settings-contrib-{}", contribution.extension_id),
-                16.0,
-            );
-
-            // The `renderGroup` arm: the prebuilt element alone.
-            if let Some(group_el) = &contribution.group {
-                group = group.child(group_el.clone());
-                block = block.child(group);
-                continue;
-            }
-
-            // The optional h4 title (with its description hint).
-            if contribution.group_title.is_some() || contribution.group_description.is_some() {
-                let title = contribution
-                    .group_title
-                    .clone()
-                    .unwrap_or_else(|| contribution.extension_id.clone());
-                let mut title_row = layout::aligned_row(
-                    format!("settings-contrib-{}-title", contribution.extension_id),
-                    4.0,
-                )
-                .child(k.base_text(title.clone(), TEXT_SM_SEMIBOLD));
-                if let Some(description) = &contribution.group_description {
-                    title_row = title_row.child(
-                        crate::views::settings::setting_hint::SettingHint::new(
-                            format!("settings-contrib-{}-title-hint", contribution.extension_id),
-                            title,
-                            description.clone(),
-                        )
-                        .build(k, layer),
-                    );
-                }
-                group = group.child(title_row);
-            }
-
-            let mut items = layout::stack(
-                format!("settings-contrib-{}-items", contribution.extension_id),
-                12.0,
-            );
-            for item in &contribution.items {
-                items = items.child(self.contribution_item(k, layer, contribution, item));
-            }
-            group = group.child(items);
-            block = block.child(group);
-        }
-        block
+            .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_muted)
+            .children(groups.map(|group| self.contribution_group(k, layer, group)))
     }
 
-    /// One contribution item (the `item.type` arms).
-    fn contribution_item(
+    fn contribution_group(
         &self,
         k: &Kit,
         layer: &mut Vec<El>,
         contribution: &SettingsContribution,
+    ) -> El {
+        let key = format!("settings-contrib-{}", contribution.extension_id);
+        let mut group = layout::stack(&key, 16.0);
+        if let Some(custom) = &contribution.group {
+            return group.child(custom.clone());
+        }
+        if contribution.group_title.is_some() || contribution.group_description.is_some() {
+            let title = contribution
+                .group_title
+                .as_ref()
+                .unwrap_or(&contribution.extension_id);
+            let mut heading = layout::aligned_row(format!("{key}-title"), 4.0)
+                .child(k.base_text(title.clone(), TEXT_SM_SEMIBOLD));
+            heading.push_some(contribution.group_description.as_ref(), |description| {
+                crate::views::settings::setting_hint::SettingHint::new(
+                    format!("{key}-title-hint"),
+                    title.clone(),
+                    description.clone(),
+                )
+                .build(k, layer)
+            });
+            group.push_child(heading);
+        }
+        let items = contribution
+            .items
+            .iter()
+            .map(|item| self.contribution_item(k, layer, &contribution.extension_id, item));
+        group.child(layout::stack(format!("{key}-items"), 12.0).children(items))
+    }
+
+    fn contribution_item(
+        &self,
+        k: &Kit,
+        layer: &mut Vec<El>,
+        extension: &str,
         item: &ContributionItem,
     ) -> El {
-        let row_key = format!(
-            "settings-contrib-{}-{}",
-            contribution.extension_id, item.key
-        );
-        match &item.control {
+        let row_key = format!("settings-contrib-{extension}-{}", item.key);
+        let write = self.callbacks.on_extension_setting.as_ref().map(|f| {
+            let f = Rc::clone(f);
+            let id = extension.to_owned();
+            let key = item.key.clone();
+            move |state: &mut S, value: String| f(state, id.clone(), key.clone(), value)
+        });
+        let control = match &item.control {
             ContributionControl::Boolean(checked) => {
-                if let Some(f) = &self.callbacks.on_extension_setting {
-                    let f = Rc::clone(f);
-                    let extension_id = contribution.extension_id.clone();
-                    let key = item.key.clone();
-                    let checked = *checked;
-                    return toggle_row(
-                        k,
-                        layer,
-                        ToggleRowSpec {
-                            key: row_key,
-                            label: &item.label,
-                            hint: item.hint.as_deref(),
-                            checked,
-                            disabled: false,
-                        },
-                        Rc::new(move |s: &mut S, v: bool| {
-                            f(s, extension_id.clone(), key.clone(), v.to_string());
-                        }),
-                    );
-                }
-                toggle_row(
+                return toggle_row(
                     k,
                     layer,
                     ToggleRowSpec {
@@ -129,158 +96,91 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                         checked: *checked,
                         disabled: false,
                     },
-                    Rc::new(|_s: &mut S, _v: bool| {}),
-                )
+                    Rc::new(move |s: &mut S, value: bool| {
+                        if let Some(write) = &write {
+                            write(s, value.to_string());
+                        }
+                    }),
+                );
             }
             ContributionControl::Select { current, options } => {
-                let select_key = format!("{row_key}-select");
-                let open_id = format!("{}/{}", contribution.extension_id, item.key);
-                let mut select = Select::from_pairs(select_key, options.iter().cloned())
-                    .selected(current)
-                    .width(160.0)
-                    .open(self.state.open_contribution_select.as_deref() == Some(&open_id));
-                {
-                    let toggle = self.callbacks.on_contribution_toggle.clone();
-                    select = select.on_toggle(move |s: &mut S| {
-                        if let Some(f) = &toggle {
-                            f(s, open_id.clone());
-                        }
-                    });
+                let open_id = format!("{extension}/{}", item.key);
+                let toggle = self.callbacks.on_contribution_toggle.clone();
+                let mut select =
+                    Select::from_pairs(format!("{row_key}-select"), options.iter().cloned())
+                        .selected(current)
+                        .width(160.0)
+                        .open(self.state.open_contribution_select.as_deref() == Some(&open_id))
+                        .on_toggle(move |s: &mut S| {
+                            if let Some(f) = &toggle {
+                                f(s, open_id.clone());
+                            }
+                        });
+                if let Some(close) = self.callbacks.on_contribution_close.clone() {
+                    select = select.on_close(move |s: &mut S| close(s));
                 }
-                if let Some(f) = &self.callbacks.on_contribution_close {
-                    let f = Rc::clone(f);
-                    select = select.on_close(move |s: &mut S| f(s));
+                if let Some(write) = write {
+                    select = select
+                        .on_choose(move |s: &mut S, value: &str, _| write(s, value.to_owned()));
                 }
-                if let Some(f) = &self.callbacks.on_extension_setting {
-                    let f = Rc::clone(f);
-                    let extension_id = contribution.extension_id.clone();
-                    let key = item.key.clone();
-                    select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut rune::Tx| {
-                        f(s, extension_id.clone(), key.clone(), value.to_owned());
-                    });
-                }
-                let select_el = select.build(k, layer);
-                setting_row(
-                    k,
-                    layer,
-                    format!("{row_key}-row"),
-                    &item.label,
-                    item.hint.as_deref(),
-                    select_el,
-                )
+                select.build(k, layer)
             }
-            ContributionControl::Number(value) => {
-                if let (Some(lens), Some(f)) = (
-                    &self.callbacks.contribution_edit,
-                    &self.callbacks.on_extension_setting,
-                ) {
-                    let lens = Rc::clone(lens);
-                    let read = Rc::clone(&lens);
-                    let f = Rc::clone(f);
-                    let edit_ext = contribution.extension_id.clone();
-                    let edit_key = item.key.clone();
-                    let change_ext = contribution.extension_id.clone();
-                    let change_key = item.key.clone();
-                    let field = TextField::new(
-                        format!("{row_key}-number"),
-                        self.state
-                            .contribution_edit(&contribution.extension_id, &item.key),
-                    )
-                    .height(36.0)
-                    .width(128.0)
-                    .on_edit::<S>(move |s: &mut S| {
-                        contribution_edit_at(s, &lens, &edit_ext, &edit_key)
-                    })
-                    .on_change(move |s: &mut S, _tx| {
-                        // `Number(e.target.value)` — the empty string
-                        // is 0, a non-number never parses (stays 0 in
-                        // React too via NaN passthrough; the string
-                        // seam keeps the last parseable value).
-                        let text = contribution_edit_at(s, &read, &change_ext, &change_key)
-                            .text
-                            .clone();
-                        let number = text.trim().parse::<f64>().unwrap_or(0.0);
-                        f(
-                            s,
-                            change_ext.clone(),
-                            change_key.clone(),
-                            format_number(number),
-                        );
-                    });
-                    return setting_row(
-                        k,
-                        layer,
-                        format!("{row_key}-row"),
-                        &item.label,
-                        item.hint.as_deref(),
-                        field.build(self.dark),
-                    );
-                }
-                setting_row(
-                    k,
-                    layer,
-                    format!("{row_key}-row"),
-                    &item.label,
-                    item.hint.as_deref(),
-                    k.base_text(format_number(*value), TEXT_SM),
-                )
-            }
-            ContributionControl::Text(value) => {
-                if let (Some(lens), Some(f)) = (
-                    &self.callbacks.contribution_edit,
-                    &self.callbacks.on_extension_setting,
-                ) {
-                    let lens = Rc::clone(lens);
-                    let read = Rc::clone(&lens);
-                    let f = Rc::clone(f);
-                    let edit_ext = contribution.extension_id.clone();
-                    let edit_key = item.key.clone();
-                    let change_ext = contribution.extension_id.clone();
-                    let change_key = item.key.clone();
-                    let field = TextField::new(
-                        format!("{row_key}-text"),
-                        self.state
-                            .contribution_edit(&contribution.extension_id, &item.key),
-                    )
-                    .height(36.0)
-                    .grow()
-                    .min_width(0.0)
-                    .on_edit::<S>(move |s: &mut S| {
-                        contribution_edit_at(s, &lens, &edit_ext, &edit_key)
-                    })
-                    .on_change(move |s: &mut S, _tx| {
-                        let text = contribution_edit_at(s, &read, &change_ext, &change_key)
-                            .text
-                            .clone();
-                        f(s, change_ext.clone(), change_key.clone(), text);
-                    });
-                    return setting_row(
-                        k,
-                        layer,
-                        format!("{row_key}-row"),
-                        &item.label,
-                        item.hint.as_deref(),
-                        field.build(self.dark),
-                    );
-                }
-                setting_row(
-                    k,
-                    layer,
-                    format!("{row_key}-row"),
-                    &item.label,
-                    item.hint.as_deref(),
-                    k.base_text(value.clone(), TEXT_SM),
-                )
-            }
-            ContributionControl::Custom(control) => setting_row(
-                k,
-                layer,
-                format!("{row_key}-row"),
-                &item.label,
-                item.hint.as_deref(),
-                control.clone(),
-            ),
-        }
+            ContributionControl::Number(value) => self
+                .contribution_input(&row_key, extension, &item.key, true, write)
+                .unwrap_or_else(|| k.base_text(format_number(*value), TEXT_SM)),
+            ContributionControl::Text(value) => self
+                .contribution_input(&row_key, extension, &item.key, false, write)
+                .unwrap_or_else(|| k.base_text(value.clone(), TEXT_SM)),
+            ContributionControl::Custom(control) => control.clone(),
+        };
+        setting_row(
+            k,
+            layer,
+            format!("{row_key}-row"),
+            &item.label,
+            item.hint.as_deref(),
+            control,
+        )
+    }
+
+    // Read and write the same (extension, key) slot on every keystroke.
+    // Without both endpoints the caller renders the stored value read-only.
+    fn contribution_input(
+        &self,
+        row: &str,
+        extension: &str,
+        key: &str,
+        numeric: bool,
+        write: Option<impl Fn(&mut S, String) + 'static>,
+    ) -> Option<El> {
+        let write = write?;
+        let edit = self.callbacks.contribution_edit.clone()?;
+        let read = Rc::clone(&edit);
+        let (id, name) = (extension.to_owned(), key.to_owned());
+        let (read_id, read_name) = (id.clone(), name.clone());
+        let value = self.state.contribution_edit(extension, key);
+        let field = if numeric {
+            TextField::standard(format!("{row}-number"), value).width(128.0)
+        } else {
+            TextField::standard(format!("{row}-text"), value)
+                .grow()
+                .min_width(0.0)
+        };
+        Some(
+            field
+                .height(36.0)
+                .on_edit::<S>(move |s| edit(s, &id, &name))
+                .on_change(move |s: &mut S, _| {
+                    let text = &read(s, &read_id, &read_name).text;
+                    let value = if numeric {
+                        format_number(text.trim().parse::<f64>().unwrap_or(0.0))
+                    } else {
+                        text.clone()
+                    };
+                    write(s, value);
+                })
+                .build(self.dark),
+        )
     }
 }
 
@@ -294,14 +194,72 @@ fn format_number(value: f64) -> String {
     }
 }
 
-/// The contribution lens as a fn item (closure literals break the
-/// HRTB inference — the `workflow_form::input_edit_at` convention).
-/// The key borrows are free: only the state borrow ties the return.
-fn contribution_edit_at<'b, S: 'static>(
-    s: &'b mut S,
-    lens: &Rc<dyn for<'c, 'd> Fn(&'c mut S, &'d str, &'d str) -> &'c mut TextEdit>,
-    extension_id: &str,
-    key: &str,
-) -> &'b mut TextEdit {
-    lens(s, extension_id, key)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime};
+
+    struct Scene {
+        settings: SettingsContentState,
+        writes: Vec<(String, String, String)>,
+    }
+
+    fn render(state: &Scene, _: &mut Cx<Scene>) -> El {
+        let kit = kit(false);
+        let mut layer = Vec::new();
+        let content = SettingsContent::<Scene>::new(&state.settings, false, false)
+            .on_extension_setting(|s, id, key, text| s.writes.push((id, key, text)))
+            .contribution_edit(|s, id, key| s.settings.contribution_edit_mut(id, key));
+        let mut root = col().w_full();
+        for (id, control) in [
+            ("limits", ContributionControl::Number(0.0)),
+            ("names", ContributionControl::Text(String::new())),
+        ] {
+            let item = ContributionItem {
+                key: "value".into(),
+                label: id.into(),
+                hint: None,
+                control,
+            };
+            root.push_child(content.contribution_item(&kit, &mut layer, id, &item));
+        }
+        root
+    }
+
+    #[test]
+    fn typing_in_same_named_fields_keeps_extension_slots_and_numeric_conversion_separate() {
+        let mut settings = SettingsContentState::new();
+        for id in ["limits", "names"] {
+            settings.note_contribution(id, "value");
+        }
+        let mut rt = Runtime::new(
+            Scene {
+                settings,
+                writes: vec![],
+            },
+            render,
+            (650., 400.),
+            Env::new(false, 1.0),
+        );
+        rt.frame(0.);
+        for (id, kind, value, expected) in [
+            ("limits", "number", "  003.00  ", "3"),
+            ("names", "text", "  003.00  ", "  003.00  "),
+        ] {
+            let (x, y) = rt
+                .find(&format!("settings-contrib-{id}-value-{kind}"))
+                .unwrap();
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.);
+            rt.paste(value);
+            rt.frame(0.);
+            assert_eq!(
+                rt.state.writes.last(),
+                Some(&(id.into(), "value".into(), expected.into()))
+            );
+            assert_eq!(rt.state.settings.contribution_edit(id, "value").text, value);
+        }
+        assert_eq!(rt.state.writes.len(), 2);
+    }
 }

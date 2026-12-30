@@ -267,9 +267,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
     let scroller = col()
         .w_full()
         .flex_height()
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .child(field);
     let scroller = match &viewport {
         Some(v) => v.track(scroller, wrap),
@@ -280,7 +278,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .on_drop_files(crate::app::dropped_sql::drop_files)
         .w_full()
         .flex_height()
-        .on_background_press_tx(|s: &mut AppState, tx| {
+        .on_background_press(|s: &mut AppState, tx: &mut rune::Tx| {
             s.result_focused = false;
             s.sql.focus();
             tx.focus(super::QUERY_EDITOR, false);

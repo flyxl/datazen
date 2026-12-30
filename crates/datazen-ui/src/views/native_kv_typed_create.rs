@@ -13,26 +13,19 @@ use rune::{
 #[path = "native_kv_typed_create_overview.rs"]
 pub(super) mod overview;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    String,
-    Hash,
-    List,
-    Set,
-    ZSet,
+crate::state_macros::named_enum! {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        String => "String",
+        Hash => "Hash",
+        List => "List",
+        Set => "Set",
+        ZSet => "ZSet",
+    }
+    fn label;
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
-        match self {
-            Self::String => "String",
-            Self::Hash => "Hash",
-            Self::List => "List",
-            Self::Set => "Set",
-            Self::ZSet => "ZSet",
-        }
-    }
-
     fn primary(self) -> &'static str {
         match self {
             Self::String => "Value",
@@ -485,13 +478,6 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
         );
     }
     let field = |key: &str, label: &str, value: &TextEdit, part| {
-        // A bare TextField is intentionally embedded/plain. This modal needs
-        // its own visible surface and focus outline against the dialog body.
-        let (fill, outline) = if value.focused {
-            (kit.c.surface_raised_base, kit.c.text_base)
-        } else {
-            (kit.c.surface_weak, kit.c.text_muted)
-        };
         col()
             .fit_width()
             .gap(3.0)
@@ -501,15 +487,12 @@ pub(super) fn dialog(s: &AppState, theme: Theme, dark: bool) -> Option<Dialog> {
                     .wrap(),
             )
             .child(
-                TextField::new(key, value)
+                TextField::standard(key, value)
                     .label(label)
                     .placeholder(label)
                     .height(32.0)
                     .w_full()
-                    .radius(6.0)
                     .pad_x(8.0)
-                    .fill(fill)
-                    .border(1.0, outline)
                     .on_edit(move |s: &mut AppState| editable_part(s, part))
                     .build(dark),
             )

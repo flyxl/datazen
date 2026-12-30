@@ -3,6 +3,7 @@ mod saved;
 mod smart;
 
 use crate::support::catalog::TableMatch;
+use crate::ui::layout::Flexible;
 use crate::AppState;
 use datazen_ui_api::{NamedViewScope, NativeStructureTarget};
 use rune::{El, Tx};
@@ -83,8 +84,7 @@ pub(super) fn controls(state: &AppState, dark: bool, layer: &mut Vec<El>) -> (Ve
     {
         let k = crate::ui::kit::kit(dark);
         let composer = rune::row()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .px(8.0)
             .py(2.0)
             .fill(k.c.surface_base)

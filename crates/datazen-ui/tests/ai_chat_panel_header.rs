@@ -83,7 +83,10 @@ fn focus_by_tab<S>(rt: &mut Runtime<S>, key: &str) {
     panic!("{key} never took focus after 60 Tabs");
 }
 
-fn find_json<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_json<'a>(
+    node: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if node.get("key").and_then(|v| v.as_str()) == Some(key) {
         return Some(node);
     }

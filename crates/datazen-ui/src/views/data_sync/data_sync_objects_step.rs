@@ -30,16 +30,10 @@
 // wires the step in, the component tests are the only callers.
 #![allow(dead_code)] // reusable component; wired by the Data Sync wizard (T268)
 
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use rune::{El, Tx};
-use rune_kit::Kit;
-
-use crate::i18n::t;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::data_sync::data_sync_compare_step::{DataSyncTableResult, SyncState};
 use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm};

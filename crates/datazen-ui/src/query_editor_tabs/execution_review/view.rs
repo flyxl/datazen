@@ -1,4 +1,5 @@
 use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use std::rc::Rc;
 
@@ -98,20 +99,17 @@ fn mount_safe_notice(
         ButtonVariant::Ghost,
     )
     .build_keyed(colors, SAFE_NOTICE_COPY)
-    .on_press_tx(copy.clone());
+    .on_press(copy.clone());
     let ok = button::regular(t("common.ok"), ButtonVariant::Contrast)
         .build_keyed(colors, SAFE_NOTICE_OK)
-        .on_press_tx(close.clone());
+        .on_press(close.clone());
     Dialog::new(SAFE_NOTICE, t("common.error"))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(384.0)
-        .fit()
-        .body_max_height(240.0)
+        .fit_body(240.0)
         .child(
             row()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .gap(12.0)
                 .child(
                     icon(&crate::icons::ICON_CIRCLE_ALERT, 20.0)
@@ -125,8 +123,7 @@ fn mount_safe_notice(
                         colors.c.text_base,
                     )
                     .key("query-safe-mode-result-message-text")
-                    .min_w(0.0)
-                    .grow(1.0)
+                    .flex_width()
                     .wrap_anywhere(),
                 ),
         )

@@ -158,7 +158,7 @@ pub struct AiModelProfile {
 
 /// React `PromptTemplate` — a reusable prompt skeleton, scoped to the
 /// database types it applies to.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PromptTemplate {
     pub id: String,

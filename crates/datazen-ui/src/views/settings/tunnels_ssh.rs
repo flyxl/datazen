@@ -1,5 +1,6 @@
 //! Settings wiring for the shared SSH fields and the saved-definition port.
 use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use datazen_ui_api::{NativeSshDefinition, NativeSshEdit};
 use rune::{FileDialogOptions, Tx};
 use std::rc::Rc;
@@ -9,11 +10,9 @@ use crate::components::connection::ssh_definition::Leg;
 use crate::components::connection::ssh_tunnel_fields::{
     SshAction, SshAuthMethod, SshFieldsState, SshTunnelFields,
 };
-use crate::ui::dialog::focused_enter;
 
 #[derive(Default)]
 pub(super) struct Editor {
-    pub(super) open: bool,
     reviewed: Option<NativeSshDefinition>,
     name: TextEdit,
     fields: SshFieldsState,
@@ -66,21 +65,8 @@ impl Editor {
     }
 }
 
-pub(super) fn open(state: &mut AppState, id: Option<&str>) {
-    if !is_current(state)
-        || !state.desktop.supports_native_saved_ssh()
-        || !state.native_tunnels.loaded
-        || state.native_tunnels.modal_open()
-    {
-        return;
-    }
-    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
-        return;
-    };
-    let mut editor = Editor {
-        open: true,
-        ..Editor::default()
-    };
+pub(super) fn load(state: &AppState, id: Option<&str>) -> Editor {
+    let mut editor = Editor::default();
     editor.fields.enabled = true;
     if let Some(id) = id {
         match state.desktop.native_saved_ssh_definition(id) {
@@ -88,22 +74,11 @@ pub(super) fn open(state: &mut AppState, id: Option<&str>) {
             Err(_) => editor.load_failed = true,
         }
     }
-    state.native_tunnels.epoch = epoch;
-    state.native_tunnels.ssh = editor;
-}
-
-fn owns(state: &AppState, epoch: u64) -> bool {
-    is_current(state) && state.native_tunnels.ssh.open && state.native_tunnels.epoch == epoch
-}
-
-fn cancel(state: &mut AppState, epoch: u64) {
-    if owns(state, epoch) {
-        state.retire_native_tunnel_editor();
-    }
+    editor
 }
 
 fn save(state: &mut AppState, epoch: u64) {
-    if !owns(state, epoch) || state.native_tunnels.ssh.load_failed {
+    if !owns_draft(state, epoch) || state.native_tunnels.ssh.load_failed {
         return;
     }
     let editor = &state.native_tunnels.ssh;
@@ -121,7 +96,7 @@ fn save(state: &mut AppState, epoch: u64) {
 }
 
 fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
-    if !owns(state, epoch) || state.native_tunnels.ssh.pending_picker.is_some() {
+    if !owns_draft(state, epoch) || state.native_tunnels.ssh.pending_picker.is_some() {
         return;
     }
     let lease = Rc::new(());
@@ -131,7 +106,7 @@ fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
         ..Default::default()
     };
     tx.open_file(options, move |state: &mut AppState, answer, _| {
-        if !owns(state, epoch)
+        if !owns_draft(state, epoch)
             || !state
                 .native_tunnels
                 .ssh
@@ -158,9 +133,6 @@ fn pick_key_path(state: &mut AppState, epoch: u64, jump: bool, tx: &mut Tx) {
 
 pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     let editor = &state.native_tunnels.ssh;
-    if !editor.open {
-        return;
-    }
     let epoch = state.native_tunnels.epoch;
     let mut body = col().w_full().gap(10.0);
     if editor.load_failed {
@@ -179,12 +151,10 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                     .build(dark),
             )
             .child(
-                TextField::new("tunnel-ssh-name", &editor.name)
+                TextField::standard("tunnel-ssh-name", &editor.name)
                     .height(32.0)
                     .label(t("settings.tunnels.editor.name"))
                     .placeholder(t("settings.tunnels.editor.namePlaceholder"))
-                    .fill(k.c.surface_base)
-                    .border(1.0, k.c.border_base)
                     .on_edit(|s: &mut AppState| &mut s.native_tunnels.ssh.name)
                     .build(dark),
             );
@@ -203,8 +173,8 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             .unwrap_or(false);
         let identity = if wide {
             row()
-                .child(name.w(0.0).grow(1.0).min_w(0.0))
-                .child(kind.w(0.0).grow(1.0).min_w(0.0))
+                .child(name.w(0.0).flex_width())
+                .child(kind.w(0.0).flex_width())
         } else {
             col().child(name.w_full()).child(kind.w_full())
         };
@@ -213,7 +183,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                 .show_enable_toggle(false)
                 .on_vm(|s: &mut AppState| &mut s.native_tunnels.ssh.fields)
                 .on_action(move |s: &mut AppState, action| {
-                    if !owns(s, epoch) {
+                    if !owns_draft(s, epoch) {
                         return;
                     }
                     let editor = &mut s.native_tunnels.ssh;
@@ -260,7 +230,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                     body = body.child(
                         crate::ui::button::regular(t(label), ButtonVariant::Ghost)
                             .on_press(move |s: &mut AppState| {
-                                if owns(s, epoch) {
+                                if owns_draft(s, epoch) {
                                     let editor = &mut s.native_tunnels.ssh;
                                     if is_jump {
                                         editor.clear_jump_passphrase = !clear;
@@ -296,32 +266,22 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
     } else {
         "settings.nativeTunnels.createSsh"
     };
-    let mut footer = row().gap(8.0).justify_end().child(focused_enter(
-        crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
-            .on_press(move |s| cancel(s, epoch))
-            .build_keyed(k, "tunnel-ssh-cancel"),
-        "tunnel-ssh-cancel".into(),
-        move |state, _| cancel(state, epoch),
-    ));
-    if !editor.load_failed {
-        footer = footer.child(focused_enter(
-            Button::new(t("common.save"))
-                .disabled(editor.edit().is_none())
-                .on_press(move |s| save(s, epoch))
-                .build_keyed(k, "tunnel-ssh-save"),
-            "tunnel-ssh-save".into(),
-            move |state, _| save(state, epoch),
-        ));
-    }
+    let submit = (!editor.load_failed)
+        .then(|| Button::new(t("common.save")).disabled(editor.edit().is_none()));
     Dialog::new("tunnel-ssh-dialog", t(title))
-        .open(true)
         .description(t("settings.tunnels.editor.description"))
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(672.0)
         .fill_height()
         .max_height(720.0)
-        .on_close(move |s| cancel(s, epoch))
+        .on_close(move |s| dismiss(s, epoch))
         .child(body)
-        .footer(footer)
+        .footer(editor_footer(
+            k,
+            "tunnel-ssh",
+            epoch,
+            submit,
+            move |s, _| save(s, epoch),
+        ))
         .build(k, layer);
 }

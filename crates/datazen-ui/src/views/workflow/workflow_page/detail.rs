@@ -1,17 +1,13 @@
 use super::{result_csv, steps::step_status_mark};
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_TABLE_PROPERTIES};
 use crate::state_def::AppState;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use crate::views::workflow::page_model::WorkflowPanel;
 use crate::views::workflow::step_result_utils::{
     extract_step_column_names, is_chartable_preview, js_string, step_to_statement_preview,
     step_to_statement_result, StatementResult, StepExecutionResult,
 };
-use rune::{col, icon, row, text, Color, El, ScrollSpec, TextStyle};
-use rune_kit::Kit;
+use rune::{Color, ScrollSpec};
 
 /// The chart's sampling threshold (React `rows.length > 1000`).
 const SAMPLE_LIMIT: usize = 1000;
@@ -41,7 +37,7 @@ pub(super) fn step_detail_view(
     let step_error = step.error.as_deref().filter(|error| !error.is_empty());
     let chart_mode = state.workflow_step_chart.contains(&step.step_id);
 
-    let mut view = col().key("workflow-step-detail").grow(1.0).min_h(0.0);
+    let mut view = col().key("workflow-step-detail").flex_height();
 
     // The header row.
     let mut header = layout::full_row("workflow-step-detail-header")
@@ -59,45 +55,37 @@ pub(super) fn step_detail_view(
                 .shrink()
                 .truncate(),
         );
-    if let Some(step_type) = step.step_type.as_deref() {
-        header = header.child(
-            typography::faint_caption(k, format!("[{step_type}]"))
-                .key("workflow-step-detail-type")
-                .shrink(),
-        );
-    }
+    header.push_some(step.step_type.as_deref(), |step_type| {
+        typography::faint_caption(k, format!("[{step_type}]"))
+            .key("workflow-step-detail-type")
+            .shrink()
+    });
     header = header.child(step_status_mark(step, "workflow-step-detail-status", k));
-    if let Some(connection) = step.connection_name.as_deref() {
-        header = header.child(
-            typography::accent_caption(k, connection.to_owned())
-                .key("workflow-step-detail-connection")
-                .min_w(0.0)
-                .shrink()
-                .truncate(),
-        );
-    }
+    header.push_some(step.connection_name.as_deref(), |connection| {
+        typography::accent_caption(k, connection.to_owned())
+            .key("workflow-step-detail-connection")
+            .min_w(0.0)
+            .shrink()
+            .truncate()
+    });
     header = header.child(
         typography::faint_caption(k, format!("{}ms", step.execution_time_ms))
             .key("workflow-step-detail-time")
             .shrink(),
     );
-    if rows_count > 0 {
-        header = header.child(
-            typography::caption(k, format!("{} {}", rows_count, t("common.rows")))
-                .key("workflow-step-detail-rows")
-                .shrink(),
-        );
-    }
-    if has_data && chartable {
-        header = header.child(view_toggle(state, step, chart_mode, k));
-    }
+    header.push_if(rows_count > 0, || {
+        typography::caption(k, format!("{} {}", rows_count, t("common.rows")))
+            .key("workflow-step-detail-rows")
+            .shrink()
+    });
+    header.push_if(has_data && chartable, || {
+        view_toggle(state, step, chart_mode, k)
+    });
     // Keep the genuine retained-result action with the table controls instead
     // of reserving a full-width row between the SQL preview and result grid.
     if has_data && !chart_mode {
         if let Some(export) = result_csv::button(state, k) {
-            if !chartable {
-                header = header.child(rune::el().grow(1.0).min_w(0.0));
-            }
+            header.push_if(!chartable, || rune::el().flex_width());
             header = header.child(export);
         }
     }
@@ -118,9 +106,7 @@ pub(super) fn step_detail_view(
                     layout::full_column("workflow-step-sql-scroll")
                         .min_h(0.0)
                         .max_h(80.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
+                        .scroll(ScrollSpec::default())
                         .child(
                             text(sql.to_owned())
                                 .key("workflow-step-sql-text")
@@ -176,9 +162,7 @@ pub(super) fn step_detail_view(
                         layout::full_column("workflow-step-ai-result-scroll")
                             .min_h(0.0)
                             .max_h(240.0)
-                            .scroll(ScrollSpec {
-                                stick_bottom: false,
-                            })
+                            .scroll(ScrollSpec::default())
                             .child(
                                 typography::caption(k, js_string(result))
                                     .key("workflow-step-ai-result-text")
@@ -230,9 +214,7 @@ pub(super) fn step_detail_view(
             ));
         }
     } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
-        if let Some(status) = result_csv::status(state, k) {
-            view = view.child(status);
-        }
+        view.extend_children(result_csv::status(state, k));
         view = view.child(step_table(step, statement, k));
     } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
         view = view.child(

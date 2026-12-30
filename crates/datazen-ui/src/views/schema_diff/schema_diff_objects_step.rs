@@ -45,14 +45,9 @@
 //! Typography and padding use the same logical sizes as the wizard's
 //! React window, so the table inventory remains readable on narrow windows.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, text, El, TextStyle};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::ui::toggle::Checkbox;
 use crate::views::schema_diff::schema_diff_table_names::{
@@ -217,8 +212,7 @@ impl<'a, S: 'static> SchemaDiffObjectsStep<'a, S> {
                     .key(format!("schema-diff-table-name-{}", pick.name))
                     .font(type_xs().mono()) // React text-xs font-mono
                     .color(k.c.text_base)
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .truncate(),
             )
             .child(origin_badge(&pick.name, pick.origin, dark));

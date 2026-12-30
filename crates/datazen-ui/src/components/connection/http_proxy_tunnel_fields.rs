@@ -18,16 +18,12 @@
 //! scheme,timeout,username,password}` (the React `data-testid`s) and a
 //! `new-conn-http-proxy-hint` text node.
 
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
-use crate::ui::label::Label;
-use crate::ui::select::Select;
+use super::tunnel_controls::{field_block, field_pair, BoolFn, Choice, EditFn, Input};
 
 const ROOT: &str = "new-conn-http-proxy-fields";
 
@@ -35,9 +31,7 @@ pub use super::tunnel_field_contracts::{
     HttpProxyScheme, HttpProxyTunnelFieldsValue as HttpProxyValue,
 };
 
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type SchemeFn<S> = Rc<dyn Fn(&mut S, HttpProxyScheme) + 'static>;
-type BoolFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut bool + 'static>;
 
 /// Builder for the field group. `S` owns the five text edits and handles the
 /// scheme change; no IPC or network call happens here.
@@ -84,92 +78,64 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
         let mut root = layout::stack(ROOT, 12.0);
 
         let host = field_block(
-            "host",
+            "new-conn-http-proxy-host",
             "newConn.httpProxyHost",
             "proxy.corp.example",
-            value.host.clone(),
-            self.host.clone(),
-            false,
-            true,
+            &value.host,
+            self.host,
+            Input::Required,
             dark,
         );
         let port = field_block(
-            "port",
+            "new-conn-http-proxy-port",
             "newConn.httpProxyPort",
             "8080",
-            value.port.clone(),
-            self.port.clone(),
-            false,
-            true,
+            &value.port,
+            self.port,
+            Input::Required,
             dark,
         );
         root = root.child(field_pair(host, port));
 
-        let labels = ["HTTP", "HTTPS"];
-        let values = ["http", "https"];
-        let mut scheme = Select::new("new-conn-http-proxy-scheme", &labels)
-            .values(&values)
-            .current(Some(value.scheme.label()))
-            .label(t("newConn.httpProxyScheme"));
-        if let Some(accessor) = self.scheme_open.clone() {
-            let open = accessor.clone();
-            scheme = scheme.open(value.scheme_open).on_toggle(move |s: &mut S| {
-                *open(s) = true;
-            });
-            let open = accessor.clone();
-            scheme = scheme.on_close(move |s: &mut S| *open(s) = false);
-            if let Some(on_scheme) = self.on_scheme.clone() {
-                let open = accessor.clone();
-                scheme = scheme.on_choose(move |s: &mut S, chosen: &str, _tx: &mut rune::Tx| {
-                    on_scheme(s, HttpProxyScheme::from_value(chosen));
-                    *open(s) = false;
-                });
-            }
-        } else {
-            // The base requires a toggle for an enabled select; without a host
-            // accessor it simply never opens rather than panicking in debug.
-            scheme = scheme.on_toggle(|_s: &mut S| {});
+        let scheme = Choice {
+            key: "new-conn-http-proxy-scheme",
+            label: "newConn.httpProxyScheme",
+            required: true,
+            options: HttpProxyScheme::ALL.map(|item| (item.value(), item.label())),
+            current: value.scheme.value(),
+            open: value.scheme_open,
+            access: self.scheme_open,
+            choose: self.on_scheme,
+            decode: HttpProxyScheme::from_value,
         }
-        let scheme = layout::stack("new-conn-http-proxy-scheme-block", 4.0)
-            .child(
-                Label::new(
-                    "new-conn-http-proxy-scheme-label",
-                    t("newConn.httpProxyScheme"),
-                )
-                .required(true)
-                .build(dark),
-            )
-            .child(scheme.build(&k, layer).h(36.0));
+        .build(dark, layer);
         let timeout = field_block(
-            "timeout",
+            "new-conn-http-proxy-timeout",
             "newConn.httpProxyTimeout",
             "30",
-            value.timeout.clone(),
-            self.timeout.clone(),
-            false,
-            false,
+            &value.timeout,
+            self.timeout,
+            Input::Optional,
             dark,
         );
         root = root.child(field_pair(scheme, timeout));
 
         let username = field_block(
-            "username",
+            "new-conn-http-proxy-username",
             "newConn.httpProxyUsername",
             "",
-            value.username.clone(),
-            self.username.clone(),
-            false,
-            false,
+            &value.username,
+            self.username,
+            Input::Optional,
             dark,
         );
         let password = field_block(
-            "password",
+            "new-conn-http-proxy-password",
             "newConn.httpProxyPassword",
             "",
-            value.password.clone(),
-            self.password.clone(),
-            true,
-            false,
+            &value.password,
+            self.password,
+            Input::Secret,
             dark,
         );
         root = root.child(field_pair(username, password));
@@ -179,42 +145,4 @@ impl<'a, S: 'static> HttpProxyTunnelFields<'a, S> {
                 .wrap(),
         )
     }
-}
-
-fn field_pair(left: El, right: El) -> El {
-    row()
-        .w_full()
-        .gap(12.0)
-        .child(col().grow(1.0).min_w(0.0).child(left))
-        .child(col().grow(1.0).min_w(0.0).child(right))
-}
-
-fn field_block<S: 'static>(
-    suffix: &str,
-    label_key: &str,
-    placeholder: &str,
-    value: TextEdit,
-    edit: EditFn<S>,
-    secure: bool,
-    required: bool,
-    dark: bool,
-) -> El {
-    let k = kit(dark);
-    let key = format!("new-conn-http-proxy-{suffix}");
-    let mut field = TextField::new(key.clone(), &value)
-        .height(40.0)
-        .pad_x(10.0)
-        .framed(k, k.radius.sm, k.c.surface_base)
-        .placeholder(placeholder);
-    if secure {
-        field = field.secure();
-    }
-    field = field.on_edit(rune::edit_access(move |s: &mut S| edit(s)));
-    layout::stack(format!("{key}-block"), 4.0)
-        .child(
-            Label::new(format!("{key}-label"), t(label_key))
-                .required(required)
-                .build(dark),
-        )
-        .child(field.build(dark))
 }

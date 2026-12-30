@@ -1,15 +1,12 @@
 //! An optional, reviewed global settings write for the qualified Native
 //! renderer. No render, mount, departure or cancellation writes the setting.
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::on_activate};
+use crate::ui::prelude::*;
+use crate::{i18n::t, state_def::AppState, ui::dialog::on_activate};
 use datazen_ui_api::{
     native_table_time_display::{SettingsReview, SettingsSave, SettingsView, SettingsWriteError},
     BuiltinLanguage,
 };
-use rune::{row, El, Key, Mods, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{Key, Mods};
 
 const START: &str = "settings-time-display-review";
 const SAVE: &str = "settings-time-display-save";
@@ -30,7 +27,7 @@ pub(crate) struct Panel {
 }
 
 fn route(state: &AppState) -> bool {
-    state.active == Section::Settings && state.settings_section() == "dataBrowsing"
+    state.in_settings_section("dataBrowsing")
 }
 
 pub(crate) fn retire(state: &mut AppState) -> bool {
@@ -301,11 +298,10 @@ pub(super) fn view(state: &AppState, status: SettingsView, k: &Kit) -> El {
     if let Some(notice) = panel.notice {
         // Never leave a success announcement beside a later incompatible
         // or differently committed authoritative state.
-        if !matches!(notice, Notice::Saved(value) if value != enabled) {
-            body = body.child(
-                prose("settings-time-display-notice", message(language, notice)).role("status"),
-            );
-        }
+        body.push_if(
+            !matches!(notice, Notice::Saved(value) if value != enabled),
+            || prose("settings-time-display-notice", message(language, notice)).role("status"),
+        );
     }
     body
 }

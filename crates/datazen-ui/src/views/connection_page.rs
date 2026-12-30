@@ -42,17 +42,15 @@
 //! come from the registry (`crate::icons`).
 
 use super::*;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 
 use crate::constants::*;
-use crate::i18n::t;
 use crate::splitter;
 use crate::state_def::AppState;
 use crate::types::Section;
 use datazen_ui_api::WorkspaceApi;
 use rune::tok;
-use rune::{row, Cx, El, Tx};
+use rune::Cx;
 
 /// The connection page: Rune's root view. See the module docs for the compose
 /// map and the honest host-contract adaptations.
@@ -121,8 +119,7 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
         if let Some(page) = embedded {
             body.child(
                 layout::split_column("datazen-page")
-                    .min_h(0.0)
-                    .h_full()
+                    .fit_height()
                     .child(page.h_full()),
             )
         } else {
@@ -381,7 +378,7 @@ fn connection_titlebar(
                 .radius(crate::ui::BUTTON_RADIUS)
                 .hover(c.surface_raised)
                 .hover_group()
-                .on_press_tx(back)
+                .on_press(back)
                 .child(
                     rune::icon(&crate::icons::ICON_ARROW_LEFT, 16.0)
                         .key("settings-back-icon")

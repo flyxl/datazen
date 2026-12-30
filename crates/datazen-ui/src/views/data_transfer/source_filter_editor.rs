@@ -66,17 +66,12 @@
 // it, the component tests are the only callers, so the dead-code lint is
 // silenced here rather than crate-wide.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::table_data_connection_state::{FilterCondition, FilterLogic};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::views::TransferRecordset;
 
@@ -215,9 +210,9 @@ impl<S: 'static> SourceFilterEditor<S> {
             .framed(k, k.radius.lg, k.c.surface_weak)
             .padding(12.0)
             .child(self.header(k));
-        if conditions.len() > 1 {
-            root = root.child(self.logic_row(k, layer, &conditions));
-        }
+        root.push_if(conditions.len() > 1, || {
+            self.logic_row(k, layer, &conditions)
+        });
         if conditions.is_empty() {
             root = root.child(
                 typography::caption(k, t("transfer.mapping.noSourceFilter"))
@@ -256,7 +251,7 @@ impl<S: 'static> SourceFilterEditor<S> {
                 apply_change(on_change.as_ref(), s, &filter, conditions);
             };
             crate::ui::dialog::focused_enter(
-                add.on_press_tx(action.clone()).build_keyed(k, key),
+                add.on_press(action.clone()).build_keyed(k, key),
                 key.to_owned(),
                 action,
             )
@@ -271,8 +266,7 @@ impl<S: 'static> SourceFilterEditor<S> {
                 col()
                     .key("data-transfer-source-filter-title")
                     .w(0.0)
-                    .min_w(0.0)
-                    .grow(1.0)
+                    .flex_width()
                     .child(typography::body(k, t("transfer.mapping.sourceFilter")))
                     .child(typography::caption(k, t("transfer.mapping.sourceFilterHint")).wrap()),
             )
@@ -440,7 +434,7 @@ impl<S: 'static> SourceFilterEditor<S> {
                     let bind = drafts.bind.clone();
                     let on_change = self.on_change.clone();
                     let filter = self.filter.clone();
-                    let field = TextField::new(format!("{base}-value"), edit)
+                    let field = TextField::standard(format!("{base}-value"), edit)
                         .min_width(128.0)
                         .grow()
                         .text_style(k.ty.text_xsmall)

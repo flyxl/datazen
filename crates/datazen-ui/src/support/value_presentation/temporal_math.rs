@@ -68,6 +68,7 @@
 //!   (`epoch_ms ∈ [MIN_SUPPORTED_EPOCH_MS, MAX_SUPPORTED_EPOCH_MS]`);
 //!   outside is the stable `OutOfRange` code — no guessing, no clamping.
 
+use crate::support::formatters::days_in_month;
 use std::cmp::Ordering;
 
 use chrono::{Datelike, Offset, Timelike};
@@ -290,26 +291,6 @@ pub enum InstantValidationError {
 /// Mathematical modulo, always non-negative: `positive_mod(-1235, 1000) == 765`.
 fn positive_mod(value: i64, modulus: i64) -> i64 {
     ((value % modulus) + modulus) % modulus
-}
-
-/// Proleptic Gregorian leap year (negative years follow the same rule).
-fn is_leap_year(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap_year(year) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
 }
 
 /// Wall components read as UTC → epoch milliseconds. `None` = outside

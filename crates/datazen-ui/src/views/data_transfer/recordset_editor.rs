@@ -9,18 +9,12 @@
 //! Scalar and composite bounds use the same host-owned text buffers as sync.
 //! Transfer drops whitespace-only bounds when committing a patch.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, TextEdit, TextStyle, Tx};
+use rune::TextEdit;
 
 use super::column_mapping_row::TargetOption;
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -326,15 +320,15 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             cell = cell.child(self.tuple_cell_field(k, recordset, name, index, value));
             box_el = box_el.child(cell);
         }
-        if let Some(bound) = &bound {
-            box_el = box_el.child(self.inclusive_checkbox(
+        box_el.push_some(bound.as_ref(), |bound| {
+            self.inclusive_checkbox(
                 k,
                 format!("data-transfer-recordset-tuple-{suffix}-inclusive"),
                 bound.inclusive,
                 InclusiveTarget::Tuple(name),
                 recordset,
-            ));
-        }
+            )
+        });
         box_el
     }
 
@@ -378,7 +372,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             .tuple_bound(name)
             .map(|bound| bound.values.clone())
             .unwrap_or_else(|| primary_keys.iter().map(|_| String::new()).collect());
-        let mut field = TextField::new(key, edit)
+        let mut field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
@@ -422,13 +416,11 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         let mut editor = col().fit_width().gap(8.0);
         editor = editor.child(self.order_row(k, recordset, layer));
         let order_by = effective_order(recordset, &vm.primary_keys);
-        if order_by.is_empty() {
-            editor = editor.child(
-                typography::warning_caption(k, t("transfer.mapping.recordsetOrderRequired"))
-                    .key("data-transfer-recordset-order-error")
-                    .wrap(),
-            );
-        }
+        editor.push_if(order_by.is_empty(), || {
+            typography::warning_caption(k, t("transfer.mapping.recordsetOrderRequired"))
+                .key("data-transfer-recordset-order-error")
+                .wrap()
+        });
         let mut bounds = row().fit_width().gap(8.0);
         for name in [BoundName::Start, BoundName::End] {
             bounds = bounds.child(self.single_bound_box(k, recordset, name));
@@ -529,15 +521,15 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         ));
         let mut input_row = row().items_center().gap(8.0).fit_width();
         input_row = input_row.child(self.single_bound_field(k, recordset, name));
-        if let Some(bound) = &bound {
-            input_row = input_row.child(self.inclusive_checkbox(
+        input_row.push_some(bound.as_ref(), |bound| {
+            self.inclusive_checkbox(
                 k,
                 format!("data-transfer-recordset-{suffix}-inclusive"),
                 bound.inclusive,
                 InclusiveTarget::Single(name),
                 recordset,
-            ));
-        }
+            )
+        });
         box_el = box_el.child(input_row);
         box_el
     }
@@ -573,7 +565,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             .clone()
             .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
-        let mut field = TextField::new(key, edit)
+        let mut field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
@@ -676,7 +668,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             .clone()
             .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
-        let mut field = TextField::new("data-transfer-recordset-limit", edit)
+        let mut field = TextField::standard("data-transfer-recordset-limit", edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled);
         let edit_for_key = Rc::clone(&edit_fn);

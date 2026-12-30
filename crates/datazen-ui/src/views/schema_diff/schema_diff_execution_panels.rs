@@ -47,27 +47,22 @@
 //! 30%-alpha wash of the surface-alt token; `cursor-col-resize` is a host
 //! cursor concern.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{col, row, El, ScrollSpec, TextEdit, TextStyle};
+use rune::{ScrollSpec, TextEdit};
 
 use crate::commands::schema_diff::wire::{
     ColumnTypeOverrideVm, SchemaDiffDeployResultVm, SchemaDiffPlanVm,
 };
 use crate::components::schema::schema_diff_panel::{SchemaDiffPanel, TableSchemaDiffVm};
-use crate::i18n::t;
 use crate::icons::ICON_COPY;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 use crate::views::schema_diff::schema_diff_right_panel::{
     ReviewInputs, SchemaDiffRightPanel, SchemaDiffRightPanelTab,
 };
 use crate::views::schema_diff::schema_diff_table_list_panel::SchemaDiffTableListPanel;
-use rune_kit::{Button, ButtonVariant, ControlSize};
 
 /// React `ExecutionStep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -258,10 +253,8 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
 
     fn compare_step(&self, dark: bool) -> El {
         let k = kit(dark);
-        let step = layout::flexible_column("schema-diff-compare-step")
-            .min_h(0.0)
-            .grow(1.0); // overflow-hidden -> the min-size rule + the scroll children
-                        // The first-load splash: a spinner while no diff has arrived.
+        let step = layout::flexible_column("schema-diff-compare-step").flex_height(); // overflow-hidden -> the min-size rule + the scroll children
+                                                                                      // The first-load splash: a spinner while no diff has arrived.
         if self.loading && self.diffs.is_empty() {
             return step.child(
                 row()
@@ -284,8 +277,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         // The three-pane row.
         let mut panes = row()
             .key("schema-diff-compare-row")
-            .min_h(0.0)
-            .grow(1.0)
+            .flex_height()
             .w_full()
             .radius(4.5) // React rounded-lg
             .border(0.75, k.c.border_base)
@@ -320,14 +312,10 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
         // 3) the detail panel.
         let mut detail = col()
             .key("schema-diff-detail-panel")
-            .min_h(0.0)
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_pane()
             .w_full()
             .fill(k.alpha(k.c.layer_01, 0.30)) // bg-surface-alt/30
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(ScrollSpec::default());
         if let Some(diff) = self.selected_diff {
             let mut header = layout::full_row("schema-diff-detail-header")
                 .center_y()
@@ -345,14 +333,11 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
                 } else {
                     t("schemaDiff.copySummary").to_owned()
                 };
-                let mut copy = Button::new(label)
+                let copy = Button::new(label)
                     .variant(ButtonVariant::Outline) // React variant="secondary"
                     .control_size(ControlSize::Small) // React size="sm"
-                    .icon(&ICON_COPY);
-                if let Some(on_copy) = &self.callbacks.on_copy_summary {
-                    let on_copy = Rc::clone(on_copy);
-                    copy = copy.on_press(move |s: &mut S| on_copy(s));
-                }
+                    .icon(&ICON_COPY)
+                    .on_optional_press(&self.callbacks.on_copy_summary);
                 header = header.child(copy.build_keyed(&k, "schema-diff-copy-summary"));
             }
             detail = detail.child(
@@ -382,8 +367,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
     fn plan_step(self, dark: bool) -> El {
         let k = kit(dark);
         let mut step = layout::flexible_column("schema-diff-plan-step")
-            .min_h(0.0)
-            .grow(1.0)
+            .flex_height()
             .gap(12.0); // React gap-3 (overflow-hidden -> the min-size rule)
                         // The generating splash while the first plan arrives.
         if self.loading && self.review.plan.is_none() {
@@ -401,9 +385,7 @@ impl<'a, S: 'static> SchemaDiffExecutionPanels<'a, S> {
             );
         }
         // The host's plan-actions slot.
-        if let Some(actions) = self.plan_actions {
-            step = step.child(actions);
-        }
+        step.extend_children(self.plan_actions);
         let panel = self.review.build(dark).border(1.0, k.c.border_base);
         step.child(panel)
     }

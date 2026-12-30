@@ -1,11 +1,7 @@
-use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use datazen_ui_api::{NativeInstalledLanguagePacksError as Error, NativeLanguagePackPreview};
 use rune::tok::{self, type_};
-use rune::{col, row, text, El, FileDialogOptions, Tx};
+use rune::FileDialogOptions;
 use std::{rc::Rc, sync::Arc};
 
 use crate::{
@@ -83,12 +79,12 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                     "settings-installed-languages-readonly",
                     "settings.nativeInstalledLanguagePacksReadOnly",
                 ));
-                if rows.is_empty() {
-                    body = body.child(note(
+                body.push_if(rows.is_empty(), || {
+                    note(
                         "settings-installed-languages-empty",
                         "settings.languagePacks.emptyHint",
-                    ));
-                }
+                    )
+                });
             }
             let supported = state.desktop.supports_native_installed_language_samples();
             let i18n = UseI18n::new();
@@ -141,7 +137,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                         .build(dark),
                     );
                 }
-                let meta = col().gap(2.0).grow(1.0).min_w(0.0).child(head).child(
+                let meta = col().gap(2.0).flex_width().child(head).child(
                     styled_text(
                         detail,
                         rune::TextStyle::new(12.0, 400.0),
@@ -181,9 +177,7 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
                 }
                 list = list.child(item);
             }
-            if !rows.is_empty() {
-                body = body.child(list);
-            }
+            body.push_if(!rows.is_empty(), || list);
             if let Some(result) = &state.language_pack_preview.installed_sample {
                 body = body.child(match result {
                     Ok(pack) => {
@@ -236,13 +230,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool, layer: &mut 
         body = body.child(preview_panel(state, dark));
     }
     if state.language_pack_preview.removal.pending.is_none() {
-        if let Some(error) = state.language_pack_preview.removal.error {
-            body = body.child(remove::error_notice(
-                "language-pack-card-error",
-                error,
-                dark,
-            ));
-        }
+        body.push_some(state.language_pack_preview.removal.error, |error| {
+            remove::error_notice("language-pack-card-error", error, dark)
+        });
     }
     body
 }
@@ -257,7 +247,7 @@ pub(crate) struct PreviewState {
 }
 
 fn general_is_active(state: &AppState) -> bool {
-    state.active == crate::types::Section::Settings && state.settings_section() == "general"
+    state.in_settings_section("general")
 }
 
 fn sample(state: &mut AppState, code: &str, label: &str) {
@@ -366,7 +356,7 @@ fn preview_panel(state: &AppState, dark: bool) -> El {
             t("settings.nativeLanguagePackPreview").to_owned(),
             rune_kit::ButtonVariant::Neutral,
         )
-        .on_press_tx(open_preview)
+        .on_press(open_preview)
         .build_keyed(
             &crate::ui::kit::kit(dark),
             "native-language-pack-preview-pick",

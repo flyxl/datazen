@@ -15,18 +15,10 @@ pub(super) struct Probe {
 }
 
 pub(super) fn open(state: &mut AppState, ticket: &str) {
-    let info = &state.native_tunnels;
-    if !is_current(state) || !info.loaded || info.modal_open() {
-        return;
-    }
-    let Some(row) = info
-        .rows
-        .iter()
-        .find(|row| row.ticket.as_deref() == Some(ticket))
-    else {
+    let Some(row) = super::available_row(state, ticket) else {
         return;
     };
-    let Some(epoch) = info.epoch.checked_add(1) else {
+    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
         return;
     };
     let summary = row.summary.clone();

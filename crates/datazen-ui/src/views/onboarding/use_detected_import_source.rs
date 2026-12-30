@@ -75,35 +75,26 @@
 // silenced here rather than crate-wide (the onboarding_wizard.rs
 // precedent).
 
-/// React `ConnectionImportApp` (`ConnectionShareDialog.tsx:13`): the five
-/// clients whose local config the import entry can pre-detect.
-///
-/// Absorbed from `onboarding_wizard.rs` (T114's seam — the import track's
-/// T306 absorber, per the type's own note), which re-exports it under its
-/// T114 name so the steps'/audits' import paths stay untouched (the T323
-/// `Step`/`Entry` precedent); variant order is the React union's,
-/// verbatim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportApp {
-    Dbx,
-    Navicat,
-    Datagrip,
-    Dbeaver,
-    Tableplus,
-}
-
-impl ImportApp {
+crate::state_macros::named_enum! {
+    /// React `ConnectionImportApp` (`ConnectionShareDialog.tsx:13`): the five
+    /// clients whose local config the import entry can pre-detect.
+    ///
+    /// Absorbed from `onboarding_wizard.rs` (T114's seam — the import track's
+    /// T306 absorber, per the type's own note), which re-exports it under its
+    /// T114 name so the steps'/audits' import paths stay untouched (the T323
+    /// `Step`/`Entry` precedent); variant order is the React union's,
+    /// verbatim.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ImportApp {
+        Dbx => "dbx",
+        Navicat => "navicat",
+        Datagrip => "datagrip",
+        Dbeaver => "dbeaver",
+        Tableplus => "tableplus",
+    }
     /// The React union's string literal (`'dbx'` …) —
     /// `detectConnectionImportPath(app)`'s `source` argument, verbatim.
-    pub fn source_id(self) -> &'static str {
-        match self {
-            ImportApp::Dbx => "dbx",
-            ImportApp::Navicat => "navicat",
-            ImportApp::Datagrip => "datagrip",
-            ImportApp::Dbeaver => "dbeaver",
-            ImportApp::Tableplus => "tableplus",
-        }
-    }
+    pub fn source_id;
 }
 
 /// React `IMPORT_APP_ORDER` (`useDetectedImportSource.ts:10`): the

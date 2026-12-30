@@ -13,21 +13,16 @@
 //! `navigator-new-group-dialog` / `navigator-rename-group-dialog` with `-input`,
 //! `-cancel`, `-ok`; the reused object-filter dialog keeps `object-filter-*`.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::typography::styled_text;
-use rune::{El, TextEdit, Tx};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
 use crate::components::connection::object_filter_dialog::{
     ObjectFilterAction, ObjectFilterDialog, ObjectFilterPrefs, ObjectFilterVm,
 };
-use crate::i18n::t;
 use crate::ui::bind_action as emit;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
-use crate::ui::kit::KitBorder;
 
 const NEW_GROUP: &str = "navigator-new-group-dialog";
 const RENAME_GROUP: &str = "navigator-rename-group-dialog";
@@ -146,7 +141,7 @@ fn folder_button<S: 'static>(
     .label_with(move |_, ink| {
         styled_text(label_text, rune::TextStyle::new(13.0, 600.0).lh(20.0), ink).key("label")
     })
-    .on_press_tx(activate)
+    .on_press(activate)
     .build_keyed(k, key)
     .h(36.0)
     .px(18.0);
@@ -165,7 +160,7 @@ fn folder_dialog(key: &str, title: &str) -> Dialog {
 }
 
 fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> TextField<'a> {
-    TextField::new(format!("{key}-input"), edit)
+    TextField::standard(format!("{key}-input"), edit)
         .text_style(rune::TextStyle {
             size: 14.0,
             ..k.ty.mono
@@ -173,7 +168,6 @@ fn folder_name_field<'a>(key: &str, edit: &'a TextEdit, k: &rune_kit::Kit) -> Te
         .height(40.0)
         .grow()
         .pad_x(12.0)
-        .framed(k, 9.0, k.c.surface_float)
         .placeholder(t("main.groupNamePlaceholder"))
 }
 
@@ -274,7 +268,7 @@ pub(super) fn build_report_with_folder_focus<S: 'static>(
         if let Some(dismiss) = new_dismiss.clone() {
             let keyboard_dismiss = dismiss.clone();
             cancel = focused_enter(
-                cancel.on_press_tx(move |state: &mut S, tx| dismiss(state, tx)),
+                cancel.on_press(move |state: &mut S, tx: &mut rune::Tx| dismiss(state, tx)),
                 format!("{NEW_GROUP}-cancel"),
                 move |state, tx| keyboard_dismiss(state, tx),
             );

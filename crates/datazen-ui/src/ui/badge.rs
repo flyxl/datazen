@@ -12,6 +12,7 @@
 //!
 //! Long text truncates and the badge should not force a constrained parent wider.
 
+use crate::ui::layout::Flexible;
 use rune::{row, text, El, TextStyle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -111,8 +112,7 @@ impl Badge {
                     .key(format!("{key}-text"))
                     .font(font)
                     .color(fg)
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .truncate()
                     .a11y_hidden(),
             )

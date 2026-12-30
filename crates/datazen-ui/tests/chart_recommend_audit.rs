@@ -9,7 +9,9 @@ use std::collections::HashMap;
 use datazen_ui::components::chart::chart_canvas::{AggregationType, ChartType};
 use datazen_ui::support::chart_field_inference::{ChartField, ChartValue, InferredFieldType};
 use datazen_ui::support::chart_recommend::{recommend_chart, ChartRecommendation};
-use datazen_ui::support::chart_series_overlap::{build_overlap_dash_map, js_number, ChartSeriesPoint};
+use datazen_ui::support::chart_series_overlap::{
+    build_overlap_dash_map, js_number, ChartSeriesPoint,
+};
 
 fn field(name: &str, kind: InferredFieldType, distinct: usize) -> ChartField {
     ChartField {
@@ -41,19 +43,28 @@ fn the_pie_boundary_is_inclusive_on_both_sides() {
         field("kind", InferredFieldType::Categorical, 8),
         field("amount", InferredFieldType::Numeric, 20),
     ];
-    assert_eq!(recommend_chart(&fields, 20).unwrap().chart_type, ChartType::Pie);
+    assert_eq!(
+        recommend_chart(&fields, 20).unwrap().chart_type,
+        ChartType::Pie
+    );
     // 9 distinct: a bar comparison instead.
     let fields = vec![
         field("kind", InferredFieldType::Categorical, 9),
         field("amount", InferredFieldType::Numeric, 20),
     ];
-    assert_eq!(recommend_chart(&fields, 20).unwrap().chart_type, ChartType::Bar);
+    assert_eq!(
+        recommend_chart(&fields, 20).unwrap().chart_type,
+        ChartType::Bar
+    );
     // 21 rows with 8 distinct: a bar too.
     let fields = vec![
         field("kind", InferredFieldType::Categorical, 8),
         field("amount", InferredFieldType::Numeric, 21),
     ];
-    assert_eq!(recommend_chart(&fields, 21).unwrap().chart_type, ChartType::Bar);
+    assert_eq!(
+        recommend_chart(&fields, 21).unwrap().chart_type,
+        ChartType::Bar
+    );
 }
 
 #[test]
@@ -63,13 +74,19 @@ fn the_aggregation_boundary_sits_at_half_the_axis() {
         field("kind", InferredFieldType::Categorical, 10),
         field("amount", InferredFieldType::Numeric, 20),
     ];
-    assert_eq!(recommend_chart(&fields, 20).unwrap().aggregation, AggregationType::None);
+    assert_eq!(
+        recommend_chart(&fields, 20).unwrap().aggregation,
+        AggregationType::None
+    );
     // Ratio 10/21 < 0.5: summed.
     let fields = vec![
         field("kind", InferredFieldType::Categorical, 10),
         field("amount", InferredFieldType::Numeric, 21),
     ];
-    assert_eq!(recommend_chart(&fields, 21).unwrap().aggregation, AggregationType::Sum);
+    assert_eq!(
+        recommend_chart(&fields, 21).unwrap().aggregation,
+        AggregationType::Sum
+    );
 }
 
 #[test]
@@ -92,7 +109,7 @@ fn the_cascade_precedence_is_time_over_category_over_correlation() {
     ];
     let rec = recommend_chart(&fields, 100).unwrap();
     assert_eq!(rec.chart_type, ChartType::Line);
-    assert_eq!(rec.yAxes.len(), 3);
+    assert_eq!(rec.y_axes.len(), 3);
     assert_eq!(rec.group_by, None);
 }
 
@@ -134,7 +151,10 @@ fn booleans_and_unknowns_never_trigger_any_rule() {
         field("flag", InferredFieldType::Boolean, 2),
         field("amount", InferredFieldType::Numeric, 9),
     ];
-    assert_eq!(recommend_chart(&fields, 6).unwrap().chart_type, ChartType::Area);
+    assert_eq!(
+        recommend_chart(&fields, 6).unwrap().chart_type,
+        ChartType::Area
+    );
 }
 
 // ---- overlap: fresh shapes ------------------------------------------------------
@@ -144,18 +164,37 @@ fn two_overlap_cliques_dash_separately() {
     // Range 0..100, threshold 5: a/b overlap (diff 2), c/d overlap (diff 1),
     // the two cliques far apart.
     let data = vec![
-        point(&[("a", num(0.0)), ("b", num(2.0)), ("c", num(90.0)), ("d", num(91.0))]),
-        point(&[("a", num(1.0)), ("b", num(3.0)), ("c", num(90.0)), ("d", num(91.0))]),
+        point(&[
+            ("a", num(0.0)),
+            ("b", num(2.0)),
+            ("c", num(90.0)),
+            ("d", num(91.0)),
+        ]),
+        point(&[
+            ("a", num(1.0)),
+            ("b", num(3.0)),
+            ("c", num(90.0)),
+            ("d", num(91.0)),
+        ]),
     ];
     let map = build_overlap_dash_map(
         &data,
-        &["a".to_owned(), "b".to_owned(), "c".to_owned(), "d".to_owned()],
+        &[
+            "a".to_owned(),
+            "b".to_owned(),
+            "c".to_owned(),
+            "d".to_owned(),
+        ],
     );
     // The dash index walks the overlapping series in yAxes order: solid,
     // dashed, dotted, dash-dot.
     assert_eq!(map.get("a"), Some(&None), "first overlapping series: solid");
     assert_eq!(map.get("b"), Some(&Some("8 4")));
-    assert_eq!(map.get("c"), Some(&Some("2 4")), "third overlapping: dotted");
+    assert_eq!(
+        map.get("c"),
+        Some(&Some("2 4")),
+        "third overlapping: dotted"
+    );
     assert_eq!(map.get("d"), Some(&Some("8 4 2 4")));
 }
 
@@ -220,7 +259,10 @@ fn mixed_string_cells_coerce_the_js_way() {
 #[test]
 fn js_number_corners_stay_honest() {
     // The numeric string with a sign and exponent parses, like JS.
-    assert_eq!(js_number(&ChartValue::String("-2.5e2".into())), Some(-250.0));
+    assert_eq!(
+        js_number(&ChartValue::String("-2.5e2".into())),
+        Some(-250.0)
+    );
     // A float NaN value is filtered (React's isFinite).
     assert_eq!(js_number(&ChartValue::Number(f64::NAN)), None);
     // Whitespace-only strings are the empty string to JS: 0.

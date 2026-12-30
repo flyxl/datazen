@@ -56,11 +56,9 @@
 
 use std::rc::Rc;
 
-use rune::{row, text, El, Tx};
+use crate::ui::prelude::*;
 use rune_kit::Placement;
 
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::ui::menu::Menu;
 
 /// The `ThemeMode` slice the menu table discriminates on (the settings
@@ -159,37 +157,35 @@ pub struct MenuBarMenu {
 /// product feature gates. The label strings are `t()` lookups composed
 /// exactly as React composes them.
 pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
-    // ── the Tools items, in React's gated order ──
-    let mut tools: Vec<MenuBarItem> = Vec::new();
-    if product_feature_enabled("schemaDiff") {
-        tools.push(MenuBarItem::item(
-            "schema-diff",
-            t("common.schemaDiff").to_owned(),
-        ));
-        tools.push(MenuBarItem::separator("sep-3"));
-    }
-    if product_feature_enabled("dataSync") {
-        tools.push(MenuBarItem::item(
-            "data-sync",
-            t("common.dataSync").to_owned(),
-        ));
-        tools.push(MenuBarItem::separator("sep-3b"));
-    }
-    if product_feature_enabled("dataTransfer") {
-        tools.push(MenuBarItem::item(
+    let item = |id: &str, label: &str| MenuBarItem::item(id, t(label).to_owned());
+    let theme_item = |id: &str, label: &str, mode| {
+        MenuBarItem::item(id, format!("{}: {}", t("menu.theme"), t(label))).checked(theme == mode)
+    };
+
+    let mut tools = Vec::new();
+    for (feature, id, label, separator) in [
+        ("schemaDiff", "schema-diff", "common.schemaDiff", "sep-3"),
+        ("dataSync", "data-sync", "common.dataSync", "sep-3b"),
+        (
+            "dataTransfer",
             "data-transfer",
-            t("common.dataTransfer").to_owned(),
-        ));
-        tools.push(MenuBarItem::separator("sep-3a"));
+            "common.dataTransfer",
+            "sep-3a",
+        ),
+    ] {
+        if product_feature_enabled(feature) {
+            tools.push(item(id, label));
+            tools.push(MenuBarItem::separator(separator));
+        }
     }
     tools.extend([
-        MenuBarItem::item("workflow", t("menu.workflow").to_owned()),
-        MenuBarItem::item("dashboard", t("menu.dashboard").to_owned()),
+        item("workflow", "menu.workflow"),
+        item("dashboard", "menu.dashboard"),
         MenuBarItem::separator("sep-3b"),
-        MenuBarItem::item("backup", t("common.backupDatabase").to_owned()),
-        MenuBarItem::item("restore", t("common.restoreDatabase").to_owned()),
+        item("backup", "common.backupDatabase"),
+        item("restore", "common.restoreDatabase"),
         MenuBarItem::separator("sep-4"),
-        MenuBarItem::item("view-logs", t("common.viewLogs").to_owned()),
+        item("view-logs", "common.viewLogs"),
     ]);
 
     vec![
@@ -197,69 +193,33 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
             id: "file".to_owned(),
             label: t("menu.file").to_owned(),
             items: vec![
-                MenuBarItem::item("new-connection", t("common.newConnection").to_owned())
-                    .shortcut("Ctrl+N"),
+                item("new-connection", "common.newConnection").shortcut("Ctrl+N"),
                 MenuBarItem::separator("sep-f1"),
-                MenuBarItem::item("export-config", t("common.exportAppData").to_owned()),
-                MenuBarItem::item("import-config", t("common.importAppData").to_owned()),
-                MenuBarItem::item(
-                    "export-connections",
-                    t("common.exportConnections").to_owned(),
-                ),
-                MenuBarItem::item(
-                    "import-connections",
-                    t("common.importConnections").to_owned(),
-                )
-                .children(vec![
-                    MenuBarItem::item("import-connections-dbx", t("menu.importFromDbx").to_owned()),
-                    MenuBarItem::item(
-                        "import-connections-navicat",
-                        t("menu.importFromNavicat").to_owned(),
-                    ),
-                    MenuBarItem::item(
-                        "import-connections-datagrip",
-                        t("menu.importFromDataGrip").to_owned(),
-                    ),
-                    MenuBarItem::item(
-                        "import-connections-dbeaver",
-                        t("menu.importFromDBeaver").to_owned(),
-                    ),
-                    MenuBarItem::item(
-                        "import-connections-tableplus",
-                        t("menu.importFromTablePlus").to_owned(),
-                    ),
+                item("export-config", "common.exportAppData"),
+                item("import-config", "common.importAppData"),
+                item("export-connections", "common.exportConnections"),
+                item("import-connections", "common.importConnections").children(vec![
+                    item("import-connections-dbx", "menu.importFromDbx"),
+                    item("import-connections-navicat", "menu.importFromNavicat"),
+                    item("import-connections-datagrip", "menu.importFromDataGrip"),
+                    item("import-connections-dbeaver", "menu.importFromDBeaver"),
+                    item("import-connections-tableplus", "menu.importFromTablePlus"),
                     MenuBarItem::separator("sep-import"),
-                    MenuBarItem::item(
-                        "import-connections-file",
-                        t("menu.importFromFile").to_owned(),
-                    ),
+                    item("import-connections-file", "menu.importFromFile"),
                 ]),
                 MenuBarItem::separator("sep-f2"),
-                MenuBarItem::item("open-settings", t("menu.settings").to_owned())
-                    .shortcut("Ctrl+,"),
+                item("open-settings", "menu.settings").shortcut("Ctrl+,"),
             ],
         },
         MenuBarMenu {
             id: "view".to_owned(),
             label: t("menu.view").to_owned(),
             items: vec![
-                MenuBarItem::item(
-                    "theme-light",
-                    format!("{}: {}", t("menu.theme"), t("menu.themeLight")),
-                )
-                .checked(theme == MenuBarTheme::Light),
-                MenuBarItem::item(
-                    "theme-dark",
-                    format!("{}: {}", t("menu.theme"), t("menu.themeDark")),
-                )
-                .checked(theme == MenuBarTheme::Dark),
-                MenuBarItem::item(
-                    "theme-system",
-                    format!("{}: {}", t("menu.theme"), t("menu.themeSystem")),
-                )
-                .checked(theme == MenuBarTheme::System),
+                theme_item("theme-light", "menu.themeLight", MenuBarTheme::Light),
+                theme_item("theme-dark", "menu.themeDark", MenuBarTheme::Dark),
+                theme_item("theme-system", "menu.themeSystem", MenuBarTheme::System),
                 MenuBarItem::separator("sep-2"),
-                MenuBarItem::item("fullscreen", t("menu.fullscreen").to_owned()),
+                item("fullscreen", "menu.fullscreen"),
             ],
         },
         MenuBarMenu {
@@ -271,9 +231,9 @@ pub fn build_menus(theme: MenuBarTheme) -> Vec<MenuBarMenu> {
             id: "help".to_owned(),
             label: t("menu.help").to_owned(),
             items: vec![
-                MenuBarItem::item("help-docs", t("menu.documentation").to_owned()),
+                item("help-docs", "menu.documentation"),
                 MenuBarItem::separator("sep-h1"),
-                MenuBarItem::item("help-report", t("menu.reportIssue").to_owned()),
+                item("help-report", "menu.reportIssue"),
             ],
         },
     ]

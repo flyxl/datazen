@@ -9,14 +9,8 @@
 //! Owners validate live workbench leases before providing facts. Without a
 //! projection the SQL and empty-slot rendering retain their existing paths.
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use rune::tok::type_;
-use rune::{row, text, El};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
 
 /// React `CountStrategy` — the footer never turns "unknown" into a zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -379,14 +373,12 @@ pub(super) fn build_with_shortcut_lane(
     if kv.is_none() {
         return bar.child(cluster.child(shortcuts));
     }
-    if let Some(width) = shortcuts_width {
-        bar = bar.child(
-            cluster
-                .min_w(0.0)
-                .max_w(width)
-                .child(shortcuts.min_w(0.0).truncate()),
-        );
-    }
+    bar.push_some(shortcuts_width, |width| {
+        cluster
+            .min_w(0.0)
+            .max_w(width)
+            .child(shortcuts.min_w(0.0).truncate())
+    });
     bar
 }
 

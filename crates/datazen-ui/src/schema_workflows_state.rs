@@ -5,8 +5,8 @@ use crate::types::Section;
 use crate::views::WorkflowExecutionResult;
 use crate::views::WorkflowFormSlots;
 use datazen_ui_api::{
-    ColumnDraft, DashboardWidget, DesktopAdapter, TabKind, Workflow, WorkflowStepResult,
-    WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
+    ColumnDraft, DashboardWidget, TabKind, Workflow, WorkflowStepResult, WorkspaceApi,
+    DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::{TextEdit, Tx};
 

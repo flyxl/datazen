@@ -18,6 +18,14 @@ use crate::{
     },
 };
 
+/// Commands for the current SQL worksheet, independent of the table editor's session.
+#[derive(Clone, Copy)]
+pub(crate) enum TransactionCommand {
+    Begin,
+    Commit,
+    Rollback,
+}
+
 struct UnclosedRequest {
     viewport: QueryEditorViewport,
     editor_tab: u32,
@@ -120,7 +128,13 @@ impl AppState {
             .is_some_and(|target| self.desktop.native_query_transaction_open(tab, &target))
     }
 
-    pub(crate) fn query_transaction(&mut self, action: &str) {
+    pub(crate) fn query_transaction(&mut self, command: TransactionCommand) {
+        use TransactionCommand::*;
+        let (action, sql) = match command {
+            Begin => ("Begin transaction", "BEGIN;"),
+            Commit => ("Commit", "COMMIT;"),
+            Rollback => ("Rollback", "ROLLBACK;"),
+        };
         if !self.desktop.supports_native_query_transactions() {
             self.query_action_notice(format!("{action} is not available in this host"));
             return;
@@ -145,23 +159,17 @@ impl AppState {
             return;
         };
         let transaction_open = self.desktop.native_query_transaction_open(tab, &target);
-        let sql = match action {
-            "Begin transaction" if !transaction_open => "BEGIN;",
-            "Commit" if transaction_open => "COMMIT;",
-            "Rollback" if transaction_open => "ROLLBACK;",
-            "Begin transaction" => {
+        match (command, transaction_open) {
+            (Begin, true) => {
                 self.query_action_notice("A transaction is already active in this query tab.");
                 return;
             }
-            "Commit" | "Rollback" => {
+            (Commit | Rollback, false) => {
                 self.query_action_notice("There is no active transaction in this query tab.");
                 return;
             }
-            _ => {
-                self.query_action_notice("Unknown query transaction action.");
-                return;
-            }
-        };
+            (Begin, false) | (Commit | Rollback, true) => {}
+        }
         self.issue_prepared_query(tab, sql.to_owned(), None, None);
     }
 

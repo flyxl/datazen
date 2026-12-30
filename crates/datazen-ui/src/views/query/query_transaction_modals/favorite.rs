@@ -1,18 +1,11 @@
 //! The favorite-name dialog (React `FavoriteNameDialog`).
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, text, El, ScrollSpec, Tx};
-use rune_kit::ButtonVariant;
+use rune::ScrollSpec;
 
-use crate::i18n::t;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 use super::{
     can_save_favorite, emit, FavoriteNameDialogVm, QueryTransactionHostPort,
@@ -80,10 +73,9 @@ pub(crate) fn build_live_favorite<S: 'static>(
         modal_kit.c.submit_highlight = colors.accent.alpha(0.0);
     }
     let k = &modal_kit;
-    let mut field = TextField::new(TITLE_INPUT_KEY, &favorite.favorite_name)
+    let mut field = TextField::standard(TITLE_INPUT_KEY, &favorite.favorite_name)
         .height(32.0)
         .pad_x(8.0)
-        .framed(k, 4.0, k.c.surface_weak)
         .placeholder(t("query.favoriteTitlePlaceholder"));
     if let Some(accessor) = host.favorite_name_edit.clone() {
         let edit_accessor = accessor.clone();
@@ -127,8 +119,7 @@ pub(crate) fn build_live_favorite<S: 'static>(
         )
         .child(
             col()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .gap(4.0)
                 .child(
                     k.muted_text("SQL", k.ty.text_small.lh(16.0))
@@ -149,9 +140,7 @@ pub(crate) fn build_live_favorite<S: 'static>(
                         })
                         .border(1.0, k.c.border_base)
                         .padding(9.0)
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
+                        .scroll(ScrollSpec::default())
                         .child(
                             text(preview_paint(&favorite.favorite_dialog_sql))
                                 .key(SQL_KEY)
@@ -191,17 +180,19 @@ pub(crate) fn build_live_favorite<S: 'static>(
         SAVE_KEY,
     );
     if let Some(live_cancel) = live_action.clone() {
-        cancel =
-            cancel.on_press_tx(move |s: &mut S, tx| live_cancel(s, Action::FavoriteCancel, tx));
+        cancel = cancel.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+            live_cancel(s, Action::FavoriteCancel, tx)
+        });
     }
     if !disabled {
         if let Some(live_save) = live_action.clone() {
-            save = save.on_press_tx(move |s: &mut S, tx| live_save(s, Action::FavoriteSave, tx));
+            save = save.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                live_save(s, Action::FavoriteSave, tx)
+            });
         }
     }
     let dialog = Dialog::new(FAVORITE_KEY, t("common.addToFavorites"))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .fit()
         .width(448.0)
         .header_pad((21.0, 17.5))

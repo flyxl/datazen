@@ -20,20 +20,15 @@
 //! a11y `label` plus a hidden keyed marker for the warning class (the pattern
 //! used by the neighbouring migration components).
 
-use crate::ui::button;
-use crate::ui::typography;
-use crate::ui::typography::{styled_text, KitText};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, Span};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::Span;
 
-use crate::i18n::t;
 use crate::icons;
 use crate::support::formatters::format_last_connected;
 use crate::ui::banner::{Banner, BannerElement, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerVariant};
 
 const DEFAULT_HISTORY_VIEWPORT_HEIGHT: f32 = 640.0;
@@ -184,7 +179,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         if let Some(on_open) = &self.callbacks.on_open {
             let activated = Rc::clone(on_open);
             let clicked = Rc::clone(on_open);
-            trigger = trigger.on_press_tx(move |state: &mut S, tx| {
+            trigger = trigger.on_press(move |state: &mut S, tx: &mut rune::Tx| {
                 tx.focus(TRIGGER_KEY, tx.by_keys());
                 clicked(state);
             });
@@ -206,10 +201,8 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             .unwrap_or_else(|| Rc::new(|_state: &mut S| {}));
         let close_action = close;
         let dialog = Dialog::new("migration-run-history-dialog", t("migrationHistory.title"))
-            .open(true)
-            .open_epoch(self.open_epoch)
-            .fit()
-            .body_max_height((self.viewport_height * 0.65 + 32.0).min(self.viewport_height * 0.70))
+            .open_at(self.open_epoch)
+            .fit_body((self.viewport_height * 0.65 + 32.0).min(self.viewport_height * 0.70))
             .body_scrollbar::<S>("migration-run-history")
             .on_close_tx_with_focused_enter(move |state: &mut S, _| close_action(state))
             .child(self.body(k, dark));
@@ -250,14 +243,15 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
             }
         }
 
-        if !self.loading && self.error.is_none() && self.items.is_empty() {
-            body = body.child(
+        body.push_if(
+            !self.loading && self.error.is_none() && self.items.is_empty(),
+            || {
                 typography::secondary(k, t("migrationHistory.empty"))
                     .key("migration-run-empty")
                     .padding(16.0)
-                    .wrap(),
-            );
-        }
+                    .wrap()
+            },
+        );
 
         let selected = self.items.iter().find(|run| {
             self.selected_id
@@ -267,9 +261,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         for run in &self.items {
             body = body.child(self.row(run, k));
         }
-        if let Some(run) = selected {
-            body = body.child(self.detail(run, k));
-        }
+        body.push_some(selected, |run| self.detail(run, k));
         body
     }
 
@@ -297,8 +289,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
         }
         row_el = row_el.child(
             col()
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .gap(0.0)
                 .child(
                     k.base_text(
@@ -457,7 +448,6 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
     }
 
     fn reconcile_button(&self, k: &'static Kit, run: &MigrationRunRecord) -> El {
-        let primary = crate::ui::kit::accent_submit(k);
         let label = t("migrationHistory.syncReconcile");
         let mut button = button::small(label, ButtonVariant::Submit)
             .disabled(self.reconciling)
@@ -467,7 +457,7 @@ impl<S: 'static> MigrationRunHistoryDialog<S> {
                     .spans(vec![Span::new(0, label.len()).weight(600.0)])
                     .color(ink)
             })
-            .build(&primary)
+            .build(k)
             .h(28.0)
             .px(8.0)
             .key("migration-run-reconcile");

@@ -3,16 +3,12 @@
 //! finished-run report (completed / stopped / cancelled, per-row failures and
 //! the refresh-failed notice).
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use rune::{col, rich, row, text, El, Span};
+use crate::ui::prelude::*;
+use rune::{rich, Span};
 
 use super::{ImportDialogVm, ImportRunResult, RunStatus, PREVIEW_ROWS, ROOT};
-use crate::i18n::t;
 use crate::icons::ICON_X;
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 
 /// React `parsed.rows.length > 0` preview section. NULL cells are italic and
 /// muted; object/array cells keep React's `JSON.stringify` text (the host

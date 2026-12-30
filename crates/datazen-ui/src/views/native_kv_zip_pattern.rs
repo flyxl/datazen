@@ -256,7 +256,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
     let blocked = vm.tools.request.is_some() || scan.is_some_and(|s| s.pending.is_some());
     let edit_owner = owner.clone();
     let change_owner = owner.clone();
-    let field = TextField::new("native-kv-zip-pattern-input", &state.input)
+    let field = TextField::standard("native-kv-zip-pattern-input", &state.input)
         .label("Redis key glob")
         .placeholder("Redis key glob")
         .height(28.0)
@@ -291,7 +291,7 @@ pub(super) fn view(vm: &KvWorkbench, width: f32, theme: tok::Theme, dark: bool) 
     let save_button = control("native-kv-zip-pattern-export", "Export preview ZIP", theme);
     let save_button = if !blocked && scan.is_some_and(Scan::ready) {
         save_button
-            .on_press_tx(move |s: &mut AppState, tx: &mut Tx| save(s, tx, &save_owner, revision))
+            .on_press(move |s: &mut AppState, tx: &mut Tx| save(s, tx, &save_owner, revision))
     } else {
         save_button.disabled(true).focusable(false)
     };

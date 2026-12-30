@@ -390,7 +390,14 @@ fn hovering_cards_and_actions_changes_paint_without_moving_or_connecting() {
             }
             assert!(
                 rt.instances.iter().any(|i| {
-                    i.rect == before.map(f32::round)
+                    // Rune snaps opposite edges independently, not the width and height.
+                    i.rect
+                        == [
+                            before[0].round(),
+                            before[1].round(),
+                            (before[0] + before[2]).round() - before[0].round(),
+                            (before[1] + before[3]).round() - before[1].round(),
+                        ]
                         && i.fill
                             .iter()
                             .zip(color.premul_srgb(1.0))

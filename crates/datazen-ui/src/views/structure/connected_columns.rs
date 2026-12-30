@@ -1,14 +1,11 @@
 //! Column metadata and DDL drafts for the connected table structure view.
 use crate::support::catalog::TableMatch;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use datazen_ui_api::{ColumnDraft, NativeStructureTarget, NativeTableRowCount};
 use rune::tok;
-use rune::{row, text, El, TextEdit, Tx};
+use rune::TextEdit;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use crate::i18n::t;
 use crate::icons;
 use crate::state_def::AppState;
 use crate::types::TableView;
@@ -334,16 +331,14 @@ pub(super) fn connected_column_rows(
                 key,
                 move |state: &mut AppState, _| activate(state),
             );
-            if selected {
-                line = line.child(
-                    rune::el()
-                        .key(format!("connected-column-selected-{index}"))
-                        .absolute(0.0, 0.0)
-                        .w(2.0)
-                        .h_full()
-                        .fill(theme.text_secondary),
-                );
-            }
+            line.push_if(selected, || {
+                rune::el()
+                    .key(format!("connected-column-selected-{index}"))
+                    .absolute(0.0, 0.0)
+                    .w(2.0)
+                    .h_full()
+                    .fill(theme.text_secondary)
+            });
         }
         for (id, value, grow, width) in [
             ("name", column.name.as_str(), 2.0, 0.0),
@@ -443,7 +438,7 @@ pub(super) fn column_drafts_section(
             .gap(8.0)
             .center_y()
             .child(
-                TextField::new("draft-name-input", &state.draft_name)
+                TextField::standard("draft-name-input", &state.draft_name)
                     .label(t("structView.fieldName"))
                     .disabled(pending)
                     .height(24.0)
@@ -452,7 +447,7 @@ pub(super) fn column_drafts_section(
                     .build(dark),
             )
             .child(
-                TextField::new("draft-type-input", &state.draft_type)
+                TextField::standard("draft-type-input", &state.draft_type)
                     .label(t("structView.type"))
                     .disabled(pending)
                     .height(24.0)
@@ -537,9 +532,9 @@ pub(super) fn column_drafts_section(
         }
         section = section.child(sql_block);
     }
-    if pending {
-        section = section.child(text(t("common.loading")).key("draft-submitting"));
-    }
+    section.push_if(pending, || {
+        text(t("common.loading")).key("draft-submitting")
+    });
     if let Some((_, error)) = error {
         section = section.child(
             crate::ui::copyable::CopyableError::new("draft-error", error.clone())

@@ -2,14 +2,11 @@
 use super::{
     data_transfer::column_mapping_editor::ColumnMappingEditor, transfer_forms::backup_section,
 };
-use crate::i18n::t;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use crate::{native_transfer_state::NativeTool, state_def::AppState};
 use datazen_ui_api::native_transfer::{TransferChoice, TransferSide, NATIVE_SYNC_ROW_LIMIT};
 use rune::tok::{self, type_};
-use rune::{row, El, ScrollSpec, Tx};
+use rune::ScrollSpec;
 
 mod endpoint_pair;
 mod history;
@@ -85,7 +82,7 @@ pub(super) fn button_tx(
     theme: tok::Theme,
     on_press: impl Fn(&mut AppState, &mut Tx) + 'static,
 ) -> El {
-    tool_button(key, label, theme).on_press_tx(on_press)
+    tool_button(key, label, theme).on_press(on_press)
 }
 
 pub(super) fn label(key: &str, value: impl Into<String>, theme: tok::Theme) -> El {
@@ -202,14 +199,14 @@ fn endpoint_details(
             table: Some(catalog.tables[next].clone()),
             ..catalog.choice.clone()
         };
-        if quick {
-            panel = panel.child(button(
+        panel.push_if(quick, || {
+            button(
                 format!("native-transfer-{prefix}-table"),
                 "Next table",
                 theme,
                 move |state| state.choose_transfer(side, choice.clone()),
-            ));
-        }
+            )
+        });
     }
     if let Some(column) = endpoint.selected_column().filter(|_| {
         quick
@@ -271,13 +268,10 @@ pub(super) fn view(
         ));
     }
     let page = layout::full_column("native-transfer")
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .gap(9.0)
         .padding(10.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(tools);
     if state.native_tools_backup_open && state.supports_tools_backup() {
         return page.child(backup_section(state, theme));
@@ -378,9 +372,7 @@ fn transfer_content(
             layer,
         );
     }
-    if embedded {
-        page = page.child(endpoint_pair::view(state, theme, dark));
-    }
+    page.push_if(embedded, || endpoint_pair::view(state, theme, dark));
     if embedded
         && [TransferSide::Source, TransferSide::Target]
             .into_iter()
@@ -430,8 +422,7 @@ fn transfer_content(
                     .child(
                         styled_text(format!("{left} → {right}"), type_::LABEL, theme.text)
                             .key(format!("native-transfer-pair-{index}"))
-                            .grow(1.0)
-                            .min_w(0.0),
+                            .flex_width(),
                     )
                     .child(button(
                         format!("native-transfer-remove-{index}"),
@@ -442,26 +433,26 @@ fn transfer_content(
             );
         }
     }
-    if embedded {
-        page = page.child(button(
+    page.push_if(embedded, || {
+        button(
             "native-transfer-review",
             "Review transfer",
             theme,
             AppState::review_native_transfer,
-        ));
-    }
+        )
+    });
     if !worker_error::mount(state, dark, &mut layer) {
         if let Some(error) = &transfer.error {
             page = page.child(label("native-transfer-error", error.clone(), theme));
         }
     }
-    if let Some(rows) = transfer.inserted {
-        page = page.child(label(
+    page.push_some(transfer.inserted, |rows| {
+        label(
             "native-transfer-success",
             format!("Inserted {rows} rows."),
             theme,
-        ));
-    }
+        )
+    });
     (page, layer)
 }
 
@@ -510,9 +501,7 @@ fn schema_diff_content(
             "Read-only comparison of columns, named CHECK constraints and ordinary secondary indexes. No SQL is applied.",
             theme,
         ));
-    if embedded {
-        page = page.child(endpoint_pair::view(state, theme, dark));
-    }
+    page.push_if(embedded, || endpoint_pair::view(state, theme, dark));
     if comparison.comparing_schema {
         return page.child(label(
             "native-schema-running",
@@ -520,14 +509,14 @@ fn schema_diff_content(
             theme,
         ));
     }
-    if embedded {
-        page = page.child(button(
+    page.push_if(embedded, || {
+        button(
             "native-schema-compare",
             "Compare table definitions",
             theme,
             AppState::compare_embedded_native_schema,
-        ));
-    }
+        )
+    });
     if let Some(error) = &comparison.schema_error {
         return page.child(label("native-schema-error", error.clone(), theme));
     }
@@ -623,9 +612,7 @@ fn sync_preview_content(
             format!("Read-only preview. Matching columns and primary keys required; up to {NATIVE_SYNC_ROW_LIMIT} rows per table."),
             theme,
         ));
-    if embedded {
-        page = page.child(endpoint_pair::view(state, theme, dark));
-    }
+    page.push_if(embedded, || endpoint_pair::view(state, theme, dark));
     if sync.previewing_sync {
         return page.child(label("native-sync-running", "Comparing rows…", theme));
     }
@@ -669,16 +656,16 @@ fn sync_preview_content(
                 theme,
             ));
         }
-        if preview.omitted_changed_columns > 0 {
-            detail = detail.child(label(
+        detail.push_if(preview.omitted_changed_columns > 0, || {
+            label(
                 "native-sync-updated-columns-omitted",
                 format!(
                     "Additional changed columns not shown: {}",
                     preview.omitted_changed_columns
                 ),
                 theme,
-            ));
-        }
+            )
+        });
         results = results.child(detail);
     }
     page.child(results)

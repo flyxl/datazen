@@ -21,17 +21,13 @@
 //! `-body`, `-context`, `-cancel`, `-confirm` (plus the Dialog base's `-title`,
 //! `-close`). Added: `-name`, `-name-label`, `-error`.
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{text, El, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 /// Which create dialog a shared action belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,9 +151,8 @@ fn render<S: 'static>(
 
     let mut dialog = Dialog::new(spec.key, t(spec.title_key))
         .open(true)
-        .fit()
         .width(480.0)
-        .body_max_height(280.0)
+        .fit_body(280.0)
         .child(
             crate::ui::layout::stack(format!("{}-body", spec.key), 12.0)
                 .child(
@@ -221,7 +216,7 @@ pub fn build<S: 'static>(
         let state_edit = state_edit.clone();
         Rc::new(move |s: &mut S| &mut state_edit(s).name)
     };
-    let mut field = TextField::new(format!("{}-name", spec.key), &state.name)
+    let mut field = TextField::standard(format!("{}-name", spec.key), &state.name)
         .height(36.0)
         .placeholder(t(spec.placeholder))
         .label(t(spec.name_label_key))
@@ -270,7 +265,7 @@ pub fn build_snapshot<S: 'static>(
     };
     // Without an edit accessor the base renders a selectable, unfocusable field
     // showing the host's current value — honest for a slot that owns no state.
-    let field_el = TextField::new(format!("{}-name", spec.key), &state.name)
+    let field_el = TextField::standard(format!("{}-name", spec.key), &state.name)
         .height(36.0)
         .placeholder(t(spec.placeholder))
         .label(t(spec.name_label_key))

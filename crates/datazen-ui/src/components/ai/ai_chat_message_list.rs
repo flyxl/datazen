@@ -98,7 +98,7 @@
 //! * **Auto-scroll rides `stick_bottom`, not the `useEffect`.** React
 //!   re-scrolls on every messages / `streamContent` change while
 //!   `atBottom` (`requestAnimationFrame(jumpToBottom)`); the viewport's
-//!   `ScrollSpec { stick_bottom: true }` is the same behaviour — growth
+//!   `ScrollSpec::stick_bottom()` is the same behaviour — growth
 //!   keeps the bottom in view while pinned — without a per-frame effect.
 //!   The 120pt threshold is `useAutoScroll`'s default, kept verbatim.
 //! * **No session, no empty state.** React's `chatSession?.messages`
@@ -111,21 +111,16 @@
 // silenced here rather than in a crate-wide allow.
 
 use super::chat_actions::{activate, wire_button};
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use rune::{col, Color, El, ScrollSpec, TextEdit, Tx};
+use rune::{Color, ScrollSpec, TextEdit};
 use rune_kit::{IconButton, IconButtonVariant};
 
 use super::ai_chat_message_list_state::AiChatMessageListState;
 use super::ai_message_content::AiMessageCodeWiring;
 use super::chat_bubble::{AiChatMessage, AiChatRole, ChatBubble, ChatBubbleState};
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN, ICON_BOOK_OPEN, ICON_X};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// `AiChatPanel`'s message list (`AiChatPanel.tsx:642–790`): the memory
@@ -228,9 +223,7 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
             root = root.child(self.toasts(dark));
         }
         root = root.child(self.message_viewport(dark, layer));
-        if state.show_jump_to_bottom() {
-            root = root.child(self.jump_pill(dark));
-        }
+        root.push_if(state.show_jump_to_bottom(), || self.jump_pill(dark));
         root
     }
 
@@ -328,18 +321,16 @@ impl<'a, S: 'static> AiChatMessageList<'a, S> {
             .px(12.0)
             .py(8.0)
             .gap(8.0)
-            .scroll(ScrollSpec { stick_bottom: true });
+            .scroll(ScrollSpec::stick_bottom());
         if let Some(on_at_bottom) = &self.callbacks.on_at_bottom {
             let report = Rc::clone(on_at_bottom);
             list = list.on_at_bottom(move |state: &mut S, at: bool| report(state, at));
         }
-        if state.show_empty() {
-            list = list.child(
-                typography::caption(k, t("chat.welcome"))
-                    .key("ai-chat-empty")
-                    .wrap(),
-            );
-        }
+        list.push_if(state.show_empty(), || {
+            typography::caption(k, t("chat.welcome"))
+                .key("ai-chat-empty")
+                .wrap()
+        });
         for index in 0..state.messages().len() {
             list = list.child(self.message_row(dark, index, layer));
         }

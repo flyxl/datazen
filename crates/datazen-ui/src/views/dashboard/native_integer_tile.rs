@@ -4,8 +4,7 @@ use super::{
     chart_widget_tile::{ChartWidgetVm, TileViewMode},
     run_history_drawer::{RunHistoryDrawer, RunHistoryDrawerState, RunIndexEntryVm},
 };
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use crate::{i18n::t, state_def::AppState, types::Section};
 use datazen_ui_api::{
     native_dashboard_integer_table::{
@@ -13,8 +12,6 @@ use datazen_ui_api::{
     },
     NativeDashboardWidgetIdentity as Widget, NativeDashboardWidgetSource as Source,
 };
-use rune::{col, row, text, El, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
 #[derive(Default)]
 pub(super) struct IntegerState {

@@ -5,11 +5,8 @@
 //! not render controls that would imply Data Sync, Schema Diff, or Transfer can
 //! execute in the browser host.
 
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_transfer::MigrationOperation;
-use rune::El;
-
-use crate::i18n::t;
 
 pub(crate) fn view(
     _state: &crate::state_def::AppState,
@@ -22,8 +19,7 @@ pub(crate) fn view(
         MigrationOperation::DataTransfer => "common.dataTransfer",
     };
     crate::ui::layout::full_column("rune-web-tool-target")
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .gap(12.0)
         .padding(16.0)
         .child(typography::title(theme, t(title).to_owned()).key("rune-web-tool-title"))

@@ -134,11 +134,10 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
         self
     }
 
-    /// The host's resolution hook: called with the request's result once
-    /// the pending request is answered (the promise continuation).
-    pub fn on_resolved(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_resolved = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The host's resolution hook: called with the request's result once
+        /// the pending request is answered (the promise continuation).
+        on_resolved(&mut S, bool);
     }
 
     /// Paint the dialog into `layer` while a request is pending.

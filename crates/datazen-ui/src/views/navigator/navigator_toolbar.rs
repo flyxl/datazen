@@ -17,6 +17,7 @@
 //! React's test also pins that no `global-object-search-toggle` is rendered
 //! here — that key belongs to `GlobalObjectSearch`, not this toolbar.
 //!
+use crate::ui::layout::Flexible;
 use std::rc::Rc;
 
 use rune::{icon, row, text, El, Icon, TextEdit};
@@ -55,7 +56,7 @@ impl NavigatorToolbarVm {
 type Press<S> = Rc<dyn Fn(&mut S) + 'static>;
 pub type QueryEditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Every React prop callback, kept as an injected host port. `new_connection`,
     /// `new_group` and `collapse_all` are required in React (always rendered,
     /// inert when unwired here); the rest are optional (mounted only when present).
@@ -243,7 +244,7 @@ fn build_rows<S: 'static>(
     );
 
     // ── Search row ───────────────────────────────────────────────────
-    let mut field = TextField::new(search_key, &vm.search_query)
+    let mut field = TextField::standard(search_key, &vm.search_query)
         .height(24.0)
         .grow()
         .pad_x(20.0)
@@ -267,18 +268,10 @@ fn build_rows<S: 'static>(
     .py(4.0)
     .child(
         crate::ui::layout::full_row("navigator-search-input-wrap")
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .h(24.0)
             .center_y()
-            .child(field.build(dark).radius(6.0).border(
-                1.0,
-                if vm.search_query.focused {
-                    palette.accent
-                } else {
-                    rune::Color::TRANSPARENT
-                },
-            ))
+            .child(field.build(dark))
             .child(
                 icon(&ICON_SEARCH, 14.0)
                     .key("navigator-search-icon")
@@ -295,7 +288,7 @@ fn build_rows<S: 'static>(
             None,
             dark,
         )
-        .on_press_tx({
+        .on_press({
             let press = press.clone();
             move |state: &mut S, tx: &mut rune::Tx| press(state, tx)
         });

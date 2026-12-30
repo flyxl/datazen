@@ -75,15 +75,12 @@
 
 mod owned_column_presentation;
 
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, text_input, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx};
-use rune_kit::Kit;
+use rune::{text_input, Key, KeyEvent, ScrollSpec, TextEdit};
 use serde_json::Value;
 
 use super::column_presentation_dialog::ValuePresentationSnapshot;
@@ -96,13 +93,11 @@ use super::column_presentation_plan::{
 use super::column_presentation_rules::ValuePresentationRegistry;
 use super::quick_look_dialog::{is_blob_type, is_json_value, pretty_json};
 use super::table_header::Column;
-use crate::i18n::t;
 use crate::icons::{ICON_MAXIMIZE_2, ICON_SEARCH, ICON_X};
 use crate::support::cell_types::CellTypeHints;
 use crate::support::data_type_colors::data_type_color;
 use crate::support::formatters::format_cell;
 use crate::support::to_edit_string::{count_code_points, to_edit_string};
-use crate::ui::kit::kit;
 
 // Tailwind → pt constants (the codebase's px-to-pt convention).
 const ASIDE_W: f32 = 288.0; // w-72
@@ -772,9 +767,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             .flex_width()
             .min_h(INPUT_H)
             .px(INPUT_PAD_X)
-            .radius(k.radius.sm)
-            .fill(k.alpha(k.c.surface_raised, 0.3))
-            .border(1.0, k.alpha(k.c.border_base, 0.5))
+            .field_frame(k, state.query.focused)
             .placeholder(t("detail.searchColumns"), k.alpha(k.c.text_faint, 0.7));
         if let Some(host) = &self.host {
             let host = Rc::clone(host);
@@ -806,7 +799,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 );
             if let Some(clear_owned) = self.search_clear.as_ref() {
                 let clear_owned = Rc::clone(clear_owned);
-                clear = clear.on_press_tx(move |s: &mut S, tx| clear_owned(s, tx));
+                clear = clear.on_press(move |s: &mut S, tx: &mut rune::Tx| clear_owned(s, tx));
             } else if let Some(host) = &self.host {
                 let host = Rc::clone(host);
                 clear = clear.on_press(move |s: &mut S| {
@@ -822,9 +815,8 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
 
     fn owned_field_list(&self, k: &Kit, fields: &[OwnedField<'_>], dark: bool) -> El {
         let needle = self.state.query_text().trim().to_lowercase();
-        let mut list = crate::ui::layout::vertical_pane("detail-panel-fields").scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        let mut list =
+            crate::ui::layout::vertical_pane("detail-panel-fields").scroll(ScrollSpec::default());
         let mut matched = false;
         for field in fields
             .iter()
@@ -882,7 +874,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                                 .color(k.c.text_muted)
                                 .a11y_hidden(),
                         )
-                        .on_press_tx(move |state: &mut S, tx| press(state, raw, tx))
+                        .on_press(move |state: &mut S, tx: &mut rune::Tx| press(state, raw, tx))
                         .on_key(move |state: &mut S, ev, tx| {
                             if ev.key != Key::Enter
                                 || ev.mods != rune::Mods::default()
@@ -898,11 +890,9 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                         }),
                 );
             }
-            if let Some(on_open) = &self.on_open_column_presentation {
-                meta = meta.child(owned_column_presentation::build::<S>(
-                    k, field.name, field.raw, on_open,
-                ));
-            }
+            meta.push_some(self.on_open_column_presentation.as_ref(), |on_open| {
+                owned_column_presentation::build::<S>(k, field.name, field.raw, on_open)
+            });
             let (body, ink, font, kind) = match &field.value {
                 OwnedValue::Text(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "text"),
                 OwnedValue::StagedText(raw) => {
@@ -957,12 +947,9 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             }
             list = list.child(field_row);
         }
-        if !matched {
-            list = list.child(
-                typography::caption(k, t("detail.noColumnsFound"))
-                    .key("detail-panel-no-columns-text"),
-            );
-        }
+        list.push_if(!matched, || {
+            typography::caption(k, t("detail.noColumnsFound")).key("detail-panel-no-columns-text")
+        });
         list
     }
 
@@ -984,9 +971,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         let mut list = col()
             .key("detail-panel-fields")
             .grow(1.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(ScrollSpec::default());
         for (index, column) in visible.into_iter().enumerate() {
             // `row[col.name]` — a missing field is `undefined`, which the
             // null verdicts cover (`Value::Null`).
@@ -1258,9 +1243,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             })
             .px(INPUT_PAD_X)
             .py(INPUT_PAD_Y)
-            .radius(k.radius.sm)
-            .fill(k.c.surface_base)
-            .border(1.0, k.c.border_base);
+            .field_frame(k, edit.focused);
         if !facts.is_long_text {
             field = field.single_line();
         }

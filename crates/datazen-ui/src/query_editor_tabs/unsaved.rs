@@ -345,8 +345,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         .replace("{index}", &(index + 1).to_string())
         .replace("{name}", &state.resource_title(tab));
     let mut dialog = Dialog::new("unsaved-query-dialog", t("query.close.title"))
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(460.0)
         .fit()
         .child(k.muted_text(prompt, k.ty.body).wrap().w_full());

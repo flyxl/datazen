@@ -4,7 +4,7 @@ use rune::El;
 use crate::{i18n::t, state_def::AppState, ui::menu::Item};
 
 use super::{
-    batch_item, consume_current, create_schema_item, create_table_item, live_database_attachment,
+    batch_item, create_schema_item, create_table_item, live_database_attachment,
     live_database_drop_attachment, Authority, Request, Target,
 };
 
@@ -18,16 +18,12 @@ enum BackupAction {
 
 impl BackupAction {
     fn item(self, request: &Request, database: &str) -> Item<AppState> {
-        let lease = request.lease.clone();
         let database = database.to_owned();
         let label = match self {
             Self::Backup => "common.backupDatabase",
             Self::Restore => "common.restoreDatabase",
         };
-        Item::new(t(label)).on_select_tx(move |state: &mut AppState, tx| {
-            let Some(request) = consume_current(state, &lease) else {
-                return;
-            };
+        request.action(t(label), move |state, request, tx| {
             let (Target::Database(name), Authority::Live(token)) = (request.target, request.owner)
             else {
                 return;
@@ -66,16 +62,7 @@ fn er_schema(state: &AppState, request: &Request, database: &str) -> Option<Stri
             if attachment.attachment_token != *token {
                 return None;
             }
-            let entry = state
-                .desktop_catalog
-                .as_ref()?
-                .databases
-                .iter()
-                .filter(|entry| entry.name == database)
-                .collect::<Vec<_>>();
-            let [database_entry] = entry.as_slice() else {
-                return None;
-            };
+            let database_entry = super::database_node(state, database)?;
             let [schema] = database_entry.schemas.as_slice() else {
                 return None;
             };
@@ -85,53 +72,6 @@ fn er_schema(state: &AppState, request: &Request, database: &str) -> Option<Stri
         }
         _ => None,
     }
-}
-
-fn drop_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
-    let (Target::Database(database), Authority::Live(token)) = (&request.target, &request.owner)
-    else {
-        return None;
-    };
-    let target = state.desktop.native_query_tool_target()?;
-    let attachment = live_database_drop_attachment(state, database)?;
-    if attachment.attachment_token != *token
-        || !state
-            .desktop
-            .supports_native_drop_database(&target, database)
-    {
-        return None;
-    }
-    let (lease, database, token, opener) = (
-        request.lease.clone(),
-        database.clone(),
-        token.clone(),
-        request.opener.clone(),
-    );
-    Some(
-        Item::new(t("schemaTree.dropDatabase")).on_select_tx(move |state, tx| {
-            let Some(request) = consume_current(state, &lease) else {
-                return;
-            };
-            let (Target::Database(current_database), Authority::Live(current_token)) =
-                (request.target, request.owner)
-            else {
-                return;
-            };
-            if current_database != database
-                || current_token != token
-                || state.desktop.native_query_tool_target().as_ref() != Some(&target)
-            {
-                return;
-            }
-            super::confirmation::open(
-                state,
-                crate::navigator_commands::Action::DropDatabase(target.clone(), database.clone()),
-                token.clone(),
-                opener.clone(),
-                tx,
-            );
-        }),
-    )
 }
 
 fn close_database_item(state: &AppState, request: &Request) -> Option<Item<AppState>> {
@@ -159,12 +99,10 @@ fn close_database_item(state: &AppState, request: &Request) -> Option<Item<AppSt
     {
         return None;
     }
-    let (lease, target, database) = (request.lease.clone(), target.clone(), database.clone());
-    Some(
-        Item::new(t("schemaTree.closeDatabaseConnection")).on_select_tx(move |state, _tx| {
-            let Some(request) = consume_current(state, &lease) else {
-                return;
-            };
+    let database = database.clone();
+    Some(request.action(
+        t("schemaTree.closeDatabaseConnection"),
+        move |state, request, _| {
             let Target::Database(current_database) = request.target else {
                 return;
             };
@@ -174,22 +112,19 @@ fn close_database_item(state: &AppState, request: &Request) -> Option<Item<AppSt
                 return;
             }
             crate::native_close_database::open(state, target.clone(), database.clone());
-        }),
-    )
+        },
+    ))
 }
 
 pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut Vec<El>) {
     let Target::Database(database) = &request.target else {
         return;
     };
-    let target_is_current = state
-        .desktop
-        .native_query_tool_target()
+    let target = state.desktop.native_query_tool_target();
+    let target_is_current = target
+        .as_ref()
         .is_some_and(|target| target.current.database == *database);
-    let read_only = state
-        .desktop
-        .native_query_tool_target()
-        .is_none_or(|target| target.connection_read_only);
+    let read_only = target.is_none_or(|target| target.connection_read_only);
     let safe_mode = state.desktop.read_native_safe_mode() != Ok(false);
     let query_context = target_is_current
         .then(|| query_target(state, database))
@@ -207,63 +142,40 @@ pub(super) fn mount(state: &AppState, request: &Request, dark: bool, layer: &mut
         query_context.is_some(),
         (!read_only && !safe_mode && target_is_current).then_some(database.as_str()),
     );
-    let drop_database = drop_item(state, request);
+    let drop_database = tree_menu::drop_item(state, request);
 
-    let copy_lease = request.lease.clone();
-    actions
-        .main
-        .push(
-            Item::new(t("schemaTree.copyDatabaseName")).on_select_tx(move |state, tx| {
-                if let Some(Request {
-                    target: Target::Database(database),
-                    ..
-                }) = consume_current(state, &copy_lease)
-                {
-                    tx.copy(database);
-                }
-            }),
-        );
-
+    actions.main.push(request.copy_name());
     if let Some(schema) = er_schema {
-        let er_lease = request.lease.clone();
         let database = database.clone();
-        actions
-            .main
-            .push(
-                Item::new(t("schemaTree.viewErDiagram")).on_select_tx(move |state, tx| {
-                    let Some(request) = consume_current(state, &er_lease) else {
-                        return;
-                    };
-                    let Target::Database(current_database) = request.target else {
-                        return;
-                    };
-                    if current_database != database {
-                        return;
+        actions.main.push(request.action(
+            t("schemaTree.viewErDiagram"),
+            move |state, request, tx| {
+                let Target::Database(current_database) = request.target else {
+                    return;
+                };
+                if current_database != database {
+                    return;
+                }
+                let id = match request.owner {
+                    Authority::File(owner) => {
+                        state.open_file_database_er_tab(&current_database, owner, request.opener)
                     }
-                    let id = match request.owner {
-                        Authority::File(owner) => state.open_file_database_er_tab(
-                            &current_database,
-                            owner,
-                            request.opener,
-                        ),
-                        Authority::Live(token) => {
-                            live_database_attachment(state, &current_database)
-                                .filter(|attachment| attachment.attachment_token == token)
-                                .and_then(|_| {
-                                    state.open_navigator_schema_er_tab(
-                                        current_database,
-                                        schema.clone(),
-                                        request.opener,
-                                    )
-                                })
-                        }
-                    };
-                    if let Some(id) = id {
-                        tx.scroll_into_view_in("tab-strip", format!("tab-{id}"));
-                        tx.focus(format!("tab-close-{id}"), tx.by_keys());
-                    }
-                }),
-            );
+                    Authority::Live(token) => live_database_attachment(state, &current_database)
+                        .filter(|attachment| attachment.attachment_token == token)
+                        .and_then(|_| {
+                            state.open_navigator_schema_er_tab(
+                                current_database,
+                                schema.clone(),
+                                request.opener,
+                            )
+                        }),
+                };
+                if let Some(id) = id {
+                    tx.scroll_into_view_in("tab-strip", format!("tab-{id}"));
+                    tx.focus(format!("tab-close-{id}"), tx.by_keys());
+                }
+            },
+        ));
     }
 
     actions.main.extend(batch);

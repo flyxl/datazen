@@ -1,5 +1,6 @@
 //! The Sync Objects step projects the active native catalogs into the shared mapping panel.
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use std::collections::BTreeSet;
 
@@ -339,9 +340,7 @@ fn server_table_choices(state: &AppState, dark: bool) -> Option<El> {
             layout::full_column(format!("data-sync-{}-server-table-options", side.key()))
                 .max_h(112.0)
                 .gap(2.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                }),
+                .scroll(ScrollSpec::default()),
             |options, table| {
                 let selected = current == Some(table.as_str());
                 let choice = TransferChoice {
@@ -404,7 +403,7 @@ fn table_choices(state: &AppState, dark: bool) -> Option<El> {
         (TransferSide::Target, "sync.target"),
     ] {
         if has_options(side) || native.side(side).error.is_some() {
-            let panel = col().w_full().min_w(0.0).gap(8.0).child(styled_text(
+            let panel = col().fit_width().gap(8.0).child(styled_text(
                 t(label),
                 crate::ui::typography::SMALL_SEMIBOLD,
                 colors(dark).fg_muted,

@@ -42,6 +42,15 @@ fn has_zone_designator(value: &str) -> bool {
     false
 }
 
+/// Parse the signed decimal prefix used by editable numeric fields.
+/// The caller decides how to handle an empty prefix or overflow.
+pub(crate) fn parse_decimal_prefix(raw: &str) -> Result<i64, std::num::ParseIntError> {
+    let value = raw.trim_start();
+    let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let suffix = unsigned.trim_start_matches(|c: char| c.is_ascii_digit());
+    value[..value.len() - suffix.len()].parse()
+}
+
 /// JS `String(number)`: an integral float prints without `.0`, and a float
 /// outside the exactly-representable integer range keeps serde's own text.
 pub fn number_text(number: &serde_json::Number) -> String {
@@ -329,14 +338,9 @@ fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
-        2 => 28,
-        _ => 0,
-    }
+pub(crate) fn days_in_month(year: i32, month: u32) -> u32 {
+    use rune_kit::headless::date_time::DateValue;
+    u8::try_from(month).map_or(0, |m| u32::from(DateValue::days_in_month(year, m)))
 }
 
 #[cfg(test)]

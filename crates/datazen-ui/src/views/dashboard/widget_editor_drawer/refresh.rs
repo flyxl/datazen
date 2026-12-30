@@ -1,48 +1,16 @@
-//! The `types/dashboard.ts` refresh vocabulary the T201 drawer edits with:
-//! the runtime constants, the preset / interval-unit grammars, and the
-//! `secToUnitAndValue` derivation — ported verbatim (the future
-//! `types/dashboard.ts` logic task rehomes them). The two `js_number`
-//! helpers are the `Number()` semantics the drawer's number inputs parse
-//! with.
+//! The drawer owns refresh presets and interval input. Policy defaults,
+//! validation and warnings come from the shared dashboard contract.
 
 use crate::views::dashboard::dashboard_panel::{RefreshModeVm, RefreshPolicyVm};
+pub use dashboard_types::{clamp_refresh_sec, MIN_REFRESH_SEC, REFRESH_WARN_BELOW_SEC};
+use datazen_ui_api::dashboard_types;
 
-// ---- Refresh vocabulary (types/dashboard.ts, verbatim) ----------------------
-
-/// React `MIN_REFRESH_SEC`.
-pub const MIN_REFRESH_SEC: u32 = 30;
-/// React `REFRESH_WARN_BELOW_SEC`.
-pub const REFRESH_WARN_BELOW_SEC: u32 = 60;
-
-/// React `clampRefreshSec`.
-pub fn clamp_refresh_sec(n: u32) -> u32 {
-    n.max(MIN_REFRESH_SEC)
-}
-
-/// React `normalizeRefreshPolicy`: an interval policy keeps a clamped
-/// `refreshSec` (the minimum standing in for a missing one); every other
-/// mode drops it.
 pub fn normalize_refresh_policy(refresh: &RefreshPolicyVm) -> RefreshPolicyVm {
-    match refresh.mode {
-        RefreshModeVm::Interval => RefreshPolicyVm {
-            mode: RefreshModeVm::Interval,
-            refresh_sec: Some(clamp_refresh_sec(
-                refresh.refresh_sec.unwrap_or(MIN_REFRESH_SEC),
-            )),
-        },
-        mode => RefreshPolicyVm {
-            mode,
-            refresh_sec: None,
-        },
-    }
+    dashboard_types::normalize_refresh_policy(*refresh)
 }
 
-/// React `shouldWarnRefreshSec`: interval mode with a sub-warning interval.
 pub fn should_warn_refresh_sec(refresh: &RefreshPolicyVm) -> bool {
-    matches!(refresh.mode, RefreshModeVm::Interval)
-        && refresh
-            .refresh_sec
-            .is_some_and(|sec| sec < REFRESH_WARN_BELOW_SEC)
+    dashboard_types::should_warn_refresh_sec(*refresh)
 }
 
 /// React's `RefreshPreset` — the preset vocabulary the refresh select shows.

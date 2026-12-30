@@ -36,11 +36,12 @@
 // The views that call this land in later migration tasks; `tests/table.rs` is the only
 // caller today, so the lib target would otherwise warn about every item.
 
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, text, Align, El, Key, KeyEvent, ScrollSpec, Tx};
+use rune::{col, el, icon, row, text, Align, El, Key, KeyEvent, Tx};
 use rune_kit::{SortDir, TableStyle};
 
 use super::kit::kit;
@@ -270,7 +271,7 @@ impl<'a> DataTable<'a> {
                 let nav_f = Rc::clone(&row_f);
                 let row_key = format!("{key}-row-{i}");
                 Box::new(move |el: El| {
-                    let el = el.on_press_tx(move |s: &mut S, tx: &mut Tx| {
+                    let el = el.on_press(move |s: &mut S, tx: &mut Tx| {
                         tx.focus(row_key.clone(), false);
                         press_f(s, i);
                     });
@@ -335,7 +336,7 @@ impl<'a> DataTable<'a> {
                         false
                     }
                 })
-                .on_double_press_tx(move |s: &mut S, _: &mut Tx| double_f(s, i))
+                .on_double_press(move |s: &mut S, _: &mut Tx| double_f(s, i))
             })
         }));
         self
@@ -388,7 +389,7 @@ impl<'a> DataTable<'a> {
         let mut root = col().key(key.clone()).role("grid").w_full().clip_soft(0.0);
         root = match height {
             Some(h) => root.h(h),
-            None if grow => root.grow(1.0).min_h(0.0),
+            None if grow => root.flex_height(),
             None => root.h(style.header_height + body_h),
         };
         if let Some(label) = label {
@@ -493,9 +494,7 @@ fn body(
     select: &Option<SelectBinds>,
     activate: &Option<ActivateWrap>,
 ) -> El {
-    let mut body = crate::ui::layout::pane(format!("{key}-body")).scroll(ScrollSpec {
-        stick_bottom: false,
-    });
+    let mut body = crate::ui::layout::scroll_pane(format!("{key}-body"));
     if rows.is_empty() {
         let empty = empty_text.unwrap_or_else(|| crate::i18n::t("dataTable.empty"));
         return body.child(

@@ -1,15 +1,12 @@
 use super::super::query_format::owns_visual_query_step_keys;
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
 use crate::views::workflow::page_model::{
     step_needs_database, WorkflowEditPanel, WorkflowEditorMode, WorkflowPanel,
 };
 use crate::views::workflow::workflow_form::{WorkflowForm, WorkflowFormVariant};
-use rune::{col, row, text, Color, El, ScrollSpec};
-use rune_kit::Kit;
+use rune::{Color, ScrollSpec};
 
 /// The edit pane — React's mode tabs, the visual form or the yaml document,
 /// and the shared bottom action bar (its `saveTestId` slot carries React's
@@ -59,9 +56,7 @@ pub(super) fn edit_pane(
             layout::vertical_pane("workflow-edit-visual")
                 // The bounded edit pane lends its remaining height to
                 // this scroll body, not to a fixed-height form or footer.
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(ScrollSpec::default())
                 .child(
                     WorkflowForm::new(
                         &state.workflow_form_connections,
@@ -111,9 +106,7 @@ pub(super) fn edit_pane(
                 .child(
                     layout::flexible_column("workflow-read-only-yaml-scroll")
                         .flex_height()
-                        .scroll(ScrollSpec {
-                            stick_bottom: false,
-                        })
+                        .scroll(ScrollSpec::default())
                         .child(
                             text(document.yaml.clone())
                                 .key("workflow-read-only-yaml")

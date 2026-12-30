@@ -1,11 +1,7 @@
 //! Presentation for the guarded, explicitly requested native legacy report.
-use crate::i18n::t;
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_legacy_dashboard_report::{ReportNumber, ReportRow};
-use rune::{col, row, text, El, ScrollSpec};
-use rune_kit::Kit;
+use rune::ScrollSpec;
 
 fn number(value: &ReportNumber) -> Option<(f64, String)> {
     match value {
@@ -105,9 +101,7 @@ pub(super) fn report_rows(key: &str, rows: &[ReportRow], k: &Kit) -> El {
                     k.c.border_base
                 }),
         );
-        if amount > 0.0 {
-            track = track.child(bar(k.c.bg_accent, length));
-        }
+        track.push_if(amount > 0.0, || bar(k.c.bg_accent, length));
         list = list.child(
             col()
                 .key(row_key.clone())
@@ -137,9 +131,7 @@ pub(super) fn report_rows(key: &str, rows: &[ReportRow], k: &Kit) -> El {
     }
     crate::ui::layout::full_column(key.to_owned())
         .flex_pane()
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(list)
 }
 
@@ -148,7 +140,6 @@ use datazen_ui_api::{
     native_legacy_dashboard_report::{RunError, RunRequest},
     AdapterJob, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
 };
-use rune_kit::ButtonVariant;
 use std::collections::BTreeMap;
 
 type Key = (String, String);

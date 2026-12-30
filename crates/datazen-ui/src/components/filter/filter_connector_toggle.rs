@@ -29,12 +29,7 @@
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
 
-use crate::ui::button;
-use rune::{row, text, El};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::prelude::*;
 
 use super::filter_types::FilterConnector;
 

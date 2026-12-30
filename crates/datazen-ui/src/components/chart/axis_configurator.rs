@@ -19,14 +19,9 @@
 //! React ones. `chart-axis-config-toggle` is the collapsed-state button
 //! (React's `ChevronRight` button with `title=chart.configPanel`).
 //!
-//! ## Local contract (removal stage)
-//!
-//! `AxisRecommendation` mirrors only the `reason` field the component reads.
-//! Replace it with the shared chart contract when that lands and drop the
-//! per-item allows.
+//! Axis choices and the recommendation share the same dashboard chart types.
 
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -35,9 +30,7 @@ use rune::{col, color::hex, icon, row, El, Icon, Tx};
 use crate::components::chart::chart_canvas::{
     AggregationType, ChartConfig, ChartField, ChartSort, ChartType, InferredFieldType,
 };
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_PLUS, ICON_X};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 
 /// The panel's fixed React width (`w-52` = 13rem).
@@ -95,13 +88,7 @@ pub const COLOR_PALETTES: [(&str, &[&str]); 8] = [
     ),
 ];
 
-/// The only chart-recommendation field this panel renders.
-#[allow(dead_code)] // contract mirror; remove when the shared chart contract lands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AxisRecommendation {
-    /// A translation key, passed through `t()` exactly like React.
-    pub reason: String,
-}
+pub use datazen_ui_api::ChartRecommendation as AxisRecommendation;
 
 type ChangeFn<S> = Rc<dyn Fn(&mut S, ChartConfig) + 'static>;
 type CollapsedFn<S> = Rc<dyn Fn(&mut S, bool, &mut Tx) + 'static>;
@@ -292,15 +279,13 @@ fn icon_button<S: 'static>(
     action: Option<ActionFn<S>>,
 ) -> El {
     let k = kit(dark);
-    let mut button = crate::ui::button::action(key, accessible_name)
+    let button = crate::ui::button::action(key, accessible_name)
         .radius(crate::ui::BUTTON_RADIUS)
         .w(20.0)
         .h(20.0)
         .center()
-        .child(icon(glyph, 12.0).color(k.c.text_muted));
-    if let Some(action) = action {
-        button = button.on_press(move |s: &mut S| action(s));
-    }
+        .child(icon(glyph, 12.0).color(k.c.text_muted))
+        .on_optional_press(&action);
     button
 }
 
@@ -349,20 +334,14 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
         pub collapsed: bool;
     }
 
-    pub fn on_collapsed(mut self, f: impl Fn(&mut S, bool) + 'static) -> Self {
-        self.on_collapsed = Some(Rc::new(move |s, value, _| f(s, value)));
-        self
+    crate::ui::tx_callbacks! {
+        on_collapsed(value: bool)
+        /// A host whose icon is replaced on collapse can explicitly transfer focus.
+        pub(crate) on_collapsed_tx;
     }
 
-    /// A host whose icon is replaced on collapse can explicitly transfer focus.
-    pub(crate) fn on_collapsed_tx(mut self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-        self.on_collapsed = Some(Rc::new(f));
-        self
-    }
-
-    pub fn on_change(mut self, f: impl Fn(&mut S, ChartConfig) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_change(&mut S, ChartConfig);
     }
 
     /// Per-select open state accessor and its current values (React keeps this
@@ -720,17 +699,13 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 .child(body);
         }
         let viewport = layout::full_column(VIEWPORT)
-            .h_full()
-            .min_h(0.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .fit_height()
+            .scroll(rune::ScrollSpec::default())
             .child(layout::full_column(CONTENT).child(header).child(body));
         col()
             .key("chart-axis-configurator")
             .w(PANEL_WIDTH)
-            .h_full()
-            .min_h(0.0)
+            .fit_height()
             .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
             .child(crate::ui::scrollbars::vertical_panel::<S>(
                 viewport, VIEWPORT, CONTENT, k,
@@ -740,5 +715,5 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
 
 // Leftover L1 (removal stage): when the chart view mounts this panel, bind
 // `select_open` / `on_collapsed` to its state slice, map `on_change` into its
-// config setter, replace `AxisRecommendation` with the shared chart contract,
+// config setter,
 // and drop the per-item allows.

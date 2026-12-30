@@ -1,9 +1,6 @@
 //! Entry list and read-only organization memory layout.
 
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
 use crate::views::settings::settings_ui::plain_title;
 
 impl<'a, S: 'static> MemorySection<'a, S> {
@@ -57,8 +54,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .control_size(ControlSize::Large);
         if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
-            export_json =
-                export_json.on_press_tx(move |s: &mut S, tx| f(s, tx, MemoryExportFormat::Json));
+            export_json = export_json
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| f(s, tx, MemoryExportFormat::Json));
         }
         let mut export_md = Button::new("Markdown")
             .icon(&ICON_DOWNLOAD)
@@ -66,8 +63,9 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .control_size(ControlSize::Large);
         if let Some(f) = &self.callbacks.on_export {
             let f = Rc::clone(f);
-            export_md =
-                export_md.on_press_tx(move |s: &mut S, tx| f(s, tx, MemoryExportFormat::Markdown));
+            export_md = export_md.on_press(move |s: &mut S, tx: &mut rune::Tx| {
+                f(s, tx, MemoryExportFormat::Markdown)
+            });
         }
         head = head.child(
             row()
@@ -86,7 +84,7 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         // React's flex-wrap filter group places its full-width Select fields
         // on separate lines at the settings page's content width.
         let search_lens = Rc::clone(&self.search_edit);
-        let search_field = TextField::new("ai-memory-search", &state.search)
+        let search_field = TextField::standard("ai-memory-search", &state.search)
             .height(30.0)
             .placeholder(t("settings.ai.memory.searchPlaceholder"))
             .w_full()
@@ -159,13 +157,10 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             filters = filters.child(filter(field, which, choose));
         }
 
-        let mut refresh = button::large("", ButtonVariant::Ghost)
+        let refresh = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_REFRESH)
-            .help(t("settings.ai.memory.refresh"));
-        if let Some(f) = &self.callbacks.on_refresh {
-            let f = Rc::clone(f);
-            refresh = refresh.on_press(move |s: &mut S| f(s));
-        }
+            .help(t("settings.ai.memory.refresh"))
+            .on_optional_press(&self.callbacks.on_refresh);
         filters = filters.child(refresh.build_keyed(k, "ai-memory-refresh"));
         block = block.child(filters);
 
@@ -203,9 +198,9 @@ impl<'a, S: 'static> MemorySection<'a, S> {
                 button::large(delete_selected_label(state), ButtonVariant::Ghost).icon(&ICON_TRASH);
             if state.selected.is_empty() {
                 delete_selected = delete_selected.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.callbacks.on_delete_selected {
-                let f = Rc::clone(f);
-                delete_selected = delete_selected.on_press(move |s: &mut S| f(s));
+            } else {
+                delete_selected =
+                    delete_selected.on_optional_press(&self.callbacks.on_delete_selected);
             }
             list = list.child(
                 layout::control_group("ai-memory-select-all-row", 8.0)
@@ -267,9 +262,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         .control_size(ControlSize::Large);
         if candidate_entries.is_empty() {
             confirm_all = confirm_all.state(State::Disabled).disabled(true);
-        } else if let Some(f) = &self.callbacks.on_confirm_all {
-            let f = Rc::clone(f);
-            confirm_all = confirm_all.on_press(move |s: &mut S| f(s));
+        } else {
+            confirm_all = confirm_all.on_optional_press(&self.callbacks.on_confirm_all);
         }
         bar = bar.child(confirm_all.build_keyed(k, "ai-memory-confirm-all"));
 
@@ -292,9 +286,8 @@ impl<'a, S: 'static> MemorySection<'a, S> {
             .control_size(ControlSize::Large);
             if selected_candidates.len() < 2 {
                 merge = merge.state(State::Disabled).disabled(true);
-            } else if let Some(f) = &self.callbacks.on_merge_selected {
-                let f = Rc::clone(f);
-                merge = merge.on_press(move |s: &mut S| f(s));
+            } else {
+                merge = merge.on_optional_press(&self.callbacks.on_merge_selected);
             }
             bar = bar.child(merge.build_keyed(k, "ai-memory-merge-selected"));
         }
@@ -332,26 +325,19 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         let editing_this_row = state.editing.as_ref().filter(|edit| edit.id == entry.id);
         if let Some(edit) = editing_this_row {
             let subject_lens = Rc::clone(&self.edit_subject_edit);
-            let subject_field = TextField::new("ai-memory-edit-subject", &edit.subject)
+            let subject_field = TextField::standard("ai-memory-edit-subject", &edit.subject)
                 .w_full()
                 .on_edit::<S>(move |s: &mut S| subject_lens(s));
             let content_lens = Rc::clone(&self.edit_content_edit);
-            let content_field = TextField::new("ai-memory-edit-content", &edit.content)
+            let content_field = TextField::standard("ai-memory-edit-content", &edit.content)
                 .w_full()
                 .on_edit::<S>(move |s: &mut S| content_lens(s));
-            let mut save = Button::new(t("common.save"))
+            let save = Button::new(t("common.save"))
                 .variant(ButtonVariant::Submit) // React primary
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.callbacks.on_update_row {
-                let f = Rc::clone(f);
-                let id = entry.id.clone();
-                save = save.on_press(move |s: &mut S| f(s, id.clone()));
-            }
-            let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
-            if let Some(f) = &self.callbacks.on_cancel_edit {
-                let f = Rc::clone(f);
-                cancel = cancel.on_press(move |s: &mut S| f(s));
-            }
+                .control_size(ControlSize::Large)
+                .on_optional_press_with(&self.callbacks.on_update_row, &entry.id);
+            let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
+                .on_optional_press(&self.callbacks.on_cancel_edit);
             card = card.child(
                 layout::split_column(format!("ai-memory-edit-form-{}", entry.id))
                     .gap(4.0)
@@ -431,54 +417,34 @@ impl<'a, S: 'static> MemorySection<'a, S> {
         // The actions.
         let mut actions = layout::control_group(format!("ai-memory-actions-{}", entry.id), 4.0);
         if entry.status == datazen_ui_api::AiMemoryStatus::Stale {
-            let mut review = Button::new(t("settings.ai.memory.markReviewed"))
+            let review = Button::new(t("settings.ai.memory.markReviewed"))
                 .variant(ButtonVariant::Outline) // React secondary
-                .control_size(ControlSize::Large);
-            if let Some(f) = &self.callbacks.on_mark_reviewed {
-                let f = Rc::clone(f);
-                let id = entry.id.clone();
-                review = review.on_press(move |s: &mut S| f(s, id.clone()));
-            }
+                .control_size(ControlSize::Large)
+                .on_optional_press_with(&self.callbacks.on_mark_reviewed, &entry.id);
             actions = actions
                 .child(review.build_keyed(k, format!("ai-memory-review-stale-{}", entry.id)));
         }
         if entry.status == datazen_ui_api::AiMemoryStatus::Candidate {
-            let mut confirm = button::large("", ButtonVariant::Ghost)
+            let confirm = button::large("", ButtonVariant::Ghost)
                 .icon(&ICON_CHECK)
-                .help(t("settings.ai.memory.confirm"));
-            if let Some(f) = &self.callbacks.on_confirm_entry {
-                let f = Rc::clone(f);
-                let id = entry.id.clone();
-                confirm = confirm.on_press(move |s: &mut S| f(s, id.clone()));
-            }
-            let mut reject = button::large("", ButtonVariant::Ghost)
+                .help(t("settings.ai.memory.confirm"))
+                .on_optional_press_with(&self.callbacks.on_confirm_entry, &entry.id);
+            let reject = button::large("", ButtonVariant::Ghost)
                 .icon(&ICON_X)
-                .help(t("settings.ai.memory.reject"));
-            if let Some(f) = &self.callbacks.on_reject_entry {
-                let f = Rc::clone(f);
-                let id = entry.id.clone();
-                reject = reject.on_press(move |s: &mut S| f(s, id.clone()));
-            }
+                .help(t("settings.ai.memory.reject"))
+                .on_optional_press_with(&self.callbacks.on_reject_entry, &entry.id);
             actions = actions
                 .child(confirm.build_keyed(k, format!("ai-memory-confirm-{}", entry.id)))
                 .child(reject.build_keyed(k, format!("ai-memory-reject-{}", entry.id)));
         }
-        let mut edit = button::large("", ButtonVariant::Ghost)
+        let edit = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_PENCIL)
-            .help(t("settings.ai.memory.edit"));
-        if let Some(f) = &self.callbacks.on_begin_edit {
-            let f = Rc::clone(f);
-            let id = entry.id.clone();
-            edit = edit.on_press(move |s: &mut S| f(s, id.clone()));
-        }
-        let mut delete = button::large("", ButtonVariant::Ghost)
+            .help(t("settings.ai.memory.edit"))
+            .on_optional_press_with(&self.callbacks.on_begin_edit, &entry.id);
+        let delete = button::large("", ButtonVariant::Ghost)
             .icon(&ICON_TRASH)
-            .help(t("settings.ai.memory.delete"));
-        if let Some(f) = &self.callbacks.on_delete_one {
-            let f = Rc::clone(f);
-            let id = entry.id.clone();
-            delete = delete.on_press(move |s: &mut S| f(s, id.clone()));
-        }
+            .help(t("settings.ai.memory.delete"))
+            .on_optional_press_with(&self.callbacks.on_delete_one, &entry.id);
         actions = actions
             .child(edit.build_keyed(k, format!("ai-memory-edit-{}", entry.id)))
             .child(delete.build_keyed(k, format!("ai-memory-delete-{}", entry.id)));

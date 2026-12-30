@@ -43,21 +43,14 @@
 //! | theme hint / footer row | `extension-card-<id>-theme-hint`, `-footer` |
 //! | toggle / open / uninstall | `extension-card-<id>-toggle`, `-open`, `-uninstall` (React's `extension-toggle`/`extension-open`/`extension-uninstall` testids, namespaced) |
 
-use crate::i18n::t;
 use crate::icons::ICON_TRASH;
 use crate::state_def::AppState;
 use crate::ui::badge::{Badge, BadgeTone};
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::{kit, KitBorder};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use crate::ui::toggle::Switch;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
 use crate::views::wapps::permission_labels::wapp_permission_label;
 use crate::views::wapps::wapp_summary::{has_pages, has_themes, WappSummaryVm, WAPP_API_VERSION};
-use rune::{col, row, text, El, TextStyle};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{IconButton, IconButtonVariant};
 
 /// One installed wapp's card. `dark` carries the theme the hosting page built
 /// with; the card is a pure function of the wapp row (React's `renderCard`
@@ -151,16 +144,14 @@ pub fn wapp_card(
             .help(hint),
         );
     }
-    if !has_pages(wapp) && has_themes(wapp) {
-        badges = badges.child(
-            Badge::new(
-                format!("{card_key}-badge-theme"),
-                t("extensions.page.themeBadge"),
-            )
-            .tone(BadgeTone::Accent)
-            .build(dark),
-        );
-    }
+    badges.push_if(!has_pages(wapp) && has_themes(wapp), || {
+        Badge::new(
+            format!("{card_key}-badge-theme"),
+            t("extensions.page.themeBadge"),
+        )
+        .tone(BadgeTone::Accent)
+        .build(dark)
+    });
     for perm in &wapp.permissions {
         badges = badges.child(
             Badge::new(format!("{card_key}-badge-permission-{perm}"), perm.clone())

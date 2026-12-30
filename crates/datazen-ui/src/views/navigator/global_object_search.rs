@@ -22,53 +22,37 @@
 //! `object-search-action-<kind>`. All copy uses exact locale keys; the five
 //! action tooltips are the English literals from React's `tableSqlActions.ts`.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, row, text, El, TextEdit, TextStyle};
-use rune_kit::ButtonVariant;
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::{ICON_SEARCH, ICON_X};
 use crate::ui::bind_action as emit;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 const ROOT: &str = "global-object-search";
 /// React `results.slice(0, 100)`.
 const MAX_RESULTS: usize = 100;
 
-/// React `ObjectSearchObjectType`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObjectType {
-    Table,
-    View,
-    Column,
-    Function,
-    Routine,
-    Procedure,
-    Trigger,
-    Sequence,
-    Type,
+crate::state_macros::named_enum! {
+    /// React `ObjectSearchObjectType`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ObjectType {
+        Table => "objectSearch.type.table",
+        View => "objectSearch.type.view",
+        Column => "objectSearch.type.column",
+        Function => "objectSearch.type.function",
+        Routine => "objectSearch.type.routine",
+        Procedure => "objectSearch.type.procedure",
+        Trigger => "objectSearch.type.trigger",
+        Sequence => "objectSearch.type.sequence",
+        Type => "objectSearch.type.type",
+    }
+    pub fn key;
 }
 
 impl ObjectType {
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Table => "objectSearch.type.table",
-            Self::View => "objectSearch.type.view",
-            Self::Column => "objectSearch.type.column",
-            Self::Function => "objectSearch.type.function",
-            Self::Routine => "objectSearch.type.routine",
-            Self::Procedure => "objectSearch.type.procedure",
-            Self::Trigger => "objectSearch.type.trigger",
-            Self::Sequence => "objectSearch.type.sequence",
-            Self::Type => "objectSearch.type.type",
-        }
-    }
-
     fn order(self) -> usize {
         match self {
             Self::Table => 0,
@@ -480,7 +464,7 @@ fn build_dialog<S: 'static>(
     let native = native_epoch.is_some();
     let k = kit(dark);
     let results = vm.results();
-    let mut field = TextField::new(format!("{ROOT}-input"), &vm.query)
+    let mut field = TextField::standard(format!("{ROOT}-input"), &vm.query)
         .height(36.0)
         .grow()
         .pad_x(8.0)
@@ -523,9 +507,7 @@ fn build_dialog<S: 'static>(
         .max_h(320.0)
         .border(1.0, k.c.border_muted)
         .radius(6.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(rune::ScrollSpec::default());
     if results.is_empty() {
         let empty = if vm.index.is_empty() {
             t(if native {
@@ -613,8 +595,7 @@ fn result_row<S: 'static>(
         ))
         .color(k.c.text_base)
         .wrap()
-        .min_w(0.0)
-        .grow(1.0)
+        .flex_width()
         .role("button")
         .focusable(true)
         .on_press(emit(

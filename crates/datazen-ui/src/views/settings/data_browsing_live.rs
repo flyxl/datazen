@@ -1,20 +1,17 @@
 //! The live native Data Browsing view presents only preferences with real host writes.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::types::WorkflowStepResultOrder;
 use datazen_ui_api::{BuiltinLanguage, Setting};
-use rune::{col, row, text, tok, Color, El, Shadow, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Placement};
+use rune::{tok, Color, Shadow, TextEdit};
+use rune_kit::Placement;
 
 use super::settings_content_state::{SettingsContentState, SettingsSelect, RESULT_LIMIT_OPTIONS};
 use super::settings_error_row;
-use super::settings_ui::{plain_row, plain_title};
+use super::settings_ui::{field_kit, plain_row, plain_title, select_trigger};
 use crate::constants::TABLE_PAGE_SIZE;
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::ui::{field::TextField, kit::kit, select::Select};
+use crate::ui::select::Select;
 use crate::views::transfer_forms::{export_section, import_section};
 
 mod row_limits;
@@ -71,7 +68,19 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         section = section.child(value_presentation);
     }
     if let Some(limit) = select_limit {
-        section = section.child(select_limit_row(limit.effective_rows.is_some(), &k));
+        section = section.child(browsing_toggle(
+            "settings-limit-select-results",
+            t("settings.limitSelect"),
+            None,
+            limit.effective_rows.is_some(),
+            &k,
+            |state| {
+                let limit = state.desktop.read_native_select_limit()?;
+                state
+                    .desktop
+                    .write_native_select_limit(limit.effective_rows.is_none())
+            },
+        ));
     }
     // No dormant editor when the switch is off. A legacy host without a
     // switch still supports its original numeric preference.
@@ -95,10 +104,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 "一条 SELECT 完整返回 1–12 个非负整数图表值时，自动打开图表。",
             ),
         };
-        section = section.child(grid_appearance_toggle(
+        section = section.child(browsing_toggle(
             "settings-auto-chart",
             label,
-            hint,
+            Some(hint),
             enabled,
             &k,
             |state| {
@@ -135,9 +144,9 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
             section = section.child(super::native_time_display_live::view(state, status, &k));
         }
     }
-    if state.settings_error.is_some() {
-        section = section.child(settings_error_row(state, theme));
-    }
+    section.push_if(state.settings_error.is_some(), || {
+        settings_error_row(state, theme)
+    });
 
     let unavailable = match state.builtin_language() {
         BuiltinLanguage::English => {
@@ -216,62 +225,40 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .children(overlays)
 }
 
-fn select_limit_row(checked: bool, k: &Kit) -> El {
-    let label = t("settings.limitSelect");
-    let switch = row()
-        .key("settings-limit-select-results")
-        .size(36.0, 20.0)
-        .shrink()
-        .radius(10.0)
-        .fill(if checked {
-            k.c.bg_accent
-        } else {
-            k.c.border_base
-        })
-        .pl(if checked { 18.0 } else { 3.0 })
-        .center_y()
-        .role("switch")
-        .label(label)
-        .checked(checked)
-        .focusable(true)
-        .focus_ring(2.0, 1.0, k.c.border_focus)
-        .child(
-            col()
-                .size(14.0, 14.0)
-                .radius(7.0)
-                .fill(rune::Color::WHITE)
-                .a11y_hidden(),
-        )
-        .on_press(|state: &mut AppState| {
-            if state.active == crate::types::Section::Settings
-                && state.settings_section() == "dataBrowsing"
-            {
-                state.settings_error = match state.desktop.read_native_select_limit() {
-                    Ok(limit) => state
-                        .desktop
-                        .write_native_select_limit(limit.effective_rows.is_none())
-                        .err(),
-                    Err(error) => Some(error),
-                };
-            }
-        });
-    layout::full_row("settings-limit-select-results-row")
-        .justify_between()
-        .center_y()
-        .child(k.muted_text(label, crate::ui::typography::BODY))
-        .child(switch)
-}
-
-fn grid_appearance_toggle(
+fn browsing_toggle(
     key: &str,
     label: &str,
-    hint: &str,
+    hint: Option<&str>,
     checked: bool,
     k: &Kit,
     toggle_preference: impl Fn(&mut AppState) -> Result<(), String> + 'static,
 ) -> El {
-    // React's white ToggleRow knob uses Tailwind's two-layer `shadow`.
-    let knob_shadow = Color::BLACK.alpha(26.0 / 255.0);
+    let caption = k.muted_text(label, crate::ui::typography::BODY);
+    let knob = col()
+        .size(14.0, 14.0)
+        .radius(7.0)
+        .fill(Color::WHITE)
+        .a11y_hidden();
+    // The auto-chart row has a hint and a raised knob. The limit switch is flat.
+    let (caption, knob) = if let Some(hint) = hint {
+        let color = Color::BLACK.alpha(26.0 / 255.0);
+        (
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(caption)
+                .child(data_hint(k, key, label, hint)),
+            knob.shadow(1.0, 3.0, color).box_shadow(Shadow {
+                y: 1.0,
+                blur: 2.0,
+                spread: -1.0,
+                color,
+                ..Shadow::default()
+            }),
+        )
+    } else {
+        (caption, knob)
+    };
     let toggle = row()
         .key(key)
         .size(36.0, 20.0)
@@ -284,43 +271,21 @@ fn grid_appearance_toggle(
         })
         .pl(if checked { 18.0 } else { 3.0 })
         .center_y()
-        .role("switch")
-        .label(label)
-        .checked(checked)
-        .focusable(true)
         .focus_ring(2.0, 1.0, k.c.border_focus)
-        .child(
-            col()
-                .size(14.0, 14.0)
-                .radius(7.0)
-                .fill(Color::WHITE)
-                .shadow(1.0, 3.0, knob_shadow)
-                .box_shadow(Shadow {
-                    y: 1.0,
-                    blur: 2.0,
-                    spread: -1.0,
-                    color: knob_shadow,
-                    ..Shadow::default()
-                })
-                .a11y_hidden(),
-        )
-        .on_press(move |state: &mut AppState| {
-            if state.active == crate::types::Section::Settings
-                && state.settings_section() == "dataBrowsing"
-            {
+        .child(knob);
+    let toggle = rune_kit::headless::Switch::new(checked, toggle)
+        .press_on_return(false)
+        .label(label)
+        .on_toggle(move |state: &mut AppState| {
+            if state.in_settings_section("dataBrowsing") {
                 state.settings_error = toggle_preference(state).err();
             }
-        });
+        })
+        .build();
     layout::full_row(format!("{key}-row"))
         .justify_between()
         .center_y()
-        .child(
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(k.muted_text(label, crate::ui::typography::BODY))
-                .child(data_hint(k, key, label, hint)),
-        )
+        .child(caption)
         .child(toggle)
 }
 
@@ -336,8 +301,7 @@ fn workflow_step_order_row(state: &AppState, k: &Kit, overlays: &mut Vec<El>) ->
         })
         .on_close(|state: &mut AppState| state.settings_content.close_select())
         .on_choose(|state: &mut AppState, value, _tx| {
-            if state.active != crate::types::Section::Settings
-                || state.settings_section() != "dataBrowsing"
+            if !state.in_settings_section("dataBrowsing")
                 || state.settings_content.open_select != Some(SettingsSelect::WorkflowOrder)
             {
                 return;
@@ -349,12 +313,8 @@ fn workflow_step_order_row(state: &AppState, k: &Kit, overlays: &mut Vec<El>) ->
                     state.workflow_step_order_error = None;
                 }
             }
-        })
-        .build(&preset_field_kit(k), overlays)
-        .h(FIELD_HEIGHT)
-        .outlined(k, 9.0)
-        .pl(3.0)
-        .pr(8.0);
+        });
+    let select = select_trigger(select, &field_kit(k), overlays);
     hinted_setting_row(
         k,
         "settings-workflow-step-order-row",
@@ -415,16 +375,4 @@ fn hinted_setting_row(k: &Kit, key: &str, label: &str, hint: &str, select: El) -
                 .child(data_hint(k, key, label, hint)),
         )
         .child(layout::split_column(format!("{key}-content")).child(select))
-}
-
-fn preset_field_kit(k: &Kit) -> Kit {
-    let mut field = (*k).clone();
-    // The actual React page-size field paints a 1px edge inside the
-    // surface. An empty input shadow alone falls back to the neutral
-    // button shadow. Remove both only for this Select.
-    field.elevation = field.elevation.with_input(Vec::<rune::Shadow>::new());
-    field.elevation.button_neutral.clear();
-    field.ty.ui_compact = crate::ui::typography::BODY;
-    field.c.icon_muted = k.c.text_faint;
-    field
 }

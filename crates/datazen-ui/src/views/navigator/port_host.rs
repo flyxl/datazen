@@ -1,5 +1,6 @@
 //! Adapts the mounted shell's connection inventory and catalog to the Navigator port.
 
+use crate::ui::layout::Flexible;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -586,13 +587,10 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
         .focusable(true)
         .tab_index(-1)
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .py(4.0)
         .clip_soft(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
     // A connection can be listed twice. Prefer its expanded branch, then the
     // first selected row in display order.
     let selected_key = rows

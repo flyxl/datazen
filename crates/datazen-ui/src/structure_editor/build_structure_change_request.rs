@@ -6,57 +6,24 @@
 //! themselves are never mutated: a column named `"  id  "` survives with its
 //! original text, exactly as the JS `filter` keeps the original object.
 
-use super::{
-    StructureChangeMode, StructureChangeRequest, StructureColumnDraft, StructureIndexDraft,
-};
+use super::{StructureChangeMode, StructureChangeRequest};
 
-/// Mirror of `BuildStructureChangeRequestParams`.
-// consumers: the future structure-editor view; delete this allow when it lands.
-pub struct BuildStructureChangeRequestParams {
-    pub mode: StructureChangeMode,
-    pub table: String,
-    pub schema: Option<String>,
-    pub original_columns: Vec<StructureColumnDraft>,
-    pub current_columns: Vec<StructureColumnDraft>,
-    pub original_indexes: Vec<StructureIndexDraft>,
-    pub current_indexes: Vec<StructureIndexDraft>,
-}
+/// The editor owns the draft and hands it to the normalizer by value.
+pub use super::StructureChangeRequest as BuildStructureChangeRequestParams;
 
-/// Port of `buildStructureChangeRequest(params)`.
-// consumers: the future structure-editor view; delete this allow when it lands.
 pub fn build_structure_change_request(
-    params: BuildStructureChangeRequestParams,
+    mut draft: BuildStructureChangeRequestParams,
 ) -> StructureChangeRequest {
-    // `params.currentColumns.filter((c) => c.name.trim())` — a string is
-    // truthy iff it is non-empty, so only whitespace-only names are dropped.
-    let named_columns = params
+    draft.table = draft.table.trim().to_owned();
+    draft
         .current_columns
-        .into_iter()
-        .filter(|column| !column.name.trim().is_empty())
-        .collect();
-    let named_indexes = params
+        .retain(|column| !column.name.trim().is_empty());
+    draft
         .current_indexes
-        .into_iter()
-        .filter(|index| !index.name.trim().is_empty())
-        .collect();
-
-    let keep_originals = params.mode == StructureChangeMode::Alter;
-
-    StructureChangeRequest {
-        mode: params.mode,
-        table: params.table.trim().to_owned(),
-        schema: params.schema,
-        original_columns: if keep_originals {
-            params.original_columns
-        } else {
-            Vec::new()
-        },
-        current_columns: named_columns,
-        original_indexes: if keep_originals {
-            params.original_indexes
-        } else {
-            Vec::new()
-        },
-        current_indexes: named_indexes,
+        .retain(|index| !index.name.trim().is_empty());
+    if draft.mode != StructureChangeMode::Alter {
+        draft.original_columns.clear();
+        draft.original_indexes.clear();
     }
+    draft
 }

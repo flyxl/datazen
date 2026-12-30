@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::kit::KitBorder;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 
 fn legacy_widget<'a>(
     widgets: &'a [DashboardWidget],
@@ -100,7 +101,7 @@ fn layout_grid(
     };
     let mut grid = layout::flexible_column("dashboard-report-grid").gap(GAP);
     for indices in super::super::dashboard::dashboard_layout_grid_rows(identities, columns) {
-        let mut grid_row = row().w_full().min_w(0.0).gap(GAP);
+        let mut grid_row = row().fit_width().gap(GAP);
         for index in indices {
             let identity = &identities[index];
             let Some(widget) = legacy_widget(widgets, identity) else {
@@ -159,7 +160,7 @@ pub(super) fn report_tile(
         )
         .child(body);
     if native {
-        tile.w_full().min_w(0.0).h(320.0)
+        tile.fit_width().h(320.0)
     } else {
         tile.w_full()
     }
@@ -231,8 +232,6 @@ pub(super) fn native_report_grid(
         "dashboard-widget-list"
     })
     .padding(16.0)
-    .scroll(ScrollSpec {
-        stick_bottom: false,
-    })
+    .scroll(ScrollSpec::default())
     .child(grid)
 }

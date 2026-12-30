@@ -45,15 +45,10 @@
 //! workflows header `<key>-workflows-head`, its empty line
 //! `<key>-workflows-empty`, and the error line `<key>-error`.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{icon, El};
-
-use crate::i18n::t;
 use crate::icons::{ICON_BOT, ICON_WORKFLOWS};
-use crate::ui::kit::{kit, KitBorder};
 use crate::views::settings::ai_settings_section::section_title;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
 
@@ -270,13 +265,11 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 )),
         );
 
-        if let Some(error) = &self.state.workflow_error {
-            card = card.child(
-                k.error_text(error.clone(), crate::ui::typography::SMALL)
-                    .selectable(true)
-                    .key(format!("{key}-error")),
-            );
-        }
+        card.push_some(self.state.workflow_error.as_ref(), |error| {
+            k.error_text(error.clone(), crate::ui::typography::SMALL)
+                .selectable(true)
+                .key(format!("{key}-error"))
+        });
         if self.state.workflows.is_empty() && self.state.workflow_error.is_none() {
             card = card.child(
                 k.muted_text(
@@ -298,13 +291,12 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 card = card.child(toggle_row::<S>(
                     &k,
                     layer,
-                    ToggleRowSpec {
-                        key: format!("ai-workflow-tool-{}", workflow.id),
-                        label: &workflow.name,
-                        hint: Some(&hint),
-                        checked: enabled,
-                        disabled: false,
-                    },
+                    ToggleRowSpec::new(
+                        format!("ai-workflow-tool-{}", workflow.id),
+                        &workflow.name,
+                        enabled,
+                    )
+                    .hint(&hint),
                     Rc::new(move |state, next| {
                         if let Some(on_toggle) = &on_toggle {
                             on_toggle(state, id.clone(), next);

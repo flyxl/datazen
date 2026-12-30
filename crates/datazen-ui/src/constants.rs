@@ -42,12 +42,8 @@ pub const WORKSPACE_SIDEBAR_WIDTH_DEFAULT: u32 = 200;
 pub const WORKSPACE_SIDEBAR_WIDTH_MIN: u32 = 150;
 pub const WORKSPACE_SIDEBAR_WIDTH_MAX: u32 = 480;
 
-/// The app's font pool (H8): rune's own Inter faces keep the UI's Latin look
-/// and the web's sans fallback, IBM Plex Mono keeps the editor's mono slot,
-/// and Noto Sans SC covers Chinese in the interface and the grid — the sans
-/// slot lists it after Inter, so Han text falls back to it glyph by glyph.
-/// Replaces rune's built-in set (AppSpec.fonts semantics) so every platform,
-/// the web included, draws the same text.
+/// The web and exported diagrams use only bundled families. Native windows
+/// keep the same pool for machines with missing or disabled system fonts.
 pub const APP_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/Inter-Regular.ttf"),
     include_bytes!("../assets/Inter-Medium.ttf"),
@@ -55,8 +51,27 @@ pub const APP_FONTS: &[&[u8]] = &[
     include_bytes!("../assets/NotoSansSC-Regular.ttf"),
     include_bytes!("../assets/IBMPlexMono-Regular.ttf"),
 ];
-pub const APP_FONT_FAMILIES: (&str, &str) = ("Inter, Noto Sans SC", "IBM Plex Mono");
+pub(crate) const BUNDLED_FONT_FAMILIES: (&str, &str) = ("Inter, Noto Sans SC", "IBM Plex Mono");
+
+// Rune resolves named families through CoreText, DirectWrite or Fontconfig.
+// Keep Mono bundled: the editor selects SystemMono separately by preference.
+pub const APP_FONT_FAMILIES: (&str, &str) = (
+    if cfg!(target_os = "macos") {
+        // Rune's outline renderer uses Hiragino for Simplified Chinese.
+        "System Font, Hiragino Sans GB, Inter, Noto Sans SC"
+    } else if cfg!(target_os = "windows") {
+        "Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Inter, Noto Sans SC"
+    } else if cfg!(target_os = "linux") {
+        "Cantarell, Ubuntu, Noto Sans, DejaVu Sans, Noto Sans CJK SC, Inter, Noto Sans SC"
+    } else {
+        BUNDLED_FONT_FAMILIES.0
+    },
+    BUNDLED_FONT_FAMILIES.1,
+);
+
 pub const TABLE_PAGE_SIZE: u32 = 25;
+/// Values shared by the default setting and per-tab table reads.
+pub const PAGE_SIZE_OPTIONS: [u32; 5] = [25, 50, 100, 200, 500];
 
 /// The app's window chrome (L3): self-drawn 40pt titlebar and a minimum size
 /// aligned with the React/Tauri main window.

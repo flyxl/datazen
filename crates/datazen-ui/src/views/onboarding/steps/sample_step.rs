@@ -107,12 +107,10 @@
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
 
-use rune::{col, icon, row, text, El, LoopSpec, TextStyle};
+use rune::LoopSpec;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CIRCLE_CHECK, ICON_CONNECTIONS, ICON_FLASK_CONICAL};
-use crate::ui::kit::kit;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 use super::step_tag::step_tag;
 
@@ -312,8 +310,7 @@ impl SampleStep {
             .child(
                 text(t("onboarding.s1.sampleReadyDesc").to_owned())
                     .key("onboarding-sample-status-desc")
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap()
                     .font(TextStyle::new(12.5, 400.0).lh(20.3125))
                     .mt(2.0) // mt-0.5

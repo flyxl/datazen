@@ -78,6 +78,21 @@ macro_rules! callback_group {
 }
 pub(crate) use callback_group;
 
+/// The shared vocabulary of Rune view builders. Keep application state,
+/// ports, domain models and feature components explicit at their call sites.
+pub(crate) mod prelude {
+    pub(crate) use super::{
+        button::{self, KeyedButton, OptionalPress},
+        field::TextField,
+        kit::{kit, KitBorder},
+        layout::{self, Flexible, OptionalChildren},
+        typography::{self, styled_text, KitText},
+    };
+    pub(crate) use crate::i18n::t;
+    pub(crate) use rune::{col, icon, row, text, El, TextStyle, Tx};
+    pub(crate) use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+}
+
 mod choice;
 pub(crate) use choice::choice_labels;
 
@@ -99,6 +114,21 @@ macro_rules! setters {
     };
 }
 pub(crate) use setters;
+
+/// Apply native kit properties immediately. The wrapper keeps only the
+/// bindings and behavior whose meaning depends on the complete control.
+macro_rules! kit_methods {
+    ($($(#[$doc:meta])* $vis:vis $method:ident: $ty:ty;)+) => {
+        $(
+            $(#[$doc])*
+            $vis fn $method(mut self, value: $ty) -> Self {
+                self.inner = self.inner.$method(value);
+                self
+            }
+        )+
+    };
+}
+pub(crate) use kit_methods;
 
 /// Bind an action to an optional component callback for a repeatable press.
 /// The view owns the captured handler and a fresh action is delivered for every press.

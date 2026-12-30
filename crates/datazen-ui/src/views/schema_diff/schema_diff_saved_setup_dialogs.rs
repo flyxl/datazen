@@ -26,19 +26,15 @@
 //!   `schema-diff-profile-dialog`, `schema-diff-profile-name`,
 //!   `schema-diff-profile-save-confirm`.
 //!
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, el, icon, text_input, Cursor, El, Phase, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
+use rune::{el, text_input, Cursor, Phase, ScrollSpec, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::ICON_RESIZE_GRIP;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 /// The dialogs' projection of `useSchemaDiffSavedSetups` (T411's hook).
 pub struct SavedSetupDialogsVm<'a> {
@@ -104,7 +100,7 @@ impl<S: 'static> Actions<'_, S> {
                 let on_press = Rc::clone(close);
                 let enter = Rc::clone(close);
                 focused_enter(
-                    cancel.on_press_tx(move |state: &mut S, tx| on_press(state, tx)),
+                    cancel.on_press(move |state: &mut S, tx: &mut rune::Tx| on_press(state, tx)),
                     cancel_key,
                     move |state: &mut S, tx| enter(state, tx),
                 )
@@ -247,13 +243,11 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
             .h_full()
             .px(12.0)
             .py(8.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(editor.animate_edit_layout());
         let mut area = layout::full_column("schema-diff-import-config-text")
             .h(field_height)
-            .framed(k, 6.0, k.c.surface_base)
+            .field_frame(k, self.vm.import_config_text.focused)
             .child(viewport);
         if let Some(resize) = self.on_resize_import.as_ref().filter(|_| !self.importing) {
             let resize = Rc::clone(resize);
@@ -302,10 +296,9 @@ impl<'a, S: 'static> SchemaDiffSavedSetupDialogs<'a, S> {
 
     fn build_profile_dialog(&self, dark: bool, k: &Kit, layer: &mut Vec<El>) {
         const KEY: &str = "schema-diff-profile-dialog";
-        let mut field = TextField::new("schema-diff-profile-name", self.vm.profile_name)
+        let mut field = TextField::standard("schema-diff-profile-name", self.vm.profile_name)
             .height(36.0)
             .pad_x(10.0)
-            .framed(k, 6.0, k.c.surface_base)
             .text_style(crate::ui::typography::BODY)
             .disabled(self.saving)
             .placeholder(t("schemaDiff.profileNamePlaceholder"));

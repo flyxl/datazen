@@ -26,10 +26,7 @@
 //! mounts) and `ariaLabel` (the status role's name). The port takes
 //! those two and nothing else — the host (T297) owns the rest.
 
-use rune::{text, El, TextStyle};
-use rune_kit::Kit;
-
-use crate::i18n::t;
+use crate::ui::prelude::*;
 
 /// `BinaryCellEditor`: the read-only status row — `flex h-7 w-full
 /// items-center truncate text-[10px] text-fg-muted`, `role="status"`.
@@ -70,17 +67,15 @@ impl BinaryCellEditor {
                     .color(k.c.text_muted)
                     .truncate(),
             );
-        if self.error {
-            row = row.child(
-                text(t("cellEditor.binaryNotEditable"))
-                    .key("cell-editor-binary-sr")
-                    .font(TextStyle {
-                        size: 10.0,
-                        ..k.ty.small
-                    })
-                    .a11y_hidden(),
-            );
-        }
+        row.push_if(self.error, || {
+            text(t("cellEditor.binaryNotEditable"))
+                .key("cell-editor-binary-sr")
+                .font(TextStyle {
+                    size: 10.0,
+                    ..k.ty.small
+                })
+                .a11y_hidden()
+        });
         row
     }
 }

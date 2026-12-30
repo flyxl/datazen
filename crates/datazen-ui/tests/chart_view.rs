@@ -22,13 +22,12 @@ use datazen_ui::components::chart::chart_canvas::{
 use datazen_ui::components::chart::chart_empty_state::{EMPTY_KEY, EMPTY_TEXT_KEY};
 use datazen_ui::components::chart::chart_toolbar::ExportFormat;
 use datazen_ui::components::chart::chart_view::{
-    AxisSlot, AxisSlotFn, ChartPipeline, ChartRecommendation, ChartView, ColumnInfo,
-    StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS, ROOT_KEY,
+    AxisSlot, AxisSlotFn, ChartPipeline, ChartRecommendation, ChartView, ColumnInfo, StatementCell,
+    StatementResult, TransformResult, MAX_CHART_ROWS, ROOT_KEY,
 };
 use datazen_ui::components::chart::chart_view::{
-    AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, AREA_KEY, OVERLAY_AREA_KEY, OVERLAY_CLOSE_KEY,
-    OVERLAY_KEY, OVERLAY_PNG_KEY, OVERLAY_SEP_KEY, OVERLAY_SVG_KEY, OVERLAY_TITLE_KEY,
-    SPLIT_GRID_KEY,
+    AREA_KEY, AXIS_SLOT_KEY, AXIS_SLOT_NOTE_KEY, OVERLAY_AREA_KEY, OVERLAY_CLOSE_KEY, OVERLAY_KEY,
+    OVERLAY_PNG_KEY, OVERLAY_SEP_KEY, OVERLAY_SVG_KEY, OVERLAY_TITLE_KEY, SPLIT_GRID_KEY,
 };
 use datazen_ui::i18n::{has, t};
 use datazen_ui::ui::kit::kit;
@@ -173,16 +172,12 @@ impl<S: 'static> ChartRenderer<S> for RecordingRenderer {
             has_click: ctx.on_data_point_click.is_some(),
         });
         let k = kit(ctx.dark);
-        col()
-            .key("probe-renderer")
-            .w_full()
-            .h_full()
-            .child(
-                text("probe")
-                    .key("probe-renderer-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+        col().key("probe-renderer").w_full().h_full().child(
+            text("probe")
+                .key("probe-renderer-text")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
     }
 }
 
@@ -263,16 +258,12 @@ fn make_axis_slot(log: Rc<RefCell<Vec<AxisObs>>>) -> AxisSlotFn<ViewProbe> {
             change_wired: slot.on_change.is_some(),
         });
         let k = kit(true);
-        col()
-            .key("probe-axis-slot")
-            .w_full()
-            .h_full()
-            .child(
-                text("slot")
-                    .key("probe-axis-slot-text")
-                    .font(k.ty.text_small)
-                    .color(k.c.text_muted),
-            )
+        col().key("probe-axis-slot").w_full().h_full().child(
+            text("slot")
+                .key("probe-axis-slot-text")
+                .font(k.ty.text_small)
+                .color(k.c.text_muted),
+        )
     })
 }
 
@@ -415,8 +406,14 @@ fn a_result_without_numeric_columns_renders_the_no_numeric_field_pane() {
         Some("需要至少一个数值列才能生成图表"),
         "the reason line is the zh pack's noNumericField copy"
     );
-    assert_eq!(t("chart.empty.noNumericField"), "需要至少一个数值列才能生成图表");
-    assert!(!has_key(&rt, "chart-toolbar"), "the early return has no toolbar");
+    assert_eq!(
+        t("chart.empty.noNumericField"),
+        "需要至少一个数值列才能生成图表"
+    );
+    assert!(
+        !has_key(&rt, "chart-toolbar"),
+        "the early return has no toolbar"
+    );
     assert!(!has_key(&rt, AXIS_SLOT_KEY));
     assert!(!has_key(&rt, AREA_KEY));
 }
@@ -429,14 +426,20 @@ fn an_empty_y_axis_config_renders_the_no_config_pane_inside_the_chart_area() {
     assert!(has_key(&rt, ROOT_KEY), "the view keeps its shell");
     assert!(has_key(&rt, "chart-toolbar"), "the toolbar stays mounted");
     assert!(has_key(&rt, AREA_KEY), "the chart area stays mounted");
-    assert!(has_key(&rt, EMPTY_KEY), "the noConfig pane mounts in the area");
+    assert!(
+        has_key(&rt, EMPTY_KEY),
+        "the noConfig pane mounts in the area"
+    );
     assert_eq!(
         element(&rt, EMPTY_TEXT_KEY).text.as_deref(),
         Some("请在左侧配置面板中选择 Y 轴字段"),
         "the reason line is the zh pack's noConfig copy"
     );
     assert_eq!(t("chart.empty.noConfig"), "请在左侧配置面板中选择 Y 轴字段");
-    assert!(!has_key(&rt, "chart-view-canvas-0"), "no canvas without a series");
+    assert!(
+        !has_key(&rt, "chart-view-canvas-0"),
+        "no canvas without a series"
+    );
     assert!(!has_key(&rt, SPLIT_GRID_KEY));
     assert_in_window(&rt, 960.0, 640.0, "noConfig pane");
 }
@@ -478,7 +481,10 @@ fn the_early_return_arms_still_evaluate_the_transform_seam_once() {
         vec![field("label", InferredFieldType::Categorical)],
     );
     let rt = chart_runtime(p, (960.0, 640.0));
-    assert!(has_key(&rt, EMPTY_KEY), "the noNumericField pane is the whole view");
+    assert!(
+        has_key(&rt, EMPTY_KEY),
+        "the noNumericField pane is the whole view"
+    );
     assert_eq!(
         element(&rt, EMPTY_TEXT_KEY).text.as_deref(),
         Some("需要至少一个数值列才能生成图表"),
@@ -511,6 +517,8 @@ fn sync_config_prefers_a_saved_config_without_notifying() {
         ..ChartConfig::default()
     };
     let rec = ChartRecommendation {
+        confidence: 0.9,
+        reason: "chart.recommended".to_owned(),
         chart_type: ChartType::Line,
         x_axis: Some("label".to_string()),
         y_axes: vec!["count".to_string()],
@@ -523,27 +531,30 @@ fn sync_config_prefers_a_saved_config_without_notifying() {
         &default_fields(),
     );
     assert_eq!(sync.config, saved, "the saved config wins outright");
-    assert!(sync.notify.is_none(), "React's effect never notifies a saved config");
+    assert!(
+        sync.notify.is_none(),
+        "React's effect never notifies a saved config"
+    );
 }
 
 #[test]
 fn sync_config_derives_from_the_recommendation_and_notifies() {
     let rec = ChartRecommendation {
+        confidence: 0.9,
+        reason: "chart.recommended".to_owned(),
         chart_type: ChartType::Line,
         x_axis: Some("label".to_string()),
         y_axes: vec!["count".to_string(), "sum".to_string()],
         group_by: Some("region".to_string()),
         aggregation: AggregationType::Avg,
     };
-    let sync = datazen_ui::components::chart::chart_view::sync_config(None, Some(&rec), &default_fields());
+    let sync =
+        datazen_ui::components::chart::chart_view::sync_config(None, Some(&rec), &default_fields());
     let derived = sync.config;
     // recommendationToConfig: the recommendation's five fields over the default.
     assert_eq!(derived.chart_type, ChartType::Line);
     assert_eq!(derived.x_axis.as_deref(), Some("label"));
-    assert_eq!(
-        derived.y_axes,
-        vec!["count".to_string(), "sum".to_string()]
-    );
+    assert_eq!(derived.y_axes, vec!["count".to_string(), "sum".to_string()]);
     assert_eq!(derived.group_by.as_deref(), Some("region"));
     assert_eq!(derived.aggregation, AggregationType::Avg);
     // ...and the default config's untouched tail.
@@ -551,8 +562,14 @@ fn sync_config_derives_from_the_recommendation_and_notifies() {
     assert!(derived.show_grid);
     assert!(!derived.show_values);
     assert_eq!(derived.color_scheme, "default");
-    let notified = sync.notify.as_ref().unwrap_or_else(|| panic!("a derivation notifies"));
-    assert_eq!(*notified, derived, "the notify payload is the derived config");
+    let notified = sync
+        .notify
+        .as_ref()
+        .unwrap_or_else(|| panic!("a derivation notifies"));
+    assert_eq!(
+        *notified, derived,
+        "the notify payload is the derived config"
+    );
 }
 
 #[test]
@@ -568,7 +585,11 @@ fn sync_config_falls_back_to_the_first_numeric_column_and_notifies() {
         vec!["first".to_string()],
         "defaultConfig plots the first numeric column"
     );
-    assert_eq!(sync.config.chart_type, ChartType::Bar, "React's default chartType");
+    assert_eq!(
+        sync.config.chart_type,
+        ChartType::Bar,
+        "React's default chartType"
+    );
     assert!(sync.notify.is_some());
 
     // No numeric column at all: no series, still a notified derivation.
@@ -585,21 +606,26 @@ fn sync_config_falls_back_to_the_first_numeric_column_and_notifies() {
 fn the_derived_recommendation_drives_the_rendered_toolbar() {
     // The caller wiring on mount: sync_config over the pipeline's derivation.
     let mut p = probe(rows_result(4), default_fields());
-    p.pipeline = Rc::new(
-        FakePipeline::new(default_fields()).with_recommendation(ChartRecommendation {
+    p.pipeline = Rc::new(FakePipeline::new(default_fields()).with_recommendation(
+        ChartRecommendation {
+            confidence: 0.9,
+            reason: "chart.recommended".to_owned(),
             chart_type: ChartType::Line,
             x_axis: Some("label".to_string()),
             y_axes: vec!["count".to_string()],
             group_by: None,
             aggregation: AggregationType::None,
-        }),
-    );
+        },
+    ));
     let sync = datazen_ui::components::chart::chart_view::sync_config(
         None,
         p.pipeline.recommendation.as_ref(),
         &p.pipeline.fields,
     );
-    assert!(sync.notify.is_some(), "the effect path notifies the derivation");
+    assert!(
+        sync.notify.is_some(),
+        "the effect path notifies the derivation"
+    );
     p.config = sync.config;
     let mut rt = chart_runtime(p, (960.0, 640.0));
     rt.settle_all();
@@ -611,7 +637,11 @@ fn the_derived_recommendation_drives_the_rendered_toolbar() {
         k.alpha(k.c.bg_accent, 0.2),
         "the recommended chart type renders as the selected chip"
     );
-    assert_eq!(rt.state.changes.len(), 0, "the probe logged the notify itself");
+    assert_eq!(
+        rt.state.changes.len(),
+        0,
+        "the probe logged the notify itself"
+    );
 }
 
 // ---- The row cap ----------------------------------------------------------------
@@ -658,7 +688,10 @@ fn a_grouped_config_folds_to_the_pivot_series_for_rendering() {
         vec!["A·count".to_string(), "B·count".to_string()],
         "renderConfig folds yAxes to the pivot seriesKeys"
     );
-    assert_eq!(renders[0].group_by, None, "renderConfig clears the grouping");
+    assert_eq!(
+        renders[0].group_by, None,
+        "renderConfig clears the grouping"
+    );
     assert!(!renders[0].compact, "the main canvas is not compact");
     assert!(
         renders[0].has_click,
@@ -721,7 +754,10 @@ fn split_view_renders_one_tile_per_y_axis() {
         p.split_view = true;
         let rt = chart_runtime(p, (960.0, 640.0));
         assert!(has_key(&rt, SPLIT_GRID_KEY), "the split grid mounts");
-        assert!(!has_key(&rt, "chart-view-canvas-0"), "no single canvas when split");
+        assert!(
+            !has_key(&rt, "chart-view-canvas-0"),
+            "no single canvas when split"
+        );
         // One tile per Y axis, keyed by the axis (React `key={sc.yAxes[0]}`).
         for axis in ["count", "sum"] {
             let tile = element(&rt, &format!("chart-view-tile-{axis}"));
@@ -732,7 +768,11 @@ fn split_view_renders_one_tile_per_y_axis() {
             );
             // The chip is the axis name at React's `left-2 top-1`.
             let chip = element(&rt, &format!("chart-view-tile-chip-{axis}"));
-            assert_eq!(chip.text.as_deref(), Some(axis), "the chip is the axis name");
+            assert_eq!(
+                chip.text.as_deref(),
+                Some(axis),
+                "the chip is the axis name"
+            );
             assert!(
                 (chip.rect[0] - (tile.rect[0] + 8.0)).abs() <= 0.5
                     && (chip.rect[1] - (tile.rect[1] + 4.0)).abs() <= 0.5,
@@ -779,7 +819,10 @@ fn split_view_with_a_single_y_axis_stays_unsplit() {
     p.split_view = true; // React's `showSplit` gate needs yAxes.length > 1
     let rt = chart_runtime(p, (960.0, 640.0));
     assert!(!has_key(&rt, SPLIT_GRID_KEY), "no tiles for a single axis");
-    assert!(has_key(&rt, "chart-view-canvas-0"), "the single canvas stays");
+    assert!(
+        has_key(&rt, "chart-view-canvas-0"),
+        "the single canvas stays"
+    );
 }
 
 #[test]
@@ -801,7 +844,10 @@ fn pressing_the_split_toggle_flips_the_tile_grid() {
     assert!(rt.state.split_view, "the caller's state flipped");
     rt.frame(0.0);
     rt.frame(0.0);
-    assert!(has_key(&rt, SPLIT_GRID_KEY), "the rebuild picked the tiles up");
+    assert!(
+        has_key(&rt, SPLIT_GRID_KEY),
+        "the rebuild picked the tiles up"
+    );
     assert_eq!(count_key(&rt, "chart-canvas"), 2);
 }
 
@@ -834,7 +880,10 @@ fn the_expanded_overlay_covers_the_window_below_the_top_band() {
         // renderConfig) joins it.
         assert!(has_key(&rt, ROOT_KEY));
         assert!(has_key(&rt, "chart-view-canvas-0"), "the main canvas stays");
-        assert!(has_key(&rt, "chart-view-expand-canvas-0"), "the overlay canvas mounts");
+        assert!(
+            has_key(&rt, "chart-view-expand-canvas-0"),
+            "the overlay canvas mounts"
+        );
         assert_eq!(count_key(&rt, "chart-canvas"), 2);
 
         // The title and its key.
@@ -872,13 +921,20 @@ fn the_expanded_overlay_covers_the_window_below_the_top_band() {
         let svg = element(&rt, OVERLAY_SVG_KEY);
         let close = element(&rt, OVERLAY_CLOSE_KEY);
         assert!(png.rect[0] < svg.rect[0], "PNG precedes SVG");
-        assert!(svg.rect[0] < sep.rect[0], "the hairline follows the exports");
+        assert!(
+            svg.rect[0] < sep.rect[0],
+            "the hairline follows the exports"
+        );
         assert!(sep.rect[0] < close.rect[0], "the close button is last");
         assert!(
-            png.rect[1] >= bar.rect[1] && png.rect[1] + png.rect[3] <= bar.rect[1] + bar.rect[3] + 0.5,
+            png.rect[1] >= bar.rect[1]
+                && png.rect[1] + png.rect[3] <= bar.rect[1] + bar.rect[3] + 0.5,
             "the buttons sit inside the bar row"
         );
-        assert!(has_key(&rt, OVERLAY_AREA_KEY), "the overlay chart area mounts");
+        assert!(
+            has_key(&rt, OVERLAY_AREA_KEY),
+            "the overlay chart area mounts"
+        );
         assert_in_window(&rt, 960.0, 640.0, "expanded overlay");
     }
 }
@@ -889,7 +945,11 @@ fn the_overlay_export_buttons_route_to_the_export_seam() {
     p.expanded = true;
     let mut rt = chart_runtime(p, (960.0, 640.0));
     click(&mut rt, OVERLAY_PNG_KEY);
-    assert_eq!(rt.state.exports, vec![ExportFormat::Png], "PNG pressed once");
+    assert_eq!(
+        rt.state.exports,
+        vec![ExportFormat::Png],
+        "PNG pressed once"
+    );
     click(&mut rt, OVERLAY_SVG_KEY);
     assert_eq!(
         rt.state.exports,
@@ -897,7 +957,10 @@ fn the_overlay_export_buttons_route_to_the_export_seam() {
         "the overlay's two buttons both route to the view's export seam"
     );
     // The seam is request-only: nothing else in the probe moved.
-    assert_eq!(rt.state.export_toggles, 0, "the toolbar dropdown was not involved");
+    assert_eq!(
+        rt.state.export_toggles, 0,
+        "the toolbar dropdown was not involved"
+    );
 }
 
 #[test]
@@ -942,7 +1005,10 @@ fn the_palette_epoch_flows_into_every_canvas_mount_key() {
         has_key(&rt, "chart-view-canvas-1"),
         "React's key={{paletteEpoch}} remount is the mount key's epoch"
     );
-    assert!(!has_key(&rt, "chart-view-canvas-0"), "the old epoch's mount is gone");
+    assert!(
+        !has_key(&rt, "chart-view-canvas-0"),
+        "the old epoch's mount is gone"
+    );
 
     // Split tiles carry the epoch and the axis (React's composite key).
     let mut p = two_axis_probe();
@@ -959,7 +1025,10 @@ fn the_palette_epoch_flows_into_every_canvas_mount_key() {
     p.palette_epoch = 2;
     let rt = chart_runtime(p, (960.0, 640.0));
     assert!(has_key(&rt, "chart-view-expand-canvas-2"));
-    assert!(has_key(&rt, "chart-view-canvas-2"), "the main canvas keeps the epoch");
+    assert!(
+        has_key(&rt, "chart-view-canvas-2"),
+        "the main canvas keeps the epoch"
+    );
 }
 
 // ---- The axis-configurator slot ---------------------------------------------------
@@ -988,6 +1057,8 @@ fn the_axis_slot_receives_the_react_props_in_both_mounts() {
     let pipeline = Rc::get_mut(&mut p.pipeline)
         .unwrap_or_else(|| panic!("the probe owns the only pipeline ref"));
     pipeline.recommendation = Some(ChartRecommendation {
+        confidence: 0.9,
+        reason: "chart.recommended".to_owned(),
         chart_type: ChartType::Bar,
         x_axis: Some("label".to_string()),
         y_axes: vec!["count".to_string()],
@@ -997,11 +1068,18 @@ fn the_axis_slot_receives_the_react_props_in_both_mounts() {
     let log = Rc::clone(&p.axis_log);
     p.axis_slot = Some(make_axis_slot(log));
     let rt = chart_runtime(p, (960.0, 640.0));
-    assert_eq!(count_key(&rt, "probe-axis-slot"), 1, "the injected slot renders");
+    assert_eq!(
+        count_key(&rt, "probe-axis-slot"),
+        1,
+        "the injected slot renders"
+    );
     let logged = rt.state.axis_log.borrow();
     assert_eq!(logged.len(), 1, "one slot call per mount");
     assert_eq!(logged[0].field_count, 3, "the fields the pipeline inferred");
-    assert_eq!(logged[0].y_axes, vec!["count".to_string(), "sum".to_string()]);
+    assert_eq!(
+        logged[0].y_axes,
+        vec!["count".to_string(), "sum".to_string()]
+    );
     assert!(logged[0].recommendation, "the recommendation arrives");
     assert!(logged[0].change_wired, "the setConfig seam arrives with it");
     drop(logged);
@@ -1036,8 +1114,16 @@ fn a_toolbar_type_press_routes_the_replacement_config_to_on_change() {
         .cloned()
         .unwrap_or_else(|| panic!("the press produced a replacement config"));
     assert_eq!(new.chart_type, ChartType::Line);
-    assert_eq!(new.y_axes, vec!["count".to_string()], "the rest carries over");
-    assert_eq!(rt.state.config.chart_type, ChartType::Line, "the live config followed");
+    assert_eq!(
+        new.y_axes,
+        vec!["count".to_string()],
+        "the rest carries over"
+    );
+    assert_eq!(
+        rt.state.config.chart_type,
+        ChartType::Line,
+        "the live config followed"
+    );
     // And the paint followed: the pressed type is the selected chip.
     rt.settle_all();
     rt.frame(0.0);
@@ -1054,7 +1140,10 @@ fn the_toolbar_export_dropdown_routes_through_the_view_seam() {
     let p = two_axis_probe();
     let mut rt = chart_runtime(p, (960.0, 640.0));
     click(&mut rt, "chart-export-button");
-    assert_eq!(rt.state.export_toggles, 1, "the trigger opened the dropdown");
+    assert_eq!(
+        rt.state.export_toggles, 1,
+        "the trigger opened the dropdown"
+    );
     assert!(rt.state.export_open);
     click(&mut rt, "chart-export-item0");
     assert_eq!(

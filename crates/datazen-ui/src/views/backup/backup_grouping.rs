@@ -26,27 +26,19 @@ pub struct ConnectionGroup {
     pub connections: Vec<BackupConnection>,
 }
 
-/// The `rankConnections` match reason (`connectionLocator.ts:6-17`),
-/// restricted to the reasons that occur with empty usage state (see
-/// the module docs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchReason {
-    Name,
-    Host,
-    Database,
-    DatabaseType,
-}
-
-impl MatchReason {
-    /// The reason string `bestCandidate` sorts on.
-    fn as_str(self) -> &'static str {
-        match self {
-            MatchReason::Name => "name",
-            MatchReason::Host => "host",
-            MatchReason::Database => "database",
-            MatchReason::DatabaseType => "database-type",
-        }
+crate::state_macros::named_enum! {
+    /// The `rankConnections` match reason (`connectionLocator.ts:6-17`),
+    /// restricted to the reasons that occur with empty usage state (see
+    /// the module docs).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum MatchReason {
+        Name => "name",
+        Host => "host",
+        Database => "database",
+        DatabaseType => "database-type",
     }
+    /// The reason string `bestCandidate` sorts on.
+    fn as_str;
 }
 
 /// One `rankConnections` match (`ConnectionMatch`, `connectionLocator.ts`).

@@ -241,9 +241,7 @@ pub(crate) fn rename_dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                 .gap(6.)
                 .child(
                     row().w_full().child(
-                        TextField::new("hub-name", &state.hub.name)
-                            .border(1., colors(dark).edge)
-                            .radius(crate::ui::BUTTON_RADIUS)
+                        TextField::standard("hub-name", &state.hub.name)
                             .grow()
                             .on_edit(|s: &mut AppState| &mut s.hub.name)
                             .on_submit(save)

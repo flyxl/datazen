@@ -40,7 +40,6 @@ pub(crate) fn build(
     let pipeline = NativeChartPipeline::new(&result);
     let fields = pipeline.infer_fields(&result);
     let recommendation = pipeline.recommend(&fields, grid.total_rows() as usize);
-    let axis_recommendation = pipeline.axis_recommendation(grid.total_rows() as usize);
     let config = sync_config(chart.config.as_ref(), recommendation.as_ref(), &fields).config;
     let renderers =
         NativeChartRenderers::retained(&state.query_chart_renderers, id.unwrap_or(0), || {
@@ -117,7 +116,7 @@ pub(crate) fn build(
             let mut panel = AxisConfigurator::<AppState>::new(
                 slot.fields,
                 slot.config,
-                axis_recommendation.as_ref(),
+                recommendation.as_ref(),
             )
             .collapsed(collapsed)
             .on_collapsed(move |state, collapsed| {

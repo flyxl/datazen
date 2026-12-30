@@ -1,11 +1,8 @@
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 
 use datazen_ui_api::native_schema_deploy::{DeployStatus, Risk};
 use rune::{col, row, text, tok::Family, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     commands::schema_diff::wire::{
@@ -78,7 +75,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
     let copy = crate::ui::button::regular(t("schemaDiff.copySummary"), ButtonVariant::Outline)
         .icon(&ICON_COPY)
         .disabled(native.comparing_schema || picks.is_empty())
-        .on_press_tx(|s: &mut AppState, tx| {
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
             let native = &s.native_transfer;
             let summaries: Vec<_> =
                 native
@@ -131,9 +128,7 @@ pub(super) fn compare(state: &AppState, dark: bool, height: f32, narrow: bool) -
         .flex_width()
         .gap(12.0)
         .padding(16.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(
             row()
                 .w_full()
@@ -362,7 +357,7 @@ fn plan_actions(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El>) 
     let copied = crate::ui::button::extra_large(t("common.copySql"), ButtonVariant::Outline)
         .icon(&ICON_COPY)
         .disabled(native.schema_deployment.review.is_none())
-        .on_press_tx(|s: &mut AppState, tx| {
+        .on_press(|s: &mut AppState, tx: &mut rune::Tx| {
             if let Some(review) = &s.native_transfer.schema_deployment.review {
                 tx.copy(
                     review
@@ -556,7 +551,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
             );
         if form.destructive() {
             panel = panel.child(
-                TextField::new("schema-diff-confirm-text", &form.confirmation)
+                TextField::standard("schema-diff-confirm-text", &form.confirmation)
                     .height(36.0)
                     .pad_x(10.0)
                     .label("DEPLOY")

@@ -2,6 +2,7 @@
 //! Time-domain charts omit both regular and active dots. Labels are
 //! anchored at the top of the row band below the shared hit layer.
 
+use crate::ui::layout::Flexible;
 use rune::{col, el, row, text, Align, El, LineCap, Shape};
 use std::collections::BTreeSet;
 
@@ -201,7 +202,7 @@ pub fn renderer_factory<S: 'static>(
 }
 
 fn values_overlay(plan: &LineChartPlan, k: &Kit) -> El {
-    let mut overlay = row().key(VALUES_KEY).absolute(0.0, 0.0).w_full().h_full();
+    let mut overlay = row().key(VALUES_KEY).cover_parent();
     if plan.row_count == 0 || plan.series.is_empty() {
         return overlay;
     }

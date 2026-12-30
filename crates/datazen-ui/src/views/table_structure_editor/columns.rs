@@ -1,6 +1,5 @@
 use super::{
-    EditorMode, StructureEditorAccess, StructureEditorAction, StructureEditorActionFn,
-    StructureEditorVm,
+    StructureEditorAccess, StructureEditorAction, StructureEditorActionFn, StructureEditorVm,
 };
 use crate::structure_editor::StructureColumnDraft;
 use crate::views::structure_column_table::{
@@ -69,11 +68,7 @@ pub(super) fn build<S: 'static>(
         })
         .collect();
     let snapshot = table::StructureColumnTableVm {
-        mode: if vm.mode == EditorMode::Create {
-            table::EditorMode::Create
-        } else {
-            table::EditorMode::Alter
-        },
+        mode: vm.mode,
         ui_config: table::UiConfig {
             show_comment: caps.as_ref().is_some_and(|caps| caps.comment),
             ..Default::default()

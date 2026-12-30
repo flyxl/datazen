@@ -49,22 +49,16 @@
 //! * **The toast's `×` button is an icon-only kit button** whose a11y
 //!   label is `common.close`, as React's `aria-label` does.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use chrono::DateTime;
 pub use datazen_ui_api::McpApprovalDecision;
-use rune::{col, row, text, El, ScrollSpec, TextStyle};
-use rune_kit::ButtonVariant;
+use rune::ScrollSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::i18n::t;
 use crate::ui::dialog::{focused_enter, keyboard_scroll, Dialog};
-use crate::ui::kit::{kit, KitBorder};
 
 /// React `McpApprovalRequest` (`types`) — the wire shape the backend's
 /// `mcp/domain/approval.rs` sends: `camelCase`, `arguments` as raw JSON.
@@ -332,13 +326,13 @@ impl<S: 'static> McpApprovalHost<S> {
         layer: &mut Vec<El>,
     ) -> El {
         let k = kit(dark);
-        let mut root = col().key(self.key.clone()).min_w(0.0).w_full();
+        let mut root = col().key(self.key.clone()).fit_width();
         if let Some(current) = state.current() {
             self.request_dialog(&k, state, current, now_ms, layer);
         }
-        if let Some(audit_error) = state.audit_error() {
-            root = root.child(self.audit_toast(&k, audit_error));
-        }
+        root.push_some(state.audit_error(), |audit_error| {
+            self.audit_toast(&k, audit_error)
+        });
         root
     }
 
@@ -359,13 +353,11 @@ impl<S: 'static> McpApprovalHost<S> {
             body = body.child(self.sql_block(k, sql));
         }
         body = body.child(self.arguments_block(k, current));
-        if let Some(error) = state.error() {
-            body = body.child(
-                typography::error_caption(k, error.to_owned())
-                    .key(format!("{}-error", self.key))
-                    .wrap(),
-            );
-        }
+        body.push_some(state.error(), |error| {
+            typography::error_caption(k, error.to_owned())
+                .key(format!("{}-error", self.key))
+                .wrap()
+        });
         let mut panel_kit = k.clone();
         panel_kit.c.bg_base = k.c.surface_base;
         let cancel = self
@@ -475,9 +467,7 @@ impl<S: 'static> McpApprovalHost<S> {
             .max_h(max_height)
             .padding(12.0)
             .framed(k, 8.0, k.c.surface_raised)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(
                 text(content)
                     .key(format!("{key}-text"))
@@ -487,8 +477,7 @@ impl<S: 'static> McpApprovalHost<S> {
                     } else {
                         k.c.text_muted
                     })
-                    .w_full()
-                    .min_w(0.0)
+                    .fit_width()
                     .wrap(),
             );
         crate::ui::layout::flexible_stack(key.clone(), 4.0)

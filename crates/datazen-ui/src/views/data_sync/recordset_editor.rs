@@ -6,21 +6,14 @@
 //! nonempty component removes that bound. Invalid limits leave the model
 //! unchanged so the user can correct the input.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
-use rune::{col, row, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
 use crate::components::migration::recordset::{
     self, TransferRecordset, TransferRecordsetTupleBound,
 };
 pub use crate::components::migration::recordset::{BoundName, RecordsetHost};
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
@@ -100,9 +93,9 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .framed(k, k.radius.lg, k.c.surface_weak)
             .padding(12.0)
             .child(self.header(k));
-        if self.vm.recordset.is_some() {
-            root = root.child(self.editor_body(dark, k, layer));
-        }
+        root.push_if(self.vm.recordset.is_some(), || {
+            self.editor_body(dark, k, layer)
+        });
         root
     }
 
@@ -130,7 +123,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         )
         .disabled(primary_keys.is_empty());
         if let Some(action) = action.clone() {
-            toggle = toggle.on_press_tx(action);
+            toggle = toggle.on_press(action);
         }
         let toggle = toggle.build_keyed(k, key);
         let toggle = match action {
@@ -160,12 +153,10 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             body = body.child(self.scalar_editor(dark, k, layer));
         }
         body = body.child(self.limit_row(dark, k));
-        if self.vm.limit_error {
-            body = body.child(
-                typography::warning_caption(k, limit_error_text())
-                    .key("data-sync-recordset-limit-error"),
-            );
-        }
+        body.push_if(self.vm.limit_error, || {
+            typography::warning_caption(k, limit_error_text())
+                .key("data-sync-recordset-limit-error")
+        });
         body
     }
 
@@ -219,9 +210,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .child(self.tuple_component_input(dark, k, name, index, bound)),
             );
         }
-        if bound.is_some() {
-            box_el = box_el.child(self.tuple_inclusive_row(k, name));
-        }
+        box_el.push_if(bound.is_some(), || self.tuple_inclusive_row(k, name));
         box_el
     }
 
@@ -264,7 +253,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                         .get(index)
                 })
                 .unwrap_or(&initial);
-            let field = TextField::new(key.clone(), edit)
+            let field = TextField::standard(key.clone(), edit)
                 .min_width(144.0)
                 .grow()
                 .text_style(k.ty.text_xsmall)
@@ -290,7 +279,7 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             return field;
         }
         // Without a buffer binding the row still shows the model's value.
-        TextField::new(
+        TextField::standard(
             key,
             &TextEdit::new(
                 bound
@@ -432,9 +421,8 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             let edit = self.edits.as_ref().map_or(&initial, |edits| {
                 name.pick(&edits.start_edit, &edits.end_edit)
             });
-            let field = TextField::new(key, edit)
+            let field = TextField::standard(key, edit)
                 .pad_x(8.0)
-                .framed(k, k.radius.md, k.c.surface_base)
                 .min_width(144.0)
                 .grow()
                 .text_style(k.ty.text_xsmall)
@@ -487,9 +475,8 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .edits
                 .as_ref()
                 .map_or(&fallback, |edits| &edits.limit_edit);
-            let field = TextField::new("data-sync-recordset-limit", edit)
+            let field = TextField::standard("data-sync-recordset-limit", edit)
                 .pad_x(8.0)
-                .framed(k, k.radius.md, k.c.surface_base)
                 .width(144.0)
                 .text_style(k.ty.text_xsmall)
                 .placeholder(t("sync.recordsetUnbounded"))

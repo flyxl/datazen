@@ -1,11 +1,8 @@
 //! The real Dashboard's two destructive confirmations.
 
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_delete::{Error, Review, Target, Widget};
 use datazen_ui_api::{NativeDashboardBoard, NativeDashboardWidgetIdentity};
-use rune::{icon, El, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
 
 use crate::{
     i18n::t,
@@ -226,8 +223,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         move |s: &mut AppState, tx: &mut Tx| s.confirm_native_dashboard_delete(serial, tx);
     let cancel_key = format!("{key}-cancel");
     let cancel_button = footer_button(
-        crate::ui::button::regular(t("common.cancel"), ButtonVariant::GhostMuted)
-            .on_press_tx(cancel),
+        crate::ui::button::regular(t("common.cancel"), ButtonVariant::GhostMuted).on_press(cancel),
         "common.cancel",
         &k,
     )
@@ -239,14 +235,13 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let confirm_button = footer_button(
         crate::ui::button::regular(t("common.delete"), ButtonVariant::Danger)
             .disabled(prompt.error.is_some_and(|error| error != Error::SaveFailed))
-            .on_press_tx(confirm),
+            .on_press(confirm),
         "common.delete",
         &danger,
     )
     .key(confirm_key);
     let mut dialog = Dialog::new(key, t(title))
-        .open(true)
-        .open_epoch(serial)
+        .open_at(serial)
         .fit()
         // Rune paints the outline without reserving CSS border space.
         .header_pad((21.0, 18.0))

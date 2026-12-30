@@ -20,12 +20,7 @@
 //! | Cancel button | `workflow-editor-cancel` |
 //! | Save button | `save_key` (the React `saveTestId` slot) |
 
-use crate::ui::button::{self, KeyedButton};
-use rune::El;
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
 
 /// The bar's horizontal padding (`px-6` = 24pt).
 const PAD_X: f32 = 24.0;

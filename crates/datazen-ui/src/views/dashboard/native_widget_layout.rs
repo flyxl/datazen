@@ -1,9 +1,7 @@
-use crate::ui::button::KeyedButton;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_layout::{self, Placement, Request, WidgetLayout};
 use datazen_ui_api::NativeDashboardWidgetIdentity;
-use rune::{El, Key, KeyEvent, Phase, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{Key, KeyEvent, Phase};
 
 use crate::{i18n::t, state_def::AppState};
 

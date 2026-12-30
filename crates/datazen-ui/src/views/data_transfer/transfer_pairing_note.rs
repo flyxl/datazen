@@ -21,10 +21,7 @@
 // Sync window track; until they wire it in, the component tests are the
 // only callers.
 
-use rune::{col, El};
-
-use crate::i18n::t;
-use crate::ui::kit::kit;
+use crate::ui::prelude::*;
 
 /// The note builder: the reason when present, the generic word otherwise.
 pub struct TransferPairingNote {

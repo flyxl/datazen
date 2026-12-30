@@ -27,11 +27,24 @@
 //! | tab         | `<key>-tab-{id}`   |
 //! | panel       | `<key>-panel`      |
 //!
-// No `views/` caller uses this yet; it is a reusable base for later migration tasks.
 
 use crate::ui::layout::Flexible;
 use rune::{col, row, text, Color, El, Key, KeyEvent};
-use std::sync::Arc;
+use rune_kit::list_nav::NavStep;
+use std::rc::Rc;
+
+/// All horizontal tab strips wrap. Their owners decide how to move focus
+/// and which modifiers and activation keys to handle.
+pub(crate) fn tab_target(key: &Key, index: usize, len: usize) -> Option<usize> {
+    let step = match key {
+        Key::Right => NavStep::Down,
+        Key::Left => NavStep::Up,
+        Key::Home => NavStep::Home,
+        Key::End => NavStep::End,
+        _ => return None,
+    };
+    step.target(Some(index), len, true)
+}
 
 #[derive(Clone)]
 pub struct TabItem {
@@ -54,7 +67,7 @@ impl TabItem {
     }
 }
 
-type OnChange<S> = Box<dyn Fn(&mut S, String) + 'static>;
+type OnChange<S> = Rc<dyn Fn(&mut S, String)>;
 
 pub struct Tabs<S: 'static> {
     key: String,
@@ -83,7 +96,7 @@ impl<S: 'static> Tabs<S> {
     }
 
     pub fn on_change(mut self, f: impl Fn(&mut S, String) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
         self
     }
 
@@ -109,8 +122,7 @@ impl<S: 'static> Tabs<S> {
             .unwrap_or_default();
         let panel_key = format!("{}-panel", self.key);
 
-        let on_change = Arc::new(self.on_change);
-        let items = Arc::new(self.items);
+        let items = Rc::new(self.items);
 
         let mut list = row()
             .key(format!("{}-tablist", self.key))
@@ -118,19 +130,13 @@ impl<S: 'static> Tabs<S> {
             .items_center()
             .gap(4.0)
             .min_w(0.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
         if let Some(label) = &self.aria_label {
             list = list.label(label.clone());
         }
 
         for (index, item) in items.iter().enumerate() {
             let selected = index == active_index;
-            let id = item.id.clone();
-            let ids = items.clone();
-            let handler = on_change.clone();
-
             let mut tab = row()
                 .key(format!("{}-tab-{}", self.key, item.id))
                 .role("tab")
@@ -170,39 +176,27 @@ impl<S: 'static> Tabs<S> {
                 tab = tab.border(1.0, k.c.border_base);
             }
 
-            if let Some(_) = handler.as_ref() {
-                let id_press = id.clone();
-                let h_press = on_change.clone();
-                tab = tab.on_press(move |s: &mut S| {
-                    if let Some(ref f) = *h_press {
-                        f(s, id_press.clone());
-                    }
-                });
-                let ids_k = ids.clone();
-                let id_key = id.clone();
-                let h_key = on_change.clone();
-                tab = tab.on_key(move |s: &mut S, ev: &KeyEvent, _tx: &mut rune::Tx| {
-                    if ids_k.is_empty() {
-                        return false;
-                    }
-                    let len = ids_k.len();
-                    let target = match ev.key {
-                        Key::Right => Some(ids_k[(index + 1) % len].id.clone()),
-                        Key::Left => Some(ids_k[(index + len - 1) % len].id.clone()),
-                        Key::Home => Some(ids_k[0].id.clone()),
-                        Key::End => Some(ids_k[len - 1].id.clone()),
-                        Key::Enter => Some(id_key.clone()),
-                        Key::Text(ref t) if t == " " => Some(id_key.clone()),
-                        _ => None,
-                    };
-                    if let Some(next_id) = target {
-                        if let Some(ref f) = *h_key {
-                            f(s, next_id);
-                        }
-                        return true;
-                    }
-                    false
-                });
+            if let Some(change) = &self.on_change {
+                let id = item.id.clone();
+                let press = change.clone();
+                let keys = change.clone();
+                let options = items.clone();
+                tab = tab.on_press(move |s: &mut S| press(s, id.clone())).on_key(
+                    move |s: &mut S, event: &KeyEvent, _: &mut rune::Tx| {
+                        let target = match &event.key {
+                            Key::Enter => index,
+                            Key::Text(t) if t == " " => index,
+                            key => {
+                                let Some(i) = tab_target(key, index, options.len()) else {
+                                    return false;
+                                };
+                                i
+                            }
+                        };
+                        keys(s, options[target].id.clone());
+                        true
+                    },
+                );
             }
 
             list = list.child(tab);

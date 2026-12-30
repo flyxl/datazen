@@ -41,14 +41,10 @@
 //! * React interpolates JS numbers with no grouping (`{rowCount} 行`), so the
 //!   counts render as plain numbers.
 
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::typography::styled_text;
-use rune::{icon, row, text, El};
-
-use crate::i18n::t;
 use crate::icons::ICON_SQUARE;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React's `QueryPhase` union (the render slice; the transitions live with
@@ -153,10 +149,9 @@ impl<S: 'static> QueryExecutionStatus<S> {
         pub stop_key: &'static str;
     }
 
-    /// React's `onCancel` prop.
-    pub fn on_cancel(mut self, f: impl Fn(&mut S) + 'static) -> Self {
-        self.on_cancel = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// React's `onCancel` prop.
+        on_cancel(&mut S);
     }
 
     /// The strip, or `None` when React renders `null` (the `idle` phase).
@@ -179,13 +174,11 @@ impl<S: 'static> QueryExecutionStatus<S> {
             // React's `shrink-0`: the strip never gives way to its siblings.
             .shrink();
 
-        if active {
-            strip = strip.child(
-                Spinner::new("query-execution-status-spinner")
-                    .size(SpinnerSize::Sm)
-                    .build(dark),
-            );
-        }
+        strip.push_if(active, || {
+            Spinner::new("query-execution-status-spinner")
+                .size(SpinnerSize::Sm)
+                .build(dark)
+        });
 
         strip = strip.child(
             text(t(vm.phase.label_key()))
@@ -194,38 +187,32 @@ impl<S: 'static> QueryExecutionStatus<S> {
                 .color(c.text_muted),
         );
 
-        if let Some(elapsed) = vm.elapsed_ms {
-            strip = strip.child(
-                styled_text(format!("{elapsed} ms"), k.ty.small, c.text_muted)
-                    .key("query-execution-status-elapsed"),
-            );
-        }
+        strip.push_some(vm.elapsed_ms, |elapsed| {
+            styled_text(format!("{elapsed} ms"), k.ty.small, c.text_muted)
+                .key("query-execution-status-elapsed")
+        });
 
-        if let Some(rows) = vm.row_count {
-            strip = strip.child(
-                styled_text(
-                    format!("{rows} {}", t("common.rows")),
-                    k.ty.small,
-                    c.text_muted,
-                )
-                .key("query-execution-status-rows"),
-            );
-        }
+        strip.push_some(vm.row_count, |rows| {
+            styled_text(
+                format!("{rows} {}", t("common.rows")),
+                k.ty.small,
+                c.text_muted,
+            )
+            .key("query-execution-status-rows")
+        });
 
-        if let Some(affected) = vm.affected_rows {
-            strip = strip.child(
-                styled_text(
-                    format!("{affected} {}", t("query.affectedRows")),
-                    k.ty.small,
-                    c.text_muted,
-                )
-                .key("query-execution-status-affected"),
-            );
-        }
+        strip.push_some(vm.affected_rows, |affected| {
+            styled_text(
+                format!("{affected} {}", t("query.affectedRows")),
+                k.ty.small,
+                c.text_muted,
+            )
+            .key("query-execution-status-affected")
+        });
 
-        if active && self.show_cancel {
-            strip = strip.child(self.stop_button(&k, can_cancel));
-        }
+        strip.push_if(active && self.show_cancel, || {
+            self.stop_button(&k, can_cancel)
+        });
 
         // The honest note while a run is going and the driver cannot stop it.
         if active && vm.cancel_capability != CancelCapability::Supported {
@@ -278,10 +265,7 @@ impl<S: 'static> QueryExecutionStatus<S> {
         if can_cancel {
             // A disabled control is not focusable and has no press path.
             button = button.focusable(true).focus_ring(2.0, 2.0, c.border_focus);
-            if let Some(on_cancel) = &self.on_cancel {
-                let on_cancel = Rc::clone(on_cancel);
-                button = button.on_press(move |s: &mut S| on_cancel(s));
-            }
+            button = button.on_optional_press(&self.on_cancel);
         }
 
         button

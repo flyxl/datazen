@@ -1,21 +1,16 @@
-use crate::i18n::t;
 use crate::icons::{
     ICON_ALERT_TRIANGLE, ICON_BOOK_OPEN, ICON_CLOCK, ICON_HISTORY, ICON_PENCIL, ICON_WAND_SPARKLES,
 };
 use crate::state_def::AppState;
 use crate::ui::banner::{Banner, BannerVariant};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
 use crate::ui::menu::{self, Item};
+use crate::ui::prelude::*;
 use crate::ui::spinner::{Spinner, SpinnerSize};
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
 use crate::views::workflow::history_section::{HistoryListSlots, WorkflowHistoryList};
 use crate::views::workflow::page_model::{
     WorkflowListItem, WorkflowRowMenuAction, WorkflowSideTab,
 };
-use rune::{col, el, icon, row, text, Color, El, PointerPress, ScrollSpec, TextStyle};
-use rune_kit::Kit;
+use rune::{el, Color, PointerPress, ScrollSpec};
 
 /// The toolbar's `border-b border-edge px-3 py-2` (the embedded branch).
 const TOOLBAR_PAD_X: f32 = 12.0;
@@ -101,7 +96,7 @@ fn toolbar_icon_button(
         .radius(crate::ui::BUTTON_RADIUS)
         .hover(k.c.hover)
         .child(icon(glyph, TOOLBAR_ICON).color(k.c.text_muted))
-        .on_press_tx(on_press)
+        .on_press(on_press)
 }
 
 // ── the sidebar ──────────────────────────────────────────────────────────────
@@ -188,9 +183,7 @@ pub(super) fn workflow_sidebar(
                 }
             })
             .build(k);
-        if let Some(banner) = banner {
-            sidebar = sidebar.child(banner);
-        }
+        sidebar.extend_children(banner);
     }
 
     // React: `flex-1 overflow-y-auto` — the list scrolls its own column.
@@ -208,9 +201,7 @@ pub(super) fn workflow_sidebar(
     };
     sidebar.child(
         layout::vertical_pane("workflow-sidebar-scroll")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .child(list),
     )
 }
@@ -429,14 +420,12 @@ fn workflow_row(
             .shrink()
             .truncate(),
     );
-    if workflow.scheduled {
-        name_row = name_row.child(
-            icon(&ICON_CLOCK, 12.0)
-                .key(format!("{row_widget_key}-scheduled"))
-                .color(k.c.text_accent)
-                .shrink(),
-        );
-    }
+    name_row.push_if(workflow.scheduled, || {
+        icon(&ICON_CLOCK, 12.0)
+            .key(format!("{row_widget_key}-scheduled"))
+            .color(k.c.text_accent)
+            .shrink()
+    });
     let mut body = layout::split_column(format!("{row_widget_key}-body"))
         .shrink()
         .child(name_row);

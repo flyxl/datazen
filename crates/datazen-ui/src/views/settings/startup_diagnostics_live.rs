@@ -1,20 +1,16 @@
 //! Optional Linux startup recorder consent. Neither rendering nor a read saves consent.
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
+#[cfg(test)]
+use crate::types::Section;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::{
     NativeStartupDiagnosticsStatus as Status, NativeStartupDiagnosticsWrite as Write,
 };
-use rune::{
-    row,
-    tok::{self},
-    El, Key, Mods,
-};
-use rune_kit::ButtonVariant;
+use rune::{tok, Key, Mods};
 
 use super::settings_ui::{toggle_row, ToggleRow};
-use crate::{i18n::t, state_def::AppState, types::Section, ui::kit::kit};
+use crate::{i18n::t, state_def::AppState, ui::kit::kit};
 
 const PANEL: &str = "settings-startup-diagnostics";
 const TOGGLE: &str = "settings-startup-diagnostics-save";
@@ -55,8 +51,7 @@ impl Panel {
 }
 
 fn owns(state: &AppState, revision: u64) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "logging"
+    state.in_settings_section("logging")
         && state.settings_content.native_startup_diagnostics.revision == revision
 }
 
@@ -126,13 +121,7 @@ pub(super) fn view(
             toggle_row(
                 &k,
                 layer,
-                ToggleRow {
-                    key: TOGGLE.into(),
-                    label,
-                    hint: None,
-                    checked: !enabled,
-                    disabled: false,
-                },
+                ToggleRow::new(TOGGLE, label, !enabled),
                 Rc::new(move |state, next| choose(state, revision, &token, next)),
             )
             .on_key(move |state: &mut AppState, event, tx| {

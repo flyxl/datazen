@@ -3,25 +3,17 @@
 //! mapping table/warnings, and the conflict-strategy / commit-mode settings.
 //! Preview, progress and result live in [`super::preview`].
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use rune::{col, icon, row, text, tok, El, ScrollSpec, TextCase};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::{tok, ScrollSpec, TextCase};
 
 use super::{
     emit, make_select, Delimiter, EmptyUnquotedAs, ImportAction, ImportActionFn, ImportDialogVm,
     ImportVmFn, MappingMode, OpenSelect, ROOT, SAMPLE_ROWS,
 };
 use crate::components::connection::connection_import_fields::import_file_display_name;
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_FILE_TEXT, ICON_LOADER2};
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::focused_enter;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
 
 /// React's `IMPORT_ENCODINGS` (`lib/importData.ts`).
@@ -246,22 +238,18 @@ pub fn build_target_and_mapping<S: 'static>(
         build_target_controls(vm, on_action, vm_edit, target_field, dark, layer),
     );
 
-    if vm.targets.loading {
-        section = section.child(
-            layout::control_group(format!("{ROOT}-loading-targets"), 8.0)
-                .child(icon(&ICON_LOADER2, 12.0))
-                .child(text(t("import.loadingTargets")).color(k.c.text_weak)),
-        );
-    }
-    if !vm.targets.error.is_empty() {
-        section = section.child(
-            CopyableError::new(
-                format!("{ROOT}-load-targets-error"),
-                t("import.loadTargetsFailed").replace("{message}", &vm.targets.error),
-            )
-            .build::<S>(k),
-        );
-    }
+    section.push_if(vm.targets.loading, || {
+        layout::control_group(format!("{ROOT}-loading-targets"), 8.0)
+            .child(icon(&ICON_LOADER2, 12.0))
+            .child(text(t("import.loadingTargets")).color(k.c.text_weak))
+    });
+    section.push_if(!vm.targets.error.is_empty(), || {
+        CopyableError::new(
+            format!("{ROOT}-load-targets-error"),
+            t("import.loadTargetsFailed").replace("{message}", &vm.targets.error),
+        )
+        .build::<S>(k)
+    });
 
     if let (Some(plan), Some(targets)) = (vm.mapping_plan(), vm.targets.columns.as_ref()) {
         section = section.child(build_mapping_table(
@@ -329,15 +317,13 @@ pub fn build_target_and_mapping<S: 'static>(
         ));
     }
     if let Some(plan) = vm.mapping_plan() {
-        if !plan.unmapped.is_empty() {
-            section = section.child(
-                typography::caption(
-                    k,
-                    t("import.unmappedColumns").replace("{columns}", &plan.unmapped.join(", ")),
-                )
-                .wrap(),
-            );
-        }
+        section.push_if(!plan.unmapped.is_empty(), || {
+            typography::caption(
+                k,
+                t("import.unmappedColumns").replace("{columns}", &plan.unmapped.join(", ")),
+            )
+            .wrap()
+        });
     }
     section
 }
@@ -359,7 +345,7 @@ fn build_target_controls<S: 'static>(
         target_field.unwrap_or_else(|| {
             if vm.table_options.is_empty() {
                 let mut field =
-                    TextField::new(format!("{ROOT}-target-table"), &vm.target_table_edit)
+                    TextField::standard(format!("{ROOT}-target-table"), &vm.target_table_edit)
                         .width(224.0)
                         .placeholder(t("import.tableNamePlaceholder"));
                 if let Some(vm_edit) = vm_edit.clone() {
@@ -426,9 +412,7 @@ fn build_mapping_table<S: 'static>(
         .border(1.0, k.c.border_muted)
         .radius(6.0)
         .max_h(224.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
     table = table.child(
         layout::full_row(format!("{ROOT}-mapping-header"))
             .h(28.0)

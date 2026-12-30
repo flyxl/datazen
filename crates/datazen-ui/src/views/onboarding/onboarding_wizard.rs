@@ -482,9 +482,7 @@ impl<S: 'static> OnboardingWizard<S> {
             .pt(40.0)
             .px(48.0)
             .pb(32.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }) // overflow-y-auto
+            .scroll(ScrollSpec::default()) // overflow-y-auto
             .child(step_seat);
 
         let mut body = layout::pane("onboarding-wizard-body").child(content);

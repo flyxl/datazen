@@ -60,13 +60,10 @@
 //! maps to −0.025em in points; the radial radius is nominal for the
 //! default window.
 
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text, Color, El, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::Color;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CONNECTIONS, ICON_DASHBOARDS, ICON_DOWNLOAD, ICON_SPARKLES};
-use crate::ui::kit::kit;
 use crate::ui::palette;
 
 use super::onboarding_layout::chrome_text;

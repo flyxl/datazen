@@ -54,15 +54,13 @@
 //!   prop seeds each block's dialect select; unknown values fall back to
 //!   PostgreSQL there, exactly as the `AiCodeBlockProps` port does.
 
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, El, LoopSpec, Span, Tx};
-use rune_kit::Kit;
+use rune::{LoopSpec, Span};
 
 use super::ai_code_block::AiCodeBlock;
 use super::ai_code_block_state::{AiCodeBlockProps, AiCodeBlockState, SqlDialect};
-use crate::ui::kit::kit;
 
 /// React `MessageSegment` (`lib/aiMessageBlocks.ts`): alternating text and
 /// fenced-code segments, in order.
@@ -665,7 +663,7 @@ impl<S: 'static> AiMessageContent<S> {
     pub fn build(self, slots: &[AiCodeBlockState], dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let segments = parse_message_segments(&self.content);
-        let mut root = col().key(self.key.clone()).min_w(0.0).w_full();
+        let mut root = col().key(self.key.clone()).fit_width();
         if self.is_streaming {
             root = root.looping(LoopSpec::opacity(2.0, 0.0, 0.5, 1.0));
         }
@@ -683,7 +681,7 @@ impl<S: 'static> AiMessageContent<S> {
                     // React's per-segment wrapper `div.ai-markdown`; the
                     // segment index keeps sibling containers unique.
                     let key = format!("{}-text-{}", self.key, seg_n);
-                    let mut text_col = col().key(key).min_w(0.0).w_full().gap(4.0);
+                    let mut text_col = col().key(key).fit_width().gap(4.0);
                     for (block_n, block) in parse_blocks(trimmed).into_iter().enumerate() {
                         text_col = text_col.child(self.block_el(&k, block, block_n));
                     }

@@ -24,11 +24,9 @@
 //!
 //! All colours and fonts come from `kit(dark)`; no raw `oklch`, no recharts.
 
-use rune::{icon, text, El};
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::ICON_CHART_COLUMN;
-use crate::ui::kit::kit;
 
 /// Root pane, React's `flex flex-1 flex-col items-center justify-center`.
 pub const EMPTY_KEY: &str = "chart-empty-state";
@@ -93,9 +91,7 @@ impl ChartEmptyState {
         let k = kit(dark);
         let muted = k.c.text_muted; // React `text-fg-muted`
         crate::ui::layout::full_column(EMPTY_KEY)
-            .grow(1.0)
-            .min_w(0.0)
-            .min_h(0.0)
+            .flex_pane()
             .items_center()
             .justify_center()
             .gap(GAP)

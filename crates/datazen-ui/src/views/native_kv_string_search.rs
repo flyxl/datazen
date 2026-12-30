@@ -17,12 +17,11 @@ use datazen_ui_api::{
     NativeKvStringSearchRequest as Request,
 };
 use rune::{
-    col, row, text,
     tok::{self, type_},
-    El, Key, Mods, TextEdit, Tx,
+    Key, Mods, TextEdit, Tx,
 };
 
-use super::{control, AppState, KvWorkbench, TextField};
+use super::{control, AppState, KvWorkbench};
 
 const QUERY: &str = "native-kv-value-query";
 const MAX_HITS: usize = 2048;

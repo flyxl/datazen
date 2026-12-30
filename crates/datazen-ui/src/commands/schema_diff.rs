@@ -20,12 +20,7 @@ pub const DESTRUCTIVE_CONFIRM_TOKEN: &str = "DEPLOY";
 /// React `planHasDestructive`: any statement whose risk is `destructive` or
 /// `rewrite`.
 pub fn plan_has_destructive(plan: &SchemaDiffPlanVm) -> bool {
-    plan.statements.iter().any(|s| {
-        matches!(
-            s.risk,
-            StatementRiskVm::Destructive | StatementRiskVm::Rewrite
-        )
-    })
+    plan.statements.iter().any(|s| s.risk.is_risky())
 }
 
 /// React `dialectSupportsTransactionalDdl`: postgresql / postgres / sqlite

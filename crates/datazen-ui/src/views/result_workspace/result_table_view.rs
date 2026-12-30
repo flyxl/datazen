@@ -2,6 +2,7 @@
 
 pub(crate) mod cells;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{icon, row, text, tok, El};
 
@@ -78,9 +79,7 @@ pub(crate) fn mount(
         && rune::memo::layout_size("result-table-view").is_some_and(|[_, height]| {
             height - find_height < data_grid::query_result_viewport_floor(state, dark) + 32.0
         });
-    let mut content = layout::pane("result-grid-scroll").scroll(rune::ScrollSpec {
-        stick_bottom: false,
-    });
+    let mut content = layout::scroll_pane("result-grid-scroll");
     if prioritize_grid {
         content = content
             .child(body)
@@ -186,6 +185,6 @@ fn result_status_bar(
                 .truncate()
                 .help(t(reason))
         }))
-        .child(row().grow(1.0).min_w(0.0))
+        .child(row().flex_width())
         .children(native_result_find::toggle(state, dark))
 }

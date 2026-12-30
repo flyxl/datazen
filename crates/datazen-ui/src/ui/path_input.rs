@@ -16,6 +16,7 @@
 //! | browse  | `{key}-browse`  |
 
 use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -26,6 +27,27 @@ use rune_kit::{ButtonVariant, State};
 use crate::icons::ICON_FOLDER_OPEN;
 use crate::ui::field::TextField;
 use crate::ui::kit::kit;
+
+/// Shared by the full PathInput and directory rows with an optional browse action.
+pub(crate) fn path_field<'a>(
+    key: impl Into<String>,
+    edit: &'a TextEdit,
+    height: f32,
+    dark: bool,
+    error: bool,
+) -> TextField<'a> {
+    let c = &kit(dark).c;
+    let field = TextField::standard(key, edit)
+        .height(height)
+        .pad_x(12.0)
+        .grow()
+        .min_width(0.0);
+    if error {
+        field.fill(c.danger.bg).border(1.0, c.danger.border)
+    } else {
+        field
+    }
+}
 
 /// Marker: the browse picker has not been provided yet.
 pub struct NeedsBrowse;
@@ -121,25 +143,13 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
         let k = kit(dark);
         let c = &k.c;
 
-        let fill = if self.error {
-            c.danger.bg
-        } else {
-            c.surface_base
-        };
-        let mut field = TextField::new(format!("{}-input", self.key), self.edit)
-            .height(self.height)
-            .pad_x(10.0)
-            .radius(6.0)
-            .fill(fill)
-            .grow()
-            .min_width(0.0);
-
-        let border_color = if self.error {
-            c.danger.border
-        } else {
-            c.border_muted
-        };
-        field = field.border(1.0, border_color);
+        let mut field = path_field(
+            format!("{}-input", self.key),
+            self.edit,
+            self.height,
+            dark,
+            self.error,
+        );
 
         if let Some(ph) = &self.placeholder {
             field = field.placeholder(ph.clone());
@@ -164,13 +174,23 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
                 .key(format!("{}-input", self.key))
                 .h(32.0)
                 .w_full()
-                .grow(1.0)
-                .min_w(0.0)
-                .px(10.0)
-                .radius(6.0)
+                .flex_width()
+                .px(12.0)
+                .radius(super::field::FIELD_RADIUS)
                 .center_y()
-                .fill(fill)
-                .border(1.0, border_color)
+                .fill(if self.error {
+                    c.danger.bg
+                } else {
+                    c.surface_raised_base
+                })
+                .border(
+                    1.0,
+                    if self.error {
+                        c.danger.border
+                    } else {
+                        c.border_base
+                    },
+                )
                 .child(styled_text(display, rune::tok::type_::LABEL, text_color));
             if let Some(label) = &self.label {
                 e = e.label(label.clone());
@@ -199,7 +219,7 @@ impl<'a, S: 'static> PathInput<'a, S, HasBrowse<S>> {
             browse = browse.state(State::Disabled).disabled(true);
         } else {
             let on_browse = on_browse.clone();
-            browse = browse.on_press_tx(move |s: &mut S, tx: &mut rune::Tx| {
+            browse = browse.on_press(move |s: &mut S, tx: &mut rune::Tx| {
                 on_browse(s, tx);
             });
         }

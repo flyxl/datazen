@@ -50,23 +50,17 @@
 // `CreateSchemaDialog` wiring task; until then the view is exercised by
 // `tests/admin_create_dialog.rs` only.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
 use rune::tok::Family;
 use rune::TextEdit;
-use rune::{col, row, El, Key, KeyEvent, TextStyle, Tx};
-use rune_kit::ButtonVariant;
+use rune::{Key, KeyEvent};
 
 use super::admin_create_dialog::AdminCreateDialogState;
-use crate::i18n::t;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, primary_kit};
+use crate::ui::kit::primary_kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// Panel max width (React's `max-w-md`).
@@ -129,11 +123,9 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
 
         let close_host = Rc::clone(host);
         Dialog::new("admin-create-dialog", title.clone())
-            .open(true)
-            .open_epoch(state.open_epoch())
+            .open_at(state.open_epoch())
             .width(PANEL_WIDTH)
-            .fit()
-            .body_max_height(BODY_MAX_HEIGHT)
+            .fit_body(BODY_MAX_HEIGHT)
             .footer_height(61.0)
             .on_close(move |state: &mut S| close_host(state).close())
             .child(body)
@@ -160,11 +152,10 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         // its inner input where no caller can set it — so the first
         // layout after an open consumes the state's one-shot request and
         // focuses the field by key instead (see the state module docs).
-        let field = TextField::new("admin-create-name-input", state.name_edit_ref())
+        let field = TextField::standard("admin-create-name-input", state.name_edit_ref())
             .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
             .pad_x(12.0)
-            .framed(k, 9.0, k.c.surface_raised_base)
             .placeholder(state.config().name_placeholder.clone())
             .on_edit(move |state: &mut S| edit_host(state).name_edit())
             .on_submit(move |state: &mut S, _tx: &mut Tx| {
@@ -202,11 +193,10 @@ impl<'a, S: 'static> AdminCreateDialog<'a, S> {
         let field_name = field.name.clone();
         let empty = TextEdit::new(String::new());
         let edit = state.optional_edit_ref(&field.name).unwrap_or(&empty);
-        let mut input = TextField::new(format!("admin-create-field-{field_name}"), edit)
+        let mut input = TextField::standard(format!("admin-create-field-{field_name}"), edit)
             .text_style(FIELD_TEXT)
             .height(FIELD_HEIGHT)
             .pad_x(12.0)
-            .framed(k, 9.0, k.c.surface_raised_base)
             .on_edit(move |state: &mut S| edit_host(state).optional_edit(&field_name));
         if let Some(placeholder) = field.placeholder() {
             input = input.placeholder(placeholder.to_string());

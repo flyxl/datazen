@@ -40,25 +40,20 @@
 //! All colours, type and radii come from the kit palette; there are no raw
 //! colour literals here.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::TextEdit;
+use rune_kit::{IconButton, IconButtonVariant};
 
 use crate::components::history::history_filter_bar::HistoryStatus;
 use crate::components::history::{
     HistoryConnectionOption, HistoryEntryAction, HistoryEntryCard, HistoryEntryVm,
     HistoryFilterBar, HistoryFilterOpen, HistoryQueryState, HistoryRange, HistorySort,
 };
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_CLOCK, ICON_TRASH, ICON_X};
 use crate::ui::banner::Banner;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 
 /// One paged row plus the connection id React uses for the display name.
 #[derive(Clone, Debug)]
@@ -89,7 +84,7 @@ impl Default for HistoryPageVm {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// Everything the dialog renders, kept in the app state `S` and projected here.
     #[derive(Clone, Debug)]
     pub struct GlobalHistoryVm {
@@ -225,8 +220,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
         let key = self.key;
         let mut dialog = Dialog::new(key, t("query.historyTitle"))
-            .open(true)
-            .open_epoch(self.vm.open_epoch)
+            .open_at(self.vm.open_epoch)
             .width(768.0)
             .fill_height()
             .max_height(if self.compact_connections_panel {
@@ -357,14 +351,12 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
     fn notice_bar(&self, k: &Kit, notice: &str) -> El {
         let key = self.key;
-        let mut dismiss = IconButton::new(&ICON_X)
+        let dismiss = IconButton::new(&ICON_X)
             .variant(IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .label(t("common.close"))
-            .build_keyed(k, format!("{key}-notice-dismiss"));
-        if let Some(handler) = self.callbacks.on_dismiss_notice.clone() {
-            dismiss = dismiss.on_press(move |s: &mut S| handler(s));
-        }
+            .build_keyed(k, format!("{key}-notice-dismiss"))
+            .on_optional_press(&self.callbacks.on_dismiss_notice);
         row()
             .key(format!("{key}-notice"))
             .role(match self.vm.notice_key {
@@ -406,10 +398,8 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .filter(|row| self.vm.selected.iter().any(|id| id == &row.entry.id))
             .count();
 
-        let mut select_all = button::small(t("query.historySelectAll"), ButtonVariant::Ghost);
-        if let Some(toggle) = self.callbacks.on_toggle_all.clone() {
-            select_all = select_all.on_press(move |s: &mut S| toggle(s));
-        }
+        let select_all = button::small(t("query.historySelectAll"), ButtonVariant::Ghost)
+            .on_optional_press(&self.callbacks.on_toggle_all);
 
         let export_label = if selected_count > 0 {
             t("query.historyExportSelected").replace("{count}", &selected_count.to_string())
@@ -420,7 +410,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             .disabled(selected_count == 0 || self.export_busy)
             .help(t("query.historyExport"));
         if let Some(handler) = self.export.clone() {
-            export = export.on_press_tx(move |s: &mut S, tx| handler(s, tx));
+            export = export.on_press(move |s: &mut S, tx: &mut rune::Tx| handler(s, tx));
         }
 
         layout::flexible_row(format!("{key}-selection-bar"))
@@ -442,11 +432,11 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
             let mut confirm = button::small(t("query.historyConfirm"), ButtonVariant::Danger)
                 .disabled(self.callbacks.on_confirm_clear_tx.is_none());
             if let Some(handler) = self.callbacks.on_confirm_clear_tx.clone() {
-                confirm = confirm.on_press_tx(move |s: &mut S, tx| handler(s, tx));
+                confirm = confirm.on_press(move |s: &mut S, tx: &mut rune::Tx| handler(s, tx));
             }
             let mut cancel = button::small(t("query.historyCancel"), ButtonVariant::Ghost);
             if let Some(handler) = self.callbacks.on_cancel_clear_tx.clone() {
-                cancel = cancel.on_press_tx(move |s: &mut S, tx| handler(s, tx));
+                cancel = cancel.on_press(move |s: &mut S, tx: &mut rune::Tx| handler(s, tx));
             }
             layout::control_group(format!("{key}-clear-confirm-row"), 4.0)
                 .child(
@@ -456,12 +446,10 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 .child(confirm.build_keyed(k, format!("{key}-clear-confirm")))
                 .child(cancel.build_keyed(k, format!("{key}-clear-cancel")))
         } else {
-            let mut clear = button::small(t("query.historyClear"), ButtonVariant::Ghost)
+            let clear = button::small(t("query.historyClear"), ButtonVariant::Ghost)
                 .icon(&ICON_TRASH)
-                .help(t("query.historyClearTitle"));
-            if let Some(handler) = self.callbacks.on_clear.clone() {
-                clear = clear.on_press(move |s: &mut S| handler(s));
-            }
+                .help(t("query.historyClearTitle"))
+                .on_optional_press(&self.callbacks.on_clear);
             clear.build_keyed(k, format!("{key}-clear"))
         }
     }
@@ -473,9 +461,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
         let mut list = layout::flexible_stack(format!("{key}-list"), 8.0)
             .max_h(360.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
 
         if let Some(error) = self.vm.error_key.map(t).or(self.vm.error.as_deref()) {
             let message = if error.is_empty() {

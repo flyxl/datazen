@@ -3,6 +3,7 @@ use super::{
     console_completions, control, event, terminal_submit, tool_input, AppState, KvTool,
     KvWorkbench, TextEdit,
 };
+use crate::ui::layout::Flexible;
 use rune::{row, text, tok::Theme, El};
 
 pub(super) fn view(
@@ -150,8 +151,7 @@ pub(super) fn view(
                 text("Enter: run · ↑/↓: history · Tab: complete")
                     .key("native-kv-console-shortcuts")
                     .color(kit.c.text_muted)
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .wrap(),
             )
             .child(

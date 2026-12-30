@@ -1,6 +1,5 @@
 //! Shared field inference, recommendations and transforms for native result charts.
 use super::{
-    axis_configurator::AxisRecommendation,
     chart_canvas::{ChartConfig, ChartField, ChartValue},
     chart_view::{
         ChartPipeline, ChartRecommendation, StatementCell, StatementResult, TransformResult,
@@ -45,12 +44,6 @@ impl NativeChartPipeline {
             },
         ))
     }
-
-    pub(crate) fn axis_recommendation(&self, row_count: usize) -> Option<AxisRecommendation> {
-        recommend_chart(&self.0, row_count).map(|recommendation| AxisRecommendation {
-            reason: recommendation.reason.to_owned(),
-        })
-    }
 }
 
 impl ChartPipeline for NativeChartPipeline {
@@ -59,14 +52,7 @@ impl ChartPipeline for NativeChartPipeline {
     }
 
     fn recommend(&self, _: &[ChartField], row_count: usize) -> Option<ChartRecommendation> {
-        let rec = recommend_chart(&self.0, row_count)?;
-        Some(ChartRecommendation {
-            chart_type: rec.chart_type,
-            x_axis: rec.xAxis,
-            y_axes: rec.yAxes,
-            group_by: rec.group_by,
-            aggregation: rec.aggregation,
-        })
+        recommend_chart(&self.0, row_count)
     }
 
     fn transform(&self, result: &StatementResult, config: &ChartConfig) -> TransformResult {

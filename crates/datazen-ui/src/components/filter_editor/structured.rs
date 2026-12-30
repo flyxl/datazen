@@ -1,6 +1,5 @@
 use super::*;
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
 impl<'a, S: 'static> FilterEditor<'a, S> {
     /// The structured pane: the logic row (the and/or toggles, the
@@ -52,9 +51,8 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
                 if per_condition_logic {
                     toggle = toggle.help(t("filter.globalLogicDisabledHint"));
                 }
-            } else if let Some(on_logic_change) = &self.callbacks.on_logic_change {
-                let on_logic_change = Rc::clone(on_logic_change);
-                toggle = toggle.on_press(move |s: &mut S| on_logic_change(s, connector));
+            } else {
+                toggle = toggle.on_optional_press_with(&self.callbacks.on_logic_change, &connector);
             }
             toggles = toggles.child(toggle);
         }
@@ -80,25 +78,21 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
 
         // The right-aligned group (React's `ml-auto`): a grow filler
         // pushes it to the row's right edge.
-        row_el = row_el.child(row().key("filter-actions-spacer").grow(1.0).min_w(0.0));
+        row_el = row_el.child(row().key("filter-actions-spacer").flex_width());
         let mut right = row().key("filter-actions").gap(6.0).shrink();
-        if let Some(on_export) = &self.callbacks.on_export_filtered {
-            right = right.child(small_ghost_button(
+        right.push_some(self.callbacks.on_export_filtered.as_ref(), |on_export| {
+            small_ghost_button(
                 k,
                 "filter-export-filtered",
                 Some(&ICON_DOWNLOAD),
                 t("filter.exportFiltered"),
                 self.loading,
                 Some(Rc::clone(on_export)),
-            ));
-        }
-        if let Some(on_preview) = &self.callbacks.on_preview_sql {
-            right = right.child(preview_sql_button(
-                dark,
-                self.loading,
-                Rc::clone(on_preview),
-            ));
-        }
+            )
+        });
+        right.push_some(self.callbacks.on_preview_sql.as_ref(), |on_preview| {
+            preview_sql_button(dark, self.loading, Rc::clone(on_preview))
+        });
         right = right.child(small_ghost_button(
             k,
             "filter-collapse",
@@ -181,9 +175,7 @@ impl<'a, S: 'static> FilterEditor<'a, S> {
             .items_start()
             .gap(6.0)
             .max_h(76.0);
-        if let Some(banner) = error_banner("filter-error", self.apply_error, &k) {
-            list = list.child(banner);
-        }
+        list.extend_children(error_banner("filter-error", self.apply_error, &k));
         if let Some(incomplete) = self.incomplete() {
             let message = t("filter.errorIncomplete").replacen("{column}", &incomplete.column, 1);
             if let Some(banner) = error_banner("filter-incomplete-error", Some(&message), &k) {

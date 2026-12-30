@@ -1,10 +1,8 @@
 //! Real Native saved inventory only. Do not mount the full editor before its
 //! process/config controls have a corresponding host capability.
-use crate::ui::button::KeyedButton;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use datazen_ui_api::{NativeMcpClientInventoryError, NativeMcpRuntimeSupport};
 use rune::tok::{self, type_};
-use rune::El;
 
 use crate::{i18n::t, AppState};
 
@@ -38,15 +36,10 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
                 }
             }
             body = body.child(super::section_title(t("mcpClient.savedConfigs"), theme));
-            if inventory.saved.is_empty() {
-                body = body.child(note(
-                    "mcp-client-inventory-empty",
-                    "mcpClient.noSavedConfigs",
-                ));
-            }
-            if editable {
-                body = body.child(super::mcp_stdio_editor::add_button(dark));
-            }
+            body.push_if(inventory.saved.is_empty(), || {
+                note("mcp-client-inventory-empty", "mcpClient.noSavedConfigs")
+            });
+            body.push_if(editable, || super::mcp_stdio_editor::add_button(dark));
             for saved in &inventory.saved {
                 body = body.child(
                     crate::ui::typography::label(theme, saved.display_name.clone())
@@ -80,18 +73,14 @@ pub(super) fn view(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     ) {
         let refresh = rune_kit::Button::new(t("connWin.refresh"))
             .on_press(|state: &mut AppState| {
-                if state.active == crate::types::Section::Settings
-                    && state.settings_section() == "mcpClient"
-                {
+                if state.in_settings_section("mcpClient") {
                     super::mcp_client_live::enter(state);
                 }
             })
             .build_keyed(crate::ui::kit::kit(dark), "mcp-client-inventory-refresh");
         body = body.child(rune::row().child(refresh));
     }
-    if editable {
-        body = body.child(super::mcp_stdio_editor::view(state, dark));
-    }
+    body.push_if(editable, || super::mcp_stdio_editor::view(state, dark));
     body
 }
 

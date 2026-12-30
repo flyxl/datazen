@@ -45,18 +45,12 @@
 //! | error (either step, React's `data-testid`) | `extension-install-error` |
 //! | footer back / confirm / cancel | `extension-install-back`, `extension-install-confirm`, `extension-install-cancel` |
 
-use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::ui::badge::Badge;
-use crate::ui::button::{self, KeyedButton};
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::views::wapps::permission_labels::wapp_permission_label;
-use rune::{text, El, Tx};
-use rune_kit::ButtonVariant;
 
 /// React's `InstallStep`: `'select' | 'review'`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -151,7 +145,7 @@ pub fn install_wapp_dialog(state: &AppState, dark: bool) -> Dialog {
                     .disabled(state.install_wapp_installing)
                     .build_keyed(k, "extension-install-back")
                     .focus_highlight(k.c.hover)
-                    .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+                    .on_press(move |state: &mut AppState, tx: &mut Tx| {
                         if chooser_current(state, epoch)
                             && state.install_wapp_step == InstallWappStep::Review
                             && !state.install_wapp_installing
@@ -246,7 +240,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         .disabled(state.install_wapp_inspecting)
         .build_keyed(k, "extension-install-browse-zip")
         .focus_highlight(k.c.hover)
-        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+        .on_press(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
                 && (state.install_wapp_step != InstallWappStep::Review
                     || state.install_wapp_preview.is_none())
@@ -267,7 +261,7 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         .disabled(state.install_wapp_inspecting || state.desktop.wapp_listing_is_read_only())
         .build_keyed(k, "extension-install-browse-folder")
         .focus_highlight(k.c.hover)
-        .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+        .on_press(move |state: &mut AppState, tx: &mut Tx| {
             if chooser_current(state, epoch)
                 && (state.install_wapp_step != InstallWappStep::Review
                     || state.install_wapp_preview.is_none())
@@ -277,13 +271,11 @@ fn install_wapp_select_body(state: &AppState, dark: bool) -> El {
         }),
     );
     body = body.child(picks);
-    if let Some(error) = state.install_wapp_error.clone() {
-        body = body.child(
-            CopyableError::new("extension-install-error", error)
-                .copy_button(true)
-                .build::<AppState>(k),
-        );
-    }
+    body.push_some(state.install_wapp_error.clone(), |error| {
+        CopyableError::new("extension-install-error", error)
+            .copy_button(true)
+            .build::<AppState>(k)
+    });
     body
 }
 

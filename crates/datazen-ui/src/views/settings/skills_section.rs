@@ -52,17 +52,13 @@
 // skills_section slot mounts it); this crate's tests are the callers
 // meanwhile.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
 use datazen_ui_api::{AiSkillSource, AiSkillSummary, AiSkillsSettings, DEFAULT_AI_SKILLS_SETTINGS};
-use rune::{icon, row, El, TextEdit, TextStyle};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
 use super::settings_ui::{section_title, toggle_row, ToggleRow as ToggleRowSpec};
-use crate::i18n::t;
 use crate::icons::ICON_REFRESH;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Checkbox;
@@ -70,11 +66,7 @@ use crate::ui::toggle::Checkbox;
 /// `text-xs` — the hint, error, loading, empty and listing lines.
 const TEXT_XS: TextStyle = TextStyle::new(12.0, 400.0);
 /// `text-[11px]` — the cli hint, the selection hint, the chip, the footer.
-const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0)
-    .family(rune::tok::Family::Named(
-        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-    ))
-    .lh(16.0);
+const TEXT_11: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
 /// `text-xs font-medium` — the custom-dir label.
 const TEXT_XS_MEDIUM: TextStyle = TextStyle::new(12.0, 500.0);
 /// `text-sm font-medium` — a skill's name.
@@ -319,38 +311,29 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
                 .key("ai-skills-cli-hint"),
         );
 
-        // The master switch.
-        if let Some(on_set_enabled) = &self.callbacks.on_set_enabled {
-            let on_set_enabled = Rc::clone(on_set_enabled);
-            panel = panel.child(toggle_row(
-                k,
-                layer,
-                ToggleRowSpec {
-                    key: "ai-skills-enabled".to_owned(),
-                    label: t("settings.ai.skills.enabled"),
-                    hint: Some(t("settings.ai.skills.enabledHint")),
-                    checked: state.skills.enabled,
-                    disabled: false,
-                },
-                Rc::new(move |s: &mut S, enabled: bool| on_set_enabled(s, enabled)),
-            ));
-        }
-
-        // The auto-use switch.
-        if let Some(on_set_auto_use) = &self.callbacks.on_set_auto_use {
-            let on_set_auto_use = Rc::clone(on_set_auto_use);
-            panel = panel.child(toggle_row(
-                k,
-                layer,
-                ToggleRowSpec {
-                    key: "ai-skills-auto-use".to_owned(),
-                    label: t("settings.ai.skills.autoUse"),
-                    hint: Some(t("settings.ai.skills.autoUseHint")),
-                    checked: state.skills.auto_use,
-                    disabled: false,
-                },
-                Rc::new(move |s: &mut S, auto_use: bool| on_set_auto_use(s, auto_use)),
-            ));
+        for (spec, callback) in [
+            (
+                ToggleRowSpec::new(
+                    "ai-skills-enabled",
+                    t("settings.ai.skills.enabled"),
+                    state.skills.enabled,
+                )
+                .hint(t("settings.ai.skills.enabledHint")),
+                &self.callbacks.on_set_enabled,
+            ),
+            (
+                ToggleRowSpec::new(
+                    "ai-skills-auto-use",
+                    t("settings.ai.skills.autoUse"),
+                    state.skills.auto_use,
+                )
+                .hint(t("settings.ai.skills.autoUseHint")),
+                &self.callbacks.on_set_auto_use,
+            ),
+        ] {
+            panel.push_some(callback.as_ref(), |change| {
+                toggle_row(k, layer, spec, Rc::clone(change))
+            });
         }
 
         // The custom directory: the label, the input + save +
@@ -361,37 +344,29 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
         let lens = Rc::clone(&self.custom_dir_edit);
         let mut dir_row = layout::aligned_row("ai-skills-dir-row", 8.0);
         let browse = self.on_browse.clone();
-        let mut path = match browse {
-            Some(on_browse) => PathInput::new("ai-skills-dir", &state.custom_dir)
-                .height(40.0)
-                .placeholder("~/.agents/skills")
-                .on_browse_tx(move |s: &mut S, tx| on_browse(s, tx)),
-            None => PathInput::new("ai-skills-dir", &state.custom_dir)
-                .height(40.0)
-                .placeholder("~/.agents/skills")
-                .on_browse_tx(|_s: &mut S, _tx| {}),
-        };
+        let mut path = PathInput::new("ai-skills-dir", &state.custom_dir)
+            .height(40.0)
+            .placeholder("~/.agents/skills")
+            .on_browse_tx(move |s: &mut S, tx| {
+                if let Some(browse) = &browse {
+                    browse(s, tx);
+                }
+            });
         path = path.on_edit(move |s: &mut S| lens(s));
-        dir_row = dir_row.child(path.build(self.dark).grow(1.0).min_w(0.0));
+        dir_row = dir_row.child(path.build(self.dark).flex_width());
 
         // The save button (`variant="secondary"` → Outline):
         // persist the trimmed directory then refresh.
-        let mut save =
-            crate::ui::button::regular(t("settings.ai.skills.saveDir"), ButtonVariant::Outline);
-        if let Some(on_save_directory) = &self.callbacks.on_save_directory {
-            let on_save_directory = Rc::clone(on_save_directory);
-            save = save.on_press(move |s: &mut S| on_save_directory(s));
-        }
+        let save =
+            crate::ui::button::regular(t("settings.ai.skills.saveDir"), ButtonVariant::Outline)
+                .on_optional_press(&self.callbacks.on_save_directory);
         dir_row = dir_row.child(save.build_keyed(k, "ai-skills-save-dir").shrink());
 
         // The refresh button (ghost, icon-only).
-        let mut refresh = crate::ui::button::regular("", ButtonVariant::Ghost)
+        let refresh = crate::ui::button::regular("", ButtonVariant::Ghost)
             .icon(&ICON_REFRESH)
-            .help(t("settings.ai.skills.refresh"));
-        if let Some(on_refresh) = &self.callbacks.on_refresh {
-            let on_refresh = Rc::clone(on_refresh);
-            refresh = refresh.on_press(move |s: &mut S| on_refresh(s));
-        }
+            .help(t("settings.ai.skills.refresh"))
+            .on_optional_press(&self.callbacks.on_refresh);
         dir_row = dir_row.child(
             refresh
                 .build_keyed(k, "ai-skills-refresh")
@@ -409,12 +384,10 @@ impl<'a, S: 'static> SkillsSection<'a, S> {
         }
 
         // The selection hint (enabled, manual selection).
-        if state.skills.enabled && !state.skills.auto_use {
-            panel = panel.child(
-                k.muted_text(t("settings.ai.skills.selectHint").to_owned(), TEXT_11)
-                    .key("ai-skills-selection-hint"),
-            );
-        }
+        panel.push_if(state.skills.enabled && !state.skills.auto_use, || {
+            k.muted_text(t("settings.ai.skills.selectHint").to_owned(), TEXT_11)
+                .key("ai-skills-selection-hint")
+        });
 
         // The listing face: disabled / loading / empty / the list.
         if !state.skills.enabled {

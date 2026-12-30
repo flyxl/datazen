@@ -50,7 +50,7 @@ use crate::settings_catalog::{SettingsSectionDef, SETTINGS_SECTIONS};
 pub const BUILTIN_LOCALE_OPTIONS: [(&str, &str); 2] = [("en", "English"), ("zh-CN", "简体中文")];
 
 /// `PAGE_SIZE_OPTIONS` — the default page size select's values.
-pub const PAGE_SIZE_OPTIONS: [u32; 5] = [25, 50, 100, 200, 500];
+pub use crate::constants::PAGE_SIZE_OPTIONS;
 /// `RESULT_LIMIT_OPTIONS` — the query result limit select's values.
 pub const RESULT_LIMIT_OPTIONS: [u32; 5] = [1000, 2000, 5000, 10000, 50000];
 /// `LOG_LEVEL_OPTIONS` — the values of the log level select (the
@@ -189,7 +189,7 @@ pub enum SettingsField {
     },
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The `localSettings` mirror — the `AppSettings` fields the page
     /// itself renders. Defaults are `DEFAULT_SETTINGS` (the store's).
     #[derive(Clone, Debug, PartialEq)]
@@ -271,7 +271,7 @@ pub struct ContributionEdit {
     pub edit: TextEdit,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The settings page's state.
     #[derive(Clone, PartialEq)]
     pub struct SettingsContentState {

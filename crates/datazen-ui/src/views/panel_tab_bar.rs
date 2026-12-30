@@ -26,19 +26,16 @@
 //! then every reusable item carries a per-item `#[allow(dead_code)]` with this
 //! removal stage.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::layout::Flexible;
-use rune::{el, icon, row, text, Color, El, Key, KeyEvent, Tx};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune::{el, Color, KeyEvent};
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::{
     ICON_CONNECTIONS, ICON_LAYOUT, ICON_REFRESH, ICON_SETTINGS, ICON_TABLE, ICON_TERMINAL, ICON_X,
 };
 use crate::ui::bind_action as emit;
-use crate::ui::kit::kit;
 
 const ROOT: &str = "panel-tab-bar";
 /// React's `h-12` (48pt) pinned by `PanelTabBarHeight.test.tsx`.
@@ -215,16 +212,8 @@ fn build_tab<S: 'static>(
     if let Some(callback) = on_action.clone() {
         let ids = ids.clone();
         select = select.on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| -> bool {
-            let len = ids.len();
-            if len == 0 {
+            let Some(target) = crate::ui::tabs::tab_target(&ev.key, index, ids.len()) else {
                 return false;
-            }
-            let target = match ev.key {
-                Key::Right => (index + 1) % len,
-                Key::Left => (index + len - 1) % len,
-                Key::Home => 0,
-                Key::End => len - 1,
-                _ => return false,
             };
             let next_id = ids[target].clone();
             tx.focus(format!("panel-tab-select-{next_id}"), false);

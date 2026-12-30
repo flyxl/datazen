@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use crate::live::workflow_host;
 use datazen::ai::application::tool_bridge::{
     parse_and_validate_arguments, parse_bridge_tool, truncate_bridge_result, workflow_input_schema,
     workflow_is_read_only, workflow_tool_definition, BridgeToolDecision, WORKFLOW_TOOL_PREFIX,
@@ -14,7 +15,7 @@ use datazen::workflow::domain::command::WorkflowCommandStep;
 use datazen::workflow::domain::error::WorkflowError;
 use datazen::workflow::domain::model::{ErrorHandlingConfig, WorkflowDefinition, WorkflowStep};
 use datazen::workflow::engine::executor::{WorkflowExecuteOptions, WorkflowExecutor};
-use datazen_driver_api::{CommandResult, MultiQueryResult, StatementResult};
+use datazen_driver_api::CommandResult;
 use datazen_ui_api::{NativeQueryDatabase, WorkflowExecutionResult as UiWorkflowResult};
 use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
@@ -631,18 +632,7 @@ impl WorkflowHost for NativeWorkflowHost<'_> {
         {
             return datazen::sql_template::SqlTemplateDialect::Standard;
         }
-        self.host
-            .session_for_ai_tools()
-            .lock()
-            .ok()
-            .and_then(|session| {
-                session
-                    .driver
-                    .as_ref()
-                    .and_then(|driver| driver.sql_literal_dialect())
-                    .map(Into::into)
-            })
-            .unwrap_or_default()
+        workflow_host::template_dialect(self.host.session_for_ai_tools(), connection_id)
     }
 }
 
@@ -669,21 +659,7 @@ impl NativeWorkflowHost<'_> {
             result = driver.query(handle, sql) => result,
         }
         .map_err(|error| WorkflowError::Step(error.to_string()))?;
-        let truncated = result.rows.len() > limit;
-        let statement = StatementResult {
-            sql: sql.to_owned(),
-            columns: result.columns,
-            rows: result.rows.into_iter().take(limit).collect(),
-            rows_affected: result.rows_affected,
-            execution_time_ms: result.execution_time_ms,
-            truncated,
-        };
-        let report = MultiQueryResult {
-            results: vec![statement],
-            total_time_ms: 0,
-        };
-        serde_json::to_value(report)
-            .map(CommandResult::new)
+        workflow_host::query_result(sql, result, limit)
             .map_err(|_| WorkflowError::Step("the query result could not be encoded".into()))
     }
 }

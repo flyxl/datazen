@@ -1,17 +1,12 @@
 //! The Grant Privileges dialog: user/database inputs, privilege checkboxes and
 //! host-injected grant/cancel actions. No IPC or async lives here.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{col, row, El, TextEdit};
+use rune::TextEdit;
 
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 
 use super::model::{PrivilegeAction, PrivilegeHostPort};
@@ -48,18 +43,16 @@ pub fn grant_dialog<S: 'static>(
     database_edit: Option<Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>>,
 ) -> El {
     let k = kit(dark);
-    let mut user_field = TextField::new("priv-grant-user", &vm.username)
+    let mut user_field = TextField::standard("priv-grant-user", &vm.username)
         .height(32.0)
         .pad_x(10.0)
-        .framed(k, 4.0, k.c.surface_weak)
         .placeholder(t("privileges.userPlaceholder"));
     if let Some(accessor) = username_edit.clone() {
         user_field = user_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
     }
-    let mut db_field = TextField::new("priv-grant-database", &vm.database)
+    let mut db_field = TextField::standard("priv-grant-database", &vm.database)
         .height(32.0)
         .pad_x(10.0)
-        .framed(k, 4.0, k.c.surface_weak)
         .placeholder(t("privileges.dbPlaceholder"));
     if let Some(accessor) = database_edit.clone() {
         db_field = db_field.on_edit(rune::edit_access(move |s: &mut S| accessor(s)));
@@ -130,10 +123,10 @@ pub fn grant_dialog<S: 'static>(
                         on_action(s, PrivilegeAction::ToggleGrantPrivilege(privilege.clone()));
                     });
                 }
-                line = line.child(row().grow(1.0).min_w(0.0).child(checkbox.build(k)));
+                line = line.child(row().flex_width().child(checkbox.build(k)));
             }
             for _ in group.len()..3 {
-                line = line.child(row().grow(1.0).min_w(0.0));
+                line = line.child(row().flex_width());
             }
             grid = grid.child(line);
         }

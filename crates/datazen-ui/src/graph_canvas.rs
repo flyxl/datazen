@@ -1,4 +1,5 @@
 //! Shared native graph canvas: view model, geometry and gestures, with no SQL or database policy.
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use rune::{canvas, col, row, text, tok::type_, Color, El, Phase, Shape, Tx};
 use std::{
@@ -1212,7 +1213,7 @@ pub fn render_decorated_graph<S: 'static>(
                     type_::LABEL,
                     palette.muted,
                 ))
-                .on_press_tx(toggle.clone());
+                .on_press(toggle.clone());
             header = header.child(crate::ui::dialog::focused_enter(button, key, toggle));
         }
         let title = styled_text(n.title.clone(), type_::TITLE, head_ink)
@@ -1225,8 +1226,7 @@ pub fn render_decorated_graph<S: 'static>(
             header.child(
                 row()
                     .key(format!("{prefix}-drag-title-{id}"))
-                    .grow(1.0)
-                    .min_w(0.0)
+                    .flex_width()
                     .h_full()
                     .center_y()
                     .child(title)
@@ -1268,7 +1268,7 @@ pub fn render_decorated_graph<S: 'static>(
                 )
                 .px(4.0)
                 .child(text("×").color(palette.muted))
-                .on_press_tx(move |s, tx| {
+                .on_press(move |s: &mut _, tx: &mut rune::Tx| {
                     emit(
                         &h,
                         s,
@@ -1302,7 +1302,7 @@ pub fn render_decorated_graph<S: 'static>(
             .label(n.title.clone())
             .checked(n.selected)
             .focusable(true)
-            .on_press_tx(move |s, tx| {
+            .on_press(move |s: &mut _, tx: &mut rune::Tx| {
                 emit(
                     &h,
                     s,
@@ -1370,7 +1370,7 @@ pub fn render_decorated_graph<S: 'static>(
                             .checked(checked)
                             .focusable(true)
                             .child(text(if checked { "☑" } else { "☐" }).color(palette.text))
-                            .on_press_tx(move |s, tx| {
+                            .on_press(move |s: &mut _, tx: &mut rune::Tx| {
                                 emit(
                                     &h,
                                     s,
@@ -1436,7 +1436,7 @@ pub fn render_decorated_graph<S: 'static>(
                                 },
                             )
                         })
-                        .on_press_tx(move |s, tx| {
+                        .on_press(move |s: &mut _, tx: &mut rune::Tx| {
                             emit(
                                 &h,
                                 s,
@@ -1622,7 +1622,7 @@ pub fn render_decorated_graph<S: 'static>(
         .children(layers);
     if policy == GraphViewportPolicy::EntityRelationship {
         let double = port.event.clone();
-        root.on_double_press_tx(move |s, tx| {
+        root.on_double_press(move |s: &mut _, tx: &mut rune::Tx| {
             emit(
                 &double,
                 s,

@@ -1,25 +1,20 @@
 //! View functions for the DataZen Rune UI.
 
 use super::dashboard::native_delete;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::{ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
 use crate::state_def::{AppState, WidgetBarsState};
 use crate::types::Section;
-use crate::ui::field::TextField;
 use datazen_ui_api::{DashboardWidget, MemoryWorkspace, WorkspaceApi};
 use rune::tok::{self, type_};
-use rune::{col, row, text, Color, El};
+use rune::Color;
 
 use crate::ui::palette;
-use rune::{icon, ScrollSpec, Tx};
-use rune_kit::{Button, ButtonVariant};
+use rune::ScrollSpec;
 
-use crate::ui::kit::{kit, KitBorder};
+#[cfg(test)]
+mod chart_tests;
 
 // The workflows section arms in `views/workspace.rs` route to the page
 // port (`views/workflow/workflow_page.rs`, T145) — the lite inline editor
@@ -195,9 +190,7 @@ pub fn dashboards_page(
     let mut list = crate::ui::layout::pane("dashboard-widget-list")
         .gap(12.0)
         .padding(16.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(ScrollSpec::default());
     for widget in &widgets {
         list = list.child(layout::report_tile(
             state, widget, theme, k, false, None, None,
@@ -276,7 +269,7 @@ fn selected_board_marker(
         );
     if let Some(new_panel) = new_panel {
         marker
-            .child(row().grow(1.0).min_w(0.0).a11y_hidden())
+            .child(row().flex_width().a11y_hidden())
             .child(new_panel)
     } else {
         marker
@@ -312,7 +305,7 @@ pub(super) fn report_toolbar(
             .role("status")
             .truncate(),
         )
-        .child(row().grow(1.0).min_w(0.0).a11y_hidden())
+        .child(row().flex_width().a11y_hidden())
 }
 
 fn native_report_toolbar(
@@ -358,7 +351,7 @@ fn add_report_tile(k: &rune_kit::Kit, width: f32) -> El {
         }
     };
     let tile = super::dashboard::dashboard_panel::add_widget_control(k, width)
-        .on_press_tx(open)
+        .on_press(open)
         .min_w(0.0)
         .h(super::dashboard::dashboard_panel::DASHBOARD_CARD_MIN_H);
     crate::ui::dialog::focused_enter(tile, "dashboard-add-widget".into(), open)
@@ -403,21 +396,19 @@ fn widget_form(
     native: bool,
     active_session: bool,
 ) -> El {
-    let title = TextField::new("widget-title-input", &state.widget_title)
+    let title = TextField::standard("widget-title-input", &state.widget_title)
         .width(164.0)
         .shrink()
         .pad_x(8.0)
-        .framed(k, k.radius.sm, k.c.bg_base)
         .placeholder(t("dashboard.widgetTitlePlaceholder"))
         .label(t("dashboard.widgetTitle"))
         .on_edit(|state: &mut AppState| &mut state.widget_title)
         .on_key(inline_field_escape)
         .build(dark);
-    let query = TextField::new("widget-query-input", &state.widget_query)
+    let query = TextField::standard("widget-query-input", &state.widget_query)
         .width(280.0)
         .shrink()
         .pad_x(8.0)
-        .framed(k, k.radius.sm, k.c.bg_base)
         .placeholder(t("dashboard.sql"))
         .label(t("dashboard.sql"))
         .on_edit(|state: &mut AppState| &mut state.widget_query)
@@ -485,13 +476,11 @@ fn widget_form(
         .child(query)
         .child(save);
     if native {
-        let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
-            .on_press_tx(cancel_inline_report)
-            .build(k)
-            .key("widget-cancel");
-        form.child(crate::ui::dialog::focused_enter(
+        let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
+        form.child(button::activated(
             cancel,
-            "widget-cancel".into(),
+            k,
+            "widget-cancel",
             cancel_inline_report,
         ))
     } else {
@@ -526,14 +515,12 @@ fn first_board_view(state: &AppState, k: &rune_kit::Kit) -> El {
                 .child(styled_text(label, k.ty.text_xsmall_medium, k.c.submit_fg).a11y_hidden())
                 .on_press(move |state: &mut AppState| state.create_first_dashboard(&board_name)),
         );
-    if let Some(error) = state.dashboard_create_error.as_ref() {
-        hero = hero.child(
-            text(error.clone())
-                .key("dashboard-create-error")
-                .color(k.c.danger.fg)
-                .wrap(),
-        );
-    }
+    hero.push_some(state.dashboard_create_error.as_ref(), |error| {
+        text(error.clone())
+            .key("dashboard-create-error")
+            .color(k.c.danger.fg)
+            .wrap()
+    });
     hero
 }
 
@@ -557,6 +544,35 @@ mod legacy_basic_locale_tests {
     use super::legacy_basic_report_error;
     use crate::i18n::with_language;
     use datazen_ui_api::BuiltinLanguage;
+
+    #[test]
+    fn manual_reports_hide_previous_data_until_the_read_succeeds() {
+        use super::{report_bars, WidgetBarsState};
+        let mut entry = WidgetBarsState {
+            generation: 2,
+            bars: Some(vec![("cached".to_owned(), 7)]),
+            loading: true,
+            error: Some("driver error".into()),
+        };
+        with_language(BuiltinLanguage::SimplifiedChinese, || {
+            assert_eq!(report_bars(None), Err("刷新即可加载报表数据。"));
+            assert_eq!(report_bars(Some(&entry)), Err("正在读取报表…"));
+            entry.loading = false;
+            assert_eq!(report_bars(Some(&entry)), Err("driver error"));
+            entry.error = None;
+            assert_eq!(report_bars(Some(&entry)).ok(), entry.bars.as_deref());
+            entry.bars = Some(Vec::new());
+            assert_eq!(report_bars(Some(&entry)), Ok([].as_slice()));
+            entry.bars = None;
+            assert_eq!(report_bars(Some(&entry)), report_bars(None));
+        });
+        with_language(BuiltinLanguage::English, || {
+            assert_eq!(
+                report_bars(Some(&entry)),
+                Err("Refresh to load the report data.")
+            );
+        });
+    }
 
     #[test]
     fn only_exact_legacy_host_messages_get_localized() {
@@ -676,39 +692,36 @@ pub(super) fn bar_chart_sized(
     theme: tok::Theme,
     chart_height: f32,
 ) -> El {
-    let notice = match state.widget_bars.get(&id) {
-        None => Some("the widget's data is not loaded — refresh the page".to_owned()),
-        Some(WidgetBarsState { loading: true, .. }) => {
-            Some("reading the widget's data…".to_owned())
-        }
+    let notice = match report_bars(state.widget_bars.get(&id)) {
+        Ok(bars) => return render_bars(bars, id, theme, chart_height),
+        Err(notice) => notice,
+    };
+    row()
+        .key(format!("widget-chart-notice-{id}"))
+        .role("status")
+        .w_full()
+        .h(120.0)
+        .px(8.0)
+        .center_y()
+        .child(
+            styled_text(notice, type_::LABEL, theme.text_secondary)
+                .w_full()
+                .wrap(),
+        )
+}
+
+// A pending or failed read can still hold the previous result.
+fn report_bars(entry: Option<&WidgetBarsState>) -> Result<&[(String, u32)], &str> {
+    match entry {
+        Some(WidgetBarsState { loading: true, .. }) => Err(t("dashboard.legacyReportBusy")),
         Some(WidgetBarsState {
             error: Some(error), ..
-        }) => Some(legacy_basic_report_error(error).to_owned()),
-        Some(WidgetBarsState { bars: Some(_), .. }) => None,
-        Some(WidgetBarsState { bars: None, .. }) => {
-            Some("the widget's data is not loaded — refresh the page".to_owned())
-        }
-    };
-    if let Some(sentence) = notice {
-        return row()
-            .key(format!("widget-chart-notice-{id}"))
-            .role("status")
-            .w_full()
-            .h(120.0)
-            .px(8.0)
-            .center_y()
-            .child(
-                styled_text(sentence, type_::LABEL, theme.text_secondary)
-                    .w_full()
-                    .wrap(),
-            );
+        }) => Err(legacy_basic_report_error(error)),
+        Some(WidgetBarsState {
+            bars: Some(bars), ..
+        }) => Ok(bars),
+        _ => Err(t("dashboard.legacyReportNotLoaded")),
     }
-    let bars = state
-        .widget_bars
-        .get(&id)
-        .and_then(|entry| entry.bars.clone())
-        .unwrap_or_default();
-    render_bars(&bars, id, theme, chart_height)
 }
 
 fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height: f32) -> El {
@@ -716,37 +729,34 @@ fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height:
         .iter()
         .map(|(_, value)| *value)
         .max()
-        .unwrap_or(1)
+        .unwrap_or(0)
         .max(1);
-    let mut chart = crate::ui::layout::full_row(format!("widget-chart-{id}"))
-        .h(chart_height)
-        .gap(10.0);
-    for (label, value) in bars {
+    let columns = bars.iter().map(|(label, value)| {
         let height = if *value == 0 {
             2.0
         } else {
             12.0 + (*value as f32 / max as f32) * (chart_height - 36.0)
         };
-        chart = chart.child(
-            col()
-                .key(format!("widget-bar-{id}-{label}"))
-                .w(46.0)
-                .gap(4.0)
-                .child(
-                    row()
-                        .key(format!("widget-block-{id}-{label}"))
-                        .w(30.0)
-                        .h(height)
-                        .radius(3.0)
-                        .fill(palette::chart_bar_accent(false)),
-                )
-                .child(typography::secondary_label(
-                    theme,
-                    format!("{label} {value}"),
-                )),
-        );
-    }
-    chart
+        let block = row()
+            .key(format!("widget-block-{id}-{label}"))
+            .w(30.0)
+            .h(height)
+            .radius(3.0)
+            .fill(palette::chart_bar_accent(false));
+        col()
+            .key(format!("widget-bar-{id}-{label}"))
+            .items_center()
+            .gap(4.0)
+            .child(block)
+            .child(typography::secondary_label(
+                theme,
+                format!("{label} {value}"),
+            ))
+    });
+    crate::ui::layout::flexible_row(format!("widget-chart-{id}"))
+        .h(chart_height)
+        .scroll_x()
+        .child(row().items_end().gap(8.0).children(columns))
 }
 
 /// The tools page: one switcher, three tools. Sync, compare, transfer.

@@ -29,36 +29,22 @@ pub fn connection_expand_key(section_group: &str, connection_id: &str) -> String
     format!("{section_group}::{connection_id}")
 }
 
-/// React `ConnectionMatchReason` (order matters only for the tiebreak sort).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchReason {
-    Name,
-    Host,
-    Database,
-    DatabaseType,
-    Schema,
-    Table,
-    View,
-    Object,
-    Namespace,
-    Path,
-}
-
-impl MatchReason {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Name => "name",
-            Self::Host => "host",
-            Self::Database => "database",
-            Self::DatabaseType => "database-type",
-            Self::Schema => "schema",
-            Self::Table => "table",
-            Self::View => "view",
-            Self::Object => "object",
-            Self::Namespace => "namespace",
-            Self::Path => "path",
-        }
+crate::state_macros::named_enum! {
+    /// React `ConnectionMatchReason` (order matters only for the tiebreak sort).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum MatchReason {
+        Name => "name",
+        Host => "host",
+        Database => "database",
+        DatabaseType => "database-type",
+        Schema => "schema",
+        Table => "table",
+        View => "view",
+        Object => "object",
+        Namespace => "namespace",
+        Path => "path",
     }
+    fn as_str;
 }
 
 /// React `ConnectionMatch` — lower rank is stronger and sorts first.

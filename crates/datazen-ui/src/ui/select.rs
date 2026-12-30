@@ -32,29 +32,20 @@ pub(crate) fn empty_choices(key: &str, label: &str, open: bool) -> rune_kit::Men
         )
 }
 
-/// What the app's handlers configure on the kit select. `build` consumes the wrapper, so the
-/// handlers are folded in last, once the static configuration is in place.
-type Bind = Box<dyn FnOnce(KitSelect) -> KitSelect>;
-
 /// A choice, rewritten to the option's value when the select carries a value per label.
 type Choose = Box<dyn FnOnce(KitSelect, Option<Vec<(String, String)>>) -> KitSelect>;
 
 /// A field that opens a listbox of options.
 pub struct Select {
-    key: String,
+    inner: KitSelect,
     options: Vec<String>,
     values: Option<Vec<String>>,
     current: Option<String>,
-    placeholder: Option<String>,
-    label: Option<String>,
     width: Option<f32>,
     height: Option<f32>,
     shrink: bool,
-    placement: Option<Placement>,
-    open: bool,
     disabled: bool,
     toggled: bool,
-    binds: Vec<Bind>,
     choose: Option<Choose>,
 }
 
@@ -66,21 +57,28 @@ pub(crate) fn toggled_menu<T: Eq>(active: Option<T>, menu: T) -> Option<T> {
 impl Select {
     /// `Select::new("engine", &["sqlite", "postgres"])`.
     pub fn new<S: AsRef<str>>(key: impl Into<String>, options: &[S]) -> Select {
-        Select {
-            key: key.into(),
-            options: options.iter().map(|o| o.as_ref().to_owned()).collect(),
-            values: None,
+        Self::from_options(
+            key,
+            options.iter().map(|v| v.as_ref().to_owned()).collect(),
+            None,
+        )
+    }
+
+    fn from_options(
+        key: impl Into<String>,
+        options: Vec<String>,
+        values: Option<Vec<String>>,
+    ) -> Self {
+        Self {
+            inner: KitSelect::new(key, &options).appearance(SelectAppearance::Field),
+            options,
+            values,
             current: None,
-            placeholder: None,
-            label: None,
             width: None,
             height: None,
             shrink: false,
-            placement: None,
-            open: false,
             disabled: false,
             toggled: false,
-            binds: Vec::new(),
             choose: None,
         }
     }
@@ -94,11 +92,7 @@ impl Select {
             .into_iter()
             .map(|(value, label)| (value.into(), label.into()))
             .unzip();
-        Self {
-            values: Some(values),
-            options,
-            ..Self::new::<&str>(key, &[])
-        }
+        Self::from_options(key, options, Some(values))
     }
 
     /// Show the first matching label, keeping an unrecognized saved value visible.
@@ -127,39 +121,46 @@ impl Select {
         choices: impl IntoIterator<Item = (V, L)>,
         selected: Option<&str>,
     ) -> Self {
-        let mut field = Self::from_pairs(key, choices);
-        field = match selected {
-            Some(value) => field.selected_or(value, Some(default.1)),
-            None => field.current(Some(default.1)),
-        };
-        field.options.insert(0, default.1.to_owned());
-        if let Some(values) = &mut field.values {
-            values.insert(0, default.0.to_owned());
-        }
-        field
+        Self::prefixed(key, default, choices, |values| {
+            let index = values.iter().position(|v| selected == Some(v.as_str()));
+            Some(index.map_or(0, |i| i + 1))
+        })
     }
 
-    /// Start with a choice for "no selection", then add the available values and
-    /// their labels together. Only a real choice can match the selected value.
+    /// An empty selector starts unselected. For repeated values the last real
+    /// entry wins, as when the menu was built row by row.
     pub(crate) fn with_choices<V: Into<String>, L: Into<String>>(
         key: impl Into<String>,
         empty_label: &str,
         choices: impl IntoIterator<Item = (V, L)>,
         selected: Option<&str>,
     ) -> Self {
-        let mut field = Self::new(key, &[empty_label]);
-        let mut values = vec![String::new()];
+        Self::prefixed(key, ("", empty_label), choices, |values| {
+            values
+                .iter()
+                .rposition(|v| selected == Some(v.as_str()))
+                .map(|i| i + 1)
+        })
+    }
+
+    // Only actual choices participate in lookup; index zero is the prefix.
+    fn prefixed<V: Into<String>, L: Into<String>>(
+        key: impl Into<String>,
+        prefix: (&str, &str),
+        choices: impl IntoIterator<Item = (V, L)>,
+        selection: impl FnOnce(&[String]) -> Option<usize>,
+    ) -> Self {
+        let mut labels = vec![prefix.1.to_owned()];
+        let mut values = vec![prefix.0.to_owned()];
         for (value, label) in choices {
-            let value = value.into();
-            let label = label.into();
-            if selected == Some(value.as_str()) {
-                field.current = Some(label.clone());
-            }
-            values.push(value);
-            field.options.push(label);
+            values.push(value.into());
+            labels.push(label.into());
         }
-        field.values = Some(values);
-        field
+        let current = selection(&values[1..]).and_then(|i| labels.get(i)).cloned();
+        Self {
+            current,
+            ..Self::from_options(key, labels, Some(values))
+        }
     }
 
     /// Keep one listbox open for a group of controlled selects. Read the current
@@ -196,11 +197,18 @@ impl Select {
         self
     }
 
-    crate::ui::setters! {
+    crate::ui::kit_methods! {
         /// Shown while nothing is chosen.
-        pub placeholder: impl Into<String> => Into::into => Some;
+        pub placeholder: impl Into<String>;
         /// The accessible name ("Model"). The chosen option is the a11y value.
-        pub label: impl Into<String> => Into::into => Some;
+        pub label: impl Into<String>;
+        pub(crate) placement: Placement;
+        /// Whether the app's state has the listbox open.
+        pub open: bool;
+    }
+
+    crate::ui::setters! {
+        pub disabled: bool;
         /// A fixed width; without it the field fills its parent.
         pub width: f32 => Some;
         /// The trigger height, for a platform mapping of the shared React field.
@@ -213,27 +221,16 @@ impl Select {
         self
     }
 
-    pub(crate) fn placement(mut self, placement: Placement) -> Select {
-        self.placement = Some(placement);
-        self
-    }
-
-    crate::ui::setters! {
-        /// Whether the app's state has the listbox open.
-        pub open: bool;
-        pub disabled: bool;
-    }
-
     /// The trigger's press: open or close the listbox.
     pub fn on_toggle<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Select {
         self.toggled = true;
-        self.binds.push(Box::new(move |s| s.on_toggle(f)));
+        self.inner = self.inner.on_toggle(f);
         self
     }
 
     /// Presses outside and Escape close the listbox.
     pub fn on_close<S: 'static>(mut self, f: impl Fn(&mut S) + 'static) -> Select {
-        self.binds.push(Box::new(move |s| s.on_close(f)));
+        self.inner = self.inner.on_close(f);
         self
     }
 
@@ -244,6 +241,9 @@ impl Select {
         f: impl Fn(&mut S, &str, &mut Tx) + Clone + 'static,
     ) -> Select {
         self.choose = Some(Box::new(move |kit, values| {
+            // Rune clones the handler for each option. Share the label lookup
+            // so a long menu never copies all its strings for every row.
+            let values = values.map(std::rc::Rc::new);
             kit.on_choose(move |state: &mut S, label: &str, tx: &mut Tx| {
                 let picked = match &values {
                     Some(values) => values
@@ -266,22 +266,10 @@ impl Select {
             self.disabled || self.toggled,
             "an enabled select without on_toggle cannot open"
         );
-        let mut kit = KitSelect::new(&self.key, &self.options)
-            .appearance(SelectAppearance::Field)
-            .open(self.open)
+        let mut kit = self
+            .inner
+            .current(self.current.as_deref())
             .disabled(self.disabled);
-        if let Some(placement) = self.placement {
-            kit = kit.placement(placement);
-        }
-        if let Some(current) = self.current.as_deref() {
-            kit = kit.current(Some(current));
-        }
-        if let Some(placeholder) = self.placeholder.as_deref() {
-            kit = kit.placeholder(placeholder);
-        }
-        if let Some(label) = self.label.as_deref() {
-            kit = kit.label(label);
-        }
         let values = match (self.values, self.options.len()) {
             (Some(values), options) => {
                 debug_assert_eq!(values.len(), options, "a select needs one value per option");
@@ -299,11 +287,27 @@ impl Select {
             }
             (None, _) => None,
         };
-        let mut kit = self.binds.into_iter().fold(kit, |kit, bind| bind(kit));
         if let Some(choose) = self.choose {
             kit = choose(kit, values);
         }
+        let start = layer.len();
         let trigger = kit.build(k, layer);
+        // Keep pointer-open lists at the top with the first arrow revealing
+        // focus. Rune's mount-only reveal node otherwise moves both the
+        // viewport and the keyboard cursor before the first interaction.
+        fn preserve_pointer_open(node: &mut El, has_selection: bool) {
+            node.children
+                .retain(|child| child.key.as_deref() != Some("reveal"));
+            for child in &mut node.children {
+                if !has_selection && child.key.as_deref() == Some("option0") {
+                    *child = std::mem::replace(child, rune::el()).focus_selected(false);
+                }
+                preserve_pointer_open(child, has_selection);
+            }
+        }
+        for popup in &mut layer[start..] {
+            preserve_pointer_open(popup, self.current.is_some());
+        }
         // The kit field is 280 points wide by default; DataZen fields fill their parent unless
         // a width is asked for (`El::w`/`w_full` are last-write-wins).
         let trigger = match self.width {
@@ -333,6 +337,16 @@ mod paired_choices {
         let empty = Select::from_pairs("empty", Vec::<(String, String)>::new());
         assert_eq!(empty.current, None);
         assert_eq!(empty.selected("old").current.as_deref(), Some("old"));
+    }
+
+    #[test]
+    fn optional_choices_keep_the_blank_entry_separate_from_duplicate_wire_values() {
+        let options = [("", "Named empty"), ("a", "First"), ("a", "Last")];
+        let picker = |selected| Select::with_choices("mode", "None", options, selected);
+        assert_eq!(picker(None).current, None);
+        assert_eq!(picker(Some("")).current.as_deref(), Some("Named empty"));
+        assert_eq!(picker(Some("a")).current.as_deref(), Some("Last"));
+        assert_eq!(picker(Some("x")).current, None);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::state_def::AppState;
 use crate::types::Section;
-use datazen_ui_api::{DesktopAdapter, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{El, TextEdit};
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
@@ -447,8 +447,7 @@ impl AppState {
     }
 
     pub(crate) fn on_editor_settings(&self) -> bool {
-        self.library_snippets()
-            || (self.active == Section::Settings && self.settings_section() == "editor")
+        self.library_snippets() || self.in_settings_section("editor")
     }
 
     pub(crate) fn request_snippet_delete(&mut self, target: &datazen_ui_api::Snippet) {
@@ -652,7 +651,7 @@ mod snippet_delete_confirmation_tests {
         }
     }
 
-    impl DesktopAdapter for Port {}
+    impl datazen_ui_api::DesktopAdapter for Port {}
 
     #[test]
     fn async_editor_snippets_keep_stale_draft_and_drain_away_return_without_apply() {

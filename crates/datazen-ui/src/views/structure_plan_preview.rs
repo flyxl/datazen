@@ -20,17 +20,10 @@
 //! plan. Every reusable item carries a per-item `#[allow(dead_code)]` with
 //! removal stage "drop when the structure editor host wires this preview".
 
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{text, El};
-
-use crate::i18n::t;
 use crate::structure_editor::{PlanStatement, StatementRisk, StructureChangePlan};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 pub const ROOT_KEY: &str = "struct-plan-preview";
@@ -166,12 +159,10 @@ pub fn build<S: 'static>(
     let mut list = layout::flexible_stack("struct-plan-statements", 8.0)
         .px(16.0)
         .pb(12.0);
-    if vm.plan.statements.is_empty() {
-        list = list.child(
-            k.muted_text(t("structEditor.emptyPlan"), k.ty.body)
-                .key("struct-plan-empty"),
-        );
-    }
+    list.push_if(vm.plan.statements.is_empty(), || {
+        k.muted_text(t("structEditor.emptyPlan"), k.ty.body)
+            .key("struct-plan-empty")
+    });
     for (at, stmt) in vm.plan.statements.iter().enumerate() {
         list = list.child(statement_row(stmt, at, dark));
     }

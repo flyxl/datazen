@@ -18,8 +18,9 @@ use std::rc::Rc;
 use rune::TextEdit;
 
 /// React `SshAuthMethod` (`password | private_key | agent`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SshAuthMethod {
+    #[default]
     Password,
     PrivateKey,
     Agent,
@@ -27,11 +28,10 @@ pub enum SshAuthMethod {
 
 impl SshAuthMethod {
     pub fn from_value(value: &str) -> Self {
-        match value {
-            "private_key" => Self::PrivateKey,
-            "agent" => Self::Agent,
-            _ => Self::Password,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.value() == value)
+            .unwrap_or_default()
     }
 
     crate::ui::choice_labels! {
@@ -43,29 +43,24 @@ impl SshAuthMethod {
             PrivateKey => ("private_key", "newConn.authKey"),
             Agent => ("agent", "newConn.authAgent"),
         }
-    }
-}
-
-impl Default for SshAuthMethod {
-    fn default() -> Self {
-        Self::Password
+        pub(crate) const ALL: [Self; 3];
     }
 }
 
 /// React `HttpProxyTunnelFieldsValue['httpProxyScheme']`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HttpProxyScheme {
+    #[default]
     Http,
     Https,
 }
 
 impl HttpProxyScheme {
     pub fn from_value(value: &str) -> Self {
-        if value == "https" {
-            Self::Https
-        } else {
-            Self::Http
-        }
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.value() == value)
+            .unwrap_or_default()
     }
 
     crate::ui::choice_labels! {
@@ -75,18 +70,14 @@ impl HttpProxyScheme {
             Http => ("http", "HTTP"),
             Https => ("https", "HTTPS"),
         }
-    }
-}
-
-impl Default for HttpProxyScheme {
-    fn default() -> Self {
-        Self::Http
+        pub(crate) const ALL: [Self; 2];
     }
 }
 
 /// React `WebSocketTunnelFieldsValue['wsMode']`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WsMode {
+    #[default]
     DatazenV1,
     RawBinary,
 }
@@ -94,11 +85,10 @@ pub enum WsMode {
 impl WsMode {
     /// The component's `onChange`: only the exact raw-binary value survives.
     pub fn from_value(value: &str) -> Self {
-        if value == "raw_binary" {
-            Self::RawBinary
-        } else {
-            Self::DatazenV1
-        }
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.value() == value)
+            .unwrap_or_default()
     }
 
     crate::ui::choice_labels! {
@@ -108,116 +98,59 @@ impl WsMode {
             DatazenV1 => ("datazen_v1", "newConn.wsModeDatazen"),
             RawBinary => ("raw_binary", "newConn.wsModeRaw"),
         }
+        pub(crate) const ALL: [Self; 2];
     }
 }
 
-impl Default for WsMode {
-    fn default() -> Self {
-        Self::DatazenV1
+crate::state_macros::state_with_defaults! {
+    /// Mirror of React `SshTunnelFieldsValue`. The former local name
+    /// `SshFieldsState` is re-exported by `ssh_tunnel_fields` for existing callers.
+    #[derive(Clone, Debug)]
+    pub struct SshTunnelFieldsValue {
+        pub enabled: bool,
+        pub host: TextEdit = TextEdit::new(""),
+        pub port: TextEdit = TextEdit::new("22"),
+        pub username: TextEdit = TextEdit::new(""),
+        pub auth_method: SshAuthMethod,
+        pub password: TextEdit = TextEdit::new(""),
+        pub key_path: TextEdit = TextEdit::new(""),
+        pub passphrase: TextEdit = TextEdit::new(""),
+        pub jump_enabled: bool,
+        pub jump_host: TextEdit = TextEdit::new(""),
+        pub jump_port: TextEdit = TextEdit::new("22"),
+        pub jump_username: TextEdit = TextEdit::new(""),
+        pub jump_auth_method: SshAuthMethod,
+        pub jump_password: TextEdit = TextEdit::new(""),
+        pub jump_key_path: TextEdit = TextEdit::new(""),
+        pub jump_passphrase: TextEdit = TextEdit::new(""),
     }
 }
 
-/// Mirror of React `SshTunnelFieldsValue`. The former local name
-/// `SshFieldsState` is re-exported by `ssh_tunnel_fields` for existing callers.
-// shared contract; owned by the connection form host.
-#[derive(Clone, Debug)]
-pub struct SshTunnelFieldsValue {
-    pub enabled: bool,
-    pub host: TextEdit,
-    pub port: TextEdit,
-    pub username: TextEdit,
-    pub auth_method: SshAuthMethod,
-    pub password: TextEdit,
-    pub key_path: TextEdit,
-    pub passphrase: TextEdit,
-    pub jump_enabled: bool,
-    pub jump_host: TextEdit,
-    pub jump_port: TextEdit,
-    pub jump_username: TextEdit,
-    pub jump_auth_method: SshAuthMethod,
-    pub jump_password: TextEdit,
-    pub jump_key_path: TextEdit,
-    pub jump_passphrase: TextEdit,
-}
-
-/// React defaults: port `22` and jump port `22` (`useTunnelFormState.ts`).
-// shared contract; owned by the connection form host.
-impl Default for SshTunnelFieldsValue {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            host: TextEdit::new(String::new()),
-            port: TextEdit::new("22".to_owned()),
-            username: TextEdit::new(String::new()),
-            auth_method: SshAuthMethod::Password,
-            password: TextEdit::new(String::new()),
-            key_path: TextEdit::new(String::new()),
-            passphrase: TextEdit::new(String::new()),
-            jump_enabled: false,
-            jump_host: TextEdit::new(String::new()),
-            jump_port: TextEdit::new("22".to_owned()),
-            jump_username: TextEdit::new(String::new()),
-            jump_auth_method: SshAuthMethod::Password,
-            jump_password: TextEdit::new(String::new()),
-            jump_key_path: TextEdit::new(String::new()),
-            jump_passphrase: TextEdit::new(String::new()),
-        }
+crate::state_macros::state_with_defaults! {
+    /// Mirror of React `HttpProxyTunnelFieldsValue` (former local `HttpProxyValue`).
+    #[derive(Clone, Debug)]
+    pub struct HttpProxyTunnelFieldsValue {
+        pub host: TextEdit = TextEdit::new(""),
+        pub port: TextEdit = TextEdit::new("8080"),
+        pub scheme: HttpProxyScheme,
+        /// Rune's Select needs its open state from the caller; React keeps it inside.
+        pub scheme_open: bool,
+        pub username: TextEdit = TextEdit::new(""),
+        pub password: TextEdit = TextEdit::new(""),
+        pub timeout: TextEdit = TextEdit::new("30"),
     }
 }
 
-/// Mirror of React `HttpProxyTunnelFieldsValue` (former local `HttpProxyValue`).
-// shared contract; owned by the connection form host.
-#[derive(Clone, Debug)]
-pub struct HttpProxyTunnelFieldsValue {
-    pub host: TextEdit,
-    pub port: TextEdit,
-    pub scheme: HttpProxyScheme,
-    /// Rune's Select needs its open state from the caller; React keeps it inside.
-    pub scheme_open: bool,
-    pub username: TextEdit,
-    pub password: TextEdit,
-    pub timeout: TextEdit,
-}
-
-/// React defaults: port `8080`, timeout `30`, scheme `http`.
-// shared contract; owned by the connection form host.
-impl Default for HttpProxyTunnelFieldsValue {
-    fn default() -> Self {
-        Self {
-            host: TextEdit::new(String::new()),
-            port: TextEdit::new("8080".to_owned()),
-            scheme: HttpProxyScheme::Http,
-            scheme_open: false,
-            username: TextEdit::new(String::new()),
-            password: TextEdit::new(String::new()),
-            timeout: TextEdit::new("30".to_owned()),
-        }
-    }
-}
-
-/// Mirror of React `WebSocketTunnelFieldsValue` (former local `WebSocketValue`).
-// shared contract; owned by the connection form host.
-#[derive(Clone, Debug)]
-pub struct WebSocketTunnelFieldsValue {
-    pub url: TextEdit,
-    pub mode: WsMode,
-    /// Rune's Select needs its open state from the caller; React keeps it inside.
-    pub mode_open: bool,
-    pub timeout: TextEdit,
-    pub auth_token: TextEdit,
-}
-
-/// React defaults: mode `datazen_v1`, timeout `30`.
-// shared contract; owned by the connection form host.
-impl Default for WebSocketTunnelFieldsValue {
-    fn default() -> Self {
-        Self {
-            url: TextEdit::new(String::new()),
-            mode: WsMode::DatazenV1,
-            mode_open: false,
-            timeout: TextEdit::new("30".to_owned()),
-            auth_token: TextEdit::new(String::new()),
-        }
+crate::state_macros::state_with_defaults! {
+    /// Mirror of React `WebSocketTunnelFieldsValue` (former local `WebSocketValue`).
+    #[derive(Clone, Debug)]
+    pub struct WebSocketTunnelFieldsValue {
+        pub url: TextEdit = TextEdit::new(""),
+        pub mode: WsMode,
+        /// Rune's Select needs its open state from the caller; React keeps it inside.
+        pub mode_open: bool,
+        pub timeout: TextEdit = TextEdit::new("30"),
+        pub auth_token: TextEdit = TextEdit::new(""),
     }
 }
 

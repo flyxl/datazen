@@ -10,8 +10,8 @@
 mod common;
 use datazen_ui::test_support::*;
 
+use rune::rune_json::Value;
 use rune::ElementInfo;
-use serde_json::Value;
 
 fn conns(n: usize) -> Vec<ConnectionProfile> {
     (0..n)

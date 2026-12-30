@@ -12,14 +12,11 @@
 //! bindings is not landed; delete this module when the host wires the real
 //! `KvConnectionHomeBinding` and the shared copy-feedback component.
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::time::Duration;
 
-use rune::{col, el, icon, row, text, El, Key, KeyEvent, Tx};
+use rune::{el, Key, KeyEvent};
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_RIGHT, ICON_CONNECTIONS, ICON_TABLE, ICON_TERMINAL};
 use crate::state_def::AppState;
 
@@ -200,7 +197,7 @@ pub(super) fn connected_sql_home(
 ) -> Option<El> {
     use crate::components::db_type_badge::driver_badge;
     use crate::icons::{ICON_CODE, ICON_GIT_FORK, ICON_PLUS, ICON_TABLE};
-    use rune::{tok, ScrollSpec, TextCase, TextStyle};
+    use rune::{tok, TextCase, TextStyle};
 
     if !connected_sql_home_active(state) {
         return None;
@@ -376,9 +373,7 @@ pub(super) fn connected_sql_home(
                 .child(quick),
         );
     }
-    if let Some(recent_panels) = connected_recent_panels(state, theme, dark) {
-        content = content.child(recent_panels);
-    }
+    content.extend_children(connected_recent_panels(state, theme, dark));
     if state.connected_global_history_owner().is_some() {
         if let Some(rows) = connected_recent_rows(state, theme) {
             let card = super::connections_home::recent_queries_card(state, dark);
@@ -386,15 +381,11 @@ pub(super) fn connected_sql_home(
         }
     }
     Some(
-        layout::pane("connected-home-recent")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(
-                layout::full_column("connection-workspace-home")
-                    .padding(inset)
-                    .child(content),
-            ),
+        layout::scroll_pane("connected-home-recent").child(
+            layout::full_column("connection-workspace-home")
+                .padding(inset)
+                .child(content),
+        ),
     )
 }
 
@@ -479,8 +470,7 @@ fn connected_recent_panels(state: &AppState, theme: rune::tok::Theme, dark: bool
                 text(title)
                     .font(TextStyle::new(13.0, 400.0).lh(20.0))
                     .color(theme.text)
-                    .min_w(0.0)
-                    .grow(1.0)
+                    .flex_width()
                     .truncate(),
             )
             .child(icon(&ICON_CHEVRON_RIGHT, 14.0).color(theme.text_secondary));
@@ -556,15 +546,13 @@ fn connected_recent_rows(state: &AppState, theme: rune::tok::Theme) -> Option<El
     let mut list = layout::flexible_stack("home-recent-preview-rows", 8.0);
     for (index, entry) in rows.iter().enumerate() {
         let mut meta = row().fit_width().gap(8.0).center_y();
-        if let Some(database) = &entry.database {
-            meta = meta.child(
-                text(database)
-                    .min_w(0.0)
-                    .truncate()
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary),
-            );
-        }
+        meta.push_some(entry.database.as_ref(), |database| {
+            text(database)
+                .min_w(0.0)
+                .truncate()
+                .font(type_::LABEL)
+                .color(theme.text_secondary)
+        });
         meta = meta.child(typography::secondary_label(
             theme,
             format!("{} ms", entry.execution_time_ms),
@@ -643,7 +631,7 @@ fn connected_quick_action(
         .label(label)
         .focusable(true)
         .focus_ring(2.0, 0.0, accent)
-        .on_press(move |state| action(state))
+        .on_press(move |state: &mut _| action(state))
         .on_key(move |state, key, tx| {
             let activate = matches!(key.key, rune::Key::Enter)
                 || matches!(&key.key, rune::Key::Text(text) if text == " ");

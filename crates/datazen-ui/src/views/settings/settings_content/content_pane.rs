@@ -1,4 +1,5 @@
 //! Centered Settings body and overflow-dependent scrollbar gutter.
+use crate::ui::layout::Flexible;
 use rune::{col, El};
 use rune_kit::Kit;
 
@@ -21,14 +22,11 @@ pub(super) fn settings_content_pane(k: &Kit, section: &str, body: El, layer: Vec
         _ => false,
     };
     let viewport = crate::ui::layout::split_column(VIEWPORT)
-        .min_h(0.0)
-        .h_full()
+        .fit_height()
         .items_center()
         .px(PADDING_X)
         .pr(PADDING_X + if overflowing { scrollbar::STRIP } else { 0.0 })
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         // Rune's scroll extent ends at its last content box. Reserve the
         // actual bottom padding in that box so it remains visible at the end.
         .child(

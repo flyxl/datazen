@@ -24,20 +24,14 @@
 //! carries a per-item `#[allow(dead_code)]` with the removal stage "drop when
 //! the connection workspace wires the object browser panel".
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El, PointerPress, TextEdit};
-use rune_kit::ButtonVariant;
+use rune::{PointerPress, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_PLAY, ICON_REFRESH};
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 mod menus;
@@ -50,15 +44,18 @@ pub const EDITOR_KEY: &str = "object-browser-editor";
 pub const LIST_MENU_KEY: &str = "object-browser-list-menu";
 pub const EDITOR_MENU_KEY: &str = "object-browser-editor-menu";
 
-/// React `DatabaseObjectKind` and the tab order from `KINDS`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BrowserKind {
-    #[default]
-    Function,
-    Procedure,
-    Trigger,
-    Sequence,
-    Type,
+crate::state_macros::named_enum! {
+    /// React `DatabaseObjectKind` and the tab order from `KINDS`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BrowserKind {
+        #[default]
+        Function => "function",
+        Procedure => "procedure",
+        Trigger => "trigger",
+        Sequence => "sequence",
+        Type => "type",
+    }
+    pub fn as_str;
 }
 
 impl BrowserKind {
@@ -69,16 +66,6 @@ impl BrowserKind {
         Self::Sequence,
         Self::Type,
     ];
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Function => "function",
-            Self::Procedure => "procedure",
-            Self::Trigger => "trigger",
-            Self::Sequence => "sequence",
-            Self::Type => "type",
-        }
-    }
 
     /// The tab label React renders for each kind.
     pub fn label(self) -> &'static str {
@@ -303,7 +290,7 @@ pub fn build<S: 'static>(
     layer: &mut Vec<El>,
 ) {
     let k = kit(dark);
-    let mut root = layout::full_row(ROOT_KEY).h_full().min_h(0.0).min_w(0.0);
+    let mut root = layout::full_row(ROOT_KEY).fit_height().min_w(0.0);
 
     // ── Left column: kind tabs, count/refresh and the object list ─────
     let mut tabs = layout::flexible_row("object-browser-tabs")
@@ -353,9 +340,7 @@ pub fn build<S: 'static>(
     let mut list = layout::pane(LIST_KEY)
         .min_w(0.0)
         .clip_soft(0.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(rune::ScrollSpec::default());
     if vm.loading {
         list = list.child(
             layout::aligned_row("object-browser-loading", 8.0)
@@ -372,24 +357,23 @@ pub fn build<S: 'static>(
                 ),
         );
     }
-    if !vm.error.is_empty() {
-        list = list.child(
-            CopyableError::new("object-browser-error", vm.error.clone())
-                .build::<S>(k)
-                .px(12.0)
-                .py(8.0),
-        );
-    }
-    if !vm.loading && vm.objects.is_empty() && vm.error.is_empty() {
-        list = list.child(
+    list.push_if(!vm.error.is_empty(), || {
+        CopyableError::new("object-browser-error", vm.error.clone())
+            .build::<S>(k)
+            .px(12.0)
+            .py(8.0)
+    });
+    list.push_if(
+        !vm.loading && vm.objects.is_empty() && vm.error.is_empty(),
+        || {
             layout::full_row("object-browser-empty")
                 .px(12.0)
                 .py(12.0)
                 .child(
                     typography::secondary(k, t("objects.empty")).key("object-browser-empty-text"),
-                ),
-        );
-    }
+                )
+        },
+    );
     for (at, object) in vm.objects.iter().enumerate() {
         list = list.child(object_row(
             object,
@@ -520,18 +504,14 @@ fn object_row<S: 'static>(
                 .truncate()
                 .fit_width(),
         );
-    if let Some(signature) = &object.signature {
-        row_el = row_el.child(
-            typography::caption(k, format!("({signature})"))
-                .key(format!("{ITEM_KEY}-signature-{at}"))
-                .truncate(),
-        );
-    }
-    if let Some(schema) = object.schema.as_deref() {
-        row_el = row_el.child(
-            typography::caption(k, schema.to_owned()).key(format!("{ITEM_KEY}-schema-{at}")),
-        );
-    }
+    row_el.push_some(object.signature.as_ref(), |signature| {
+        typography::caption(k, format!("({signature})"))
+            .key(format!("{ITEM_KEY}-signature-{at}"))
+            .truncate()
+    });
+    row_el.push_some(object.schema.as_deref(), |schema| {
+        typography::caption(k, schema.to_owned()).key(format!("{ITEM_KEY}-schema-{at}"))
+    });
     if at == 0 {
         // Keep React's exact `data-testid` observable once.
         row_el = row_el.child(el_marker());

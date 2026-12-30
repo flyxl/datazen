@@ -125,7 +125,7 @@ pub(crate) fn toggle(state: &AppState, dark: bool) -> Option<El> {
                 k,
                 t("resultFind.openLabel"),
             ))
-            .on_press_tx(|state: &mut AppState, tx| {
+            .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
                 if state.native_result_find_open() {
                     close(state, tx)
                 } else {

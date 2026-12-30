@@ -128,7 +128,7 @@ pub fn table_key(row: &DataSyncTableResult) -> String {
 /// `tablePageKey`: the composite key of a table pair (`source\0target`),
 /// used to address the paged comparison cursors of one table.
 pub fn table_page_key(row: &DataSyncTableResult) -> String {
-    format!("{}\u{0}{}", row.source_table, row.target_table)
+    super::data_sync_compare_step::table_page_key(&row.source_table, &row.target_table)
 }
 
 /// `summarizeMappings`: the four status buckets of the mapping step.
@@ -155,15 +155,7 @@ pub fn summarize_mappings(rows: &[DataSyncTableResult]) -> MappingSummary {
     summary
 }
 
-/// `summarizeCompare`: the change counters of the comparison step.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CompareSummaryStats {
-    pub inserts: usize,
-    pub updates: usize,
-    pub deletes: usize,
-    pub unchanged_tables: usize,
-    pub incompatible: usize,
-}
+pub use super::data_sync_compare_step::CompareSummaryStats;
 
 pub fn summarize_compare(rows: &[DataSyncTableResult]) -> CompareSummaryStats {
     let mut stats = CompareSummaryStats::default();

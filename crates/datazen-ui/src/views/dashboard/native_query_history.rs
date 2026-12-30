@@ -1,19 +1,14 @@
 //! Exact, read-only retained Query tile history; never consults the live tile
 //! result or the global query/workflow history.
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay;
 use datazen_ui_api::{
     NativeDashboardCaptureError, NativeDashboardQueryRunDetail, NativeDashboardQueryRunScope,
     NativeDashboardQueryRunStatus, NativeDashboardQueryRunSummary, NativeDashboardWidgetIdentity,
     NativeDashboardWidgetSource,
 };
-use rune::{col, text, El, Tx};
-use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
-use crate::{i18n::t, state_def::AppState, types::Section, ui::dialog::focused_enter};
+use crate::{i18n::t, state_def::AppState, types::Section};
 
 use super::native_overlay;
 
@@ -255,12 +250,6 @@ pub(crate) fn overlay(
     }
     let serial = history.serial;
     let close = move |state: &mut AppState, tx: &mut Tx| state.close_query_history(serial, tx);
-    let close_button = IconButton::new(&crate::icons::ICON_X)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .label(t("common.close"))
-        .on_press_tx(close)
-        .build_keyed(k, CLOSE);
     Some(native_overlay::history(
         k,
         (
@@ -268,7 +257,7 @@ pub(crate) fn overlay(
             "dashboard-query-history-panel".into(),
         ),
         &open.widget.title,
-        focused_enter(close_button, CLOSE.to_owned(), close),
+        native_overlay::close_icon(k, CLOSE, close),
         close,
         index_view(open, serial, k),
         detail_view(open, serial, dark, k),
@@ -357,26 +346,13 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                 let show_chart = open
                     .chart_preference
                     .unwrap_or(*preferred_display == ProjectionDisplay::Chart);
-                let toggle = |chart| {
-                    let (key, label) = if chart {
-                        ("dashboard-query-history-show-chart", "dashboard.viewChart")
-                    } else {
-                        ("dashboard-query-history-show-table", "dashboard.viewTable")
-                    };
-                    let id = id.clone();
-                    let press = move |s: &mut AppState, _: &mut Tx| {
-                        s.show_query_history_chart(serial, &id, chart)
-                    };
-                    let control = crate::ui::button::regular(
-                        t(label),
-                        if chart == show_chart {
-                            ButtonVariant::Contrast
-                        } else {
-                            ButtonVariant::Ghost
-                        },
-                    );
-                    crate::ui::button::activated(control, k, key, press)
-                };
+                let id = id.clone();
+                let buttons = native_overlay::view_buttons(
+                    k,
+                    show_chart,
+                    "dashboard-query-history-show",
+                    move |s, _, chart, _| s.show_query_history_chart(serial, &id, chart),
+                );
                 let display = if show_chart {
                     crate::ui::layout::pane("dashboard-query-history-chart")
                         .description(t("dashboard.historyUsesCurrentChartSettings"))
@@ -397,8 +373,7 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                             .py(6.0)
                             .gap(4.0)
                             .border(1.0, k.c.border_base)
-                            .child(toggle(true))
-                            .child(toggle(false)),
+                            .children(buttons),
                     )
                     .child(display)
             }

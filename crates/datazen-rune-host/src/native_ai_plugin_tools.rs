@@ -118,12 +118,7 @@ pub(super) async fn authorize(
         Ok(arguments) => arguments,
         Err(_) => return denied("The plugin tool arguments do not match its declared schema."),
     };
-    let dialect = DatabaseToolHost::driver_for_connection(turn, &tool.connection)
-        .await
-        .ok()
-        .and_then(|driver| driver.sql_literal_dialect())
-        .map(Into::into)
-        .unwrap_or_default();
+    let dialect = template_dialect(turn, &tool.connection).await;
     if render_input(&tool, &arguments, &target.database.database, dialect).is_none() {
         return denied("The plugin tool input template could not be rendered safely.");
     }
@@ -240,12 +235,7 @@ pub(super) async fn execute(
         Ok(arguments) if arguments == authorized.arguments => arguments,
         _ => return "Error: plugin tool arguments changed after authorization".into(),
     };
-    let dialect = DatabaseToolHost::driver_for_connection(turn, &current.connection)
-        .await
-        .ok()
-        .and_then(|driver| driver.sql_literal_dialect())
-        .map(Into::into)
-        .unwrap_or_default();
+    let dialect = template_dialect(turn, &current.connection).await;
     let Some(input) = render_input(&current, &arguments, &target.database.database, dialect) else {
         return "Error: the plugin input template is no longer valid".into();
     };
@@ -348,6 +338,18 @@ fn selected_plugin_ids(data_dir: &std::path::Path) -> Vec<String> {
         }
     }
     ids
+}
+
+async fn template_dialect(
+    turn: &AgentTurn<'_>,
+    connection_id: &str,
+) -> datazen::sql_template::SqlTemplateDialect {
+    DatabaseToolHost::driver_for_connection(turn, connection_id)
+        .await
+        .ok()
+        .and_then(|driver| driver.sql_literal_dialect())
+        .map(Into::into)
+        .unwrap_or_default()
 }
 
 fn render_input(

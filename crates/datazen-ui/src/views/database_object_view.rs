@@ -18,18 +18,11 @@
 //! `db-object-view` (root), `-header`, `-title`, `-refresh`, `-execute`,
 //! `-loading`, `-editor`, `-ddl`, `-message`.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, text, El};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::icons::{ICON_PLAY, ICON_REFRESH};
 use crate::ui::bind_action as emit;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize};
 
 /// React `DatabaseObjectKind` (from `@datazen/extension-points`).
@@ -256,15 +249,13 @@ fn build_view<S: 'static>(
         }
         root = root.child(editor);
     }
-    if !state.message.is_empty() {
-        root = root.child(
-            layout::flexible_row("db-object-message").child(
-                text(state.message.clone())
-                    .key("db-object-message-text")
-                    .fit_width()
-                    .wrap_anywhere(),
-            ),
-        );
-    }
+    root.push_if(!state.message.is_empty(), || {
+        layout::flexible_row("db-object-message").child(
+            text(state.message.clone())
+                .key("db-object-message-text")
+                .fit_width()
+                .wrap_anywhere(),
+        )
+    });
     layer.push(root);
 }

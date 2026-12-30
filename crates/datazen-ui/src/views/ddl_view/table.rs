@@ -1,11 +1,5 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
-
-use rune::{col, row, text, El, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState},
@@ -90,7 +84,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
         .h(28.0)
         .px(8.0)
         .shrink()
-        .on_press_tx(copy.clone());
+        .on_press(copy.clone());
     let header = layout::full_row("table-ddl-header")
         .h(52.0)
         .shrink()

@@ -1,13 +1,9 @@
 //! Workflow history in the mounted AI sidebar shares the host's local run
 //! history while keeping its navigation and detail separate from the page.
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::collections::BTreeSet;
 
-use rune::{icon, row, text, El};
-use rune_kit::ButtonVariant;
-
 use crate::components::ai::AiChatTab;
-use crate::i18n::t;
 use crate::icons::{ICON_HISTORY, ICON_TRASH, ICON_WAND_SPARKLES};
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::{AppState, Section};
@@ -342,8 +338,7 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
                     .iter()
                     .map(|workflow| {
                         let label = text(workflow.name.clone())
-                            .grow(1.0)
-                            .min_w(0.0)
+                            .flex_width()
                             .font(k.ty.text_small)
                             .color(k.c.text_base)
                             .truncate();

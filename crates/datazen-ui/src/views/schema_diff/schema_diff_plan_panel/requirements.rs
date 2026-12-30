@@ -19,16 +19,13 @@
 //! the React banner carries two styled rows); pixel classes → points
 //! (×0.75).
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{icon, Color, El, TextStyle};
+use crate::ui::prelude::*;
+use rune::Color;
 
 use crate::commands::schema_diff::wire::{
     PlanRequirementKindVm, PlanRequirementVm, StatementRiskVm,
 };
-use crate::i18n::t;
 use crate::icons::{ICON_ALERT_TRIANGLE, ICON_X};
-use crate::ui::kit::kit;
 
 /// React `requirementTarget`: `table.column` when the column is non-empty,
 /// else the bare table.

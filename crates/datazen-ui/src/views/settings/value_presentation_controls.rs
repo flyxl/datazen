@@ -1,11 +1,8 @@
 //! Bind an exclusive set of menus to a single settings draft.
 use super::settings_ui::plain_row;
 use crate::components::presentation_choices::{select, MenuValue};
-use crate::i18n::t;
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use crate::ui::select::Select;
-use rune::{El, TextStyle};
-use rune_kit::Kit;
 use std::rc::Rc;
 
 pub(super) const TEXT_SM: TextStyle = TextStyle::new(14.0, 400.0);
@@ -89,5 +86,5 @@ pub(super) fn save_button<S: 'static, T: 'static>(
                 accept(s, value);
             }
         })
-        .build_keyed(&crate::ui::kit::accent_submit(k), key)
+        .build_keyed(k, key)
 }

@@ -73,20 +73,13 @@
 //! The detail branch embeds the result panel under its own
 //! `workflow-execution-result` prefix (see that module's key table).
 
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{icon, Align, Color, El, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::{Align, Color};
 
 use super::execution_result_panel::{StepUiSlots, WorkflowExecutionResultPanel};
 use super::step_result_utils::WorkflowExecutionResult;
-use crate::i18n::t;
 use crate::icons::{ICON_CLOCK, ICON_X};
 use crate::support::formatters::parse_zoned_instant;
-use crate::ui::kit::kit;
 
 pub use datazen_ui_api::WorkflowRunListItem as HistoryListItem;
 
@@ -170,9 +163,7 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
         let mut list = layout::full_column("workflow-history-list")
             .shrink()
             .padding(6.0);
-        if !self.items.is_empty() {
-            list = list.child(clear_bar(self.slots.clear, &ctx));
-        }
+        list.push_if(!self.items.is_empty(), || clear_bar(self.slots.clear, &ctx));
         for item in self.items {
             list = list.child(list_item(item, &self.slots, &ctx));
         }
@@ -228,15 +219,15 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
         let mut tab = layout::full_column("workflow-history-tab")
             .shrink()
             .gap(8.0);
-        if self.show_clear && !self.items.is_empty() {
-            tab = tab.child(clear_link(
+        tab.push_if(self.show_clear && !self.items.is_empty(), || {
+            clear_link(
                 "workflow-history-tab-clear",
                 ctx.k.c.danger.fg,
                 ctx.f11,
                 self.slots.clear,
                 &ctx,
-            ));
-        }
+            )
+        });
         if self.items.is_empty() {
             tab = tab.child(empty_sentence(&ctx, "workflow-history-tab", 16.0));
         } else {

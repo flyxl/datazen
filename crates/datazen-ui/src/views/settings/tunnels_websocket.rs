@@ -4,13 +4,11 @@ use crate::components::connection::websocket_tunnel_fields::{
     WebSocketTunnelFields, WebSocketValue, WsMode,
 };
 use crate::ui::button::KeyedButton;
-use crate::ui::dialog::focused_enter;
 use datazen_ui_api::{NativeWebSocketDefinition, WebSocketMode, WebSocketTunnelConfig};
 use rune::Tx;
 
 #[derive(Default)]
 pub(super) struct Editor {
-    pub(super) open: bool,
     reviewed: Option<NativeWebSocketDefinition>,
     name: TextEdit,
     fields: WebSocketValue,
@@ -44,17 +42,8 @@ impl Editor {
     }
 }
 
-pub(super) fn open(state: &mut AppState, id: Option<&str>) {
-    if !is_current(state) || state.native_tunnels.modal_open() || !state.native_tunnels.loaded {
-        return;
-    }
-    let Some(epoch) = state.native_tunnels.epoch.checked_add(1) else {
-        return;
-    };
-    let mut editor = Editor {
-        open: true,
-        ..Editor::default()
-    };
+pub(super) fn load(state: &AppState, id: Option<&str>) -> Editor {
+    let mut editor = Editor::default();
     if let Some(id) = id {
         match state.desktop.native_websocket_definition(id) {
             Ok(saved) => {
@@ -72,22 +61,11 @@ pub(super) fn open(state: &mut AppState, id: Option<&str>) {
             Err(_) => editor.load_failed = true,
         }
     }
-    state.native_tunnels.epoch = epoch;
-    state.native_tunnels.websocket = editor;
-}
-
-fn owns(state: &AppState, epoch: u64) -> bool {
-    is_current(state) && state.native_tunnels.epoch == epoch && state.native_tunnels.websocket.open
-}
-
-fn close(state: &mut AppState, epoch: u64) {
-    if owns(state, epoch) {
-        state.retire_native_tunnel_editor();
-    }
+    editor
 }
 
 fn save(state: &mut AppState, epoch: u64, tx: &mut Tx) {
-    if !owns(state, epoch) {
+    if !owns_draft(state, epoch) {
         return;
     }
     let editor = &state.native_tunnels.websocket;
@@ -108,7 +86,7 @@ fn save(state: &mut AppState, epoch: u64, tx: &mut Tx) {
         token,
     ) {
         Ok(saved) => {
-            close(state, epoch);
+            dismiss(state, epoch);
             state.refresh_native_tunnels();
             tx.focus(
                 format!("tunnel-websocket-edit-{}", saved.id),
@@ -121,9 +99,6 @@ fn save(state: &mut AppState, epoch: u64, tx: &mut Tx) {
 
 pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>) {
     let editor = &state.native_tunnels.websocket;
-    if !editor.open {
-        return;
-    }
     let epoch = state.native_tunnels.epoch;
     let mut overlays = Vec::new();
     let mut body = col().w_full().gap(12.0);
@@ -145,7 +120,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                     .build(dark),
             )
             .child(
-                TextField::new("tunnel-websocket-name", &editor.name)
+                TextField::standard("tunnel-websocket-name", &editor.name)
                     .label(label)
                     .on_edit(|s: &mut AppState| &mut s.native_tunnels.websocket.name)
                     .build(dark),
@@ -164,7 +139,7 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             body = body.child(
                 crate::ui::button::regular(t(key), ButtonVariant::Ghost)
                     .on_press(move |s: &mut AppState| {
-                        if owns(s, epoch) {
+                        if owns_draft(s, epoch) {
                             s.native_tunnels.websocket.clear_token =
                                 !s.native_tunnels.websocket.clear_token;
                         }
@@ -189,8 +164,6 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
                 .key("tunnel-websocket-error"),
         );
     }
-    let cancel = "tunnel-websocket-cancel";
-    let submit = "tunnel-websocket-save";
     Dialog::new(
         "tunnel-websocket-dialog",
         t(if editor.reviewed.is_some() || editor.load_failed {
@@ -199,33 +172,18 @@ pub(super) fn dialog(state: &AppState, dark: bool, k: &Kit, layer: &mut Vec<El>)
             "settings.nativeTunnels.createWebSocket"
         }),
     )
-    .open(true)
-    .open_epoch(epoch)
+    .open_at(epoch)
     .width(540.0)
-    .fit()
-    .body_max_height(460.0)
-    .on_close(move |s| close(s, epoch))
+    .fit_body(460.0)
+    .on_close(move |s| dismiss(s, epoch))
     .child(body)
-    .footer(
-        row()
-            .gap(8.0)
-            .justify_end()
-            .child(focused_enter(
-                crate::ui::button::regular(t("common.cancel"), ButtonVariant::Outline)
-                    .on_press(move |s| close(s, epoch))
-                    .build_keyed(k, cancel),
-                cancel.into(),
-                move |s, _| close(s, epoch),
-            ))
-            .child(focused_enter(
-                Button::new(t("common.save"))
-                    .disabled(editor.relay().is_none())
-                    .on_press_tx(move |s, tx| save(s, epoch, tx))
-                    .build_keyed(k, submit),
-                submit.into(),
-                move |s, tx| save(s, epoch, tx),
-            )),
-    )
+    .footer(editor_footer(
+        k,
+        "tunnel-websocket",
+        epoch,
+        Some(Button::new(t("common.save")).disabled(editor.relay().is_none())),
+        move |s, tx| save(s, epoch, tx),
+    ))
     .build(k, layer);
     layer.extend(overlays);
 }

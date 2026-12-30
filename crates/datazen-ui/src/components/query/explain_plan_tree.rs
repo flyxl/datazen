@@ -42,17 +42,12 @@
 //! Detail lines are keyed by index, not by `detail.key`, so two details with
 //! the same key cannot collide into duplicate element keys.
 
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::{collections::HashSet, rc::Rc};
 
-use rune::{col, el, icon, text, Color, El, Key, KeyEvent, ScrollSpec, TextStyle};
-use rune_kit::Kit;
+use rune::{el, Color, Key, KeyEvent, ScrollSpec};
 
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::palette::code_palette;
 
 /// Node ids explicitly toggled away from their depth default. Empty means
@@ -168,8 +163,7 @@ impl<S: 'static> ExplainPlanTree<S> {
             .color(k.c.text_muted);
 
         let rows = col()
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .padding(8.0)
             .framed(k, k.radius.sm, k.c.layer_01)
             .child(render_node(&root, 0, &ctx));
@@ -178,9 +172,7 @@ impl<S: 'static> ExplainPlanTree<S> {
         } else {
             rows.key(format!("{}-scroll", self.key))
                 .max_h(280.0)
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(ScrollSpec::default())
         };
 
         layout::stack(self.key, 6.0).child(title).child(rows)
@@ -235,26 +227,22 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
                 .key(format!("{base}-label"))
                 .shrink(),
         );
-    if let Some(cost) = node.cost {
-        header = header.child(
-            k.accent_text(format!("cost {cost:.2}"), ctx.badge_font)
-                .key(format!("{base}-cost"))
-                .fill(k.alpha(k.c.bg_accent, 0.10))
-                .radius(4.0)
-                .px(6.0)
-                .py(2.0),
-        );
-    }
-    if let Some(rows) = node.rows {
-        header = header.child(
-            styled_text(format!("rows {rows}"), ctx.badge_font, ctx.purple)
-                .key(format!("{base}-rows"))
-                .fill(ctx.purple_fill)
-                .radius(4.0)
-                .px(6.0)
-                .py(2.0),
-        );
-    }
+    header.push_some(node.cost, |cost| {
+        k.accent_text(format!("cost {cost:.2}"), ctx.badge_font)
+            .key(format!("{base}-cost"))
+            .fill(k.alpha(k.c.bg_accent, 0.10))
+            .radius(4.0)
+            .px(6.0)
+            .py(2.0)
+    });
+    header.push_some(node.rows, |rows| {
+        styled_text(format!("rows {rows}"), ctx.badge_font, ctx.purple)
+            .key(format!("{base}-rows"))
+            .fill(ctx.purple_fill)
+            .radius(4.0)
+            .px(6.0)
+            .py(2.0)
+    });
 
     // Body: header followed by at most six `key: value` detail lines.
     let mut body = layout::split_column(format!("{base}-body"))
@@ -277,8 +265,7 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
                     k.faint_text(detail_value.clone(), ctx.detail_font)
                         .key(format!("{base}-detail-{i}-value"))
                         .wrap()
-                        .min_w(0.0)
-                        .grow(1.0),
+                        .flex_width(),
                 );
             details = details.child(line);
         }

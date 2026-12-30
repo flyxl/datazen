@@ -11,18 +11,10 @@
 //! constants and React testid keys it reads are the parent module's
 //! privates.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, text, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
-
 use crate::components::chart::chart_canvas::ChartType;
-use crate::i18n::t;
-use crate::ui::field::TextField;
 use crate::ui::palette;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
@@ -82,15 +74,6 @@ const CHART_TYPES: [ChartType; 5] = [
     ChartType::Scatter,
     ChartType::Area,
 ];
-/// React's `ALERT_OPS` (the select's option order).
-const ALERT_OPS: [AlertOperatorVm; 6] = [
-    AlertOperatorVm::Gt,
-    AlertOperatorVm::Gte,
-    AlertOperatorVm::Lt,
-    AlertOperatorVm::Lte,
-    AlertOperatorVm::Eq,
-    AlertOperatorVm::Neq,
-];
 
 // ---- Keys -------------------------------------------------------------------
 
@@ -111,7 +94,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         edit: fn(&mut WidgetEditorDrawerState) -> &mut rune::TextEdit,
         apply: fn(&mut WidgetEditorDrawerState),
     ) -> TextField<'a> {
-        let field = TextField::new(key, read)
+        let field = TextField::standard(key, read)
             .text_style(MONO_INPUT)
             .height(INPUT_H);
         let Some(get) = &self.state_fn else {
@@ -135,10 +118,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
 
     /// React's `flex-1 space-y-4 overflow-auto p-4` form column.
     pub(super) fn body(&self, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
-        let mut body = layout::pane(format!("{ROOT_KEY}-body"))
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            }) // overflow-auto
+        let mut body = layout::scroll_pane(format!("{ROOT_KEY}-body")) // overflow-auto
             .padding(BODY_PAD)
             .gap(BODY_GAP) // space-y-4
             .child(self.title_block(k, dark));
@@ -157,13 +137,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if self.state.interval_row_visible() {
             body = body.child(self.interval_block(k, dark, layer));
         }
-        if let Some(card) = self.monitor_card(dark) {
-            body = body.child(card);
-        }
+        body.extend_children(self.monitor_card(dark));
         body = body.child(self.enabled_row(k));
-        if self.show_view_mode {
-            body = body.child(self.view_mode_block(k, layer));
-        }
+        body.push_if(self.show_view_mode, || self.view_mode_block(k, layer));
         // React's `draft.viewMode === 'chart' && draft.chartConfig` gate.
         if self.state.draft.view_mode == TileViewMode::Chart {
             if let Some((columns, preview)) = &self.stock_axes {
@@ -200,7 +176,6 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         } else {
             "widget-editor-title-field"
         };
-        let k = crate::ui::kit::kit(dark);
         let mut field = self
             .input(
                 key,
@@ -208,8 +183,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
                 |s| &mut s.title_edit,
                 WidgetEditorDrawerState::apply_title_text,
             )
-            .placeholder(t("dashboard.widgetTitlePlaceholder"))
-            .framed(k, k.radius.md, k.c.page);
+            .placeholder(t("dashboard.widgetTitlePlaceholder"));
         if let (true, Some(save), Some(close)) = (self.edit_modal, &self.on_save, &self.on_close) {
             let (save, close, state_fn) =
                 (Rc::clone(save), Rc::clone(close), self.state_fn.clone());
@@ -268,9 +242,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .radius(k.radius.md) // rounded-md
             .border(1.0, k.c.border_base) // border border-edge
             .clip_soft(0.0); // overflow-hidden (the T069 mapping)
-        if let Some(editor) = &self.sql_editor {
-            box_el = box_el.child(editor.clone());
-        }
+        box_el.push_some(self.sql_editor.as_ref(), |editor| editor.clone());
         label_block("widget-editor-sql", t("dashboard.sql"), k, box_el)
     }
 
@@ -330,10 +302,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     /// text-xs"`, `data-testid="widget-open-workflow-editor"`.
     fn open_workflow_editor_button(&self, k: &Kit) -> El {
         let mut button = button::large(t("dashboard.openWorkflowEditor"), ButtonVariant::Ghost); // React h-7 (the area mapping)
-        if let Some(open) = &self.on_open_workflow_editor {
-            let open = Rc::clone(open);
-            button = button.on_press(move |s: &mut S| open(s));
-        }
+        button = button.on_optional_press(&self.on_open_workflow_editor);
         button.build_keyed(k, OPEN_WF_KEY)
     }
 
@@ -593,9 +562,9 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .padding(ALERT_PAD) // p-3
             .child(checkbox.build(k));
         // React's `{draft.alert && …}` fields block.
-        if self.state.draft.alert.is_some() {
-            card = card.child(self.alert_fields(k, dark, layer));
-        }
+        card.push_if(self.state.draft.alert.is_some(), || {
+            self.alert_fields(k, dark, layer)
+        });
         card
     }
 
@@ -629,7 +598,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
     fn alert_operator_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let field = Select::new(
             "widget-editor-alert-operator-select",
-            &ALERT_OPS.map(|item| item.as_str()),
+            &AlertOperatorVm::ALL.map(AlertOperatorVm::as_str),
         )
         .current(
             self.state

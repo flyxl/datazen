@@ -1,24 +1,14 @@
 //! Report editing uses the same geometry and field order as the Add drawer.
-use super::{Draft, PresentationDraft, CANCEL};
-use crate::ui::button::KeyedButton;
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::{
-    i18n::t,
-    state_def::AppState,
-    ui::{dialog::focused_enter, field::TextField},
-};
+use super::{Draft, PresentationDraft};
+use crate::ui::prelude::*;
+use crate::{i18n::t, state_def::AppState, ui::field::TextField};
 use datazen_ui_api::{
     dashboard_types::RefreshMode,
     native_dashboard_widget_edit::{EditorDetails, EditorSource},
     native_dashboard_workflow_widget::ProjectionDisplay as Display,
     ChartType,
 };
-use rune::{col, row, text, El, ScrollSpec, TextStyle, Tx};
-use rune_kit::{
-    Checkbox, ControlSize, IconButton, IconButtonVariant, Kit, Select, SelectAppearance,
-};
+use rune_kit::{Checkbox, Select, SelectAppearance};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SelectField {
@@ -46,18 +36,8 @@ pub(super) fn view(
 ) -> El {
     let cancel = move |s: &mut AppState, tx: &mut Tx| s.cancel_widget_title_edit(serial, tx);
     let label = t("dashboard.editWidget");
-    let close_key = "dashboard-widget-title-close";
-    let close = IconButton::new(&crate::icons::ICON_X)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .label(t("common.close"))
-        .on_press_tx(cancel)
-        .build_keyed(k, close_key);
-    let mut header = super::super::widget_editor_drawer::drawer_header(
-        k,
-        label,
-        focused_enter(close, close_key.into(), cancel),
-    );
+    let close = super::super::native_overlay::close_icon(k, "dashboard-widget-title-close", cancel);
+    let mut header = super::super::widget_editor_drawer::drawer_header(k, label, close);
     if let Some(error) = draft.failure.or_else(|| {
         draft
             .invalid
@@ -74,10 +54,7 @@ pub(super) fn view(
         );
     }
     let mut overlays = Vec::new();
-    let mut body = layout::pane("widget-editor-drawer-body")
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+    let mut body = layout::scroll_pane("widget-editor-drawer-body")
         .padding(16.0)
         .gap(16.0)
         .child(field(
@@ -138,11 +115,7 @@ pub(super) fn view(
                 ),
         );
     }
-    let footer = super::super::widget_editor_drawer::drawer_footer(
-        k,
-        focused_enter(cancel_button, CANCEL.into(), cancel),
-        save_button,
-    );
+    let footer = super::super::widget_editor_drawer::drawer_footer(k, cancel_button, save_button);
     let panel = super::super::widget_editor_drawer::drawer_panel(k, header, body, footer)
         .key("dashboard-widget-title-panel")
         .role("dialog")
@@ -153,9 +126,7 @@ pub(super) fn view(
     layer.extend(overlays);
     col()
         .key("dashboard-widget-title-drawer")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .cover_parent()
         .children(layer)
 }
 
@@ -340,7 +311,7 @@ fn presentation_fields(
         kind,
     ));
     let generation = p.generation;
-    let axes = TextField::new("widget-editor-y-axes-input", &p.y_axes)
+    let axes = TextField::standard("widget-editor-y-axes-input", &p.y_axes)
         .label(t("dashboard.yAxis"))
         .height(36.0)
         .text_style(TextStyle::new(12.0, 400.0).mono())

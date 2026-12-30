@@ -82,6 +82,7 @@
 //! exactly React's DOM order, and the inactive shells' T067
 //! `opacity(0)` + `inert()` treatment keeps the active tab's input.
 
+use crate::ui::layout::Flexible;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
@@ -234,8 +235,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
             // React: `flex h-full min-h-0 flex-1`.
             .w_full()
             .h_full()
-            .min_h(0.0)
-            .grow(1.0)
+            .flex_height()
             .child(self.navigator(dark))
             .child(self.resize_handle_el(dark, handle))
             .child(self.right_column(dark))
@@ -369,9 +369,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
             shell = shell.surface(Rc::clone(surface));
         }
         el().key(format!("workspace-shell-slot-{}", tab.key))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .child(shell.build(dark))
     }
 

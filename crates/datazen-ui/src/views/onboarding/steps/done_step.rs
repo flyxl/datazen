@@ -89,16 +89,12 @@
 // consumer; until the window track wires it, this crate's audit is the
 // only caller.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, rich, row, text, Align, El, Shadow, Span, TextStyle};
+use rune::{rich, Align, Shadow, Span};
 
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit};
-
-use crate::i18n::t;
 use crate::icons::{ICON_CIRCLE_CHECK, ICON_DONE_CHECK};
-use crate::ui::kit::kit;
 use crate::views::onboarding::onboarding_wizard::Entry;
 // The T323 absorb: the done screen's summary cores live in `wizard_state.rs`
 // (the state machine's own derivations); re-exported here so the audit's
@@ -344,17 +340,13 @@ impl<S: 'static> DoneStep<S> {
         // The sample hint: only the sample entry, `text-center
         // text-[13px] text-accent`, the 💡 prefix plus the rich
         // `nextHint` with its two bold segments.
-        if self.entry == Entry::Sample {
-            root = root.child(next_hint(&k));
-        }
+        root.push_if(self.entry == Entry::Sample, || next_hint(&k));
 
         // The open button — the journey's only exit.
         let mut open = Button::new(t("onboarding.s3.openBtn").to_owned())
             .variant(ButtonVariant::Submit) // React primary (T018)
             .control_size(ControlSize::ExtraLarge); // React md (h-9)
-        if let Some(on_open) = self.on_open {
-            open = open.on_press(move |s: &mut S| on_open(s));
-        }
+        open = open.on_optional_press(&self.on_open);
         root.child(open.build_keyed(
             &crate::views::onboarding::onboarding_layout::primary_kit(k),
             "onboard-open-datazen",

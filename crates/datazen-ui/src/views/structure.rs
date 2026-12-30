@@ -82,13 +82,7 @@ pub fn columns_view(state: &AppState, title: &str, theme: tok::Theme, dark: bool
     if let Some(summary) = summary {
         layout::pane("connected-columns-pane")
             .child(super::structure_view::table_header(title, dark))
-            .child(
-                layout::pane("connected-columns-scroll")
-                    .scroll(rune::ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    .child(list),
-            )
+            .child(layout::scroll_pane("connected-columns-scroll").child(list))
             .child(summary)
     } else {
         list
@@ -242,9 +236,7 @@ fn connected_index_rows(
     view.child(header).child(
         layout::full_column("connected-indexes-scroll")
             .max_h(connected_index_scroll_height())
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(rune::ScrollSpec::default())
             .child(rows),
     )
 }

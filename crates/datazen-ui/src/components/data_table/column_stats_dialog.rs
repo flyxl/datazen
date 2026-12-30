@@ -38,15 +38,11 @@
 //!   still hardcodes "Close" instead of `common.close`; that is a base gap,
 //!   tracked outside this widget.
 
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{row, Align, El, TextStyle, Tx};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::Align;
 
-use crate::i18n::t;
 use crate::ui::banner::Banner;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// Which part of the lifecycle the dialog renders.
@@ -257,13 +253,11 @@ impl<'a> ColumnStatsDialog<'a> {
             .children(rows.iter().enumerate().map(|(index, (label, value))| {
                 self.stat_row(k, index, label, value, index + 1 == rows.len())
             }));
-        if !stats.supports_avg {
-            block = block.child(
-                crate::ui::typography::faint_caption(k, t("columnStats.avgUnsupported"))
-                    .key(format!("{key}-avg-note"))
-                    .pt(8.0),
-            );
-        }
+        block.push_if(!stats.supports_avg, || {
+            crate::ui::typography::faint_caption(k, t("columnStats.avgUnsupported"))
+                .key(format!("{key}-avg-note"))
+                .pt(8.0)
+        });
         block
     }
 

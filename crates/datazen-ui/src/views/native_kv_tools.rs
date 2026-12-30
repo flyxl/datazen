@@ -1,5 +1,6 @@
 //! Redis utility views; all network activity stays in typed host jobs.
 use super::{control, AppState, DatabaseToolRoute, KvTool, KvWorkbench, TextEdit, TextField};
+use crate::ui::layout::Flexible;
 use datazen_ui_api::native_kv::RedisValueCodec;
 use rune::{col, row, text, tok::Theme, El, Tx};
 
@@ -349,7 +350,7 @@ fn tool_input<'a>(
     value: &'a TextEdit,
     edit: fn(&mut ToolPanel) -> &mut TextEdit,
 ) -> TextField<'a> {
-    TextField::new(key, value)
+    TextField::standard(key, value)
         .height(28.0)
         .on_edit(move |s: &mut AppState| {
             s.native_kv
@@ -364,7 +365,7 @@ pub(super) fn view(state: &KvWorkbench, theme: Theme, dark: bool) -> El {
     // The All column is a natural-height child of a bounded scroll view.
     // Any grow(), even with zero weight, sets Rune's flex basis to zero.
 
-    let fill = |root: El| root.grow(1.0).min_h(0.0);
+    let fill = |root: El| root.flex_height();
     match state.tools.section {
         Section::Console => console::view(fill(root), state, theme, dark, None),
         Section::Monitor => monitor(fill(root), state, theme, dark),
@@ -452,7 +453,7 @@ fn tool_header(key: &'static str, dark: bool) -> El {
 
 fn tool_output(state: &KvWorkbench, theme: Theme) -> El {
     let panel = &state.tools;
-    col().grow(1.0).min_h(0.0).w_full().scroll_xy().child(
+    col().flex_height().w_full().scroll_xy().child(
         text(if panel.request.is_some() {
             "Working…".into()
         } else {

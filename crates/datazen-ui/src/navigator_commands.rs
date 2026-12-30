@@ -5,23 +5,15 @@ use datazen_ui_api::{
 };
 use std::{collections::HashMap, sync::mpsc::Receiver};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Kind {
-    Database,
-    Relation,
-    Schema,
-    Truncate,
-}
-
-impl Kind {
-    pub fn dialog(self) -> &'static str {
-        match self {
-            Self::Database => "native-drop-database-confirm",
-            Self::Relation => "native-drop-relation-confirm",
-            Self::Schema => "native-drop-schema-confirm",
-            Self::Truncate => "native-truncate-table-confirm",
-        }
+crate::state_macros::named_enum! {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    pub(crate) enum Kind {
+        Database => "native-drop-database-confirm",
+        Relation => "native-drop-relation-confirm",
+        Schema => "native-drop-schema-confirm",
+        Truncate => "native-truncate-table-confirm",
     }
+    pub fn dialog;
 }
 
 #[derive(Clone)]

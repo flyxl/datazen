@@ -81,17 +81,12 @@
 //! The kit appends `-trigger` to a select's key for its combobox and keys
 //! the listbox rows `option<i>`.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rune::{col, icon, text, El, TextEdit, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::ICON_TRASH;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
@@ -344,12 +339,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         let field = |label: &str, hint: &str, input: TextField<'_>| {
             col()
                 .gap(4.0)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .child(muted_label(k, label))
                 .child(
                     input
-                        .outlined(k, k.radius.sm)
                         .height(INPUT_H)
                         .placeholder(if compact { hint } else { "" })
                         .build(dark),
@@ -362,7 +355,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 "ID"
             },
             t("workflows.form.idPlaceholder"),
-            TextField::new("workflow-form-id", &draft.id)
+            TextField::standard("workflow-form-id", &draft.id)
                 .disabled(self.editing_id.is_some())
                 .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).id),
         );
@@ -373,7 +366,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 t("workflows.name")
             },
             t("workflows.form.namePlaceholder"),
-            TextField::new("workflow-form-name", &draft.name)
+            TextField::standard("workflow-form-name", &draft.name)
                 .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).name),
         );
         if compact {
@@ -401,8 +394,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                     },
                 ))
                 .child(
-                    TextField::new("workflow-form-description", &draft.description)
-                        .outlined(k, k.radius.sm)
+                    TextField::standard("workflow-form-description", &draft.description)
                         .height(INPUT_H)
                         .placeholder(if compact {
                             t("workflows.form.descriptionPlaceholder")
@@ -416,9 +408,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
 
         if !compact {
             root = root.child(self.page_connection_section(s, k, dark, layer));
-            if !self.native_create {
-                root = root.child(self.schedule_box(s, k, dark));
-            }
+            root.push_if(!self.native_create, || self.schedule_box(s, k, dark));
         }
 
         root = root.child(self.variables_section(s, k, dark, layer));

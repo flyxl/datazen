@@ -144,17 +144,11 @@ impl ConnectionDragMachine {
         ]
     }
 
-    /// The in-memory drag id, if a connection drag is in flight.
-    pub fn drag_conn_id(&self) -> Option<&str> {
-        self.drag_conn_id.as_deref()
-    }
-
-    pub fn drop_target(&self) -> Option<&ConnectionDropTarget> {
-        self.drop_target.as_ref()
-    }
-
-    pub fn group_drop_target(&self) -> Option<&GroupDropTarget> {
-        self.group_drop_target.as_ref()
+    crate::state_macros::getters! {
+        /// The in-memory drag id, if a connection drag is in flight.
+        pub drag_conn_id: Option<&str> => as_deref;
+        pub drop_target: Option<&ConnectionDropTarget> => as_ref;
+        pub group_drop_target: Option<&GroupDropTarget> => as_ref;
     }
 
     /// The exposed setters — the scroll container's `dragleave` has to be

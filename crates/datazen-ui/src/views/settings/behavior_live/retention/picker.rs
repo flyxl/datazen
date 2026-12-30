@@ -1,4 +1,4 @@
-use super::{AppState, Scope, Section, Selection};
+use super::{AppState, Scope, Selection};
 use crate::{i18n::t, ui::toggle::Checkbox};
 use rune::El;
 use rune_kit::Kit;
@@ -50,8 +50,7 @@ pub(in super::super) fn combined_switch(
         }
         checkbox
             .on_toggle(move |s: &mut AppState| {
-                if s.active != Section::Settings
-                    || s.settings_section() != "behavior"
+                if !s.in_settings_section("behavior")
                     || !has_combined_scope_picker(s)
                     || Scope::Combined.form(s).epoch != epoch
                     || Scope::Combined.form(s).locked()
@@ -111,8 +110,7 @@ pub(in super::super) fn query_switch(state: &AppState, k: &Kit, workflow_confirm
         rune_kit::RadioItem::new(label, selected == query)
             .disabled(locked)
             .on_select(move |s: &mut AppState| {
-                if s.active != Section::Settings
-                    || s.settings_section() != "behavior"
+                if !s.in_settings_section("behavior")
                     || !s.desktop.supports_native_query_retention()
                     || Scope::Query.form(s).epoch != epoch
                     || Scope::Query.form(s).scope_locked()

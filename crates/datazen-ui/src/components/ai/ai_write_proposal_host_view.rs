@@ -40,22 +40,16 @@
 //!   registered in `icons.rs` from the installed `lucide-react@0.487.0`
 //!   (`ICON_SHIELD_ALERT`, `ICON_SHIELD_CHECK`).
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, Color, El, ScrollSpec};
-use rune_kit::ButtonVariant;
+use rune::{Color, ScrollSpec};
 
 use super::ai_write_proposal_host::{
     AiWriteApplyReceipt, AiWriteProposal, AiWriteProposalHostState,
 };
-use crate::i18n::t;
 use crate::icons::{ICON_SHIELD_ALERT, ICON_SHIELD_CHECK};
 use crate::ui::dialog::{focused_enter, keyboard_scroll};
-use crate::ui::kit::{kit, KitBorder};
 
 /// Panel corner radius (React's `rounded-lg`).
 const PANEL_RADIUS: f32 = 8.0;
@@ -135,9 +129,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         let panel = k.elevate(panel, &k.elevation.overlay);
         let backdrop = col()
             .key("ai-write-proposal-backdrop")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .padding(16.0)
             .center()
             .fill(Color::BLACK.alpha(SCRIM_ALPHA))
@@ -211,9 +203,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         let mut body = crate::ui::layout::full_column(body_key.clone())
             .px(16.0)
             .py(12.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .max_h(BODY_MAX_HEIGHT)
             .child(self.meta_grid(dark, current).mb(12.0));
         if current.production_protected {
@@ -283,13 +273,11 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
                     .mb(4.0),
             )
             .child(self.impact_box(dark, current));
-        if let Some(error) = self.state.error() {
-            body = body.child(
-                typography::error_caption(k, error.to_string())
-                    .key("ai-write-proposal-error")
-                    .wrap(),
-            );
-        }
+        body.push_some(self.state.error(), |error| {
+            typography::error_caption(k, error.to_string())
+                .key("ai-write-proposal-error")
+                .wrap()
+        });
         keyboard_scroll::<S>(body, body_key, t("ai.write.title"))
     }
 
@@ -304,9 +292,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
             .px(12.0)
             .py(8.0)
             .framed(k, 6.0, k.c.layer_02)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .max_h(max_height)
             .child(
                 k.base_text(content.to_owned(), k.ty.mono.lh(16.0))
@@ -408,7 +394,6 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
     /// responding.
     fn footer(&self, dark: bool, current: &AiWriteProposal) -> El {
         let k = kit(dark);
-        let primary_kit = crate::ui::kit::accent_submit(k);
         let state = self.state;
         let deny_label = t("ai.write.deny").to_string();
         let mut deny = button::extra_large(deny_label.clone(), ButtonVariant::Ghost)
@@ -419,7 +404,7 @@ impl<'a, S: 'static> AiWriteProposalHost<'a, S> {
         let mut allow = button::extra_large(allow_label.clone(), ButtonVariant::Submit)
             .help(allow_label)
             .disabled(state.responding() || state.expired() || !current.apply_allowed)
-            .build_keyed(&primary_kit, "ai-write-proposal-allow");
+            .build_keyed(k, "ai-write-proposal-allow");
         if let Some(access) = &self.host {
             let deny_press = Rc::clone(access);
             let deny_keyed = Rc::clone(access);

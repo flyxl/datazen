@@ -24,15 +24,11 @@
 //! `import-browse-file`, `import-selected-file`, `import-password-input`,
 //! `connection-import-error`.
 use super::connection_import_fields::{self, ConnectionImportFields, ImportAction, ImportVm};
-use crate::i18n::t;
-use crate::ui::button::{self, KeyedButton};
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use chrono::{Datelike, Utc};
 use datazen_ui_api::{import_file_password_policy, ImportPasswordPolicy, ShareErrorSource};
-use rune::{col, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use rune::TextEdit;
 use std::rc::Rc;
 const ROOT_KEY: &str = "connection-share-dialog";
 /// React `max-w-sm` / `max-w-md` / `max-w-lg` in points (1rem = 16pt).
@@ -559,7 +555,8 @@ fn secure_field<S: 'static>(
     disabled: bool,
     accessor: Option<EditFn<S>>,
 ) -> El {
-    let mut input = rune_kit::TextInput::new(edit)
+    let mut input = crate::ui::field::TextField::standard(key, edit)
+        .text_style(k.ty.ui_compact)
         .height(40.0)
         .secure()
         .label(t(label))
@@ -569,7 +566,7 @@ fn secure_field<S: 'static>(
             input = input.on_edit(move |s: &mut S| accessor(s));
         }
     }
-    input.build(k).key(key).w_full().min_w(0.0)
+    input.build(k.dark).fit_width()
 }
 
 /// Export body: password, confirm, local-error banner (React's three children).
@@ -635,7 +632,7 @@ fn build_export_body<S: 'static>(
 
 fn field_label(k: &Kit, key: &str, el_key: impl Into<String>) -> El {
     k.muted_text(t(key), crate::ui::typography::SMALL_MEDIUM)
-        .key(el_key)
+        .key(el_key.into())
 }
 
 fn build_import_fields<S: 'static>(

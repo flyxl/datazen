@@ -234,7 +234,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         IconButton::new(&rune_kit::glyphs::CALENDAR)
             .variant(IconButtonVariant::Ghost)
             .label(t("dataTable.pickDate"))
-            .on_press_tx(toggle_calendar)
+            .on_press(toggle_calendar)
             .build_keyed(k, BUTTON),
         BUTTON.into(),
         toggle_calendar,

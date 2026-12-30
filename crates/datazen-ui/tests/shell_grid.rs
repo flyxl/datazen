@@ -2,8 +2,8 @@ mod common;
 use common::glyph_ids;
 use datazen_ui::app_key;
 use datazen_ui::test_support::*;
+use rune::rune_json::Value;
 use rune::Key;
-use serde_json::Value;
 
 fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     if v["key"] == key {
@@ -41,17 +41,33 @@ fn key(runtime: &mut Runtime<AppState>, key: Key) {
 
 #[test]
 fn the_apps_font_pool_shapes_chinese_without_tofu() {
-    // The pool run() installs (H8): Inter for the UI's Latin, Noto Sans SC
-    // for Chinese in the interface and the grid, IBM Plex Mono for the
-    // editor. A shaped Han character is a real glyph, not .notdef.
+    // Check the same family slots used by native and web windows.
+    // A shaped Han character must be a real glyph, not .notdef.
     let mut system = rune::text::TextSystem::new(APP_FONTS, APP_FONT_FAMILIES);
     let han = glyph_ids(&mut system, "中文数据");
     assert_eq!(han.len(), 4, "one glyph per Han character");
     assert!(han.iter().all(|id| *id != 0), "tofu: {han:?}");
 
-    // The UI's Latin look is unchanged: Inter still serves Latin.
     let latin = glyph_ids(&mut system, "DataZen");
     assert!(latin.iter().all(|id| *id != 0), "tofu: {latin:?}");
+}
+
+#[test]
+fn absent_native_families_keep_bundled_ui_and_editor_fonts() {
+    let (sans, mono) = APP_FONT_FAMILIES;
+    assert_eq!(mono, "IBM Plex Mono");
+    let bundled = "Inter, Noto Sans SC";
+    assert!(sans.ends_with(bundled));
+    let mut missing = rune::text::TextSystem::new(
+        APP_FONTS,
+        ("Missing DataZen Face, Inter, Noto Sans SC", mono),
+    );
+    let mut reference = rune::text::TextSystem::new(APP_FONTS, (bundled, mono));
+    let sample = "DataZen订单123，。";
+    let ids = glyph_ids(&mut missing, sample);
+    assert_eq!(ids.len(), sample.chars().count());
+    assert!(ids.iter().all(|id| *id != 0));
+    assert_eq!(ids, glyph_ids(&mut reference, sample));
 }
 
 #[test]

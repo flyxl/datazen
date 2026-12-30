@@ -67,7 +67,7 @@ pub(crate) fn panel(state: &AppState, dark: bool) -> Option<El> {
         let edit_id = stable_id.clone();
         let key_id = stable_id.clone();
         let mut field =
-            crate::ui::field::TextField::new(format!("sql-bind-param-{stable_id}"), &preview)
+            crate::ui::field::TextField::standard(format!("sql-bind-param-{stable_id}"), &preview)
                 .width(112.0)
                 .height(24.0)
                 .text_style(TextStyle::new(12.0, 400.0))

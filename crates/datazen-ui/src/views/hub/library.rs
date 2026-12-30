@@ -305,12 +305,9 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
     if let Some(error) = state.hub.error {
         body = body.child(text(t(error)).color(colors(dark).danger).wrap());
     }
-    let field = TextField::new("hub-search", &state.hub.search)
+    let field = TextField::standard("hub-search", &state.hub.search)
         .height(34.)
         .grow()
-        .radius(crate::ui::BUTTON_RADIUS)
-        .border(1., colors(dark).edge)
-        .fill(colors(dark).surface_alt)
         .label(t("hub.search"))
         .placeholder(t("hub.search"))
         .on_edit(|s: &mut AppState| &mut s.hub.search)

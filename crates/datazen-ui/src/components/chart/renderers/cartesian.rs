@@ -1,15 +1,12 @@
 //! Shared Cartesian coordinates, axes and interaction for area, bar and line charts.
 //! Each renderer paints its series and overlays between the frame and the hit layer.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{canvas, col, el, row, text, Align, Color, El, LineCap, Shape, Tx};
-use rune_kit::Kit;
+use rune::{canvas, el, Align, Color, LineCap, Shape};
 
 use super::super::chart_canvas::{ChartConfig, ChartDataPoint, ChartRenderContext, ChartValue};
 use super::super::log_scale_tooltip::{
@@ -141,7 +138,7 @@ pub(super) fn x_fraction(
     if row_count == 0 {
         return None;
     }
-    let Some([d0, d1]) = config.time_domain else {
+    let Some((d0, d1)) = config.time_domain else {
         return Some((row as f32 + 0.5) / row_count as f32);
     };
     let t = to_number(point.get(x_key).unwrap_or(&ChartValue::Null))?;
@@ -185,8 +182,8 @@ pub(super) fn x_tick_plan(
     let row_count = chart_data.len();
     let mut ticks = Vec::new();
     let mut xs = Vec::new();
-    if let Some([d0, d1]) = config.time_domain {
-        for v in &config.time_ticks {
+    if let Some((d0, d1)) = config.time_domain {
+        for v in config.time_ticks.as_deref().unwrap_or_default() {
             if !v.is_finite() || row_count == 0 {
                 continue;
             }
@@ -391,17 +388,9 @@ impl<T> Frame<'_, T> {
                     show_grid,
                 ))
                 .key(self.keys.grid)
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full(),
+                .cover_parent(),
             )
-            .child(
-                canvas(axes_shape(k))
-                    .key(self.keys.axes)
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full(),
-            )
+            .child(canvas(axes_shape(k)).key(self.keys.axes).cover_parent())
     }
 
     fn tooltip<'s>(
@@ -468,17 +457,14 @@ impl<T> Frame<'_, T> {
 
         // The hit layer: one 1/n band per row, over everything painted.
         let clear_state = Rc::clone(state);
-        let mut zone = el()
-            .key(self.keys.hit_zone)
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .on_hover_change(move |_s: &mut S, inside: bool, tx: &mut Tx| {
+        let mut zone = el().key(self.keys.hit_zone).cover_parent().on_hover_change(
+            move |_s: &mut S, inside: bool, tx: &mut Tx| {
                 if !inside {
                     clear_state.borrow_mut().hovered = None;
                     tx.instant();
                 }
-            });
+            },
+        );
         for row in 0..row_count {
             let band = 1.0 / row_count as f32;
             zone = zone.child(
@@ -529,9 +515,9 @@ impl<T> Frame<'_, T> {
         root = root.child(row().child(el().w(Y_AXIS_W)).child(x_axis));
 
         // ---- The legend (multiSeries gate, as React mounts it) ----------------
-        if self.plan.multi_series {
-            root = root.child(self.legend_row::<S>(series, k, state));
-        }
+        root.push_if(self.plan.multi_series, || {
+            self.legend_row::<S>(series, k, state)
+        });
         root
     }
 
@@ -593,7 +579,7 @@ impl<T> Frame<'_, T> {
                     .color(k.c.text_strong) // color: var(--c-fg, #eee)
                     .opacity(if series.hidden { 0.35 } else { 1.0 }), // the formatter's dimmed span
             )
-            .on_press_tx(move |_s: &mut S, tx: &mut Tx| {
+            .on_press(move |_s: &mut S, tx: &mut Tx| {
                 toggle_state.borrow_mut().toggle_series(&key);
                 tx.instant();
             });

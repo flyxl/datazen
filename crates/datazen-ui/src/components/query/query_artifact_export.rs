@@ -58,44 +58,26 @@
 //!   (React `border-b border-edge`); `bg-surface-alt` is `layer_01`, the
 //!   same surface the explain-plan tree uses for its alt fill.
 
-use crate::ui::typography;
-use rune::{el, icon, row, El, LiveRegion};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::{el, LiveRegion};
 
-use crate::i18n::t;
 use crate::icons::ICON_DOWNLOAD;
-use crate::ui::kit::kit;
 
-/// React `ResultCompleteness` (`types/jobs.ts:184`): `'pending' | 'complete'
-/// | 'truncated'`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ResultCompleteness {
-    Pending,
-    #[default]
-    Complete,
-    Truncated,
-}
-
-impl ResultCompleteness {
-    /// The wire spelling, for the host that decodes the stream event.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Complete => "complete",
-            Self::Truncated => "truncated",
-        }
+crate::state_macros::named_enum! {
+    /// React `ResultCompleteness` (`types/jobs.ts:184`): `'pending' | 'complete'
+    /// | 'truncated'`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ResultCompleteness {
+        Pending => "pending",
+        #[default]
+        Complete => "complete",
+        Truncated => "truncated",
     }
-
+    /// The wire spelling, for the host that decodes the stream event.
+    pub fn as_str;
     /// Parses the wire spelling; anything else is not a completeness React
     /// could have produced, so it is `None` rather than a silent default.
-    pub fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "pending" => Some(Self::Pending),
-            "complete" => Some(Self::Complete),
-            "truncated" => Some(Self::Truncated),
-            _ => None,
-        }
-    }
+    pub fn from_str;
 }
 
 /// React `QueryResultArtifacts` (`types/driverCommands.ts:45`): the
@@ -266,36 +248,31 @@ impl<S: 'static> QueryArtifactExport<S> {
             bar = bar.child(self.button(k, state, artifact_id, count, index));
         }
 
-        if self.artifacts.result_completeness == ResultCompleteness::Truncated {
-            bar = bar.child(
+        bar.push_if(
+            self.artifacts.result_completeness == ResultCompleteness::Truncated,
+            || {
                 typography::warning_caption(k, t("query.artifactExport.partial"))
-                    .key(format!("{}-partial", self.key)),
-            );
-        }
-        if state.busy {
-            bar = bar.child(
-                typography::compact(k, t("query.artifactExport.saving"))
-                    .key(format!("{}-saving", self.key))
-                    .role("status")
-                    .live_region(LiveRegion::Polite),
-            );
-        }
-        if state.saved {
-            bar = bar.child(
-                typography::compact(k, t("query.artifactExport.saved"))
-                    .key(format!("{}-saved", self.key))
-                    .role("status")
-                    .live_region(LiveRegion::Polite),
-            );
-        }
-        if let Some(error) = &state.error {
-            bar = bar.child(
-                typography::error_caption(k, error.clone())
-                    .key(format!("{}-error", self.key))
-                    .role("alert")
-                    .live_region(LiveRegion::Assertive),
-            );
-        }
+                    .key(format!("{}-partial", self.key))
+            },
+        );
+        bar.push_if(state.busy, || {
+            typography::compact(k, t("query.artifactExport.saving"))
+                .key(format!("{}-saving", self.key))
+                .role("status")
+                .live_region(LiveRegion::Polite)
+        });
+        bar.push_if(state.saved, || {
+            typography::compact(k, t("query.artifactExport.saved"))
+                .key(format!("{}-saved", self.key))
+                .role("status")
+                .live_region(LiveRegion::Polite)
+        });
+        bar.push_some(state.error.as_ref(), |error| {
+            typography::error_caption(k, error.clone())
+                .key(format!("{}-error", self.key))
+                .role("alert")
+                .live_region(LiveRegion::Assertive)
+        });
         bar
     }
 
@@ -336,7 +313,7 @@ impl<S: 'static> QueryArtifactExport<S> {
         } else if let Some(on_export) = self.on_export {
             let id = artifact_id.to_owned();
             let begin = self.begin_export;
-            button = button.on_press_tx(move |s: &mut S, tx| {
+            button = button.on_press(move |s: &mut S, tx: &mut rune::Tx| {
                 if begin(s) {
                     on_export(s, id.clone(), tx);
                 }

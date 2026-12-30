@@ -1,17 +1,12 @@
 //! Privilege tree rendering (by-user / by-object) and privilege pills.
 
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 
-use rune::{icon, row, El};
-
-use crate::i18n::t;
 // The registry has no lucide Database/User glyph; the closest registered
 // folder/table glyphs stand in for those two node kinds.
 use crate::icons::{
     ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_FOLDER_OPEN, ICON_TABLE, ICON_TRASH, ICON_X,
 };
-use crate::ui::kit::kit;
 
 use super::model::{
     PrivilegeAction, PrivilegeGrantVm, PrivilegeHostPort, PrivilegeNode, PrivilegeVm, ViewMode,
@@ -59,7 +54,7 @@ fn pill<S: 'static>(
             .role("button")
             .label(t("privileges.revokePrivilege"))
             .focusable(true)
-            .on_press_tx(activate.clone());
+            .on_press(activate.clone());
         el = el.child(crate::ui::dialog::focused_enter(button, key, activate));
     }
     el
@@ -129,9 +124,9 @@ fn tree_node<S: 'static>(
     header = header
         .child(icon(glyph, 14.0).color(k.c.text_muted))
         .child(typography::compact(k, label(&node.label)));
-    if let Some(count) = node.count {
-        header = header.child(typography::caption(k, format!("({count})")));
-    }
+    header.push_some(node.count, |count| {
+        typography::caption(k, format!("({count})"))
+    });
     if supports_drop_user && !by_object && node.key.starts_with("user-") {
         if let Some(on_action) = host.on_action.clone() {
             let user = node.label.clone();
@@ -146,7 +141,7 @@ fn tree_node<S: 'static>(
                 .role("button")
                 .label(t("privileges.dropUser"))
                 .focusable(true)
-                .on_press_tx(activate.clone());
+                .on_press(activate.clone());
             header = header.child(crate::ui::dialog::focused_enter(button, key, activate));
         }
     }
@@ -215,9 +210,7 @@ pub fn privilege_tree<S: 'static>(
     let k = kit(dark);
     let mut root = layout::pane("privilege-view")
         .gap(2.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        });
+        .scroll(rune::ScrollSpec::default());
     if let Some(message) = &vm.action_error {
         root = root.child(
             layout::full_row("priv-action-error")

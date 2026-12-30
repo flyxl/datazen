@@ -17,18 +17,15 @@
 //! `import-result`. Added keys are prefixed `import-` and documented at each
 //! builder.
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{text, El, TextEdit};
-use rune_kit::{Button, ButtonVariant};
+use rune::TextEdit;
 
-use crate::i18n::t;
 use crate::icons::ICON_LOADER2;
 use crate::ui::bind_action as emit;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
-use crate::ui::kit::kit;
 
 mod mapping;
 mod preview;
@@ -43,24 +40,19 @@ pub const SAMPLE_ROWS: usize = 5;
 pub const DIALOG_WIDTH: f32 = 720.0;
 pub const ROOT: &str = "content-view-import-dialog";
 
-/// React `detectImportFormat`: the file extension drives the format cluster.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ImportFormat {
-    #[default]
-    Csv,
-    Json,
-    Xlsx,
+crate::state_macros::named_enum! {
+    /// React `detectImportFormat`: the file extension drives the format cluster.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ImportFormat {
+        #[default]
+        Csv => "csv",
+        Json => "json",
+        Xlsx => "xlsx",
+    }
+    pub fn as_str;
 }
 
 impl ImportFormat {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Csv => "csv",
-            Self::Json => "json",
-            Self::Xlsx => "xlsx",
-        }
-    }
-
     pub fn detect(name: &str) -> Option<Self> {
         let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
         let ext = base
@@ -335,7 +327,7 @@ pub enum OpenSelect {
     Override(String),
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The full view snapshot the host fills each frame.
     #[derive(Clone, Debug, PartialEq)]
     pub struct ImportDialogVm {
@@ -605,45 +597,40 @@ pub(crate) fn build_with_close<S: 'static>(
             dark,
             &mut popovers,
         ));
-    if needs_mapping {
-        body = body.child(
-            text(t("import.needsMapping"))
-                .key(format!("{ROOT}-needs-mapping"))
-                .a11y_hidden(),
-        );
-    }
+    body.push_if(needs_mapping, || {
+        text(t("import.needsMapping"))
+            .key(format!("{ROOT}-needs-mapping"))
+            .a11y_hidden()
+    });
 
     // React's two error channels: parse failure (with a file) and file-open
     // failure (without one). Both are copyable error rows with the same style.
-    if !vm.parse_error_message.is_empty() {
-        body = body.child(
-            CopyableError::new(
-                format!("{ROOT}-parse-error"),
-                vm.parse_error_message.clone(),
-            )
-            .build::<S>(k),
-        );
-    }
-    if (vm.file.is_none() || vm.native_table_import) && !vm.local_error.is_empty() {
-        body = body.child(
-            CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone()).build::<S>(k),
-        );
-    }
+    body.push_if(!vm.parse_error_message.is_empty(), || {
+        CopyableError::new(
+            format!("{ROOT}-parse-error"),
+            vm.parse_error_message.clone(),
+        )
+        .build::<S>(k)
+    });
+    body.push_if(
+        (vm.file.is_none() || vm.native_table_import) && !vm.local_error.is_empty(),
+        || CopyableError::new(format!("{ROOT}-pick-error"), vm.local_error.clone()).build::<S>(k),
+    );
     if vm.native_table_import && vm.targets.loading {
         body = body.child(text(t("import.loadingTargets")).key(format!("{ROOT}-reviewing")));
     }
 
     if let Some(parsed) = &vm.parsed {
-        if !parsed.columns.is_empty() {
-            body = body.child(steps::build_target_and_mapping(
+        body.push_if(!parsed.columns.is_empty(), || {
+            steps::build_target_and_mapping(
                 vm,
                 &config_actions,
                 &vm_edit,
                 target_field,
                 dark,
                 &mut popovers,
-            ));
-        }
+            )
+        });
         if !parsed.rows.is_empty() {
             body = body.child(preview::build_preview(vm, dark));
             if vm.phase == WizardPhase::Config && vm.targets.columns.is_some() {
@@ -651,12 +638,8 @@ pub(crate) fn build_with_close<S: 'static>(
             }
         }
     }
-    if let Some(progress) = preview::build_progress(vm, dark) {
-        body = body.child(progress);
-    }
-    if let Some(result) = preview::build_result::<S>(vm, dark) {
-        body = body.child(result);
-    }
+    body.extend_children(preview::build_progress(vm, dark));
+    body.extend_children(preview::build_result::<S>(vm, dark));
 
     let mut dialog = Dialog::new(ROOT, t("common.importData"))
         .open(true)
@@ -678,7 +661,7 @@ pub(crate) fn build_with_close<S: 'static>(
     let cancel = |label| {
         let key = format!("{ROOT}-cancel");
         let button = button::extra_large(label, ButtonVariant::Outline)
-            .on_press_tx(dismiss.clone())
+            .on_press(dismiss.clone())
             .build_keyed(k, key.clone());
         crate::ui::dialog::focused_enter(button, key, dismiss.clone())
     };

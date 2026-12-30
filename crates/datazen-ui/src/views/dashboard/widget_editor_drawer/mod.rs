@@ -165,17 +165,13 @@ pub use state::{
     ConnectionOptionVm, WidgetDraftVm, WidgetEditorDrawerState, WidgetEditorSelect, WidgetSaveVm,
 };
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, Color, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune::Color;
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::icons::ICON_X;
-use crate::ui::kit::kit;
 use crate::views::dashboard::dashboard_panel::WorkflowListItemVm;
 
 // ---- Geometry (Tailwind, verbatim) ------------------------------------------
@@ -246,18 +242,14 @@ pub(super) fn mount_drawer_shell(layer: &mut Vec<El>, panel: El) {
     layer.push(
         col()
             .key(format!("{ROOT_KEY}-scrim"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .fill(Color::BLACK.alpha(SCRIM_ALPHA))
             .a11y_hidden(),
     );
     layer.push(
         row()
             .key(ROOT_KEY)
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .justify_end()
             .child(panel),
     );
@@ -439,7 +431,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
             .label(t("common.close"));
         if let Some(on_close) = self.on_close.as_ref() {
             let on_close = Rc::clone(on_close);
-            close = close.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
+            close = close.on_press(move |s: &mut S, tx: &mut rune::Tx| on_close(s, tx));
         }
         let close = close.build_keyed(
             k,
@@ -485,7 +477,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost); // React h-8 (the area mapping)
         if let Some(on_close) = self.on_close.as_ref() {
             let on_close = Rc::clone(on_close);
-            cancel = cancel.on_press_tx(move |s: &mut S, tx| on_close(s, tx));
+            cancel = cancel.on_press(move |s: &mut S, tx: &mut rune::Tx| on_close(s, tx));
         }
         let key = if self.edit_modal {
             "dashboard-widget-title-cancel"
@@ -521,7 +513,7 @@ impl<'a, S: 'static> WidgetEditorDrawer<'a, S> {
         if let (Some(on_save), Some(payload)) = (&self.on_save, self.state.save_payload()) {
             let on_save = Rc::clone(on_save);
             let submit = move |s: &mut S, tx: &mut rune::Tx| on_save(s, payload.clone(), tx);
-            save = save.on_press_tx(submit.clone());
+            save = save.on_press(submit.clone());
             if self.edit_modal {
                 return crate::ui::dialog::focused_enter(
                     save.build(k).h(32.0).key(key),

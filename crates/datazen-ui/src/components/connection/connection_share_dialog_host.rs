@@ -217,9 +217,8 @@ impl<'a, S: 'static> HostView<'a, S> {
         pub(crate) on_message_close_tx;
     }
 
-    pub fn on_copy(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        on_copy(&mut S, &mut Tx);
     }
 
     pub fn build(self, dark: bool, layer: &mut Vec<El>) {

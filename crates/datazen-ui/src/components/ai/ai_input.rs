@@ -48,16 +48,14 @@
 //!   `ICON_TABLE` / `ICON_FOLDER` / `ICON_FILE` (12pt, React's `h-3 w-3`,
 //!   0.8 opacity); `Square` / `ArrowUp` to `ICON_SQUARE` / `ICON_ARROW_UP`.
 
+use crate::ui::field::FieldFrame;
 use std::rc::Rc;
 
-use crate::ui::typography::KitText;
-use rune::{icon, row, El, Key, KeyEvent, TextEdit, Tx};
+use crate::ui::prelude::*;
+use rune::{Key, KeyEvent, TextEdit};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
-use crate::i18n::t;
 use crate::icons::{ICON_FILE, ICON_FOLDER, ICON_TABLE};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 
 /// React's `itemKey`: `<kind>:<id>`.
 pub fn item_key(item: &ContextItem) -> String {
@@ -310,8 +308,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
             .flex_wrap()
             .items_center()
             .gap(6.0)
-            .grow(1.0)
-            .min_w(0.0);
+            .flex_width();
 
         for item in state.items() {
             wrap = wrap.child(chip(item, &k));
@@ -375,7 +372,7 @@ impl<'a, S: 'static> AiInput<'a, S> {
             .gap(6.0)
             .px(12.0)
             .py(8.0)
-            .framed(k, k.radius.md, k.c.layer_01)
+            .field_frame(k, state.input().focused)
             .child(wrap);
         if self.disabled {
             field = field.opacity(0.5);
@@ -383,15 +380,15 @@ impl<'a, S: 'static> AiInput<'a, S> {
 
         // The send / stop control (a trailing sibling of the wrapping line;
         // see the deviations).
-        if !self.hide_submit {
-            field = field.child(super::chat_actions::send_or_stop(
+        field.push_if(!self.hide_submit, || {
+            super::chat_actions::send_or_stop(
                 k,
                 self.loading,
                 &self.on_stop,
                 &self.on_submit,
                 || self.can_send(),
-            ));
-        }
+            )
+        });
 
         crate::ui::layout::flexible_column("ai-input").child(field)
     }

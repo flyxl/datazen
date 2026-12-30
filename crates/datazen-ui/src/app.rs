@@ -791,7 +791,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     // the new route, even when no Settings dismissal callback ran.
     dirty |= state.poll_table_time_display(now, tx);
     dirty |= crate::views::native_time_display_live::retire_if_stale(state);
-    if state.active != Section::Settings || state.settings_section() != "logging" {
+    if !state.in_settings_section("logging") {
         dirty |= state.retire_native_startup_diagnostics();
     }
     dirty |= state.settle_query_read_only_notice(tx);

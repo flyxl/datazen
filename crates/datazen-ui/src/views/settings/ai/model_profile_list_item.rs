@@ -77,22 +77,17 @@
 // The settings AI section's profile list (T172) is the production consumer;
 // until it lands this crate's tests are the only callers.
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{col, row, El, TextStyle};
-use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
+use rune_kit::{IconButton, IconButtonVariant};
 
 use datazen_ui_api::{AiDataEgressLevel, AiModelProfile};
 
 use crate::components::ai::AiSafetyPreset;
-use crate::i18n::t;
 use crate::icons::{
     ICON_CIRCLE_CHECK, ICON_COPY, ICON_PENCIL, ICON_SHIELD, ICON_STAR, ICON_STAR_FILLED, ICON_TRASH,
 };
-use crate::ui::kit::kit;
 use crate::ui::palette::{
     ai_preset_amber_border, ai_preset_blue_border, ai_preset_emerald_border,
     ai_preset_purple_border, ai_shield_cloud_strict, ai_shield_custom,
@@ -200,12 +195,8 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
                     .truncate(),
             );
         // React's `{isDefault && ...}` / `{isActive && !isDefault && ...}`.
-        if self.is_default {
-            title = title.child(self.default_badge(k, dark));
-        }
-        if self.is_active && !self.is_default {
-            title = title.child(self.active_badge(k));
-        }
+        title.push_if(self.is_default, || self.default_badge(k, dark));
+        title.push_if(self.is_active && !self.is_default, || self.active_badge(k));
         // React wraps the badge in a `shrink-0` div.
         title = title.child(
             col()
@@ -392,10 +383,7 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
                 .control_size(ControlSize::Large) // h-7
                 .icon(&ICON_STAR)
                 .help(t("settings.ai.setDefault")); // React `title`
-            if let Some(on_set_default) = &self.callbacks.on_set_default {
-                let on_set_default = Rc::clone(on_set_default);
-                set_default = set_default.on_press(move |s: &mut S| on_set_default(s));
-            }
+            set_default = set_default.on_optional_press(&self.callbacks.on_set_default);
             actions = actions
                 .child(set_default.build_keyed(k, format!("model-profile-item-{id}-set-default")));
         }
@@ -439,10 +427,7 @@ impl<'a, S: 'static> ModelProfileListItem<'a, S> {
             .control_size(ControlSize::Large) // h-7 w-7
             .label(name)
             .help(name); // React `title`
-        if let Some(act) = act {
-            let act = Rc::clone(act);
-            button = button.on_press(move |s: &mut S| act(s));
-        }
+        button = button.on_optional_press(act);
         button.build_keyed(k, key)
     }
 }

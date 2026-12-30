@@ -7,30 +7,19 @@ pub use datazen_ui_api::cell_types::{
 };
 use CellType::{Bool, Bytes, Date, DateTime, Enum, Json, Number, Text, Time, Unknown, Uuid};
 
-/// The render family of a value. `Null` belongs to the value, not the type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataTypeFamily {
-    Null,
-    Bool,
-    Number,
-    Datetime,
-    Json,
-    Binary,
-    Text,
-}
-
-impl DataTypeFamily {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Bool => "bool",
-            Self::Number => "number",
-            Self::Datetime => "datetime",
-            Self::Json => "json",
-            Self::Binary => "binary",
-            Self::Text => "text",
-        }
+crate::state_macros::named_enum! {
+    /// The render family of a value. `Null` belongs to the value, not the type.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DataTypeFamily {
+        Null => "null",
+        Bool => "bool",
+        Number => "number",
+        Datetime => "datetime",
+        Json => "json",
+        Binary => "binary",
+        Text => "text",
     }
+    pub fn as_str;
 }
 
 /// Type names that carry a zone: standard SQL plus the de-facto spellings.

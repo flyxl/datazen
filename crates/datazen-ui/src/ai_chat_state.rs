@@ -119,8 +119,8 @@ impl crate::AppState {
         let mounted = self.active == Section::Workspace && self.ai_chat_open;
         let profiles_changed =
             mounted && !self.ai_chat_mounted && self.refresh_native_ai_profiles();
-        let editor_retired = !(self.active == Section::Settings && self.settings_section() == "ai")
-            && self.retire_native_ai_profile_dialog();
+        let editor_retired =
+            !self.in_settings_section("ai") && self.retire_native_ai_profile_dialog();
         let history_changed =
             self.sync_compact_workflow_history() || profiles_changed || editor_retired;
         if !mounted {

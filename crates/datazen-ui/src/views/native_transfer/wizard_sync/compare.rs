@@ -1,7 +1,5 @@
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use datazen_ui_api::native_data_sync::{Operation, Page, ReviewRow, PAGE_SIZE};
-use rune::{col, row, El, Tx};
-use rune_kit::ButtonVariant;
 
 use super::{card, label, nav_button, FILTERS};
 use crate::{
@@ -65,13 +63,10 @@ pub(in crate::views::native_transfer) fn compare(state: &AppState, dark: bool, h
         .padding(8.0)
         .border_sides([0.0, 1.0, 0.0, 0.0], c.edge)
         .child(
-            TextField::new("data-sync-table-search", &form.table_search)
+            TextField::standard("data-sync-table-search", &form.table_search)
                 .height(32.0)
                 .pad_x(8.0)
                 .placeholder(t("common.searchTables"))
-                .fill(c.surface_inset)
-                .border(1.0, c.edge)
-                .radius(8.0)
                 .label(t("common.searchTables"))
                 .on_edit(|s: &mut AppState| &mut s.native_transfer.formal_sync.table_search)
                 .build(dark),
@@ -285,9 +280,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
         .min_h(56.0)
         .max_h(280.0)
         .grow(1.0)
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .child(rows);
     let options = &state.native_transfer.profiles.sync_options;
     let selection = [
@@ -386,8 +379,7 @@ fn row_detail(state: &AppState, dark: bool) -> El {
 
 fn row_layout(dark: bool) -> El {
     row()
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .center_y()
         .gap(8.0)
         .px(6.0)
@@ -396,7 +388,7 @@ fn row_layout(dark: bool) -> El {
 }
 
 fn column_label(message: impl Into<String>, dark: bool) -> El {
-    label(message, dark).w(0.0).min_w(0.0).grow(1.0).truncate()
+    label(message, dark).w(0.0).flex_width().truncate()
 }
 
 fn column_headers(columns: &[String], dark: bool) -> El {
@@ -475,8 +467,7 @@ fn change_row(
             match (source, target) {
                 (Some(source), Some(target)) if source != target => col()
                     .w(0.0)
-                    .min_w(0.0)
-                    .grow(1.0)
+                    .flex_width()
                     .gap(2.0)
                     .child(label(format!("{}  {source}", t("sync.sourceShort")), dark).truncate())
                     .child(label(format!("{}  {target}", t("sync.targetShort")), dark).truncate()),

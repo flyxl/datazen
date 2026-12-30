@@ -4,25 +4,21 @@ use rune::TextEdit;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The step kinds the form's type select offers (React's `WorkflowStepType`
-/// has seven; the form creates and edits these three — the rest round-trip
-/// through the YAML editor, T202).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkflowStepKind {
-    Query,
-    Command,
-    Ai,
+crate::state_macros::named_enum! {
+    /// The step kinds the form's type select offers (React's `WorkflowStepType`
+    /// has seven; the form creates and edits these three — the rest round-trip
+    /// through the YAML editor, T202).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum WorkflowStepKind {
+        Query => "query",
+        Command => "command",
+        Ai => "ai",
+    }
+    /// React's select value.
+    pub fn as_str;
 }
 
 impl WorkflowStepKind {
-    /// React's select value.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            WorkflowStepKind::Query => "query",
-            WorkflowStepKind::Command => "command",
-            WorkflowStepKind::Ai => "ai",
-        }
-    }
     /// React's select label.
     pub fn label(self) -> &'static str {
         match self {

@@ -1,8 +1,4 @@
-use crate::ui::button;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
-use rune::{El, TextStyle, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
 
 use crate::{
     i18n::t,
@@ -165,8 +161,7 @@ pub(super) fn dialog_kit(dark: bool) -> Kit {
 
 pub(super) fn body_text(message: impl Into<String>, k: &Kit) -> El {
     k.muted_text(message.into(), k.ty.text_small)
-        .w_full()
-        .min_w(0.0)
+        .fit_width()
         .wrap_anywhere()
 }
 

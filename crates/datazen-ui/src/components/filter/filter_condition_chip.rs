@@ -20,14 +20,10 @@
 // component tests are the only callers, so the dead-code lint is silenced here
 // rather than in a crate-wide allow.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use rune::{icon, row, Color, El, Key, KeyEvent};
-use rune_kit::ButtonVariant;
+use crate::ui::prelude::*;
+use rune::{Color, Key, KeyEvent};
 
-use crate::i18n::t;
 use crate::icons::ICON_X;
-use crate::ui::kit::kit;
 
 use super::filter_types::FilterCondition;
 

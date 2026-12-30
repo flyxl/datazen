@@ -117,27 +117,18 @@ pub enum SearchScope {
     Selected,
 }
 
-/// React `ValueSearchStatus`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SearchStatus {
-    #[default]
-    Idle,
-    Running,
-    Paused,
-    Done,
-    Cancelled,
-}
-
-impl SearchStatus {
-    pub fn status_key(self) -> &'static str {
-        match self {
-            Self::Idle => "valueSearch.status.idle",
-            Self::Running => "valueSearch.status.running",
-            Self::Paused => "valueSearch.status.paused",
-            Self::Done => "valueSearch.status.done",
-            Self::Cancelled => "valueSearch.status.cancelled",
-        }
+crate::state_macros::named_enum! {
+    /// React `ValueSearchStatus`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SearchStatus {
+        #[default]
+        Idle => "valueSearch.status.idle",
+        Running => "valueSearch.status.running",
+        Paused => "valueSearch.status.paused",
+        Done => "valueSearch.status.done",
+        Cancelled => "valueSearch.status.cancelled",
     }
+    pub fn status_key;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -231,7 +222,7 @@ pub struct StartRequest {
     pub cell_types: BTreeSet<&'static str>,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub struct ValueSearchHostPort<S> {
         pub on_close: Option<Rc<dyn Fn(&mut S, &mut Tx) + 'static>>,
         pub on_start: Option<Rc<dyn Fn(&mut S, StartRequest) + 'static>>,
@@ -250,7 +241,7 @@ crate::defaults::state_with_defaults! {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The dialog's observable state (React's `useState` values).
     #[derive(Clone, Debug)]
     pub struct ValueSearchVm {

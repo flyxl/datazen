@@ -1,12 +1,10 @@
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
-use rune::{row, text, El, TextStyle, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     state_def::AppState,
-    ui::{copyable::CopyableError, dialog::focused_enter, kit::kit, theme::colors},
+    ui::{copyable::CopyableError, kit::kit, theme::colors},
 };
 
 use super::super::{
@@ -84,24 +82,16 @@ fn file_preview(mut panel: El, state: &AppState, dark: bool, layer: &mut Vec<El>
                 .enumerate()
                 .map(|(index, statement)| {
                     let ddl = statement.clone();
+                    let copy = button::activated(
+                        button::small(t("common.copyDdl"), ButtonVariant::Ghost),
+                        kit(dark),
+                        format!("data-transfer-copy-ddl-{index}"),
+                        move |_: &mut AppState, tx| tx.copy(ddl.clone()),
+                    );
                     wizard_chrome::card(dark)
                         .key(format!("data-transfer-ddl-preview-{index}"))
                         .padding(12.0)
-                        .child(
-                            row().w_full().center_y().justify_end().child(focused_enter(
-                                button::small(t("common.copyDdl"), ButtonVariant::Ghost)
-                                    .build_keyed(
-                                        kit(dark),
-                                        format!("data-transfer-copy-ddl-{index}"),
-                                    )
-                                    .on_press_tx({
-                                        let ddl = ddl.clone();
-                                        move |_: &mut AppState, tx: &mut Tx| tx.copy(ddl.clone())
-                                    }),
-                                format!("data-transfer-copy-ddl-{index}"),
-                                move |_: &mut AppState, tx: &mut Tx| tx.copy(ddl.clone()),
-                            )),
-                        )
+                        .child(row().w_full().center_y().justify_end().child(copy))
                         .child(mono(statement, dark).wrap())
                 }),
         );

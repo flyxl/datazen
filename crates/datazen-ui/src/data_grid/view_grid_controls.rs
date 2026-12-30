@@ -1,9 +1,6 @@
 //! Data controls for a catalog view opened in the shared table grid.
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::{i18n::t, ui::kit::kit, AppState};
-use rune::{row, El};
 
 use super::view::label_style;
 
@@ -70,7 +67,7 @@ pub(super) fn ai_setup(state: &AppState, dark: bool) -> Option<El> {
                 .shrink()
                 .truncate(),
         )
-        .on_press_tx(open);
+        .on_press(open);
     Some(crate::ui::dialog::focused_enter(button, key.into(), open))
 }
 

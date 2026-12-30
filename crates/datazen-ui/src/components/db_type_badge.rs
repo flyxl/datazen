@@ -161,7 +161,7 @@ pub(crate) fn driver_badge(
         return DbTypeBadge::new(engine).key(key).size(size).build(dark);
     };
     row()
-        .key(key)
+        .key(key.into())
         .size(size, size)
         .center()
         .clip_rounded(8.0)

@@ -6,6 +6,7 @@ use crate::graph_canvas::{
     GraphViewportPolicy,
 };
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::styled_text;
 use crate::{
     i18n::t,
@@ -349,7 +350,7 @@ pub fn er_view(
     let relation_label =
         typography::secondary_label(theme, relationship_count).key("er-relationship-count");
     let relation_label = if narrow {
-        relation_label.grow(1.0).min_w(0.0).wrap()
+        relation_label.flex_width().wrap()
     } else {
         relation_label
     };
@@ -365,7 +366,7 @@ pub fn er_view(
                 .gap(6.0)
                 .center_y()
                 .child(
-                    TextField::new("er-diagram-search", &state.er_search)
+                    TextField::standard("er-diagram-search", &state.er_search)
                         .label(t("erDiagram.searchTables"))
                         .placeholder(t("common.search"))
                         .width(160.0)

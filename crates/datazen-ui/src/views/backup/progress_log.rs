@@ -70,19 +70,13 @@
 //!   whether or not the glyphs are wider than the box. S1 already
 //!   documents that nothing here measures text.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{col, icon, row, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
-use rune_kit::Kit;
+use rune::{GrowthSpec, ScrollSpec};
 
 use super::progress_log_state::ROW_HEIGHT;
-use crate::i18n::t;
 use crate::icons::ICON_COPY;
 
 /// `windows/backup/ProgressLog.tsx`. `S` is the host state the copy
@@ -117,11 +111,10 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
         pub auto_scroll: bool;
     }
 
-    /// The copy button's press. The host copies [`super::progress_log_state::copy_text`]
-    /// through the `Tx` and arms the feedback timer.
-    pub fn on_copy(mut self, f: impl Fn(&mut S, &mut Tx) + 'static) -> Self {
-        self.on_copy = Some(Rc::new(f));
-        self
+    crate::ui::callbacks! {
+        /// The copy button's press. The host copies [`super::progress_log_state::copy_text`]
+        /// through the `Tx` and arms the feedback timer.
+        on_copy(&mut S, &mut Tx);
     }
 
     /// The element tree. Empty `lines` is the spacer (see the module
@@ -175,7 +168,7 @@ impl<'a, S: 'static> ProgressLog<'a, S> {
                             .center_y()
                             .radius(crate::ui::BUTTON_RADIUS)
                             .hover(k.c.hover)
-                            .on_press_tx(move |state: &mut S, tx: &mut Tx| copy(state, tx))
+                            .on_press(move |state: &mut S, tx: &mut Tx| copy(state, tx))
                             .child(icon(&ICON_COPY, 12.0).color(k.c.text_faint))
                             .child(k.faint_text(label.to_owned(), k.ty.small)),
                     ),

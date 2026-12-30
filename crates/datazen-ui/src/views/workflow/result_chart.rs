@@ -1,4 +1,5 @@
 //! Workflow result chart mounted with the shared native chart components.
+use crate::ui::layout::Flexible;
 use std::{cell::RefCell, rc::Rc};
 
 use datazen_ui_api::NativeChartExportOwner;
@@ -113,7 +114,6 @@ pub(super) fn mount(
     let pipeline = NativeChartPipeline::new(&chart_result);
     let fields = pipeline.infer_fields(&chart_result);
     let recommendation = pipeline.recommend(&fields, statement.rows.len());
-    let axis_recommendation = pipeline.axis_recommendation(statement.rows.len());
     let saved = state.workflow_chart_configs.get(&step.step_id);
     let config = sync_config(saved, recommendation.as_ref(), &fields).config;
 
@@ -158,7 +158,7 @@ pub(super) fn mount(
             let mut axes = AxisConfigurator::<AppState>::new(
                 slot.fields,
                 slot.config,
-                axis_recommendation.as_ref(),
+                recommendation.as_ref(),
             )
             .collapsed(collapsed)
             .on_collapsed(|state, collapsed| state.workflow_chart_axes_collapsed = collapsed)
@@ -225,8 +225,7 @@ pub(super) fn mount(
     let chart = view.build(dark, layer);
     layer.append(&mut axes.borrow_mut());
     col()
-        .grow(1.0)
-        .min_h(0.0)
+        .flex_height()
         .children(
             status
                 .filter(|_| !expanded)

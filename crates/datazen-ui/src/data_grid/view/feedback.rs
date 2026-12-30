@@ -96,14 +96,13 @@ pub(super) fn pending_changes_bar(
             muted,
         ));
     if state.desktop.supports_native_cell_preview() && state.commit_loading.is_none() {
-        let preview = crate::ui::button::action("pending-preview", t("tableData.preview"))
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
-            .child(styled_text(t("tableData.preview"), label_style(), muted))
-            .on_press_tx(crate::AppState::request_cell_preview);
-        bar = bar.child(crate::ui::dialog::focused_enter(
+        let label = t("tableData.preview");
+        let preview = compact_button("pending-preview")
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .child(styled_text(label, label_style(), muted));
+        bar = bar.child(crate::ui::dialog::on_activate(
             preview,
             "pending-preview".into(),
             crate::AppState::request_cell_preview,
@@ -140,12 +139,7 @@ pub(super) fn fk_parts(
             .get(index)
             .cloned()
             .unwrap_or_else(|| "?".into());
-        let mut jump = row()
-            .key("fk-go-to")
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
+        let mut jump = compact_button("fk-go-to")
             .fill(well)
             .on_press(|state: &mut crate::AppState| state.go_to_referenced_row());
         let mut caption = styled_text(
@@ -186,12 +180,7 @@ pub(super) fn fk_parts(
         }
     };
     if state.selected_bound_table().is_none() {
-        let references = row()
-            .key("fk-referenced-by")
-            .h(24.0)
-            .px(8.0)
-            .center_y()
-            .radius(crate::ui::BUTTON_RADIUS)
+        let references = compact_button("fk-referenced-by")
             .fill(well)
             .child(styled_text(reference_label, label_style(), ink))
             .on_press(see_references);

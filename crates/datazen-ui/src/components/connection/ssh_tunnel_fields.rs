@@ -20,19 +20,14 @@
 //! `new-conn-ssh-jump-auth-<method>`; text fields use the `new-conn-ssh-*`
 //! prefix. Auth-button glyphs are omitted (no registry key icon exists yet).
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, el, icon, row, El, TextEdit};
-use rune_kit::{ButtonVariant, Kit};
+use rune::{el, TextEdit};
 
-use crate::i18n::t;
+use super::tunnel_controls::{field_pair, EditFn};
 use crate::icons::{ICON_CHECK, ICON_X};
 use crate::ui::bind_action as press;
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::label::Label;
 use crate::ui::path_input::PathInput;
 use crate::ui::toggle::Checkbox;
@@ -51,7 +46,6 @@ pub enum SshAction {
 }
 
 type VmFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut SshFieldsState + 'static>;
-type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static>;
 type ActionFn<S> = Rc<dyn Fn(&mut S, SshAction) + 'static>;
 type PickPathFn<S> = Rc<dyn Fn(&mut S, bool, &mut rune::Tx)>;
 
@@ -65,27 +59,29 @@ fn edit<S: 'static>(
     })
 }
 
+enum FieldKind {
+    Plain,
+    Password,
+    Passphrase,
+}
+
 fn field<S: 'static>(
     key: &str,
     label: &str,
-    edit: &TextEdit,
-    accessor: Option<EditFn<S>>,
+    (edit, accessor): (&TextEdit, Option<EditFn<S>>),
     placeholder: Option<&str>,
-    secure: bool,
-    dark: bool,
+    kind: FieldKind,
+    k: &Kit,
 ) -> El {
-    let k = kit(dark);
-    let mut input = TextField::new(key, edit)
+    let mut input = TextField::standard(key, edit)
         .label(label)
         .height(40.0)
         .pad_x(8.0)
-        .text_style(k.ty.text_xsmall)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base);
+        .text_style(k.ty.text_xsmall);
     if let Some(ph) = placeholder {
         input = input.placeholder(ph);
     }
-    if secure {
+    if !matches!(kind, FieldKind::Plain) {
         input = input.secure();
     }
     match accessor {
@@ -94,7 +90,13 @@ fn field<S: 'static>(
         }
         None => input = input.disabled(true),
     }
-    input.build(dark)
+    labelled(
+        key,
+        label,
+        !matches!(kind, FieldKind::Passphrase),
+        input.build(k.dark),
+        k.dark,
+    )
 }
 
 fn auth_row<S: 'static>(
@@ -107,11 +109,7 @@ fn auth_row<S: 'static>(
     let mut row_el = layout::full_row(format!("{key_prefix}-auth-row"))
         .gap(6.0)
         .flex_wrap();
-    for method in [
-        SshAuthMethod::Password,
-        SshAuthMethod::PrivateKey,
-        SshAuthMethod::Agent,
-    ] {
+    for method in SshAuthMethod::ALL {
         let selected = current == method;
         let mut button = crate::ui::button::small(
             t(method.label()),
@@ -201,139 +199,10 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
             return root;
         }
 
-        let mut panel = layout::stack("new-conn-ssh-fields-panel", 12.0)
+        let panel = layout::stack("new-conn-ssh-fields-panel", 12.0)
             .padding(12.0)
-            .outlined(k, 8.0)
-            .child(field_pair(
-                labelled(
-                    "new-conn-ssh-host",
-                    t("newConn.sshHost"),
-                    true,
-                    field(
-                        "new-conn-ssh-host",
-                        t("newConn.sshHost"),
-                        &state.host,
-                        edit(&self.on_vm, |vm| &mut vm.host),
-                        Some("ssh.example.com"),
-                        false,
-                        dark,
-                    ),
-                    dark,
-                ),
-                labelled(
-                    "new-conn-ssh-port",
-                    t("newConn.sshPort"),
-                    true,
-                    field(
-                        "new-conn-ssh-port",
-                        t("newConn.sshPort"),
-                        &state.port,
-                        edit(&self.on_vm, |vm| &mut vm.port),
-                        Some("22"),
-                        false,
-                        dark,
-                    ),
-                    dark,
-                ),
-            ))
-            .child(labelled(
-                "new-conn-ssh-username",
-                t("newConn.sshUsername"),
-                true,
-                field(
-                    "new-conn-ssh-username",
-                    t("newConn.sshUsername"),
-                    &state.username,
-                    edit(&self.on_vm, |vm| &mut vm.username),
-                    Some("root"),
-                    false,
-                    dark,
-                ),
-                dark,
-            ))
-            .child(
-                layout::stack("new-conn-ssh-auth-method", 4.0)
-                    .child(
-                        Label::new("new-conn-ssh-auth-method-label", t("newConn.authMethod"))
-                            .required(true)
-                            .build(dark),
-                    )
-                    .child(auth_row(
-                        "new-conn-ssh",
-                        state.auth_method,
-                        &self.on_action,
-                        false,
-                        k,
-                    )),
-            );
-
-        match state.auth_method {
-            SshAuthMethod::Agent => {
-                panel = panel.child(
-                    typography::caption(k, t("newConn.authAgentHint"))
-                        .key("new-conn-ssh-auth-agent-hint"),
-                );
-            }
-            SshAuthMethod::Password => {
-                panel = panel.child(labelled(
-                    "new-conn-ssh-password",
-                    t("newConn.sshPassword"),
-                    true,
-                    field(
-                        "new-conn-ssh-password",
-                        t("newConn.sshPassword"),
-                        &state.password,
-                        edit(&self.on_vm, |vm| &mut vm.password),
-                        None,
-                        true,
-                        dark,
-                    ),
-                    dark,
-                ));
-            }
-            SshAuthMethod::PrivateKey => {
-                let mut key_path = PathInput::new("new-conn-ssh-key-path", &state.key_path)
-                    .height(40.0)
-                    .placeholder("~/.ssh/id_rsa")
-                    .label(t("newConn.privateKey"))
-                    .on_browse(|_s: &mut S| {});
-                if let Some(on_action) = &self.on_action {
-                    let on_action = on_action.clone();
-                    key_path = key_path.on_browse(move |s: &mut S| {
-                        on_action(s, SshAction::PickPath(false));
-                    });
-                }
-                if let Some(pick) = self.on_pick_path.clone() {
-                    key_path = key_path.on_browse_tx(move |s, tx| pick(s, false, tx));
-                }
-                if let Some(accessor) = edit(&self.on_vm, |vm| &mut vm.key_path) {
-                    key_path = key_path.on_edit(move |s: &mut S| accessor(s));
-                }
-                panel = panel
-                    .child(labelled(
-                        "new-conn-ssh-private-key",
-                        t("newConn.privateKey"),
-                        true,
-                        key_path.build(dark),
-                        dark,
-                    ))
-                    .child(labelled(
-                        "new-conn-ssh-passphrase",
-                        t("newConn.passphrase"),
-                        false,
-                        field(
-                            "new-conn-ssh-passphrase",
-                            t("newConn.passphrase"),
-                            &state.passphrase,
-                            edit(&self.on_vm, |vm| &mut vm.passphrase),
-                            Some(t("newConn.passphraseHint")),
-                            true,
-                            dark,
-                        ),
-                        dark,
-                    ));
-            }
-        }
+            .outlined(k, 8.0);
+        let mut panel = self.leg_fields(panel, false, k);
 
         let mut jump_toggle = row()
             .key("new-conn-ssh-jump-toggle")
@@ -358,10 +227,136 @@ impl<'a, S: 'static> SshTunnelFields<'a, S> {
             ));
         }
         panel = panel.child(jump_toggle);
-        if state.jump_enabled {
-            panel = panel.child(jump_fields(&self, k, dark));
-        }
+        panel.push_if(state.jump_enabled, || {
+            self.leg_fields(layout::stack("new-conn-ssh-jump-fields", 12.0), true, k)
+        });
         root.child(panel)
+    }
+
+    fn leg_fields(&self, panel: El, jump: bool, k: &Kit) -> El {
+        let state = self.state;
+        let prefix = if jump {
+            "new-conn-ssh-jump"
+        } else {
+            "new-conn-ssh"
+        };
+        let key = |suffix: &str| format!("{prefix}-{suffix}");
+        let auth = if jump {
+            state.jump_auth_method
+        } else {
+            state.auth_method
+        };
+        // Derive each snapshot and edit accessor from the same field.
+        macro_rules! bind {
+            ($target:ident, $via:ident) => {
+                if jump {
+                    (&state.$via, edit(&self.on_vm, |vm| &mut vm.$via))
+                } else {
+                    (&state.$target, edit(&self.on_vm, |vm| &mut vm.$target))
+                }
+            };
+        }
+
+        let host = field(
+            &key("host"),
+            t(if jump {
+                "newConn.sshJumpHost"
+            } else {
+                "newConn.sshHost"
+            }),
+            bind!(host, jump_host),
+            Some(if jump {
+                "bastion.example.com"
+            } else {
+                "ssh.example.com"
+            }),
+            FieldKind::Plain,
+            k,
+        );
+        let port = field(
+            &key("port"),
+            t(if jump {
+                "newConn.sshJumpPort"
+            } else {
+                "newConn.sshPort"
+            }),
+            bind!(port, jump_port),
+            Some("22"),
+            FieldKind::Plain,
+            k,
+        );
+        let user = field(
+            &key("username"),
+            t(if jump {
+                "newConn.sshJumpUsername"
+            } else {
+                "newConn.sshUsername"
+            }),
+            bind!(username, jump_username),
+            Some(if jump { "ubuntu" } else { "root" }),
+            FieldKind::Plain,
+            k,
+        );
+        let methods = auth_row(prefix, auth, &self.on_action, jump, k);
+        let methods = if jump {
+            methods
+        } else {
+            layout::stack("new-conn-ssh-auth-method", 4.0)
+                .child(
+                    Label::new("new-conn-ssh-auth-method-label", t("newConn.authMethod"))
+                        .required(true)
+                        .build(k.dark),
+                )
+                .child(methods)
+        };
+        let panel = panel
+            .child(field_pair(host, port))
+            .child(user)
+            .child(methods);
+        match auth {
+            SshAuthMethod::Agent if jump => panel,
+            SshAuthMethod::Agent => panel.child(
+                typography::caption(k, t("newConn.authAgentHint")).key(key("auth-agent-hint")),
+            ),
+            SshAuthMethod::Password => panel.child(field(
+                &key("password"),
+                t("newConn.sshPassword"),
+                bind!(password, jump_password),
+                None,
+                FieldKind::Password,
+                k,
+            )),
+            SshAuthMethod::PrivateKey => {
+                let (path, accessor) = bind!(key_path, jump_key_path);
+                let mut picker = PathInput::new(key("key-path"), path)
+                    .height(40.0)
+                    .placeholder("~/.ssh/id_rsa")
+                    .label(t("newConn.privateKey"))
+                    .on_browse(press(&self.on_action, SshAction::PickPath(jump)));
+                if let Some(pick) = self.on_pick_path.clone() {
+                    picker = picker.on_browse_tx(move |s, tx| pick(s, jump, tx));
+                }
+                if let Some(accessor) = accessor {
+                    picker = picker.on_edit(move |s: &mut S| accessor(s));
+                }
+                panel
+                    .child(labelled(
+                        &key("private-key"),
+                        t("newConn.privateKey"),
+                        true,
+                        picker.build(k.dark),
+                        k.dark,
+                    ))
+                    .child(field(
+                        &key("passphrase"),
+                        t("newConn.passphrase"),
+                        bind!(passphrase, jump_passphrase),
+                        (!jump).then(|| t("newConn.passphraseHint")),
+                        FieldKind::Passphrase,
+                        k,
+                    ))
+            }
+        }
     }
 }
 
@@ -375,137 +370,70 @@ fn labelled(key: &str, label: &str, required: bool, field: El, dark: bool) -> El
         .child(field)
 }
 
-fn field_pair(left: El, right: El) -> El {
-    row()
-        .w_full()
-        .gap(12.0)
-        .child(col().grow(1.0).min_w(0.0).child(left))
-        .child(col().grow(1.0).min_w(0.0).child(right))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Key, KeyEvent, Runtime};
 
-fn jump_fields<S: 'static>(parent: &SshTunnelFields<'_, S>, k: &Kit, dark: bool) -> El {
-    let state = parent.state;
-    let mut jump = layout::stack("new-conn-ssh-jump-fields", 12.0)
-        .child(field_pair(
-            labelled(
-                "new-conn-ssh-jump-host",
-                t("newConn.sshJumpHost"),
-                true,
-                field(
-                    "new-conn-ssh-jump-host",
-                    t("newConn.sshJumpHost"),
-                    &state.jump_host,
-                    edit(&parent.on_vm, |vm| &mut vm.jump_host),
-                    Some("bastion.example.com"),
-                    false,
-                    dark,
-                ),
-                dark,
-            ),
-            labelled(
-                "new-conn-ssh-jump-port",
-                t("newConn.sshJumpPort"),
-                true,
-                field(
-                    "new-conn-ssh-jump-port",
-                    t("newConn.sshJumpPort"),
-                    &state.jump_port,
-                    edit(&parent.on_vm, |vm| &mut vm.jump_port),
-                    Some("22"),
-                    false,
-                    dark,
-                ),
-                dark,
-            ),
-        ))
-        .child(labelled(
-            "new-conn-ssh-jump-username",
-            t("newConn.sshJumpUsername"),
-            true,
-            field(
-                "new-conn-ssh-jump-username",
-                t("newConn.sshJumpUsername"),
-                &state.jump_username,
-                edit(&parent.on_vm, |vm| &mut vm.jump_username),
-                Some("ubuntu"),
-                false,
-                dark,
-            ),
-            dark,
-        ))
-        .child(auth_row(
-            "new-conn-ssh-jump",
-            state.jump_auth_method,
-            &parent.on_action,
-            true,
-            k,
-        ));
-
-    match state.jump_auth_method {
-        SshAuthMethod::Password => {
-            jump = jump.child(labelled(
-                "new-conn-ssh-jump-password",
-                t("newConn.sshPassword"),
-                true,
-                field(
-                    "new-conn-ssh-jump-password",
-                    t("newConn.sshPassword"),
-                    &state.jump_password,
-                    edit(&parent.on_vm, |vm| &mut vm.jump_password),
-                    None,
-                    true,
-                    dark,
-                ),
-                dark,
-            ));
-        }
-        SshAuthMethod::PrivateKey => {
-            let mut key_path = PathInput::new("new-conn-ssh-jump-key-path", &state.jump_key_path)
-                .height(40.0)
-                .placeholder("~/.ssh/id_rsa")
-                .label(t("newConn.privateKey"))
-                .on_browse(|_s: &mut S| {});
-            if let Some(on_action) = &parent.on_action {
-                let on_action = on_action.clone();
-                key_path = key_path.on_browse(move |s: &mut S| {
-                    on_action(s, SshAction::PickPath(true));
+    #[test]
+    fn editing_target_and_jump_keeps_independent_values_across_auth_changes() {
+        let mut rt = Runtime::new(
+            SshFieldsState {
+                enabled: true,
+                jump_enabled: true,
+                ..Default::default()
+            },
+            |s: &SshFieldsState, _| {
+                SshTunnelFields::new(s, true)
+                    .on_vm(|vm: &mut SshFieldsState| vm)
+                    .on_action(|vm: &mut SshFieldsState, action| match action {
+                        SshAction::SetAuth(method) => vm.auth_method = method,
+                        SshAction::SetJumpAuth(method) => vm.jump_auth_method = method,
+                        _ => panic!("unexpected action"),
+                    })
+                    .build(false)
+            },
+            (720., 1100.),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.);
+        rt.frame(0.);
+        for (part, value) in [
+            ("host", "target"),
+            ("jump-host", "relay"),
+            ("username", "alice"),
+            ("jump-username", "bob"),
+            ("jump-auth-private_key", ""),
+            ("jump-key-path-input", "relay.key"),
+            ("auth-private_key", ""),
+            ("key-path-input", "target.key"),
+            ("jump-auth-agent", ""),
+        ] {
+            let key = format!("new-conn-ssh-{part}");
+            let (x, y) = rt.find(&key).unwrap_or_else(|| panic!("missing {key}"));
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.1);
+            if !value.is_empty() {
+                rt.key(KeyEvent {
+                    key: Key::Text(value.into()),
+                    mods: Default::default(),
                 });
             }
-            if let Some(pick) = parent.on_pick_path.clone() {
-                key_path = key_path.on_browse_tx(move |s, tx| pick(s, true, tx));
-            }
-            if let Some(accessor) = edit(&parent.on_vm, |vm| &mut vm.jump_key_path) {
-                key_path = key_path.on_edit(move |s: &mut S| accessor(s));
-            }
-            jump = jump
-                .child(labelled(
-                    "new-conn-ssh-jump-private-key",
-                    t("newConn.privateKey"),
-                    true,
-                    key_path.build(dark),
-                    dark,
-                ))
-                .child(labelled(
-                    "new-conn-ssh-jump-passphrase",
-                    t("newConn.passphrase"),
-                    false,
-                    field(
-                        "new-conn-ssh-jump-passphrase",
-                        t("newConn.passphrase"),
-                        &state.jump_passphrase,
-                        edit(&parent.on_vm, |vm| &mut vm.jump_passphrase),
-                        None,
-                        true,
-                        dark,
-                    ),
-                    dark,
-                ));
+            rt.frame(0.1);
         }
-        SshAuthMethod::Agent => {}
+        let vm = &rt.state;
+        assert_eq!(vm.host.text, "target");
+        assert_eq!(vm.jump_host.text, "relay");
+        assert_eq!(vm.username.text, "alice");
+        assert_eq!(vm.jump_username.text, "bob");
+        assert_eq!(vm.key_path.text, "target.key");
+        assert_eq!(vm.jump_key_path.text, "relay.key");
+        assert_eq!(vm.auth_method, SshAuthMethod::PrivateKey);
+        assert_eq!(vm.jump_auth_method, SshAuthMethod::Agent);
     }
-    jump
 }
-
-// Leftover L1 (removal stage): when the tunnel settings editor / connection
-// form host mounts this group, bind `on_vm` to its state slice and translate
-// `SshAction::PickPath` to the host path picker; drop the per-item allows then.

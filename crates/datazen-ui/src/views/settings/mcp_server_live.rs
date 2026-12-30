@@ -10,7 +10,9 @@ use super::mcp_settings_section_state::{
     McpConnectionVm, McpHttpStatusVm, McpPermissionMode, McpSettingsProjection,
     McpSettingsSectionState,
 };
-use crate::{types::Section, AppState};
+#[cfg(test)]
+use crate::types::Section;
+use crate::AppState;
 
 const QUERY_TOOL: &str = "query";
 
@@ -21,9 +23,7 @@ fn now() -> f64 {
 }
 
 fn active(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "mcpServer"
-        && state.desktop.supports_native_mcp_server_settings()
+    state.in_settings_section("mcpServer") && state.desktop.supports_native_mcp_server_settings()
 }
 
 fn to_ui_permission(mode: datazen_ui_api::McpPermissionMode) -> McpPermissionMode {

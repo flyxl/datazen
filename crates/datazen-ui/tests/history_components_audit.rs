@@ -30,7 +30,7 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
-fn find_node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_node<'a>(v: &'a rune::rune_json::Value, key: &str) -> Option<&'a rune::rune_json::Value> {
     if v.get("key").and_then(|x| x.as_str()) == Some(key) {
         return Some(v);
     }
@@ -44,7 +44,7 @@ fn find_node<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::
     None
 }
 
-fn node_name(v: &serde_json::Value) -> Option<String> {
+fn node_name(v: &rune::rune_json::Value) -> Option<String> {
     v.get("name")
         .or_else(|| v.get("label"))
         .and_then(|x| x.as_str())
@@ -232,7 +232,12 @@ fn filter_view(state: &FilterState, _cx: &mut Cx<FilterState>) -> El {
 
 #[test]
 fn audit_filter_bar_conditional_sections_and_reset_i18n() {
-    let mut rt = Runtime::new(FilterState::default(), filter_view, (960.0, 640.0), env(true));
+    let mut rt = Runtime::new(
+        FilterState::default(),
+        filter_view,
+        (960.0, 640.0),
+        env(true),
+    );
     rt.frame(0.0);
     assert!(has_key(&rt, "history-filter-bar"));
     assert!(has_key(&rt, "history-filter-bar-search"));
@@ -315,8 +320,6 @@ fn audit_i18n_keys_resolve_to_expected_zh_cn_values() {
     assert_eq!(t("common.reset"), "重置");
 }
 
-
-
 fn audit_entry(sql: &str) -> HistoryEntryVm {
     HistoryEntryVm {
         id: "h1".to_string(),
@@ -332,7 +335,8 @@ fn audit_entry(sql: &str) -> HistoryEntryVm {
 }
 
 fn card_long_sql_audit_view(_state: &CardState, _cx: &mut Cx<CardState>) -> El {
-    let entry = audit_entry(&("select ".to_string() + &"very_long_identifier_".repeat(40) + " from t;"));
+    let entry =
+        audit_entry(&("select ".to_string() + &"very_long_identifier_".repeat(40) + " from t;"));
     col().w_full().h_full().padding(16.0).child(
         HistoryEntryCard::<CardState>::new(entry, "AuditConn")
             .copied(false)
@@ -344,14 +348,30 @@ fn card_long_sql_audit_view(_state: &CardState, _cx: &mut Cx<CardState>) -> El {
 #[test]
 fn audit_every_component_translation_key_exists() {
     for key in [
-        "common.copied", "common.reset", "query.historyAllDatabases", "query.historyAllSchemas",
-        "query.historyCopy", "query.historyDefaultDb", "query.historyDeleteTitle",
-        "query.historyFavorite", "query.historyOpen", "query.historyRange30d",
-        "query.historyRange7d", "query.historyRange90d", "query.historyRangeAll",
-        "query.historyRangeToday", "query.historyRows", "query.historyScopeAll",
-        "query.historySelectAll", "query.historySortOldest", "query.historySortRecent",
-        "query.historySortSlowest", "query.historyStatusAll", "query.historyStatusFailed",
-        "query.historyStatusSuccess", "query.searchHistory",
+        "common.copied",
+        "common.reset",
+        "query.historyAllDatabases",
+        "query.historyAllSchemas",
+        "query.historyCopy",
+        "query.historyDefaultDb",
+        "query.historyDeleteTitle",
+        "query.historyFavorite",
+        "query.historyOpen",
+        "query.historyRange30d",
+        "query.historyRange7d",
+        "query.historyRange90d",
+        "query.historyRangeAll",
+        "query.historyRangeToday",
+        "query.historyRows",
+        "query.historyScopeAll",
+        "query.historySelectAll",
+        "query.historySortOldest",
+        "query.historySortRecent",
+        "query.historySortSlowest",
+        "query.historyStatusAll",
+        "query.historyStatusFailed",
+        "query.historyStatusSuccess",
+        "query.searchHistory",
     ] {
         assert!(i18n::has(key), "translation key missing: {key}");
         assert_ne!(t(key), key, "translation key did not resolve: {key}");
@@ -360,7 +380,13 @@ fn audit_every_component_translation_key_exists() {
 
 #[test]
 fn audit_new_action_icons_are_twenty_four_view() {
-    for icon in [&ICON_CHECK, &ICON_COPY, &ICON_EXTERNAL_LINK, &ICON_STAR, &ICON_TRASH] {
+    for icon in [
+        &ICON_CHECK,
+        &ICON_COPY,
+        &ICON_EXTERNAL_LINK,
+        &ICON_STAR,
+        &ICON_TRASH,
+    ] {
         assert_eq!(icon.view, 24.0, "{} must be a 24-view icon", icon.name);
         assert!(!icon.body.is_empty(), "{} must have a body", icon.name);
     }
@@ -368,7 +394,12 @@ fn audit_new_action_icons_are_twenty_four_view() {
 
 #[test]
 fn audit_filter_search_icon_sits_inside_the_text_field() {
-    let mut rt = Runtime::new(FilterState::default(), filter_view, (960.0, 640.0), env(true));
+    let mut rt = Runtime::new(
+        FilterState::default(),
+        filter_view,
+        (960.0, 640.0),
+        env(true),
+    );
     rt.frame(0.0);
     let search = element(&rt, "history-filter-bar-search");
     let field = element(&rt, "history-filter-bar-search-field");
@@ -378,19 +409,34 @@ fn audit_filter_search_icon_sits_inside_the_text_field() {
             && icon.rect[1] >= field.rect[1] - 0.5
             && icon.rect[0] + icon.rect[2] <= field.rect[0] + field.rect[2] + 0.5
             && icon.rect[1] + icon.rect[3] <= field.rect[1] + field.rect[3] + 0.5,
-        "search icon {:?} not inside field {:?} (container {:?})", icon.rect, field.rect, search.rect
+        "search icon {:?} not inside field {:?} (container {:?})",
+        icon.rect,
+        field.rect,
+        search.rect
     );
 }
 
 #[test]
 fn audit_long_sql_is_one_wrapped_text_block() {
-    let mut rt = Runtime::new(CardState::default(), card_long_sql_audit_view, (960.0, 640.0), env(true));
+    let mut rt = Runtime::new(
+        CardState::default(),
+        card_long_sql_audit_view,
+        (960.0, 640.0),
+        env(true),
+    );
     rt.frame(0.0);
     let sql = element(&rt, "history-entry-card-h1-sql");
-    assert!(sql.text.as_deref().unwrap_or("").len() > 400, "full SQL is in the text");
+    assert!(
+        sql.text.as_deref().unwrap_or("").len() > 400,
+        "full SQL is in the text"
+    );
     assert!(sql.rect[3] > 24.0, "long SQL must wrap, got {:?}", sql.rect);
     assert!(sql.rect[2] <= 928.5, "SQL stays inside card width");
-    let matching = rt.elements().iter().filter(|e| e.text.as_deref() == sql.text.as_deref()).count();
+    let matching = rt
+        .elements()
+        .iter()
+        .filter(|e| e.text.as_deref() == sql.text.as_deref())
+        .count();
     assert_eq!(matching, 1, "SQL is a single text block, not nested cells");
 }
 
@@ -399,8 +445,10 @@ fn audit_history_action_controls_are_real_buttons() {
     let mut rt = Runtime::new(CardState::default(), card_view, (960.0, 640.0), env(true));
     rt.frame(0.0);
     for key in [
-        "history-entry-card-audit-h1-action-copy", "history-entry-card-audit-h1-action-favorite",
-        "history-entry-card-audit-h1-action-open", "history-entry-card-audit-h1-action-delete",
+        "history-entry-card-audit-h1-action-copy",
+        "history-entry-card-audit-h1-action-favorite",
+        "history-entry-card-audit-h1-action-open",
+        "history-entry-card-audit-h1-action-delete",
     ] {
         assert_eq!(element(&rt, key).role, "button", "{key} role");
     }
@@ -413,28 +461,41 @@ fn audit_copy_action_reuses_the_copyable_primitive() {
         src.contains("CopyButton as Copyable") && src.contains("Copyable::new"),
         "copy action must mount the shared CopyButton base (alias kept for the literal)"
     );
-    assert!(src.contains("on_copy_tx"), "copy action does not use on_copy_tx");
+    assert!(
+        src.contains("on_copy_tx"),
+        "copy action does not use on_copy_tx"
+    );
 }
 
 #[test]
 fn audit_filter_bar_open_overlays_stay_inside_both_windows() {
     for open in [
-        HistoryFilterOpen::None, HistoryFilterOpen::Connection, HistoryFilterOpen::Database,
-        HistoryFilterOpen::Schema, HistoryFilterOpen::Status, HistoryFilterOpen::Range,
+        HistoryFilterOpen::None,
+        HistoryFilterOpen::Connection,
+        HistoryFilterOpen::Database,
+        HistoryFilterOpen::Schema,
+        HistoryFilterOpen::Status,
+        HistoryFilterOpen::Range,
         HistoryFilterOpen::Sort,
     ] {
         for dark in [true, false] {
             for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-                let state = FilterState { open, ..FilterState::default() };
+                let state = FilterState {
+                    open,
+                    ..FilterState::default()
+                };
                 let mut rt = Runtime::new(state, filter_view, (w, h), env(dark));
                 rt.frame(0.0);
-                assert_in_window(&rt, w, h, &format!("filter open={open:?} dark={dark} {w}x{h}"));
+                assert_in_window(
+                    &rt,
+                    w,
+                    h,
+                    &format!("filter open={open:?} dark={dark} {w}x{h}"),
+                );
             }
         }
     }
 }
-
-
 
 #[test]
 fn audit_card_copy_press_copies_and_schedules_the_feedback_wake() {
@@ -443,7 +504,9 @@ fn audit_card_copy_press_copies_and_schedules_the_feedback_wake() {
     rt.use_clipboard(&clipboard);
     rt.frame(0.0);
     let before = rt.clock.max(0.0);
-    let (x, y) = rt.find("history-entry-card-audit-h1-action-copy").expect("copy action laid out");
+    let (x, y) = rt
+        .find("history-entry-card-audit-h1-action-copy")
+        .expect("copy action laid out");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
@@ -453,7 +516,9 @@ fn audit_card_copy_press_copies_and_schedules_the_feedback_wake() {
         "the card copy action must copy the exact SQL through CopyButton"
     );
     assert_eq!(rt.state.copy_calls, 1, "on_copy hook reached");
-    let deadline = rt.wake_deadline().expect("CopyButton must schedule the 1.5s feedback wake");
+    let deadline = rt
+        .wake_deadline()
+        .expect("CopyButton must schedule the 1.5s feedback wake");
     let delta = deadline - before;
     assert!(
         delta > 1.4 && delta < 1.7,
@@ -463,13 +528,22 @@ fn audit_card_copy_press_copies_and_schedules_the_feedback_wake() {
 
 #[test]
 fn audit_filter_bar_wraps_at_960_and_not_at_1440() {
-    let mut rt = Runtime::new(FilterState::default(), filter_view, (960.0, 640.0), env(true));
+    let mut rt = Runtime::new(
+        FilterState::default(),
+        filter_view,
+        (960.0, 640.0),
+        env(true),
+    );
     rt.frame(0.0);
     let row = element(&rt, "history-filter-bar-row");
     let search = element(&rt, "history-filter-bar-search");
     let sort = element(&rt, "history-filter-bar-sort-trigger");
     let bar = element(&rt, "history-filter-bar");
-    assert!(row.rect[3] > 40.0, "960 must wrap onto a second line: row={:?}", row.rect);
+    assert!(
+        row.rect[3] > 40.0,
+        "960 must wrap onto a second line: row={:?}",
+        row.rect
+    );
     assert!(
         sort.rect[1] >= search.rect[1] + search.rect[3],
         "sort must be on the wrapped second line: sort={:?} search={:?}",
@@ -482,12 +556,21 @@ fn audit_filter_bar_wraps_at_960_and_not_at_1440() {
         bar.rect
     );
 
-    let mut rt = Runtime::new(FilterState::default(), filter_view, (1440.0, 816.0), env(true));
+    let mut rt = Runtime::new(
+        FilterState::default(),
+        filter_view,
+        (1440.0, 816.0),
+        env(true),
+    );
     rt.frame(0.0);
     let row = element(&rt, "history-filter-bar-row");
     let search = element(&rt, "history-filter-bar-search");
     let sort = element(&rt, "history-filter-bar-sort-trigger");
-    assert!(row.rect[3] <= 34.0, "1440 must stay one line: row={:?}", row.rect);
+    assert!(
+        row.rect[3] <= 34.0,
+        "1440 must stay one line: row={:?}",
+        row.rect
+    );
     assert!(
         (sort.rect[1] - search.rect[1]).abs() <= 2.0,
         "1440 sort sits on the same line: sort={:?} search={:?}",
@@ -505,11 +588,22 @@ fn audit_filter_bar_uses_the_react_metric_widths() {
             let search = element(&rt, "history-filter-bar-search");
             let field = element(&rt, "history-filter-bar-search-field");
             let icon = element(&rt, "history-filter-bar-search-icon");
-            assert!(search.rect[2] >= 180.0, "{w}x{h} dark={dark}: search min width {search:?}");
-            assert!((icon.rect[0] - field.rect[0] - 10.0).abs() <= 0.5,
-                "{w}x{h} dark={dark}: icon inset {:?} field {:?}", icon.rect, field.rect);
-            assert!((icon.rect[1] - field.rect[1] - 8.0).abs() <= 0.5,
-                "{w}x{h} dark={dark}: icon top {:?} field {:?}", icon.rect, field.rect);
+            assert!(
+                search.rect[2] >= 180.0,
+                "{w}x{h} dark={dark}: search min width {search:?}"
+            );
+            assert!(
+                (icon.rect[0] - field.rect[0] - 10.0).abs() <= 0.5,
+                "{w}x{h} dark={dark}: icon inset {:?} field {:?}",
+                icon.rect,
+                field.rect
+            );
+            assert!(
+                (icon.rect[1] - field.rect[1] - 8.0).abs() <= 0.5,
+                "{w}x{h} dark={dark}: icon top {:?} field {:?}",
+                icon.rect,
+                field.rect
+            );
             for (key, width) in [
                 ("history-filter-bar-connection-trigger", 128.0),
                 ("history-filter-bar-database-trigger", 112.0),
@@ -519,8 +613,11 @@ fn audit_filter_bar_uses_the_react_metric_widths() {
                 ("history-filter-bar-sort-trigger", 128.0),
             ] {
                 let r = element(&rt, key).rect;
-                assert!((r[2] - width).abs() <= 0.5,
-                    "{w}x{h} dark={dark}: {key} width {} != React {width}", r[2]);
+                assert!(
+                    (r[2] - width).abs() <= 0.5,
+                    "{w}x{h} dark={dark}: {key} width {} != React {width}",
+                    r[2]
+                );
             }
         }
     }

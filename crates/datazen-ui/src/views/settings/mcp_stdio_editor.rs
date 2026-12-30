@@ -1,7 +1,6 @@
 use crate::ui::button::KeyedButton;
 use crate::{
     i18n::t,
-    types::Section,
     ui::{field::TextField, kit::kit, label::Label},
     AppState,
 };
@@ -21,9 +20,7 @@ pub(crate) struct Editor {
 }
 
 fn current(state: &AppState) -> bool {
-    state.active == Section::Settings
-        && state.settings_section() == "mcpClient"
-        && state.desktop.supports_native_mcp_stdio_edit()
+    state.in_settings_section("mcpClient") && state.desktop.supports_native_mcp_stdio_edit()
 }
 
 fn open(state: &mut AppState, id: Option<&str>) {
@@ -74,7 +71,7 @@ fn save(state: &mut AppState) {
 pub(super) fn add_button(dark: bool) -> El {
     row().child(
         Button::new(t("mcpClient.addServer"))
-            .on_press(|s| open(s, None))
+            .on_press(|s: &mut _| open(s, None))
             .build_keyed(kit(dark), "mcp-stdio-add"),
     )
 }
@@ -84,7 +81,7 @@ pub(super) fn edit_button(dark: bool, id: &str) -> El {
     let id = id.to_owned();
     row().child(
         crate::ui::button::regular(t("mcpClient.edit"), ButtonVariant::Ghost)
-            .on_press(move |s| open(s, Some(&id)))
+            .on_press(move |s: &mut _| open(s, Some(&id)))
             .build_keyed(kit(dark), key),
     )
 }
@@ -135,7 +132,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
                             .build(dark),
                     )
                     .child(
-                        TextField::new(key, value)
+                        TextField::standard(key, value)
                             .label(label)
                             .on_edit(edit)
                             .build(dark),

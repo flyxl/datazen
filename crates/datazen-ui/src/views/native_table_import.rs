@@ -1,4 +1,5 @@
 //! Table-scoped import using the production file database worker.
+use crate::ui::layout::Flexible;
 use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use datazen_ui_api::{
@@ -546,9 +547,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         layer.push(
             rune::el()
                 .key("table-import-viewport")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+                .cover_parent()
                 .a11y_hidden()
                 .on_layout(|state: &mut AppState, [_, _, _, height]| {
                     if let Some(draft) = state.table_csv_import.open.as_mut() {

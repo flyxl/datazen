@@ -87,53 +87,29 @@
 
 use std::rc::Rc;
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography::KitText;
-use rune::{col, El, ScrollSpec, Tx};
-use rune_kit::{ButtonVariant, Kit};
+use crate::ui::prelude::*;
+use rune::ScrollSpec;
 
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::views::{JobCounter, JobProgress, JobState};
 
-/// React `JobRecoveryVerdict` (`backend-client/types/jobs.ts:135-140`):
-/// the five stable verdicts a recovery receipt can carry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JobRecoveryVerdict {
-    NotExecuted,
-    PendingVerification,
-    ResumeAfterVerify,
-    Reject,
-    RequireManualReview,
-}
-
-impl JobRecoveryVerdict {
-    /// The wire spelling, for the host that decodes the recovery receipt.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::NotExecuted => "notExecuted",
-            Self::PendingVerification => "pendingVerification",
-            Self::ResumeAfterVerify => "resumeAfterVerify",
-            Self::Reject => "reject",
-            Self::RequireManualReview => "requireManualReview",
-        }
+crate::state_macros::named_enum! {
+    /// React `JobRecoveryVerdict` (`backend-client/types/jobs.ts:135-140`):
+    /// the five stable verdicts a recovery receipt can carry.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum JobRecoveryVerdict {
+        NotExecuted => "notExecuted",
+        PendingVerification => "pendingVerification",
+        ResumeAfterVerify => "resumeAfterVerify",
+        Reject => "reject",
+        RequireManualReview => "requireManualReview",
     }
-
+    /// The wire spelling, for the host that decodes the recovery receipt.
+    pub fn as_str;
     /// Parses the wire spelling. An unknown verdict is `None`: this panel's
     /// branches treat every non-`notExecuted` / non-`pendingVerification`
     /// verdict (known or not) exactly like React's chained `===` does —
     /// it falls through to the raw job state.
-    pub fn from_str(value: &str) -> Option<Self> {
-        match value {
-            "notExecuted" => Some(Self::NotExecuted),
-            "pendingVerification" => Some(Self::PendingVerification),
-            "resumeAfterVerify" => Some(Self::ResumeAfterVerify),
-            "reject" => Some(Self::Reject),
-            "requireManualReview" => Some(Self::RequireManualReview),
-            _ => None,
-        }
-    }
+    pub fn from_str;
 }
 
 /// One entry of `domainResults.flatMap((result) => result.counters)` —
@@ -317,28 +293,26 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         let k = kit(dark);
         let vm = &self.vm;
         let mut root = col().key("data-sync-job-status-panel");
-        if vm.pending_verification_count > 0 {
-            root = root.child(banner(
+        root.push_if(vm.pending_verification_count > 0, || {
+            banner(
                 &k,
                 "data-sync-pending-hint",
                 t("migrationJob.pendingVerificationHint"),
-            ));
-        }
+            )
+        });
         // React's truthiness: a present-but-empty error string is falsy
         // and renders nothing, exactly like `null`.
         if let Some(error) = vm.hydration_error.as_deref().filter(|e| !e.is_empty()) {
             root = root.child(banner(&k, "data-sync-hydration-error", error));
         }
-        if vm.not_executed_count > 0 {
-            root = root.child(banner(
+        root.push_if(vm.not_executed_count > 0, || {
+            banner(
                 &k,
                 "data-sync-not-executed-hint",
                 t("migrationJob.notExecutedHint"),
-            ));
-        }
-        if !vm.durable_jobs.is_empty() {
-            root = root.child(self.job_history(&k));
-        }
+            )
+        });
+        root.push_if(!vm.durable_jobs.is_empty(), || self.job_history(&k));
         root
     }
 
@@ -347,9 +321,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     fn job_history(&self, k: &Kit) -> El {
         let mut history = layout::full_column("data-sync-job-history")
             .max_h(96.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .px(24.0)
             .pt(8.0)
             .pb(9.0)
@@ -392,12 +364,8 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                 )
                 .key(format!("{base}-committed")),
             );
-        if let Some(button) = self.verify_recovery_button(k, details) {
-            row_el = row_el.child(button);
-        }
-        if let Some(button) = self.cancel_button(k, details) {
-            row_el = row_el.child(button);
-        }
+        row_el.extend_children(self.verify_recovery_button(k, details));
+        row_el.extend_children(self.cancel_button(k, details));
         row_el
     }
 
@@ -417,11 +385,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
         };
         let mut button = button::small(label, ButtonVariant::Ghost).disabled(verifying);
         if !verifying {
-            if let Some(on_verify) = &self.on_verify_recovery {
-                let payload = details.clone();
-                let on_verify = on_verify.clone();
-                button = button.on_press(move |s: &mut S| on_verify(s, payload.clone()));
-            }
+            button = button.on_optional_press_with(&self.on_verify_recovery, &details);
         }
         Some(button.build_keyed(
             k,
@@ -449,7 +413,8 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
             if let Some(on_cancel) = &self.on_cancel_job {
                 let job_id = details.job.job_id.clone();
                 let on_cancel = on_cancel.clone();
-                button = button.on_press_tx(move |s: &mut S, tx| on_cancel(s, job_id.clone(), tx));
+                button = button
+                    .on_press(move |s: &mut S, tx: &mut rune::Tx| on_cancel(s, job_id.clone(), tx));
             }
         }
         Some(button.build_keyed(k, format!("data-sync-cancel-job-{}", details.job.job_id)))

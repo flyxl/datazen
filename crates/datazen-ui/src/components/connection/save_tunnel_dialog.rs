@@ -15,17 +15,13 @@
 //! `save-tunnel-cancel`, `save-tunnel-confirm`. The error banner keeps the
 //! `alert` role and boxed danger surface from `ui::banner`.
 
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use rune::{tok::type_, El, TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
 
-use crate::i18n::t;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::{focused_enter, Dialog};
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 
 use super::shared::Label;
 
@@ -111,7 +107,6 @@ fn footer_button<S: 'static>(
     action: SaveTunnelAction,
 ) -> El {
     let submit = matches!(action, SaveTunnelAction::Submit(_));
-    let palette = crate::ui::kit::accent_submit(k);
     let mut button = crate::ui::button::extra_large(
         label,
         if submit {
@@ -122,9 +117,9 @@ fn footer_button<S: 'static>(
     )
     .disabled(disabled);
     if !disabled {
-        button = button.on_press_tx(press(on_action, action.clone()));
+        button = button.on_press(press(on_action, action.clone()));
     }
-    let button = button.build(&palette).px(18.0).key(key);
+    let button = button.build(k).px(18.0).key(key);
     if disabled {
         button
     } else {
@@ -163,13 +158,9 @@ impl<'a, S: 'static> SaveTunnelDialog<'a, S> {
 
         let pending = vm.pending();
         let trimmed = vm.trimmed();
-        let colors = crate::ui::theme::colors(dark);
-        let mut name = TextField::new("save-tunnel-name", &vm.name)
+        let mut name = TextField::standard("save-tunnel-name", &vm.name)
             .height(40.0)
             .pad_x(12.0)
-            .radius(9.0)
-            .fill(colors.surface_inset)
-            .border(1.0, colors.edge)
             .text_style(type_::LABEL.mono())
             .label(t("newConn.tunnelName"))
             .disabled(pending)

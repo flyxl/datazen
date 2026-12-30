@@ -4,16 +4,7 @@ use serde_json::Value;
 
 pub use datazen_ui_api::{types::CountStrategy, FilterConnector as FilterLogic};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ColumnSchema {
-    pub name: String,
-    pub data_type: String,
-    pub nullable: bool,
-    pub default_value: Option<String>,
-    pub is_primary_key: bool,
-    pub is_auto_increment: bool,
-    pub comment: Option<String>,
-}
+pub use crate::relation_metadata::ColumnSchema;
 
 /// Transfer drafts keep the operator ID as typed until the source is validated.
 #[derive(Clone, Debug, PartialEq)]

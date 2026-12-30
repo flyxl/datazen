@@ -18,7 +18,7 @@ use crate::i18n::t;
 /// as at the bottom (`hooks/useAutoScroll.ts`).
 pub const AUTO_SCROLL_THRESHOLD: f32 = 120.0;
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The mutable state behind an [`AiChatMessageList`]: the view-model
     /// placeholder for the `aiStore` slice (T088, not done). The caller owns
     /// one of these (in `AppState` once the panel lands; in the probe state in
@@ -45,6 +45,7 @@ crate::defaults::state_with_defaults! {
         remember_notice: Option<String>,
         // `useAutoScroll`: `useState(true)`.
         at_bottom: bool = true,
+        viewport_reported: bool,
         unread_count: u32,
         /// The dialect the code-block slots seed from (T167): React's
         /// `sqlDialect` prop, kept here because a slot seeds when its message
@@ -55,44 +56,17 @@ crate::defaults::state_with_defaults! {
 }
 
 impl AiChatMessageListState {
-    pub fn has_session(&self) -> bool {
-        self.has_session
-    }
-
-    pub fn messages(&self) -> &[AiChatMessage] {
-        &self.messages
-    }
-
-    pub fn is_streaming(&self) -> bool {
-        self.is_streaming
-    }
-
-    pub fn stream_content(&self) -> &str {
-        &self.stream_content
-    }
-
-    pub fn stream_reasoning(&self) -> &str {
-        &self.stream_reasoning
-    }
-
-    pub fn stream_mcp_tool_name(&self) -> Option<&str> {
-        self.stream_mcp_tool_name.as_deref()
-    }
-
-    pub fn memory_candidate_count(&self) -> Option<u32> {
-        self.memory_candidate_count
-    }
-
-    pub fn remember_notice(&self) -> Option<&str> {
-        self.remember_notice.as_deref()
-    }
-
-    pub fn at_bottom(&self) -> bool {
-        self.at_bottom
-    }
-
-    pub fn unread_count(&self) -> u32 {
-        self.unread_count
+    crate::state_macros::getters! {
+        pub has_session: bool;
+        pub messages: &[AiChatMessage] => borrow;
+        pub is_streaming: bool;
+        pub stream_content: &str => borrow;
+        pub stream_reasoning: &str => borrow;
+        pub stream_mcp_tool_name: Option<&str> => as_deref;
+        pub memory_candidate_count: Option<u32>;
+        pub remember_notice: Option<&str> => as_deref;
+        pub at_bottom: bool;
+        pub unread_count: u32;
     }
 
     /// React's empty-state gate: a session exists, no messages, not
@@ -301,6 +275,15 @@ impl AiChatMessageListState {
         self.at_bottom = distance_from_bottom <= AUTO_SCROLL_THRESHOLD;
         if self.at_bottom {
             self.unread_count = 0;
+        }
+    }
+
+    /// Rune reports the initial layout even without scrolling. It must not
+    /// acknowledge restored unread messages before the user sees the panel.
+    pub(super) fn report_viewport(&mut self, at_bottom: bool) {
+        let first = !std::mem::replace(&mut self.viewport_reported, true);
+        if !first || !self.show_jump_to_bottom() {
+            self.set_at_bottom(at_bottom);
         }
     }
 

@@ -1,12 +1,9 @@
 //! The Editor Settings custom snippet list and the production add/edit dialog.
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text, text_input, El, TextStyle};
-use rune_kit::{Kit, Placement};
+use crate::ui::field::FieldFrame;
+use crate::ui::prelude::*;
+use rune::text_input;
+use rune_kit::Placement;
 
-use crate::i18n::t;
 use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
 use crate::ui::{
@@ -112,9 +109,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             k.c.surface_base,
         );
         for (index, snippet) in saved.into_iter().enumerate() {
-            if index != 0 {
-                list = list.child(col().w_full().h(1.0).fill(k.c.border_base));
-            }
+            list.push_if(index != 0, || col().w_full().h(1.0).fill(k.c.border_base));
             let edit_target = snippet.clone();
             let delete_target = snippet.clone();
             let edit = t("query.snippets.edit");
@@ -174,9 +169,7 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                             .child(k.accent_text(custom, TextStyle::new(10.0, 500.0).lh(15.0))),
                     ),
             );
-            if let Some(description) = description {
-                content = content.child(description);
-            }
+            content.extend_children(description);
             content = content.child(
                 k.faint_text(summary, caption.mono())
                     .key(format!("snippet-summary-{index}"))
@@ -227,21 +220,17 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
         group = group.child(list);
     }
     card = card.child(group);
-    if busy {
-        card = card.child(
-            k.muted_text(t("common.loading"), CAPTION)
-                .key("snippet-list-pending")
-                .role("status"),
-        );
-    }
-    if let Some(error) = &state.snippet_error {
-        card = card.child(
-            k.error_text(error.clone(), CAPTION)
-                .key("snippet-error")
-                .w_full()
-                .wrap(),
-        );
-    }
+    card.push_if(busy, || {
+        k.muted_text(t("common.loading"), CAPTION)
+            .key("snippet-list-pending")
+            .role("status")
+    });
+    card.push_some(state.snippet_error.as_ref(), |error| {
+        k.error_text(error.clone(), CAPTION)
+            .key("snippet-error")
+            .w_full()
+            .wrap()
+    });
     card
 }
 
@@ -256,7 +245,6 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let k = kit(dark);
     let mut panel = k.clone();
     panel.c.bg_base = k.c.surface_weak; // React dialog's bg-surface-alt
-    let radius = if dark { 10.0 } else { 9.0 };
     let owned = state.supports_async_snippets();
     let name = if owned {
         t("query.snippets.prefix")
@@ -323,13 +311,11 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 ),
         );
     }
-    if busy {
-        body = body.child(
-            k.muted_text(t("common.loading"), CAPTION)
-                .key("snippet-draft-pending")
-                .role("status"),
-        );
-    }
+    body.push_if(busy, || {
+        k.muted_text(t("common.loading"), CAPTION)
+            .key("snippet-draft-pending")
+            .role("status")
+    });
     let name_field = if !owned && draft.edit_target.is_some() {
         // This is an identity label, not a disabled/misleading Rename input.
         col()
@@ -345,7 +331,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
     } else {
         field(
             name,
-            TextField::new("snippet-name-input", &draft.name)
+            TextField::standard("snippet-name-input", &draft.name)
                 .height(36.0)
                 .label(name)
                 .placeholder(if owned {
@@ -355,7 +341,6 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 })
                 .pad_x(12.0)
                 .text_style(crate::ui::typography::BODY)
-                .framed(k, radius, k.c.surface_base)
                 .disabled(writing)
                 .on_edit(|s: &mut AppState| &mut s.native_snippet_add.name)
                 .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
@@ -375,9 +360,7 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         .h(height)
         .px(12.0)
         .py(8.0)
-        .radius(radius)
-        .fill(k.c.surface_base)
-        .border(1.0, k.c.border_base)
+        .field_frame(k, draft.sql.focused)
         .color(k.c.text_base)
         .caret(k.c.text_base, k.selection());
     let input = if owned {
@@ -410,13 +393,12 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 .gap(6.0)
                 .child(k.muted_text(description, CAPTION))
                 .child(
-                    TextField::new("snippet-description-input", &draft.description)
+                    TextField::standard("snippet-description-input", &draft.description)
                         .height(36.0)
                         .label(description)
                         .placeholder(t("query.snippets.descriptionPlaceholder"))
                         .pad_x(12.0)
                         .text_style(crate::ui::typography::BODY)
-                        .framed(k, radius, k.c.surface_base)
                         .disabled(writing)
                         .on_edit(|s: &mut AppState| &mut s.native_snippet_add.description)
                         .on_change(move |s: &mut AppState, _| clear_form_error(s, epoch))
@@ -468,11 +450,9 @@ pub(in crate::views) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>)
         on_activate(save_button, "snippet-save".to_owned(), submit)
     };
     let mut dialog = Dialog::new("snippet-edit-dialog", title)
-        .open(true)
-        .open_epoch(epoch)
+        .open_at(epoch)
         .width(576.0)
-        .fit()
-        .body_max_height(420.0)
+        .fit_body(420.0)
         .header_pad((21.0, 17.5))
         .body_pad((21.0, 17.0))
         .footer_pad((21.0, 12.0))

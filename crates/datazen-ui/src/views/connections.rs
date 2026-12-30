@@ -1,18 +1,11 @@
-//! The connections page's shell: the home body (`connections_home`), the
-//! and connection form dialog (A2).
+//! Connection list and native connection form.
 
 use super::*;
 use crate::state_def::ProbeState;
-use crate::ui::layout;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::state_def::AppState;
-use crate::ui::field::TextField;
 use rune::tok::{self, type_};
-use rune::{col, row, text, El};
 
 use crate::ui::palette;
 
@@ -31,49 +24,16 @@ fn field_label(label: &str, theme: tok::Theme) -> El {
     typography::secondary_label(theme, label.to_owned())
 }
 
-fn form_input(
-    key: &str,
-    value: &rune::TextEdit,
-    theme: tok::Theme,
-    dark: bool,
-    edit: fn(&mut AppState) -> &mut rune::TextEdit,
-) -> El {
-    connection_text_field(key, value, theme, edit).build(dark)
-}
-
 fn connection_text_field<'a>(
     key: &str,
     value: &'a rune::TextEdit,
-    theme: tok::Theme,
     edit: fn(&mut AppState) -> &mut rune::TextEdit,
 ) -> TextField<'a> {
-    TextField::new(key.to_owned(), value)
+    TextField::standard(key.to_owned(), value)
         .height(36.0)
         .pad_x(12.0)
-        .radius(8.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
         .on_edit(edit)
         .on_change(|state: &mut AppState, _| state.invalidate_connection_probe())
-}
-
-fn password_input(
-    key: &str,
-    value: &rune::TextEdit,
-    theme: tok::Theme,
-    dark: bool,
-    edit: fn(&mut AppState) -> &mut rune::TextEdit,
-) -> El {
-    TextField::new(key.to_owned(), value)
-        .height(36.0)
-        .pad_x(12.0)
-        .radius(8.0)
-        .fill(theme.card)
-        .border(1.0, theme.card_border)
-        .secure()
-        .on_edit(edit)
-        .on_change(|state: &mut AppState, _| state.invalidate_connection_probe())
-        .build(dark)
 }
 
 fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Theme) -> El {
@@ -81,9 +41,9 @@ fn section_toggle(key: &str, title: &str, subtitle: Option<&str>, theme: tok::Th
         .flex_width()
         .gap(2.0)
         .child(typography::secondary_label(theme, title.to_owned()));
-    if let Some(sub) = subtitle {
-        left = left.child(typography::secondary_label(theme, sub.to_owned()));
-    }
+    left.push_some(subtitle, |sub| {
+        typography::secondary_label(theme, sub.to_owned())
+    });
     layout::full_row(key.to_owned())
         .h(40.0)
         .px(12.0)
@@ -129,10 +89,22 @@ pub fn connection_form_fields(
     dark: bool,
     overlays: &mut Vec<El>,
 ) -> El {
+    // The displayed value and its edit callback must address the same draft.
+    macro_rules! input {
+        ($key:literal, $field:ident) => {
+            connection_text_field($key, &state.$field, |s| &mut s.$field)
+        };
+    }
     let saved_advanced = saved_advanced::view(state, dark, overlays);
     if compact_file_form(state) {
         let colors = crate::ui::theme::colors(dark);
-        let field = |label: &str, input: El| {
+        let field = |label: &str, input: TextField<'_>, placeholder: &str| {
+            let control = input
+                .height(40.0)
+                .text_style(rune::TextStyle::new(13.0, 400.0).mono())
+                .label(label.to_owned())
+                .placeholder(placeholder.to_owned())
+                .build(dark);
             col()
                 .w_full()
                 .gap(4.0)
@@ -141,7 +113,7 @@ pub fn connection_form_fields(
                     typography::SMALL,
                     colors.fg_secondary,
                 ))
-                .child(input)
+                .child(control)
         };
         // The original file form has a real section caption before a 12pt
         // field stack. It uses the regular 40pt connection input for both
@@ -156,36 +128,16 @@ pub fn connection_form_fields(
             .child(
                 field(
                     t("newConn.connName"),
-                    connection_text_field(
-                        "connection-name-input",
-                        &state.connection_name,
-                        theme,
-                        |state| &mut state.connection_name,
-                    )
-                    .height(40.0)
-                    .radius(9.0)
-                    .text_style(rune::TextStyle::new(13.0, 400.0).mono())
-                    .label(t("newConn.connName"))
-                    .placeholder(t("newConn.namePlaceholder"))
-                    .build(dark),
+                    input!("connection-name-input", connection_name),
+                    t("newConn.namePlaceholder"),
                 )
                 .key("connection-section-basic"),
             )
             .child(
                 field(
                     t("newConn.dbFilePath"),
-                    connection_text_field(
-                        "connection-database-input",
-                        &state.connection_database,
-                        theme,
-                        |state| &mut state.connection_database,
-                    )
-                    .height(40.0)
-                    .radius(9.0)
-                    .text_style(rune::TextStyle::new(13.0, 400.0).mono())
-                    .label(t("newConn.dbFilePath"))
-                    .placeholder("/path/to/db.sqlite")
-                    .build(dark),
+                    input!("connection-database-input", connection_database),
+                    "/path/to/db.sqlite",
                 )
                 .key("connection-section-file"),
             );
@@ -198,17 +150,19 @@ pub fn connection_form_fields(
         );
     }
 
-    let name = col()
-        .flex_width()
-        .gap(6.0)
-        .child(field_label(&format!("{} *", t("newConn.connName")), theme))
-        .child(form_input(
-            "connection-name-input",
-            &state.connection_name,
-            theme,
-            dark,
-            |state: &mut AppState| &mut state.connection_name,
-        ));
+    let field = |column: El, label: &str, input: TextField<'_>| {
+        column
+            .gap(6.0)
+            .child(field_label(label, theme))
+            .child(input.build(dark))
+    };
+    let fluid = || col().flex_width();
+    let required = |label: &str| format!("{label} *");
+    let name = field(
+        fluid(),
+        &required(t("newConn.connName")),
+        input!("connection-name-input", connection_name),
+    );
     let mut basic_fields = layout::full_row("connection-basic-fields")
         .gap(16.0)
         .child(name);
@@ -216,19 +170,11 @@ pub fn connection_form_fields(
     if state.connection_edit.is_some() {
         basic = basic.child(field_label(t("newConn.connectionConfig"), theme));
     } else {
-        basic_fields = basic_fields.child(
-            col()
-                .w(220.0)
-                .gap(6.0)
-                .child(field_label(t("newConn.dbType"), theme))
-                .child(form_input(
-                    "connection-engine-input",
-                    &state.connection_engine,
-                    theme,
-                    dark,
-                    |state: &mut AppState| &mut state.connection_engine,
-                )),
-        );
+        basic_fields = basic_fields.child(field(
+            col().w(220.0),
+            t("newConn.dbType"),
+            input!("connection-engine-input", connection_engine),
+        ));
     }
     let basic = basic.child(basic_fields);
 
@@ -236,18 +182,11 @@ pub fn connection_form_fields(
         .desktop
         .connection_uses_file_path(state.connection_engine.text.trim())
     {
-        let path = layout::stack("connection-section-file", 6.0)
-            .child(field_label(
-                &format!("{} *", t("newConn.dbFilePath")),
-                theme,
-            ))
-            .child(form_input(
-                "connection-database-input",
-                &state.connection_database,
-                theme,
-                dark,
-                |state: &mut AppState| &mut state.connection_database,
-            ));
+        let path = field(
+            layout::full_column("connection-section-file"),
+            &required(t("newConn.dbFilePath")),
+            input!("connection-database-input", connection_database),
+        );
         return connection_form_body(
             state,
             [basic, path]
@@ -257,44 +196,26 @@ pub fn connection_form_fields(
         );
     }
 
-    let host = col()
-        .flex_width()
-        .gap(6.0)
-        .child(field_label(&format!("{} *", t("newConn.host")), theme))
-        .child(form_input(
-            "connection-address-input",
-            &state.connection_address,
-            theme,
-            dark,
-            |state: &mut AppState| &mut state.connection_address,
-        ));
-    let database = col()
-        .flex_width()
-        .gap(6.0)
-        .child(field_label(t("newConn.database"), theme))
-        .child(form_input(
-            "connection-database-input",
-            &state.connection_database,
-            theme,
-            dark,
-            |state: &mut AppState| &mut state.connection_database,
-        ));
+    let host = field(
+        fluid(),
+        &required(t("newConn.host")),
+        input!("connection-address-input", connection_address),
+    );
+    let database = field(
+        fluid(),
+        t("newConn.database"),
+        input!("connection-database-input", connection_database),
+    );
     let mut connection = layout::stack("connection-section-connection", 12.0);
     let endpoint = layout::full_row("connection-connection-fields")
         .gap(16.0)
         .child(host);
     if state.connection_edit.is_some() {
-        let port = col()
-            .flex_width()
-            .gap(6.0)
-            .child(field_label(t("newConn.port"), theme))
-            .child(form_input(
-                "connection-port-input",
-                &state.connection_port,
-                theme,
-                dark,
-                |state: &mut AppState| &mut state.connection_port,
-            ));
+        let port = field(
+            fluid(),
+            t("newConn.port"),
+            input!("connection-port-input", connection_port),
+        );
         connection = connection.child(endpoint.child(port)).child(database);
     } else {
         connection = connection.child(endpoint.child(database));
@@ -303,37 +224,18 @@ pub fn connection_form_fields(
     let row_user_pass = row()
         .w_full()
         .gap(16.0)
-        .child(
-            col()
-                .flex_width()
-                .gap(6.0)
-                .child(field_label(t("newConn.username"), theme))
-                .child(form_input(
-                    "connection-username-input",
-                    &state.connection_username,
-                    theme,
-                    dark,
-                    |state: &mut AppState| &mut state.connection_username,
-                )),
-        )
-        .child(
-            col()
-                .flex_width()
-                .gap(6.0)
-                .child(field_label(t("newConn.password"), theme))
-                .child(password_input(
-                    "connection-password-input",
-                    &state.connection_password,
-                    theme,
-                    dark,
-                    |state: &mut AppState| &mut state.connection_password,
-                )),
-        );
-
+        .child(field(
+            fluid(),
+            t("newConn.username"),
+            input!("connection-username-input", connection_username),
+        ))
+        .child(field(
+            fluid(),
+            t("newConn.password"),
+            input!("connection-password-input", connection_password).secure(),
+        ));
     let mut connection = connection.child(row_user_pass);
-    if let Some(clear) = clear_saved_password_checkbox(state, dark) {
-        connection = connection.child(clear);
-    }
+    connection.extend_children(clear_saved_password_checkbox(state, dark));
 
     // Advanced (React-like toggle header; content minimal as state supports).
     let advanced = saved_advanced.unwrap_or_else(|| {
@@ -346,109 +248,85 @@ pub fn connection_form_fields(
     });
 
     // Tunnel/SSH section (React tunnel toggle + panel style), preserving SSH keys.
-    let ssh_label = if state.connection_ssh_enabled {
-        t("newConn.nativeSshDraftTitle")
-    } else {
-        t("newConn.tunnel")
-    };
-    let ssh = layout::stack("connection-section-ssh", 10.0)
-        .child(
-            row()
-                .w_full()
-                .h(40.0)
-                .px(12.0)
-                .center_y()
-                .gap(8.0)
-                .radius(8.0)
-                .border(1.0, theme.card_border)
-                .fill(theme.card)
-                .child(
-                    rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0).color(theme.text_secondary),
-                )
-                .child(
-                    typography::secondary_label(theme, ssh_label)
-                        .key("connection-section-ssh-title")
-                        .grow(1.0),
-                )
-                .child(
-                    row()
-                        .key("connection-ssh-toggle")
-                        .h(28.0)
-                        .px(10.0)
-                        .center_y()
-                        .radius(crate::ui::BUTTON_RADIUS)
-                        .fill(theme.control_off)
-                        .hover(theme.hover)
-                        .child(typography::label(
-                            theme,
-                            if state.connection_ssh_enabled {
-                                t("newConn.nativeSshDraftEnabled")
-                            } else {
-                                t("newConn.nativeSshDraftEnable")
-                            },
-                        ))
-                        .on_press(|state: &mut AppState| {
-                            state.invalidate_connection_probe();
-                            state.connection_ssh_enabled = !state.connection_ssh_enabled;
-                        }),
-                ),
-        )
-        .child(
-            layout::stack("connection-ssh-fields", 12.0)
-                .px(12.0)
-                .py(12.0)
-                .radius(8.0)
-                .border(1.0, theme.card_border)
-                .fill(theme.bg)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(16.0)
-                        .child(
-                            col()
-                                .flex_width()
-                                .gap(6.0)
-                                .child(field_label(t("newConn.sshHost"), theme))
-                                .child(form_input(
-                                    "connection-ssh-host-input",
-                                    &state.connection_ssh_host,
-                                    theme,
-                                    dark,
-                                    |state: &mut AppState| &mut state.connection_ssh_host,
-                                )),
-                        )
-                        .child(
-                            col()
-                                .w(120.0)
-                                .gap(6.0)
-                                .child(field_label(t("newConn.sshPort"), theme))
-                                .child(form_input(
-                                    "connection-ssh-port-input",
-                                    &state.connection_ssh_port,
-                                    theme,
-                                    dark,
-                                    |state: &mut AppState| &mut state.connection_ssh_port,
-                                )),
-                        )
-                        .child(
-                            col()
-                                .flex_width()
-                                .gap(6.0)
-                                .child(field_label(t("newConn.sshUsername"), theme))
-                                .child(form_input(
-                                    "connection-ssh-username-input",
-                                    &state.connection_ssh_username,
-                                    theme,
-                                    dark,
-                                    |state: &mut AppState| &mut state.connection_ssh_username,
-                                )),
-                        ),
-                ),
-        );
-
     let ssh = if state.desktop.supports_native_saved_ssh() {
         super::connection_ssh_preset::view(state, dark, overlays)
     } else {
+        let ssh_label = if state.connection_ssh_enabled {
+            t("newConn.nativeSshDraftTitle")
+        } else {
+            t("newConn.tunnel")
+        };
+        let ssh = layout::stack("connection-section-ssh", 10.0)
+            .child(
+                row()
+                    .w_full()
+                    .h(40.0)
+                    .px(12.0)
+                    .center_y()
+                    .gap(8.0)
+                    .radius(8.0)
+                    .border(1.0, theme.card_border)
+                    .fill(theme.card)
+                    .child(
+                        rune::icon(&crate::icons::ICON_CHEVRON_DOWN, 14.0)
+                            .color(theme.text_secondary),
+                    )
+                    .child(
+                        typography::secondary_label(theme, ssh_label)
+                            .key("connection-section-ssh-title")
+                            .grow(1.0),
+                    )
+                    .child(
+                        row()
+                            .key("connection-ssh-toggle")
+                            .h(28.0)
+                            .px(10.0)
+                            .center_y()
+                            .radius(crate::ui::BUTTON_RADIUS)
+                            .fill(theme.control_off)
+                            .hover(theme.hover)
+                            .child(typography::label(
+                                theme,
+                                if state.connection_ssh_enabled {
+                                    t("newConn.nativeSshDraftEnabled")
+                                } else {
+                                    t("newConn.nativeSshDraftEnable")
+                                },
+                            ))
+                            .on_press(|state: &mut AppState| {
+                                state.invalidate_connection_probe();
+                                state.connection_ssh_enabled = !state.connection_ssh_enabled;
+                            }),
+                    ),
+            )
+            .child(
+                layout::stack("connection-ssh-fields", 12.0)
+                    .px(12.0)
+                    .py(12.0)
+                    .radius(8.0)
+                    .border(1.0, theme.card_border)
+                    .fill(theme.bg)
+                    .child(
+                        row()
+                            .w_full()
+                            .gap(16.0)
+                            .child(field(
+                                fluid(),
+                                t("newConn.sshHost"),
+                                input!("connection-ssh-host-input", connection_ssh_host),
+                            ))
+                            .child(field(
+                                col().w(120.0),
+                                t("newConn.sshPort"),
+                                input!("connection-ssh-port-input", connection_ssh_port),
+                            ))
+                            .child(field(
+                                fluid(),
+                                t("newConn.sshUsername"),
+                                input!("connection-ssh-username-input", connection_ssh_username),
+                            )),
+                    ),
+            );
         Some(ssh)
     };
     let redis_options = redis_form::view(state, theme, dark);

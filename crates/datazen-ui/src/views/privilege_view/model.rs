@@ -5,14 +5,7 @@ use std::rc::Rc;
 
 use rune::TextEdit;
 
-/// React `PrivilegeGrant`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PrivilegeGrantVm {
-    pub grantee: String,
-    pub object_schema: Option<String>,
-    pub object_name: String,
-    pub privilege: String,
-}
+pub use datazen_ui_api::PrivilegeGrant as PrivilegeGrantVm;
 
 /// React `ViewMode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -310,7 +303,7 @@ pub enum PrivilegeAction {
     CloseGrantDialog,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub struct PrivilegeHostPort<S> {
         pub on_action: Option<Rc<dyn Fn(&mut S, PrivilegeAction) + 'static>>,
     }
@@ -324,7 +317,7 @@ impl<S: 'static> PrivilegeHostPort<S> {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The view's state slice (React's `useState` values).
     #[derive(Clone, Debug)]
     pub struct PrivilegeVm {

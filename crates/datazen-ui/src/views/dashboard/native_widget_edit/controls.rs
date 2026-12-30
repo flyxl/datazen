@@ -1,5 +1,6 @@
 //! Panel geometry and keyboard activation shared by the three report editors.
 use crate::ui::button::KeyedButton;
+use crate::ui::layout::Flexible;
 use crate::{
     i18n::t,
     state_def::AppState,
@@ -22,8 +23,7 @@ pub(super) fn panel(
         .modal_tx(false, cancel)
         .w_full()
         .max_w(width)
-        .h_full()
-        .min_h(0.0)
+        .fit_height()
         .fill(k.c.bg_base)
 }
 
@@ -33,14 +33,10 @@ pub(super) fn overlay(k: &Kit, key: Option<&str>, pane: El) -> El {
         drawer = drawer.key(key);
     }
     drawer
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .cover_parent()
         .justify_end()
         .child(
-            el().absolute(0.0, 0.0)
-                .w_full()
-                .h_full()
+            el().cover_parent()
                 .a11y_hidden()
                 .fill(Color::BLACK.alpha(0.4)),
         )
@@ -57,15 +53,13 @@ pub(super) fn actions(
 ) -> (El, El) {
     let submit = Button::new(t("common.save"))
         .disabled(!enabled)
-        .on_press_tx(save)
+        .on_press(save)
         .build_keyed(k, save_key);
     let submit = if enabled {
         focused_enter(submit, save_key.into(), save)
     } else {
         submit
     };
-    let dismiss = button::regular(t("common.cancel"), ButtonVariant::Ghost)
-        .on_press_tx(cancel)
-        .build_keyed(k, cancel_key);
-    (focused_enter(dismiss, cancel_key.into(), cancel), submit)
+    let dismiss = button::regular(t("common.cancel"), ButtonVariant::Ghost);
+    (button::activated(dismiss, k, cancel_key, cancel), submit)
 }

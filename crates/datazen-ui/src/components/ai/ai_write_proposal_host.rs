@@ -283,28 +283,13 @@ impl AiWriteProposalHostState {
         self.remaining_ms == 0
     }
 
-    pub fn responding(&self) -> bool {
-        self.responding
-    }
-
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    pub fn receipt(&self) -> Option<&AiWriteApplyReceipt> {
-        self.receipt.as_ref()
-    }
-
-    pub fn audit_error(&self) -> Option<&str> {
-        self.audit_error.as_deref()
-    }
-
-    pub fn apply_requests(&self) -> &[AiWriteApplyRequest] {
-        &self.apply_requests
-    }
-
-    pub fn deny_requests(&self) -> &[String] {
-        &self.deny_requests
+    crate::state_macros::getters! {
+        pub responding: bool;
+        pub error: Option<&str> => as_deref;
+        pub receipt: Option<&AiWriteApplyReceipt> => as_ref;
+        pub audit_error: Option<&str> => as_deref;
+        pub apply_requests: &[AiWriteApplyRequest] => borrow;
+        pub deny_requests: &[String] => borrow;
     }
 
     pub(crate) fn take_apply_request(&mut self) -> Option<AiWriteApplyRequest> {

@@ -1,14 +1,11 @@
-use crate::i18n::t;
 use crate::icons::{ICON_ARROW_DOWN_UP, ICON_CLOCK};
 use crate::state_def::AppState;
-use crate::ui::layout;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use crate::views::workflow::page_model::{WorkflowPanel, WorkflowStepOrder};
 use crate::views::workflow::step_result_utils::{
     StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus,
 };
-use rune::{icon, row, text, Color, El, TextStyle};
-use rune_kit::Kit;
+use rune::Color;
 
 /// The short label the report toggle shows (React's `stepOrder.desc` / `asc`).
 fn step_order_label(order: WorkflowStepOrder) -> &'static str {
@@ -104,8 +101,7 @@ pub(super) fn steps_bar(state: &AppState, result: &WorkflowExecutionResult, k: &
     bar.child(
         row()
             .key("workflow-steps-scroll")
-            .grow(1.0)
-            .min_w(0.0)
+            .flex_width()
             .scroll_x()
             .child(tabs),
     )

@@ -14,21 +14,14 @@ use crate::{
     },
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Intent {
-    Export,
-    Import,
-    BackupKey,
-}
-
-impl Intent {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Export => "common.exportAppData",
-            Self::Import => "common.importAppData",
-            Self::BackupKey => "appData.backupKeyTitle",
-        }
+crate::state_macros::named_enum! {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Intent {
+        Export => "common.exportAppData",
+        Import => "common.importAppData",
+        BackupKey => "appData.backupKeyTitle",
     }
+    fn title;
 }
 
 #[derive(Default)]

@@ -21,35 +21,25 @@
 use super::column_mapping_row::TransferColumnMapping;
 use super::recordset_editor::TransferRecordset;
 
-/// React `TransferMappingStatus` (`commands/transfer.ts:8-14`).
-///
-/// Only the `CREATE_NEW` arm matters in this slice (it shows the
-/// create-new toggle); the rest are carried so the model stays the
-/// React union and T307 / the transfer view can match on it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TransferMappingStatus {
-    #[default]
-    Matched,
-    CreateNew,
-    UnmappedSource,
-    UnmappedTarget,
-    Disabled,
-    Incompatible,
-}
-
-impl TransferMappingStatus {
+crate::state_macros::named_enum! {
+    /// React `TransferMappingStatus` (`commands/transfer.ts:8-14`).
+    ///
+    /// Only the `CREATE_NEW` arm matters in this slice (it shows the
+    /// create-new toggle); the rest are carried so the model stays the
+    /// React union and T307 / the transfer view can match on it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TransferMappingStatus {
+        #[default]
+        Matched => "MATCHED",
+        CreateNew => "CREATE_NEW",
+        UnmappedSource => "UNMAPPED_SOURCE",
+        UnmappedTarget => "UNMAPPED_TARGET",
+        Disabled => "DISABLED",
+        Incompatible => "INCOMPATIBLE",
+    }
     /// The TS union's own spelling (`'MATCHED' | 'CREATE_NEW' | …`,
     /// `commands/transfer.ts:7-13`) — what React's objects row renders.
-    pub fn spelling(self) -> &'static str {
-        match self {
-            TransferMappingStatus::Matched => "MATCHED",
-            TransferMappingStatus::CreateNew => "CREATE_NEW",
-            TransferMappingStatus::UnmappedSource => "UNMAPPED_SOURCE",
-            TransferMappingStatus::UnmappedTarget => "UNMAPPED_TARGET",
-            TransferMappingStatus::Disabled => "DISABLED",
-            TransferMappingStatus::Incompatible => "INCOMPATIBLE",
-        }
-    }
+    pub fn spelling;
 }
 
 /// React `TransferTableResult` (`commands/transfer.ts:132-150`), cut down

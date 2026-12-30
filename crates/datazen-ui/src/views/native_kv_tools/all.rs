@@ -40,9 +40,7 @@ pub(super) fn view(root: El, state: &KvWorkbench, theme: Theme, dark: bool) -> E
         );
     layout::full_column(ALL_SCROLL)
         .flex_pane()
-        .scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(rune::ScrollSpec::default())
         .child(controls)
 }
 
@@ -277,7 +275,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                 },
                 theme,
             )
-            .on_press_tx(move |s: &mut AppState, tx: &mut rune::Tx| {
+            .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
                 if !s.native_kv.as_ref().is_some_and(|vm| {
                     expected.is_some()
                         && vm.database_tool_route() == expected
@@ -335,7 +333,7 @@ fn zip(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
     }
     if state.writable {
         zip = zip.child(
-            control("native-kv-import", "Import ZIP without overwriting", theme).on_press_tx(
+            control("native-kv-import", "Import ZIP without overwriting", theme).on_press(
                 |s: &mut AppState, tx: &mut rune::Tx| {
                     DatabasePickerKind::Import
                         .choose(s, tx, |s, path| s.kv_tool(KvTool::Import { path }));
@@ -409,25 +407,28 @@ fn review(state: &KvWorkbench, theme: Theme, dark: bool, available: f32) -> El {
                         .gap(5.0)
                         .flex_wrap()
                         .child(
-                            TextField::new("native-kv-delete-confirm", &panel.delete_confirmation)
-                                .height(28.0)
-                                .width(available.min(170.0))
-                                .on_edit(move |s: &mut AppState| {
-                                    if current_delete_scope(s, &field_ticket.scope)
-                                        && s.native_kv.as_ref().is_some_and(|vm| {
-                                            vm.tools.delete_review.as_ref() == Some(&field_ticket)
-                                        })
-                                    {
-                                        return &mut s
-                                            .native_kv
-                                            .as_mut()
-                                            .expect("current review")
-                                            .tools
-                                            .delete_confirmation;
-                                    }
-                                    &mut s.detached_input
-                                })
-                                .build(dark),
+                            TextField::standard(
+                                "native-kv-delete-confirm",
+                                &panel.delete_confirmation,
+                            )
+                            .height(28.0)
+                            .width(available.min(170.0))
+                            .on_edit(move |s: &mut AppState| {
+                                if current_delete_scope(s, &field_ticket.scope)
+                                    && s.native_kv.as_ref().is_some_and(|vm| {
+                                        vm.tools.delete_review.as_ref() == Some(&field_ticket)
+                                    })
+                                {
+                                    return &mut s
+                                        .native_kv
+                                        .as_mut()
+                                        .expect("current review")
+                                        .tools
+                                        .delete_confirmation;
+                                }
+                                &mut s.detached_input
+                            })
+                            .build(dark),
                         )
                         .child(
                             control("native-kv-delete-marked", "Delete reviewed keys", theme)

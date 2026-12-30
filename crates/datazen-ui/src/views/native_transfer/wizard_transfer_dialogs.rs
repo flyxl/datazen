@@ -1,9 +1,5 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use datazen_ui_api::native_migration_profiles::TransferWriteMode;
-use rune::{col, row, El, Tx};
-use rune_kit::Kit;
 
 use crate::{
     i18n::t,
@@ -13,6 +9,22 @@ use crate::{
 };
 
 use super::wizard_chrome::nav_button;
+
+fn primary_button(
+    key: &'static str,
+    caption: &str,
+    dark: bool,
+    action: impl Fn(&mut AppState, &mut Tx) + Clone + 'static,
+) -> El {
+    let button = button::extra_large(caption, ButtonVariant::Neutral);
+    button::activated(
+        button,
+        &super::wizard_chrome::primary_kit(dark),
+        key,
+        action,
+    )
+    .h(36.0)
+}
 
 fn dialog_kit(dark: bool) -> Kit {
     let c = colors(dark);
@@ -84,15 +96,10 @@ pub(super) fn confirm<'a>(
         dark,
         Some(close),
     ))
-    .footer(crate::ui::dialog::focused_enter(
-        button::extra_large(t("transfer.execute"), rune_kit::ButtonVariant::Neutral)
-            .on_press_tx(confirm)
-            .build_keyed(
-                &super::wizard_chrome::primary_kit(dark),
-                "data-transfer-execute-confirm-proceed",
-            )
-            .h(36.0),
-        "data-transfer-execute-confirm-proceed".into(),
+    .footer(primary_button(
+        "data-transfer-execute-confirm-proceed",
+        t("transfer.execute"),
+        dark,
         confirm,
     ))
     .on_close_tx_with_focused_enter(close)
@@ -141,8 +148,7 @@ pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>)
     let k = dialog_kit(dark);
     Dialog::new("data-transfer-error-dialog", t("transfer.error"))
         .open(true)
-        .fit()
-        .body_max_height(280.0)
+        .fit_body(280.0)
         .body_scrollbar::<AppState>("data-transfer-error")
         .child(
             CopyableError::new("data-transfer-error", message)
@@ -153,15 +159,10 @@ pub(super) fn operation_error(state: &AppState, dark: bool, layer: &mut Vec<El>)
                 })
                 .build::<AppState>(&k),
         )
-        .footer(crate::ui::dialog::focused_enter(
-            button::extra_large(t("common.ok"), rune_kit::ButtonVariant::Neutral)
-                .on_press_tx(close)
-                .build_keyed(
-                    &super::wizard_chrome::primary_kit(dark),
-                    "data-transfer-error-ok",
-                )
-                .h(36.0),
-            "data-transfer-error-ok".into(),
+        .footer(primary_button(
+            "data-transfer-error-ok",
+            t("common.ok"),
+            dark,
             close,
         ))
         .on_close_tx_with_focused_enter(close)

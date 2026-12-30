@@ -79,29 +79,19 @@ pub struct DdlNavTarget {
 // The dialect mapping (`CM_DIALECT_MAP` + `resolveCmDialect`)
 // ---------------------------------------------------------------------------
 
-/// CodeMirror's `SQLDialect` objects, as the engine's wiring enum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CmSqlDialect {
-    PostgreSql,
-    MySql,
-    MariaSql,
-    Sqlite,
-    MsSql,
-    StandardSql,
-}
-
-impl CmSqlDialect {
-    /// The React import each arm maps to (`@codemirror/lang-sql`).
-    pub fn react_name(self) -> &'static str {
-        match self {
-            Self::PostgreSql => "PostgreSQL",
-            Self::MySql => "MySQL",
-            Self::MariaSql => "MariaSQL",
-            Self::Sqlite => "SQLite",
-            Self::MsSql => "MSSQL",
-            Self::StandardSql => "StandardSQL",
-        }
+crate::state_macros::named_enum! {
+    /// CodeMirror's `SQLDialect` objects, as the engine's wiring enum.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CmSqlDialect {
+        PostgreSql => "PostgreSQL",
+        MySql => "MySQL",
+        MariaSql => "MariaSQL",
+        Sqlite => "SQLite",
+        MsSql => "MSSQL",
+        StandardSql => "StandardSQL",
     }
+    /// The React import each arm maps to (`@codemirror/lang-sql`).
+    pub fn react_name;
 }
 
 /// React `CM_DIALECT_MAP`'s keys (`postgresql`, `mysql`, `mariadb`,

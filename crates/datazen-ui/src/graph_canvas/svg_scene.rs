@@ -7,7 +7,7 @@ use super::{
     anchor_y, edge_arrow, label_placement, rendered_edge_points, touched_read_only_ports,
     GraphAnchor, GraphDecorations, GraphPalette, GraphSearchTone, GraphView,
 };
-use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
+use crate::constants::{APP_FONTS, BUNDLED_FONT_FAMILIES};
 use rune::{tok::TextStyle, Color};
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
@@ -143,7 +143,12 @@ fn text(
         x,
         y,
         ink,
-        shaper.shape(&normalized, APP_FONT_FAMILIES.0, style.size, style.weight)?,
+        shaper.shape(
+            &normalized,
+            BUNDLED_FONT_FAMILIES.0,
+            style.size,
+            style.weight,
+        )?,
         end,
     )
 }
@@ -312,7 +317,7 @@ fn viewport_svg(
         if let Some(label) = edge.label.as_deref() {
             let shaped = shaper.shape(
                 &line_text(label),
-                APP_FONT_FAMILIES.0,
+                BUNDLED_FONT_FAMILIES.0,
                 label_style.size,
                 label_style.weight,
             )?;

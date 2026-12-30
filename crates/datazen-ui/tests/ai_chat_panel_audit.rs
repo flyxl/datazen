@@ -96,7 +96,10 @@ fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
         .and_then(|e| e.key)
 }
 
-fn find_json<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_json<'a>(
+    node: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if node.get("key").and_then(|v| v.as_str()) == Some(key) {
         return Some(node);
     }
@@ -206,9 +209,12 @@ fn chip_view(state: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
         .padding(16.0)
         .gap(8.0)
         .child(
-            AutoContextChip::<AuditProbe>::new(t("chat.autoContext.error"), "ai-auto-context-error")
-                .on_remove(|s: &mut AuditProbe, id| s.removed.push(id.to_string()))
-                .build(true),
+            AutoContextChip::<AuditProbe>::new(
+                t("chat.autoContext.error"),
+                "ai-auto-context-error",
+            )
+            .on_remove(|s: &mut AuditProbe, id| s.removed.push(id.to_string()))
+            .build(true),
         )
         .child(
             AutoContextChip::<AuditProbe>::new(
@@ -226,13 +232,7 @@ fn long_chip_view(_state: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
         .w_full()
         .h_full()
         .padding(16.0)
-        .child(
-            AutoContextChip::<AuditProbe>::new(
-                "x".repeat(200),
-                "audit-long-chip",
-            )
-            .build(true),
-        )
+        .child(AutoContextChip::<AuditProbe>::new("x".repeat(200), "audit-long-chip").build(true))
 }
 
 // ---- formatMcpToolDisplayName: fresh vectors -------------------------------
@@ -240,10 +240,7 @@ fn long_chip_view(_state: &AuditProbe, _cx: &mut Cx<AuditProbe>) -> El {
 #[test]
 fn audit_format_shows_from_the_third_segment_on() {
     // React: `parts.length >= 3 ? parts.slice(2).join('/') : qualifiedName`.
-    assert_eq!(
-        format_mcp_tool_display_name("server/tool/name"),
-        "name"
-    );
+    assert_eq!(format_mcp_tool_display_name("server/tool/name"), "name");
     assert_eq!(format_mcp_tool_display_name("a/b/c/d/e"), "c/d/e");
     assert_eq!(format_mcp_tool_display_name("a//c"), "c");
     assert_eq!(format_mcp_tool_display_name("//"), "");
@@ -330,7 +327,10 @@ fn audit_question_keys_match_react_testids_for_unseen_ids() {
         .filter_map(|e| e.text.clone())
         .collect();
     for prompt in ["Pick a dialect?", "Pick tasks?", "Notes?"] {
-        assert!(texts.iter().any(|text| text == prompt), "prompt {prompt:?} rendered");
+        assert!(
+            texts.iter().any(|text| text == prompt),
+            "prompt {prompt:?} rendered"
+        );
     }
     assert!(
         texts.iter().any(|text| text == "提交回答"),
@@ -641,4 +641,3 @@ fn audit_a_very_long_chip_label_is_capped_and_stays_in_window() {
         );
     }
 }
-

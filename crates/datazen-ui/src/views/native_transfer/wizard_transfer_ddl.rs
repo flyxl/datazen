@@ -1,4 +1,5 @@
 use crate::ui::button::{self, KeyedButton};
+use crate::ui::layout::Flexible;
 use datazen_ui_api::native_database_transfer::{Statement, StatementKind};
 use rune::{col, row, text, text_input, tok::Family, El, TextEdit, TextStyle, Tx};
 use rune_kit::ButtonVariant;
@@ -67,8 +68,7 @@ pub(super) fn statement_card(
         .gap(0.0)
         .child(
             row()
-                .w_full()
-                .min_w(0.0)
+                .fit_width()
                 .px(12.0)
                 .py(6.0)
                 .gap(8.0)
@@ -113,9 +113,7 @@ pub(super) fn statement_card(
                 .w_full()
                 .h(192.0)
                 .fill(c.surface)
-                .scroll(rune::ScrollSpec {
-                    stick_bottom: false,
-                })
+                .scroll(rune::ScrollSpec::default())
                 .child(
                     text(statement.sql.clone())
                         .font(TextStyle::new(12.0, 400.0).family(Family::Mono))

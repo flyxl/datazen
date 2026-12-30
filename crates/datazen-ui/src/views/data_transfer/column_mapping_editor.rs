@@ -121,15 +121,11 @@
 // ported); until then the component tests are the only callers, so the
 // dead-code lint is silenced here rather than in a crate-wide allow.
 
-use crate::ui::button::KeyedButton;
-use crate::ui::layout::Flexible;
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{row, El, ScrollSpec, TextEdit, TextStyle, Tx};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune::{ScrollSpec, TextEdit};
 
 use super::column_mapping_row::{
     target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm, TransferColumnMapping,
@@ -142,9 +138,6 @@ use super::transfer_mapping_view::{
     show_create_new_toggle, show_target_type, unmapped_target_columns, ColumnMappingTablePatch,
     TransferTableVm,
 };
-use crate::i18n::t;
-use crate::ui::field::TextField;
-use crate::ui::kit::kit;
 use crate::ui::toggle::Checkbox;
 
 // ---------------------------------------------------------------------------
@@ -527,7 +520,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 .truncate();
         };
         let mut field =
-            TextField::new("data-transfer-target-table-input", &state.target_table_edit)
+            TextField::standard("data-transfer-target-table-input", &state.target_table_edit)
                 .height(40.0)
                 .disabled(disabled);
         if invalid {
@@ -657,25 +650,25 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             None,
             k,
         ));
-        if show_types {
-            header = header.child(header_cell(
+        header.push_if(show_types, || {
+            header_cell(
                 t("transfer.mapping.sourceType").to_uppercase(),
                 Some(112.0),
                 k,
-            ));
-        }
+            )
+        });
         header = header.child(header_cell(
             t("transfer.mapping.targetColumn").to_uppercase(),
             None,
             k,
         ));
-        if show_types {
-            header = header.child(header_cell(
+        header.push_if(show_types, || {
+            header_cell(
                 t("transfer.mapping.targetType").to_uppercase(),
                 Some(144.0),
                 k,
-            ));
-        }
+            )
+        });
         // `w-16 shrink-0 text-center`.
         header = header.child(row().w(64.0).center().child(header_cell(
             t("transfer.mapping.skip").to_uppercase(),
@@ -700,9 +693,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let mappings = state.mappings();
         let mut list = crate::ui::layout::flexible_column("data-transfer-column-rows")
             .flex_height()
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(ScrollSpec::default());
         for (index, mapping) in mappings.iter().enumerate() {
             let Some(mut vm) = state.row_vm(index) else {
                 continue;

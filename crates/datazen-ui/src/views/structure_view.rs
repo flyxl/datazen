@@ -29,19 +29,11 @@
 //! VM, loads the schema and maps the edit intent. Until then every reusable
 //! item carries a per-item `#[allow(dead_code)]` with this stage.
 
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El};
-use rune_kit::ButtonVariant;
-
-use crate::i18n::t;
 use crate::icons::{ICON_LAYOUT, ICON_LOADER2};
 use crate::ui::copyable::CopyableError;
-use crate::ui::kit::kit;
 
 const ROOT: &str = "structure-view";
 pub const EDIT_KEY: &str = "struct-edit-structure";
@@ -388,9 +380,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
         if unique.iter().any(|name| name == &column.name) {
             badges = badges.child(badge("UQ", "struct-col-uq", k));
         }
-        if column.is_auto_increment {
-            badges = badges.child(badge("AI", "struct-col-ai", k));
-        }
+        badges.push_if(column.is_auto_increment, || badge("AI", "struct-col-ai", k));
         tr = tr.child(badges);
         tr = tr.child(column_cell(
             typography::secondary(k, column.comment.clone().unwrap_or_default())
@@ -401,8 +391,7 @@ pub fn build<S: 'static>(vm: &StructureViewVm, on_action: Option<ActionFn<S>>, d
     }
     root = root.child(
         layout::full_row("structure-view-table-scroll")
-            .grow(1.0)
-            .min_h(0.0)
+            .flex_height()
             .scroll_xy()
             .child(table),
     );

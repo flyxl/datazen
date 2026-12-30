@@ -210,6 +210,14 @@ pub struct ChartConfig {
     pub time_ticks: Option<Vec<f64>>,
 }
 
+impl ChartConfig {
+    /// Change only the chart type, preserving the axes and display options.
+    pub fn chart_type(mut self, chart_type: ChartType) -> Self {
+        self.chart_type = chart_type;
+        self
+    }
+}
+
 impl Default for ChartConfig {
     /// React `DEFAULT_CHART_CONFIG` — the exact literal object. A
     /// `String` field (`colorScheme: 'default'`) rules out a `const`,

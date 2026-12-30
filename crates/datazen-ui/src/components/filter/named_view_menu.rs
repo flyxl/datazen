@@ -31,30 +31,22 @@ use rune::TextEdit;
 
 use crate::i18n::t;
 
-/// React `MenuState`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuState {
-    Idle,
-    Loading,
-    List,
-    Naming,
-    Importing,
-    Error,
+crate::state_macros::named_enum! {
+    /// React `MenuState`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum MenuState {
+        Idle => "idle",
+        Loading => "loading",
+        List => "list",
+        Naming => "naming",
+        Importing => "importing",
+        Error => "error",
+    }
+    // matches React's `data-state`; delete with the host view.
+    pub fn as_str;
 }
 
-// matches React's `data-state`; delete with the host view.
 impl MenuState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            MenuState::Idle => "idle",
-            MenuState::Loading => "loading",
-            MenuState::List => "list",
-            MenuState::Naming => "naming",
-            MenuState::Importing => "importing",
-            MenuState::Error => "error",
-        }
-    }
-
     pub fn is_open(self) -> bool {
         self != MenuState::Idle
     }

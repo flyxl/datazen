@@ -5,6 +5,7 @@ use super::{
     close_database_actions, control, database_action, AppState, KvWorkbench, TextField, DB_ACTIONS,
 };
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::KitText;
 use rune::{
     col, row, text,
@@ -16,8 +17,7 @@ pub(super) fn tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
     let kit = crate::ui::kit::kit(dark);
     let mut tabs = row()
         .h_full()
-        .min_w(0.0)
-        .grow(1.0)
+        .flex_width()
         .key("native-kv-right-tab-list")
         .role("tablist")
         .focus_group();
@@ -57,8 +57,7 @@ pub(super) fn tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
             .focusable(true)
             .focus_selected(selected)
             .h(40.0)
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_width()
             .px(2.0)
             .center()
             .hover(kit.c.surface_raised)
@@ -81,7 +80,7 @@ pub(super) fn tabs(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
                     .fill(kit.c.bg_accent)
                     .a11y_hidden()
             }))
-            .on_press_tx(choose);
+            .on_press(choose);
         tabs = tabs.child(crate::ui::dialog::focused_enter(
             tab,
             key.to_owned(),
@@ -137,8 +136,7 @@ pub(super) fn detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         let title = kit
             .base_text(key.clone(), type_::TITLE)
             .key("native-kv-selected")
-            .min_w(0.0)
-            .grow(1.0)
+            .flex_width()
             .truncate()
             .help(key.clone());
         let mut selection = layout::flexible_row("native-kv-selected-actions")
@@ -270,13 +268,11 @@ pub(super) fn detail(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
         body = body.child(edit_panel(state, theme, dark));
     }
     layout::flexible_column("native-kv-detail")
-        .min_h(0.0)
-        .grow(1.0)
+        .flex_height()
         .child(header)
         .child(
             layout::flexible_column("native-kv-detail-scroll")
-                .min_h(0.0)
-                .grow(1.0)
+                .flex_height()
                 .scroll_xy()
                 .child(body),
         )
@@ -305,7 +301,7 @@ fn edit_panel(state: &KvWorkbench, theme: tok::Theme, dark: bool) -> El {
                     .color(theme.text),
             )
             .child(
-                TextField::new("native-kv-edit-input", &draft.value)
+                TextField::standard("native-kv-edit-input", &draft.value)
                     .height(28.0)
                     .width(320.0)
                     .label(label)

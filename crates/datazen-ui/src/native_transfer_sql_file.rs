@@ -24,7 +24,7 @@ pub(crate) enum SqlFileSelect {
     WriteMode,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct SqlFileForm {
         pub active: bool,
         pub destination: Option<NativeSqlFileDestination>,

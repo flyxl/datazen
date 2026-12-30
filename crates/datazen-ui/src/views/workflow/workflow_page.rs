@@ -103,18 +103,13 @@
 //! | confirm dialog (modals layer) | `workflow-confirm-dialog` + `-message` / `-warning` / `-cancel` / `-confirm` |
 //! | add-to-dashboard pending dialog | `workflow-add-dashboard-dialog` + `-pending` / `-close` |
 
-use crate::i18n::t;
 use crate::icons::ICON_WAND_SPARKLES;
 use crate::splitter::{self, SplitAxis};
 use crate::state_def::AppState;
-use crate::ui::kit::kit;
-use crate::ui::layout::Flexible;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use crate::views::workflow::step_result_utils::WorkflowExecutionResult;
 use rune::tok;
-use rune::{col, icon, Color, El};
-use rune_kit::Kit;
+use rune::Color;
 
 mod detail;
 mod editor;
@@ -207,12 +202,10 @@ fn workflow_main(state: &AppState, k: &Kit, dark: bool, layer: &mut Vec<El>) -> 
     let current_result = active.and_then(WorkflowPanel::execution_result);
     let mut main = col().key("workflow-main").flex_height().min_w(0.0);
 
-    if !state.workflow_panels.is_empty() {
-        main = main.child(panel_tab_bar(state, k, dark));
-    }
-    if let Some(run) = run {
-        main = main.child(variables_row(state, run, k, dark, layer));
-    }
+    main.push_if(!state.workflow_panels.is_empty(), || {
+        panel_tab_bar(state, k, dark)
+    });
+    main.push_some(run, |run| variables_row(state, run, k, dark, layer));
     if let Some(result) = current_result {
         main = main.child(run_status_row(state, result, k));
         main = main.child(steps_bar(state, result, k));

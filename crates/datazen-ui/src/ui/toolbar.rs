@@ -15,13 +15,14 @@
 
 use crate::ui::button::KeyedButton;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use rune::{row, El, Icon};
 use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 /// Smaller controls embedded inside a form row.
 pub(crate) fn small_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
     row()
-        .key(key)
+        .key(key.into())
         .h(20.0)
         .px(6.0)
         .center_y()
@@ -45,14 +46,19 @@ pub(crate) fn form_error(key: &str, error: &str, theme: rune::tok::Theme) -> El 
 
 /// Compact actions on the legacy raised surface need contrast with their resting fill.
 pub(crate) fn compact_action(key: impl Into<String>, theme: rune::tok::Theme) -> El {
+    compact_button(key)
+        .fill(theme.control_off)
+        .hover(theme.press)
+}
+
+/// Compact button geometry without a theme-specific background or handlers.
+pub(crate) fn compact_button(key: impl Into<String>) -> El {
     row()
-        .key(key)
+        .key(key.into())
         .h(24.0)
         .px(8.0)
         .center_y()
         .radius(crate::ui::BUTTON_RADIUS)
-        .fill(theme.control_off)
-        .hover(theme.press)
 }
 
 /// Toolbar button variants aligned to React's ToolbarButton where meaningful.
@@ -193,9 +199,7 @@ impl ToolbarShell {
             .fill(k.c.layer_01)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base)
             .border_layout()
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
 
         if !self.leading.is_empty() {
             let mut lead = layout::control_group(format!("{}-leading", self.key), 8.0).shrink();
@@ -209,8 +213,7 @@ impl ToolbarShell {
         }
         if !self.trailing.is_empty() {
             let mut trail = layout::control_group(format!("{}-trailing", self.key), 8.0)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .justify_end();
             for c in self.trailing {
                 trail = trail.child(c);

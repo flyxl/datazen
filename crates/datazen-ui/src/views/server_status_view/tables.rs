@@ -3,15 +3,9 @@
 //! bodies; Rune uses keyed rows so tests can observe every row without viewport
 //! coordinates.
 
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{icon, text, El};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
 use crate::icons::ICON_TABLE;
-use crate::ui::kit::kit;
 
 use super::format::{detail_keys, format_value, label_for_key};
 use super::ServerStatusVm;

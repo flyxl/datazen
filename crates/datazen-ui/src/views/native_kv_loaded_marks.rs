@@ -1,4 +1,5 @@
 //! Key-view marks are an exact bounded in-memory snapshot, never a server-wide selection.
+use crate::ui::layout::Flexible;
 use std::collections::BTreeSet;
 
 use super::{control, AppState, DatabaseToolRoute, KvWorkbench};
@@ -115,8 +116,7 @@ pub(super) fn refresh_hint(vm: &KvWorkbench, dark: bool) -> Option<El> {
     Some(
         text("Refresh keys to mark loaded keys")
             .key("native-kv-mark-loaded-refresh-hint")
-            .w_full()
-            .min_w(0.0)
+            .fit_width()
             .color(kit.c.text_muted)
             .wrap(),
     )

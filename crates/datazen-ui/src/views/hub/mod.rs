@@ -203,9 +203,7 @@ fn shell(key: &str, body: El) -> El {
         .h_full()
         .min_w(0.)
         .min_h(0.)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
+        .scroll(ScrollSpec::default())
         .child(
             col()
                 .w_full()

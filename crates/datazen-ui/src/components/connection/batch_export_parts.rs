@@ -6,17 +6,14 @@
 //! dialog module (not children) so neither file alone crosses the 800-line
 //! limit; the dialog owns the data model and passes its VM plus callbacks in.
 
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
-use crate::ui::typography;
-use rune::{row, text, El, ScrollSpec, Tx};
-use rune_kit::{Kit, Placement};
+use crate::ui::prelude::*;
+use rune::ScrollSpec;
+use rune_kit::Placement;
 
 use super::batch_export_dialog::{
     BatchExportMode, BatchExportVm, CloseFn, DataFormat, FormatFn, ModeFn, OutputFn, OutputMode,
     TableFn,
 };
-use crate::i18n::t;
 use crate::ui::select::Select;
 use crate::ui::toggle::{Checkbox, RadioGroup, RadioItem};
 
@@ -35,7 +32,7 @@ impl<S: 'static> TableSelection<'_, S> {
         let key = self.key;
         let vm = self.vm;
 
-        let mut select_all = row()
+        let select_all = row()
             .key(format!("{key}-select-all"))
             .role("button")
             .focusable(!vm.tables.is_empty() && !vm.all_selected())
@@ -47,12 +44,10 @@ impl<S: 'static> TableSelection<'_, S> {
                     k.c.text_accent
                 },
             ))
-            .disabled(vm.tables.is_empty() || vm.all_selected());
-        if let Some(cb) = self.select_all {
-            select_all = select_all.on_press(move |s: &mut S| cb(s));
-        }
+            .disabled(vm.tables.is_empty() || vm.all_selected())
+            .on_optional_press(&self.select_all);
 
-        let mut clear_all = row()
+        let clear_all = row()
             .key(format!("{key}-clear-all"))
             .role("button")
             .focusable(!vm.selected.is_empty())
@@ -66,10 +61,8 @@ impl<S: 'static> TableSelection<'_, S> {
                         k.c.text_accent
                     }),
             )
-            .disabled(vm.selected.is_empty());
-        if let Some(cb) = self.clear_all {
-            clear_all = clear_all.on_press(move |s: &mut S| cb(s));
-        }
+            .disabled(vm.selected.is_empty())
+            .on_optional_press(&self.clear_all);
 
         let header = layout::flexible_row(format!("{key}-tables-header"))
             .items_center()
@@ -84,9 +77,7 @@ impl<S: 'static> TableSelection<'_, S> {
 
         let mut list = layout::flexible_column(format!("{key}-table-list"))
             .max_h(160.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .framed(k, k.radius.md, k.c.surface_base)
             .padding(8.0);
 

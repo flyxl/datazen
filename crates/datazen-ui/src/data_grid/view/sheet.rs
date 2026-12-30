@@ -1,5 +1,6 @@
 use super::cells::{header_row, paint_row};
 use super::*;
+use crate::ui::layout::Flexible;
 use crate::ui::typography::KitText;
 fn empty_table_status(dark: bool, height: f32) -> El {
     let k = crate::ui::kit::kit(dark);
@@ -102,7 +103,7 @@ pub(super) fn sheet(
             .then(|| (key.to_owned(), w - 1.0, h - header_h - 1.0))
     });
     let sheet_width = empty_hit.as_ref().map_or(width, |(_, w, _)| width.max(*w));
-    let header = header_row(grid, slot, ink, paint, header_h);
+    let header = header_row(grid, slot, paint, header_h);
     let header = if empty_hit.is_some() {
         header.w(width)
     } else {
@@ -144,7 +145,7 @@ pub(super) fn sheet(
                 .child(
                     empty_table_status(paint.dark, EMPTY_QUERY_RESULT_HEIGHT).mt(paint.row_height),
                 )
-                .on_press_tx(move |state: &mut crate::AppState, tx| {
+                .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                     if tx.button() == rune::PointerButton::Primary
                         && empty_table_close_focus_key(state).as_deref() == Some(focus_key.as_str())
                     {
@@ -216,7 +217,7 @@ pub(super) fn sheet(
     };
     let viewport = match fixed_height {
         Some(height) => viewport.h(height),
-        None => viewport.grow(1.0).min_h(0.0),
+        None => viewport.flex_height(),
     };
     let viewport = if !grid.is_projected() || grid.has_selection() {
         viewport.active_descendant(slot.key(&active))

@@ -56,7 +56,7 @@ struct Popup {
     nonce: u64,
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
 pub(crate) struct TableFieldFilter {
     tabs: BTreeMap<u32, Choice>,
     popup: Option<Popup>,
@@ -244,7 +244,8 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     let vm = vm(state);
     let mut trigger = ui::trigger(&vm, dark);
     if let Some(lease) = Lease::current(state) {
-        trigger = trigger.on_press_tx(move |state, tx| toggle(state, lease, tx));
+        trigger =
+            trigger.on_press(move |state: &mut _, tx: &mut rune::Tx| toggle(state, lease, tx));
     }
     if let Some(popup) = current_popup(state) {
         let nonce = popup.nonce;

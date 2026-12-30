@@ -1,15 +1,13 @@
 //! Live Workflow → Dashboard dialog/controller. Confirm binds identity, not
 //! SQL or a draft. Bind the exact successful run already retained by the
 //! Workflow history store; no reruns and no copied row payload.
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::collections::BTreeMap;
 
 use datazen_ui_api::{
     ChartConfig, NativeQueryArtifact, NativeWorkflowDashboardBindError,
     NativeWorkflowDashboardTarget,
 };
-use rune::El;
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
@@ -261,7 +259,7 @@ pub(crate) fn query_trigger(
         result_id,
         artifact: result.artifact.clone()?,
         title: pane.title.clone(),
-        config: super::query_result_chart::to_api_config(config),
+        config: super::query_result_chart::new_chart_config(config.clone()),
     };
     if !source.is_current(state) || config.y_axes.is_empty() {
         return None;

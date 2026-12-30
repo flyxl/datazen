@@ -12,10 +12,7 @@ mod recent;
 use super::home::home_hero::{self, HomeHeroVm};
 use super::*;
 use crate::database_types::canonical_db_type;
-use crate::i18n::t;
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::styled_text;
+use crate::ui::prelude::*;
 use landing::landing;
 pub(super) use recent::recent_queries_card;
 
@@ -24,7 +21,7 @@ use crate::state_def::AppState;
 use crate::ui::dialog::focused_enter;
 use datazen_ui_api::ConnectionProfile;
 use rune::tok;
-use rune::{col, icon, row, Align, Color, El, TextStyle};
+use rune::{Align, Color};
 
 use crate::ui::palette;
 

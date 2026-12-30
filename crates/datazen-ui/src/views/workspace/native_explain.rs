@@ -4,6 +4,7 @@ use crate::components::query::explain_plan_tree::{
     toggle_node, ExpandOverrides, ExplainPlanNode, ExplainPlanTree,
 };
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography;
 use crate::{i18n::t, types::Section};
 use rune::tok;
@@ -82,7 +83,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
                 .label(t("common.close"))
                 .focusable(true)
                 .focus_ring(2.0, 0.0, crate::ui::theme::accent(dark))
-                .on_press_tx(move |state: &mut AppState, tx: &mut Tx| {
+                .on_press(move |state: &mut AppState, tx: &mut Tx| {
                     if owner.close(state) && tx.by_keys() {
                         tx.return_focus("sql-explain", true);
                     }
@@ -142,11 +143,8 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
             .child(bar)
             .child(
                 layout::flexible_column("query-explain-output-scroll")
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .scroll(ScrollSpec {
-                        stick_bottom: false,
-                    })
+                    .flex_height()
+                    .scroll(ScrollSpec::default())
                     .child(body),
             ),
     )

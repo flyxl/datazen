@@ -25,7 +25,7 @@ use crate::{
     },
 };
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub(crate) struct DatabaseForm {
         pub tables: BTreeMap<String, TableDraft> = BTreeMap::new(),
         pub active: Option<String>,

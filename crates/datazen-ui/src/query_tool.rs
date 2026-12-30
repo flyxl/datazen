@@ -251,7 +251,7 @@ impl AppState {
         let provider = self.query_tool.provider.as_ref()?;
         let token = mount.token;
         let bind = |element: El, action: QueryToolAction| {
-            element.on_press_tx(move |state: &mut AppState, tx| {
+            element.on_press(move |state: &mut AppState, tx: &mut rune::Tx| {
                 if state.dispatch_query_tool(token, action.clone()) {
                     state.focus_query_tool_editor(tx);
                 }

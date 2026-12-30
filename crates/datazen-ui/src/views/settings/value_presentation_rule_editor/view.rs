@@ -1,17 +1,12 @@
 //! Render a rule draft. Every text field uses the same projection for reading and editing.
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::layout;
+use crate::ui::prelude::*;
 use crate::ui::toggle::Checkbox;
-use crate::ui::typography::KitText;
 use crate::views::settings::settings_ui::input;
 use crate::views::settings::settings_ui::plain_row;
 use crate::views::settings::value_presentation_controls::{
     save_button, MenuRows, Menus, TEXT_SM, TEXT_SM_MEDIUM, TEXT_SM_SEMIBOLD,
 };
-use rune::El;
-use rune_kit::{ButtonVariant, Kit};
 
 type Editor = ValuePresentationRuleEditorState;
 
@@ -109,10 +104,10 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         }
     }
 
-    fn input(&self, k: &Kit, key: &str, label: &str, field: Field, placeholder: &str) -> El {
+    fn input(&self, key: &str, label: &str, field: Field, placeholder: &str) -> El {
         let edit = self.editor_edit.clone();
         let changed = self.editor_edit.clone();
-        input(k, key, label, (field.read)(&self.state.form))
+        input(key, label, (field.read)(&self.state.form))
             .placeholder(placeholder)
             .on_edit::<S>(move |s: &mut S| (field.edit)(&mut edit(s).form))
             .on_change::<S>(move |s: &mut S, _tx: &mut rune::Tx| changed(s).edit_landed())
@@ -124,7 +119,7 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
             k,
             format!("{key}-row"),
             t(label),
-            self.input(k, key, label, field, placeholder),
+            self.input(key, label, field, placeholder),
         )
     }
 
@@ -151,7 +146,7 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
         let mut content = layout::aligned_row(format!("{key}-content"), 8.0)
             .child(menu)
             .child(
-                self.input(k, &format!("{key}-value"), label, pattern.value, "")
+                self.input(&format!("{key}-value"), label, pattern.value, "")
                     .grow(1.0),
             );
         if pattern.mode == PatternMode::Regex {
@@ -256,15 +251,18 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
             form.display_time_zone_kind,
             Editor::set_display_time_zone_kind,
         ));
-        if form.display_time_zone_kind == TimeZoneKindChoice::Iana {
-            options = options.child(self.input_row(
-                k,
-                "value-presentation-rule-display-iana-name",
-                "settings.valuePresentation.ianaName",
-                field!(display_iana_name),
-                "Asia/Shanghai",
-            ));
-        }
+        options.push_if(
+            form.display_time_zone_kind == TimeZoneKindChoice::Iana,
+            || {
+                self.input_row(
+                    k,
+                    "value-presentation-rule-display-iana-name",
+                    "settings.valuePresentation.ianaName",
+                    field!(display_iana_name),
+                    "Asia/Shanghai",
+                )
+            },
+        );
         if self.state.show_source_time_zone() {
             options = options.child(rows.row(
                 "value-presentation-rule-source-timezone",
@@ -387,12 +385,10 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
             .child(self.options(k, layer))
             .child(self.sample(k));
         // The error.
-        if let Some(error) = &state.error {
-            card = card.child(
-                k.error_text(error.clone(), TEXT_SM)
-                    .key("value-presentation-rule-error"),
-            );
-        }
+        card.push_some(state.error.as_ref(), |error| {
+            k.error_text(error.clone(), TEXT_SM)
+                .key("value-presentation-rule-error")
+        });
 
         // The footer.
         let edit = self.editor_edit;
@@ -405,14 +401,11 @@ impl<'a, S: 'static> ValuePresentationRuleEditor<'a, S> {
             move |s: &mut S| edit(s).begin_save(&names),
             self.on_save,
         );
-        let mut cancel = button::extra_large(
+        let cancel = button::extra_large(
             t("settings.valuePresentation.rules.editor.cancel"),
             ButtonVariant::Ghost,
-        );
-        if let Some(on_cancel) = &self.on_cancel {
-            let on_cancel = Rc::clone(on_cancel);
-            cancel = cancel.on_press(move |s: &mut S| on_cancel(s));
-        }
+        )
+        .on_optional_press(&self.on_cancel);
         let footer = layout::full_row("value-presentation-rule-footer")
             .gap(8.0) // gap-2
             .center_y()

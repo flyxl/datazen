@@ -24,15 +24,12 @@
 //! bar and anchors the shared body in the window overlay.
 
 use crate::ui::bind_action as emit;
-use crate::ui::typography;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, icon, row, text, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Key, KeyEvent, TextEdit};
 
-use crate::i18n::t;
 use crate::icons::{ICON_REFRESH, ICON_SEARCH, ICON_TABLE, ICON_X};
-use crate::ui::field::TextField;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 
 pub const TOGGLE_KEY: &str = "table-column-filter-toggle";
@@ -179,9 +176,7 @@ pub fn build<S: 'static>(
     if vm.open && !toggle_disabled {
         let scrim = row()
             .key("table-column-filter-dismiss")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+            .cover_parent()
             .a11y_hidden();
         layer.push(scrim.on_press(emit(on_action, TableColumnFilterAction::Close)));
     }
@@ -308,7 +303,7 @@ pub(crate) fn popover<S: 'static>(
                 }),
         );
 
-    let mut field = TextField::new(SEARCH_KEY, &vm.search_query)
+    let mut field = TextField::standard(SEARCH_KEY, &vm.search_query)
         .grow()
         .pad_x(8.0)
         .text_style(k.ty.text_small)
@@ -344,13 +339,11 @@ pub(crate) fn popover<S: 'static>(
         .mt(8.0)
         .gap(2.0);
     let filtered = vm.filtered_columns();
-    if filtered.is_empty() {
-        list = list.child(
-            crate::ui::layout::full_row("table-column-filter-no-columns")
-                .py(16.0)
-                .child(typography::secondary(k, t("tableData.noColumnsFound"))),
-        );
-    }
+    list.push_if(filtered.is_empty(), || {
+        crate::ui::layout::full_row("table-column-filter-no-columns")
+            .py(16.0)
+            .child(typography::secondary(k, t("tableData.noColumnsFound")))
+    });
     // Share one snapshot instead of prebuilding two full projections per row.
     let active = Rc::new(vm.active_visible());
     let visible: std::collections::HashSet<_> = active.iter().collect();
@@ -395,16 +388,12 @@ pub(crate) fn popover<S: 'static>(
                 } else {
                     k.c.text_muted
                 })
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .truncate(),
         );
-        if column.is_primary_key {
-            item = item.child(
-                typography::accent_caption(k, "PK")
-                    .key(format!("column-filter-pk-{}", column.name)),
-            );
-        }
+        item.push_if(column.is_primary_key, || {
+            typography::accent_caption(k, "PK").key(format!("column-filter-pk-{}", column.name))
+        });
         item = item.child(
             typography::muted_code(k, column.data_type.clone())
                 .key(format!("column-filter-type-{}", column.name)),
@@ -424,7 +413,5 @@ pub(crate) fn popover<S: 'static>(
         .framed(k, 12.0, k.c.surface_base)
         .child(header)
         .child(search)
-        .child(list.max_h(240.0).scroll(rune::ScrollSpec {
-            stick_bottom: false,
-        }))
+        .child(list.max_h(240.0).scroll(rune::ScrollSpec::default()))
 }

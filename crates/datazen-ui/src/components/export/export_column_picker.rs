@@ -57,15 +57,10 @@
 //!   row builds the small chip directly (accent fill at 15%, 10pt
 //!   medium, `text_accent`).
 
-use crate::ui::layout;
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{row, text, El, ScrollSpec, TextStyle};
-use rune_kit::Kit;
+use crate::ui::prelude::*;
+use rune::ScrollSpec;
 
-use crate::i18n::t;
 use crate::support::data_type_colors::data_type_color;
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::toggle::Checkbox;
 
 /// React `ExportColumnPickerColumn`: one row of the list. `type` is
@@ -223,9 +218,7 @@ impl<S: 'static> ExportColumnPicker<S> {
     fn list(&self, s: &S, k: &Kit, dark: bool) -> El {
         let mut list = layout::flexible_column(format!("{}-list", self.key))
             .max_h(160.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .framed(k, k.radius.md, k.c.surface_base)
             .padding(8.0);
         for col in &self.columns {
@@ -277,14 +270,12 @@ impl<S: 'static> ExportColumnPicker<S> {
                     ),
             );
         }
-        if let Some(col_type) = &col.col_type {
-            row_el = row_el.child(
-                text(col_type.clone())
-                    .key(format!("{base}-type"))
-                    .font(TextStyle::new(10.0, 400.0))
-                    .color(data_type_color(Some(col_type), None, dark)),
-            );
-        }
+        row_el.push_some(col.col_type.as_ref(), |col_type| {
+            text(col_type.clone())
+                .key(format!("{base}-type"))
+                .font(TextStyle::new(10.0, 400.0))
+                .color(data_type_color(Some(col_type), None, dark))
+        });
         row_el
     }
 }

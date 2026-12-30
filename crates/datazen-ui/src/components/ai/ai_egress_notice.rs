@@ -48,12 +48,9 @@
 // placeholder swaps when the wiring carries the items); until then the
 // component tests are the only callers.
 
-use rune::El;
+use crate::ui::prelude::*;
 
-use crate::i18n::t;
-use crate::ui::kit::kit;
 use crate::ui::palette::{ai_amber_border, ai_amber_fill, ai_amber_text};
-use crate::ui::typography::styled_text;
 
 /// One attached AI context item (`types/index.ts:226`). The notice reads
 /// only the kind; id and name travel with it so a wiring can hand its
@@ -156,24 +153,20 @@ impl<'a> AiEgressNotice<'a> {
             .radius(k.radius.sm)
             .border(1.0, ai_amber_border(dark))
             .fill(ai_amber_fill(dark));
-        if let Some(summary) = summary {
-            notice = notice.child(
-                styled_text(summary, k.ty.text_xsmall_medium, ai_amber_text(dark))
-                    .key("ai-egress-summary")
-                    .wrap(),
-            );
-        }
-        if let Some(database) = database {
-            notice = notice.child(
-                styled_text(
-                    database,
-                    k.ty.text_xsmall,
-                    k.alpha(ai_amber_text(dark), 0.70),
-                )
-                .key("ai-egress-database")
-                .wrap(),
-            );
-        }
+        notice.push_some(summary, |summary| {
+            styled_text(summary, k.ty.text_xsmall_medium, ai_amber_text(dark))
+                .key("ai-egress-summary")
+                .wrap()
+        });
+        notice.push_some(database, |database| {
+            styled_text(
+                database,
+                k.ty.text_xsmall,
+                k.alpha(ai_amber_text(dark), 0.70),
+            )
+            .key("ai-egress-database")
+            .wrap()
+        });
         for (index, message) in messages.into_iter().enumerate() {
             notice = notice.child(
                 styled_text(message, k.ty.text_xsmall, ai_amber_text(dark))

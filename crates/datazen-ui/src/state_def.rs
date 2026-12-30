@@ -39,7 +39,7 @@ pub(crate) use results::{
 };
 pub use results::{FkBreadcrumb, QueryResultTab, StructureState, WidgetBarsState};
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     pub struct AppState {
         pub active: Section = Section::Connections,
         pub(crate) hub: crate::views::hub::Hub,

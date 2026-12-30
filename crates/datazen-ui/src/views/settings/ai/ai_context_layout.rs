@@ -1,9 +1,8 @@
 //! Shared view helpers for the AI context settings section.
 
 use super::*;
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::kit::KitBorder;
-use crate::ui::typography::KitText;
+use crate::ui::field::FieldFrame;
+use crate::ui::layout::Flexible;
 
 /// A textarea: the raw multi-line input with React's `textarea` chrome
 /// (`min-h w-full resize-y rounded border bg-surface px-2 py-1.5`). Plain
@@ -25,9 +24,7 @@ pub(super) fn textarea<S: 'static>(
         .min_h(min_h)
         .px(8.0)
         .py(6.0)
-        .radius(k.radius.sm)
-        .border(1.0, k.c.border_base)
-        .fill(k.c.bg_base)
+        .field_frame(k, edit.focused)
         .placeholder(placeholder.to_owned(), k.c.text_faint)
         .caret(k.c.text_base, k.selection());
     if let Some(access) = access {
@@ -49,13 +46,13 @@ pub(super) fn section_title(
     title: &str,
     hint: &str,
 ) -> El {
-    let mut heading = row().key(key).min_w(0.).grow(1.).gap(4.0).center_y().child(
-        k.muted_text(title.to_owned(), TextStyle::new(13.0, 600.0)
-                    .family(rune::tok::Family::Named(
-                        "SF Pro Display, SF Pro Text, Segoe UI, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Arial, Liberation Sans, sans-serif",
-                    ))
-                    .lh(19.5)),
-    );
+    let mut heading = row()
+        .key(key)
+        .min_w(0.)
+        .grow(1.)
+        .gap(4.0)
+        .center_y()
+        .child(k.muted_text(title.to_owned(), TextStyle::new(13.0, 600.0).lh(19.5)));
     if !hint.is_empty() {
         let mark = row()
             .key(format!("{key}-mark"))
@@ -149,24 +146,16 @@ pub(super) fn template_row<S: 'static>(
                 }),
         );
 
-    let mut edit = IconButton::new(&ICON_PENCIL)
+    let edit = IconButton::new(&ICON_PENCIL)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .label(t("common.edit"));
-    if let Some(begin_edit) = begin_edit {
-        let begin_edit = Rc::clone(begin_edit);
-        let edit_id = id.clone();
-        edit = edit.on_press(move |s: &mut S| begin_edit(s, edit_id.clone()));
-    }
-    let mut delete = IconButton::new(&ICON_TRASH)
+        .label(t("common.edit"))
+        .on_optional_press_with(begin_edit, &id);
+    let delete = IconButton::new(&ICON_TRASH)
         .variant(IconButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .label(t("common.delete"));
-    if let Some(remove_template) = remove_template {
-        let remove_template = Rc::clone(remove_template);
-        let delete_id = id.clone();
-        delete = delete.on_press(move |s: &mut S| remove_template(s, delete_id.clone()));
-    }
+        .label(t("common.delete"))
+        .on_optional_press_with(remove_template, &id);
 
     crate::ui::layout::aligned_row(format!("ai-template-row-{id}"), 8.0)
         .px(8.0)
@@ -178,8 +167,7 @@ pub(super) fn template_row<S: 'static>(
             col()
                 .key(format!("ai-template-row-{id}-main"))
                 .gap(2.0)
-                .grow(1.0)
-                .min_w(0.0)
+                .flex_width()
                 .child(name)
                 .child(sub),
         )
@@ -196,21 +184,17 @@ pub(super) fn editor_box<'a, S: 'static>(
     cmp: &AiContextSettings<'a, S>,
     k: &Kit,
 ) -> El {
-    let mut name = TextField::new("ai-template-name", &editor.name)
+    let mut name = TextField::standard("ai-template-name", &editor.name)
         .height(24.0)
         .w_full()
-        .border(1.0, k.c.border_base)
-        .fill(k.c.bg_base)
         .placeholder(t("settings.ai.templateNamePlaceholder"));
     if let Some(access) = &cmp.editor_name {
         let access = Rc::clone(access);
         name = name.on_edit(move |s: &mut S| access(s));
     }
-    let mut types = TextField::new("ai-template-database-types", &editor.types)
+    let mut types = TextField::standard("ai-template-database-types", &editor.types)
         .height(24.0)
         .w_full()
-        .border(1.0, k.c.border_base)
-        .fill(k.c.bg_base)
         .placeholder(t("settings.ai.templateDatabaseTypesPlaceholder"));
     if let Some(access) = &cmp.editor_types {
         let access = Rc::clone(access);
@@ -224,16 +208,10 @@ pub(super) fn editor_box<'a, S: 'static>(
         default = default.on_toggle(move |s: &mut S| toggle(s));
     }
 
-    let mut confirm = button::large(t("common.confirm"), ButtonVariant::Neutral);
-    if let Some(apply) = &cmp.callbacks.on_apply_editor {
-        let apply = Rc::clone(apply);
-        confirm = confirm.on_press(move |s: &mut S| apply(s));
-    }
-    let mut cancel = button::large(t("common.cancel"), ButtonVariant::Ghost);
-    if let Some(cancel_act) = &cmp.callbacks.on_cancel_editor {
-        let cancel_act = Rc::clone(cancel_act);
-        cancel = cancel.on_press(move |s: &mut S| cancel_act(s));
-    }
+    let confirm = button::large(t("common.confirm"), ButtonVariant::Neutral)
+        .on_optional_press(&cmp.callbacks.on_apply_editor);
+    let cancel = button::large(t("common.cancel"), ButtonVariant::Ghost)
+        .on_optional_press(&cmp.callbacks.on_cancel_editor);
 
     let mut box_el = crate::ui::layout::stack("ai-template-editor", 8.0)
         .px(8.0)

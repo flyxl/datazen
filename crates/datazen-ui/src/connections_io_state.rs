@@ -3,9 +3,7 @@
 use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
 use crate::state_def::{AppState, KvDraft, ProbeState};
 use datazen_ui_api::native_kv::WORKBENCH_ENGINE;
-use datazen_ui_api::{
-    DesktopAdapter, ProgressSnapshot, TabKind, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
-};
+use datazen_ui_api::{ProgressSnapshot, TabKind, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 /// Dialog-local drafts of non-secret fields. Passwords never enter this cache

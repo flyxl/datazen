@@ -70,14 +70,11 @@
 
 use std::rc::Rc;
 
-use crate::ui::typography;
-use crate::ui::typography::KitText;
-use rune::{col, icon, row, text, El, Key, KeyEvent, ScrollSpec};
+use crate::ui::prelude::*;
+use rune::{Key, KeyEvent, ScrollSpec};
 
 use super::ai_egress_notice::{ContextItem, ContextKind};
-use crate::i18n::t;
 use crate::icons::{ICON_CHEVRON_LEFT, ICON_FILE, ICON_FOLDER, ICON_LAYERS, ICON_TABLE};
-use crate::ui::kit::{kit, KitBorder};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
 /// React's `MAX_RECENT`: the recents list cap.
@@ -245,39 +242,21 @@ impl ContextPickerState {
         Self::default()
     }
 
-    /// React's `view` state.
-    pub fn view(&self) -> PickerView {
-        self.view
-    }
-
-    /// React's `recent` state.
-    pub fn recent(&self) -> &[ContextItem] {
-        &self.recent
-    }
-
-    /// React's `tables` state (the fetched, already-mapped list).
-    pub fn tables(&self) -> &[ContextItem] {
-        &self.tables
-    }
-
-    /// React's `files` state (the fetched, already-flattened list).
-    pub fn files(&self) -> &[ContextItem] {
-        &self.files
-    }
-
-    /// React's `loadingTables`.
-    pub fn loading_tables(&self) -> bool {
-        self.loading_tables
-    }
-
-    /// React's `loadingFiles`.
-    pub fn loading_files(&self) -> bool {
-        self.loading_files
-    }
-
-    /// React's `activeIndex`.
-    pub fn active_index(&self) -> usize {
-        self.active_index
+    crate::state_macros::getters! {
+        /// React's `view` state.
+        pub view: PickerView;
+        /// React's `recent` state.
+        pub recent: &[ContextItem] => borrow;
+        /// React's `tables` state (the fetched, already-mapped list).
+        pub tables: &[ContextItem] => borrow;
+        /// React's `files` state (the fetched, already-flattened list).
+        pub files: &[ContextItem] => borrow;
+        /// React's `loadingTables`.
+        pub loading_tables: bool;
+        /// React's `loadingFiles`.
+        pub loading_files: bool;
+        /// React's `activeIndex`.
+        pub active_index: usize;
     }
 
     /// The recents seed (React's mount effect reloading `loadRecent`).
@@ -533,15 +512,11 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             .max_h(MAX_H)
             // React's `overflow-y-auto`: the vertical viewport (the same
             // `.max_h` + `.scroll` pair the sql-preview dialogs use).
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll(ScrollSpec::default())
             .framed(k, k.radius.lg, k.c.layer_01);
 
         // The back row, above every non-root view.
-        if self.state.view() != PickerView::Root {
-            root = root.child(self.back_row(&k));
-        }
+        root.push_if(self.state.view() != PickerView::Root, || self.back_row(&k));
 
         if self.loading() {
             root = root.child(self.loading_row(dark, &k));
@@ -761,7 +736,7 @@ impl<'a, S: 'static> ContextPicker<'a, S> {
             el = el
                 .focusable(true)
                 .focus_selected(active)
-                .on_press_tx(move |s: &mut S, tx| {
+                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
                     // React's handleSelectItem: the recents advance, then
                     // the host's onSelect.
                     access(s).push_recent(picked.clone());

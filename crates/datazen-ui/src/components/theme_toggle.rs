@@ -44,14 +44,12 @@
 //!   ([`rune_kit::popover::raised`]) — the same chrome every anchored
 //!   surface here uses.
 
-use crate::ui::button::{self, KeyedButton};
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{col, row, text, El};
-use rune_kit::{popover, ButtonVariant, Dismiss, Kit, Placement};
+use rune_kit::{popover, Dismiss, Placement};
 
 use crate::components::themed_icon::{default_resolver, IconResolver, ResolvedIcon, ThemedIcon};
-use crate::i18n::t;
 use crate::ui::theme::{mode_key, ThemeMode};
 
 /// React `OPTIONS` (9-13): the three modes with their pack words and

@@ -82,7 +82,10 @@ fn any_text<S>(rt: &Runtime<S>, text: &str) -> bool {
         .any(|e| e.text.as_deref() == Some(text))
 }
 
-fn find_json<'a>(node: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+fn find_json<'a>(
+    node: &'a rune::rune_json::Value,
+    key: &str,
+) -> Option<&'a rune::rune_json::Value> {
     if node.get("key").and_then(|v| v.as_str()) == Some(key) {
         return Some(node);
     }

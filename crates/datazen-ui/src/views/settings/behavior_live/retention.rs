@@ -1,6 +1,6 @@
 //! Settings history cleanup. Each scope keeps its own request, cancellation
 //! and form epoch even when another scope is visible.
-use super::{AppState, Section};
+use super::AppState;
 use chrono::DateTime;
 use datazen_ui_api::{
     native_combined_retention::{Outcome as CombinedOutcome, ScopeResult},
@@ -157,7 +157,7 @@ impl From<ScopeResult> for StoreResult {
     }
 }
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     #[derive(Clone, PartialEq)]
     struct Form {
         mode: Mode = Mode::Days(30),
@@ -260,9 +260,7 @@ impl Scope {
         }
     }
     fn current(self, state: &AppState) -> bool {
-        state.active == Section::Settings
-            && state.settings_section() == "behavior"
-            && Self::active(state) == Some(self)
+        state.in_settings_section("behavior") && Self::active(state) == Some(self)
     }
 
     fn begin(self, state: &mut AppState, owner: Owner, request: Request) -> Result<(), Error> {

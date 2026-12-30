@@ -320,7 +320,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
         body = body.child(
             crate::ui::button::regular(t("newConn.tunnelSaveAs"), ButtonVariant::Neutral)
                 .disabled(editor.inline_draft(String::new()).is_none())
-                .on_press_tx(|state: &mut AppState, tx| {
+                .on_press(|state: &mut AppState, tx: &mut rune::Tx| {
                     state.connection_ssh_preset.dialog.open();
                     tx.focus("save-tunnel-name", tx.by_keys() || tx.focus_visible());
                 })

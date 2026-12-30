@@ -23,15 +23,13 @@
 //! section yet, so every reusable item carries a per-item `#[allow(dead_code)]`
 //! with the removal stage "drop when the query-panel host wires the sidebars".
 
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{row, El, Icon, PointerPress, TextEdit};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune::{Icon, PointerPress, TextEdit};
+use rune_kit::{IconButton, IconButtonVariant};
 
-use crate::i18n::t;
 use crate::ui::bind_action as menu_emit;
-use crate::ui::kit::kit;
 use crate::ui::menu::{context_menu, Item};
 
 pub(crate) mod favorites;

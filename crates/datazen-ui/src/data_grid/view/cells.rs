@@ -1,25 +1,13 @@
 use super::*;
-pub(super) fn header_row(
-    grid: &DataGrid,
-    slot: GridSlot,
-    ink: rune::Color,
-    paint: CellPaint,
-    header_h: f32,
-) -> El {
+pub(super) fn header_row(grid: &DataGrid, slot: GridSlot, paint: CellPaint, header_h: f32) -> El {
     let gp = palette::grid_palette(paint.dark);
     let k = crate::ui::kit::kit(paint.dark);
     let mut line = row()
         .key(slot.key("data-grid-header"))
         .h(header_h)
         .w_full()
-        .fill(if paint.query_result || paint.catalog_view {
-            k.c.layer_02
-        } else {
-            gp.header_bg
-        });
-    if paint.query_result || paint.catalog_view {
-        line = line.border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
-    }
+        .fill(gp.header_bg)
+        .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
     if paint.show_row_numbers {
         let gutter = row()
             .key(slot.key("head-rownum"))
@@ -27,21 +15,10 @@ pub(super) fn header_row(
             .h(header_h)
             .px(6.0)
             .center_y()
-            .child(text("#").font(label_style()).color(
-                if paint.query_result || paint.catalog_view {
-                    k.c.text_faint
-                } else {
-                    ink
-                },
-            ));
-        let gutter = if paint.query_result || paint.catalog_view {
-            gutter
-                .justify_center()
-                .fill(k.c.layer_02)
-                .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-        } else {
-            gutter.fill(gp.header_gutter_bg)
-        };
+            .justify_center()
+            .fill(gp.header_gutter_bg)
+            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
+            .child(text("#").font(label_style()).color(k.c.text_faint));
         line = line.child(paint.pin_gutter(gutter));
     }
     let mut cursor = 0u32;
@@ -52,14 +29,7 @@ pub(super) fn header_row(
         if display > cursor {
             line = line.child(el().w(grid.span_width(cursor, display)).h(header_h));
         }
-        line = line.child(header_cell(
-            grid,
-            slot,
-            (display, raw),
-            ink,
-            paint,
-            header_h,
-        ));
+        line = line.child(header_cell(grid, slot, (display, raw), paint, header_h));
         cursor = display + 1;
     }
     if cursor < grid.displayed_count() {
@@ -104,9 +74,7 @@ pub(super) fn paint_row(
             .page()
             .saturating_mul(grid.page_size())
             .saturating_add(row_index + 1);
-        let number_ink = if !paint.query_result && !paint.catalog_view {
-            ink
-        } else if row_selected {
+        let number_ink = if row_selected {
             k.c.bg_accent
         } else {
             k.c.text_faint
@@ -118,52 +86,36 @@ pub(super) fn paint_row(
             .h(paint.row_height)
             .px(6.0)
             .center_y()
-            .fill(if row_selected {
+            .justify_center()
+            .fill(if slot == GridSlot::Result && row_selected {
                 gp.selected
             } else {
-                gp.gutter_bg
+                view_row_color
             })
+            .border_sides(
+                [0.0, 1.0, 0.0, 0.0],
+                k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY),
+            )
             .child(text(num.to_string()).font(label_style()).color(number_ink));
         if slot == GridSlot::Result {
-            gutter = gutter
-                .justify_center()
-                .fill(if row_selected {
-                    gp.selected
-                } else {
-                    paint.row_background(row_index, gp)
-                })
-                .border_sides(
-                    [0.0, 1.0, 0.0, 0.0],
-                    k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY),
-                )
-                .on_press_tx(move |state: &mut crate::AppState, tx| {
-                    if let Some(grid) = state.result_grid.as_mut() {
-                        grid.select_row(row_index);
-                        state.result_focused = true;
-                        state.sql.focused = false;
-                        tx.focus("result-data-grid-scroll", tx.by_keys());
-                    }
-                });
-        } else if paint.catalog_view {
-            gutter = gutter
-                .justify_center()
-                .fill(view_row_color)
-                .border_sides([0.0, 1.0, 0.0, 0.0], k.alpha(k.c.border_base, 0.30))
-                .on_press_tx(move |state: &mut crate::AppState, tx| {
-                    state.grid.select_row_with_modifiers(
-                        row_index,
-                        tx.mods().cmd || tx.mods().ctrl,
-                        tx.mods().shift,
-                    );
-                });
+            gutter = gutter.on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
+                if let Some(grid) = state.result_grid.as_mut() {
+                    grid.select_row(row_index);
+                    state.result_focused = true;
+                    state.sql.focused = false;
+                    tx.focus("result-data-grid-scroll", tx.by_keys());
+                }
+            });
         } else if slot == GridSlot::Table {
-            gutter = gutter.on_press_tx(move |state: &mut crate::AppState, tx| {
+            gutter = gutter.on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 state.grid.select_row_with_modifiers(
                     row_index,
                     tx.mods().cmd || tx.mods().ctrl,
                     tx.mods().shift,
                 );
-                tx.focus("data-grid-scroll", tx.by_keys());
+                if !paint.catalog_view {
+                    tx.focus("data-grid-scroll", tx.by_keys());
+                }
             });
         }
         line = line.child(paint.pin_gutter(gutter));
@@ -202,7 +154,6 @@ fn header_cell(
     grid: &DataGrid,
     slot: GridSlot,
     (display, col_index): (u32, u32),
-    ink: rune::Color,
     paint: CellPaint,
     header_h: f32,
 ) -> El {
@@ -240,11 +191,7 @@ fn header_cell(
         } else {
             col().w_full()
         };
-        let title_ink = if paint.query_result || paint.catalog_view {
-            crate::ui::kit::kit(paint.dark).c.text_muted
-        } else {
-            ink
-        };
+        let title_ink = crate::ui::kit::kit(paint.dark).c.text_muted;
         let mut title = text(label)
             .font(crate::ui::typography::SMALL_MEDIUM)
             .color(title_ink)
@@ -266,7 +213,9 @@ fn header_cell(
         }
         block
     } else {
-        text(label).font(label_style()).color(ink)
+        text(label)
+            .font(label_style())
+            .color(crate::ui::kit::kit(paint.dark).c.text_muted)
     };
     let mut cell = row()
         .key(slot.key(&format!("head-{col_index}")))
@@ -277,28 +226,21 @@ fn header_cell(
         .pr(right_pad)
         .center_y()
         .child(content);
+    let k = crate::ui::kit::kit(paint.dark);
+    cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base);
     if slot == GridSlot::Result {
-        let k = crate::ui::kit::kit(paint.dark);
-        cell = cell
-            .border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base)
-            .child(result_column_resize(
-                col_index,
-                name.clone(),
-                k.c.border_focus,
-            ));
-    } else {
-        if paint.catalog_view {
-            let k = crate::ui::kit::kit(paint.dark);
-            cell = cell.border_sides([0.0, 1.0, 0.0, 0.0], k.c.border_base);
-        }
-        if let Some(owner) = paint.column_resize_lease {
-            cell = cell.child(crate::data_grid::view_grid_controls::column_resize(
-                owner,
-                col_index,
-                name.clone(),
-                paint.dark,
-            ));
-        }
+        cell = cell.child(result_column_resize(
+            col_index,
+            name.clone(),
+            k.c.border_focus,
+        ));
+    } else if let Some(owner) = paint.column_resize_lease {
+        cell = cell.child(crate::data_grid::view_grid_controls::column_resize(
+            owner,
+            col_index,
+            name.clone(),
+            paint.dark,
+        ));
     }
     if paint.file_sort_indicators {
         cell = cell
@@ -335,10 +277,8 @@ fn header_cell(
             freeze::open(state, lease, display, press);
         });
     }
-    if paint.is_pinned(display) && paint.catalog_view {
-        cell = cell.fill(crate::ui::kit::kit(paint.dark).c.layer_02);
-    } else if paint.is_pinned(display) {
-        cell = cell.fill(palette::grid_palette(paint.dark).frozen_bg);
+    if paint.is_pinned(display) {
+        cell = cell.fill(k.c.layer_02);
     }
     paint.pin(cell, grid, display)
 }
@@ -424,7 +364,7 @@ fn cell(
         .px(if slot == GridSlot::Result { 10.0 } else { 8.0 })
         .center_y()
         .fill(fill);
-    if paint.catalog_view {
+    if slot == GridSlot::Table {
         let k = crate::ui::kit::kit(dark);
         box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], k.alpha(k.c.border_base, 0.30));
     }
@@ -453,7 +393,7 @@ fn cell(
             box_el = box_el.pointer_buttons([rune::PointerButton::Middle]);
         }
         box_el = box_el
-            .on_press_tx(move |state: &mut crate::AppState, tx| {
+            .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 if tx.button() != rune::PointerButton::Primary {
                     return;
                 }
@@ -524,7 +464,7 @@ fn cell(
                     },
                 );
             })
-            .on_double_press_tx(move |state: &mut crate::AppState, tx| {
+            .on_double_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 if tx.mods().shift {
                     return;
                 }
@@ -542,8 +482,8 @@ fn cell(
     } else if slot == GridSlot::Result {
         let k = crate::ui::kit::kit(dark);
         let edge = k.alpha(k.c.border_base, RESULT_COLUMN_BORDER_OPACITY);
-        box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], edge).on_press_tx(
-            move |state: &mut crate::AppState, tx| {
+        box_el = box_el.border_sides([0.0, 1.0, 0.0, 0.0], edge).on_press(
+            move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 if let Some(grid) = state.result_grid.as_mut() {
                     grid.click_cell(row_index, col_index, tx.mods().shift);
                     state.result_focused = true;
@@ -553,7 +493,7 @@ fn cell(
             },
         );
         if result_edit::editable_type(state, col_index).is_some() {
-            box_el = box_el.on_double_press_tx(move |state, tx| {
+            box_el = box_el.on_double_press(move |state: &mut _, tx: &mut rune::Tx| {
                 result_edit::start_edit(state, tx, row_index, col_index);
             });
         }
@@ -692,7 +632,7 @@ fn cell(
                     .w(paint.last_column_extra.min(12.0))
                     .hover(gp.selected)
                     .a11y_hidden()
-                    .on_press_tx(move |state: &mut crate::AppState, tx| {
+                    .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                         state.grid.select_row_with_modifiers(
                             row_index,
                             tx.mods().cmd || tx.mods().ctrl,

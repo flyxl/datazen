@@ -1,6 +1,7 @@
 //! Native text editing for the command catalog's `sql` schema field.
 
 use super::workflow_form::{input_edit_at, WorkflowFormSlots};
+use crate::ui::field::FieldFrame;
 use rune::{col, text, El, TextEdit};
 use rune_kit::{Kit, TextArea};
 use serde_json::Value;
@@ -45,7 +46,9 @@ pub(crate) fn build<S: 'static>(
                     step.input.insert(input_key.clone(), Value::String(value));
                 }
             })
+            .plain()
             .build(kit)
+            .field_frame(kit, entry.focused)
             .key(editor_key),
     )
 }

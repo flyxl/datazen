@@ -1,12 +1,10 @@
-use crate::ui::button::KeyedButton;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use datazen_ui_api::{NativeLanguagePackInstallError, NativeLanguagePackInstallReview};
-use rune::{El, FileDialogOptions, Tx};
-use rune_kit::ButtonVariant;
+use rune::FileDialogOptions;
 
 use super::general_is_active;
-use crate::i18n::t;
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::views::settings::install_language_pack_dialog::{
     InstallLanguagePackDialog, InstallLanguagePackDialogState, LanguagePackDomainStat,
@@ -45,7 +43,7 @@ pub(super) fn entry(dark: bool) -> El {
     let k = kit(dark);
     let control = crate::ui::button::regular(
         t("settings.languagePacks.install.button"),
-        ButtonVariant::Outline,
+        ButtonVariant::Submit,
     )
     .on_press(open)
     .build_keyed(k, ENTRY);

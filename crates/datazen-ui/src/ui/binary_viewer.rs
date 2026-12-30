@@ -46,6 +46,7 @@
 
 use crate::ui::kit::KitBorder;
 use crate::ui::layout;
+use crate::ui::layout::Flexible;
 use crate::ui::typography;
 use rune::El;
 use rune_kit::Kit;
@@ -94,9 +95,7 @@ impl BinaryViewer {
         let mut body = layout::pane(format!("{}-hex", self.key))
             .max_h(360.0)
             .gap(0.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            });
+            .scroll(rune::ScrollSpec::default());
 
         if !self.bytes.is_empty() {
             let row_bytes = self.row_bytes;
@@ -124,7 +123,7 @@ impl BinaryViewer {
             .padding(8.0)
             .child(body);
         if self.grow {
-            root = root.grow(1.0).min_h(0.0);
+            root = root.flex_height();
         }
         if let Some(h) = self.height {
             root = root.h(h);

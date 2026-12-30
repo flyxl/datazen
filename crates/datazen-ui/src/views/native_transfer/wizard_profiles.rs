@@ -1,17 +1,14 @@
-use crate::ui::button::{self, KeyedButton};
-use crate::ui::typography::styled_text;
-use crate::ui::typography::KitText;
+use crate::ui::prelude::*;
 use std::collections::HashSet;
 
 use rune::{col, row, tok::Family, El, Transition, Tx};
-use rune_kit::ButtonVariant;
 
 use crate::{
     i18n::t,
     native_transfer_state::NativeTool,
     state_def::AppState,
     ui::{
-        dialog::{focused_enter, Dialog},
+        dialog::Dialog,
         field::TextField,
         kit::kit,
         select::{empty_choices, Select},
@@ -48,13 +45,10 @@ pub(super) fn view(
         && !form.busy()
         && !transfer.busy()
         && !transfer.sql_file.busy();
-    let field = TextField::new(format!("{prefix}-profile-name"), &form.name)
+    let field = TextField::standard(format!("{prefix}-profile-name"), &form.name)
         .height(if sync { 32.0 } else { HEIGHT })
         .pad_x(10.0)
-        .radius(9.0)
         .text_style(crate::ui::typography::SMALL.family(Family::Mono))
-        .fill(c.surface_inset)
-        .border(1.0, c.edge)
         .placeholder(label("namePlaceholder"))
         .label(label("name"))
         .disabled(!ready)
@@ -124,8 +118,7 @@ pub(super) fn view(
     let field_label = |caption| styled_text(caption, crate::ui::typography::SMALL, c.fg_muted);
     let name = col()
         .w(0.0)
-        .min_w(0.0)
-        .grow(1.0)
+        .flex_width()
         .gap(4.0)
         .child(field_label(label("name")))
         .child(field);
@@ -253,16 +246,10 @@ fn profile_button(
     } else {
         kit(dark)
     };
-    let mut button = button::extra_large(title, variant).disabled(action.is_none());
-    if let Some(action) = action {
-        button = button.on_press_tx(action);
-    }
-    let element = button.build_keyed(k, key.clone()).h(height).px(8.0);
-    if let Some(action) = action {
-        focused_enter(element, key, action)
-    } else {
-        element
-    }
+    let button = button::extra_large(title, variant);
+    super::wizard_chrome::action_button(button, k, key, action)
+        .h(height)
+        .px(8.0)
 }
 
 pub(super) fn distinct_labels(names: Vec<&str>, extra_reserved: Option<&str>) -> Vec<String> {

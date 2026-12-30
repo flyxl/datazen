@@ -128,60 +128,30 @@ pub struct GridPalette {
 }
 
 pub fn grid_palette(dark: bool) -> GridPalette {
-    if dark {
-        GridPalette {
-            // kit 无对应 token: grid header chrome (cool dark)
-            header_bg: rune::oklch(0.22, 0.02, 250.0),
-            // kit 无对应 token: grid gutter header chrome
-            header_gutter_bg: rune::oklch(0.20, 0.02, 250.0),
-            // kit 无对应 token: grid row-number gutter
-            gutter_bg: rune::oklch(0.19, 0.02, 250.0),
-            // kit 无对应 token: frozen column/header tint
-            frozen_bg: rune::oklch(0.24, 0.03, 250.0),
-            // kit 无对应 token: current find hit (amber)
-            find_current: rune::oklch(0.55, 0.14, 85.0),
-            // kit 无对应 token: other find hits (amber)
-            find_hit: rune::oklch(0.42, 0.10, 85.0),
-            // kit 无对应 token: active/focused cell
-            active: rune::oklch(0.45, 0.09, 250.0),
-            // kit 无对应 token: selected range
-            selected: rune::oklch(0.38, 0.05, 250.0),
-            // kit 无对应 token: frozen cell background
-            frozen_cell: rune::oklch(0.20, 0.02, 250.0),
-            // kit 无对应 token: zebra stripe even
-            zebra_even: rune::oklch(0.18, 0.01, 250.0),
-            // kit 无对应 token: zebra stripe odd (dark)
-            zebra_odd_dark: rune::oklch(0.16, 0.01, 250.0),
-            // kit 无对应 token: zebra stripe odd (light)
-            zebra_odd_light: rune::oklch(0.965, 0.005, 250.0),
-        }
+    let colors = &super::kit::kit(dark).c;
+    let surface = colors.surface_base;
+    let stripe = surface.mix(colors.surface_raised, 0.5);
+    let selection = surface.mix(colors.bg_accent, if dark { 0.20 } else { 0.15 });
+    // The table, query results and views share the same DataTable surfaces.
+    // Only the amber search highlights are independent of the theme.
+    let (find_current, find_hit) = if dark {
+        (rune::oklch(0.55, 0.14, 85.0), rune::oklch(0.42, 0.10, 85.0))
     } else {
-        GridPalette {
-            // kit 无对应 token: grid header chrome (cool light)
-            header_bg: rune::oklch(0.92, 0.01, 250.0),
-            // kit 无对应 token: grid gutter header chrome
-            header_gutter_bg: rune::oklch(0.90, 0.01, 250.0),
-            // kit 无对应 token: grid row-number gutter
-            gutter_bg: rune::oklch(0.93, 0.01, 250.0),
-            // kit 无对应 token: frozen column/header tint
-            frozen_bg: rune::oklch(0.90, 0.01, 250.0),
-            // kit 无对应 token: current find hit (amber)
-            find_current: rune::oklch(0.86, 0.14, 85.0),
-            // kit 无对应 token: other find hits (amber)
-            find_hit: rune::oklch(0.92, 0.10, 85.0),
-            // kit 无对应 token: active/focused cell
-            active: rune::oklch(0.78, 0.10, 250.0),
-            // kit 无对应 token: selected range
-            selected: rune::oklch(0.86, 0.05, 250.0),
-            // kit 无对应 token: frozen cell background
-            frozen_cell: rune::oklch(0.94, 0.01, 250.0),
-            // kit 无对应 token: zebra stripe even
-            zebra_even: rune::oklch(0.99, 0.005, 250.0),
-            // kit 无对应 token: zebra stripe odd (dark, unused in light mode)
-            zebra_odd_dark: rune::oklch(0.16, 0.01, 250.0),
-            // kit 无对应 token: zebra stripe odd (light)
-            zebra_odd_light: rune::oklch(0.965, 0.005, 250.0),
-        }
+        (rune::oklch(0.86, 0.14, 85.0), rune::oklch(0.92, 0.10, 85.0))
+    };
+    GridPalette {
+        header_bg: colors.layer_02,
+        header_gutter_bg: colors.layer_02,
+        gutter_bg: surface,
+        frozen_bg: colors.layer_02,
+        find_current,
+        find_hit,
+        active: selection.mix(colors.bg_accent, 0.15),
+        selected: selection,
+        frozen_cell: surface,
+        zebra_even: surface,
+        zebra_odd_dark: stripe,
+        zebra_odd_light: stripe,
     }
 }
 

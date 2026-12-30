@@ -19,13 +19,10 @@
 //! to the editor's real pinned runtime session. Favorite save remains owned by
 //! its existing host.
 
-use crate::ui::button;
+use crate::ui::prelude::*;
 use std::rc::Rc;
 
-use rune::{TextEdit, Tx};
-use rune_kit::{ButtonVariant, Kit};
-
-use crate::i18n::t;
+use rune::TextEdit;
 
 mod aborted;
 mod favorite;
@@ -80,7 +77,7 @@ pub(crate) type LiveAction<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction, &
 
 pub type ModalActionFn<S> = Rc<dyn Fn(&mut S, QueryTransactionModalAction) + 'static>;
 
-crate::defaults::state_with_defaults! {
+crate::state_macros::state_with_defaults! {
     /// The injected host port: actions plus the favorite-name text accessor the
     /// dialog needs for editing and Enter-to-save.
     pub struct QueryTransactionHostPort<S> {
@@ -136,7 +133,7 @@ fn footer_button<S: 'static>(
         .build(k);
     if let Some(live_action) = live_action {
         button
-            .on_press_tx(move |state: &mut S, tx| live_action(state, action, tx))
+            .on_press(move |state: &mut S, tx: &mut rune::Tx| live_action(state, action, tx))
             .key(key)
     } else {
         button.key(key)

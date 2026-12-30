@@ -1,4 +1,5 @@
 //! Saved-row Delete interaction state; never owns a repository or performs I/O.
+use crate::ui::layout::Flexible;
 use crate::ui::typography::KitText;
 use datazen_ui_api::native_sql_close::{Outcome as CloseOutcome, Owner as LiveOwner};
 use datazen_ui_api::{
@@ -593,7 +594,7 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
         k,
     )
     .key(cancel_key)
-    .on_press_tx(cancel.clone());
+    .on_press(cancel.clone());
     let confirm_button = desktop_warning_footer_button(
         crate::ui::button::regular(confirm_label, ButtonVariant::Danger).on_press(confirm.clone()),
         confirm_label,
@@ -628,8 +629,7 @@ pub(crate) fn dialog(state: &AppState, dark: bool) -> Option<Dialog> {
                     k.muted_text(message, crate::ui::typography::BODY)
                         .key("navigator-delete-saved-message")
                         .wrap()
-                        .grow(1.0)
-                        .min_w(0.0),
+                        .flex_width(),
                 ),
         )
         .footer(focused_enter(
