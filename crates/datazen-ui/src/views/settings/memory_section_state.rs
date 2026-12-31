@@ -76,15 +76,17 @@ pub struct MemoryRowEdit {
     pub content: TextEdit,
 }
 
-/// Which of the section's four selects holds its listbox open (the
-/// kit's select takes the open flag from state; one at a time, the
-/// widget-editor-drawer convention).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemorySelect {
-    CloudPolicy,
-    Connection,
-    Kind,
-    Status,
+crate::ui::select::select_slot! {
+    /// Which of the section's four selects holds its listbox open (the
+    /// kit's select takes the open flag from state; one at a time, the
+    /// widget-editor-drawer convention).
+    pub enum MemorySelect {
+        CloudPolicy,
+        Connection,
+        Kind,
+        Status,
+    }
+    on MemorySectionState;
 }
 
 pub use datazen_ui_api::ExportFormat as MemoryExportFormat;
@@ -514,16 +516,6 @@ impl MemorySectionState {
     /// The form's cancel.
     pub fn cancel_edit(&mut self) {
         self.editing = None;
-    }
-
-    /// One select's trigger press: open it (closing any other).
-    pub fn toggle_select(&mut self, which: MemorySelect) {
-        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
-    }
-
-    /// Close the open listbox (an outside press / Escape).
-    pub fn close_select(&mut self) {
-        self.open_select = None;
     }
 }
 

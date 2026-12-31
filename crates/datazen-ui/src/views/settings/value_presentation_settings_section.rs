@@ -92,12 +92,14 @@ use crate::views::settings::value_presentation_section_helpers::{
     TimestampPreviewResult,
 };
 
-/// Which of the section's selects is open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SectionSelect {
-    Format,
-    TimeZone,
-    PreviewSource,
+crate::ui::select::select_slot! {
+    /// Which of the section's selects is open.
+    pub enum SectionSelect {
+        Format,
+        TimeZone,
+        PreviewSource,
+    }
+    on ValuePresentationSettingsSectionState;
 }
 
 /// The editing target: `'new'` or `{ index }`.
@@ -331,14 +333,6 @@ impl ValuePresentationSettingsSectionState {
 
     pub fn toggle_rules_open(&mut self) {
         self.rules_open = !self.rules_open;
-    }
-
-    pub fn toggle_select(&mut self, which: SectionSelect) {
-        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
-    }
-
-    pub fn close_select(&mut self) {
-        self.open_select = None;
     }
 
     // The rule list (T08).

@@ -96,20 +96,22 @@ pub struct WidgetSaveVm {
     pub hidden_sql: Option<HiddenSqlVm>,
 }
 
-/// Which of the drawer's listboxes is open (one at a time — React's
-/// `ui/Select` keeps its own open state; closing on a choice is the choose
-/// handler's job, reproduced by every `set_*` method below).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WidgetEditorSelect {
-    Connection,
-    Workflow,
-    RefreshPreset,
-    IntervalUnit,
-    ViewMode,
-    ChartType,
-    ChartX,
-    ChartY,
-    AlertOperator,
+crate::ui::select::select_slot! {
+    /// Which of the drawer's listboxes is open (one at a time — React's
+    /// `ui/Select` keeps its own open state; closing on a choice is the choose
+    /// handler's job, reproduced by every `set_*` method below).
+    pub enum WidgetEditorSelect {
+        Connection,
+        Workflow,
+        RefreshPreset,
+        IntervalUnit,
+        ViewMode,
+        ChartType,
+        ChartX,
+        ChartY,
+        AlertOperator,
+    }
+    on WidgetEditorDrawerState;
 }
 
 // ---- State ------------------------------------------------------------------
@@ -413,16 +415,6 @@ impl WidgetEditorDrawerState {
                 self.close_select();
             }
         }
-    }
-
-    /// A select trigger's press: flip the one open listbox.
-    pub fn toggle_select(&mut self, which: WidgetEditorSelect) {
-        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
-    }
-
-    /// Outside press / Escape while a listbox is open.
-    pub fn close_select(&mut self) {
-        self.open_select = None;
     }
 
     // ---- derivations ----

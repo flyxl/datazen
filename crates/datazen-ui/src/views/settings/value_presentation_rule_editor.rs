@@ -413,18 +413,20 @@ pub fn compute_rule_sample_preview(input: &RuleSampleInput<'_>) -> RuleSamplePre
     }
 }
 
-/// Which select is open (the kit contract: an enabled select opens
-/// only through its on_toggle; the scrim closes through
-/// on_close; a choose closes too).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditorSelect {
-    TableMode,
-    ColumnMode,
-    TypeMode,
-    Interpretation,
-    Format,
-    DisplayTimeZone,
-    SourceTimeZone,
+crate::ui::select::select_slot! {
+    /// Which select is open (the kit contract: an enabled select opens
+    /// only through its on_toggle; the scrim closes through
+    /// on_close; a choose closes too).
+    pub enum EditorSelect {
+        TableMode,
+        ColumnMode,
+        TypeMode,
+        Interpretation,
+        Format,
+        DisplayTimeZone,
+        SourceTimeZone,
+    }
+    on ValuePresentationRuleEditorState;
 }
 
 /// The editor's state.
@@ -566,15 +568,5 @@ impl ValuePresentationRuleEditorState {
         set_format => format: FormatSerde;
         set_display_time_zone_kind => display_time_zone_kind: TimeZoneKindChoice;
         set_source_time_zone_kind => source_time_zone_kind: SourceTimeZoneChoice;
-    }
-
-    /// The kit select contract's toggle.
-    pub fn toggle_select(&mut self, which: EditorSelect) {
-        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
-    }
-
-    /// The kit select contract's close (scrim + choose).
-    pub fn close_select(&mut self) {
-        self.open_select = None;
     }
 }

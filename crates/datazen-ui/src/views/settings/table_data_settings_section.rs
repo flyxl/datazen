@@ -82,12 +82,14 @@ pub fn parse_threshold(text: &str) -> Option<u64> {
     Some(next.round() as u64)
 }
 
-/// Which of the section's selects is open (one at a time).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableDataSelect {
-    RowCountMode,
-    DefaultTableSort,
-    GridDensity,
+crate::ui::select::select_slot! {
+    /// Which of the section's selects is open (one at a time).
+    pub enum TableDataSelect {
+        RowCountMode,
+        DefaultTableSort,
+        GridDensity,
+    }
+    on TableDataSettingsState;
 }
 
 crate::state_macros::state_with_defaults! {
@@ -178,16 +180,6 @@ impl TableDataSettingsState {
     /// worse than no field).
     pub fn threshold_visible(&self) -> bool {
         self.settings.row_count_mode == RowCountMode::Auto
-    }
-
-    /// The trigger's press: open, or close when already open.
-    pub fn toggle_select(&mut self, which: TableDataSelect) {
-        self.open_select = crate::ui::select::toggled_menu(self.open_select, which);
-    }
-
-    /// The listbox's dismissal.
-    pub fn close_select(&mut self) {
-        self.open_select = None;
     }
 }
 

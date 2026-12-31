@@ -54,6 +54,35 @@ pub(crate) fn toggled_menu<T: Eq>(active: Option<T>, menu: T) -> Option<T> {
     (active.as_ref() != Some(&menu)).then_some(menu)
 }
 
+/// A settings section's exclusive select slot: the enum of which select is
+/// open plus the `toggle_select`/`close_select` pair on the state that
+/// carries `open_select: Option<that enum>`. Every section states which of
+/// its selects is open the same way, so the pair is written once here.
+macro_rules! select_slot {
+    (
+        $(#[$doc:meta])*
+        $vis:vis enum $id:ident { $($variant:ident),+ $(,)? }
+        on $state:ty;
+    ) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        $vis enum $id { $($variant),+ }
+
+        impl $state {
+            /// The select's trigger press: open it (one at a time).
+            pub fn toggle_select(&mut self, which: $id) {
+                self.open_select = $crate::ui::select::toggled_menu(self.open_select, which);
+            }
+
+            /// The open listbox's dismissal (outside press / Escape).
+            pub fn close_select(&mut self) {
+                self.open_select = None;
+            }
+        }
+    };
+}
+pub(crate) use select_slot;
+
 /// Return opens a closed select whose trigger has focus, without moving the
 /// highlight (the kit already opens it on Space and the arrows). `owns` is the
 /// route guard — a stray Enter in another section must not move this state —
