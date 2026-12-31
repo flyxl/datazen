@@ -219,7 +219,7 @@ pub fn build_column_presentation_plan(
                 PlanConfig::Custom(options) => validate(options)?,
                 PlanConfig::Global => {
                     let config = snapshot.configs.get(id).ok_or(Status::MissingConfig)?;
-                    if config.config_version != u64::from(contribution.config_version()) {
+                    if config.config_version != contribution.config_version() {
                         return Err(Status::InvalidConfig);
                     }
                     validate(&config.config)?

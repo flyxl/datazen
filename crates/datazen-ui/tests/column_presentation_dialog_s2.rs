@@ -132,7 +132,7 @@ fn snapshot_without_config() -> ValuePresentationSnapshot {
     snapshot
 }
 
-fn snapshot_with_config_version(version: u64) -> ValuePresentationSnapshot {
+fn snapshot_with_config_version(version: u32) -> ValuePresentationSnapshot {
     let mut snapshot = make_snapshot();
     if let Some(config) = snapshot.configs.get_mut(TIMESTAMP_CONTRIBUTION_ID) {
         config.config_version = version;

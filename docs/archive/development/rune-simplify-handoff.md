@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 267 轮
+# Rune 精简交接 · 第 268 轮
 
-交接日期为 2026-12-31。分支为 `refactor/rune-simplify`，本轮（267）基线与父提交为 `62c3af068`。下一轮为 268，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（268）基线与父提交为 `8ff7b6034`。下一轮为 269，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,22 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 267 轮 | 第 266 轮 | 第 265 轮 |
+| 范围 | 3ce27c4cf1 | 第 268 轮 | 第 267 轮 | 第 266 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,218 | 219,361 | 219,511 |
+| datazen-ui | 318,427 | 219,187 | 219,218 | 219,361 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,716 | 323,859 | 324,009 |
-| 加上其他 crate 的净增量 | 472,278 | 326,148 | 326,291 | 326,441 |
+| 三项合计 | 472,278 | 323,685 | 323,716 | 323,859 |
+| 加上其他 crate 的净增量 | 472,278 | 326,117 | 326,148 | 326,291 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,130 行（30.942%），还需减少 **90,010 行**。两个口径都必须不超过 236,138 行。本轮（267）指标净减 143 行（T054-S2 列呈现迷你镜像退役，对话框预览改用共享引擎）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,161 行（30.948%），还需减少 **89,979 行**。两个口径都必须不超过 236,138 行。本轮（268）指标净减 31 行（对话框快照类型并入共享引擎）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 268 轮完成的工作
+
+1. **对话框快照类型并入共享引擎**（267 轮的续篇）：`column_presentation_dialog.rs` 的 `ValuePresentationSnapshot` + `VersionedPresentationConfig` 两个重复结构退役，改为 re-export 共享引擎类型（BTreeMap / u32 版本号）；桥接文件的 configs 逐项转换删除——`build()` 现在直接返回会话合并后的共享快照。共享引擎补 `Default for ValuePresentationSnapshot`（默认环境 en-US/UTC，即 `default_snapshot` 的空态）。各消费方引用路径不变（对话框模块 re-export），只有构造点的 `u64→u32` 与 `HashMap→BTreeMap` 差异需修（生产零处，测试一处签名 + 若干字面量）。
+2. **环境**：沙盒夜间再次回收（工具链丢失、仓库完好）；rsproxy 重装 rustc 1.101.0（与 target/ 缓存精确匹配）+ 三件套包装器。磁盘又两次被测试产物写满（audit 的工具构建 + 测试二进制 build/out 副本），清理后复绿——本轮验证按既有纪律分批跑完。
 
 ## 第 267 轮完成的工作
 
@@ -90,6 +95,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 268 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog 21、column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、detail_panel_audit 17、column_overrides 35）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 31 行（见上表）。
 - 第 267 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、column_presentation_dialog 35、detail_panel_audit 17——含按共享引擎语义重写的注册中心/正则断言）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 143 行（见上表）。
 - 第 266 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归；932 = 上轮 934 减去随死方法退役的 2 个单测）；受影响集成测试全绿（format_editor_document_audit 14、value_presentation_save 40、column_presentation_dialog_audit 35、column_presentation_dialog_s2_audit 9）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 150 行（见上表）。
 - 第 265 轮：UI 单测 934 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，与 262 轮基线一致）；受影响集成测试二进制全绿（table_data_settings_section_audit 11、widget_editor_drawer_audit 6、memory_section_audit 27）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 持平（见上表）。`select_slot!` 迁移为逐字等价重写，未见回归。

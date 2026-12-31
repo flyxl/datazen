@@ -236,6 +236,13 @@ impl ValuePresentationSnapshot {
     }
 }
 
+impl Default for ValuePresentationSnapshot {
+    /// The default environment (`en-US` / `UTC`) with nothing configured.
+    fn default() -> Self {
+        Self::default_snapshot(PresentationEnvironmentSnapshot::default())
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Plans
 // ---------------------------------------------------------------------------

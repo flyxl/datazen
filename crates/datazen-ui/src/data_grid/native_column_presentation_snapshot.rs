@@ -1,6 +1,5 @@
 //! Build the migrated dialog's snapshot from Native's stored presentation data.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::components::data_table::column_presentation_dialog as dialog;
@@ -33,32 +32,7 @@ pub(super) fn build(
         &state.value_presentation_registry,
         0,
     );
-    let merged = session.apply_session_column_overrides(&stored_snapshot);
-
-    let configs = merged
-        .configs
-        .iter()
-        .map(|(id, config)| {
-            (
-                id.clone(),
-                dialog::VersionedPresentationConfig {
-                    config_version: u64::from(config.config_version),
-                    config: config.config.clone(),
-                },
-            )
-        })
-        .collect::<HashMap<_, _>>();
-    let overrides = merged.overrides.into_iter().collect();
-    let rules = merged.rules;
-
-    dialog::ValuePresentationSnapshot {
-        revision: merged.revision,
-        environment,
-        configs,
-        enabled_renderer_ids: merged.enabled_renderer_ids,
-        overrides,
-        rules,
-    }
+    session.apply_session_column_overrides(&stored_snapshot)
 }
 
 pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {

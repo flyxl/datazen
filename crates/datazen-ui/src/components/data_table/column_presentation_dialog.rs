@@ -52,34 +52,11 @@ pub struct ColumnPresentationDraft {
     pub source_iana_name: String,
 }
 
-/// 已验证的版本化配置快照（`VersionedPresentationConfig`）。
-/// `config` 是原始 JSON（`PresentationConfigValue`），宿主在边界交给
-/// 目标贡献的 `validateConfig` 验证。
-// S2 / 宿主构建快照；S1 只读 `configs`。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VersionedPresentationConfig {
-    pub config_version: u64,
-    pub config: Value,
-}
-
-/// 展示快照的 S1 最小镜像：只有 [`global_timestamp_options_from_snapshot`]
-/// 读到的 `configs`；S2 需要 `revision` / `environment` /
-/// `enabledRendererIds` / `overrides` / `rules` 时再扩。
-///
-/// S2 已扩（T054-S2）：`revision` / `environment` /
-/// `enabled_renderer_ids` / `overrides` / `rules` 全部就位 ——
-/// 规则与环境类型的定义在同目录的 `column_presentation_plan.rs`
-/// （计划层），本模块只存字段，不解释它们。
-// S2 / 宿主构建快照；S1 只读 `configs`。
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ValuePresentationSnapshot {
-    pub revision: u64,
-    pub environment: super::column_presentation_plan::PresentationEnvironment,
-    pub configs: HashMap<String, VersionedPresentationConfig>,
-    pub enabled_renderer_ids: Vec<String>,
-    pub overrides: HashMap<String, ColumnPresentationOverride>,
-    pub rules: Vec<crate::support::value_presentation::value_presentation_rules::ValuePresentationRule>,
-}
+// The snapshot and its config entries are the shared engine's types
+// (one snapshot everywhere since the T293 port landed): the dialog only
+// reads them, the host builds them.
+pub use crate::support::value_presentation::contracts::VersionedPresentationConfig;
+pub use crate::support::value_presentation::presentation_plan::ValuePresentationSnapshot;
 
 // ---------------------------------------------------------------------------
 // 小守卫（React 的 `isInterpretationChoice` / `isOutputFormat` /
