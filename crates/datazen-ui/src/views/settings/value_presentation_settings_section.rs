@@ -64,7 +64,8 @@ use std::rc::Rc;
 
 use crate::i18n::t;
 use crate::support::value_presentation::contracts::{
-    ConfigValidationResult, PresentationEnvironment, ValuePresentationContribution,
+    problems_summary, ConfigValidationResult, PresentationEnvironment,
+    ValuePresentationContribution,
 };
 use crate::support::value_presentation::settings::{
     parse_stored_value_presentation_settings, StoredValuePresentationSettings,
@@ -451,15 +452,10 @@ impl ValuePresentationSettingsSectionState {
         if let TimestampOptionsValidation::Err(problems) =
             validate_timestamp_options(&options_value)
         {
-            let joined = problems
-                .iter()
-                .map(|problem| format!("{}: {}", problem.path, problem.message))
-                .collect::<Vec<_>>()
-                .join("; ");
             self.error = Some(format!(
                 "{}: {}",
                 t("settings.valuePresentation.invalidConfig"),
-                joined
+                problems_summary(&problems)
             ));
             return None;
         }
@@ -467,15 +463,10 @@ impl ValuePresentationSettingsSectionState {
             if let ConfigValidationResult::Err(problems) =
                 contribution.validate_config(&options_value)
             {
-                let joined = problems
-                    .iter()
-                    .map(|problem| format!("{}: {}", problem.path, problem.message))
-                    .collect::<Vec<_>>()
-                    .join("; ");
                 self.error = Some(format!(
                     "{}: {}",
                     t("settings.valuePresentation.invalidConfig"),
-                    joined
+                    problems_summary(&problems)
                 ));
                 return None;
             }
@@ -498,15 +489,10 @@ impl ValuePresentationSettingsSectionState {
             if let ValuePresentationRuleValidation::Err(problems) =
                 validate_value_presentation_rule(&rule_value)
             {
-                let joined = problems
-                    .iter()
-                    .map(|problem| format!("{}: {}", problem.path, problem.message))
-                    .collect::<Vec<_>>()
-                    .join("; ");
                 self.error = Some(format!(
                     "{}: {}",
                     t("settings.valuePresentation.invalidConfig"),
-                    joined
+                    problems_summary(&problems)
                 ));
                 return None;
             }

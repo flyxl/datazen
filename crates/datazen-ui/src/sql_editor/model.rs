@@ -72,6 +72,23 @@ impl Sel {
         }
     }
 
+    /// A range over `from..to` that keeps the source's direction: reversed
+    /// sources stay `anchor > head`. Merging and comment edits both rewrite
+    /// endpoints in place, and CodeMirror keeps the anchor/head shape.
+    pub fn directed(reversed: bool, from: usize, to: usize) -> Self {
+        if reversed {
+            Self {
+                anchor: to,
+                head: from,
+            }
+        } else {
+            Self {
+                anchor: from,
+                head: to,
+            }
+        }
+    }
+
     pub fn from(&self) -> usize {
         self.anchor.min(self.head)
     }

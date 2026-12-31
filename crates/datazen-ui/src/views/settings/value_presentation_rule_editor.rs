@@ -532,15 +532,10 @@ impl ValuePresentationRuleEditorState {
     pub fn begin_save(&mut self, other_names: &[String]) -> Option<ValuePresentationRule> {
         match self.validated() {
             ValuePresentationRuleValidation::Err(problems) => {
-                let joined = problems
-                    .iter()
-                    .map(|problem| format!("{}: {}", problem.path, problem.message))
-                    .collect::<Vec<_>>()
-                    .join("; ");
                 self.error = Some(format!(
                     "{}: {}",
                     t("settings.valuePresentation.rules.editor.invalidRule"),
-                    joined
+                    crate::support::value_presentation::contracts::problems_summary(&problems)
                 ));
                 None
             }

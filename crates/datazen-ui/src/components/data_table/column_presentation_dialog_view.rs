@@ -503,11 +503,7 @@ impl<'a, S: 'static> ColumnPresentationDialog<'a, S> {
                 text: format!(
                     "{}: {}",
                     t("settings.valuePresentation.preview.invalid"),
-                    problems
-                        .iter()
-                        .map(|problem| format!("{}: {}", problem.path, problem.message))
-                        .collect::<Vec<_>>()
-                        .join("; ")
+                    crate::support::value_presentation::contracts::problems_summary(problems)
                 ),
                 color: k.c.danger.fg,
             },

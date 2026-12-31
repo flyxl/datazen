@@ -1,21 +1,15 @@
 //! Port of `components/sql-editor/format/formatEditorDocument.ts` (T220,
-//! split) — the selection-aware SQL beautifier command.
+//! split) — the selection-aware SQL beautifier's edit calculation.
 //!
-//! The decision logic is this module's; the formatter itself
-//! (`lib/sqlFormat.ts`) is T615 (segment 2) and stays injected — the
-//! seam [`FormatSql`] takes the dialect and the resolved options, and a
-//! rejection (sql-formatter throws on syntax it cannot parse) leaves
-//! the buffer untouched: mid-edit SQL is routinely unparseable, and
-//! corrupting it would be far worse than doing nothing.
+//! The formatter itself runs in the host worker (`lib/sqlFormat.ts`,
+//! T615): the editor leases a snapshot, the host formats it, and the
+//! completed job hands the formatted text back here. This module only
+//! decides the one [`FormatEdit`] (the `view.dispatch({changes,
+//! selection})`) both callers apply — the editor's async format job and
+//! the workflow page's synchronous format step.
 //!
 //! ## What maps where
 //!
-//! - `EditorView` collapses into the caller's editor: the command takes
-//!   the document, the selection and the cursor, and returns one
-//!   [`FormatEdit`] (the `view.dispatch({changes, selection})`) the
-//!   caller applies.
-//! - `{ ...DEFAULT_SQL_FORMAT_OPTIONS, ...options }` becomes
-//!   [`SqlFormatOptionsVm::resolve`] (the defaults, overlaid).
 //! - The selection branch re-applies the block's own leading indentation
 //!   (`leadingIndentOf` — only when the selection starts its line) so a
 //!   formatted block keeps sitting at the depth the user selected it
@@ -31,86 +25,9 @@
 
 use std::borrow::Cow;
 
-use datazen_ui_api::native_sql_format::trim_like_react;
-
 mod statement_anchors;
 pub(crate) use self::statement_anchors::context_statement_text;
 use self::statement_anchors::map_cursor_by_statement;
-
-/// React `SqlFormatOptions` (the four configurable knobs;
-/// `SettingsSqlFormatOptions` on the wire).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SqlFormatOptionsVm {
-    /// `'upper' | 'lower' | 'preserve'`.
-    pub keyword_case: KeywordCase,
-    /// `'2spaces' | '4spaces' | 'tab'`.
-    pub indent_style: IndentStyle,
-    pub break_before_boolean_operators: bool,
-    pub lines_between_queries: u32,
-}
-
-/// `keywordCase`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeywordCase {
-    Upper,
-    Lower,
-    Preserve,
-}
-
-/// `indentStyle`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IndentStyle {
-    TwoSpaces,
-    FourSpaces,
-    Tab,
-}
-
-/// React `DEFAULT_SQL_FORMAT_OPTIONS` (`Object.freeze`).
-pub const DEFAULT_SQL_FORMAT_OPTIONS: SqlFormatOptionsVm = SqlFormatOptionsVm {
-    keyword_case: KeywordCase::Upper,
-    indent_style: IndentStyle::TwoSpaces,
-    break_before_boolean_operators: true,
-    lines_between_queries: 1,
-};
-
-/// The `options?` partial overlay (React `{...defaults, ...options}`;
-/// `None` keeps the default).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PartialSqlFormatOptions {
-    pub keyword_case: Option<KeywordCase>,
-    pub indent_style: Option<IndentStyle>,
-    pub break_before_boolean_operators: Option<bool>,
-    pub lines_between_queries: Option<u32>,
-}
-
-impl SqlFormatOptionsVm {
-    /// The defaults overlaid with the caller's partial.
-    pub fn resolve(partial: PartialSqlFormatOptions) -> Self {
-        Self {
-            keyword_case: partial
-                .keyword_case
-                .unwrap_or(DEFAULT_SQL_FORMAT_OPTIONS.keyword_case),
-            indent_style: partial
-                .indent_style
-                .unwrap_or(DEFAULT_SQL_FORMAT_OPTIONS.indent_style),
-            break_before_boolean_operators: partial
-                .break_before_boolean_operators
-                .unwrap_or(DEFAULT_SQL_FORMAT_OPTIONS.break_before_boolean_operators),
-            lines_between_queries: partial
-                .lines_between_queries
-                .unwrap_or(DEFAULT_SQL_FORMAT_OPTIONS.lines_between_queries),
-        }
-    }
-}
-
-/// The injected formatter seam (T615's `formatSql`): reject the input
-/// and the buffer stays untouched.
-pub type FormatSql<'a> =
-    &'a dyn Fn(&str, Option<&str>, &SqlFormatOptionsVm) -> Result<String, FormatRejection>;
-
-/// sql-formatter's throw, as a value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FormatRejection;
 
 /// The one `view.dispatch` the command decided on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,31 +43,6 @@ pub struct FormatEdit {
     pub head: usize,
 }
 
-/// `formatEditorDocument`: format the selection when one exists,
-/// otherwise the whole document. `None` when there is nothing to format
-/// or the formatter rejects or changes nothing.
-pub fn format_editor_document(
-    doc: &str,
-    sel_from: usize,
-    sel_to: usize,
-    cursor: usize,
-    database_type: Option<&str>,
-    options: PartialSqlFormatOptions,
-    format_sql: FormatSql<'_>,
-) -> Option<FormatEdit> {
-    let original = if sel_from == sel_to {
-        doc
-    } else {
-        doc.get(sel_from..sel_to)?
-    };
-    if trim_like_react(original).is_empty() {
-        return None;
-    }
-    let resolved = SqlFormatOptionsVm::resolve(options);
-    let formatted = format_sql(original, database_type, &resolved).ok()?;
-    format_editor_output(doc, sel_from, sel_to, cursor, formatted, usize::MAX)
-}
-
 pub(crate) fn project_lf(text: &str) -> Cow<'_, str> {
     if text.contains('\r') {
         Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
@@ -159,9 +51,11 @@ pub(crate) fn project_lf(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// Same edit calculation for a synchronous caller and a completed
-/// asynchronous job. The worker does not get caret, indent, or editor state.
-pub(crate) fn format_editor_output(
+/// `formatEditorDocument`'s edit calculation for a completed formatter
+/// run: the selection when one exists, otherwise the whole document.
+/// `None` when there is nothing to format or it changes nothing. The
+/// worker does not get caret, indent, or editor state.
+pub fn format_editor_output(
     doc: &str,
     from: usize,
     to: usize,

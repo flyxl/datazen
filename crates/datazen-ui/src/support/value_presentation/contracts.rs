@@ -106,6 +106,17 @@ impl ConfigValidationProblem {
     }
 }
 
+/// The problems sentence every refused save and invalid preview row shows:
+/// `path: message; path: message`. The three headline sites (settings save,
+/// rule save, column preview) all append it after their own localized lead.
+pub fn problems_summary(problems: &[ConfigValidationProblem]) -> String {
+    problems
+        .iter()
+        .map(|problem| format!("{}: {}", problem.path, problem.message))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The validate-config contract: the validated JSON-serializable config on
 /// success; every pathed problem on failure — never a panic, never a
 /// partial config.

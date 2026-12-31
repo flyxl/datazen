@@ -59,6 +59,8 @@
 
 use rune::TextEdit;
 
+use crate::support::value_presentation::contracts::problems_summary;
+
 use super::column_presentation_dialog::{
     draft_from_column_override, draft_to_column_override, global_timestamp_options_from_snapshot,
     validate_column_presentation_draft, validate_column_presentation_override,
@@ -544,7 +546,7 @@ impl ColumnPresentationDialogState {
             self.error = Some(format!(
                 "{}: {}",
                 t("settings.valuePresentation.invalidConfig"),
-                format_problems(&problems)
+                problems_summary(&problems)
             ));
             return;
         }
@@ -555,7 +557,7 @@ impl ColumnPresentationDialogState {
                 self.error = Some(format!(
                     "{}: {}",
                     t("settings.valuePresentation.invalidConfig"),
-                    format_problems(&problems)
+                    problems_summary(&problems)
                 ));
                 return;
             }
@@ -644,16 +646,6 @@ impl ColumnPresentationDialogState {
         self.enabling = false;
         self.enable_error = Some(t("settings.valuePresentation.saveFailed").to_owned());
     }
-}
-
-/// 问题列表的就地报错文本：`path: message; path: message`（与
-/// React 的 `handleSave` / 预览 invalid 行的拼接一致）。
-fn format_problems(problems: &[ValidationProblem]) -> String {
-    problems
-        .iter()
-        .map(|problem| format!("{}: {}", problem.path, problem.message))
-        .collect::<Vec<_>>()
-        .join("; ")
 }
 
 /// 对话框默认的 IANA 名占位（S1 的 `DEFAULT_DISPLAY_IANA_NAME`，

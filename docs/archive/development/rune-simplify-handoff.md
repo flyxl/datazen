@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 265 轮
+# Rune 精简交接 · 第 266 轮
 
-交接日期为 2026-12-31。分支为 `refactor/rune-simplify`，本轮（265）基线与父提交为 `6b787d552`。下一轮为 266，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2026-12-31。分支为 `refactor/rune-simplify`，本轮（266）基线与父提交为 `4861e4d53`。下一轮为 267，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,25 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 265 轮 | 第 264 轮 | 第 263 轮 |
+| 范围 | 3ce27c4cf1 | 第 266 轮 | 第 265 轮 | 第 264 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,511 | 219,509 | 219,533 |
+| datazen-ui | 318,427 | 219,361 | 219,511 | 219,509 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 324,009 | 324,009 | 324,031 |
-| 加上其他 crate 的净增量 | 472,278 | 326,441 | 326,441 | 326,463 |
+| 三项合计 | 472,278 | 323,859 | 324,009 | 324,009 |
+| 加上其他 crate 的净增量 | 472,278 | 326,291 | 326,441 | 326,441 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 145,837 行（30.879%），还需减少 **90,303 行**。两个口径都必须不超过 236,138 行。本轮（265）指标净持平：`select_slot!` 宏把五处 select 槽位收口为一处模板（统一性收益），宏定义新增与站点删减相抵。264 表格的 datazen-ui 219,509 与其三项合计 324,009 不自洽（按分项应为 324,007），本轮以当前 audit 实测为准。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 145,987 行（30.911%），还需减少 **90,153 行**。两个口径都必须不超过 236,138 行。本轮（266）指标净减 150 行（死代码同步格式化路径退役 + Sel::directed 四处 + problems_summary 六处）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 266 轮完成的工作
+
+1. **死代码同步格式化路径退役**。编译器证实 `SqlEditor::format_draft_with`（注入式同步格式化编辑器方法）在生产路径零调用——真实链路早已是"快照租约 → host worker 格式化 → `format_editor_output` 计算编辑"。随之退役整条注入缝：`format_editor_document` 函数、`SqlFormatOptionsVm`/`KeywordCase`/`IndentStyle`/`PartialSqlFormatOptions`/`DEFAULT_SQL_FORMAT_OPTIONS`/`FormatSql`/`FormatRejection`（wire 侧另有 `SqlKeywordCase` 等同名职责类型，未动）。专属的 2 个单测删除；`tests/format_editor_document_audit.rs` 从 453 行注入式改写为直测存活 `format_editor_output`（14 个测试，React 推导的期望全部保留，仅退役注入专属的 options overlay / rejection 传递用例），模块文档改为描述 host worker 分工。
+2. **`Sel::directed` 构造器**。`sql_editor/model.rs` 新增（沿用源方向的重排端点写法），`line_comment.rs` 两处与 `navigation.rs` 两处的手写 `Sel { anchor/head }` 三分支收口为单行调用。
+3. **`problems_summary` 共享助手**。`support/value_presentation/contracts.rs`（紧邻 `ConfigValidationProblem`）；六处手写 `path: message; ...` 拼接迁移：设置节三处（时间戳选项 / contribution / 规则草稿校验）、规则编辑器、列呈现对话框视图，`column_presentation_dialog_state.rs` 的私有 `format_problems` 退役。
+4. **系统性重复扫描结论（重要）**。用归一化 8/10 行窗口扫描三个 crate 的非测试代码：不存在任何跨文件重复 ≥8 行的代码块（唯一命中是 snippets 测试侧的 JSON 扫描器副本，与 history_disk 的生产版同源——测试代码不计指标）。结合本轮对 form 对话框（chrome 已在 kit）、ReviewedWrite 三站点（epoch 检查前导仅 ~10 行/处）、SectionFetch（Receiver 面板族仅 1 员）的逐一核实：**机械去重已彻底穷尽**，后续每轮只能靠设计级合并（一次一个模块）或产品级去功能。
+5. **磁盘教训**：`cargo check --tests` 会通过 build script 的 `out/` 目录复制全部 495 个测试二进制，一次把 9.9GB 盘写满。沙盒内改用 `--test <target>` 定向检查；跑完即删 deps 与 build/*/out 下的非 lib 二进制。
 
 ## 第 265 轮完成的工作
 
@@ -57,7 +65,7 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 - **职责和依赖**。Host 负责接线，UI 负责渲染和交互，UI API 按功能域提供端口和共享模型。依赖方向为 Host → UI → UI API，Host 也直接使用 API。先看[端口入口](../../../crates/datazen-ui-api/src/ports/mod.rs)。Host 的直接驱动依赖仅限 datazen-driver-api 和 datazen-driver-bundle。具体数据库判断、方言和专属测试归对应驱动，新增差异走能力或元数据。
 - **组件复用**。输入框已统一到 rune-kit TextInput，日期与标签导航复用了 headless。设置页下拉框样式集中在 [settings_ui.rs](../../../crates/datazen-ui/src/views/settings/settings_ui.rs)，工作流看板的单列和多列输出共用[投影表格](../../../crates/datazen-ui/src/views/dashboard/native_projection_series.rs)。`ui::select::{exclusive, open_on_enter}` 是下拉组接线与回车打开的标准入口；确认对话框走 `ui::confirm_dialog::{ConfirmRecipe, ...}` 旋钮而不是手拼 Dialog。下次升级先检查 [select.rs](../../../crates/datazen-ui/src/ui/select.rs) 对 Rune 内部子节点键 `reveal`、`option0` 的依赖，验证首次打开、方向键、滚动、选中和焦点恢复。
 - **交互保护**。切换标签保留表格暂存修改，关闭未保存 SQL 必须提供保存、放弃和取消。一级菜单对齐 React，保留数据库工作区内的 SQL 入口、紧凑常用连接、最后一列铺满、统一圆角与输入框底色。桌面系统字体优先，保持字号和内置回退。Web 保留原字体。
-- **下一步（265 轮校正后，按可把握度排序）**：(a) 大项设计轮，每次只做一个模块、可验证：`SectionFetch` 按"Receiver 面板"与"直接同步读"两族分别设计（重估 200-300 行），`ReviewedWrite` 逐份核对协议差异再决定（重估 150-250 行）——原预估已证实偏高，动手前先读目标文件；(b) 剩余确认对话框逐个像素评估（installed_language_packs remove 有 SettingHint 焦点层与 CopyableError，mcp 系列待评估；native_delete 已核实净 +6，不迁）——无净收益把握不迁；(c) 在支持 O_TMPFILE 的机器（macOS 或常规 ext4）上重跑 host 单测/集成测试并把真实数字写回本表——沙盒内已到能力上限；Tauri 0.3.0 对照同样需 macOS 实机；(d) select 槽位已由 `select_slot!` 收口（265 轮），`driver_settings` 三件套已核实为 Rc 统一形态，无剩余机械项。
+- **下一步（266 轮扫描后修正，按可把握度排序）**：(a) 大项设计轮，每次只做一个模块、可验证：`SectionFetch` 按"Receiver 面板"与"直接同步读"两族分别设计（Receiver 族仅 1 员，实际只有同步读族可做，重估 200-300 行）；`ReviewedWrite` 三站点（behavior_live/prompts_live/mcp_client_live）协议各异，epoch 检查前导每处仅 ~10 行，收益有限；(b) 死代码清扫已做一轮（266 轮），编译器零警告，无剩余；(c) 在支持 O_TMPFILE 的机器（macOS 或常规 ext4）上重跑 host 单测/集成测试并把真实数字写回本表——沙盒内已到能力上限；Tauri 0.3.0 对照同样需 macOS 实机；(d) **机械去重已穷尽（266 轮扫描证实）**，此后每轮选择：设计级合并（图表渲染器 7,415 行家族、data_grid 2,957 行家族——均需像素验证，沙盒无截图能力，谨慎）或向用户提请产品级裁剪决策。
 
 ## 验证与已知边界
 
@@ -75,6 +83,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 266 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归；932 = 上轮 934 减去随死方法退役的 2 个单测）；受影响集成测试全绿（format_editor_document_audit 14、value_presentation_save 40、column_presentation_dialog_audit 35、column_presentation_dialog_s2_audit 9）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 150 行（见上表）。
 - 第 265 轮：UI 单测 934 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，与 262 轮基线一致）；受影响集成测试二进制全绿（table_data_settings_section_audit 11、widget_editor_drawer_audit 6、memory_section_audit 27）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 持平（见上表）。`select_slot!` 迁移为逐字等价重写，未见回归。
 - 第 264 轮：UI 单测 934 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，与 262 轮基线一致）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 见上表。沙盒事故后编辑重放，行为页三个对话框迁移未见回归。
 - 第 263 轮：host 单测 427/587（152 失败全部为 O_TMPFILE 环境级联，0 真实回归）；host 集成 16/18 二进制绿（2 失败同因）；audit 数字持平。UI 单测与 UI 集成测试本轮未跑（无 UI 代码改动，沿用 262 轮记录：UI 单测 934 通过 + 1 个预存 Linux 环境失败 `connection_page_tests::mounted_rail_routes...`（字体度量，非回归）、受影响集成测试二进制全绿、495 个集成测试文件编译通过）。

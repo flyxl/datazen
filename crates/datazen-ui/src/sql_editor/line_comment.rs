@@ -241,16 +241,8 @@ fn map_selection(selection: &Selection, edits: &[Edit], adding: bool) -> Selecti
             // +1 association of the comment-insert transaction.
             let mapped = if range.from() == range.to() {
                 Sel::caret(from)
-            } else if range.anchor > range.head {
-                Sel {
-                    anchor: to,
-                    head: from,
-                }
             } else {
-                Sel {
-                    anchor: from,
-                    head: to,
-                }
+                Sel::directed(range.anchor > range.head, from, to)
             };
             (at == selection.main_index(), mapped)
         })
@@ -264,17 +256,7 @@ fn map_selection(selection: &Selection, edits: &[Edit], adding: bool) -> Selecti
             if overlaps {
                 let from = last.from();
                 let to = next.to().max(last.to());
-                *last = if next.anchor > next.head {
-                    Sel {
-                        anchor: to,
-                        head: from,
-                    }
-                } else {
-                    Sel {
-                        anchor: from,
-                        head: to,
-                    }
-                };
+                *last = Sel::directed(next.anchor > next.head, from, to);
                 *main_seen |= main;
                 continue;
             }

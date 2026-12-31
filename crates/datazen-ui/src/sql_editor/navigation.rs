@@ -114,17 +114,7 @@ fn merge(mut ranges: Vec<RangeGoal>) -> (Selection, Vec<usize>) {
             let reversed = source.sel.anchor > source.sel.head;
             last.column = source.column;
             last.main |= range.main;
-            last.sel = if reversed {
-                Sel {
-                    anchor: to,
-                    head: from,
-                }
-            } else {
-                Sel {
-                    anchor: from,
-                    head: to,
-                }
-            };
+            last.sel = Sel::directed(reversed, from, to);
         } else {
             merged.push(range);
         }
@@ -325,17 +315,7 @@ impl SqlEditor {
             }) {
                 let from = last.from();
                 let to = last.to().max(next.to());
-                *last = if next.anchor > next.head {
-                    Sel {
-                        anchor: to,
-                        head: from,
-                    }
-                } else {
-                    Sel {
-                        anchor: from,
-                        head: to,
-                    }
-                };
+                *last = Sel::directed(next.anchor > next.head, from, to);
                 *goal = column_at(last.head);
                 *was_main |= main;
             } else {
