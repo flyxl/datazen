@@ -68,6 +68,7 @@ use crate::support::value_presentation::timestamp_contribution::{
 use crate::support::value_presentation::value_presentation_rules::{
     find_first_matching_rule, ValuePresentationRule, ValuePresentationRuleContext,
 };
+use crate::support::value_presentation::timestamp_config::TimestampOptions;
 
 // ---------------------------------------------------------------------------
 // Semantic kinds (via the ported cellTypes layer)
@@ -316,6 +317,22 @@ pub(crate) enum PlanConfig<'a, T> {
     Global,
 }
 
+/// The timestamp rule lookup every plan builder shares: an empty rule
+/// list, a missing contribution, or no match reads as `None` — the plan
+/// falls through to the global config.
+pub(crate) fn timestamp_rule_lookup<'a>(
+    snapshot: &'a ValuePresentationSnapshot,
+    registry: &ValuePresentationRegistry,
+    ctx: &ValuePresentationRuleContext<'_>,
+) -> Option<(&'a str, &'a TimestampOptions)> {
+    if snapshot.rules.is_empty() {
+        return None;
+    }
+    registry.get(TIMESTAMP_CONTRIBUTION_ID)?;
+    let rule = find_first_matching_rule(&snapshot.rules, ctx)?;
+    Some((rule.name.as_str(), &rule.options))
+}
+
 /// Both preview and runtime choose exactly one configuration. A renderer
 /// error is final, even for a matching rule. Never fall through to a lower
 /// priority rule, or present a raw override as a timestamp.
@@ -411,14 +428,7 @@ fn build_one_column_plan(
         context,
         explicit,
         &snapshot.enabled_renderer_ids,
-        |ctx| {
-            if snapshot.rules.is_empty() {
-                return None;
-            }
-            registry.get(TIMESTAMP_CONTRIBUTION_ID)?;
-            let rule = find_first_matching_rule(&snapshot.rules, ctx)?;
-            Some((&rule.name, &rule.options))
-        },
+        |ctx| timestamp_rule_lookup(snapshot, registry, ctx),
         |id, config| {
             let contribution = registry.get(id).ok_or(Status::MissingRenderer)?;
             let config = match config {

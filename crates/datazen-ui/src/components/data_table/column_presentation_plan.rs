@@ -16,7 +16,6 @@ use crate::support::value_presentation::{
     column_presentation as shared, contracts, presentation_plan as runtime,
     registry::ValuePresentationRegistry,
     timestamp_contribution::TIMESTAMP_CONTRIBUTION_CONFIG_VERSION,
-    value_presentation_rules::find_first_matching_rule,
 };
 pub use runtime::{
     fallback_presentation_reason, ColumnPresentationPlan, ColumnPresentationStatus,
@@ -57,6 +56,16 @@ pub fn column_override_key(source: &ColumnSource, column: &str) -> String {
 }
 
 impl ColumnSource {
+    /// The engine's base identity (this source without the column).
+    fn base(&self) -> shared::ColumnSourceBase<'_> {
+        shared::ColumnSourceBase {
+            connection_id: &self.connection_id,
+            database: self.database.as_deref(),
+            namespace: self.namespace.as_deref(),
+            table: &self.table,
+        }
+    }
+
     fn with_column<'a>(&'a self, column: &'a str) -> contracts::ColumnSource<'a> {
         contracts::ColumnSource {
             connection_id: &self.connection_id,
@@ -79,40 +88,24 @@ impl PresentationPlanColumn {
     }
 }
 
-/// 从快照取一列的当前覆盖：无来源（查询结果）或无条目时为 `inherit`。
+/// 从快照取一列的当前覆盖：无来源（查询结果）或无条目时为 `inherit`
+/// （引擎版转发；来源换成本片的 owned 形态）。
 pub fn column_override_from_snapshot(
     snapshot: &ValuePresentationSnapshot,
     source: Option<&ColumnSource>,
     column_name: &str,
 ) -> ColumnPresentationOverride {
-    let Some(source) = source else {
-        return ColumnPresentationOverride::Inherit;
-    };
-    snapshot
-        .overrides
-        .get(&column_override_key(source, column_name))
-        .cloned()
-        .unwrap_or(ColumnPresentationOverride::Inherit)
+    shared::column_override_from_snapshot(snapshot, source.map(|s| s.base()), column_name)
 }
 
 /// 剥离本列覆盖后的快照副本（T09-BUG-001）：键从复制的 overrides
-/// 里删除（不是置 `undefined`），原快照不动；无来源列或本列无条目
-/// 时返回原快照的克隆。
+/// 里删除（不是置 `undefined`），原快照不动（引擎版转发）。
 pub fn snapshot_without_column_override(
     snapshot: &ValuePresentationSnapshot,
     source: Option<&ColumnSource>,
     column_name: &str,
 ) -> ValuePresentationSnapshot {
-    let Some(source) = source else {
-        return snapshot.clone();
-    };
-    let key = column_override_key(source, column_name);
-    if !snapshot.overrides.contains_key(&key) {
-        return snapshot.clone();
-    }
-    let mut stripped = snapshot.clone();
-    stripped.overrides.remove(&key);
-    stripped
+    shared::snapshot_without_column_override(snapshot, source.map(|s| s.base()), column_name)
 }
 
 /// 语义种映射（`resolvePresentationSemanticKind`）：
@@ -193,14 +186,7 @@ pub fn build_column_presentation_plan(
         context,
         explicit,
         &snapshot.enabled_renderer_ids,
-        |ctx| {
-            if snapshot.rules.is_empty() {
-                return None;
-            }
-            registry.get(TIMESTAMP_CONTRIBUTION_ID)?;
-            let rule = find_first_matching_rule(&snapshot.rules, ctx)?;
-            Some((&rule.name, &rule.options))
-        },
+        |ctx| runtime::timestamp_rule_lookup(snapshot, registry, ctx),
         |id, config| {
             let contribution = registry.get(id).ok_or(Status::MissingRenderer)?;
             if id != TIMESTAMP_CONTRIBUTION_ID {

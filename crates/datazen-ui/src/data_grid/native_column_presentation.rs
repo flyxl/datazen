@@ -28,7 +28,6 @@ pub(crate) struct GridColumnPresentation {
     owner: Option<HeaderLease>,
     dialog: crate::components::data_table::column_presentation_dialog_state::ColumnPresentationDialogState,
     pub(super) snapshot: dialog::ValuePresentationSnapshot,
-    runtime_snapshot: Option<crate::support::value_presentation::presentation_plan::ValuePresentationSnapshot>,
     snapshot_revision: u64,
     runtime_plans: ValuePresentationHookState,
     session: ColumnPresentationSession,
@@ -46,7 +45,6 @@ impl Default for GridColumnPresentation {
                 ColumnPresentationDialogConfig::new(String::new()),
             ),
             snapshot: dialog::ValuePresentationSnapshot::default(),
-            runtime_snapshot: None,
             snapshot_revision: 0,
             runtime_plans: ValuePresentationHookState::new(),
             session: ColumnPresentationSession::new(),
@@ -123,15 +121,14 @@ fn refresh_snapshots(state: &mut AppState, stored: &StoredValuePresentationSetti
         &state.column_presentation.session,
         revision,
     );
-    state.column_presentation.snapshot = snapshot.clone();
-    state.column_presentation.runtime_snapshot = Some(snapshot);
+    state.column_presentation.snapshot = snapshot;
     state.column_presentation.snapshot_revision = revision;
 }
 
 pub(crate) fn reconcile_grid_plans(state: &mut AppState) -> bool {
-    let Some(snapshot) = state.column_presentation.runtime_snapshot.clone() else {
-        return false;
-    };
+    // Bootstrap refreshes the snapshot before the first poll, so the
+    // pre-initialize `None` state is unreachable here.
+    let snapshot = state.column_presentation.snapshot.clone();
     let target = target(state);
     let columns = if target.is_some() {
         (0..state.grid.cols)

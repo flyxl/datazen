@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 269 轮
+# Rune 精简交接 · 第 270 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（269）基线与父提交为 `7ae68a743`。下一轮为 270（做下一次 Tauri 0.3.0 对照，需 macOS 实机）。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（270）基线与父提交为 `fff4ef540`。下一轮为 271，第 280 轮做下一次 Tauri 0.3.0 对照（本轮到期，因需 macOS 实机顺延——沙盒为 Linux 无截图能力）。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,23 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 269 轮 | 第 268 轮 | 第 267 轮 |
+| 范围 | 3ce27c4cf1 | 第 270 轮 | 第 269 轮 | 第 268 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,167 | 219,187 | 219,218 |
+| datazen-ui | 318,427 | 219,152 | 219,167 | 219,187 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,665 | 323,685 | 323,716 |
-| 加上其他 crate 的净增量 | 472,278 | 326,097 | 326,117 | 326,148 |
+| 三项合计 | 472,278 | 323,650 | 323,665 | 323,685 |
+| 加上其他 crate 的净增量 | 472,278 | 326,082 | 326,097 | 326,117 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,181 行（30.952%），还需减少 **89,959 行**。两个口径都必须不超过 236,138 行。本轮（269）指标净减 20 行（快照双构建合一 + 网格私有注册中心退役）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,196 行（30.955%），还需减少 **89,944 行**。两个口径都必须不超过 236,138 行。本轮（270）指标净减 15 行（规则查找闭包抽共享 + 覆盖助手转发引擎版 + 双快照字段合一）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 270 轮完成的工作
+
+1. **镜像家族最终收尾**：(a) 两个 `resolve_plan` 调用点（引擎 `build_one_column_plan` 与对话框预览 `build_column_presentation_plan`）的时间戳规则查找闭包（各 8 行）抽为引擎共享 `timestamp_rule_lookup`；(b) 对话框模块的 `column_override_from_snapshot` / `snapshot_without_column_override`（T09-BUG-001 语义的逐行复制）改为引擎版转发（`ColumnSource::base()` 做来源转换，逻辑只存在于引擎一处）；(c) `GridColumnPresentation` 的 `snapshot`/`runtime_snapshot` 双字段合一——bootstrap 在 AppState 构造期就刷新快照，`reconcile` 的 `None` 分支不可达，单一字段直接使用。
+2. **Tauri 0.3.0 对照（第 270 轮节点）顺延**：需 macOS 实机（28 组截图，已迁对话框的基座容器键 `*-body/-message/-message-row/-message-wrap` 为已知新增）。下一节点第 280 轮。
+3. **下一个候选家族（已测量，下轮起评估）**：`StatementResult` 三镜像——chart_view（闭集标量 `StatementCell` 投影，语义不同，慎动）、content_view_drawers_logic（抽屉读取子集 + 自有 `ColumnMeta`）、workflow step_result_utils（React 默认值装配，注释自述偏离）。wire 型 `datazen_ui_api::types::query::StatementResult`（T128 家族）已落地。合并为设计轮：各消费者 cell/列模型不同（StatementCell vs Value vs Option<Value>），预览校验路径也不同（对话框 `validate_timestamp_options` vs 贡献 `validate_config`），需逐个消费方核实语义等价性。
 
 ## 第 269 轮完成的工作
 
@@ -101,6 +107,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 270 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 15 行（见上表）。
 - 第 269 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 20 行（见上表）。
 - 第 268 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog 21、column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、detail_panel_audit 17、column_overrides 35）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 31 行（见上表）。
 - 第 267 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、column_presentation_dialog 35、detail_panel_audit 17——含按共享引擎语义重写的注册中心/正则断言）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 143 行（见上表）。
