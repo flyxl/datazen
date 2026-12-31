@@ -67,10 +67,24 @@ pub(crate) enum ConfirmRecipe {
     /// muted message, no glyph, Enter-activated footer and dismissal (the
     /// history clear's shape).
     Review,
+    /// A compact review dialog: 512 wide with a fit body, the kit's body-size
+    /// muted message, no glyph, a small 32pt footer pair without Enter
+    /// activation (the data-cleanup confirms' shape).
+    CompactReview,
     /// A destructive settings review: 576 wide, a chrome description under
     /// the title, a host-built body, an outline cancel and a solid danger
     /// confirm 36pt tall, both Enter-activated (the tunnel delete's shape).
     SolidReview,
+}
+
+/// The recipe's footer button size: `button::large` except the compact
+/// review's small pair.
+fn footer_button(recipe: ConfirmRecipe, label: &str, variant: ButtonVariant) -> Button {
+    if recipe == ConfirmRecipe::CompactReview {
+        button::small(label, variant)
+    } else {
+        button::large(label, variant)
+    }
 }
 
 /// React `CODE_PREVIEW_MAX_LINES`.
@@ -259,6 +273,10 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                 .open(true)
                 .width(496.0)
                 .fit_body(180.0),
+            ConfirmRecipe::CompactReview => Dialog::new(self.key, self.title)
+                .open(true)
+                .width(512.0)
+                .fit_body(180.0),
             ConfirmRecipe::SolidReview => Dialog::new(self.key, self.title)
                 .open(true)
                 .width(576.0)
@@ -293,7 +311,8 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         // Footer: ghost cancel + danger/submit confirm (React h-8 px-3 text-xs);
         // the review recipes keep their own button pair and Enter contract.
         let cancel_label = self.cancel_label.unwrap_or_else(|| t("common.cancel"));
-        let mut cancel = button::large(
+        let mut cancel = footer_button(
+            self.recipe,
             cancel_label,
             if self.recipe == ConfirmRecipe::SolidReview {
                 ButtonVariant::Outline
@@ -309,6 +328,8 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             desktop_footer_button(cancel, &cancel_label, k)
         } else if self.recipe == ConfirmRecipe::SolidReview {
             cancel.build(k).h(36.0)
+        } else if self.recipe == ConfirmRecipe::CompactReview {
+            cancel.build(k).h(32.0)
         } else {
             cancel.build(k)
         };
@@ -326,10 +347,13 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
         dialog = dialog.footer(cancel);
 
         let confirm_label = self.confirm_label.unwrap_or_else(|| t("common.confirm"));
-        let mut confirm = button::large(
+        let mut confirm = footer_button(
+            self.recipe,
             confirm_label,
             match self.recipe {
-                ConfirmRecipe::Review | ConfirmRecipe::SolidReview => ButtonVariant::Danger,
+                ConfirmRecipe::Review | ConfirmRecipe::CompactReview | ConfirmRecipe::SolidReview => {
+                    ButtonVariant::Danger
+                }
                 _ => match self.kind {
                     ConfirmKind::Warning => ButtonVariant::Danger,
                     ConfirmKind::Info if desktop_style => ButtonVariant::Neutral,
@@ -348,6 +372,8 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             desktop_footer_button(confirm, &confirm_label, &crate::ui::kit::primary_kit(dark))
         } else if self.recipe == ConfirmRecipe::SolidReview {
             confirm.build(&solid_danger(k)).h(36.0)
+        } else if self.recipe == ConfirmRecipe::CompactReview {
+            confirm.build(k).h(32.0)
         } else {
             confirm.build(k)
         };
@@ -395,7 +421,10 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
             if desktop_style {
                 message_row = message_row.gap(12.0).items_start();
             }
-            let review = matches!(self.recipe, ConfirmRecipe::Review | ConfirmRecipe::SolidReview);
+            let review = matches!(
+                self.recipe,
+                ConfirmRecipe::Review | ConfirmRecipe::CompactReview | ConfirmRecipe::SolidReview
+            );
             if self.kind == ConfirmKind::Warning && !review {
                 let glyph = icon(
                     &ICON_ALERT_TRIANGLE,
@@ -419,7 +448,7 @@ impl<'a, S: 'static> ConfirmDialog<'a, S> {
                 .color(k.c.text_muted);
             message_row = message_row.child(match (desktop_style, self.recipe) {
                 (true, _) => message.flex_width().wrap(),
-                (false, ConfirmRecipe::Review) => message.w_full().wrap(),
+                (false, ConfirmRecipe::Review | ConfirmRecipe::CompactReview) => message.w_full().wrap(),
                 _ => message,
             });
         if let Some(badge) = self.badge {

@@ -9,7 +9,12 @@ use rune::{Key, KeyEvent, Mods, TextEdit};
 use super::setting_hint::SettingHint;
 use super::settings_ui::{plain_title, setting_row};
 use crate::state_def::AppState;
-use crate::ui::{dialog::Dialog, field::TextField, kit::kit, toggle::Checkbox};
+use crate::ui::{
+    confirm_dialog::{ConfirmDialog, ConfirmKind, ConfirmRecipe},
+    field::TextField,
+    kit::kit,
+    toggle::Checkbox,
+};
 
 const PRESETS: [(u32, &str); 3] = [
     (7, "settings.dataCleanup.preset7"),
@@ -18,7 +23,6 @@ const PRESETS: [(u32, &str); 3] = [
 ];
 const LABEL: TextStyle = crate::ui::typography::BODY;
 const CAPTION: TextStyle = crate::ui::typography::SMALL;
-const CLEANUP_CONFIRM_WIDTH: f32 = 512.0;
 
 mod choices;
 mod retention;
@@ -188,19 +192,6 @@ fn step_custom_on_key(state: &mut AppState, event: &KeyEvent) -> bool {
     form.mode = Mode::Custom;
     form.feedback = None;
     true
-}
-
-fn control(
-    k: &Kit,
-    key: &str,
-    label: &str,
-    variant: ButtonVariant,
-    press: impl Fn(&mut AppState) + 'static,
-) -> El {
-    button::small(label, variant)
-        .on_press(press)
-        .build_keyed(k, key)
-        .h(32.0)
 }
 
 /// The native cleanup card, mounted in the migrated shared Behavior section.
@@ -427,7 +418,6 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let epoch = *epoch;
-    let k = kit(dark);
     let (message, accept_label) = match plan {
         Plan::Before(cutoff) => (
             t("settings.nativeRetention.confirm").replace("{cutoff}", cutoff),
@@ -438,35 +428,23 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             t("settings.dataCleanup.clearAll"),
         ),
     };
-    Dialog::new(
+    // The compact-review recipe keeps this dialog's own geometry, message
+    // style and small footer pair; every key survives the move.
+    ConfirmDialog::<AppState>::new(
         "data-cleanup-workflow-confirm",
         t("settings.dataCleanup.confirmTitle"),
+        &message,
     )
-    .open_at(epoch)
-    .width(CLEANUP_CONFIRM_WIDTH)
-    .fit_body(180.0)
-    .on_close(move |s: &mut AppState| answer(s, epoch, false))
-    .child(
-        k.muted_text(message, LABEL)
-            .key("data-cleanup-workflow-confirm-message")
-            .w_full()
-            .wrap(),
-    )
-    .footer(control(
-        k,
-        "data-cleanup-workflow-cancel",
-        t("common.cancel"),
-        ButtonVariant::Ghost,
-        move |s: &mut AppState| answer(s, epoch, false),
-    ))
-    .footer(control(
-        k,
-        "data-cleanup-workflow-accept",
-        accept_label,
-        ButtonVariant::Danger,
-        move |s: &mut AppState| answer(s, epoch, true),
-    ))
-    .build(k, layer);
+    .recipe(ConfirmRecipe::CompactReview)
+    .open_epoch(epoch)
+    .kind(ConfirmKind::Info)
+    .message_style(LABEL)
+    .message_key("data-cleanup-workflow-confirm-message".to_owned())
+    .footer_keys("data-cleanup-workflow-cancel", "data-cleanup-workflow-accept")
+    .confirm_label(accept_label)
+    .on_cancel_tx(move |s: &mut AppState, _| answer(s, epoch, false))
+    .on_confirm_tx(move |s: &mut AppState, _| answer(s, epoch, true))
+    .build(dark, layer);
 }
 
 #[cfg(test)]

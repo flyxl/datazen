@@ -1,9 +1,14 @@
-use super::super::{control, setting_row, Dialog, CAPTION, CLEANUP_CONFIRM_WIDTH, LABEL, PRESETS};
+use super::super::{setting_row, CAPTION, LABEL, PRESETS};
 use super::{AppState, Feedback, Mode, Phase, Scope, StoreResult, Surface, CANCEL, REVIEW};
 use crate::ui::prelude::*;
 use crate::{
     i18n::t,
-    ui::{dialog::focused_enter, field::TextField, kit::kit},
+    ui::{
+        confirm_dialog::{ConfirmDialog, ConfirmKind, ConfirmRecipe},
+        dialog::focused_enter,
+        field::TextField,
+        kit::kit,
+    },
 };
 
 // Both sets of existing localization keys are static, including the fallback text.
@@ -218,7 +223,6 @@ impl Scope {
             return;
         };
         let owner = preview.owner;
-        let k = kit(dark);
         let message = match &preview.cutoff {
             Some(cutoff) => label!(self, "confirmBefore").replace("{cutoff}", cutoff),
             None => label!(self, "confirmAll").to_owned(),
@@ -226,69 +230,47 @@ impl Scope {
         match self {
             Self::Query => {
                 let message = message.replace("{count}", &preview.query_count.to_string());
-                Dialog::new(
+                // The compact-review recipe keeps this dialog's own geometry,
+                // message style and small footer pair; keys survive the move.
+                ConfirmDialog::<AppState>::new(
                     "data-cleanup-query-confirm",
                     t("settings.dataCleanup.confirmTitle"),
+                    &message,
                 )
-                .open_at(owner.operation_serial)
-                .width(CLEANUP_CONFIRM_WIDTH)
-                .fit_body(180.0)
-                .on_close(move |s: &mut AppState| self.answer(s, owner, false, None))
-                .child(
-                    k.muted_text(message, LABEL)
-                        .key("data-cleanup-query-confirm-message")
-                        .w_full()
-                        .wrap(),
-                )
-                .footer(control(
-                    k,
-                    "data-cleanup-query-cancel",
-                    t("common.cancel"),
-                    ButtonVariant::Ghost,
-                    move |s: &mut AppState| self.answer(s, owner, false, None),
-                ))
-                .footer(control(
-                    k,
-                    "data-cleanup-query-accept",
-                    t("settings.nativeQueryRetention.delete"),
-                    ButtonVariant::Danger,
-                    move |s: &mut AppState| self.answer(s, owner, true, None),
-                ))
-                .build(k, layer);
+                .recipe(ConfirmRecipe::CompactReview)
+                .open_epoch(owner.operation_serial)
+                .kind(ConfirmKind::Info)
+                .message_style(LABEL)
+                .message_key("data-cleanup-query-confirm-message".to_owned())
+                .footer_keys("data-cleanup-query-cancel", "data-cleanup-query-accept")
+                .confirm_label(t("settings.nativeQueryRetention.delete"))
+                .on_cancel_tx(move |s: &mut AppState, _| self.answer(s, owner, false, None))
+                .on_confirm_tx(move |s: &mut AppState, _| self.answer(s, owner, true, None))
+                .build(dark, layer);
             }
             Self::Combined => {
                 let message = message
                     .replace("{query}", &preview.query_count.to_string())
                     .replace("{workflow}", &preview.workflow_count.to_string());
-                let cancel = button::small(t("common.cancel"), ButtonVariant::Ghost)
-                    .on_press(move |s: &mut AppState, tx: &mut rune::Tx| {
-                        self.answer(s, owner, false, Some(tx))
-                    })
-                    .build_keyed(k, CANCEL)
-                    .h(32.0);
-                Dialog::new(
+                // The compact-review recipe keeps this dialog's own geometry,
+                // message style and small footer pair; keys survive the move.
+                ConfirmDialog::<AppState>::new(
                     "data-cleanup-both-confirm",
                     t("settings.dataCleanup.confirmTitle"),
+                    &message,
                 )
-                .open_at(owner.operation_serial)
-                .width(CLEANUP_CONFIRM_WIDTH)
-                .fit_body(180.0)
-                .on_close_tx(move |s: &mut AppState, tx| self.answer(s, owner, false, Some(tx)))
-                .child(
-                    k.muted_text(message, LABEL)
-                        .key("data-cleanup-both-confirm-message")
-                        .w_full()
-                        .wrap(),
-                )
-                .footer(cancel)
-                .footer(control(
-                    k,
-                    "data-cleanup-both-accept",
-                    t("settings.nativeCombinedRetention.delete"),
-                    ButtonVariant::Danger,
-                    move |s: &mut AppState| self.answer(s, owner, true, None),
-                ))
-                .build(k, layer);
+                .recipe(ConfirmRecipe::CompactReview)
+                .open_epoch(owner.operation_serial)
+                .kind(ConfirmKind::Info)
+                .message_style(LABEL)
+                .message_key("data-cleanup-both-confirm-message".to_owned())
+                .footer_keys(CANCEL, "data-cleanup-both-accept")
+                .confirm_label(t("settings.nativeCombinedRetention.delete"))
+                .on_cancel_tx(move |s: &mut AppState, tx| {
+                    self.answer(s, owner, false, Some(tx))
+                })
+                .on_confirm_tx(move |s: &mut AppState, _| self.answer(s, owner, true, None))
+                .build(dark, layer);
             }
         }
     }
