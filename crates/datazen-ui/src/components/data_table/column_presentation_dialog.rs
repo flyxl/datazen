@@ -78,7 +78,7 @@ pub struct ValuePresentationSnapshot {
     pub configs: HashMap<String, VersionedPresentationConfig>,
     pub enabled_renderer_ids: Vec<String>,
     pub overrides: HashMap<String, ColumnPresentationOverride>,
-    pub rules: Vec<super::column_presentation_rules::ValuePresentationRule>,
+    pub rules: Vec<crate::support::value_presentation::value_presentation_rules::ValuePresentationRule>,
 }
 
 // ---------------------------------------------------------------------------

@@ -69,7 +69,7 @@ use super::column_presentation_dialog_state::{
     DISPLAY_IANA_PLACEHOLDER,
 };
 use super::column_presentation_plan::{ColumnPresentationPreview, TimestampPresenter};
-use super::column_presentation_rules::ValuePresentationRegistry;
+use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::ui::banner::{Banner, BannerVariant};
 use crate::ui::dialog::Dialog;
 use crate::ui::toggle::{RadioGroup, RadioItem};

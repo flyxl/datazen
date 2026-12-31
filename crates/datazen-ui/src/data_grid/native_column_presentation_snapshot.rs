@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use crate::components::data_table::column_presentation_dialog as dialog;
 use crate::components::data_table::column_presentation_plan as dialog_plan;
-use crate::components::data_table::column_presentation_rules as dialog_rules;
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts as runtime;
 use crate::support::value_presentation::settings::{
@@ -14,6 +13,7 @@ use crate::support::value_presentation::settings::{
 use crate::support::value_presentation::timestamp_contribution::{
     timestamp_contribution, versioned_config,
 };
+#[cfg(test)]
 use crate::support::value_presentation::value_presentation_rules as runtime_rules;
 
 use crate::AppState;
@@ -49,7 +49,7 @@ pub(super) fn build(
         })
         .collect::<HashMap<_, _>>();
     let overrides = merged.overrides.into_iter().collect();
-    let rules = merged.rules.iter().filter_map(component_rule).collect();
+    let rules = merged.rules;
 
     dialog::ValuePresentationSnapshot {
         revision: merged.revision,
@@ -59,46 +59,6 @@ pub(super) fn build(
         overrides,
         rules,
     }
-}
-
-fn component_pattern(
-    value: &runtime_rules::ValuePresentationNamePattern,
-) -> dialog_rules::ValuePresentationNamePattern {
-    match value {
-        runtime_rules::ValuePresentationNamePattern::Exact { value } => {
-            dialog_rules::ValuePresentationNamePattern::Exact(value.clone())
-        }
-        runtime_rules::ValuePresentationNamePattern::Regex { source, flags } => {
-            dialog_rules::ValuePresentationNamePattern::Regex {
-                source: source.clone(),
-                flags: flags.clone(),
-            }
-        }
-    }
-}
-
-fn component_rule(
-    rule: &runtime_rules::ValuePresentationRule,
-) -> Option<dialog_rules::ValuePresentationRule> {
-    let options_json = serde_json::to_value(&rule.options).ok()?;
-    let options = dialog::validate_timestamp_options(&options_json).ok()?;
-    Some(dialog_rules::ValuePresentationRule {
-        name: rule.name.clone(),
-        enabled: rule.enabled,
-        match_: dialog_rules::ValuePresentationRuleMatch {
-            connection_id: rule.r#match.connection_id.clone(),
-            database: rule.r#match.database.clone(),
-            namespace: rule.r#match.namespace.clone(),
-            table: rule.r#match.table.as_ref().map(component_pattern),
-            column: rule.r#match.column.as_ref().map(component_pattern),
-            database_type_name: rule
-                .r#match
-                .database_type_name
-                .as_ref()
-                .map(component_pattern),
-        },
-        options,
-    })
 }
 
 pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {
@@ -125,8 +85,12 @@ pub(super) fn is_known_time_zone(name: &str) -> bool {
     crate::support::value_presentation::temporal_math::is_valid_time_zone_name(name)
 }
 
-pub(super) fn default_registry() -> dialog_rules::ValuePresentationRegistry {
-    dialog_rules::ValuePresentationRegistry::with_timestamp()
+/// The grid's own registry: the shared engine with the bundled timestamp
+/// contribution pre-registered (a fresh registry rejects nothing).
+pub(super) fn default_registry() -> crate::support::value_presentation::registry::ValuePresentationRegistry {
+    let mut registry = crate::support::value_presentation::registry::ValuePresentationRegistry::new();
+    let _ = registry.register(timestamp_contribution());
+    registry
 }
 
 #[cfg(test)]
@@ -191,14 +155,6 @@ mod tests {
                 value: "TEXT".into(),
             }),
         };
-        let preview = dialog_rules::ValuePresentationRuleMatch {
-            connection_id: rule.connection_id.clone(),
-            database: rule.database.clone(),
-            namespace: rule.namespace.clone(),
-            table: rule.table.as_ref().map(component_pattern),
-            column: rule.column.as_ref().map(component_pattern),
-            database_type_name: rule.database_type_name.as_ref().map(component_pattern),
-        };
         let ctx = ValuePresentationRuleContext {
             connection_id: Some("local"),
             database: Some("db"),
@@ -250,21 +206,15 @@ mod tests {
                 rule.matches(&context, runtime_rules::match_name_pattern),
                 expected
             );
-            assert_eq!(
-                preview.matches(&context, dialog_rules::match_name_pattern),
-                expected
-            );
         }
     }
 
     #[test]
-    fn shared_conditions_preserve_each_regex_engine() {
+    fn the_shared_engine_folds_unicode_case_in_regex_flags() {
         let pattern = runtime_rules::ValuePresentationNamePattern::Regex {
             source: "^é$".into(),
             flags: Some("i".into()),
         };
-        let preview = component_pattern(&pattern);
         assert!(runtime_rules::match_name_pattern(&pattern, "É"));
-        assert!(!dialog_rules::match_name_pattern(&preview, "É"));
     }
 }

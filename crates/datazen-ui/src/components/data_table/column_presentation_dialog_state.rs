@@ -76,7 +76,7 @@ use super::column_presentation_plan::{
     snapshot_without_column_override, ColumnPresentationPlan, ColumnPresentationPreview,
     ColumnSource, PresentationPlanColumn, PresentationValue, TimestampPresenter,
 };
-use super::column_presentation_rules::ValuePresentationRegistry;
+use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::i18n::t;
 use crate::support::cell_types::CellTypeHints;
 

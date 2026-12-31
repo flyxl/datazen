@@ -10,13 +10,13 @@ use super::column_presentation_dialog::{
     validate_timestamp_options, ColumnPresentationOverride, PresentationSemanticKind,
     TimestampOptions, ValuePresentationSnapshot, TIMESTAMP_CONTRIBUTION_ID,
 };
-use super::column_presentation_rules::{
-    find_first_matching_rule, ValuePresentationRegistry, TIMESTAMP_CONTRIBUTION_CONFIG_VERSION,
-};
 use crate::support::cell_types::{resolve_cell_type, CellTypeHints};
 use crate::support::formatters::number_text;
 use crate::support::value_presentation::{
     column_presentation as shared, contracts, presentation_plan as runtime,
+    registry::ValuePresentationRegistry,
+    timestamp_contribution::TIMESTAMP_CONTRIBUTION_CONFIG_VERSION,
+    value_presentation_rules::find_first_matching_rule,
 };
 pub use runtime::{
     fallback_presentation_reason, ColumnPresentationPlan, ColumnPresentationStatus,
@@ -208,7 +208,7 @@ pub fn build_column_presentation_plan(
             }
             if !matches!(config, PlanConfig::Global) {
                 debug_assert_eq!(
-                    contribution.config_version,
+                    contribution.config_version(),
                     TIMESTAMP_CONTRIBUTION_CONFIG_VERSION
                 );
             }
@@ -219,7 +219,7 @@ pub fn build_column_presentation_plan(
                 PlanConfig::Custom(options) => validate(options)?,
                 PlanConfig::Global => {
                     let config = snapshot.configs.get(id).ok_or(Status::MissingConfig)?;
-                    if config.config_version != contribution.config_version {
+                    if config.config_version != u64::from(contribution.config_version()) {
                         return Err(Status::InvalidConfig);
                     }
                     validate(&config.config)?

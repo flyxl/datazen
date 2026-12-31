@@ -11,7 +11,7 @@ use crate::components::data_table::column_presentation_dialog_state::{
 };
 use crate::components::data_table::column_presentation_dialog_view::ColumnPresentationDialog;
 use crate::components::data_table::column_presentation_plan::ColumnSource;
-use crate::components::data_table::column_presentation_rules::ValuePresentationRegistry;
+use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::hooks::use_value_presentation::{SourceIdentity, ValuePresentationHookState};
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts::PresentationResult;

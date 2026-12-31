@@ -139,7 +139,7 @@ impl<P> RuleConditions<P> {
 }
 
 /// One global rule: name, enabled switch, match conditions, options.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ValuePresentationRule {
     pub name: String,
     pub enabled: bool,

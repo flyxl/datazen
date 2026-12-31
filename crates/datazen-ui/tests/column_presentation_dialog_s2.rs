@@ -1,6 +1,6 @@
 //! T054-S2 coder tests: `ColumnPresentationDialog` 的对话框组件 +
 //! 状态 + 保存/开启接线 + 渲染（`column_presentation_plan.rs`、
-//! `column_presentation_rules.rs`、`column_presentation_dialog_state.rs`、
+//! `column_presentation_dialog_state.rs`、
 //! `column_presentation_dialog_view.rs`）。
 //!
 //! 覆盖：语义种、来源键与快照剥离、样本、规则匹配、计划决策顺序、
@@ -43,10 +43,11 @@ use datazen_ui::components::data_table::column_presentation_plan::{
     ColumnSource, PresentationEnvironment, PresentationPlanColumn, PresentationResult,
     PresentationValue, TimestampPresenter,
 };
-use datazen_ui::components::data_table::column_presentation_rules::{
+use datazen_ui::support::value_presentation::registry::ValuePresentationRegistry;
+use datazen_ui::support::value_presentation::value_presentation_rules::{
     find_first_matching_rule, match_name_pattern, match_value_presentation_rule,
-    ValuePresentationContribution, ValuePresentationNamePattern, ValuePresentationRegistry,
-    ValuePresentationRule, ValuePresentationRuleContext, ValuePresentationRuleMatch,
+    ValuePresentationNamePattern, ValuePresentationRule, ValuePresentationRuleContext,
+    ValuePresentationRuleMatch,
 };
 use datazen_ui::i18n::t;
 use datazen_ui::support::formatters::format_timestamp;
@@ -143,8 +144,8 @@ fn rule_unix_ms() -> ValuePresentationRule {
     ValuePresentationRule {
         name: "unix-ms".to_owned(),
         enabled: true,
-        match_: ValuePresentationRuleMatch {
-            column: Some(ValuePresentationNamePattern::Exact("epoch_ms".to_owned())),
+        r#match: ValuePresentationRuleMatch {
+            column: Some(ValuePresentationNamePattern::Exact { value: "epoch_ms".to_owned() }),
             ..ValuePresentationRuleMatch::default()
         },
         options: valid_unix_ms_options(),
@@ -152,7 +153,13 @@ fn rule_unix_ms() -> ValuePresentationRule {
 }
 
 fn registry_with_timestamp() -> ValuePresentationRegistry {
-    ValuePresentationRegistry::with_timestamp()
+    let mut registry = ValuePresentationRegistry::new();
+    registry
+        .register(
+            datazen_ui::support::value_presentation::timestamp_contribution::timestamp_contribution(),
+        )
+        .expect("register the bundled timestamp contribution");
+    registry
 }
 
 /// 测试桩 presenter：只证接线，不冒充时间引擎。unix 秒/毫秒数字与
@@ -438,11 +445,11 @@ fn rule_matching_exact_regex_and_conditions() {
         database_type_name: Some("bigint"),
     };
     assert!(match_name_pattern(
-        &ValuePresentationNamePattern::Exact("epoch_ms".to_owned()),
+        &ValuePresentationNamePattern::Exact { value: "epoch_ms".to_owned() },
         "epoch_ms"
     ));
     assert!(!match_name_pattern(
-        &ValuePresentationNamePattern::Exact("epoch_ms".to_owned()),
+        &ValuePresentationNamePattern::Exact { value: "epoch_ms".to_owned() },
         "epoch_s"
     ));
     assert!(match_name_pattern(
@@ -459,18 +466,11 @@ fn rule_matching_exact_regex_and_conditions() {
         },
         "created_ms"
     ));
-    // `i` 只折叠 ASCII 大小写；非法 flags 按不匹配。
+    // `i` 折叠大小写（共享引擎为 Unicode 折叠）。
     assert!(match_name_pattern(
         &ValuePresentationNamePattern::Regex {
             source: "^EPOCH_.*".to_owned(),
             flags: Some("i".to_owned()),
-        },
-        "epoch_ms"
-    ));
-    assert!(!match_name_pattern(
-        &ValuePresentationNamePattern::Regex {
-            source: "^epoch_.*".to_owned(),
-            flags: Some("g".to_owned()),
         },
         "epoch_ms"
     ));
@@ -490,8 +490,8 @@ fn rule_matching_exact_regex_and_conditions() {
     let table_rule = ValuePresentationRule {
         name: "t".to_owned(),
         enabled: true,
-        match_: ValuePresentationRuleMatch {
-            table: Some(ValuePresentationNamePattern::Exact("orders".to_owned())),
+        r#match: ValuePresentationRuleMatch {
+            table: Some(ValuePresentationNamePattern::Exact { value: "orders".to_owned() }),
             ..ValuePresentationRuleMatch::default()
         },
         options: valid_unix_ms_options(),
@@ -524,15 +524,25 @@ fn first_matching_rule_skips_disabled_and_takes_first() {
 }
 
 #[test]
-fn registry_register_is_idempotent_and_unregister_bumps_revision() {
+fn registry_register_rejects_duplicates_and_unregister_bumps_revision() {
     let mut registry = ValuePresentationRegistry::new();
     assert_eq!(registry.revision(), 0);
     assert!(registry.get(TIMESTAMP_CONTRIBUTION_ID).is_none());
-    registry.register(ValuePresentationContribution::timestamp());
+    registry
+        .register(
+            datazen_ui::support::value_presentation::timestamp_contribution::timestamp_contribution(),
+        )
+        .expect("register the bundled timestamp contribution");
     assert_eq!(registry.revision(), 1);
     assert!(registry.get(TIMESTAMP_CONTRIBUTION_ID).is_some());
-    // 重复注册幂等：不重复、不动 revision。
-    registry.register(ValuePresentationContribution::timestamp());
+    // 重复注册被拒：一个 id 只允许一个在场贡献，绝不覆盖。
+    assert!(
+        registry
+            .register(
+                datazen_ui::support::value_presentation::timestamp_contribution::timestamp_contribution(),
+            )
+            .is_err()
+    );
     assert_eq!(registry.revision(), 1);
     // 注销不在场的贡献不动 revision；在场的删掉并 +1。
     registry.unregister("datazen.nope");
@@ -555,13 +565,13 @@ fn rule_matching_checks_every_condition() {
     let full = ValuePresentationRule {
         name: "full".to_owned(),
         enabled: true,
-        match_: ValuePresentationRuleMatch {
+        r#match: ValuePresentationRuleMatch {
             connection_id: Some("conn-1".to_owned()),
             database: Some("shop".to_owned()),
             namespace: Some("public".to_owned()),
-            table: Some(ValuePresentationNamePattern::Exact("orders".to_owned())),
-            column: Some(ValuePresentationNamePattern::Exact("epoch_ms".to_owned())),
-            database_type_name: Some(ValuePresentationNamePattern::Exact("bigint".to_owned())),
+            table: Some(ValuePresentationNamePattern::Exact { value: "orders".to_owned() }),
+            column: Some(ValuePresentationNamePattern::Exact { value: "epoch_ms".to_owned() }),
+            database_type_name: Some(ValuePresentationNamePattern::Exact { value: "bigint".to_owned() }),
         },
         options: valid_unix_ms_options(),
     };

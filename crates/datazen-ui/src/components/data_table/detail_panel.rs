@@ -90,7 +90,7 @@ use super::column_presentation_plan::{
     build_column_presentation_plan, ColumnSource, PresentationPlanColumn, PresentationResult,
     TimestampPresenter,
 };
-use super::column_presentation_rules::ValuePresentationRegistry;
+use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use super::quick_look_dialog::{is_blob_type, is_json_value, pretty_json};
 use super::table_header::Column;
 use crate::icons::{ICON_MAXIMIZE_2, ICON_SEARCH, ICON_X};

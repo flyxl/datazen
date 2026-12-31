@@ -15,7 +15,8 @@ use datazen_ui::components::data_table::column_presentation_dialog_state::{
     ColumnPresentationDialogConfig, ColumnPresentationDialogState,
 };
 use datazen_ui::components::data_table::column_presentation_plan::ColumnSource;
-use datazen_ui::components::data_table::column_presentation_rules::ValuePresentationRegistry;
+use std::rc::Rc;
+use datazen_ui::support::value_presentation::registry::ValuePresentationRegistry;
 use datazen_ui::components::data_table::detail_panel::{
     blob_line, commit_field_edit, editing_rows_text, filtered_columns, FieldCommit,
 };
@@ -39,7 +40,7 @@ struct Scene {
     presentations: Vec<String>,
     dialog: ColumnPresentationDialogState,
     snapshot: ValuePresentationSnapshot,
-    registry: ValuePresentationRegistry,
+    registry: Rc<ValuePresentationRegistry>,
 }
 
 fn scene(columns: Vec<Column>, row: Option<Value>) -> Scene {
@@ -63,7 +64,7 @@ fn scene(columns: Vec<Column>, row: Option<Value>) -> Scene {
             has_on_enable_time_display: false,
         }),
         snapshot: ValuePresentationSnapshot::default(),
-        registry: ValuePresentationRegistry::new(),
+        registry: Rc::new(ValuePresentationRegistry::new()),
     }
 }
 

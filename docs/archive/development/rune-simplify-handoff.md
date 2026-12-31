@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 266 轮
+# Rune 精简交接 · 第 267 轮
 
-交接日期为 2026-12-31。分支为 `refactor/rune-simplify`，本轮（266）基线与父提交为 `4861e4d53`。下一轮为 267，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2026-12-31。分支为 `refactor/rune-simplify`，本轮（267）基线与父提交为 `62c3af068`。下一轮为 268，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,24 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 266 轮 | 第 265 轮 | 第 264 轮 |
+| 范围 | 3ce27c4cf1 | 第 267 轮 | 第 266 轮 | 第 265 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,361 | 219,511 | 219,509 |
+| datazen-ui | 318,427 | 219,218 | 219,361 | 219,511 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,859 | 324,009 | 324,009 |
-| 加上其他 crate 的净增量 | 472,278 | 326,291 | 326,441 | 326,441 |
+| 三项合计 | 472,278 | 323,716 | 323,859 | 324,009 |
+| 加上其他 crate 的净增量 | 472,278 | 326,148 | 326,291 | 326,441 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 145,987 行（30.911%），还需减少 **90,153 行**。两个口径都必须不超过 236,138 行。本轮（266）指标净减 150 行（死代码同步格式化路径退役 + Sel::directed 四处 + problems_summary 六处）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,130 行（30.942%），还需减少 **90,010 行**。两个口径都必须不超过 236,138 行。本轮（267）指标净减 143 行（T054-S2 列呈现迷你镜像退役，对话框预览改用共享引擎）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 267 轮完成的工作
+
+1. **T054-S2 列呈现迷你镜像退役**（`components/data_table/column_presentation_rules.rs`，205 行整文件删除）。它是 T054 阶段对 React `valuePresentationRegistry` + `valuePresentationRules` 的"最小镜像"，其注释自己标注"残余差异（T293 复核时再看）"——而 T293 的完整移植（`support/value_presentation/{registry,value_presentation_rules}.rs`）早已落地。六个消费方全部改用共享引擎：对话框快照的 `rules` 字段、`column_presentation_plan` 的 `find_first_matching_rule`/注册中心/`TIMESTAMP_CONTRIBUTION_CONFIG_VERSION`（u32，快照侧 u64 由 `u64::from` 收口）、`detail_panel`/`dialog_view`/`dialog_state`/`native_column_presentation` 的注册中心类型、桥接文件里 support→dialog 的规则转换器（~40 行）删除。
+2. **一处真实的行为修正（记录在案）**：此前对话框预览用镜像的 ASCII-only bytes 引擎匹配规则，而运行时用共享引擎的 Unicode 语义——同一规则两者可以对同一列给出不同答案（预览会"说谎"）。现在预览与运行时同一个引擎（`\d`/`\w` Unicode 感知、`i` 折叠 Unicode 大小写）；原"两引擎各自保留"的分歧测试改为一致性测试。另两处语义差异：共享注册中心重复注册返回错误而非幂等忽略（生产不可达——只有内置时间贡献注册）、未知 regex flag 在匹配层不再拒绝（验证层在输入时已拒绝）。
+3. **`ValuePresentationRule` 补 `Eq`**（字段全部 Eq-able，`RuleConditions` 本就带 Eq），使对话框快照的原有 `Eq` derive 保持成立。
+4. **环境**：沙盒再次回收（工具链丢失，`target/` 幸存）；用 rsproxy 重装 rustc 1.101.0（与缓存工件精确匹配，免全量重建）+ 重建 config/env.sh/ct 包装器；回收还清掉了 cargo registry 缓存，`cargo metadata`（两个 node 门禁内部调用）首次触发全量重下——磁盘一度写满，清理后门禁复绿。
 
 ## 第 266 轮完成的工作
 
@@ -83,6 +90,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 267 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、column_presentation_dialog 35、detail_panel_audit 17——含按共享引擎语义重写的注册中心/正则断言）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 143 行（见上表）。
 - 第 266 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归；932 = 上轮 934 减去随死方法退役的 2 个单测）；受影响集成测试全绿（format_editor_document_audit 14、value_presentation_save 40、column_presentation_dialog_audit 35、column_presentation_dialog_s2_audit 9）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 150 行（见上表）。
 - 第 265 轮：UI 单测 934 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，与 262 轮基线一致）；受影响集成测试二进制全绿（table_data_settings_section_audit 11、widget_editor_drawer_audit 6、memory_section_audit 27）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 持平（见上表）。`select_slot!` 迁移为逐字等价重写，未见回归。
 - 第 264 轮：UI 单测 934 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，与 262 轮基线一致）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 见上表。沙盒事故后编辑重放，行为页三个对话框迁移未见回归。

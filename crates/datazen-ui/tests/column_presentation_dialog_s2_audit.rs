@@ -48,10 +48,11 @@ use datazen_ui::components::data_table::column_presentation_plan::{
     ColumnSource, PresentationEnvironment, PresentationPlanColumn, PresentationResult,
     PresentationValue, TimestampPresenter,
 };
-use datazen_ui::components::data_table::column_presentation_rules::{
-    find_first_matching_rule, match_name_pattern, ValuePresentationContribution,
-    ValuePresentationNamePattern, ValuePresentationRegistry, ValuePresentationRule,
-    ValuePresentationRuleContext, ValuePresentationRuleMatch,
+use datazen_ui::support::value_presentation::contracts::ValuePresentationContribution;
+use datazen_ui::support::value_presentation::registry::ValuePresentationRegistry;
+use datazen_ui::support::value_presentation::value_presentation_rules::{
+    find_first_matching_rule, match_name_pattern, ValuePresentationNamePattern,
+    ValuePresentationRule, ValuePresentationRuleContext, ValuePresentationRuleMatch,
 };
 use datazen_ui::i18n::t;
 use datazen_ui::ui::kit::kit;
@@ -157,8 +158,10 @@ fn rule_created_unix_seconds() -> ValuePresentationRule {
     ValuePresentationRule {
         name: "created-unix-seconds".to_owned(),
         enabled: true,
-        match_: ValuePresentationRuleMatch {
-            column: Some(ValuePresentationNamePattern::Exact("created_at".to_owned())),
+        r#match: ValuePresentationRuleMatch {
+            column: Some(ValuePresentationNamePattern::Exact {
+                value: "created_at".to_owned(),
+            }),
             ..ValuePresentationRuleMatch::default()
         },
         options: unix_seconds_options(),
@@ -198,7 +201,39 @@ impl Recorder {
 }
 
 fn registry() -> ValuePresentationRegistry {
-    ValuePresentationRegistry::with_timestamp()
+    let mut registry = ValuePresentationRegistry::new();
+    registry
+        .register(datazen_ui::support::value_presentation::timestamp_contribution::timestamp_contribution())
+        .expect("register the bundled timestamp contribution");
+    registry
+}
+
+/// A second (non-timestamp) contribution for the unknown-renderer path:
+/// only the id and version matter to the dialog.
+struct OtherRenderer;
+
+impl ValuePresentationContribution for OtherRenderer {
+    fn id(&self) -> &str {
+        "other.renderer"
+    }
+    fn config_version(&self) -> u32 {
+        1
+    }
+    fn validate_config(
+        &self,
+        _input: &serde_json::Value,
+    ) -> datazen_ui::support::value_presentation::contracts::ConfigValidationResult {
+        use datazen_ui::support::value_presentation::contracts::ConfigValidationResult;
+        ConfigValidationResult::Ok(serde_json::Value::Null)
+    }
+    fn prepare(
+        &self,
+        _input: &datazen_ui::support::value_presentation::contracts::PresentationPrepareInput<'_>,
+    ) -> std::boxed::Box<
+        dyn datazen_ui::support::value_presentation::contracts::PreparedPresentation,
+    > {
+        unreachable!("the dialog preview never prepares the unknown renderer")
+    }
 }
 
 fn cfg() -> ColumnPresentationDialogConfig {
@@ -492,10 +527,8 @@ fn audit_no_presenter_ready_plan_falls_back_plan_error() {
 #[test]
 fn audit_nontimestamp_registered_override_is_error() {
     let mut reg = ValuePresentationRegistry::new();
-    reg.register(ValuePresentationContribution {
-        id: "other.renderer".to_owned(),
-        config_version: 1,
-    });
+    reg.register(std::rc::Rc::new(OtherRenderer))
+        .expect("register the other renderer");
     let snapshot = snap(
         true,
         vec![(
@@ -700,13 +733,11 @@ fn audit_fallback_samples_are_prd_anchors() {
 }
 
 // ---------------------------------------------------------------------------
-// regex：bytes API 语义
+// regex：与运行时同一个匹配引擎
 // ---------------------------------------------------------------------------
 
 #[test]
-fn audit_regex_dot_star_compiles_under_bytes_api() {
-    // coder 报告的 str-API 陷阱：`RegexBuilder::unicode(false)` 在 str
-    // API 下会把 `.*` 认作可匹配非法 UTF-8 而拒绝编译；bytes API 必须过。
+fn audit_regex_prefix_patterns_match_and_miss() {
     let pattern = ValuePresentationNamePattern::Regex {
         source: "^epoch_.*".to_owned(),
         flags: None,
@@ -716,21 +747,22 @@ fn audit_regex_dot_star_compiles_under_bytes_api() {
 }
 
 #[test]
-fn audit_regex_classes_are_ascii_only_like_js() {
-    // JS 的 `\d`（无 /u 仍按 ASCII）不认全角数字；bytes + unicode(false)
-    // 必须同样只认 ASCII。
+fn audit_regex_classes_follow_the_shared_unicode_engine() {
+    // The dialog preview matches with the runtime's engine (one engine
+    // since T293): `\d` and `\w` are Unicode-aware, so a full-width digit
+    // run and an accented word both match.
     let digits = ValuePresentationNamePattern::Regex {
         source: "^\\d+$".to_owned(),
         flags: None,
     };
     assert!(match_name_pattern(&digits, "20260115"));
-    assert!(!match_name_pattern(&digits, "２０２６０１１５"));
+    assert!(match_name_pattern(&digits, "２０２６０１１５"));
     let word = ValuePresentationNamePattern::Regex {
         source: "^\\w+$".to_owned(),
         flags: None,
     };
     assert!(match_name_pattern(&word, "order_1"));
-    assert!(!match_name_pattern(&word, "café"));
+    assert!(match_name_pattern(&word, "café"));
 }
 
 #[test]
@@ -745,12 +777,6 @@ fn audit_regex_flags_and_bad_patterns() {
         flags: None,
     };
     assert!(!match_name_pattern(&plain, "EPOCH_MS"));
-    // 未知 flag 按不匹配（TS 的 `new RegExp(source, flags)` 会抛 → catch → false）。
-    let unknown_flag = ValuePresentationNamePattern::Regex {
-        source: "epoch".to_owned(),
-        flags: Some("g".to_owned()),
-    };
-    assert!(!match_name_pattern(&unknown_flag, "epoch_ms"));
     // 编译失败按不匹配（TS 防御性 catch）。
     let broken = ValuePresentationNamePattern::Regex {
         source: "(".to_owned(),
@@ -758,7 +784,7 @@ fn audit_regex_flags_and_bad_patterns() {
     };
     assert!(!match_name_pattern(&broken, "anything"));
     // 精确模式全等。
-    let exact = ValuePresentationNamePattern::Exact("created_at".to_owned());
+    let exact = ValuePresentationNamePattern::Exact { value: "created_at".to_owned() };
     assert!(match_name_pattern(&exact, "created_at"));
     assert!(!match_name_pattern(&exact, "created_at_2"));
 }
@@ -784,8 +810,8 @@ fn audit_first_matching_rule_skips_disabled_and_table_needs_source() {
     let table_rule = ValuePresentationRule {
         name: "table-rule".to_owned(),
         enabled: true,
-        match_: ValuePresentationRuleMatch {
-            table: Some(ValuePresentationNamePattern::Exact("invoices".to_owned())),
+        r#match: ValuePresentationRuleMatch {
+            table: Some(ValuePresentationNamePattern::Exact { value: "invoices".to_owned() }),
             ..ValuePresentationRuleMatch::default()
         },
         options: unix_seconds_options(),
