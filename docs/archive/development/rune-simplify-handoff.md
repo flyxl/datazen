@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 268 轮
+# Rune 精简交接 · 第 269 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（268）基线与父提交为 `8ff7b6034`。下一轮为 269，第 270 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（269）基线与父提交为 `7ae68a743`。下一轮为 270（做下一次 Tauri 0.3.0 对照，需 macOS 实机）。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,23 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 268 轮 | 第 267 轮 | 第 266 轮 |
+| 范围 | 3ce27c4cf1 | 第 269 轮 | 第 268 轮 | 第 267 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,187 | 219,218 | 219,361 |
+| datazen-ui | 318,427 | 219,167 | 219,187 | 219,218 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,685 | 323,716 | 323,859 |
-| 加上其他 crate 的净增量 | 472,278 | 326,117 | 326,148 | 326,291 |
+| 三项合计 | 472,278 | 323,665 | 323,685 | 323,716 |
+| 加上其他 crate 的净增量 | 472,278 | 326,097 | 326,117 | 326,148 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,161 行（30.948%），还需减少 **89,979 行**。两个口径都必须不超过 236,138 行。本轮（268）指标净减 31 行（对话框快照类型并入共享引擎）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,181 行（30.952%），还需减少 **89,959 行**。两个口径都必须不超过 236,138 行。本轮（269）指标净减 20 行（快照双构建合一 + 网格私有注册中心退役）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 269 轮完成的工作
+
+1. **快照双构建合一 + 网格私有注册中心退役**（267/268 轮的收尾）：`refresh_snapshots` 此前构建两份快照——桥接版（revision 0，供对话框）+ 运行时版（bumped revision，供网格计划缓存键）；两者仅 revision 不同，对话框从不读 revision（已核实 state/view/plan 无 `.revision` 读取）。现在 `build()` 接收 revision 一次构建，两个字段共享同一份（运行时的 bumped revision 语义保持）。网格自持的 `registry` 实例（`default_registry()`，T054-S2 镜像残留——bootstrap 启动时已向宿主单例注册全部内置贡献）退役，`mount` 与 `data_grid/detail.rs` 改用 `state.value_presentation_registry`。
+2. **环境（磁盘死亡螺旋的解法）**：测试产物把 9.9GB 盘写满三次（含两个 586/642MB 的 core dump——链接/测试中断产生，看到 `core` 文件即删）。`.venv` 有 4.4GB 镜像预装包（nvidia/vtk/catboost 等，他任务用）不动。本轮起：集成测试逐个二进制跑、跑完即删（deps + build/out 两份拷贝）。
+3. Tauri 0.3.0 对照仍需 macOS 实机（下一轮即第 270 轮的对照节点，顺延）。
 
 ## 第 268 轮完成的工作
 
@@ -95,6 +101,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 269 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 20 行（见上表）。
 - 第 268 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog 21、column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、detail_panel_audit 17、column_overrides 35）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 31 行（见上表）。
 - 第 267 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、column_presentation_dialog 35、detail_panel_audit 17——含按共享引擎语义重写的注册中心/正则断言）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 143 行（见上表）。
 - 第 266 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归；932 = 上轮 934 减去随死方法退役的 2 个单测）；受影响集成测试全绿（format_editor_document_audit 14、value_presentation_save 40、column_presentation_dialog_audit 35、column_presentation_dialog_s2_audit 9）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 150 行（见上表）。

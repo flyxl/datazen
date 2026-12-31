@@ -11,16 +11,12 @@ use crate::components::data_table::column_presentation_dialog_state::{
 };
 use crate::components::data_table::column_presentation_dialog_view::ColumnPresentationDialog;
 use crate::components::data_table::column_presentation_plan::ColumnSource;
-use crate::support::value_presentation::registry::ValuePresentationRegistry;
 use crate::hooks::use_value_presentation::{SourceIdentity, ValuePresentationHookState};
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts::PresentationResult;
-use crate::support::value_presentation::presentation_plan::{
-    resolve_presentation_environment, PresentationPlanColumn,
-};
+use crate::support::value_presentation::presentation_plan::PresentationPlanColumn;
 use crate::support::value_presentation::settings::{
-    build_value_presentation_snapshot, parse_stored_value_presentation_settings,
-    StoredValuePresentationSettings,
+    parse_stored_value_presentation_settings, StoredValuePresentationSettings,
 };
 use crate::{types::Section, AppState};
 
@@ -35,7 +31,6 @@ pub(crate) struct GridColumnPresentation {
     runtime_snapshot: Option<crate::support::value_presentation::presentation_plan::ValuePresentationSnapshot>,
     snapshot_revision: u64,
     runtime_plans: ValuePresentationHookState,
-    pub(super) registry: ValuePresentationRegistry,
     session: ColumnPresentationSession,
     source: Option<ColumnSource>,
     stored: Option<StoredValuePresentationSettings>,
@@ -54,7 +49,6 @@ impl Default for GridColumnPresentation {
             runtime_snapshot: None,
             snapshot_revision: 0,
             runtime_plans: ValuePresentationHookState::new(),
-            registry: super::native_column_presentation_snapshot::default_registry(),
             session: ColumnPresentationSession::new(),
             source: None,
             stored: None,
@@ -122,25 +116,15 @@ pub(crate) fn refresh_from_stored_value(state: &mut AppState, stored_json: &serd
 }
 
 fn refresh_snapshots(state: &mut AppState, stored: &StoredValuePresentationSettings) {
-    let dialog_snapshot = super::native_column_presentation_snapshot::build(
+    let revision = state.column_presentation.snapshot_revision.wrapping_add(1);
+    let snapshot = super::native_column_presentation_snapshot::build(
         state,
         stored,
         &state.column_presentation.session,
-    );
-    let environment = resolve_presentation_environment(Some(state.builtin_language().code()));
-    let revision = state.column_presentation.snapshot_revision.wrapping_add(1);
-    let persisted = build_value_presentation_snapshot(
-        stored,
-        &environment,
-        &state.value_presentation_registry,
         revision,
     );
-    let runtime_snapshot = state
-        .column_presentation
-        .session
-        .apply_session_column_overrides(&persisted);
-    state.column_presentation.snapshot = dialog_snapshot;
-    state.column_presentation.runtime_snapshot = Some(runtime_snapshot);
+    state.column_presentation.snapshot = snapshot.clone();
+    state.column_presentation.runtime_snapshot = Some(snapshot);
     state.column_presentation.snapshot_revision = revision;
 }
 
@@ -315,7 +299,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     ColumnPresentationDialog::new(&state.column_presentation.dialog)
         .snapshot(&state.column_presentation.snapshot)
-        .registry(&state.column_presentation.registry)
+        .registry(&state.value_presentation_registry)
         .presenter(super::native_column_presentation_snapshot::timestamp_presenter())
         .is_known_time_zone(Rc::new(
             super::native_column_presentation_snapshot::is_known_time_zone,

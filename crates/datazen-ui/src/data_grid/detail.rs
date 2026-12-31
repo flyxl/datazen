@@ -623,7 +623,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
         panel = panel
             .presentation_snapshot(&state.column_presentation.snapshot)
             .presentation_source(source)
-            .presentation_registry(&state.column_presentation.registry)
+            .presentation_registry(&state.value_presentation_registry)
             .presentation_presenter(&presentation_presenter)
             .on_open_column_presentation(move |state, column| {
                 if owns(state, lease, serial) {

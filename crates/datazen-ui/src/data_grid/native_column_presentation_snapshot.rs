@@ -21,18 +21,19 @@ pub(super) fn build(
     state: &AppState,
     stored: &StoredValuePresentationSettings,
     session: &ColumnPresentationSession,
+    revision: u64,
 ) -> dialog::ValuePresentationSnapshot {
     let environment =
         crate::support::value_presentation::presentation_plan::resolve_presentation_environment(
             Some(state.builtin_language().code()),
         );
-    let stored_snapshot = build_value_presentation_snapshot(
+    let persisted = build_value_presentation_snapshot(
         stored,
         &environment,
         &state.value_presentation_registry,
-        0,
+        revision,
     );
-    session.apply_session_column_overrides(&stored_snapshot)
+    session.apply_session_column_overrides(&persisted)
 }
 
 pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {
@@ -57,14 +58,6 @@ pub(super) fn timestamp_presenter() -> dialog_plan::TimestampPresenter {
 
 pub(super) fn is_known_time_zone(name: &str) -> bool {
     crate::support::value_presentation::temporal_math::is_valid_time_zone_name(name)
-}
-
-/// The grid's own registry: the shared engine with the bundled timestamp
-/// contribution pre-registered (a fresh registry rejects nothing).
-pub(super) fn default_registry() -> crate::support::value_presentation::registry::ValuePresentationRegistry {
-    let mut registry = crate::support::value_presentation::registry::ValuePresentationRegistry::new();
-    let _ = registry.register(timestamp_contribution());
-    registry
 }
 
 #[cfg(test)]
@@ -99,7 +92,7 @@ mod tests {
                     }
                 }),
             );
-        let snapshot = build(&state, &stored, &ColumnPresentationSession::new());
+        let snapshot = build(&state, &stored, &ColumnPresentationSession::new(), 1);
 
         assert!(snapshot
             .enabled_renderer_ids
