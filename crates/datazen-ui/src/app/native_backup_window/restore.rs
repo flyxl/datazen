@@ -1,14 +1,14 @@
-use super::{backup_run, t, AppState, FileDialogOptions, FileDialogResult, Tx, POLL};
+use super::{backup_run, t, ChildState, FileDialogOptions, FileDialogResult, Tx, POLL};
 use crate::views::backup_window::RestoreConfirm;
 
-pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
-    if !state.backup_window_vm.can_start() {
+pub(super) fn choose_restore_file(state: &mut ChildState, tx: &mut Tx) {
+    if !state.vm.can_start() {
         return;
     }
-    if state.backup_window_session.is_none() {
+    if state.session.is_none() {
         let (Some(connection_id), Some(database)) = (
-            state.backup_window_vm.selected_conn_id.clone(),
-            state.backup_window_vm.selected_db.clone(),
+            state.vm.selected_conn_id.clone(),
+            state.vm.selected_db.clone(),
         ) else {
             return;
         };
@@ -16,17 +16,17 @@ pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
         // same selection again before opening the file picker.
         super::select_connection(state, &connection_id, Some(&database));
     }
-    let Some(session) = state.backup_window_session.clone() else {
+    let Some(session) = state.session.clone() else {
         return;
     };
-    if state.backup_window_vm.selected_db.as_deref() != Some(session.database.as_str()) {
+    if state.vm.selected_db.as_deref() != Some(session.database.as_str()) {
         return;
     }
-    let title = crate::i18n::with_language(state.builtin_language(), || {
-        backup_run::begin_restore(&mut state.backup_window_vm, &mut state.backup_window_pump);
+    let title = crate::i18n::with_language(state.language, || {
+        backup_run::begin_restore(&mut state.vm, &mut state.pump);
         t("common.restoreDatabase").to_owned()
     });
-    state.backup_window_picker_open = true;
+    state.picker_open = true;
     let options = FileDialogOptions {
         title: title.clone(),
         ..Default::default()
@@ -34,8 +34,8 @@ pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
     .filter("SQL", &["sql"]);
     tx.open_file(
         options,
-        move |state: &mut AppState, answer: FileDialogResult, tx| {
-            if !std::mem::take(&mut state.backup_window_picker_open) {
+        move |state: &mut ChildState, answer: FileDialogResult, tx| {
+            if !std::mem::take(&mut state.picker_open) {
                 return;
             }
             match answer {
@@ -51,7 +51,7 @@ pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
                         fail(state, tx, &message);
                         return;
                     }
-                    state.restore_confirm_epoch = state.restore_confirm_epoch.wrapping_add(1);
+                    state.restore_epoch = state.restore_epoch.wrapping_add(1);
                     state.restore_staging = Some(RestoreConfirm {
                         title: title.clone(),
                         message: format!(
@@ -60,7 +60,7 @@ pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
                             session.connection_name,
                             session.database
                         ),
-                        epoch: state.restore_confirm_epoch,
+                        epoch: state.restore_epoch,
                         overwrite: false,
                     });
                     state.restore_input = Some(path);
@@ -73,16 +73,12 @@ pub(super) fn choose_restore_file(state: &mut AppState, tx: &mut Tx) {
     );
 }
 
-fn finish_cancelled(state: &mut AppState, tx: &mut Tx) {
-    backup_run::finish_restore(
-        &mut state.backup_window_vm,
-        &mut state.backup_window_pump,
-        false,
-    );
+fn finish_cancelled(state: &mut ChildState, tx: &mut Tx) {
+    backup_run::finish_restore(&mut state.vm, &mut state.pump, false);
     tx.focus("backup-start-restore", true);
 }
 
-pub(super) fn cancel_confirmation(state: &mut AppState, tx: &mut Tx) {
+pub(super) fn cancel_confirmation(state: &mut ChildState, tx: &mut Tx) {
     if state.restore_confirm.take().is_some() {
         state.restore_input = None;
         state.desktop.discard_backup_window_restore_input();
@@ -90,14 +86,11 @@ pub(super) fn cancel_confirmation(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-pub(super) fn submit_restore(state: &mut AppState, tx: &mut Tx) {
+pub(super) fn submit_restore(state: &mut ChildState, tx: &mut Tx) {
     let Some(confirmation) = state.restore_confirm.take() else {
         return;
     };
-    let (Some(path), Some(session)) = (
-        state.restore_input.take(),
-        state.backup_window_session.take(),
-    ) else {
+    let (Some(path), Some(session)) = (state.restore_input.take(), state.session.take()) else {
         fail(state, tx, "Select the restore input and target again.");
         return;
     };
@@ -113,7 +106,7 @@ pub(super) fn submit_restore(state: &mut AppState, tx: &mut Tx) {
     }
 }
 
-pub(super) fn poll_restore(state: &mut AppState, tx: &mut Tx) -> bool {
+pub(super) fn poll_restore(state: &mut ChildState, tx: &mut Tx) -> bool {
     if state.restore_staging.is_some() {
         match state.desktop.poll_backup_window_restore_input() {
             Some(Ok(())) => state.restore_confirm = state.restore_staging.take(),
@@ -140,22 +133,14 @@ pub(super) fn poll_restore(state: &mut AppState, tx: &mut Tx) -> bool {
     match result {
         Err(message) => fail(state, tx, &message),
         Ok(()) => {
-            backup_run::finish_restore(
-                &mut state.backup_window_vm,
-                &mut state.backup_window_pump,
-                true,
-            );
+            backup_run::finish_restore(&mut state.vm, &mut state.pump, true);
             tx.focus("backup-start-restore", true);
         }
     }
     true
 }
 
-fn fail(state: &mut AppState, tx: &mut Tx, message: &str) {
-    backup_run::fail_run(
-        &mut state.backup_window_vm,
-        &mut state.backup_window_pump,
-        message,
-    );
+fn fail(state: &mut ChildState, tx: &mut Tx, message: &str) {
+    backup_run::fail_run(&mut state.vm, &mut state.pump, message);
     tx.focus("backup-start-restore", true);
 }

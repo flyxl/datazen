@@ -9,6 +9,35 @@ pub use crate::settings_catalog::{
     parse_settings_section, SettingsSectionDef, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS,
 };
 
+pub(crate) fn stored_builtin_language(settings: &[Setting]) -> datazen_ui_api::BuiltinLanguage {
+    settings
+        .iter()
+        .find_map(|setting| match setting {
+            Setting::BuiltinLanguage { locale } => Some(*locale),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn stored_theme_mode(settings: &[Setting]) -> ThemeMode {
+    settings
+        .iter()
+        .find_map(|setting| match setting {
+            Setting::ThemeMode { mode } => ThemeMode::from_wire(mode),
+            _ => None,
+        })
+        .unwrap_or_else(|| {
+            match settings.iter().find_map(|setting| match setting {
+                Setting::Theme { dark } => Some(*dark),
+                _ => None,
+            }) {
+                Some(true) => ThemeMode::Dark,
+                Some(false) => ThemeMode::Light,
+                None => ThemeMode::System,
+            }
+        })
+}
+
 #[cfg(all(target_os = "linux", feature = "native-settings-locale-entry-witness"))]
 #[derive(Default)]
 pub(crate) struct GeneralLocaleEntryWitness {
@@ -237,13 +266,7 @@ impl AppState {
 
     /// A missing or unsupported stored locale keeps the pre-migration UI language.
     pub fn builtin_language(&self) -> datazen_ui_api::BuiltinLanguage {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::BuiltinLanguage { locale } => Some(locale),
-                _ => None,
-            })
-            .unwrap_or_default()
+        stored_builtin_language(&self.ui_settings())
     }
 
     pub(crate) fn save_builtin_language(&mut self, code: &str) {
@@ -418,21 +441,7 @@ impl AppState {
         // Like the old `dark_theme`, a memory-workspace fallback is not a
         // persisted appearance choice: only the real desktop adapter decides
         // light/dark/system. A host that failed to answer is System.
-        let settings = self.desktop.read_ui_settings().unwrap_or_default();
-        if let Some(mode) = settings.iter().find_map(|setting| match setting {
-            Setting::ThemeMode { mode } => ThemeMode::from_wire(mode),
-            _ => None,
-        }) {
-            return mode;
-        }
-        match settings.into_iter().find_map(|setting| match setting {
-            Setting::Theme { dark } => Some(dark),
-            _ => None,
-        }) {
-            Some(true) => ThemeMode::Dark,
-            Some(false) => ThemeMode::Light,
-            None => ThemeMode::System,
-        }
+        stored_theme_mode(&self.desktop.read_ui_settings().unwrap_or_default())
     }
 
     /// The active appearance: the persisted mode resolved to dark/light, or

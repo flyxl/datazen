@@ -153,7 +153,7 @@ pub mod test_support {
         query_editor_input(rt).is_some_and(|node| node.focused)
     }
 
-    pub fn answer_save_dialog(rt: &mut Runtime<AppState>, path: Option<&str>) {
+    pub fn answer_save_dialog<S: 'static>(rt: &mut Runtime<S>, path: Option<&str>) {
         rt.frame(0.0);
         let (kind, _) = rt.file_dialog().expect("the press asked for a save dialog");
         assert_eq!(kind, rune::FileDialogKind::Save);

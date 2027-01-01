@@ -518,30 +518,8 @@ crate::state_macros::state_with_defaults! {
         /// lifecycle contract as the migration tool windows.
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) backup_window: Option<crate::app::native_backup_window::OpenWindow>,
-        /// The detached Backup window's own view model, edit bindings, log
-        /// pump, read-only session, and copy-feedback state. Only the child
-        /// window's AppState initializes these; the main window's stay empty.
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         pub(crate) restore_window: Option<crate::app::native_backup_window::OpenWindow>,
-        pub(crate) restore_confirm: Option<crate::views::backup_window::RestoreConfirm>,
-        pub(crate) restore_input: Option<std::path::PathBuf>,
-        pub(crate) restore_staging: Option<crate::views::backup_window::RestoreConfirm>,
-        pub(crate) restore_result: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
-        pub(crate) restore_confirm_epoch: u64,
-        pub backup_window_vm: crate::views::BackupWindowVm = crate::views::BackupWindowVm::new(false),
-        pub backup_window_edits: crate::views::BackupWindowEdits,
-        pub backup_window_pump: crate::views::BackupLogPump,
-        pub backup_window_log: crate::views::ProgressLogState,
-        pub backup_window_session: Option<datazen_ui_api::BackupWindowSession>,
-        pub backup_window_job: Option<u64>,
-        pub backup_window_picker_open: bool,
-        pub backup_window_copied_at: Option<(f64, u64)>,
-        /// How many of the backup job's log lines the window already replayed
-        /// as progress events.
-        /// The detached Backup window's lifetime guard, so cancellation and
-        /// teardown stay visible even when on_close has no chance to run.
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        pub(crate) backup_window_child_lifetime: Option<crate::app::native_sync_window::Lifetime>,
         pub(crate) native_tools_backup_open: bool,
         pub transfer_left: String = "customers".into(),
         pub transfer_right: String = "orders".into(),
