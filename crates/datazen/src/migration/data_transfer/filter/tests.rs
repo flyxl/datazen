@@ -160,3 +160,34 @@ fn passes_source_type_to_placeholder_formatter() {
     assert_eq!(sql.as_deref(), Some("WHERE (\"id\" > $1::integer)"));
     assert!(matches!(params.as_slice(), [Value::String(value)] if value == "2"));
 }
+
+#[test]
+fn borrowed_payload_matches_owned_json_parse_values_and_errors() {
+    for text in [
+        r#"{}"#,
+        r#"{"filters":[{"column":"id","operator":"eq","value":9007199254740993}],"logic":"or"}"#,
+        r#"{"filters":[{"column":"id","operator":"isNull"}]}"#,
+        r#"{"filters":[{"column":"id","operator":"in","value":["0001",9007199254740993,null]}]}"#,
+        r#"{"filters":[{"column":"payload","operator":"eq","value":{"$binary":"AA=="}}]}"#,
+        r#"{"filters":[{"column":"id","operator":"eq","value":18446744073709551615}]}"#,
+        r#"{"filters":[{"column":"id","operator":"eq","unknown":true}]}"#,
+        r#"{"filters":[{"column":"id","operator":"unknown"}]}"#,
+        r#"{"filters":[{"column":false,"operator":"eq"}]}"#,
+        r#"{"filters":[null]}"#,
+        r#"{"filters":null}"#,
+        r#"{"logic":"invalid"}"#,
+        r#"{"extra":false}"#,
+        r#"null"#,
+        r#"[]"#,
+            r#"{"filters":[],"recordset":{"limit":10}}"#,
+    ] {
+        let value: serde_json::Value = serde_json::from_str(text).unwrap();
+        let owned = serde_json::from_value::<SourceFilterPayload>(value.clone())
+            .map(|payload| serde_json::to_value(payload).unwrap())
+            .map_err(|error| error.to_string());
+        let borrowed = SourceFilterPayload::deserialize(&value)
+            .map(|payload| serde_json::to_value(payload).unwrap())
+            .map_err(|error| error.to_string());
+        assert_eq!(borrowed, owned, "{text}");
+    }
+}

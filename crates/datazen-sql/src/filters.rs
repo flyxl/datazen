@@ -106,3 +106,16 @@ impl FilterOperator {
         }
     }
 }
+
+/// Strict structured source-filter condition shared by migration clients and Core.
+/// The value representation is supplied by the caller; the leaf has no JSON
+/// dependency, driver behavior, or execution policy.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(bound(deserialize = "V: Deserialize<'de> + Default"))]
+pub struct Condition<V> {
+    pub column: String,
+    pub operator: FilterOperator,
+    #[serde(default)]
+    pub value: V,
+}

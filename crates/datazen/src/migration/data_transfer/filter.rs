@@ -20,7 +20,7 @@ pub struct SourceFilter(pub serde_json::Value);
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SourceFilterPayload {
+pub(super) struct SourceFilterPayload {
     #[serde(default)]
     filters: Vec<Condition>,
     #[serde(default)]
@@ -37,15 +37,13 @@ impl SourceFilter {
             .map_err(|error| TransferError::validation(format!("invalid source filter: {error}")))
     }
 
-    fn payload(&self) -> Result<SourceFilterPayload, TransferError> {
-        serde_json::from_value(self.0.clone())
+    pub(super) fn payload(&self) -> Result<SourceFilterPayload, TransferError> {
+        SourceFilterPayload::deserialize(&self.0)
             .map_err(|error| TransferError::validation(format!("invalid source filter: {error}")))
     }
 
     pub fn validate(&self, schema: &TableSchema) -> Result<(), TransferError> {
-        TRANSFER
-            .validate(&self.payload()?.filters, schema)
-            .map_err(TransferError::validation)
+        self.payload()?.validate(schema)
     }
 
     pub fn is_empty(&self) -> Result<bool, TransferError> {
@@ -81,8 +79,24 @@ impl SourceFilter {
         F: Fn(&str) -> Option<String>,
     {
         let (predicate, params) =
-            self.build_predicate(quote, start_index, column_type, placeholder, false)?;
+            self.payload()?
+                .build_predicate(quote, start_index, column_type, placeholder, false)?;
         Ok((predicate.map(|sql| format!("WHERE {sql}")), params))
+    }
+
+    /// Human-readable preview with anonymous placeholders. Values remain
+    /// private to the server and are never interpolated into preview SQL.
+    pub fn preview_where(&self, quote: char) -> Result<Option<String>, TransferError> {
+        self.build_where(quote, 1, |_, _| Ok("?".into()))
+            .map(|(sql, _)| sql)
+    }
+}
+
+impl SourceFilterPayload {
+    pub(super) fn validate(&self, schema: &TableSchema) -> Result<(), TransferError> {
+        TRANSFER
+            .validate(&self.filters, schema)
+            .map_err(TransferError::validation)
     }
 
     /// A prefix-free predicate for composition with a recordset. Group
@@ -99,33 +113,24 @@ impl SourceFilter {
         P: FnMut(usize, Option<&str>) -> Result<String, TransferError>,
         F: Fn(&str) -> Option<String>,
     {
-        let payload = self.payload()?;
-        if payload.filters.is_empty() {
+        if self.filters.is_empty() {
             return Ok((None, Vec::new()));
         }
         let (parts, params, _) = TRANSFER.build_parts(
-            &payload.filters,
+            &self.filters,
             quote,
             start_index,
             &column_type,
             &mut placeholder,
             TransferError::validation,
         )?;
-        let predicate = parts.join(joiner(payload.logic));
-        let predicate = if group_disjunction && payload.logic == FilterLogic::Or && parts.len() > 1
-        {
+        let predicate = parts.join(joiner(self.logic));
+        let predicate = if group_disjunction && self.logic == FilterLogic::Or && parts.len() > 1 {
             format!("({predicate})")
         } else {
             predicate
         };
         Ok((Some(predicate), params))
-    }
-
-    /// Human-readable preview with anonymous placeholders. Values remain
-    /// private to the server and are never interpolated into preview SQL.
-    pub fn preview_where(&self, quote: char) -> Result<Option<String>, TransferError> {
-        self.build_where(quote, 1, |_, _| Ok("?".into()))
-            .map(|(sql, _)| sql)
     }
 }
 

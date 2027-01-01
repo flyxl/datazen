@@ -5,18 +5,10 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use datazen_driver_api::filters::{FilterCondition, FilterConnector, FilterOperator};
 use datazen_driver_api::sql_identifiers::quote_ident_sql;
 use datazen_driver_api::{TableSchema, Value};
-use serde::{Deserialize, Serialize};
 
 const MAX_CONDITIONS: usize = 32;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Condition {
-    pub column: String,
-    pub operator: FilterOperator,
-    #[serde(default)]
-    pub value: serde_json::Value,
-}
+pub(crate) type Condition = datazen_sql::filters::Condition<serde_json::Value>;
 
 /// Error labels retain the two existing domain contracts, without coupling
 /// this shared layer to either domain's error enum.

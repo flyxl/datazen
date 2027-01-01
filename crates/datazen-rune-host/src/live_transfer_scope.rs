@@ -6,7 +6,8 @@ use datazen::migration::data_transfer::{
     SourceFilter,
 };
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableSchema};
-use datazen_ui_api::native_transfer_scope::{SourceSelection, SourceSelectionReview};
+use datazen_ui_api::native_transfer_scope::{Predicate, SourceSelection, SourceSelectionReview};
+use serde::Deserialize;
 
 pub(super) fn apply(mapping: &mut TableMapping, selection: &SourceSelection) -> Result<(), String> {
     mapping.source_filter = selection
@@ -27,11 +28,7 @@ pub(super) fn read(mapping: &TableMapping) -> Result<SourceSelection, String> {
     let predicate = mapping
         .source_filter
         .as_ref()
-        .map(|filter| {
-            serde_json::from_value::<datazen_ui_api::native_transfer_scope::Predicate>(
-                filter.0.clone(),
-            )
-        })
+        .map(|filter| Predicate::deserialize(&filter.0))
         .transpose()
         .map_err(|_| "The saved source row filter is invalid.")?;
     if predicate.as_ref().is_some_and(|predicate| {

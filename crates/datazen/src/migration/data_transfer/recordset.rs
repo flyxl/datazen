@@ -294,6 +294,7 @@ where
     let mut params = Vec::new();
     let mut where_parts = Vec::new();
     if let Some(source_filter) = source_filter {
+        let source_filter = source_filter.payload()?;
         source_filter.validate(schema)?;
         let has_range = recordset.is_some_and(|range| {
             range.start.is_some()

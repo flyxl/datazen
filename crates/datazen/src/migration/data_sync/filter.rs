@@ -51,7 +51,7 @@ impl SyncSourceFilter {
     }
 
     fn payload(&self) -> Result<SyncSyncSourceFilterPayload, DataSyncError> {
-        serde_json::from_value(self.0.clone())
+        SyncSyncSourceFilterPayload::deserialize(&self.0)
             .map_err(|error| DataSyncError::validation(format!("invalid sync filter: {error}")))
     }
 

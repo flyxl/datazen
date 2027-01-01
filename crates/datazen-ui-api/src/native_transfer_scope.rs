@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{FilterConnector, FilterOperator};
+use crate::FilterConnector;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceSelection {
@@ -25,14 +25,7 @@ pub struct Predicate {
     pub filters: Vec<Condition>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Condition {
-    pub column: String,
-    pub operator: FilterOperator,
-    #[serde(default)]
-    pub value: Value,
-}
+pub type Condition = datazen_sql::filters::Condition<Value>;
 
 // Preserve the native/profile full wire shape (absent optional fields are
 // written as null); the shared compact migration contract omits them.
@@ -52,6 +45,45 @@ pub struct SourceSelectionReview {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_condition_keeps_legacy_wire_and_is_the_shared_nominal_type() {
+        mod legacy {
+            use super::*;
+            use crate::FilterOperator;
+            #[derive(Debug, Serialize, Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            pub struct Condition {
+                pub column: String,
+                pub operator: FilterOperator,
+                #[serde(default)]
+                pub value: Value,
+            }
+        }
+        for text in [
+            r#"{"column":"id","operator":"eq","value":9007199254740993}"#,
+            r#"{"column":"name","operator":"isNull"}"#,
+            r#"{"column":"id","operator":"in","value":["0001",9007199254740993,null]}"#,
+            r#"{"column":"body","operator":"eq","value":{"$binary":"AA=="}}"#,
+            r#"{"column":"id","operator":"eq","value":null,"unexpected":true}"#,
+            r#"{"column":"id","operator":"unknown"}"#,
+            r#"{"column":"id"}"#,
+            r#"null"#,
+            r#"[]"#,
+        ] {
+            let legacy = serde_json::from_str::<legacy::Condition>(text)
+                .map(|condition| serde_json::to_string(&condition).unwrap())
+                .map_err(|error| error.to_string());
+            let canonical = serde_json::from_str::<Condition>(text)
+                .map(|condition| {
+                    let same_type: datazen_sql::filters::Condition<Value> =
+                        condition;
+                    serde_json::to_string(&same_type).unwrap()
+                })
+                .map_err(|error| error.to_string());
+            assert_eq!(canonical, legacy, "{text}");
+        }
+    }
 
     #[test]
     fn full_and_compact_recordsets_preserve_both_public_wire_contracts() {
