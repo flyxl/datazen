@@ -10,6 +10,8 @@
 //! `commands/sync/artifact_view.rs` 整体下沉：纯数据投影，只依赖 data_sync
 //! 自身类型，桌面宿主与未来的 Web 宿主共用同一份。
 
+use std::collections::HashMap;
+
 use super::job::artifact::{ChangeBlock, ChangeSetArtifact, TableMeta};
 use super::{ComparisonResult, RowChange, TableResult};
 
@@ -19,13 +21,33 @@ use super::{ComparisonResult, RowChange, TableResult};
 /// columns/PK baseline that the review panel and the statement generator need.
 pub fn comparison_from_artifact(artifact: &ChangeSetArtifact) -> ComparisonResult {
     let mut tables = Vec::with_capacity(artifact.table_meta.len());
+    if artifact.table_meta.is_empty() {
+        return ComparisonResult { tables };
+    }
+    // Only indexed references are retained; blocks outside the frozen table
+    // catalog remain excluded, and each relation keeps original block order.
+    let mut rows_by_relation: HashMap<_, Vec<&ChangeBlock>> = artifact
+        .table_meta
+        .iter()
+        .map(|meta| (&meta.relation, Vec::new()))
+        .collect();
+    for block in &artifact.blocks {
+        if let Some(rows) = rows_by_relation.get_mut(&block.relation) {
+            rows.push(block);
+        }
+    }
     for meta in &artifact.table_meta {
-        let source_table = source_table_of(artifact, meta);
-        let rows = artifact
-            .blocks
+        let source_table = artifact
+            .mappings
             .iter()
-            .filter(|block| block.relation == meta.relation)
-            .map(row_change)
+            .find(|mapping| mapping.target_table == meta.relation.table)
+            .map(|mapping| mapping.source_table.clone())
+            .unwrap_or_else(|| meta.relation.table.clone());
+        let rows = rows_by_relation
+            .get(&meta.relation)
+            .into_iter()
+            .flatten()
+            .map(|block| row_change(block))
             .collect();
         tables.push(table_result(
             source_table,
@@ -71,20 +93,5 @@ fn table_result(
     result
 }
 
-/// Blocks are keyed by the *target* relation, so the source table name has to
-/// come from the frozen mapping list (source and target names may differ).
-fn source_table_of(artifact: &ChangeSetArtifact, meta: &TableMeta) -> String {
-    artifact
-        .mappings
-        .iter()
-        .find(|mapping| mapping.target_table == meta.relation.table)
-        .map(|mapping| mapping.source_table.clone())
-        .or_else(|| {
-            artifact
-                .table_meta
-                .iter()
-                .find(|candidate| candidate.relation == meta.relation)
-                .map(|candidate| candidate.relation.table.clone())
-        })
-        .unwrap_or_else(|| meta.relation.table.clone())
-}
+#[cfg(test)]
+mod tests;
