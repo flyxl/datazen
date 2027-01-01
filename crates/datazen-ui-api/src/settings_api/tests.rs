@@ -153,3 +153,17 @@ fn layout_settings_validate_and_dedup_per_region_key() {
     .validate()
     .is_ok());
 }
+
+#[test]
+fn actual_editor_and_query_limits_keep_the_existing_public_defaults() {
+    assert_eq!(crate::DEFAULT_EDITOR_FONT_SIZE, 13_u32);
+    assert_eq!(
+        crate::DEFAULT_EDITOR_FONT_SIZE,
+        super::DEFAULT_EDITOR_FONT_SIZE
+    );
+    assert_eq!(crate::DEFAULT_QUERY_RESULT_LIMIT, 5000_u64);
+    assert_eq!(
+        crate::DEFAULT_QUERY_RESULT_LIMIT,
+        super::DEFAULT_QUERY_RESULT_LIMIT
+    );
+}

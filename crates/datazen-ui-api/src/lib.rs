@@ -161,7 +161,6 @@ mod schema_changing_sql;
 mod schema_diff_limitations_prefs;
 mod selection_actions;
 mod settings_api;
-mod settings_store;
 mod sql_bind_params;
 mod sql_completion_context;
 mod sql_completions;
@@ -463,16 +462,8 @@ pub use settings_api::{
     NativeDriverSettingsCapability, NativeDriverSettingsChoice, NativeDriverSettingsContribution,
     NativeDriverSettingsOption, NativeEditorCompletionQuotePolicy, NativeTimestampRendererUpdate,
     NativeValuePresentationUpdate,
-    Setting, SettingsApi, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE, MAX_EDITOR_FONT_SIZE,
-    MIN_EDITOR_FONT_SIZE,
-};
-pub use settings_store::{
-    authoritative_read, is_unknown_version_value_presentation, load_fence, load_fence_current,
-    next_value_presentation_revision, normalize_loaded_settings, normalize_settings_language,
-    parse_stored_value_presentation, persist_merge, resolve_ui_language, settings_changed,
-    theme_recovery, update_settings_merge, value_presentation_fresh, LoadRecovery,
-    DEFAULT_QUERY_RESULT_LIMIT, SETTINGS_CHANGED_EVENT, SETTINGS_STORE_GAP, SETTINGS_STORE_SURFACE,
-    SETTINGS_THEME_STORAGE_KEY, THEME_CHANGED_EVENT, VALUE_PRESENTATION_VERSION,
+    Setting, SettingsApi, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_QUERY_RESULT_LIMIT,
+    MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE,
 };
 pub use sql_bind_params::{
     build_bind_payload_v2, coerce_param_value, default_dialect_policy, get_param_label,

@@ -198,7 +198,7 @@ crate::state_macros::state_with_defaults! {
         pub default_page_size: u32 = 50,
         pub connection_pool_size: u32 = 10,
         pub limit_select_results: bool,
-        pub query_result_limit: u32 = 5000,
+        pub query_result_limit: u32 = datazen_ui_api::DEFAULT_QUERY_RESULT_LIMIT as u32,
         pub auto_chart_on_query: bool,
         /// `None` = `desc` is not the value (the select's fallback arm).
         pub workflow_step_result_order_asc: bool,

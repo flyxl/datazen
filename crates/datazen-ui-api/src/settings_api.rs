@@ -1,18 +1,16 @@
 //! Typed workspace settings entries, validation and presentation patches.
 //!
-//! Persistence/merge policy belongs to `settings_store`; hosts implement the
-//! settings ports and handle storage. These contracts keep their crate-root
-//! public paths.
+//! Hosts implement the typed settings ports and handle authoritative storage
+//! and persistence. These contracts keep their crate-root public paths.
 
-use crate::{
-    settings_store, theme_editor_colors::SQL_SYNTAX_PRESETS,
-    theme_pack_apply::parse_wapp_theme_pack_id,
-};
+use crate::{theme_editor_colors::SQL_SYNTAX_PRESETS, theme_pack_apply::parse_wapp_theme_pack_id};
 
 /// Editor slider bounds and the stored React default.
 pub const MIN_EDITOR_FONT_SIZE: u32 = 10;
 pub const MAX_EDITOR_FONT_SIZE: u32 = 24;
-pub const DEFAULT_EDITOR_FONT_SIZE: u32 = settings_store::DEFAULT_EDITOR_FONT_SIZE as u32;
+pub const DEFAULT_EDITOR_FONT_SIZE: u32 = 13;
+/// Default limit for the real Native query and AI query-tool result reads.
+pub const DEFAULT_QUERY_RESULT_LIMIT: u64 = 5000;
 
 /// A validated built-in SQL syntax palette ID, scoped to the SQL editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
