@@ -34,3 +34,18 @@ fn stores_keep_their_own_fallback_and_still_check_for_collisions() {
         "connection-2-2"
     );
 }
+
+#[test]
+fn shared_network_endpoint_keeps_existing_host_and_port_parsing() {
+    for (address, expected) in [
+        ("  fixture  ", Ok(("fixture", None))),
+        ("fixture:5432", Ok(("fixture", Some(5432)))),
+        ("fixture:0", Ok(("fixture", Some(0)))),
+        ("", Err("address is required")),
+        ("fixture:bad", Err("the address must be host or host:port with a numeric port")),
+        ("fixture:65536", Err("the address must be host or host:port with a numeric port")),
+    ] {
+        let draft = ConnectionDraft { address: address.into(), ..Default::default() };
+        assert_eq!(draft.network_endpoint(), expected);
+    }
+}

@@ -806,6 +806,49 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn web_network_form_catalog_uses_category_and_eligibility_not_driver_names() {
+        let make = |id, category, file, port| {
+            let driver = MockDriver::new(
+                id,
+                MockDriverOptions {
+                    category,
+                    database_names_location: file,
+                    default_host: Some("fixture"),
+                    default_port: port,
+                    ..Default::default()
+                },
+            );
+            Box::leak(Box::new(MemoizedProviderFactory::new(id, driver)))
+                as &'static dyn DatabaseDriverFactory
+        };
+        let registry = DriverRegistry::with_factories([
+            make("neutral-sql", DriverCategory::Sql, false, Some(9876)),
+            make("neutral-sql-no-default-port", DriverCategory::Sql, false, None),
+            make("neutral-kv", DriverCategory::KeyValue, false, Some(9877)),
+            make("neutral-document", DriverCategory::Document, false, Some(9878)),
+            make("neutral-file", DriverCategory::Sql, true, Some(9879)),
+        ])
+        .expect("synthetic declared factories");
+        assert_eq!(
+            registry.direct_network_profile_ports().await,
+            [
+                ("neutral-sql".to_owned(), Some(9876)),
+                ("neutral-sql-no-default-port".to_owned(), None),
+            ]
+            .into_iter()
+            .collect()
+        );
+        // The older direct-network API's admission is deliberately broader
+        // than the common SQL form; existing non-SQL clients are not changed.
+        assert!(
+            registry
+                .direct_network_profile_driver(&"neutral-kv".to_owned())
+                .await
+                .is_some()
+        );
+    }
+
     /// An empty seed is a valid, closed catalog: nothing exists and nothing
     /// loads on demand — the shape a host without any linked driver takes.
     #[tokio::test]
