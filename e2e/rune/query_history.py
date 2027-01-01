@@ -818,37 +818,57 @@ class QueryHistoryJourney:
             text="SELECT 999 AS fav_test",
             within="query-favorites-panel",
         )
-        delete_button = next(
-            node for node in favorites["elements"] if node.get("key") == "favorite-delete-0"
-        )
-        self.assertEqual(delete_button["opacity"], 0.0)
-        hovered_favorite = self.replay(
-            [*favorite_run, to_favorites,
-             {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"}],
-            until=11.1,
-            size="1280x900",
-            theme=THEME_MODE,
-        )
-        self.expect_rendered(
-            hovered_favorite,
-            key="favorite-delete-0",
-            within="query-favorites-panel",
-        )
-        deleted_favorite = self.replay(
-            [*favorite_run, to_favorites,
-             {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"},
-             tap(11.1, "favorite-delete-0")],
-            until=12.3,
-            size="1280x900",
-            theme=THEME_MODE,
-        )
-        self.expect_rendered(deleted_favorite, text=favorite_expected, within="result-cell-0-0")
-        self.assertFalse(visible(deleted_favorite, key="favorite-title-0"))
-        trashed = list((favorites_dir / ".trash").glob("*__test-favorite.sql"))
-        self.assertEqual(len(trashed), 1)
-        self.assertEqual(trashed[0].read_text(encoding="utf-8"),
-                         "-- title: 我的测试收藏\n-- connectionId: e2e-sqlite\n"
-                         "SELECT 999 AS fav_test")
+        if sys.platform.startswith("linux"):
+            # The stock Linux host now exposes the scoped read-only Favorites
+            # snapshot. Its opaque version cannot authorize deleting a mutable
+            # file. Keep the actual panel/result behavior without pretending the
+            # legacy hover-delete action is supported on this path.
+            self.assertFalse(any(node.get("key") == "favorite-delete-0"
+                                 for node in favorites["elements"]))
+            hovered_favorite = self.replay(
+                [*favorite_run, to_favorites,
+                 {"t": 10.8, "type": "move", "key": "favorite-row-0"}],
+                until=11.1, size="1280x900", theme=THEME_MODE,
+            )
+            check(hovered_favorite, {"favorites"}, favorite_expected)
+            self.assertFalse(any(node.get("key") == "favorite-delete-0"
+                                 for node in hovered_favorite["elements"]))
+            self.assertEqual((favorites_dir / "test-favorite.sql").read_text(encoding="utf-8"),
+                             "-- title: 我的测试收藏\n-- connectionId: e2e-sqlite\n"
+                             "SELECT 999 AS fav_test")
+            self.assertFalse((favorites_dir / ".trash").exists())
+        else:
+            delete_button = next(
+                node for node in favorites["elements"] if node.get("key") == "favorite-delete-0"
+            )
+            self.assertEqual(delete_button["opacity"], 0.0)
+            hovered_favorite = self.replay(
+                [*favorite_run, to_favorites,
+                 {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"}],
+                until=11.1,
+                size="1280x900",
+                theme=THEME_MODE,
+            )
+            self.expect_rendered(
+                hovered_favorite,
+                key="favorite-delete-0",
+                within="query-favorites-panel",
+            )
+            deleted_favorite = self.replay(
+                [*favorite_run, to_favorites,
+                 {"t": 10.8, "type": "move", "key": "query-favorite-test-favorite"},
+                 tap(11.1, "favorite-delete-0")],
+                until=12.3,
+                size="1280x900",
+                theme=THEME_MODE,
+            )
+            self.expect_rendered(deleted_favorite, text=favorite_expected, within="result-cell-0-0")
+            self.assertFalse(visible(deleted_favorite, key="favorite-title-0"))
+            trashed = list((favorites_dir / ".trash").glob("*__test-favorite.sql"))
+            self.assertEqual(len(trashed), 1)
+            self.assertEqual(trashed[0].read_text(encoding="utf-8"),
+                             "-- title: 我的测试收藏\n-- connectionId: e2e-sqlite\n"
+                             "SELECT 999 AS fav_test")
         snippets_snap = (
             self.artifacts / "query-library-snippets-1280x900-native.png"
             if self.artifacts else None
