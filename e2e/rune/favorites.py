@@ -2,6 +2,8 @@
 
 import json
 import os
+import sqlite3
+from contextlib import closing
 import sys
 import unittest
 
@@ -79,6 +81,19 @@ class FavoritesJourney:
         statement = "SELECT 'owned favorite';\n"
         saved_bytes = ("-- title: Owned favorite\n-- connectionId: e2e-sqlite\n" + statement).encode()
         foreign_bytes = other.read_bytes()
+        # Opening a normal writable Native SQLite session initializes WAL.
+        # Set that fixture mode before measuring untouched source bytes, so
+        # neither permission narrowing nor connection initialization is mistaken
+        # for evidence that the Favorites actions did not execute SQL.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+
+        def database_snapshot():
+            with closing(sqlite3.connect(self.db.as_uri() + "?mode=ro", uri=True)) as db:
+                return (db.execute("SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name").fetchall(),
+                        db.execute("SELECT id,customer_name FROM customers ORDER BY id").fetchall())
+
+        db_rows_before = database_snapshot()
         db_before = self.db.read_bytes()
         draft = "SELECT 'origin draft';"
 
@@ -149,3 +164,4 @@ class FavoritesJourney:
         self.assertEqual(saved.read_bytes(), saved_bytes)
         self.assertEqual(other.read_bytes(), foreign_bytes)
         self.assertEqual(self.db.read_bytes(), db_before)
+        self.assertEqual(database_snapshot(), db_rows_before)
