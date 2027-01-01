@@ -334,7 +334,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 column_name,
                 column_override,
             } if current(state) && state.column_presentation.source.as_ref() == Some(&source) => {
-                let Some(stored) = state.column_presentation.stored.clone() else {
+                let Some(stored) = state.column_presentation.stored.as_ref() else {
                     state.column_presentation.dialog.save_failed();
                     dirty = true;
                     continue;
@@ -342,7 +342,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                 match super::native_column_presentation_save::save(
                     state.desktop.as_mut(),
                     &mut state.column_presentation.session,
-                    &stored,
+                    stored,
                     &source,
                     &column_name,
                     &column_override,
@@ -355,8 +355,9 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
                     }
                     Err(_) => {
                         state.column_presentation.dialog.save_failed();
-                        if let Some(stored) = state.column_presentation.stored.clone() {
+                        if let Some(stored) = state.column_presentation.stored.take() {
                             refresh_snapshots(state, &stored);
+                            state.column_presentation.stored = Some(stored);
                         }
                     }
                 }

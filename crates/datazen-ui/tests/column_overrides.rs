@@ -33,9 +33,6 @@ use datazen_ui::support::value_presentation::presentation_plan::column_override_
 use datazen_ui::support::value_presentation::settings::{
     StoredRendererSettings, StoredValuePresentationSettings,
 };
-use datazen_ui::support::value_presentation::value_presentation_save::{
-    ValuePresentationSettingsUpdate, apply_value_presentation_update,
-};
 
 fn source_base() -> ColumnSourceBase<'static> {
     ColumnSourceBase {
@@ -356,9 +353,11 @@ fn run_save(
     let mut persist_called = false;
     let mut persisted_next: Option<StoredValuePresentationSettings> = None;
     let result = {
-        let mut persist = |update: ValuePresentationSettingsUpdate<'_>| {
+        let mut persist = |validated: &ColumnPresentationOverride| {
             persist_called = true;
-            persisted_next = Some(apply_value_presentation_update(fresh.clone(), update));
+            // Independent fresh-settings oracle; the production callback sends
+            // only this validated value to the real Host path update.
+            persisted_next = Some(with_column_override(&fresh, source.expect("persist is table-owned"), column_name, validated));
             if persist_fails {
                 Err(())
             } else {
@@ -653,3 +652,6 @@ fn cap_constant_is_pinned() {
     assert_eq!(MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES, 200);
     assert_ne!(custom_ms(), custom_seconds());
 }
+
+#[path = "column_overrides/allocation.rs"]
+mod allocation;

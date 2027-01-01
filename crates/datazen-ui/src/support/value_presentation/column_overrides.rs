@@ -33,10 +33,9 @@
 //! 5. Optimistic session write (`set_column_override`): a failed persist
 //!    keeps the user's fresh choice; inherit deletes at the session
 //!    layer (nothing to keep — the draft survives, the save is retryable).
-//! 6. Persist via the injected callback with the **updater** form
-//!    (T11): the store re-reads the authoritative value and applies only
-//!    this column's override — two windows saving simultaneously never
-//!    revert each other's fields. Failure → `save-failed` (the old
+//! 6. Persist the validated single-column edit: the host re-reads the
+//!    authoritative value and applies only this column's override, so
+//!    two windows changing different fields never revert each other. Failure → `save-failed` (the old
 //!    config keeps working, the session entry stays, the panel reports
 //!    in place).
 //! 7. On success (or a no-change save) the same key's session entry is
@@ -46,9 +45,8 @@
 //!
 //! - The async `persist` callback becomes `FnMut(...) -> Result<(), ()>`
 //!   (the only thing callers can observe is success vs failure).
-//! - React's `next === stored` reference check becomes structural
-//!   equality (compare the serde forms — the canonical shapes are
-//!   deterministic).
+//! - React's `next === stored` reference check becomes equality of the
+//!   one affected value; don't clone or compare the full settings.
 //! - The module-level session singleton becomes an explicit
 //!   `&mut ColumnPresentationSession` parameter (ownership replaces the
 //!   global).
@@ -65,7 +63,6 @@ use crate::support::value_presentation::column_presentation_session::ColumnPrese
 use crate::support::value_presentation::contracts::ColumnPresentationOverride;
 use crate::support::value_presentation::presentation_plan::column_override_key;
 use crate::support::value_presentation::settings::StoredValuePresentationSettings;
-use crate::support::value_presentation::value_presentation_save::ValuePresentationSettingsUpdate;
 
 /// The column-override entry cap (storage-volume guard; over the cap the
 /// save is refused, never silently truncated).
@@ -198,11 +195,12 @@ pub struct SaveColumnOverrideInput<'a> {
     pub column_name: &'a str,
     pub override_value: &'a ColumnPresentationOverride,
     pub session: &'a mut ColumnPresentationSession,
-    pub persist: &'a mut dyn FnMut(ValuePresentationSettingsUpdate) -> Result<(), ()>,
+    /// The actual validated single-column edit, not a callback that rebuilds the settings document.
+    pub persist: &'a mut dyn FnMut(&ColumnPresentationOverride) -> Result<(), ()>,
 }
 
-/// Save one column's override: optimistic session write → persist via
-/// the updater → clear the session entry on success. Never panics; every
+/// Save one column's override: optimistic session write → persist only
+/// the validated override → clear the session entry on success. Never panics; every
 /// failure path returns its reason (see the module header's road).
 pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColumnOverrideResult {
     let Some(source) = input.source else {
@@ -227,11 +225,12 @@ pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColu
         .as_ref()
         .map(|overrides| overrides.len())
         .unwrap_or(0);
-    let is_new_key = !input
+    let current = input
         .stored
         .column_overrides
         .as_ref()
-        .is_some_and(|overrides| overrides.contains_key(&key));
+        .and_then(|overrides| overrides.get(&key));
+    let is_new_key = current.is_none();
     if !matches!(validated, ColumnPresentationOverride::Inherit)
         && is_new_key
         && current_len >= MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES
@@ -244,8 +243,11 @@ pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColu
         .session
         .set_column_override(source, input.column_name, &validated);
 
-    let next = with_column_override(input.stored, source, input.column_name, &validated);
-    let changed = next != *input.stored;
+    let changed = if matches!(validated, ColumnPresentationOverride::Inherit) {
+        current.is_some()
+    } else {
+        current != Some(&validated)
+    };
     if !changed {
         // No change (identical value, or deleting a missing entry): no
         // persistence write, but the optimistic session entry must still
@@ -257,16 +259,9 @@ pub fn save_column_override(input: &mut SaveColumnOverrideInput<'_>) -> SaveColu
             .clear_column_override(source, input.column_name);
         return Ok(());
     }
-    // T11: hand the store the "this column's override" path only; the
-    // store applies it to its freshly re-read authoritative value (the
-    // version and cap re-checks happen inside with_column_override
-    // against `fresh`).
-    let column_name = input.column_name.to_string();
-    let override_value = validated.clone();
-    let update = ValuePresentationSettingsUpdate::Apply(Box::new(move |fresh| {
-        with_column_override(&fresh, source, &column_name, &override_value)
-    }));
-    if (input.persist)(update).is_err() {
+    // The host owns the fresh document merge and validates the version/cap
+    // again. The UI passes the single edited field without rebuilding it.
+    if (input.persist)(&validated).is_err() {
         return Err(SaveColumnOverrideReason::SaveFailed);
     }
     // Success: clear the same key's session entry so the session value

@@ -10,7 +10,6 @@ use crate::support::value_presentation::column_presentation::ColumnSourceBase;
 use crate::support::value_presentation::column_presentation_session::ColumnPresentationSession;
 use crate::support::value_presentation::contracts::ColumnPresentationOverride;
 use crate::support::value_presentation::settings::StoredValuePresentationSettings;
-use crate::support::value_presentation::value_presentation_save::ValuePresentationSettingsUpdate;
 use datazen_ui_api::{
     DesktopAdapter, NativeColumnPresentationOverrideUpdate, NativeValuePresentationUpdate,
 };
@@ -31,20 +30,9 @@ pub(super) fn save(
     };
     let mut receipt = None;
     let result = {
-        let mut persist = |update: ValuePresentationSettingsUpdate<'_>| {
-            let updated = match update {
-                ValuePresentationSettingsUpdate::Apply(updater) => updater(stored.clone()),
-                ValuePresentationSettingsUpdate::Whole(_) => return Err(()),
-            };
-            let key = crate::support::value_presentation::presentation_plan::column_override_key(
-                &source_base.with_column(column_name),
-            );
-            let value = updated
-                .column_overrides
-                .as_ref()
-                .and_then(|overrides| overrides.get(&key))
-                .filter(|value| !matches!(value, ColumnPresentationOverride::Inherit))
-                .map(serde_json::to_value)
+        let mut persist = |validated: &ColumnPresentationOverride| {
+            let value = (!matches!(validated, ColumnPresentationOverride::Inherit))
+                .then(|| serde_json::to_value(validated))
                 .transpose()
                 .map_err(|_| ())?;
             let update = NativeValuePresentationUpdate {
@@ -78,3 +66,6 @@ pub(super) fn save(
     };
     result.map(|()| receipt)
 }
+
+#[cfg(test)]
+mod tests;
