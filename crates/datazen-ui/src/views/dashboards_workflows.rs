@@ -560,9 +560,12 @@ mod legacy_basic_locale_tests {
             entry.loading = false;
             assert_eq!(report_bars(Some(&entry)), Err("driver error"));
             entry.error = None;
-            assert_eq!(report_bars(Some(&entry)).ok(), entry.bars.as_deref());
+            assert_eq!(
+                report_bars(Some(&entry)).ok(),
+                entry.bars.as_deref().map(|bars| (2, bars))
+            );
             entry.bars = Some(Vec::new());
-            assert_eq!(report_bars(Some(&entry)), Ok([].as_slice()));
+            assert_eq!(report_bars(Some(&entry)), Ok((2, [].as_slice())));
             entry.bars = None;
             assert_eq!(report_bars(Some(&entry)), report_bars(None));
         });
@@ -648,7 +651,13 @@ pub(super) fn scheduled_report_chart(
                     Some((label, value))
                 })
                 .collect();
-            render_bars(&bars, native_id, theme, 120.0)
+            render_bars(
+                &bars,
+                native_id,
+                format_args!("scheduled-{}", run.summary.run_id),
+                theme,
+                120.0,
+            )
         }
     };
     Some(
@@ -693,7 +702,9 @@ pub(super) fn bar_chart_sized(
     chart_height: f32,
 ) -> El {
     let notice = match report_bars(state.widget_bars.get(&id)) {
-        Ok(bars) => return render_bars(bars, id, theme, chart_height),
+        Ok((generation, bars)) => {
+            return render_bars(bars, id, format_args!("manual-{generation}"), theme, chart_height)
+        }
         Err(notice) => notice,
     };
     row()
@@ -711,40 +722,49 @@ pub(super) fn bar_chart_sized(
 }
 
 // A pending or failed read can still hold the previous result.
-fn report_bars(entry: Option<&WidgetBarsState>) -> Result<&[(String, u32)], &str> {
+fn report_bars(entry: Option<&WidgetBarsState>) -> Result<(u32, &[(String, u32)]), &str> {
     match entry {
         Some(WidgetBarsState { loading: true, .. }) => Err(t("dashboard.legacyReportBusy")),
         Some(WidgetBarsState {
             error: Some(error), ..
         }) => Err(legacy_basic_report_error(error)),
         Some(WidgetBarsState {
-            bars: Some(bars), ..
-        }) => Ok(bars),
+            generation, bars: Some(bars), ..
+        }) => Ok((*generation, bars)),
         _ => Err(t("dashboard.legacyReportNotLoaded")),
     }
 }
 
-fn render_bars(bars: &[(String, u32)], id: u64, theme: tok::Theme, chart_height: f32) -> El {
+fn render_bars(
+    bars: &[(String, u32)],
+    id: u64,
+    revision: std::fmt::Arguments<'_>,
+    theme: tok::Theme,
+    chart_height: f32,
+) -> El {
     let max = bars
         .iter()
         .map(|(_, value)| *value)
         .max()
         .unwrap_or(0)
         .max(1);
-    let columns = bars.iter().map(|(label, value)| {
+    // Labels are display data, not row identity. An ordinal only identifies
+    // a row within this immutable report, never a row across runs.
+    let frame = format!("{id}-{revision}");
+    let columns = bars.iter().enumerate().map(|(row_index, (label, value))| {
         let height = if *value == 0 {
             2.0
         } else {
             12.0 + (*value as f32 / max as f32) * (chart_height - 36.0)
         };
         let block = row()
-            .key(format!("widget-block-{id}-{label}"))
+            .key(format!("widget-block-{frame}-{row_index}"))
             .w(30.0)
             .h(height)
             .radius(3.0)
             .fill(palette::chart_bar_accent(false));
         col()
-            .key(format!("widget-bar-{id}-{label}"))
+            .key(format!("widget-bar-{frame}-{row_index}"))
             .items_center()
             .gap(4.0)
             .child(block)

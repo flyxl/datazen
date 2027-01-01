@@ -510,9 +510,37 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             report_click(&mut rt, "widget-refresh");
             report_wait(&mut rt, &format!("widget-chart-{sibling}"));
             report_wait(&mut rt, &format!("widget-chart-{id}"));
-            let selected_bars = rt.state.widget_bars[&id].bars.as_ref().unwrap();
+            let entry = &rt.state.widget_bars[&id];
+            let selected_bars = entry.bars.as_ref().unwrap();
             assert_eq!(selected_bars.len(), 4);
-            assert!(selected_bars.contains(&("Same".into(), 2)));
+            let observed = rusqlite::Connection::open_with_flags(
+                &db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            ).unwrap();
+            let values: Vec<f64> = observed.prepare(
+                "SELECT value FROM legacy_report_values WHERE label='Same' ORDER BY id",
+            ).unwrap().query_map([], |row| row.get(0)).unwrap()
+                .collect::<rusqlite::Result<_>>().unwrap();
+            assert_eq!(values, vec![-3.25, 2.0]);
+            let elements = rt.elements();
+            let mut bars = Vec::new();
+            for (i, (label, value)) in selected_bars.iter().enumerate().filter(|(_, (label, _))| label == "Same") {
+                let identity = format!("{id}-manual-{}-{i}", entry.generation);
+                let key = format!("widget-bar-{identity}");
+                let mounted = elements.iter().find(|el| {
+                    !el.exiting && el.key.as_deref() == Some(key.as_str())
+                }).expect("each same-label result keeps its own mounted bar");
+                let expected = format!("{label} {value}");
+                assert!(elements.iter().any(|el| !el.exiting
+                    && el.path.starts_with(&format!("{}/", mounted.path))
+                    && el.text.as_deref() == Some(expected.as_str())));
+                let block = rt.presented(&format!("widget-block-{identity}"))
+                    .expect("each duplicate has a distinct painted body").0;
+                bars.push((*value, block));
+            }
+            assert_eq!(bars.len(), 2);
+            assert_eq!([bars[0].0, bars[1].0], [0, 2]);
+            assert_ne!(bars[0].1[0], bars[1].1[0]);
+            assert!(bars[0].1[3] < bars[1].1[3]);
             assert_eq!(
                 rt.state.widget_bars[&sibling].bars.as_deref(),
                 Some(&[("Sibling".into(), 77)][..])

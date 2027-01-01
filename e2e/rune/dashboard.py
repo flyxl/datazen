@@ -321,9 +321,12 @@ class DashboardJourney:
             json.dumps({"ui": {"language": "en", "themeMode": theme}}), encoding="utf-8",
         )
         fixture(self.store, self.db)
+        sql = "SELECT customer_name, id FROM customers ORDER BY id"
+        with sqlite3.connect(self.db) as connection:
+            connection.execute("UPDATE customers SET customer_name='Same'")
+            self.assertEqual(connection.execute(sql).fetchall(), [("Same", 1), ("Same", 2)])
         self._create_local_dashboard_fixture()
         title = "SQLite E2E Chart Tile"
-        sql = "SELECT customer_name, id FROM customers ORDER BY id"
         start = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-dashboards")]
         created = self.replay([
             *start, tap(4.2, "dashboard-add-widget"),
@@ -347,22 +350,24 @@ class DashboardJourney:
         self.assertGreaterEqual(chart[1], tile[1])
         self.assertLessEqual(chart[0] + chart[2], tile[0] + tile[2] + 1)
         self.assertLessEqual(chart[1] + chart[3], tile[1] + tile[3] + 1)
-        bars = sorted({node.get("key") for node in created["elements"]
-                       if (node.get("key") or "").startswith(f"widget-bar-{native_id}-")
-                       and not node.get("exiting")})
-        self.assertEqual(bars, [f"widget-bar-{native_id}-fixture-ada",
-                                f"widget-bar-{native_id}-fixture-lin"])
-        for label, value in (("fixture-ada", "fixture-ada 1"),
-                             ("fixture-lin", "fixture-lin 2")):
-            (block,) = [node for node in created["elements"]
-                        if node.get("key") == f"widget-block-{native_id}-{label}"
-                        and not node.get("exiting")]
-            # render_bars paints a 30pt-wide body per row value; text alone
-            # would have no such block.
-            self.assertEqual(block["rect"][2], 30)
-            self.assertGreater(block["rect"][3], 0)
-            self.assertNotEqual(block.get("fill"), "#00000000")
-            self.expect_rendered(created, text=value, within="dashboards-page")
+        def expect_report_rows(tree, values):
+            bars = [node["key"] for node in tree["elements"]
+                    if (node.get("key") or "").startswith(f"widget-bar-{native_id}-manual-")
+                    and not node.get("exiting")]
+            self.assertEqual(len(bars), len(values))
+            self.assertEqual(len({key.rsplit("-", 1)[0] for key in bars}), 1)
+            self.assertEqual([key.rsplit("-", 1)[1] for key in bars],
+                             [str(index) for index in range(len(values))])
+            for key, value in zip(bars, values):
+                body = key.replace("widget-bar-", "widget-block-", 1)
+                (block,) = [node for node in tree["elements"]
+                            if node.get("key") == body and not node.get("exiting")]
+                self.assertEqual(block["rect"][2], 30)
+                self.assertGreater(block["rect"][3], 0)
+                self.assertNotEqual(block.get("fill"), "#00000000")
+                self.expect_rendered(tree, text=value, within=key)
+
+        expect_report_rows(created, ["Same 1", "Same 2"])
         boards_before = boards.read_bytes()
 
         with sqlite3.connect(self.db) as connection:
@@ -371,9 +376,10 @@ class DashboardJourney:
         expect_native_dashboard_theme(self, refreshed, theme)
         self.assertEqual(self._settled_rect(refreshed, f"widget-chart-{native_id}")[3],
                          chart[3])
-        self.expect_rendered(refreshed, key=f"widget-bar-{native_id}-chart-fresh")
-        self.expect_rendered(refreshed, text="chart-fresh 2", within="dashboards-page")
-        self.assertFalse(visible(refreshed, key=f"widget-bar-{native_id}-fixture-lin"))
+        expect_report_rows(refreshed, ["Same 1", "chart-fresh 2"])
+        self.assertFalse(visible(refreshed, text="Same 2", within="dashboards-page"))
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as connection:
+            self.assertEqual(connection.execute(sql).fetchall(), [("Same", 1), ("chart-fresh", 2)])
         self.assertEqual(boards.read_bytes(), boards_before)
 
     def test_dashboard_report_editor_saves_cancels_and_recovers_from_write_failure(self):

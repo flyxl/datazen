@@ -353,6 +353,7 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
     // The delivery lands and the bars draw.
     runtime.frame(0.0);
     let entry = runtime.state.widget_bars.get(&7).expect("the entry stays");
+    let generation = entry.generation;
     assert!(!entry.loading, "the marker leaves with the delivery");
     assert_eq!(
         entry.bars.as_deref(),
@@ -360,7 +361,7 @@ fn entering_the_dashboards_page_sends_a_bars_job_and_the_chart_renders_the_answe
     );
     runtime.frame(0.0);
     assert!(
-        runtime.find("widget-block-7-mon").is_some(),
+        runtime.find(&format!("widget-block-7-manual-{generation}-0")).is_some(),
         "the delivered bars draw"
     );
 }
