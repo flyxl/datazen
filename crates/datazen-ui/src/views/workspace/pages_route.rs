@@ -17,7 +17,7 @@ use crate::{
 use super::{
     wapp_page_shell::{WappPageShellState, WorkspaceTabVm},
     workspace_pages::derive_workspace_pages,
-    workspace_view::{CloseByWappSlot, WorkspaceView},
+    workspace_view::WorkspaceView,
 };
 
 pub(super) fn view(state: &AppState, dark: bool) -> El {
@@ -134,9 +134,8 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
     dirty |= state.workspace_shell_states.len() != previous;
 
     if state.wapps_loaded {
-        let wapps = state.wapps.clone();
         let tab_count = state.workspace_tabs.tabs.len();
-        let close: CloseByWappSlot<AppState> = Rc::new(|state, wapp_id| {
+        for wapp_id in WorkspaceView::<AppState>::gone_wapp_ids(&state.wapps, true, &tabs) {
             let keys = state
                 .workspace_tabs
                 .tabs
@@ -148,8 +147,7 @@ pub(super) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
             for key in keys {
                 state.workspace_shell_states.remove(&key);
             }
-        });
-        WorkspaceView::<AppState>::resync_wapps(&wapps, true, &tabs, &close, state);
+        }
         dirty |= state.workspace_tabs.tabs.len() != tab_count;
     }
 

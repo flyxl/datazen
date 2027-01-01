@@ -73,20 +73,14 @@ pub fn workspace_tab_key(wapp_id: &str, page_id: &str) -> String {
 /// contributed pages. `title: page.title || wapp.name` — truthiness, so an
 /// empty page title falls back to the wapp's name.
 fn to_entry(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspacePageEntry {
-    let title = if page.title.is_empty() {
-        wapp.name.clone()
-    } else {
-        page.title.clone()
-    };
+    let tab = build_workspace_tab(wapp, page);
     WorkspacePageEntry {
-        key: workspace_tab_key(&wapp.id, &page.id),
-        wapp_id: wapp.id.clone(),
-        page_id: page.id.clone(),
-        title,
-        // React: `icon: page.icon` — the page contribution's own icon, not
-        // the wapp package icon.
-        icon: page.icon.clone(),
-        version: wapp.version.clone(),
+        key: tab.key,
+        wapp_id: tab.wapp_id,
+        page_id: tab.page_id,
+        title: tab.title,
+        icon: tab.icon,
+        version: tab.version,
         author: wapp.author.clone(),
         description: wapp.description.clone(),
     }
@@ -108,14 +102,18 @@ pub fn derive_workspace_pages(wapps: &[WappSummaryVm]) -> Vec<WorkspacePageEntry
 /// the entry's fields minus `author`/`description` (the tab carries
 /// neither), i.e. the T067 `WorkspaceTabVm` payload.
 pub fn build_workspace_tab(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspaceTabVm {
-    let entry = to_entry(wapp, page);
     WorkspaceTabVm {
-        key: entry.key,
-        wapp_id: entry.wapp_id,
-        page_id: entry.page_id,
-        title: entry.title,
-        icon: entry.icon,
-        version: entry.version,
+        key: workspace_tab_key(&wapp.id, &page.id),
+        wapp_id: wapp.id.clone(),
+        page_id: page.id.clone(),
+        title: if page.title.is_empty() {
+            wapp.name.clone()
+        } else {
+            page.title.clone()
+        },
+        // The page contribution's own icon, not the package icon.
+        icon: page.icon.clone(),
+        version: wapp.version.clone(),
     }
 }
 
@@ -135,30 +133,28 @@ pub fn open_wapp_page<S: 'static>(
     open: &OpenWorkspaceTabSlot<S>,
     host: &mut S,
 ) -> bool {
-    // React: `const wapp = useWappStore.getState().byId(wappId);
-    // if (!wapp?.enabled || wapp.pages.length === 0) return false;`
-    let Some(wapp) = wapps.iter().find(|wapp| wapp.id == wapp_id) else {
+    let Some(tab) = resolve_wapp_tab(wapps, wapp_id, page_id) else {
         return false;
     };
-    if !wapp.enabled || wapp.pages.is_empty() {
-        return false;
-    }
-    // React: `const page = pageId ? wapp.pages.find((p) => p.id === pageId)
-    // : wapp.pages[0];` — truthiness: a falsy pageId (undefined *or the
-    // empty string*) means the wapp's first page.
-    let page = match page_id.filter(|id| !id.is_empty()) {
-        Some(page_id) => match wapp.pages.iter().find(|page| page.id == page_id) {
-            Some(page) => page,
-            // React: `if (!page) return false;`
-            None => return false,
-        },
-        // The gate above guarantees a first page; the honest `None` arm (not
-        // an unwrap) keeps that invariant local to this line.
-        None => match wapp.pages.first() {
-            Some(page) => page,
-            None => return false,
-        },
-    };
-    open(host, build_workspace_tab(wapp, page));
+    open(host, tab);
     true
+}
+
+/// Resolve only the authorized page's tab metadata while borrowing the live
+/// registry; a caller can then release the read before writing the tab store.
+pub(crate) fn resolve_wapp_tab(
+    wapps: &[WappSummaryVm],
+    wapp_id: &str,
+    page_id: Option<&str>,
+) -> Option<WorkspaceTabVm> {
+    let wapp = wapps.iter().find(|wapp| wapp.id == wapp_id)?;
+    if !wapp.enabled {
+        return None;
+    }
+    // React treats undefined or empty pageId as the first contributed page.
+    let page = match page_id.filter(|id| !id.is_empty()) {
+        Some(page_id) => wapp.pages.iter().find(|page| page.id == page_id),
+        None => wapp.pages.first(),
+    }?;
+    Some(build_workspace_tab(wapp, page))
 }

@@ -610,6 +610,24 @@ fn the_diff_close_visits_each_wapp_once_and_waits_for_the_load() {
 }
 
 #[test]
+fn registry_diff_keeps_first_tab_order_across_distinct_missing_and_disabled_wapps() {
+    let tabs = vec![
+        tab("acme.gone:main", "Gone"),
+        tab("acme.keep:main", "Keep"),
+        tab("acme.off:main", "Off"),
+        tab("acme.gone:other", "Gone Again"),
+        tab("acme.off:other", "Off Again"),
+    ];
+    let wapps = vec![
+        wapp("acme.off", false, &["main", "other"]),
+        wapp("acme.keep", true, &["main"]),
+    ];
+    let mut recorder = Recorder::default();
+    WorkspaceView::resync_wapps(&wapps, true, &tabs, &close_slot(), &mut recorder);
+    assert_eq!(recorder.closed_by_wapp, ["acme.gone", "acme.off"]);
+}
+
+#[test]
 fn the_initial_load_fetches_only_while_unloaded() {
     let mut recorder = Recorder::default();
     let fetch: FetchWappsSlot<Recorder> = Rc::new(|r: &mut Recorder| r.fetches += 1);

@@ -439,26 +439,20 @@ impl AppState {
         if !self.can_open_wapp_pages() {
             return false;
         }
-        let wapps = self.wapps.clone();
-        let open_slot: crate::views::workspace_pages::OpenWorkspaceTabSlot<Self> =
-            std::rc::Rc::new(|state, tab| {
-                state
-                    .workspace_tabs
-                    .open(crate::workspace_tabs_store::WorkspaceTab {
-                        key: tab.key,
-                        wapp_id: tab.wapp_id,
-                        page_id: tab.page_id,
-                        title: tab.title,
-                        icon: tab.icon,
-                        version: tab.version,
-                    });
-            });
-        let opened = crate::views::workspace_pages::open_wapp_page(
-            &wapps, wapp_id, page_id, &open_slot, self,
-        );
-        if !opened {
+        let Some(tab) =
+            crate::views::workspace_pages::resolve_wapp_tab(&self.wapps, wapp_id, page_id)
+        else {
             return false;
-        }
+        };
+        self.workspace_tabs
+            .open(crate::workspace_tabs_store::WorkspaceTab {
+                key: tab.key,
+                wapp_id: tab.wapp_id,
+                page_id: tab.page_id,
+                title: tab.title,
+                icon: tab.icon,
+                version: tab.version,
+            });
         self.select(Section::WorkspacePages);
         true
     }

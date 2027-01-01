@@ -401,21 +401,29 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
         close_by_wapp: &CloseByWappSlot<S>,
         host: &mut S,
     ) {
+        for id in Self::gone_wapp_ids(wapps, wapps_loaded, open_tabs) {
+            close_by_wapp(host, id);
+        }
+    }
+
+    /// Compute the ordered close targets while borrowing the registry. The
+    /// result only borrows the already-owned tab snapshot, so the caller can
+    /// update state without cloning the installed packages.
+    pub(crate) fn gone_wapp_ids<'tabs>(
+        wapps: &[WappSummaryVm],
+        wapps_loaded: bool,
+        open_tabs: &'tabs [WorkspaceTabVm],
+    ) -> Vec<&'tabs str> {
         if !wapps_loaded {
-            return;
+            return Vec::new();
         }
-        let mut visited: HashSet<&str> = HashSet::new();
-        for tab in open_tabs {
-            let id = tab.wapp_id.as_str();
-            if !visited.insert(id) {
-                continue;
-            }
-            // React: `if (!wapp || !wapp.enabled) closeByWapp(id)`.
-            let gone = !wapps.iter().any(|wapp| wapp.id == id && wapp.enabled);
-            if gone {
-                close_by_wapp(host, id);
-            }
-        }
+        let mut visited = HashSet::new();
+        open_tabs
+            .iter()
+            .map(|tab| tab.wapp_id.as_str())
+            .filter(|id| visited.insert(*id))
+            .filter(|id| !wapps.iter().any(|wapp| wapp.id == *id && wapp.enabled))
+            .collect()
     }
 
     /// React's `wapps:open-page` listener body: the raw deep-link payload
