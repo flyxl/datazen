@@ -187,7 +187,7 @@ impl AppState {
                 None
             }
             WorkflowRunReply::Legacy(Ok(summaries)) => Some((
-                legacy_summary_report(&summaries),
+                Arc::new(legacy_summary_report(&summaries)),
                 summaries,
                 None,
             )),
@@ -197,9 +197,8 @@ impl AppState {
             let steps = report.steps.len();
             self.workflow_add_dashboard
                 .set_run_provenance(id.clone(), run_id.filter(|_| report.success));
-            let shared = Arc::new(report);
-            run.result = Some(Arc::clone(&shared));
-            self.workflow_runs.latest = Some((shared, summaries));
+            run.result = Some(Arc::clone(&report));
+            self.workflow_runs.latest = Some((report, summaries));
             steps
         });
         if steps.is_none() {

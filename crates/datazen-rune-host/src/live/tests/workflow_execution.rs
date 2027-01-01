@@ -381,15 +381,31 @@ fn named_and_saved_workflow_replies_each_execute_once_on_real_sqlite() {
         "the saved-ID request executes its mutation once"
     );
 
+    let run_id = saved.history_run_id.as_deref().unwrap();
+    let cached = adapter.get_native_workflow_history(run_id).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&cached.result, &saved.report));
+    let published_rows = inspect.result.as_ref().unwrap()["rows"].as_array().unwrap();
+    let cached_rows = cached.result.steps[1].result.as_ref().unwrap()["rows"]
+        .as_array()
+        .unwrap();
+    assert!(std::ptr::eq(cached_rows, published_rows));
+
     let path = dir.path().join("workflow-run-history.json");
-    let history: Vec<WorkflowRunRecord> =
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let persisted = std::fs::read(&path).unwrap();
+    let history: Vec<WorkflowRunRecord> = serde_json::from_slice(&persisted).unwrap();
+    let reopened = crate::workflow_run_history::FileWorkflowRunHistory::open(&path);
+    let loaded = reopened.get(run_id).unwrap().unwrap();
+    assert_eq!(loaded.result, saved.report);
+    assert!(
+        !Arc::ptr_eq(&loaded.result, &saved.report),
+        "restart decodes the same report, not an in-memory link"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), persisted);
     assert_eq!(
         history.len(),
         2,
         "each completed request records exactly one durable original"
     );
-    let run_id = saved.history_run_id.as_deref().unwrap();
     let named = history.iter().find(|entry| entry.id != run_id).unwrap();
     let saved_entry = history.iter().find(|entry| entry.id == run_id).unwrap();
     assert_eq!(
@@ -397,6 +413,15 @@ fn named_and_saved_workflow_replies_each_execute_once_on_real_sqlite() {
         "user-01!"
     );
     assert_eq!(saved_entry.result, saved.report);
+
+    let published = Arc::downgrade(&saved.report);
+    adapter.clear_native_workflow_history().unwrap();
+    assert!(adapter.get_native_workflow_history(run_id).unwrap().is_none());
+    assert_eq!(std::fs::read(path).unwrap().as_slice(), b"[]");
+    assert!(published.upgrade().is_some(), "an open view keeps its immutable report");
+    drop(cached);
+    drop(saved);
+    assert!(published.upgrade().is_none(), "cleared history must not keep a report alive");
 }
 
 #[test]

@@ -3076,6 +3076,31 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         "same owner IDs cannot export changed payload"
     );
 
+    // A reopened history tab can share the exact report allocation with a
+    // run tab. The pending picker must still belong only to its original tab.
+    let shared = Arc::clone(rt.state.active_workflow_run_panel().unwrap().result.as_ref().unwrap());
+    rt.state.workflow_panels.push(WorkflowPanel::History(
+        datazen_ui::views::workflow_page::WorkflowHistoryPanel {
+            id: "hist-same-arc".into(),
+            history_id: "original".into(),
+            workflow_name: "Fixture history".into(),
+            created_at: String::new(),
+            result: Arc::clone(&shared),
+        },
+    ));
+    rt.frame(0.0);
+    pick(&mut rt);
+    click(&mut rt, "workflow-tab-hist-same-arc");
+    let Some(WorkflowPanel::History(history)) = rt.state.active_workflow_panel() else {
+        panic!("the history tab is active");
+    };
+    assert!(Arc::ptr_eq(&history.result, &shared));
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(1.0);
+    assert!(captured.borrow().jobs.is_empty(), "a shared report does not transfer a picker");
+    click(&mut rt, "workflow-tab-wf-export");
+    rt.state.close_workflow_panel("hist-same-arc");
+
     rt.state.select_workflow_list_item(&WorkflowListItem {
         id: "retired-workflow".into(),
         saved_id: Some("retired-workflow".into()),

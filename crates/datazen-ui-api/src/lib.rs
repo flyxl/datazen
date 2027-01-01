@@ -186,7 +186,7 @@ pub mod server_status_trends;
 pub mod theme_pack_apply;
 pub mod types;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 pub use ai_memory_patterns::{
     extract_memory_patterns_if_needed, extract_once, HistorySort, MemoryPatternCommands,
@@ -906,10 +906,10 @@ pub struct WorkflowStepResult {
     pub summary: String,
 }
 
-/// A native saved-ID run carries the typed report, not a second display summary.
+/// A native saved-ID run shares the original typed report with local history.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativeWorkflowRun {
-    pub report: WorkflowExecutionResult,
+    pub report: Arc<WorkflowExecutionResult>,
     pub workflow_id: String,
     /// The immutable original result, if workflow history persisted it.
     pub history_run_id: Option<String>,

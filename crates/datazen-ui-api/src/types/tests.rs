@@ -306,13 +306,13 @@ fn the_alias_reexports_are_type_identities() {
         workflow_id: "w".into(),
         workflow_name: "n".into(),
         variables: Default::default(),
-        result: crate::ai_store_types::WorkflowExecutionResult {
+        result: std::sync::Arc::new(crate::ai_store_types::WorkflowExecutionResult {
             success: true,
             final_output: String::new(),
             steps: Vec::new(),
             total_time_ms: 1,
             error: None,
-        },
+        }),
         created_at: "t".into(),
     };
     let as_history_entry: crate::types::HistoryEntry = record.clone();

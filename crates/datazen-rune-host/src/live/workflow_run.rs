@@ -38,7 +38,7 @@ impl WorkflowRunTarget {
                     answer
                         .report
                         .steps
-                        .into_iter()
+                        .iter()
                         .map(legacy_summary)
                         .collect()
                 }),
@@ -51,12 +51,12 @@ impl WorkflowRunTarget {
     }
 }
 
-fn legacy_summary(step: StepExecutionResult) -> WorkflowStepResult {
+fn legacy_summary(step: &StepExecutionResult) -> WorkflowStepResult {
     WorkflowStepResult {
-        step: step.sql_executed.unwrap_or(step.step_id),
+        step: step.sql_executed.as_ref().unwrap_or(&step.step_id).clone(),
         ok: step.status == UiStatus::Success,
-        summary: match (step.error, step.result) {
-            (Some(error), _) => error,
+        summary: match (&step.error, &step.result) {
+            (Some(error), _) => error.clone(),
             (None, Some(value)) => {
                 if let Some(rows) = value.get("rows_count").and_then(|rows| rows.as_u64()) {
                     format!("{rows} rows")
@@ -159,24 +159,24 @@ pub(super) async fn run_workflow_engine(
             sql_executed: step.sql_executed,
         })
         .collect();
-    let report = WorkflowExecutionResult {
+    let report = Arc::new(WorkflowExecutionResult {
         success: result.success,
         final_output: result.final_output,
         steps,
         total_time_ms: result.total_time_ms,
         error: result.error,
-    };
+    });
     // The SQL may already have committed. Don't turn a history write failure
     // into a retryable operation failure or run the workflow twice.
     let workflow_id = definition.id;
-    let history_run_id = match history.record(workflow_id.clone(), definition.name, report.clone())
-    {
-        Ok(id) => Some(id),
-        Err(error) => {
-            eprintln!("Could not record native workflow history: {error}");
-            None
-        }
-    };
+    let history_run_id =
+        match history.record(workflow_id.clone(), definition.name, Arc::clone(&report)) {
+            Ok(id) => Some(id),
+            Err(error) => {
+                eprintln!("Could not record native workflow history: {error}");
+                None
+            }
+        };
     Ok(NativeWorkflowRun {
         report,
         workflow_id,

@@ -1,7 +1,7 @@
 //! Workflow history in the mounted AI sidebar shares the host's local run
 //! history while keeping its navigation and detail separate from the page.
 use crate::ui::prelude::*;
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 use crate::components::ai::AiChatTab;
 use crate::icons::{ICON_HISTORY, ICON_TRASH, ICON_WAND_SPARKLES};
@@ -72,13 +72,13 @@ pub(crate) struct CompactHistory {
 }
 
 struct HistoryDetail {
-    report: WorkflowExecutionResult,
+    report: Arc<WorkflowExecutionResult>,
     steps: BTreeMap<usize, StepUi>,
     lease: Rc<()>,
 }
 
 impl HistoryDetail {
-    fn new(report: WorkflowExecutionResult) -> Self {
+    fn new(report: Arc<WorkflowExecutionResult>) -> Self {
         Self { report, steps: BTreeMap::new(), lease: Rc::new(()) }
     }
 
@@ -410,7 +410,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
                     .is_some_and(|detail| detail.change(&lease, index, action))
             }),
         };
-        (&detail.report, slots)
+        (detail.report.as_ref(), slots)
     });
     Some(surface.child(
         WorkflowHistoryTab::new(

@@ -8,6 +8,8 @@
 //! The view halves read these through `AppState` directly; the React → Rune
 //! state mapping is the table in `workflow_page.rs`'s module docs.
 
+use std::sync::Arc;
+
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::views::page_model::{
@@ -298,13 +300,13 @@ impl AppState {
                 };
                 (
                     item.created_at.clone(),
-                    crate::views::WorkflowExecutionResult {
+                    Arc::new(crate::views::WorkflowExecutionResult {
                         success: item.success,
                         total_time_ms: item.total_time_ms,
                         steps: Vec::new(),
                         final_output: String::new(),
                         error: None,
-                    },
+                    }),
                 )
             }
             Err(error) => {
@@ -319,7 +321,7 @@ impl AppState {
             history_id: history_id.to_owned(),
             workflow_name: name.to_owned(),
             created_at,
-            result: result.into(),
+            result,
         };
         let active = panel.id.clone();
         self.workflow_panels.push(WorkflowPanel::History(panel));

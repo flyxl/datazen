@@ -33,7 +33,7 @@
 //! Pure contracts — no IO, no state — so the module compiles for wasm32
 //! exactly like its `chart_types` sibling.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -387,7 +387,8 @@ pub struct WorkflowRunRecord {
     pub workflow_id: String,
     pub workflow_name: String,
     pub variables: BTreeMap<String, Value>,
-    pub result: WorkflowExecutionResult,
+    /// Shares the immutable result in memory; history JSON still serializes the report directly.
+    pub result: Arc<WorkflowExecutionResult>,
     /// When the run was recorded (the TS history domain's ISO string).
     pub created_at: String,
 }

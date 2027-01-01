@@ -6,7 +6,7 @@ use std::fs::File;
 #[cfg(not(target_os = "linux"))]
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "linux")]
 mod disk;
@@ -71,7 +71,7 @@ impl FileWorkflowRunHistory {
         &self,
         workflow_id: String,
         workflow_name: String,
-        result: WorkflowExecutionResult,
+        result: Arc<WorkflowExecutionResult>,
     ) -> Result<String, String> {
         let now = chrono::Local::now();
         let new = WorkflowRunRecord {

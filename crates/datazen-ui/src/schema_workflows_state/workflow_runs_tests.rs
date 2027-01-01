@@ -7,7 +7,7 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
     NativeWorkflowRun {
         workflow_id: saved_id.into(),
         history_run_id: Some("history-owner".into()),
-        report: WorkflowExecutionResult {
+        report: Arc::new(WorkflowExecutionResult {
             success: true,
             final_output: "complete".into(),
             total_time_ms: 4,
@@ -27,7 +27,7 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
                     sql_executed: None,
                 })
                 .collect(),
-        },
+        }),
     }
 }
 
@@ -45,7 +45,7 @@ fn run(id: &str, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel 
 fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
     let mut state = AppState::default();
     state.active = Section::Workflows;
-    let visible: Arc<_> = report("visible-saved", 1).report.into();
+    let visible = report("visible-saved", 1).report;
     state.workflow_panels = vec![
         run("owner", None),
         run("visible", Some(Arc::clone(&visible))),
@@ -83,7 +83,8 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     assert!(!state.workflow_panel_is_running("visible"));
 
     let reply = report("owner-saved", 2);
-    let source_steps = reply.report.steps.as_ptr();
+    let original = Arc::clone(&reply.report);
+    let source_steps = original.steps.as_ptr();
     let source_rows = reply.report.steps[0].result.as_ref().unwrap()["rows"]
         .as_array()
         .unwrap()
@@ -96,6 +97,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     let accepted = owner.result.as_ref().unwrap();
     let (last, _) = state.workflow_runs.latest.as_ref().unwrap();
     assert!(Arc::ptr_eq(accepted, last));
+    assert!(Arc::ptr_eq(accepted, &original));
     assert_eq!(accepted.steps.as_ptr(), source_steps, "delivery moves the original API DTO");
     assert_eq!(
         accepted.steps[0].result.as_ref().unwrap()["rows"]

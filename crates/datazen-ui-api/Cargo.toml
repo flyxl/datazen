@@ -12,7 +12,7 @@ datazen-sql = { workspace = true, features = ["schema"] }
 # them (see src/metadata/identity.rs). Same workspace pin the rest of the
 # graph already uses.
 serde_json = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 
 [lints]
 workspace = true

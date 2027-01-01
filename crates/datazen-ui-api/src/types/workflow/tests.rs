@@ -270,15 +270,26 @@ fn a_run_record_carries_the_store_result_shape() {
             map.insert("date".into(), serde_json::json!("2026-11-20"));
             map
         },
-        result: WorkflowExecutionResult {
+        result: Arc::new(WorkflowExecutionResult {
             success: true,
             final_output: "ok".into(),
             steps: Vec::new(),
             total_time_ms: 42,
             error: None,
-        },
+        }),
         created_at: "2026-11-20T04:00:00Z".into(),
     };
+    // Read and write the pre-existing bytes without a wrapper or alias in JSON.
+    let stored = concat!(
+        r#"{"id":"r-1","workflowId":"wf-1","workflowName":"Nightly rollup","#,
+        r#""variables":{"date":"2026-11-20"},"result":{"success":true,"finalOutput":"ok","#,
+        r#""steps":[],"totalTimeMs":42},"createdAt":"2026-11-20T04:00:00Z"}"#,
+    );
+    let disk: WorkflowRunRecord = serde_json::from_str(stored).unwrap();
+    assert_eq!(disk, record);
+    assert_eq!(serde_json::to_string(&record).unwrap(), stored);
+    assert!(Arc::ptr_eq(&record.result, &record.clone().result));
+
     let wire = encode(&record);
     assert_eq!(wire["workflowName"], "Nightly rollup");
     assert_eq!(wire["result"]["finalOutput"], "ok");
