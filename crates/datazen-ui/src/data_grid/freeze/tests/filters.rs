@@ -465,10 +465,18 @@ fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
             assert!(rt.find("smart-filter-toggle").is_none());
             assert!(rt.find("table-quick-filter-error").is_none());
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
-            assert!(!rt.state.grid.filter_first_present);
+            // The default Grid already contains an empty draft slot. The real
+            // panel has not acquired it yet, and must not show an active row.
+            // Opening adopts a fresh draft for the exact selected grid owner.
+            assert!(rt.state.grid.filter_draft_owner.is_none());
+            assert!(rt.find("filter-body").is_none());
+            assert!(rt.state.effective_structured_filter().is_empty());
+            let owner = filter_sql::panel_owner(&rt.state).expect("real grid owner");
             click(&mut rt, "table-filter-toggle");
             assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(true));
+            assert_eq!(rt.state.grid.filter_draft_owner, Some(owner));
             assert!(rt.state.grid.filter_first_present);
+            assert_eq!(rt.state.grid.filter_editing, Some(0));
             assert_eq!(rt.state.grid.filter_first.column, 0);
             assert_eq!(rt.state.grid.column_name(0), Some("id"));
             assert!(rt.state.grid.filter_extra.is_empty());
