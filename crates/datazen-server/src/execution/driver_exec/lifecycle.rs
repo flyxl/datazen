@@ -24,7 +24,7 @@ impl Resource {
     }
 
     pub(super) fn available(&self) -> bool {
-        self.lifecycle().can_borrow() && !self.handle.is_closed()
+        self.binding.is_some() && self.lifecycle().can_borrow() && !self.handle.is_closed()
     }
 
     pub(super) fn mark_in_use(&self) -> Result<(), rc::ProviderError> {

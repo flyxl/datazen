@@ -94,17 +94,46 @@ pub(crate) struct Resource {
     provider: Arc<dyn dr::ResourceProvider>,
     handle: dr::ResourceHandle,
     lifecycle: Mutex<PhysicalLeaseLifecycle>,
-    connection_id: String,
-    /// Only explicit-target catalog commands get this scoped read binding.
-    catalog_scope: Option<(Arc<dyn DatabaseDriver>, rc::NamespaceTarget)>,
-    epoch: u64,
+    /// An unsaved connection probe has a real physical owner and budget, but
+    /// no profile, runtime epoch, logical session or catalog authorization.
+    binding: Option<SessionBinding>,
     revision: tokio::sync::Mutex<u64>,
     last_context: tokio::sync::Mutex<rc::SessionContext>,
     cancels: tokio::sync::Mutex<HashMap<String, String>>,
     protocol_drained: std::sync::atomic::AtomicBool,
 }
 
+struct SessionBinding {
+    connection_id: String,
+    /// Only explicit-target catalog commands get this scoped read binding.
+    catalog_scope: Option<(Arc<dyn DatabaseDriver>, rc::NamespaceTarget)>,
+    epoch: u64,
+}
+
 impl Resource {
+    fn new(
+        provider: Arc<dyn dr::ResourceProvider>,
+        handle: dr::ResourceHandle,
+        binding: Option<SessionBinding>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            provider,
+            handle,
+            lifecycle: Mutex::new(PhysicalLeaseLifecycle::default()),
+            binding,
+            revision: tokio::sync::Mutex::new(0),
+            last_context: tokio::sync::Mutex::new(map::context(&ds::SessionContext::unobserved())),
+            cancels: tokio::sync::Mutex::new(HashMap::new()),
+            protocol_drained: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    fn session_binding(&self) -> Result<&SessionBinding, rc::ProviderError> {
+        self.binding.as_ref().ok_or_else(|| {
+            rc::ProviderError::SessionLost("physical resource has no session binding".into())
+        })
+    }
+
     /// 借出 provider 实际持有的驱动路由句柄（W8 刀2：活连接出向端口的
     /// 第四步）。仅是路由元数据的值拷贝——资源的关闭所有权仍在 provider，
     /// 借用者不得用它 connect/close/建池。镜像桌面 `session_backend.rs`
@@ -195,7 +224,7 @@ impl ServerDriverExecBackend {
     ) -> Option<Arc<Resource>> {
         let resource_id = read_rows(&self.by_session).get(db_session_id)?.clone();
         let resource = self.resource(&resource_id).ok()?;
-        (resource.epoch == runtime_epoch).then_some(resource)
+        (resource.session_binding().ok()?.epoch == runtime_epoch).then_some(resource)
     }
 
     fn request_context(&self, owner: &rc::OwnerRef) -> RequestContext {
@@ -286,18 +315,15 @@ impl ServerDriverExecBackend {
             BudgetMode::Strict,
         )
         .await?;
-        let resource = Arc::new(Resource {
+        let resource = Resource::new(
             provider,
             handle,
-            lifecycle: Mutex::new(PhysicalLeaseLifecycle::default()),
-            connection_id: request.connection_id.as_str().to_owned(),
-            catalog_scope,
-            epoch: request.runtime_epoch,
-            revision: tokio::sync::Mutex::new(0),
-            last_context: tokio::sync::Mutex::new(map::context(&ds::SessionContext::unobserved())),
-            cancels: tokio::sync::Mutex::new(HashMap::new()),
-            protocol_drained: std::sync::atomic::AtomicBool::new(false),
-        });
+            Some(SessionBinding {
+                connection_id: request.connection_id.as_str().to_owned(),
+                catalog_scope,
+                epoch: request.runtime_epoch,
+            }),
+        );
         let resource_id = self.register_resource(resource.clone());
         // An unpublished acquire has never executed user SQL. If the observe
         // or publication future is abandoned, retain its close-only obligation.
@@ -359,7 +385,11 @@ impl ServerDriverExecBackend {
                 "catalog command does not match its target lease".into(),
             )
         };
-        let (driver, target) = resource.catalog_scope.as_ref().ok_or_else(refuse)?;
+        let (driver, target) = resource
+            .binding
+            .as_ref()
+            .and_then(|binding| binding.catalog_scope.as_ref())
+            .ok_or_else(refuse)?;
         if target.database.is_empty()
             || call
                 .input
@@ -465,6 +495,7 @@ impl SessionBackend for ServerDriverExecBackend {
         request: ExecuteOnResource,
     ) -> Result<ResourceExecution, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
+        let binding = resource.session_binding()?;
         let mut input = request.command.input.clone();
         let read_only_query = match input
             .as_object_mut()
@@ -505,7 +536,7 @@ impl SessionBackend for ServerDriverExecBackend {
             // safe-mode 设置未接（缺口登记，桌面 safe_mode=false 同权）。
             let config = self
                 .connections
-                .get(&self.scope, resource.connection_id.as_str())
+                .get(&self.scope, binding.connection_id.as_str())
                 .await
                 .map_err(|error| rc::ProviderError::HostRejected(error.to_string()))?
                 .ok_or_else(|| {
@@ -537,7 +568,7 @@ impl SessionBackend for ServerDriverExecBackend {
             publisher,
         };
         let call = dr::CommandCall::new(request.command.command.clone(), input);
-        let bound_catalog = call.command == "list_catalog" && resource.catalog_scope.is_some();
+        let bound_catalog = call.command == "list_catalog" && binding.catalog_scope.is_some();
         let result = match call.command.as_str() {
             "list_catalog" if bound_catalog => self
                 .publish_bound_catalog(&resource, &call, &sink)
@@ -581,7 +612,7 @@ impl SessionBackend for ServerDriverExecBackend {
                 // 失败也要有可读出口：发布执行错误事件（安全词面），再上抛。
                 // 连接 id 只进日志（本端账面），不进 wire 诊断。
                 tracing::warn!(
-                    connection_id = %resource.connection_id,
+                    connection_id = %binding.connection_id,
                     execution_id = %request.execution_id.as_str(),
                     "resource execution failed"
                 );
@@ -678,7 +709,7 @@ impl SessionBackend for ServerDriverExecBackend {
             effect_outcome: map::effect(effect_outcome),
             context_after: observed_context,
             context_revision,
-            handles: map::handles(&driver_handles, &request.resource_id, resource.epoch),
+            handles: map::handles(&driver_handles, &request.resource_id, binding.epoch),
             cancel_handle,
         })
     }
@@ -728,9 +759,10 @@ impl SessionBackend for ServerDriverExecBackend {
         request: FinalizeHandles,
     ) -> Result<HandleFinalization, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
+        let binding = resource.session_binding()?;
         if request.handles.iter().any(|handle| {
             handle.resource_id.as_str() != request.resource_id
-                || handle.runtime_epoch.get() != resource.epoch
+                || handle.runtime_epoch.get() != binding.epoch
         }) {
             return Err(rc::ProviderError::HostRejected(
                 "handle resource binding mismatch".into(),
@@ -803,6 +835,7 @@ impl SessionBackend for ServerDriverExecBackend {
         request: CloseResource,
     ) -> Result<CloseResourceOutcome, rc::ProviderError> {
         let resource = self.raw_resource(&request.resource_id)?;
+        resource.session_binding()?;
         if request.registered_handles != 0 {
             return Err(rc::ProviderError::CleanupFailed(
                 "registered handles remain".into(),
