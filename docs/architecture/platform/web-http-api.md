@@ -16,7 +16,7 @@
 
 **通用 HTTP 面与 `packages/backend-client` 的 `MethodMap` 域客户端面逐方法一一对应；必须绑定真实登录实例的专用域客户端端口单独在账（§6.1）。**
 
-- 通用契约来源是 `MethodMap`（`packages/backend-client/src/transport.ts` 聚合的十个域切片），不是 `src/commands/*` 的 IPC 命令簇（legacy rail，约 200 个 snake_case 命令）。IPC 簇里混着平台服务（dialog/window/clipboard/updater），它们不属于后端。
+- 通用契约来源是 `MethodMap`（`packages/backend-client/src/transport.ts` 聚合的各域切片），不是 `src/commands/*` 的 IPC 命令簇（legacy rail，约 200 个 snake_case 命令）。IPC 簇里混着平台服务（dialog/window/clipboard/updater），它们不属于后端。
 - 每个通用域客户端方法必须有且只有一个 HTTP 端点；**多余端点为零**（验收口径，§9）。服务自举路由（§5）、过渡例外（§6.5 的 uploads、§6.9 的 driverGateway）及登录实例绑定的专用端口（§6.1）单独列出，不混入通用 `MethodMap` 计数。
 - 同一用例、两种薄绑定：桌面 Tauri command 与 server HTTP handler 都只做「取 repository → 组 request → 调 modules application 用例」。HTTP 面镜像用例，因此 command 薄壳化（WR-A2）完成到哪个域，HTTP 面就能开到哪个域——两者共享同一条编排收敛线。
 - 新能力的增长规则：**在 backend-client 定义域客户端方法或明确的登录绑定专用端口，再在此表登记对应端点**。专用端口不能通过通用 `call` 绕过原登录授权。服务自举路由及 §6.5 的 uploads 历史例外仍按各自合同。
@@ -60,7 +60,7 @@
 | dataSync | 22 | 22 | 0 | §6.16（W8 刀3e-3 + 刀3e-4b 全域收口：资产与读面十三 + 执行面九） |
 | **合计** | **115** | **111** | **4** | |
 
-通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 专用 GET/PATCH 不在通用分发表：另 2 个专用方法、2 条唯一 HTTP 路由；合计域面 117 方法、113 服务、111 个唯一 HTTP 路由、4 排除。另外有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）与已立项待补方法的 1 条（§6.5）。
+通用分发表 111 条对应 109 个唯一 (method, pathTemplate)（PATCH 双服务、driver-gateway 双查询共用）。`LanguagePreferencePort` 专用 GET/PATCH 不在通用分发表：另 2 个专用方法、2 条唯一 HTTP 路由；合计域面 117 方法、113 服务、111 个唯一 HTTP 路由、4 排除。另有服务自举路由 8 条（§5：OIDC 登录三 + 桌面认证二 + 探针二 + wapp 静态面一；本行计数按 §5 表内路由逐条对账，W8 刀4 修正了旧「5 条」漏计桌面认证两条的口径）。§6.5 的 uploads 已有 `createArtifactUpload` 方法，已计入通用分发表。
 
 ## 5. 服务自举路由（非域面）
 

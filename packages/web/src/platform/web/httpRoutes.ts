@@ -4,21 +4,10 @@
  * 请求体形状 }」的唯一定点；逐条对照契约各域表，execution/job 两域用概要
  * §6.3 的骨架表（契约 §10 声明其被收编）。
  *
- * 覆盖账目（对照契约 §4 总账；call 面 44 个域方法、排除 1、服务 43（含真实连接驱动目录）；
- * WR-F6 给 artifact 域补上 §6.5 在账端点 uploads 的 MethodMap 键
- * `createArtifactUpload`——端点本身已在账，补的是方法表面不是新路由）：
- *
- * | 域 | call 方法 | 分发条目 | 依据 |
- * | settings | 2 | 2 | §6.1 |
- * | identity | 2 | 2 | §6.2 |
- * | connection | 5 | 5（PATCH 一条路由双服务 update/disable） | §6.3 |
- * | session | 6 | 6 | §6.4 |
- * | execution | 4 | 4 | 概要 §6.3 骨架 |
- * | job | 4 | 4 | 概要 §6.3 骨架 |
- * | artifact | 2 | 2（uploads 单请求信封 + 三模式互斥查询参数） | §6.5 |
- * | tableData | 14 | 14 | §6.7–§6.9 |
- * | driverGateway | 5 | 4（open_base64_with_dialog 排除不上表） | §6.9/§8 |
- * | **call 合计** | **44** | **43（42 条路径，PATCH 双服务）** | |
+ * 通用分发表经实际对账为 111 个分发键 / 109 个唯一 (method, pathTemplate)
+ *（PATCH 双服务、driver-gateway 双查询共用）；各域细目以契约 §4、§6 为准。
+ * 登录绑定的语言偏好（§6.1）另有专用 GET/PATCH，由受绑定的端口执行，
+ * 不进入本表，不能通过通用 call 获得新登录的 CSRF 授权。
  *
  * events 域的 2 条路由（POST /events/subscriptions + GET /events/{streamId}，
  * §6.6 v1.1）不在本表：它们由 `backendTransport.ts` 的 `subscribe()` 两步
