@@ -205,6 +205,60 @@ class QueryResultsLayoutJourney:
             self.assertEqual(list(csv.reader(stream)), [["repeated"], ["222"]])
         self.assertEqual({path: path.read_bytes() for path in protected}, protected)
 
+    def test_query_valid_empty_alias_remains_a_real_ordinal_and_exports_empty_header(self):
+        """A valid SQLite empty alias is not missing column metadata."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
+        sql = 'SELECT 111 AS "", 222 AS repeated, 333 AS repeated;'
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            cursor = db.execute(sql)
+            self.assertEqual([column[0] for column in cursor.description],
+                             ["", "repeated", "repeated"])
+            self.assertEqual(cursor.fetchall(), [(111, 222, 333)])
+        before = self.db.read_bytes()
+        steps = query_steps(sql)
+        grid = self.replay(steps, until=9.8, size="1440x900")
+        for ordinal, value in enumerate(("111", "222", "333")):
+            self.expect_rendered(grid, key=f"result-head-{ordinal}")
+            headers = [node for node in grid["elements"]
+                       if node.get("key") == f"result-head-{ordinal}" and not node.get("exiting")]
+            self.assertEqual(len(headers), 1)
+            self.assertEqual(headers[0]["role"], "columnheader")
+            self.expect_rendered(grid, text=value, within=f"result-cell-0-{ordinal}")
+        for ordinal in (1, 2):
+            self.expect_rendered(grid, text="repeated", within=f"result-head-{ordinal}")
+        empty_header = next(node for node in grid["elements"]
+                            if node.get("key") == "result-head-0" and not node.get("exiting"))
+        descendant_text = [node.get("text") for node in grid["elements"]
+                           if node["path"].startswith(empty_header["path"] + "/")
+                           and not node.get("exiting") and node.get("text")]
+        self.assertFalse(any(text in ("c0", "c1", "Column 1", "repeated")
+                             for text in descendant_text), descendant_text)
+        path = self.root / "empty-alias-only.csv"
+        dialog = self.replay([*steps, tap(10.3, "data-table-export")],
+                             until=11.4, size="1440x900")
+        blank = "data-export-dialog-columns-column--checkbox"
+        for key in (blank, "data-export-dialog-columns-column-query-slot-1-checkbox",
+                    "data-export-dialog-columns-column-query-slot-2-checkbox"):
+            self.expect_rendered(dialog, key=key)
+        final = self.replay([
+            *steps, tap(10.3, "data-table-export"),
+            tap(11.7, "data-export-dialog-columns-clear-all"),
+            tap(12.6, blank),
+            tap(13.8, "data-export-dialog-footer-export"),
+            {"t": 15.0, "type": "file-dialog", "path": str(path)},
+        ], until=17.2, size="1440x900")
+        self.expect_rendered(final, key="query-csv-saved")
+        with path.open(newline="", encoding="utf-8") as stream:
+            self.assertEqual(list(csv.reader(stream)), [[""], ["111"]])
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_query_result_export_json_preserves_result_types(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
