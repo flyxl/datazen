@@ -186,7 +186,7 @@ pub fn line_row(
         line,
         spans,
         carets,
-        editor,
+        Some(editor),
         dark,
         editor_font(),
     )
@@ -198,19 +198,16 @@ pub(crate) fn code_block_line_row(
     line: &str,
     spans: &[Span],
     carets: &[(usize, bool)],
-    editor: &SqlEditor,
+    editor: Option<&SqlEditor>,
     dark: bool,
+    system_mono: bool,
 ) -> El {
-    line_row_with_style(
-        index,
-        start,
-        line,
-        spans,
-        carets,
-        editor,
-        dark,
-        editor_font().family(rune::tok::Family::SystemMono),
-    )
+    let font = if system_mono {
+        editor_font().family(rune::tok::Family::SystemMono)
+    } else {
+        editor_font()
+    };
+    line_row_with_style(index, start, line, spans, carets, editor, dark, font)
 }
 
 fn line_row_with_style(
@@ -219,10 +216,21 @@ fn line_row_with_style(
     line: &str,
     spans: &[Span],
     carets: &[(usize, bool)],
-    editor: &SqlEditor,
+    editor: Option<&SqlEditor>,
     dark: bool,
     font: TextStyle,
 ) -> El {
+    let mut row = row().key(format!("sql-line-{index}")).h(18.0);
+    let Some(editor) = editor else {
+        // A fresh read-only block has no visible selection, caret or IME.
+        // Preserve the same line key, empty-line geometry and clipped spans
+        // without allocating the editor's per-line selection edges.
+        return if line.is_empty() {
+            row
+        } else {
+            row.child(slice_text(line, start, 0, line.len(), spans, font))
+        };
+    };
     let end = start + line.len();
     let mut here: Vec<(usize, bool)> = carets
         .iter()
@@ -231,7 +239,6 @@ fn line_row_with_style(
         .collect();
     here.sort_by_key(|(at, _)| *at);
     here.dedup_by_key(|(at, _)| *at);
-    let mut row = row().key(format!("sql-line-{index}")).h(18.0);
     let selected = editor.selection().ranges();
     let append = |mut row: El, from: usize, to: usize| {
         let mut edges = vec![from, to];

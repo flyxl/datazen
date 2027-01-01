@@ -96,6 +96,7 @@
 //!   handler when `on_copy` is set, so a block without a clipboard host
 //!   never claims a copy it did not make.
 
+use crate::components::sql_code_block::read_only_sql_code_block;
 use crate::ui::prelude::*;
 use rune::{Color, LoopSpec};
 
@@ -233,10 +234,7 @@ impl<S: 'static> AiCodeBlock<S> {
         let toggle = self.toggle_fullscreen.clone();
         let mut popovers = Vec::new();
         let content = if is_sql {
-            use crate::components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState};
-            let code = SqlCodeBlockState::new(&self.props.code, state.selected_dialect.value());
-            SqlCodeBlock::<S>::new(&code)
-                .build(dark)
+            read_only_sql_code_block(&self.props.code, None, dark)
                 .key(format!("{}-sql", self.key))
                 .flex_height()
         } else {

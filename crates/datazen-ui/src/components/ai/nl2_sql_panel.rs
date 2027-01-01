@@ -69,7 +69,7 @@ use crate::components::ai::ai_egress_notice::{AiEgressNotice, ContextItem, Conte
 use crate::components::ai::ai_input::{AiInput, AiInputState};
 use crate::components::ai::chat_bubble::AiMemoryReference;
 use crate::components::ai::context_picker::{ContextPicker, ContextPickerState, PickerPosition};
-use crate::components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState};
+use crate::components::sql_code_block::read_only_sql_code_block;
 use crate::icons::{ICON_BOOK_OPEN, ICON_CHECK, ICON_COPY, ICON_SPARKLES, ICON_SQUARE, ICON_TRASH};
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 
@@ -158,16 +158,16 @@ pub fn split_context_items(items: &[ContextItem]) -> (Vec<String>, Vec<String>) 
 /// is nothing to show (`showPreview`'s own two disjuncts folded in:
 /// generating OR a generated SQL).
 pub fn preview_sql(vm: &Nl2SqlPanelVm) -> Option<String> {
-    if vm.is_generating {
-        if vm.streaming_preview.is_empty() {
-            return None;
-        }
-        Some(vm.streaming_preview.clone())
-    } else if vm.generated_sql.is_empty() {
-        None
+    preview_sql_borrowed(vm).map(str::to_owned)
+}
+
+fn preview_sql_borrowed(vm: &Nl2SqlPanelVm) -> Option<&str> {
+    let sql = if vm.is_generating {
+        &vm.streaming_preview
     } else {
-        Some(vm.generated_sql.clone())
-    }
+        &vm.generated_sql
+    };
+    (!sql.is_empty()).then_some(sql.as_str())
 }
 
 /// The NL2SQL panel. `S` is the host state that owns the input state,
@@ -278,11 +278,10 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
         self
     }
 
-    /// The panel over the host's dialect key (the SQL code block's
-    /// dialect — React's `<SqlCodeBlock code={previewSql} />` creates
-    /// its block from the code each render; the port seeds one state
-    /// per frame from the preview SQL). The caller roots it once.
-    pub fn build(self, k: &Kit, dialect: &str) -> El {
+    /// The panel over the host's dialect key (kept for external callers).
+    /// The read-only preview borrows its original SQL; the existing renderer
+    /// never used the dialect marker to choose paint tokens.
+    pub fn build(self, k: &Kit, _dialect: &str) -> El {
         // React 133-148: the unconfigured bar — the notice and the
         // settings button, nothing else.
         if !self.vm.is_configured {
@@ -314,8 +313,8 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
             }
             panel = panel.child(context_picker.build(self.dark));
         }
-        panel.push_some(preview_sql(self.vm), |sql| {
-            self.preview_card(k, dialect, sql)
+        panel.push_some(preview_sql_borrowed(self.vm), |sql| {
+            self.preview_card(k, sql)
         });
         panel.push_if(!self.vm.memory_used.is_empty(), || self.memory_card(k));
         if let Some(error) = self.vm.error.clone().filter(|e| !e.is_empty()) {
@@ -448,7 +447,7 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
     /// React 213-225: the preview card — the header (the preview or
     /// result label and the generating spinner) over the SQL code
     /// block.
-    fn preview_card(&self, k: &Kit, dialect: &str, sql: String) -> El {
+    fn preview_card(&self, k: &Kit, sql: &str) -> El {
         let vm = self.vm;
         let mut header = layout::full_row("nl2sql-preview-header")
             .items_center()
@@ -476,7 +475,6 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                 .tone(SpinnerTone::Accent)
                 .build(self.dark)
         });
-        let code_state = SqlCodeBlockState::new(sql, dialect);
         col()
             .key("nl2sql-preview-card")
             .mx(8.0)
@@ -488,7 +486,7 @@ impl<'a, S: 'static> Nl2SqlPanel<'a, S> {
                 col()
                     .key("nl2sql-preview-body")
                     .max_h(240.0)
-                    .child(SqlCodeBlock::<S>::new(&code_state).build(self.dark)),
+                    .child(read_only_sql_code_block(sql, None, self.dark)),
             )
     }
 

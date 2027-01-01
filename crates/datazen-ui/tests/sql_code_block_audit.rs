@@ -242,3 +242,6 @@ fn a_forty_line_document_fits_both_windows_in_both_themes() {
         }
     }
 }
+
+#[path = "sql_code_block/borrowed.rs"]
+mod borrowed;

@@ -2,7 +2,7 @@ use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use crate::{
-    components::sql_code_block::{SqlCodeBlock, SqlCodeBlockState},
+    components::sql_code_block::read_only_sql_code_block,
     i18n::t,
     icons::{ICON_CHECK, ICON_COPY},
     state_def::AppState,
@@ -108,12 +108,7 @@ pub(crate) fn view(state: &AppState, title: &str, dark: bool, layer: &mut Vec<El
             "table-ddl-copy".to_owned(),
             copy.clone(),
         ));
-    let dialect = state
-        .current_desktop_profile()
-        .map_or("", |profile| profile.engine.as_str());
-    let mut code = SqlCodeBlockState::new(ddl, dialect);
-    code.set_syntax_preset(Some(state.sql_syntax_theme().id()));
-    let viewport = SqlCodeBlock::<AppState>::new(&code).build(dark);
+    let viewport = read_only_sql_code_block(ddl, Some(state.sql_syntax_theme()), dark);
     if let Some((owner, point)) = state
         .table_ddl_context
         .filter(|(owner, _)| *owner == generation)
