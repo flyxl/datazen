@@ -297,7 +297,7 @@ impl AppState {
             && !super::workspace_fallback_keys_blocked(self)
             && !self.database_row_er_foreground()
             && self.sql.goto_lease.is_none()
-            && !self.result_focused
+            && !self.results.focused
             && !self
                 .native_editor_chord(KeymapAction::FormatSql)
                 .zip(self.native_editor_chord(KeymapAction::CloseTab))

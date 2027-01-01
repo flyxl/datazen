@@ -49,7 +49,7 @@ pub(crate) fn mount(
     let reason = live_write::reason(state);
     let inline_reason = adaptive
         && state.desktop_connection.is_some()
-        && state.selected_query_result.is_some()
+        && state.results.selected.is_some()
         && rune::memo::layout_size("result-table-view")
             .or_else(|| rune::memo::layout_size("query-main"))
             .is_some_and(|[width, _]| width >= 880.0);
@@ -110,9 +110,10 @@ fn result_status_bar(
 ) -> El {
     let kit = crate::ui::kit::kit(dark);
     let sql = state
-        .query_result_tabs
+        .results
+        .tabs
         .iter()
-        .find(|tab| Some(tab.id) == state.selected_query_result)
+        .find(|tab| Some(tab.id) == state.results.selected)
         .map(|tab| tab.executed_sql.as_str())
         .filter(|sql| !sql.is_empty());
     let compact = sql.is_some_and(|sql| sql.len() > 42)

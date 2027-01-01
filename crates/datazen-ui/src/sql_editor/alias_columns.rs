@@ -214,7 +214,7 @@ impl Lease {
                 .as_ref()
                 .is_some_and(|catalog| self.target.is_present_in(catalog))
             && state.editor_completion_include_table_prefix() == self.include_table_prefix
-            && !state.result_focused
+            && !state.results.focused
             && state.query_snippet_menu_owner().is_none()
     }
 }

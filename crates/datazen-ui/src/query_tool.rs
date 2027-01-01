@@ -479,7 +479,7 @@ impl AppState {
             provider.hide(&mount.scope);
         }
         if restore_editor_focus {
-            self.result_focused = false;
+            self.results.focused = false;
             self.sql.focus();
         }
         true

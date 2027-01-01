@@ -395,7 +395,7 @@ fn apply_to_editor(state: &mut AppState, tx: &mut Tx, sql: &str) {
         state.sql.set_main_caret(sql.len());
     }
     state.remember_saved_query(sql);
-    state.result_focused = false;
+    state.results.focused = false;
     state.sql.focus();
     tx.focus("sql-editor-scroll", tx.by_keys());
 }

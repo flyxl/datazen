@@ -64,7 +64,7 @@ pub(crate) fn can_retry(state: &AppState) -> bool {
         && state.query_loading.is_none()
         && owner(state).as_ref() == Some(&proof.owner)
         && (proof.script || state.sql.selection() == &proof.selection)
-        && state.selected_result().is_some_and(|tab| {
+        && state.results.selected().is_some_and(|tab| {
             tab.generation == Some(proof.generation)
                 && tab.error_key == Some("query.nativeStatementRejected")
         })

@@ -334,7 +334,7 @@ fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
     ] {
         s.sql = SqlEditor::from_doc(sql);
         s.run_query_from(&mut tx, Opener::Toolbar);
-        assert_eq!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+        assert_eq!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
         assert_eq!(s.query_generation, generation);
         assert!(!s.query_review_pending());
         assert!(calls.borrow().is_empty());
@@ -346,7 +346,7 @@ fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
     s.sql
         .set_main_selection(lead.len(), lead.len() + selected.len());
     s.run_query_from(&mut tx, Opener::Editor);
-    assert_eq!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+    assert_eq!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
     assert_eq!(s.query_generation, generation);
     assert!(!s.query_review_pending());
     assert!(calls.borrow().is_empty());
@@ -354,7 +354,7 @@ fn attached_exact_current_and_selection_refuse_without_review_or_dispatch() {
     valid_parser.set(false);
     s.sql = SqlEditor::from_doc(selected);
     s.run_query();
-    assert_ne!(s.query_notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
+    assert_ne!(s.results.notice.as_deref(), Some(SQLITE_TRANSACTION_NOTICE));
     assert_eq!(s.query_generation, generation);
     assert!(calls.borrow().is_empty());
 }
@@ -601,7 +601,8 @@ fn typed_read_only_page_is_bound_to_the_live_native_run_even_after_terminal() {
     assert!(flight.delivered && flight.notice.lease.owns(&s));
     assert_eq!(flight.notice.text_key(), READ_ONLY_NOTICE_TEXT);
     assert!(s
-        .query_result_tabs
+        .results
+        .tabs
         .iter()
         .any(|row| row.generation == Some(generation)
             && row.error_key == Some("query.nativeStatementRejected")));
@@ -688,7 +689,7 @@ fn exact_safe_mode_refusal_only_arms_one_owner_bound_informational_notice() {
     s.run_query_from(&mut tx, Opener::Toolbar);
     assert!(s.query_safety_notice_active());
     assert!(!s.query_review_pending());
-    assert!(s.query_notice.is_none());
+    assert!(s.results.notice.is_none());
     let current = |s: &AppState| {
         s.query_editor_tabs
             .execution_review

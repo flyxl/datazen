@@ -524,7 +524,7 @@ fn the_auto_context_snapshot_follows_the_live_query_panel() {
         primary_key: vec!["id".into()],
         read_only: None,
     });
-    rt.state.result_grid = Some(grid);
+    rt.state.results.grid = Some(grid);
     rt.frame(0.0);
     let snapshot = rt
         .state

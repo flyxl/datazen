@@ -189,10 +189,11 @@ impl AppState {
 
     fn query_error_owner(&self, result_id: u32) -> Option<Owner> {
         let result = self
-            .query_result_tabs
+            .results
+            .tabs
             .iter()
             .find(|tab| tab.id == result_id && tab.error_key.is_some())?;
-        if self.selected_query_result != Some(result_id) || self.active != Section::Workspace {
+        if self.results.selected != Some(result_id) || self.active != Section::Workspace {
             return None;
         }
         let editor_tab = result.owner_editor_tab?;
@@ -253,9 +254,10 @@ mod tests {
         }]);
         state.query_database_targets.insert(editor, target.clone());
         let result = state.add_query_result_tab(None);
-        state.selected_query_result = Some(result);
+        state.results.selected = Some(result);
         let tab = state
-            .query_result_tabs
+            .results
+            .tabs
             .iter_mut()
             .find(|tab| tab.id == result)
             .unwrap_or_else(|| panic!("result tab exists"));

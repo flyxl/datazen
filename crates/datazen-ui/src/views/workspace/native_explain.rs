@@ -317,7 +317,7 @@ mod tests {
         let (mut rt, first, _) =
             fixture_at(Some(node("root", branches)), raw, (960.0, 640.0), true);
 
-        let result = rt.state.selected_query_result.expect("retained result tab");
+        let result = rt.state.results.selected.expect("retained result tab");
         assert!(
             rt.find("result-cell-0-0").is_none(),
             "only Explain is the visible output"
@@ -377,10 +377,11 @@ mod tests {
         assert_eq!(rt.state.query_detail_open, details);
         assert!(element(&rt, "sql-explain").focused);
         assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(first));
-        assert_eq!(rt.state.selected_query_result, Some(result));
+        assert_eq!(rt.state.results.selected, Some(result));
         assert_eq!(
             rt.state
-                .result_grid
+                .results
+                .grid
                 .as_ref()
                 .expect("retained grid")
                 .cell(0, 0),

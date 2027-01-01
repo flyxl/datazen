@@ -279,7 +279,7 @@ fn audit_snapshot_truncates_to_react_caps() {
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
     rt.state.sql = SqlEditor::from_doc("SELECT * FROM wide");
-    rt.state.result_grid = Some(audit_grid(25, 8, Some((2, 19, 600))));
+    rt.state.results.grid = Some(audit_grid(25, 8, Some((2, 19, 600))));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -320,7 +320,7 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
     // exists (React: `editorSql || … || resultPreview`), with no
     // editor_sql of its own.
     rt.state.sql = SqlEditor::from_doc("   \n  ");
-    rt.state.result_grid = Some(audit_grid(2, 1, None));
+    rt.state.results.grid = Some(audit_grid(2, 1, None));
     rt.frame(0.0);
     let snapshot = rt
         .state
@@ -333,7 +333,7 @@ fn audit_snapshot_survives_a_blank_editor_and_dies_without_content() {
 
     // Nothing at all: no snapshot (React passes `undefined`).
     rt.state.sql = SqlEditor::from_doc("");
-    rt.state.result_grid = None;
+    rt.state.results.grid = None;
     rt.frame(0.0);
     assert!(
         rt.state.ai_chat_panel.area().snapshot().is_none(),
@@ -376,7 +376,7 @@ fn audit_snapshot_clears_on_a_table_tab_and_returns_on_the_query_tab() {
     audit_open(&mut rt, true);
     let query_id = rt.state.open_query_tab("Query").expect("query tab opens");
     rt.state.sql = SqlEditor::from_doc("SELECT 1");
-    rt.state.result_grid = Some(audit_grid(1, 1, None));
+    rt.state.results.grid = Some(audit_grid(1, 1, None));
     rt.frame(0.0);
     assert!(
         rt.state.ai_chat_panel.area().snapshot().is_some(),
@@ -753,7 +753,7 @@ fn audit_empty_grid_contributes_no_preview() {
     });
     assert_eq!(grid.cols, 0, "the page really is 0 columns");
     assert_eq!(grid.rows, 0, "the page really is 0 rows");
-    rt.state.result_grid = Some(grid);
+    rt.state.results.grid = Some(grid);
     rt.frame(0.0);
     let snapshot = rt
         .state

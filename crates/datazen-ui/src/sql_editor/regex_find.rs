@@ -127,7 +127,7 @@ impl AppState {
             || self.sql.composition().is_some()
             || self.sql.goto_lease.is_some()
             || self.query_snippet_menu_owner().is_some()
-            || self.result_focused
+            || self.results.focused
         {
             return;
         }
@@ -203,7 +203,7 @@ impl AppState {
             || !p.lease.owns(&self.sql)
             || p.session != self.navigator_value_search_session_generation
             || self.query_snippet_menu_owner().is_some()
-            || self.result_focused
+            || self.results.focused
         {
             self.cancel_query_regex();
             return false;

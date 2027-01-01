@@ -42,7 +42,7 @@ pub(crate) fn open(state: &mut AppState, tx: &mut Tx) {
     // Like the original editor, dock Find in one layout commit rather
     // than letting the outgoing viewport overlap the new controls.
     tx.instant();
-    state.result_focused = false;
+    state.results.focused = false;
     state.sql.completion_close();
     if !state.sql.find_input.focused {
         let main = state.sql.selection().main();
@@ -68,7 +68,7 @@ fn close(state: &mut AppState, tx: &mut Tx) {
     tx.instant();
     state.cancel_query_regex();
     state.sql.dismiss_find();
-    state.result_focused = false;
+    state.results.focused = false;
     state.sql.focus();
     tx.focus(super::QUERY_EDITOR, false);
 }

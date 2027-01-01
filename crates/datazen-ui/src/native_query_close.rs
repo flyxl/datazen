@@ -232,7 +232,8 @@ impl AppState {
             if window {
                 self.shell_feedback.stop_failed();
             } else {
-                self.query_action_notice("Unable to request a stop for this query.");
+                let editor = query.tab;
+                self.editor_result_notice(editor, "Unable to request a stop for this query.");
             }
         }
     }
@@ -255,7 +256,8 @@ impl AppState {
             if window {
                 self.shell_feedback.stop_failed();
             } else {
-                self.query_action_notice("The database did not accept the query stop.");
+                let editor = query.tab;
+                self.editor_result_notice(editor, "The database did not accept the query stop.");
             }
         }
     }
@@ -358,7 +360,8 @@ impl AppState {
             {
                 self.shell_feedback.stop_failed();
             } else {
-                self.query_action_notice(
+                self.editor_result_notice(
+                    query.tab,
                     "Unable to confirm the query stopped. The tab is still open.",
                 );
             }
@@ -448,6 +451,20 @@ mod tests {
         assert!(state.running_close_request.is_some());
         assert!(state.running_close_targets_window());
         assert!(!state.native_query.as_ref().unwrap().stop_requested);
+    }
+
+    #[test]
+    fn late_stop_rejection_only_notifies_its_parked_editor() {
+        let (mut state, tabs) = tabs_with_running_query();
+        assert!(state.select_tab(tabs[2]));
+        state.results.notice = Some("visible notice".into());
+        state.note_query_stop_rejected(8);
+        assert_eq!(state.results.notice.as_deref(), Some("visible notice"));
+        assert!(state.select_tab(tabs[1]));
+        assert_eq!(
+            state.results.notice.as_deref(),
+            Some("The database did not accept the query stop.")
+        );
     }
 
     #[test]

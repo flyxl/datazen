@@ -92,7 +92,7 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     rt.frame(0.0);
     assert_eq!(rt.state.sql.doc(), previous);
     assert!(rt.find(POPUP).is_some());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find(POPUP).is_none());
     assert!(focused(&rt, TRIGGER));
@@ -138,7 +138,7 @@ fn real_query_toolbar_snippets_use_current_draft_and_literal_store_without_runni
     assert_eq!(rt.state.sql.doc(), previous);
     assert_eq!(rt.state.tabs.selected().map(|tab| tab.id), Some(owner));
     assert_eq!(rt.state.host_snippets()[0].sql, saved);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -157,5 +157,5 @@ fn tab_expands_an_exact_saved_name_as_literal_sql() {
     key(&mut rt, Key::Text("report.total".into()), Mods::default());
     key(&mut rt, Key::Tab, Mods::default());
     assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }

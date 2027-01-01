@@ -585,8 +585,6 @@ impl AppState {
         self.clear_structured_filters();
         self.filter_column = 0;
         self.filter_editor = TextEdit::new(String::new());
-        self.result_grid = None;
-        self.result_focused = false;
         self.collapsed.clear();
         self.close_er();
         self.er_positions.clear();
@@ -597,7 +595,6 @@ impl AppState {
         self.table_loading = None;
         self.table_read_error = None;
         self.commit_loading = None;
-        self.query_loading = None;
         self.native_query = None;
         self.running_close_request = None;
         self.connect_loading = None;

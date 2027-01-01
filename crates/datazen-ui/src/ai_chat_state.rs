@@ -337,7 +337,7 @@ impl crate::AppState {
         } else {
             Some(selection.to_string())
         };
-        let result_preview = self.result_grid.as_ref().and_then(|grid| {
+        let result_preview = self.results.grid.as_ref().and_then(|grid| {
             if grid.cols == 0 && grid.rows == 0 {
                 return None;
             }

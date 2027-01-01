@@ -344,7 +344,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
         .layout_size(datazen_ui::constants::QUERY_EDITOR_HEIGHT_KEY)
         .is_none());
     press(&mut rt, "result-cell-1-1");
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().copy_tsv(), "Bob");
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
     assert_eq!(copy_by_key(&mut rt, &clipboard).as_deref(), Some("Bob"));
     // Persist a split, without recreating the result tree or reselecting a cell.
     rt.update(|state, _| {
@@ -356,7 +356,7 @@ fn live_row_number_setting_changes_the_actual_table_and_query_grids_without_chan
     let pinned_cell = find(&rt, "result-cell-1-1");
     assert_eq!(pinned_cell.path, original_cell.path);
     assert_ne!(pinned_cell.rect[1], original_cell.rect[1]);
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().copy_tsv(), "Bob");
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().copy_tsv(), "Bob");
     assert_eq!(copy_by_key(&mut rt, &clipboard).as_deref(), Some("Bob"));
 
     drop(rt);

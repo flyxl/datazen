@@ -18,12 +18,12 @@ use crate::state_def::ChartState;
 fn active_chart(state: &mut AppState, id: u32) -> Option<&mut ChartState> {
     if state.active != crate::Section::Workspace
         || !crate::views::query_selected(state)
-        || state.selected_query_result != Some(id)
+        || state.results.selected != Some(id)
         || state.effective_result_view() != ResultView::Chart
     {
         return None;
     }
-    state.selected_result_mut().map(|tab| &mut tab.chart)
+    state.results.selected_mut().map(|tab| &mut tab.chart)
 }
 
 pub(crate) fn build(
@@ -32,8 +32,8 @@ pub(crate) fn build(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> (El, Option<El>) {
-    let id = state.selected_query_result;
-    let tab = state.selected_result();
+    let id = state.results.selected;
+    let tab = state.results.selected();
     let defaults = ChartState::default();
     let chart = tab.map_or(&defaults, |tab| &tab.chart);
     let result = Rc::new(ChartState::statement(grid, MAX_CHART_ROWS));
@@ -145,7 +145,7 @@ pub(crate) fn build(
         view = view.on_data_point_click(move |state, row| {
             if active_chart(state, id).is_some() {
                 state.set_result_view(ResultView::Table);
-                if let Some(grid) = state.result_grid.as_mut() {
+                if let Some(grid) = state.results.grid.as_mut() {
                     grid.select(row as u32, 0);
                 }
             }

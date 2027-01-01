@@ -54,13 +54,13 @@ fn pane_routing_and_root_regions() {
 #[test]
 fn execute_cancel_journey() {
     with_query("select 1", DESIGN, false, |rt| {
-        assert!(rt.state.result_grid.is_none());
-        assert!(rt.state.query_result_tabs.is_empty());
+        assert!(rt.state.results.grid.is_none());
+        assert!(rt.state.results.tabs.is_empty());
         let owner = rt.state.tabs.selected().unwrap().id;
         click(rt, "sql-run");
         assert_eq!(rt.state.tabs.selected().unwrap().id, owner);
-        assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
-        assert_eq!(rt.state.query_result_tabs.len(), 1);
+        assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
+        assert_eq!(rt.state.results.tabs.len(), 1);
         assert!(rt.find("query-idle-hint").is_none());
         assert!(rt.presented("result-cell-0-0").is_some());
         let generation = rt.state.query_generation;
@@ -74,8 +74,8 @@ fn execute_cancel_journey() {
             .unwrap();
         rt.state.deliver_query_result(generation, late);
         settle(rt);
-        assert_eq!(rt.state.query_result_tabs.len(), 1);
-        assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+        assert_eq!(rt.state.results.tabs.len(), 1);
+        assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
         assert_eq!(rt.state.tabs.selected().unwrap().id, owner);
     });
 }
@@ -93,10 +93,11 @@ fn error_and_running_states_replace_the_idle_hint_until_the_owning_tab_closes() 
         assert!(rt.find("query-idle-hint").is_some());
         click(rt, "sql-run");
         assert!(rt.find("query-idle-hint").is_none());
-        let selected = rt.state.selected_query_result.unwrap();
+        let selected = rt.state.results.selected.unwrap();
         rt.update(move |s, _| {
             let tab = s
-                .query_result_tabs
+                .results
+                .tabs
                 .iter_mut()
                 .find(|tab| tab.id == selected)
                 .unwrap();
@@ -109,7 +110,7 @@ fn error_and_running_states_replace_the_idle_hint_until_the_owning_tab_closes() 
             assert!(s.close_query_result_tab(selected));
         });
         settle(rt);
-        assert!(rt.state.query_result_tabs.is_empty());
+        assert!(rt.state.results.tabs.is_empty());
         assert!(rt.find("result-workspace-error").is_none());
         assert!(rt.find("query-idle-hint").is_some());
     });

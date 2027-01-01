@@ -68,5 +68,5 @@ fn check_unsupported_wrap() {
         ),
         (7, 0)
     );
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }

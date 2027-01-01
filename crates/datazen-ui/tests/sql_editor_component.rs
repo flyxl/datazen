@@ -41,7 +41,7 @@ fn empty_document_accepts_the_first_character_without_running() {
         settle(rt);
         assert_eq!(rt.state.sql.doc(), "S");
         assert_eq!(rt.state.sql.main_head(), 1);
-        assert!(rt.state.query_result_tabs.is_empty());
+        assert!(rt.state.results.tabs.is_empty());
         assert!(rt.find("query-idle-hint").is_some());
     });
 }
@@ -155,7 +155,7 @@ fn completion_list_click_accepts_the_item() {
         assert!(rt.find("sql-completion").is_none());
         assert_eq!(rt.state.sql.doc(), candidate);
         assert!(rt.state.sql.focused());
-        assert!(rt.state.query_result_tabs.is_empty());
+        assert!(rt.state.results.tabs.is_empty());
     });
 }
 
@@ -176,7 +176,7 @@ fn a_workspace_comment_can_be_undone_without_executing_or_losing_focus() {
             settle(rt);
             assert_eq!(rt.state.sql.doc(), expected);
             assert!(rt.state.sql.focused());
-            assert!(rt.state.query_result_tabs.is_empty());
+            assert!(rt.state.results.tabs.is_empty());
         }
     });
 }

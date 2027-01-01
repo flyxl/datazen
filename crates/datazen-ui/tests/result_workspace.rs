@@ -226,7 +226,7 @@ fn chart_controls_and_data_point_click_route_through_the_retained_query_result()
         )),
         None,
     );
-    let selected = rt.state.selected_query_result;
+    let selected = rt.state.results.selected;
     let generation = rt.state.query_generation;
     assert!(element(&rt, "result-workspace-view-chart").focusable);
     tap(&mut rt, "result-workspace-view-chart");
@@ -238,9 +238,9 @@ fn chart_controls_and_data_point_click_route_through_the_retained_query_result()
     tap(&mut rt, "chart-type-bar");
     tap(&mut rt, "bar-chart-hit-1");
     text_within(&rt, "result-cell-1-0", "Lin");
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().focus(), (1, 0));
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().focus(), (1, 0));
     assert_eq!(rt.state.query_generation, generation);
-    assert_eq!(rt.state.selected_query_result, selected);
+    assert_eq!(rt.state.results.selected, selected);
 }
 
 #[test]

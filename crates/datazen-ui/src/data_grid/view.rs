@@ -58,7 +58,8 @@ pub fn grid_of<'a>(state: &'a crate::AppState, slot: GridSlot) -> &'a DataGrid {
     match slot {
         GridSlot::Table => &state.grid,
         GridSlot::Result => state
-            .result_grid
+            .results
+            .grid
             .as_ref()
             .expect("the result grid is mounted"),
         GridSlot::SyncPreview => state
@@ -535,7 +536,8 @@ pub(crate) fn query_result_viewport_floor(state: &crate::AppState, dark: bool) -
     // Sticky header, one full density-adjusted row and room for a real
     // horizontal gutter if the columns overflow.
     let header = state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .map_or(ROW_H, |grid| grid_header_height(grid, GridSlot::Result));
     header

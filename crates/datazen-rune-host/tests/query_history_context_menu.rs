@@ -121,7 +121,7 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     assert_eq!(rt.state.sql.doc(), chosen);
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert_eq!(rt.state.tabs.tabs().len(), tab_count);
-    assert!(rt.state.result_grid.is_none());
+    assert!(rt.state.results.grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
     // Primary click applies to the owned draft and participates in its undo stack.
     press(&mut rt, &decoy, false);
@@ -150,7 +150,7 @@ fn history_right_click_copies_or_applies_only_the_saved_entry_without_executing_
     let other_card = card(&rt, other);
     press(&mut rt, &other_card, false);
     assert_eq!(rt.state.sql.doc(), other);
-    assert!(rt.state.result_grid.is_none());
+    assert!(rt.state.results.grid.is_none());
     assert!(rt.find("query-result-tabs").is_none());
     assert_eq!(fs::read(&history).unwrap(), before);
     assert_eq!(fs::read(&db).unwrap(), before_db);

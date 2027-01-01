@@ -133,7 +133,7 @@ fn check_live_query_drafts() {
         a_doc,
         "Undo restores the pre-toggle draft"
     );
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 fn settle(rt: &mut Runtime<AppState>) {
@@ -194,5 +194,5 @@ fn expect_draft(rt: &Runtime<AppState>, tab: u32, doc: &str, anchor: usize, wrap
         "gutter tracks visual lines: {numbers:?}"
     );
     assert_eq!(rt.presented("scroll-x").is_some(), !wrapped);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }

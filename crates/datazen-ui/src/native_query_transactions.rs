@@ -237,7 +237,7 @@ impl AppState {
     }
 
     fn restore_query_transaction_focus(&mut self, tx: &mut Tx) {
-        self.result_focused = false;
+        self.results.focused = false;
         self.sql.focus();
         tx.focus("sql-editor-scroll", false);
     }

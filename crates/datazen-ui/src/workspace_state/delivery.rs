@@ -45,7 +45,7 @@ impl AppState {
                         self.query_completion_refresh.apply_refresh(Ok(()));
                         self.refresh_native_from_completion();
                         if let Some(message) = self.query_completion_refresh.done_message.clone() {
-                            self.query_notice = Some(message);
+                            self.results.notice = Some(message);
                         }
                     }
                     Err(error) => self.query_completion_refresh.apply_refresh(Err(error)),
@@ -508,9 +508,7 @@ impl AppState {
                 }
             }
             AdapterDelivery::QueryScriptPages { generation, pages } => {
-                self.deliver_to_query_editor(generation, |state| {
-                    state.deliver_query_script(generation, pages)
-                });
+                self.deliver_query_script(generation, pages);
                 self.refresh_query_history_if_open();
             }
             AdapterDelivery::HistoryRowDeleted { request, result } => {
@@ -592,33 +590,39 @@ impl AppState {
                         None
                     },
                 );
-                self.deliver_to_query_editor(generation, |state| match page {
-                    Ok(page) => {
-                        state.deliver_query_result_with_stats(generation, page, execution_stats);
-                        if state.query_generation == generation {
-                            if let Some(tab) = state
-                                .query_result_tabs
-                                .iter_mut()
-                                .find(|tab| tab.generation == Some(generation))
-                            {
-                                tab.artifact = artifact;
-                                tab.published_results = published;
+                if self.query_generation == generation {
+                    if let Some((slot, session, next_id)) = self
+                        .query_result_delivery_slot(generation)
+                        .and_then(|slot| {
+                            let (session, next_id) = self
+                                .query_editor_tabs
+                                .result_slot(&mut self.results, slot)?;
+                            Some((slot, session, next_id))
+                        })
+                    {
+                        match page {
+                            Ok(page) => {
+                                let workspace = slot.is_current().then_some(&mut self.workspace);
+                                if let Some(tab) = session.deliver_page(
+                                    Some(generation),
+                                    page,
+                                    execution_stats,
+                                    next_id,
+                                    workspace,
+                                    || self.desktop.read_native_auto_chart_on_query() == Ok(true),
+                                ) {
+                                    tab.artifact = artifact;
+                                    tab.published_results = published;
+                                }
+                            }
+                            Err(error) => {
+                                if let Some(tab) = session.deliver_failure(generation, &error) {
+                                    tab.published_results = published;
+                                }
                             }
                         }
                     }
-                    Err(error) => {
-                        state.deliver_query_failure(generation, &error);
-                        if state.query_generation == generation {
-                            if let Some(tab) = state
-                                .query_result_tabs
-                                .iter_mut()
-                                .find(|tab| tab.generation == Some(generation))
-                            {
-                                tab.published_results = published;
-                            }
-                        }
-                    }
-                });
+                }
                 self.refresh_query_history_if_open();
                 if self.query_generation == generation {
                     if let Some((editor_tab, target, detail)) = aborted_transaction {

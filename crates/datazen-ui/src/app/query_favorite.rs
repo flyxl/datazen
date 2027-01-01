@@ -161,7 +161,7 @@ impl AppState {
         // Both production openers capture an exact Query draft, and dispatch
         // above checked its epoch, attachment, and selected viewport. Do not
         // steal an unrelated focus that already left the live modal.
-        let restore = !self.result_focused
+        let restore = !self.results.focused
             && tx
                 .focused()
                 .is_none_or(|key| key == "input" || key.starts_with("query-favorite-"));

@@ -27,7 +27,7 @@ fn toggle(state: &mut AppState, tx: &mut Tx) {
     state.set_query_snippet_menu_owner(Some(owner));
     state.sql.focused = false;
     state.sql.completion_close();
-    state.result_focused = false;
+    state.results.focused = false;
     tx.instant();
     tx.focus(FIRST, tx.by_keys());
 }
@@ -120,7 +120,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 
             state.set_query_snippet_menu_owner(None);
             state.sql.focus();
-            state.result_focused = false;
+            state.results.focused = false;
             tx.instant();
             tx.focus(crate::sql_editor::QUERY_EDITOR, false);
         })),

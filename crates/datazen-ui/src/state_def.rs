@@ -3,7 +3,7 @@
 use crate::components::ai::{AiChatPanelState, AiPendingDraft, AiWriteProposalHostState};
 use crate::data_grid::DataGrid;
 use crate::sql_editor::SqlEditor;
-use crate::types::{QuerySidebarPanel, ResultView, Section, TableView, Tool};
+use crate::types::{QuerySidebarPanel, Section, TableView, Tool};
 use crate::views::workflow_page::{
     WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowEditorMode, WorkflowListItem,
     WorkflowPanel, WorkflowSideTab, WorkflowStepOrder,
@@ -27,10 +27,12 @@ use datazen_ui_api::{
 use rune::TextEdit;
 
 mod connection;
+mod query_results;
 pub(crate) mod result_edits;
 mod results;
 
 pub(crate) use connection::{KvDraft, ProbeState};
+pub use query_results::QueryResultSession;
 
 use crate::components::chart::renderers::RendererCache;
 pub(crate) use results::{
@@ -133,20 +135,8 @@ crate::state_macros::state_with_defaults! {
         /// Session-only recently opened connections (most recent first). UI state
         /// for A1 tree hierarchy; not persisted and not part of any contract.
         pub recent_connection_ids: Vec<String>,
-        /// The read-only query result grid of the selected query tab (mirrors the
-        /// selected result sub-tab for compatibility with existing view/focus paths).
-        pub result_grid: Option<DataGrid>,
-        /// T1: the result grid holds the keyboard after a result cell is pressed;
-        /// typing, Escape or pressing the editor surface hands it back.
-        pub result_focused: bool,
-        pub(crate) result_edit_input: TextEdit = TextEdit::new(String::new()),
-        /// A3: result sub-tabs for query executions (including pinned tabs).
-        pub query_result_tabs: Vec<QueryResultTab>,
-        pub selected_query_result: Option<u32>,
-        pub next_query_result_id: u32 = 1,
+        pub results: QueryResultSession,
         pub(crate) query_chart_renderers: RendererCache<u32>,
-        pub(crate) query_export_dialog: Option<u32>,
-        pub(crate) query_export_form: crate::components::data_table::data_export_dialog::DataExportVm,
         /// A3: favorites/history/snippets sidebar inside the query workspace.
         pub query_sidebar_panel: QuerySidebarPanel = QuerySidebarPanel::Favorites,
         /// Session-only disclosure. An idle editor starts with the full pane.
@@ -158,23 +148,11 @@ crate::state_macros::state_with_defaults! {
         pub(crate) toolbar_favorites_read: crate::views::workspace::query_favorite_ui::ScopedRead,
         pub(crate) query_favorite_menu: crate::views::workspace::query_favorite_ui::Slot,
         pub(crate) global_query_history: crate::global_query_history_state::GlobalQueryHistoryState,
-        /// A3: last honest notice from a toolbar action without a host capability.
-        pub query_notice: Option<String>,
         pub(crate) query_completion_refresh:
             crate::views::query::toolbar::refresh_completion_button::RefreshCompletionVm,
         pub(crate) query_completion_refresh_serial: u64,
         pub(crate) app_archive: crate::native_app_archive::ArchiveDialog,
         pub(crate) result_message: crate::native_result_message::NativeResultMessage,
-        /// A5: table/chart presentation of the query result workspace.
-        pub result_view: ResultView = ResultView::Table,
-        /// A5: the result find bar's search text.
-        pub result_find: TextEdit = TextEdit::new(String::new()),
-        pub(crate) result_find_replace: TextEdit = TextEdit::new(String::new()),
-        pub(crate) result_find_owner: Option<(u32, u32)>,
-        pub(crate) result_find_query:
-            crate::data_grid::FindQuery,
-        pub(crate) result_find_column_open: bool,
-        pub(crate) result_find_operator_open: bool,
         /// The query generation: bumped by every run and every cancel. A result page
         /// from a generation that is not the current one is dropped.
         pub query_generation: u32,

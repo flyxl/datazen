@@ -381,7 +381,7 @@ fn toolbar(state: &AppState, theme: tok::Theme, dark: bool, database_picker: Opt
                 s.explain_query();
                 if native_explain::selected_owner(s).is_some() {
                     // The retained grid is not the visible output while Explain is active.
-                    s.result_focused = false;
+                    s.results.focused = false;
                 }
             }),
         )

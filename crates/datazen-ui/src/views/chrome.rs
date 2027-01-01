@@ -655,7 +655,7 @@ pub(super) fn content_status_bar_with_live_table_paint(
                 };
             }
         } else if tab.kind == datazen_ui_api::TabKind::Query {
-            if let Some(result) = state.result_grid.as_ref() {
+            if let Some(result) = state.results.grid.as_ref() {
                 if result.has_page() {
                     column_count = result.cols as u64;
                     total_rows = u64::from(result.total_rows());

@@ -11,7 +11,11 @@ use std::{
 use datazen_ui_api::{NativeExecuteShortcut, TabKind, WorkspaceApi};
 use rune::Tx;
 
-use crate::{sql_editor::SqlEditor, state_def::AppState, types::Section};
+use crate::{
+    sql_editor::SqlEditor,
+    state_def::{AppState, QueryResultSession, QueryResultTab},
+    types::Section,
+};
 
 pub(crate) mod execution_ask;
 pub(crate) mod execution_review;
@@ -109,31 +113,25 @@ struct ParkedDraft {
     scroll: EditorScroll,
     connection: Option<String>,
     bind_param_edits: BTreeMap<String, rune::TextEdit>,
-}
-
-#[derive(Default)]
-struct RetainedResults {
-    tabs: Vec<crate::state_def::QueryResultTab>,
-    selected: Option<u32>,
-    grid: Option<crate::data_grid::DataGrid>,
-    view: crate::types::ResultView,
-    focused: bool,
-    find: rune::TextEdit,
-    find_owner: Option<(u32, u32)>,
-    find_query: crate::data_grid::FindQuery,
-    find_replace: rune::TextEdit,
-    find_column_open: bool,
-    find_operator_open: bool,
-    export_dialog: Option<u32>,
-    export_form: crate::components::data_table::data_export_dialog::DataExportVm,
-    edit_input: rune::TextEdit,
-    notice: Option<String>,
+    results: QueryResultSession,
 }
 
 struct ResultDelivery {
     generation: u32,
     editor: u32,
     delivered: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ResultSlot {
+    Current,
+    Parked(u32),
+}
+
+impl ResultSlot {
+    pub(crate) fn is_current(self) -> bool {
+        matches!(self, Self::Current)
+    }
 }
 
 #[derive(Default)]
@@ -143,13 +141,15 @@ pub(crate) struct QueryEditorTabs {
     scroll: EditorScroll,
     connection: Option<String>,
     parked: HashMap<u32, ParkedDraft>,
+    running_result: Option<ResultDelivery>,
+    // Never reuse result IDs, including after disconnect/reset: export, edit
+    // and chart completions can outlive the result surface that started them.
+    next_result_id: u32,
     pub(crate) bind_param_edits: BTreeMap<String, rune::TextEdit>,
     /// Non-sensitive submitted values shared by parameter stable ID.
     pub(crate) bind_param_history: BTreeMap<String, Vec<String>>,
     pub(crate) bind_param_history_open: Option<String>,
     pub(crate) bind_param_history_index: usize,
-    results: HashMap<u32, RetainedResults>,
-    running_result: Option<ResultDelivery>,
     scroll_mount: Option<u32>,
     scroll_restore_pending: Option<u32>,
     pending_scroll: Option<[f32; 2]>,
@@ -170,6 +170,30 @@ pub(crate) struct TabCloseMenu {
 }
 
 impl QueryEditorTabs {
+    fn slot_for(&self, editor: u32) -> ResultSlot {
+        if self.active == Some(editor) {
+            ResultSlot::Current
+        } else {
+            ResultSlot::Parked(editor)
+        }
+    }
+
+    pub(crate) fn result_slot<'a>(
+        &'a mut self,
+        current: &'a mut QueryResultSession,
+        slot: ResultSlot,
+    ) -> Option<(&'a mut QueryResultSession, &'a mut u32)> {
+        let session = match slot {
+            ResultSlot::Current => current,
+            ResultSlot::Parked(editor) => &mut self.parked.get_mut(&editor)?.results,
+        };
+        Some((session, &mut self.next_result_id))
+    }
+
+    pub(crate) fn result_ids(&mut self) -> &mut u32 {
+        &mut self.next_result_id
+    }
+
     fn viewport(&self, id: u32) -> QueryEditorViewport {
         QueryEditorViewport {
             anchor: format!("query-editor-draft-{id}-scroll-anchor"),
@@ -187,123 +211,79 @@ impl QueryEditorTabs {
 }
 
 impl AppState {
-    fn replace_query_results(&mut self, next: RetainedResults) -> RetainedResults {
-        RetainedResults {
-            tabs: std::mem::replace(&mut self.query_result_tabs, next.tabs),
-            selected: std::mem::replace(&mut self.selected_query_result, next.selected),
-            grid: std::mem::replace(&mut self.result_grid, next.grid),
-            view: std::mem::replace(&mut self.result_view, next.view),
-            focused: std::mem::replace(&mut self.result_focused, next.focused),
-            find: std::mem::replace(&mut self.result_find, next.find),
-            find_owner: std::mem::replace(&mut self.result_find_owner, next.find_owner),
-            find_query: std::mem::replace(&mut self.result_find_query, next.find_query),
-            find_replace: std::mem::replace(&mut self.result_find_replace, next.find_replace),
-            find_column_open: std::mem::replace(
-                &mut self.result_find_column_open,
-                next.find_column_open,
-            ),
-            find_operator_open: std::mem::replace(
-                &mut self.result_find_operator_open,
-                next.find_operator_open,
-            ),
-            export_dialog: std::mem::replace(&mut self.query_export_dialog, next.export_dialog),
-            export_form: std::mem::replace(&mut self.query_export_form, next.export_form),
-            edit_input: std::mem::replace(&mut self.result_edit_input, next.edit_input),
-            notice: std::mem::replace(&mut self.query_notice, next.notice),
-        }
-    }
-
     pub(crate) fn bind_query_result_delivery(&mut self, generation: u32) {
-        self.query_editor_tabs.running_result =
-            self.query_editor_tabs.active.map(|editor| ResultDelivery {
-                generation,
-                editor,
-                delivered: false,
-            });
+        let tabs = &mut self.query_editor_tabs;
+        tabs.running_result = tabs.active.map(|editor| ResultDelivery {
+            generation,
+            editor,
+            delivered: false,
+        });
     }
 
     pub(crate) fn query_loading_for_editor(&self) -> bool {
+        let tabs = &self.query_editor_tabs;
         self.query_loading.is_some_and(|generation| {
-            self.query_editor_tabs
-                .running_result
+            tabs.running_result
                 .as_ref()
                 .filter(|owner| owner.generation == generation)
-                .is_none_or(|owner| self.query_editor_tabs.active == Some(owner.editor))
+                .is_none_or(|owner| tabs.active == Some(owner.editor))
         })
     }
 
-    pub(crate) fn deliver_to_query_editor(
-        &mut self,
-        generation: u32,
-        deliver: impl FnOnce(&mut Self),
-    ) {
-        let Some(delivery) = self
-            .query_editor_tabs
+    pub(crate) fn query_result_delivery_slot(&mut self, generation: u32) -> Option<ResultSlot> {
+        let tabs = &mut self.query_editor_tabs;
+        let Some(owner) = tabs
             .running_result
             .as_mut()
             .filter(|owner| owner.generation == generation)
         else {
-            deliver(self);
-            return;
+            return Some(ResultSlot::Current);
         };
-        if delivery.delivered {
-            return;
+        // Keep the marker until the next request so duplicates cannot fall
+        // through the unbound (legacy delivery) path into the visible editor.
+        if std::mem::replace(&mut owner.delivered, true) {
+            return None;
         }
-        // Retain the delivery record until the next run so a duplicate
-        // completion cannot take the unbound path into the visible tab.
-        delivery.delivered = true;
-        let owner = delivery.editor;
-        if self.query_editor_tabs.active == Some(owner) {
-            deliver(self);
-        } else if self
-            .tabs
-            .get(owner)
-            .is_some_and(|tab| tab.kind == TabKind::Query)
-        {
-            let destination = self
-                .query_editor_tabs
-                .results
-                .remove(&owner)
-                .unwrap_or_default();
-            let visible = self.replace_query_results(destination);
-            deliver(self);
-            let destination = self.replace_query_results(visible);
-            self.query_editor_tabs.results.insert(owner, destination);
+        let editor = owner.editor;
+        match tabs.slot_for(editor) {
+            slot @ ResultSlot::Parked(id) if tabs.parked.contains_key(&id) => Some(slot),
+            ResultSlot::Current => Some(ResultSlot::Current),
+            _ => None,
         }
     }
 
-    pub(crate) fn retained_query_result_mut(
-        &mut self,
-        id: u32,
-    ) -> Option<&mut crate::state_def::QueryResultTab> {
+    pub(crate) fn editor_result_notice(&mut self, editor: u32, notice: &str) {
+        let slot = self.query_editor_tabs.slot_for(editor);
+        if let Some((session, _)) = self.query_editor_tabs.result_slot(&mut self.results, slot) {
+            session.notice = Some(notice.into());
+        }
+    }
+
+    pub(crate) fn retained_query_result_mut(&mut self, id: u32) -> Option<&mut QueryResultTab> {
         self.retained_result_with_editor_grid(id)
             .map(|(tab, _)| tab)
     }
 
-    /// Each editor stores its selected result's grid separately from the tab.
-    /// Other results keep their grids on the tabs themselves.
     pub(crate) fn retained_result_with_editor_grid(
         &mut self,
         id: u32,
-    ) -> Option<(
-        &mut crate::state_def::QueryResultTab,
-        Option<&mut crate::data_grid::DataGrid>,
-    )> {
-        let active = (
-            &mut self.query_result_tabs,
-            self.selected_query_result,
-            &mut self.result_grid,
-        );
-        let parked = self
-            .query_editor_tabs
-            .results
-            .values_mut()
-            .map(|editor| (&mut editor.tabs, editor.selected, &mut editor.grid));
-        std::iter::once(active)
-            .chain(parked)
-            .find_map(|(tabs, selected, grid)| {
-                let tab = tabs.iter_mut().find(|tab| tab.id == id)?;
-                Some((tab, grid.as_mut().filter(|_| selected == Some(id))))
+    ) -> Option<(&mut QueryResultTab, Option<&mut crate::data_grid::DataGrid>)> {
+        std::iter::once(&mut self.results)
+            .chain(
+                self.query_editor_tabs
+                    .parked
+                    .values_mut()
+                    .map(|draft| &mut draft.results),
+            )
+            .find_map(|session| {
+                let tab = session.tabs.iter_mut().find(|tab| tab.id == id)?;
+                Some((
+                    tab,
+                    session
+                        .grid
+                        .as_mut()
+                        .filter(|_| session.selected == Some(id)),
+                ))
             })
     }
 
@@ -373,51 +353,39 @@ impl AppState {
         self.query_editor_tabs.execution_ask.clear();
         self.query_editor_tabs.execution_review.clear();
         self.query_editor_tabs.apply_pending_scroll();
+        self.results.dismiss_overlays();
+        for tab in &mut self.results.tabs {
+            tab.dismiss_overlays();
+        }
         let old = ParkedDraft {
             editor: std::mem::replace(&mut self.sql, SqlEditor::from_doc("")),
             scroll: std::mem::take(&mut self.query_editor_tabs.scroll),
             connection: self.query_editor_tabs.connection.take(),
             bind_param_edits: std::mem::take(&mut self.query_editor_tabs.bind_param_edits),
+            results: std::mem::take(&mut self.results),
         };
-        if let Some(id) = previous {
-            if self
-                .tabs
-                .get(id)
+        if let Some(id) = previous.filter(|id| {
+            self.tabs
+                .get(*id)
                 .is_some_and(|tab| tab.kind == TabKind::Query)
-            {
-                self.query_editor_tabs.parked.insert(id, old);
-            }
-        }
-
-        self.query_export_dialog = None;
-        self.reset_native_result_find();
-        for tab in &mut self.query_result_tabs {
-            tab.chart.dismiss_overlays();
-            tab.result_edits.dismiss();
-        }
-        let results = next
-            .and_then(|id| self.query_editor_tabs.results.remove(&id))
-            .unwrap_or_default();
-        let previous_results = self.replace_query_results(results);
-        if let Some(id) = previous.filter(|id| self.tabs.tabs().iter().any(|tab| tab.id == *id)) {
-            self.query_editor_tabs.results.insert(id, previous_results);
+        }) {
+            self.query_editor_tabs.parked.insert(id, old);
         } else {
-            self.release_result_resources(previous_results.tabs);
+            self.release_result_resources(old.results.tabs);
         }
         self.query_editor_tabs.active = next;
         self.query_editor_tabs.scroll_mount = None;
-        if let Some(id) = next {
-            if let Some(draft) = self.query_editor_tabs.parked.remove(&id) {
-                self.sql = draft.editor;
-                self.query_editor_tabs.pending_scroll = Some(draft.scroll.get());
-                self.query_editor_tabs.scroll = draft.scroll;
-                self.query_editor_tabs.connection = draft.connection;
-                self.query_editor_tabs.bind_param_edits = draft.bind_param_edits;
-            } else {
-                self.query_editor_tabs.connection = self.query_editor_current_connection();
-            }
+        if let Some(draft) = next.and_then(|id| self.query_editor_tabs.parked.remove(&id)) {
+            self.sql = draft.editor;
+            self.query_editor_tabs.pending_scroll = Some(draft.scroll.get());
+            self.query_editor_tabs.scroll = draft.scroll;
+            self.query_editor_tabs.connection = draft.connection;
+            self.query_editor_tabs.bind_param_edits = draft.bind_param_edits;
+            self.results = draft.results;
+        } else if next.is_some() {
+            self.query_editor_tabs.connection = self.query_editor_current_connection();
         }
-        self.result_focused = false;
+        self.results.focused = false;
     }
 
     pub(crate) fn discard_query_editor_tab(&mut self, tab: u32) {
@@ -430,9 +398,8 @@ impl AppState {
             self.query_editor_tabs.tab_close_menu = None;
         }
         self.query_editor_tabs.unsaved.saved.remove(&tab);
-        self.query_editor_tabs.parked.remove(&tab);
-        if let Some(results) = self.query_editor_tabs.results.remove(&tab) {
-            self.release_result_resources(results.tabs);
+        if let Some(draft) = self.query_editor_tabs.parked.remove(&tab) {
+            self.release_result_resources(draft.results.tabs);
         }
     }
 
@@ -441,15 +408,21 @@ impl AppState {
         self.cancel_query_regex();
         self.cancel_regex_marks();
         self.sql = SqlEditor::from_doc("");
-        let ask_enabled = self.query_editor_tabs.execution_ask.enabled;
-        let results = std::mem::take(&mut self.query_editor_tabs).results;
-        self.query_editor_tabs.execution_ask.enabled = ask_enabled;
-        let current = self.replace_query_results(RetainedResults::default());
-        self.release_result_resources(current.tabs);
-        for (_, result) in results {
-            self.release_result_resources(result.tabs);
-        }
-        self.query_export_dialog = None;
+        // Disconnect/replacement resets tab IDs. A receipt from that old
+        // session must not take the legacy unbound route into a new tab.
+        self.next_query_generation();
+        self.query_loading = None;
+        let old = std::mem::take(&mut self.query_editor_tabs);
+        self.query_editor_tabs.next_result_id = old.next_result_id;
+        self.query_editor_tabs.execution_ask.enabled = old.execution_ask.enabled;
+        let active = std::mem::take(&mut self.results);
+        self.release_result_resources(
+            active.tabs.into_iter().chain(
+                old.parked
+                    .into_values()
+                    .flat_map(|draft| draft.results.tabs),
+            ),
+        );
     }
 
     pub(crate) fn release_result_resources(
@@ -469,8 +442,8 @@ impl AppState {
     }
 
     pub(crate) fn cancel_query_editor_input(&mut self) {
-        self.query_export_dialog = None;
-        if let Some(tab) = self.selected_result_mut() {
+        self.results.export_dialog = None;
+        if let Some(tab) = self.results.selected_mut() {
             tab.chart.dismiss_overlays();
             tab.result_edits.dismiss();
         }
@@ -602,7 +575,7 @@ impl AppState {
     pub(crate) fn owns_query_execution_shortcut(&self, tx: &Tx) -> bool {
         crate::sql_editor::query_canvas_focused(tx)
             && self.sql.focused()
-            && !self.result_focused
+            && !self.results.focused
             && self.connect_loading.is_none()
             && self.snippet_edit_owner().is_some()
             && self.query_editor_matches_connection()
@@ -610,10 +583,11 @@ impl AppState {
 
     pub(crate) fn owns_results_rerun_shortcut(&self, tx: &Tx) -> bool {
         tx.focused() == Some("result-data-grid-scroll")
-            && self.result_focused
-            && self.selected_query_result.is_some()
+            && self.results.focused
+            && self.results.selected.is_some()
             && self
-                .result_grid
+                .results
+                .grid
                 .as_ref()
                 .is_some_and(|grid| grid.has_selection())
             && self.effective_result_view() == crate::types::ResultView::Table
@@ -628,7 +602,7 @@ impl AppState {
             && crate::sql_editor::query_canvas_focused(tx)
             && self.sql.focused()
             && self.sql.composition().is_none()
-            && !self.result_focused
+            && !self.results.focused
             && self.connect_loading.is_none()
             && self.tabs.selected().is_some_and(|tab| {
                 tab.kind == TabKind::Query && self.query_editor_tabs.active == Some(tab.id)

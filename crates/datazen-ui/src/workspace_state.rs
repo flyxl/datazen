@@ -162,8 +162,8 @@ impl AppState {
         self.table_detail.dismiss();
         self.table_freeze.dismiss();
         self.table_field_filter.dismiss();
-        if self.result_find_owner.is_some() && !self.native_result_find_open() {
-            self.reset_native_result_find();
+        if self.results.find.owner.is_some() && !self.native_result_find_open() {
+            self.results.reset_find();
         }
         self.sync_query_editor_to_selected_tab();
         self.sql.clear_catalog_completion();

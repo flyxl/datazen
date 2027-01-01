@@ -304,7 +304,7 @@ fn an_accepted_query_job_lands_in_the_result_grid_when_it_delivers() {
         "the query job is in flight"
     );
     assert!(
-        runtime.state.result_grid.is_none(),
+        runtime.state.results.grid.is_none(),
         "no result before the delivery"
     );
     runtime.settle_all();
@@ -321,7 +321,8 @@ fn an_accepted_query_job_lands_in_the_result_grid_when_it_delivers() {
     );
     let grid = runtime
         .state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .expect("the delivery landed");
     assert_eq!(grid.cell(0, 0), format!("query-{generation}"));

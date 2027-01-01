@@ -166,7 +166,7 @@ pub(crate) struct Lease {
 fn available(state: &AppState) -> bool {
     state.snippet_edit_owner().is_some()
         && state.query_snippet_menu_owner().is_none()
-        && !state.result_focused
+        && !state.results.focused
         && !state.sql.find_open
 }
 

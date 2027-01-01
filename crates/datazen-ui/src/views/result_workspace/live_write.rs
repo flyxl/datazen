@@ -11,7 +11,7 @@ pub(crate) fn reason(state: &AppState) -> Option<&'static str> {
     if state.query_result_writable() {
         None
     } else if state.desktop.read_native_safe_mode() != Ok(false)
-        && state.selected_result().is_some_and(|tab| {
+        && state.results.selected().is_some_and(|tab| {
             tab.artifact
                 .as_ref()
                 .is_some_and(|source| !source.writable_keys.is_empty())
@@ -24,7 +24,7 @@ pub(crate) fn reason(state: &AppState) -> Option<&'static str> {
 }
 
 pub(crate) fn pending_bar(state: &AppState, dark: bool) -> Option<El> {
-    let edits = &state.selected_result()?.result_edits;
+    let edits = &state.results.selected()?.result_edits;
     if edits.pending.is_empty() {
         return None;
     }
@@ -42,7 +42,8 @@ pub(crate) fn pending_bar(state: &AppState, dark: bool) -> Option<El> {
     let commit = |state: &mut AppState, tx: &mut Tx| state.submit_query_edits(false, false);
     let rollback = |state: &mut AppState, _: &mut Tx| {
         if let Some(tab) = state
-            .selected_result_mut()
+            .results
+            .selected_mut()
             .filter(|tab| tab.result_edits.running.is_none())
         {
             tab.result_edits = Default::default();
@@ -98,7 +99,7 @@ pub(crate) fn pending_bar(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(crate) fn notice(state: &AppState, dark: bool) -> Option<El> {
-    let edits = &state.selected_result()?.result_edits;
+    let edits = &state.results.selected()?.result_edits;
     let kit = kit(dark);
     let (message, key, role, color) = match &edits.error {
         Some(error) => (
@@ -127,7 +128,8 @@ pub(crate) fn notice(state: &AppState, dark: bool) -> Option<El> {
 
 pub(crate) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(tab) = state
-        .selected_result()
+        .results
+        .selected()
         .filter(|_| state.query_result_writable())
     else {
         return;
@@ -142,7 +144,7 @@ pub(crate) fn preview(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         dark,
         layer,
         move |state: &mut AppState, tx| {
-            if let Some(tab) = state.selected_result_mut().filter(|tab| {
+            if let Some(tab) = state.results.selected_mut().filter(|tab| {
                 tab.id == id
                     && tab
                         .result_edits
@@ -243,11 +245,12 @@ mod preview_tests {
             },
         );
         state
-            .result_grid
+            .results
+            .grid
             .as_mut()
             .unwrap()
             .set_result_nulls(vec![vec![false]; 3]);
-        let tab = state.selected_result_mut().unwrap();
+        let tab = state.results.selected_mut().unwrap();
         let result_id = tab.id;
         tab.artifact = Some(NativeQueryArtifact {
             execution_id: "first".into(),
@@ -278,23 +281,23 @@ mod preview_tests {
         state.deliver_host_job(reply());
         state.deliver_host_job(reply());
         assert_eq!(
-            state.result_grid.as_ref().unwrap().unfiltered_cell(0, 0),
+            state.results.grid.as_ref().unwrap().unfiltered_cell(0, 0),
             "different"
         );
         assert!(state.select_tab(owner));
-        let grid = state.result_grid.as_ref().unwrap();
+        let grid = state.results.grid.as_ref().unwrap();
         assert_eq!(grid.unfiltered_cell(0, 0), "after");
         assert_eq!(grid.unfiltered_cell(1, 0), "");
         assert!(grid.is_result_null(1, 0));
         assert_eq!(grid.unfiltered_cell(2, 0), "unwritten");
-        let edits = &state.selected_result().unwrap().result_edits;
+        let edits = &state.results.selected().unwrap().result_edits;
         assert_eq!(edits.pending.len(), 1);
         assert_eq!(edits.pending.get(&(2, 0)), Some(&Value::from("draft")));
         assert_eq!(edits.error.as_deref(), Some("partial"));
         assert!(edits.running.is_none());
         assert!(state.select_tab(other));
         assert_eq!(
-            state.result_grid.as_ref().unwrap().unfiltered_cell(0, 0),
+            state.results.grid.as_ref().unwrap().unfiltered_cell(0, 0),
             "different"
         );
     }

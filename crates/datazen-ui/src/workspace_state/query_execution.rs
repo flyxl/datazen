@@ -126,7 +126,7 @@ impl AppState {
             return;
         }
         self.query_completion_refresh_serial = serial;
-        self.query_notice = None;
+        self.results.notice = None;
         if !self.desktop.begin_job(AdapterJob::RefreshQueryCompletion {
             serial,
             connection_id,
@@ -232,7 +232,7 @@ impl AppState {
         if started {
             crate::sql_editor::bind_params::record_history(self, &history_values);
             crate::app::dropped_sql::mark_run(self, generation, true);
-            self.query_notice = None;
+            self.results.notice = None;
             self.query_loading = Some(generation);
             self.bind_query_result_delivery(generation);
             self.native_query = Some(
@@ -249,6 +249,9 @@ impl AppState {
         generation: u32,
         pages: Result<Vec<datazen_ui_api::NativeQueryScriptPage>, String>,
     ) {
+        let Some(slot) = self.query_result_delivery_slot(generation) else {
+            return;
+        };
         let executed = self
             .native_query
             .as_ref()
@@ -274,46 +277,41 @@ impl AppState {
         if generation != self.query_generation {
             return;
         }
+        let Some((session, next_id)) = self.query_editor_tabs.result_slot(&mut self.results, slot)
+        else {
+            return;
+        };
         let pages = match pages {
             Ok(pages) => pages,
             Err(error) => {
                 if query_error_display::is_sql_error(&error) {
-                    self.park_selected_query_result_grid();
-                    self.selected_query_result =
-                        Some(self.ensure_query_result_tab_for_generation(generation));
-                    self.restore_selected_query_result_grid();
-                    self.deliver_query_failure(generation, &error);
+                    session.mount(Some(generation), next_id);
+                    let _ = session.deliver_failure(generation, &error);
                 } else {
-                    self.query_action_notice(error);
+                    session.notice = Some(error);
                 }
                 return;
             }
         };
-        let mut pages = pages.into_iter();
-        let Some(first) = pages.next() else { return };
-        self.deliver_query_result_with_stats(generation, first.page, None);
-        let first_id = self.selected_query_result;
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| Some(tab.id) == first_id)
-        {
-            tab.artifact = first.artifact;
-            tab.published_results = first.published;
-            tab.executed_sql = statements.next().unwrap_or_default();
-        }
+        let mut first_id = None;
+        let mut workspace = slot.is_current().then_some(&mut self.workspace);
         for page in pages {
-            self.park_selected_query_result_grid();
-            self.selected_query_result = Some(self.add_query_result_tab(None));
-            self.load_native_query_result(page.page);
-            if let Some(tab) = self.query_result_tabs.last_mut() {
+            if let Some(tab) = session.deliver_page(
+                first_id.is_none().then_some(generation),
+                page.page,
+                None,
+                next_id,
+                workspace.as_deref_mut(),
+                || false,
+            ) {
+                first_id.get_or_insert(tab.id);
                 tab.artifact = page.artifact;
                 tab.published_results = page.published;
                 tab.executed_sql = statements.next().unwrap_or_default();
             }
         }
-        if let Some(first_id) = first_id {
-            self.select_query_result_tab(first_id);
+        if let Some(id) = first_id {
+            session.select(id);
         }
     }
 
@@ -391,7 +389,7 @@ impl AppState {
         // A retry can replace a prior transaction-control notice with a
         // parser result (or a fresh result). Never leave the old notice on
         // screen after the editor document has changed.
-        self.query_notice = None;
+        self.results.notice = None;
         let sql = match self.sql.query_execution_text(|doc| {
             let answer = self.desktop.editor_statement_ranges(doc);
             if canonical_only {
@@ -448,7 +446,7 @@ impl AppState {
         if self.reject_quoted_literal(&sql) {
             return;
         }
-        let previous_selected = self.selected_query_result;
+        let previous_selected = self.results.selected;
         let generation = self.next_query_generation();
         let target = ask_owner
             .as_ref()
@@ -457,21 +455,16 @@ impl AppState {
         let owner_target = target
             .clone()
             .or_else(|| self.desktop.native_from_catalog_target());
-        self.query_notice = None;
-        self.park_selected_query_result_grid();
-        let tab_id = self.ensure_query_result_tab_for_generation(generation);
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| tab.id == tab_id)
-        {
+        self.results.notice = None;
+        let tab_id = self
+            .results
+            .mount(Some(generation), self.query_editor_tabs.result_ids());
+        if let Some(tab) = self.results.selected_mut() {
             tab.executed_sql.clone_from(&display_sql);
             tab.owner_editor_tab = Some(editor_tab);
             tab.owner_target.clone_from(&owner_target);
         }
-        self.selected_query_result = Some(tab_id);
-        self.restore_selected_query_result_grid();
-        self.result_focused = false;
+        self.results.focused = false;
         // N1: a live host runs the statement as a job; the editor keeps its
         // document and the result area says the query is in flight until the
         // delivery lands (dropped when its generation went stale, as in Q5).
@@ -526,7 +519,7 @@ impl AppState {
             // (e.g. the channel closed). Never report demo execution in
             // place of the declined live command.
             let _ = self.close_query_result_tab(tab_id);
-            if self.selected_query_result != previous_selected {
+            if self.results.selected != previous_selected {
                 if let Some(prev) = previous_selected {
                     let _ = self.select_query_result_tab(prev);
                 }
@@ -545,7 +538,7 @@ impl AppState {
                 // previous result view.
                 self.query_loading = None;
                 let _ = self.close_query_result_tab(tab_id);
-                if self.selected_query_result != previous_selected {
+                if self.results.selected != previous_selected {
                     if let Some(prev) = previous_selected {
                         let _ = self.select_query_result_tab(prev);
                     }

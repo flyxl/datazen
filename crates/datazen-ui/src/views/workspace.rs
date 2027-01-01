@@ -360,14 +360,14 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             .is_some_and(|(region, _)| region == QUERY_EDITOR_HEIGHT_KEY);
     let running = state.query_loading_for_editor() || state.native_query_selected();
 
-    let notice = state.query_notice.as_ref().map(|msg| {
+    let notice = state.results.notice.as_ref().map(|msg| {
         crate::ui::layout::full_row("query-notice")
             .h(20.0)
             .center_y()
             .child(typography::secondary_label(theme, msg.clone()))
     });
 
-    let selected_result = state.selected_result();
+    let selected_result = state.results.selected();
     let execution_stats = selected_result.and_then(|tab| tab.execution_stats);
     let selected_error = selected_result.and_then(|tab| {
         tab.error_key.map(|key| {
@@ -384,7 +384,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         .and_then(|stats| stats.affected_rows.map(|count| (count, stats.elapsed_ms)));
     let explain_owner = native_explain::selected_owner(state);
     let explain = native_explain::panel(state, theme, dark);
-    let tab_strip_height = if state.query_result_tabs.len() > 1 {
+    let tab_strip_height = if state.results.tabs.len() > 1 {
         29.0
     } else {
         0.0
@@ -407,12 +407,12 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
         && command_stats.is_none()
         && explain.is_none()
         && state.effective_result_view() == ResultView::Table
-        && state.result_grid.is_some();
+        && state.results.grid.is_some();
     let uses_chart_result = selected_error.is_none()
         && command_stats.is_none()
         && explain.is_none()
         && state.effective_result_view() == ResultView::Chart
-        && state.result_grid.is_some();
+        && state.results.grid.is_some();
     let live_table =
         uses_table_result && selected_result.is_some() && state.desktop_connection.is_some();
     let adaptive_table = live_table || (uses_table_result && explicit_split);
@@ -424,7 +424,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
             explain_owner.is_some(),
             selected_error,
             command_stats,
-            &state.result_grid,
+            &state.results.grid,
         ) {
             (true, ..) => None,
             (false, Some((tab, key, copied, message)), _, _) => {
@@ -463,7 +463,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
 
     let result_body = if !running
         && explain_owner.is_none()
-        && (state.result_grid.is_none() || selected_error.is_some() || command_stats.is_some())
+        && (state.results.grid.is_none() || selected_error.is_some() || command_stats.is_some())
     {
         if let Some(export) = published_query_export::mount(state, dark) {
             Some(
@@ -484,7 +484,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
     // the space below it. The idle view has a single shortcut footer.
     let split = running
         || state.native_query_selected()
-        || !state.query_result_tabs.is_empty()
+        || !state.results.tabs.is_empty()
         || explain.is_some()
         || result_body.is_some();
     let editor = crate::ui::layout::flexible_column("query-editor-pane")
@@ -594,7 +594,7 @@ pub fn query_workspace(state: &AppState, theme: tok::Theme, dark: bool, layer: &
                 tabs,
                 result_body,
             ));
-        } else if let Some(grid) = state.result_grid.as_ref().filter(|_| adaptive_table) {
+        } else if let Some(grid) = state.results.grid.as_ref().filter(|_| adaptive_table) {
             main = main.child(query_result_layout::table_host(
                 state,
                 grid,
@@ -961,7 +961,7 @@ fn open_toolbar_favorite(
         return;
     }
     state.sql = crate::sql_editor::SqlEditor::from_doc(favorite.sql);
-    state.result_focused = false;
+    state.results.focused = false;
     state.sql.focus();
     tx.focus("sql-editor-scroll", tx.by_keys());
 }

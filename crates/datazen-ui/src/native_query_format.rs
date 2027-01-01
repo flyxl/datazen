@@ -122,7 +122,7 @@ impl AppState {
         if toolbar {
             // React's imperative Format action returns focus to its editor.
             // Do this at invocation, never from a later worker completion.
-            self.result_focused = false;
+            self.results.focused = false;
             self.sql.focus();
             tx.focus(QUERY_EDITOR, tx.by_keys());
         }
@@ -151,7 +151,7 @@ impl AppState {
             self.report_native_format_error(error);
             return true;
         }
-        self.query_notice = None;
+        self.results.notice = None;
         self.native_query_format.pending = Some(Pending {
             generation,
             owner,

@@ -129,7 +129,7 @@ fn tab_changes_keep_native_drafts_ranges_undo_redo_and_ignore_late_ime() {
             ..Mods::default()
         },
     );
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     rt.update(|state, _| {
         assert!(!state.close_tab(b), "executing SQL does not save the draft");
@@ -325,7 +325,7 @@ fn query_paste_reveals_only_the_active_drafts_caret_without_changing_undo_or_ime
     key(&mut rt, Key::Command('z'), cmd);
     assert_eq!(rt.state.sql.doc(), prefix);
     assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -357,12 +357,13 @@ fn refreshed_catalog_preserves_draft_and_explicit_target_but_new_profile_cannot_
             // Default adapter cannot open this explicit target; the memory
             // workspace must not become a fallback.
             assert_eq!(
-                s.query_notice.as_deref(),
+                s.results.notice.as_deref(),
                 Some("The selected query database is no longer available.")
             );
         } else {
             assert!(s
-                .query_notice
+                .results
+                .notice
                 .as_deref()
                 .unwrap()
                 .contains("belongs to a different connection"));
@@ -371,7 +372,7 @@ fn refreshed_catalog_preserves_draft_and_explicit_target_but_new_profile_cannot_
                 "no new execution generation on wrong profile"
             );
         }
-        assert!(s.result_grid.is_none());
+        assert!(s.results.grid.is_none());
     }
     let b = s.open_query_tab("Query").unwrap();
     assert_ne!(a, b);
@@ -488,7 +489,7 @@ fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft()
     assert_eq!(rt.state.sql.find_input.text, "中文");
     key(&mut rt, Key::Enter, command);
     assert!(
-        rt.state.query_result_tabs.is_empty(),
+        rt.state.results.tabs.is_empty(),
         "search input does not run SQL"
     );
     key(&mut rt, Key::Enter, Mods::default());
@@ -513,7 +514,7 @@ fn find_dock_scopes_real_shortcuts_and_returns_focus_without_editing_the_draft()
     assert_eq!(rt.state.sql.selection().main().from(), 25);
     key(&mut rt, Key::Enter, command);
     assert!(
-        rt.state.query_result_tabs.is_empty(),
+        rt.state.results.tabs.is_empty(),
         "search buttons do not run SQL either"
     );
     key(&mut rt, Key::Escape, Mods::default());
@@ -647,7 +648,7 @@ fn tab_accepts_only_a_current_completion_in_the_focused_query_canvas() {
     assert_eq!(rt.state.sql.doc(), "sel");
     assert!(rt.find("sql-completion").is_none());
     assert!(
-        rt.state.query_result_tabs.is_empty(),
+        rt.state.results.tabs.is_empty(),
         "no key in this journey runs SQL"
     );
 }
@@ -701,7 +702,7 @@ fn native_execute_shortcut_requires_the_focused_tab_and_no_ime_composition() {
     tap(&mut rt, "sql-editor-scroll");
     key(&mut rt, Key::Command('r'), primary);
     assert_ne!(rt.state.query_generation, unchanged_generation);
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 
 #[test]
@@ -736,7 +737,7 @@ fn dock_replace_seeks_then_edits_through_real_button_and_replacement_enter() {
         sql,
         "the replacement field cannot execute SQL"
     );
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.sql.doc(), "SELECT 'gone one';");
     assert_eq!(rt.state.sql.selection().main().from(), 13);
@@ -823,7 +824,7 @@ fn dock_find_wraps_the_only_match_and_navigates_overlapping_matches_by_edge() {
     assert!(rt.state.sql.focused());
     assert_eq!(rt.state.sql.doc(), overlap);
     assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -923,7 +924,7 @@ fn find_close_is_a_fixed_accessible_corner_action_in_both_themes_and_narrow_dock
             assert!(rt.find("sql-find-bar").is_none() && rt.state.sql.focused());
             assert_eq!(rt.state.sql.doc(), sql);
             assert!(rt.state.sql.undo_stack.is_empty());
-            assert!(rt.state.query_result_tabs.is_empty());
+            assert!(rt.state.results.tabs.is_empty());
         }
     }
 }
@@ -964,7 +965,7 @@ fn dock_literal_short_multiline_selection_seeds_the_live_search_field() {
     assert!(rt.state.sql.focused());
     assert_eq!(rt.state.sql.doc(), sql);
     assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -1020,7 +1021,7 @@ fn dock_unicode_literal_match_case_is_real_and_belongs_to_its_query_draft() {
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(rt.state.sql.selected_text(), "ﬃ", "tab A kept Match Case");
     assert_eq!(rt.state.sql.doc(), sql);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -1041,7 +1042,7 @@ fn dock_unicode_literal_reports_invalid_selection_without_changing_the_editor() 
     assert!(rt.find("sql-find-unsafe-unicode").is_some());
     assert_eq!(rt.state.sql.doc(), sql);
     assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
     key(&mut rt, Key::Escape, Mods::default());
     assert!(rt.find("sql-find-unsafe-unicode").is_none());
 }
@@ -1154,10 +1155,10 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
     );
     assert_eq!(rt.state.sql.doc(), " ");
     key(&mut rt, Key::Escape, plain);
-    rt.state.result_focused = true;
+    rt.state.results.focused = true;
     key(&mut rt, Key::Text(" ".into()), ctrl);
     assert!(
-        rt.state.result_focused,
+        rt.state.results.focused,
         "the chord must not transfer Results focus"
     );
     assert!(!rt.state.sql.has_completion());
@@ -1172,7 +1173,7 @@ fn manual_completion_opens_only_in_a_focused_query_not_dock_or_composition() {
     );
     tap_tab(&mut rt, query);
     assert_eq!(rt.state.sql.doc(), " ");
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -1250,7 +1251,7 @@ fn manual_completion_from_catalog_requires_current_tab_target_and_session_genera
     assert!(!rt.state.sql.has_completion());
     key(&mut rt, Key::Command('z'), Mods::default());
     assert_eq!(rt.state.sql.doc(), prefix);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 enum QueryHost {
@@ -1402,7 +1403,7 @@ fn stock_execute_key_only_dispatches_from_the_mounted_query_editor() {
 
     tap(&mut rt, "result-cell-0-0");
     assert!(
-        rt.state.result_focused,
+        rt.state.results.focused,
         "actual result cell now owns the keyboard"
     );
     assert!(

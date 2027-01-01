@@ -208,7 +208,7 @@ fn native_query_format_toolbar_uses_exact_selected_text_and_one_undo() {
     assert_eq!(rt.state.sql.doc(), before);
     assert_eq!(rt.state.sql.selection(), &selection);
     assert!(rt.state.sql.undo_stack.is_empty());
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn native_query_format_shortcut_and_latest_reply_never_retarget_a_draft() {
         formatted,
         "no late editing of a parked draft"
     );
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn native_query_format_unsupported_docks_noop_and_output_limit_do_not_edit() {
     wire.borrow_mut().context = None;
     tap(&mut rt, "sql-format");
     assert_eq!(
-        rt.state.query_notice.as_deref(),
+        rt.state.results.notice.as_deref(),
         Some("Format is not available in this host")
     );
     assert_eq!(wire.borrow().requests.len(), accepted);
@@ -421,18 +421,18 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
         let accepted = wire.borrow().requests.last().unwrap().generation;
         reply(&wire, accepted, Err(error));
         rt.frame(1.0 / 25.0);
-        assert_eq!(rt.state.query_notice.as_deref(), Some(notice));
+        assert_eq!(rt.state.results.notice.as_deref(), Some(notice));
 
-        rt.state.query_notice = None;
+        rt.state.results.notice = None;
         wire.borrow_mut().begin_error = Some(error);
         let before_count = wire.borrow().requests.len();
         stock_format(&mut rt);
-        assert_eq!(rt.state.query_notice.as_deref(), Some(notice));
+        assert_eq!(rt.state.results.notice.as_deref(), Some(notice));
         assert_eq!(wire.borrow().requests.len(), before_count);
         assert_eq!(rt.state.sql.doc(), source);
         assert_eq!(rt.state.sql.selection(), &select);
         assert!(rt.state.sql.undo_stack.is_empty());
         assert!(rt.state.sql.redo_stack.is_empty());
-        assert!(rt.state.query_result_tabs.is_empty());
+        assert!(rt.state.results.tabs.is_empty());
     }
 }

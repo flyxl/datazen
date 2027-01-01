@@ -269,8 +269,8 @@ impl AppState {
                 tx.focus(RUN_KEY, false);
             }
             Opener::Results(id) => {
-                if self.selected_query_result == Some(id)
-                    && self.result_grid.is_some()
+                if self.results.selected == Some(id)
+                    && self.results.grid.is_some()
                     && self.effective_result_view() == crate::types::ResultView::Table
                 {
                     tx.focus("result-data-grid-scroll", false);

@@ -68,7 +68,7 @@ pub(super) fn focused_query_canvas_key(
                 }))
         && super::query_canvas_focused(tx)
         && state.sql.focused()
-        && !state.result_focused
+        && !state.results.focused
         && state.connect_loading.is_none()
         && state.query_snippet_menu_owner().is_none()
         && state.snippet_edit_owner().is_some()
@@ -100,7 +100,7 @@ pub(super) fn focused_query_canvas_key(
         if state.sql.composition().is_some() {
             return true;
         }
-        state.result_focused = false;
+        state.results.focused = false;
         state.sql.focus();
         return crate::app_key(state, ev, tx);
     }

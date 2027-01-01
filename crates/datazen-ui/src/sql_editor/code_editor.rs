@@ -238,7 +238,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
             }
             s.sql.focused = focused;
             if focused {
-                s.result_focused = false;
+                s.results.focused = false;
             }
         })
         .on_secondary_press(move |s: &mut AppState, point, _| {
@@ -279,7 +279,7 @@ pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El 
         .w_full()
         .flex_height()
         .on_background_press(|s: &mut AppState, tx: &mut rune::Tx| {
-            s.result_focused = false;
+            s.results.focused = false;
             s.sql.focus();
             tx.focus(super::QUERY_EDITOR, false);
         })

@@ -46,7 +46,7 @@ impl AppState {
             || self.app_approval_active()
             || self.query_review_pending()
             || self.query_database_switch.busy()
-            || self.selected_query_result != Some(result_id)
+            || self.results.selected != Some(result_id)
             || !self.desktop.supports_native_query_stop()
             || !self.tabs.selected_query().is_some()
         {
@@ -211,12 +211,8 @@ mod tests {
         }]);
         state.query_database_targets.insert(editor, target.clone());
         let result = state.add_query_result_tab(None);
-        state.selected_query_result = Some(result);
-        if let Some(tab) = state
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| tab.id == result)
-        {
+        state.results.selected = Some(result);
+        if let Some(tab) = state.results.tabs.iter_mut().find(|tab| tab.id == result) {
             tab.executed_sql = "SELECT * FROM missing_table".into();
             tab.owner_editor_tab = Some(editor);
             tab.owner_target = Some(target);
@@ -241,7 +237,7 @@ mod tests {
     fn retry_confirmation_is_not_available_after_switching_result() {
         let (mut state, result) = failed_query();
         state.open_query_error_retry(result);
-        state.selected_query_result = None;
+        state.results.selected = None;
         assert!(state.sync_query_error_retry());
         assert!(!state.query_error_retry_confirmation_open());
     }

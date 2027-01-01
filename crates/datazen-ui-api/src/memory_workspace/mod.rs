@@ -253,7 +253,7 @@ fn replaces_slot(existing: &Setting, incoming: &Setting) -> bool {
 
 impl MemoryWorkspace {
     /// A read-only result page. No flags touched: callers decide what shows.
-    fn result_page(columns: Vec<String>, rows: Vec<Vec<String>>) -> TablePage {
+    pub fn result_page(columns: Vec<String>, rows: Vec<Vec<String>>) -> TablePage {
         let total = rows.len() as u32;
         TablePage {
             table: "result".into(),

@@ -125,7 +125,7 @@ impl AppState {
             self.sql.replace_range(0, end, &sql);
             self.sql.set_main_caret(sql.len());
         }
-        self.result_focused = false;
+        self.results.focused = false;
         self.sql.focus();
         tx.focus("sql-editor-scroll", false);
         true

@@ -6,12 +6,17 @@ use crate::components::query::query_artifact_export::ArtifactExportReceipt;
 use crate::data_grid::DataGrid;
 use crate::state_def::result_edits::{finish_preview, EditJob, RunningEdit};
 use crate::state_def::QueryResultTab;
-use crate::state_def::{AppState, NativeQueryExportStatus as Export};
+use crate::state_def::{AppState, NativeQueryExportStatus as Export, QueryResultSession};
 use datazen_ui_api::WorkspaceApi;
 use datazen_ui_api::{AdapterJob, NativeChartExportOwner, NativeQueryEditsOutcome};
-use datazen_ui_api::{NativeQueryPage, TablePage};
+use datazen_ui_api::{MemoryWorkspace, NativeQueryPage, QueryExecutionStats, TablePage};
 
 impl QueryResultTab {
+    pub(crate) fn dismiss_overlays(&mut self) {
+        self.chart.dismiss_overlays();
+        self.result_edits.dismiss();
+    }
+
     pub(crate) fn has_artifact(&self, id: &str) -> bool {
         self.published_results
             .as_ref()
@@ -50,7 +55,8 @@ impl AppState {
             && !self.query_loading_for_editor()
             && self.effective_result_view() == crate::types::ResultView::Table
             && self
-                .selected_result()
+                .results
+                .selected()
                 .and_then(|tab| tab.artifact.as_ref())
                 .is_some_and(|source| !source.writable_keys.is_empty())
     }
@@ -59,7 +65,7 @@ impl AppState {
         if !self.query_result_writable() {
             return;
         }
-        let Some((grid, tab)) = self.result_grid.as_ref().zip(self.selected_result()) else {
+        let Some((grid, tab)) = self.results.grid.as_ref().zip(self.results.selected()) else {
             return;
         };
         let Some(request) = tab.edit_request(grid, preview) else {
@@ -69,14 +75,14 @@ impl AppState {
         let accepted = self
             .desktop
             .begin_job(AdapterJob::CommitNativeQueryEdits(request));
-        if let Some(tab) = self.selected_result_mut() {
+        if let Some(tab) = self.results.selected_mut() {
             tab.result_edits
                 .submitted(tab.id, execution_id, preview, ring, accepted);
         }
     }
 
     pub(super) fn finish_query_edits(&mut self, id: u32, outcome: NativeQueryEditsOutcome) {
-        let show = self.selected_query_result == Some(id) && self.query_result_writable();
+        let show = self.results.selected == Some(id) && self.query_result_writable();
         let Some((tab, selected_grid)) = self.retained_result_with_editor_grid(id) else {
             return;
         };
@@ -130,39 +136,10 @@ impl AppState {
         }
     }
 
-    /// Commands operate on the visible result. Jobs can also finish on a parked editor.
-    pub(crate) fn selected_result(&self) -> Option<&QueryResultTab> {
-        let id = self.selected_query_result?;
-        self.query_result_tabs.iter().find(|tab| tab.id == id)
-    }
-
-    pub(crate) fn selected_result_mut(&mut self) -> Option<&mut QueryResultTab> {
-        let id = self.selected_query_result?;
-        self.query_result_tabs.iter_mut().find(|tab| tab.id == id)
-    }
-
-    pub(super) fn park_selected_query_result_grid(&mut self) {
-        self.reset_native_result_find();
-        self.query_export_dialog = None;
-        let grid = self.result_grid.take();
-        if let Some(tab) = self.selected_result_mut() {
-            tab.chart.dismiss_overlays();
-            tab.result_edits.dismiss();
-            tab.grid = grid;
-        } else {
-            self.result_grid = grid;
-        }
-    }
-
-    pub(super) fn restore_selected_query_result_grid(&mut self) {
-        self.result_grid = self.selected_result_mut().and_then(|tab| tab.grid.take());
-    }
-
     /// A picker may outlive its dialog. Release the original tab without
     /// starting a write or touching the new editor's form.
     pub(crate) fn accept_query_export_picker(&mut self, id: u32) -> bool {
-        let current =
-            self.query_export_dialog == Some(id) && self.selected_query_result == Some(id);
+        let current = self.results.export_dialog == Some(id) && self.results.selected == Some(id);
         let Some(tab) = self.retained_query_result_mut(id) else {
             return false;
         };
@@ -187,99 +164,55 @@ impl AppState {
             _ => return,
         };
         tab.export_status = Some(outcome);
-        if self.query_export_dialog == Some(id) {
-            self.query_export_form.status = status;
-            self.query_export_form.error = error;
+        if self.results.export_dialog == Some(id) {
+            self.results.export_form.status = status;
+            self.results.export_form.error = error;
         }
     }
 
+    #[cfg(test)]
     pub(super) fn ensure_query_result_tab_for_generation(&mut self, generation: u32) -> u32 {
-        if let Some(id) = self
-            .query_result_tabs
-            .iter()
-            .find(|t| t.generation == Some(generation))
-            .map(|t| t.id)
-        {
-            return id;
-        }
-        self.add_query_result_tab(Some(generation))
+        self.results
+            .ensure_tab(Some(generation), self.query_editor_tabs.result_ids())
     }
 
+    #[cfg(test)]
     pub(super) fn add_query_result_tab(&mut self, generation: Option<u32>) -> u32 {
-        let id = self.next_query_result_id;
-        self.next_query_result_id += 1;
-        let label = format!("Result {}", self.query_result_tabs.len() + 1);
-        self.query_result_tabs.push(QueryResultTab {
-            id,
-            label,
-            generation,
-            execution_stats: None,
-            executed_sql: String::new(),
-            owner_editor_tab: None,
-            owner_target: None,
-            result_edits: Default::default(),
-            error_key: None,
-            error_message: None,
-            error_copied_until: None,
-            artifact: None,
-            published_export_review: None,
-            published_results: None,
-            published_export: Default::default(),
-            export_status: None,
-            auto_chart: false,
-            chart: Default::default(),
-            grid: None,
-            pinned: false,
-        });
-        id
+        self.results
+            .add_tab(generation, self.query_editor_tabs.result_ids())
     }
 
-    /// A3: select a query result sub-tab by id.
+    /// A3: select a visible query result sub-tab by id.
     pub fn select_query_result_tab(&mut self, id: u32) -> bool {
-        if !self.query_result_tabs.iter().any(|t| t.id == id) {
-            return false;
-        }
-        if self.selected_query_result != Some(id) {
-            self.park_selected_query_result_grid();
-            self.selected_query_result = Some(id);
-            self.restore_selected_query_result_grid();
-        }
-        self.result_focused = false;
-        true
+        self.results.select(id)
     }
 
     /// A3: toggle pin state for a result sub-tab.
     pub fn toggle_pin_query_result_tab(&mut self, id: u32) {
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|t| t.id == id) {
+        if let Some(tab) = self.results.tabs.iter_mut().find(|t| t.id == id) {
             tab.pinned = !tab.pinned;
         }
     }
 
     /// A3: close a result sub-tab (pinned or not) if present.
     pub fn close_query_result_tab(&mut self, id: u32) -> bool {
-        let Some(index) = self.query_result_tabs.iter().position(|t| t.id == id) else {
+        let Some(index) = self.results.tabs.iter().position(|t| t.id == id) else {
             return false;
         };
-        let was_selected = self.selected_query_result == Some(id);
-        if was_selected {
-            self.reset_native_result_find();
-            // drop active grid (it is not parked in the tab)
-            self.result_grid = None;
-            self.selected_query_result = None;
+        let dropped = self.results.tabs.remove(index);
+        if self.results.selected == Some(id) {
+            self.results.dismiss_overlays();
+            self.results.selected = self.results.tabs.last().map(|tab| tab.id);
+            self.results.restore_selected_grid();
+            self.results.focused = false;
         }
-        let dropped = self.query_result_tabs.remove(index);
         self.release_result_resources([dropped]);
-        if was_selected {
-            self.selected_query_result = self.query_result_tabs.last().map(|t| t.id);
-            self.restore_selected_query_result_grid();
-            self.result_focused = false;
-        }
         true
     }
 
     /// A3: honest toolbar affordances when no host capability exists.
     pub fn query_action_notice(&mut self, notice: impl Into<String>) {
-        self.query_notice = Some(notice.into());
+        self.results.notice = Some(notice.into());
     }
 
     pub fn explain_query(&mut self) {
@@ -317,7 +250,7 @@ impl AppState {
             .desktop
             .begin_native_explain(generation, sql.clone(), target)
         {
-            self.query_notice = None;
+            self.results.notice = None;
             self.query_loading = Some(generation);
             self.native_query = Some(crate::native_query_close::NativeQuery::new(
                 generation, tab, sql,
@@ -336,40 +269,14 @@ impl AppState {
     pub fn insert_snippet_sql(&mut self, sql: &str) {
         if !sql.is_empty() {
             self.sql.insert(sql);
-            self.result_focused = false;
+            self.results.focused = false;
         }
     }
 
-    /// Load a query result into the selected result tab's grid (and legacy mirror).
+    /// Load into the selected editor's result surface.
     pub fn load_result_page(&mut self, columns: Vec<String>, rows: Vec<Vec<String>>) {
         let page = self.workspace.open_result(columns, rows);
-        self.install_result_page(page);
-    }
-
-    fn install_result_page(&mut self, page: TablePage) {
-        let mut grid = DataGrid::new();
-        grid.load_page_owned(page);
-        grid.set_editable(false);
-        self.result_grid = Some(grid);
-        self.result_focused = false;
-        // A5: a fresh result starts in table view with no active find.
-        self.result_view = crate::types::ResultView::Table;
-        self.reset_native_result_find();
-    }
-
-    pub(super) fn load_native_query_result(&mut self, result: NativeQueryPage) {
-        let NativeQueryPage {
-            page,
-            column_types,
-            null_cells,
-        } = result;
-        let page = self.workspace.open_result(page.columns, page.rows);
-        self.install_result_page(page);
-        if let Some(grid) = self.result_grid.as_mut() {
-            grid.set_query_column_types(column_types);
-            grid.set_result_nulls(null_cells);
-            grid.size_query_columns();
-        }
+        self.results.install_page(page);
     }
 
     /// Bump and return the next query generation. Every run and every cancel
@@ -380,90 +287,30 @@ impl AppState {
         self.query_generation
     }
 
-    /// A result page arrives for a generation. Stale generations — superseded by
-    /// a newer run or invalidated by a cancel — are dropped on the floor.
-    /// A3: lands in the matching result tab and makes it selected.
+    /// Synchronous results are produced by the selected editor. Stale
+    /// generations, including cancelled runs, cannot recreate a result.
     pub fn deliver_query_result(&mut self, generation: u32, page: TablePage) {
-        self.deliver_query_result_with_stats(generation, page.into(), None);
-    }
-
-    pub(super) fn deliver_query_result_with_stats(
-        &mut self,
-        generation: u32,
-        page: NativeQueryPage,
-        execution_stats: Option<datazen_ui_api::QueryExecutionStats>,
-    ) {
-        if generation != self.query_generation {
-            return;
-        }
-        self.park_selected_query_result_grid();
-        let tab_id = self.ensure_query_result_tab_for_generation(generation);
-        self.selected_query_result = Some(tab_id);
-        self.restore_selected_query_result_grid();
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| tab.id == tab_id)
-        {
-            tab.execution_stats = execution_stats;
-        }
-        if execution_stats.is_some_and(|stats| stats.affected_rows.is_some()) {
-            self.result_grid = None;
-            self.result_focused = false;
-        } else {
-            self.load_native_query_result(page);
-        }
-        // Only a fresh, complete native single-statement publication can
-        // auto-open Chart. Keep this preference scoped to its own result tab
-        // so a selected retained result is not silently charted instead.
-        let auto_chart = execution_stats.is_some_and(|stats| {
-            stats.affected_rows.is_none()
-                && stats.truncated_to.is_none()
-                && stats.native_chart_ready
-        }) && self.desktop.read_native_auto_chart_on_query() == Ok(true);
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| tab.id == tab_id)
-        {
-            tab.auto_chart = auto_chart;
-        }
-        self.park_selected_query_result_grid();
-        self.restore_selected_query_result_grid();
-    }
-
-    pub(super) fn deliver_query_failure(&mut self, generation: u32, error: &str) {
-        if generation != self.query_generation {
-            return;
-        }
-        let (classification, message) = query_error_display::split_safe_diagnostic(error);
-        // Keep the stable translation as fallback; driver detail reaches the
-        // panel only after the host has sanitized it.
-        let key = match classification {
-            "the statement failed: Cancelled" => return,
-            "the statement failed: SqlError" => "query.nativeStatementRejected",
-            _ => "query.nativeStatementFailed",
-        };
-        if let Some(tab) = self
-            .query_result_tabs
-            .iter_mut()
-            .find(|tab| tab.generation == Some(generation))
-        {
-            tab.error_key = Some(key);
-            tab.error_message = message.map(str::to_owned);
-            tab.error_copied_until = None;
+        if generation == self.query_generation {
+            let _ = self.results.deliver_page(
+                Some(generation),
+                page.into(),
+                None,
+                self.query_editor_tabs.result_ids(),
+                Some(&mut self.workspace),
+                || false,
+            );
         }
     }
 
     pub(crate) fn mark_query_error_copied(&mut self, id: u32, now: f64) {
-        if let Some(tab) = self.query_result_tabs.iter_mut().find(|tab| tab.id == id) {
+        if let Some(tab) = self.results.tabs.iter_mut().find(|tab| tab.id == id) {
             tab.error_copied_until = Some(now + 1.5);
         }
     }
 
     pub(crate) fn query_copy_feedback_tick(&mut self, now: f64) -> bool {
         let mut dirty = false;
-        for tab in &mut self.query_result_tabs {
+        for tab in &mut self.results.tabs {
             if tab.error_copied_until.is_some_and(|until| now >= until) {
                 tab.error_copied_until = None;
                 dirty = true;
@@ -497,7 +344,7 @@ impl AppState {
 
     pub(crate) fn effective_result_view(&self) -> crate::types::ResultView {
         use crate::types::ResultView;
-        let requested = self.selected_result().map_or(self.result_view, |tab| {
+        let requested = self.results.selected().map_or(self.results.view, |tab| {
             if tab.auto_chart {
                 ResultView::Chart
             } else {
@@ -506,7 +353,8 @@ impl AppState {
         });
         if requested == ResultView::Chart
             && !self
-                .result_grid
+                .results
+                .grid
                 .as_ref()
                 .is_some_and(crate::state_def::ChartState::available)
         {
@@ -517,7 +365,7 @@ impl AppState {
 
     /// A5: switch the query result presentation (table/chart).
     pub fn set_result_view(&mut self, view: crate::types::ResultView) {
-        if let Some(tab) = self.selected_result_mut() {
+        if let Some(tab) = self.results.selected_mut() {
             tab.auto_chart = false;
             tab.chart.view = view;
             if view != crate::types::ResultView::Chart {
@@ -527,8 +375,125 @@ impl AppState {
             }
         }
         if view != crate::types::ResultView::Table {
-            self.reset_native_result_find();
+            self.results.reset_find();
         }
-        self.result_view = view;
+        self.results.view = view;
+    }
+}
+
+impl QueryResultSession {
+    pub(super) fn mount(&mut self, generation: Option<u32>, next_id: &mut u32) -> u32 {
+        self.park_selected_grid();
+        let id = self.ensure_tab(generation, next_id);
+        self.selected = Some(id);
+        self.restore_selected_grid();
+        id
+    }
+
+    fn ensure_tab(&mut self, generation: Option<u32>, next_id: &mut u32) -> u32 {
+        generation
+            .and_then(|generation| {
+                self.tabs
+                    .iter()
+                    .find(|tab| tab.generation == Some(generation))
+                    .map(|tab| tab.id)
+            })
+            .unwrap_or_else(|| self.add_tab(generation, next_id))
+    }
+
+    pub(super) fn add_tab(&mut self, generation: Option<u32>, next_id: &mut u32) -> u32 {
+        *next_id += 1;
+        let id = *next_id;
+        self.tabs.push(QueryResultTab {
+            id,
+            label: format!("Result {}", self.tabs.len() + 1),
+            generation,
+            ..QueryResultTab::default()
+        });
+        id
+    }
+
+    fn install_page(&mut self, page: TablePage) {
+        let mut grid = DataGrid::new();
+        grid.load_page_owned(page);
+        grid.set_editable(false);
+        self.grid = Some(grid);
+        self.focused = false;
+        self.view = crate::types::ResultView::Table;
+        self.reset_find();
+    }
+
+    fn load_native_page(
+        &mut self,
+        result: NativeQueryPage,
+        workspace: Option<&mut MemoryWorkspace>,
+    ) {
+        let NativeQueryPage {
+            page,
+            column_types,
+            null_cells,
+        } = result;
+        let page = match workspace {
+            Some(workspace) => workspace.open_result(page.columns, page.rows),
+            // A parked editor may complete while a table is open. Preparing
+            // a read-only result must not change that table's workspace mode.
+            None => MemoryWorkspace::result_page(page.columns, page.rows),
+        };
+        self.install_page(page);
+        if let Some(grid) = &mut self.grid {
+            grid.set_query_column_types(column_types);
+            grid.set_result_nulls(null_cells);
+            grid.size_query_columns();
+        }
+    }
+
+    pub(super) fn deliver_page(
+        &mut self,
+        generation: Option<u32>,
+        page: NativeQueryPage,
+        stats: Option<QueryExecutionStats>,
+        next_id: &mut u32,
+        workspace: Option<&mut MemoryWorkspace>,
+        auto_chart: impl FnOnce() -> bool,
+    ) -> Option<&mut QueryResultTab> {
+        self.mount(generation, next_id);
+        self.focused = false;
+        if stats.is_some_and(|stats| stats.affected_rows.is_some()) {
+            self.grid = None;
+        } else {
+            self.load_native_page(page, workspace);
+        }
+        let tab = self.selected_mut()?;
+        tab.dismiss_overlays();
+        tab.execution_stats = stats;
+        // Only a complete native single-statement publication auto-opens Chart.
+        tab.auto_chart = stats.is_some_and(|stats| {
+            stats.affected_rows.is_none()
+                && stats.truncated_to.is_none()
+                && stats.native_chart_ready
+        }) && auto_chart();
+        Some(tab)
+    }
+
+    pub(super) fn deliver_failure(
+        &mut self,
+        generation: u32,
+        error: &str,
+    ) -> Option<&mut QueryResultTab> {
+        let tab = self
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.generation == Some(generation))?;
+        let (classification, message) = query_error_display::split_safe_diagnostic(error);
+        if classification != "the statement failed: Cancelled" {
+            tab.error_key = Some(if classification == "the statement failed: SqlError" {
+                "query.nativeStatementRejected"
+            } else {
+                "query.nativeStatementFailed"
+            });
+            tab.error_message = message.map(str::to_owned);
+            tab.error_copied_until = None;
+        }
+        Some(tab)
     }
 }

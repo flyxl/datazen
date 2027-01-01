@@ -17,7 +17,10 @@ use rune::tok::{self, type_};
 use rune::FileDialogOptions;
 
 fn active(state: &AppState) -> Option<&QueryResultTab> {
-    state.selected_result().filter(|tab| tab.artifact.is_some())
+    state
+        .results
+        .selected()
+        .filter(|tab| tab.artifact.is_some())
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
@@ -36,7 +39,7 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> Option<El> {
         .is_some_and(NativeQueryExportStatus::busy);
     let label = t("export.export");
     let open = move |state: &mut AppState, _: &mut Tx| {
-        if state.selected_query_result == Some(id)
+        if state.results.selected == Some(id)
             && state.active == crate::Section::Workspace
             && super::query_selected(state)
         {
@@ -108,11 +111,11 @@ fn open_dialog(state: &mut AppState, id: u32) {
     let Some(source) = active(state).and_then(|tab| tab.artifact.as_ref()) else {
         return;
     };
-    let grid = state.result_grid.as_ref();
+    let grid = state.results.grid.as_ref();
     let columns = result_columns(&source.columns, grid);
     let selected = grid.and_then(|grid| grid.selected_row());
     let row_count = grid.map_or(source.row_count as usize, |grid| grid.rows as usize);
-    let form = &mut state.query_export_form;
+    let form = &mut state.results.export_form;
     form.open = true;
     form.open_epoch = form.open_epoch.wrapping_add(1);
     form.table_name = "query_result".into();
@@ -121,7 +124,7 @@ fn open_dialog(state: &mut AppState, id: u32) {
     form.selected_rows_len = usize::from(selected.is_some());
     form.columns = columns;
     form.reset_on_open();
-    state.query_export_dialog = Some(id);
+    state.results.export_dialog = Some(id);
 }
 
 pub(crate) fn refocus_failed_export(
@@ -136,7 +139,7 @@ pub(crate) fn refocus_failed_export(
     else {
         return;
     };
-    if state.query_export_dialog == Some(*result_id)
+    if state.results.export_dialog == Some(*result_id)
         && active(state).is_some_and(|tab| {
             tab.id == *result_id
                 && matches!(tab.export_status, Some(NativeQueryExportStatus::Saving))
@@ -147,41 +150,42 @@ pub(crate) fn refocus_failed_export(
 }
 
 pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
-    let Some(tab) = active(state).filter(|tab| state.query_export_dialog == Some(tab.id)) else {
+    let Some(tab) = active(state).filter(|tab| state.results.export_dialog == Some(tab.id)) else {
         return;
     };
     let id = tab.id;
-    DataExportDialog::new("data-export-dialog", &state.query_export_form)
+    DataExportDialog::new("data-export-dialog", &state.results.export_form)
         .on_close_tx(close)
         .on_scope_change(|state, scope| {
-            state.query_export_form.scope = scope;
-            state.query_export_form.scope_open = false;
+            state.results.export_form.scope = scope;
+            state.results.export_form.scope_open = false;
         })
         .on_scope_open(|state| {
-            let form = &mut state.query_export_form;
+            let form = &mut state.results.export_form;
             form.scope_open = !form.scope_open;
             form.format_open = false;
         })
-        .on_scope_close(|state| state.query_export_form.scope_open = false)
+        .on_scope_close(|state| state.results.export_form.scope_open = false)
         .on_format_change(|state, format| {
-            state.query_export_form.format = format;
-            state.query_export_form.format_open = false;
+            state.results.export_form.format = format;
+            state.results.export_form.format_open = false;
         })
         .on_format_open(|state| {
-            let form = &mut state.query_export_form;
+            let form = &mut state.results.export_form;
             form.format_open = !form.format_open;
             form.scope_open = false;
         })
-        .on_format_close(|state| state.query_export_form.format_open = false)
+        .on_format_close(|state| state.results.export_form.format_open = false)
         .picker_is_selected(|state, name| {
             state
-                .query_export_form
+                .results
+                .export_form
                 .selected_cols
                 .iter()
                 .any(|col| col == name)
         })
         .picker_on_toggle(|state, name| {
-            let columns = &mut state.query_export_form.selected_cols;
+            let columns = &mut state.results.export_form.selected_cols;
             if let Some(index) = columns.iter().position(|col| col == &name) {
                 columns.remove(index);
             } else {
@@ -189,14 +193,14 @@ pub(super) fn dialog(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
         })
         .picker_on_select_all(select_all_columns)
-        .picker_on_clear_all(|state| state.query_export_form.selected_cols.clear())
+        .picker_on_clear_all(|state| state.results.export_form.selected_cols.clear())
         .picker_on_reset_default(select_all_columns)
         .on_export_tx(move |state, tx, request| choose_path(state, tx, id, request))
         .build(state, dark, layer);
 }
 
 fn select_all_columns(state: &mut AppState) {
-    let form = &mut state.query_export_form;
+    let form = &mut state.results.export_form;
     form.selected_cols = form
         .columns
         .iter()
@@ -205,21 +209,21 @@ fn select_all_columns(state: &mut AppState) {
 }
 
 fn close(state: &mut AppState, tx: &mut Tx) {
-    state.query_export_dialog = None;
+    state.results.export_dialog = None;
     tx.return_focus("data-table-export", tx.by_keys() || tx.focus_visible());
 }
 
 fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRequest) {
-    if state.query_export_dialog != Some(id)
-        || state.selected_query_result != Some(id)
-        || state.query_export_form.export_disabled()
+    if state.results.export_dialog != Some(id)
+        || state.results.selected != Some(id)
+        || state.results.export_form.export_disabled()
     {
         return;
     }
     let database_type = state
         .current_desktop_profile()
         .map(|profile| profile.engine.clone());
-    let Some(tab) = state.query_result_tabs.iter_mut().find(|tab| tab.id == id) else {
+    let Some(tab) = state.results.tabs.iter_mut().find(|tab| tab.id == id) else {
         return;
     };
     let Some(source) = tab.artifact.clone() else {
@@ -227,7 +231,7 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
     };
     let columns = options.column_indices;
     if columns.is_empty()
-        || columns != state.query_export_form.selected_column_indices()
+        || columns != state.results.export_form.selected_column_indices()
         || options.columns.len() != columns.len()
         || !columns
             .iter()
@@ -238,13 +242,15 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
     }
     let rows = match options.scope {
         ExportScope::CurrentPage => state
-            .result_grid
+            .results
+            .grid
             .as_ref()
             .and_then(|grid| grid.result_row_filter())
             .map(<[usize]>::to_vec),
         ExportScope::Selected => {
             let Some(row) = state
-                .result_grid
+                .results
+                .grid
                 .as_ref()
                 .and_then(|grid| grid.selected_row().map(|row| grid.original_row(row)))
             else {
@@ -261,8 +267,8 @@ fn choose_path(state: &mut AppState, tx: &mut Tx, id: u32, options: DataExportRe
         format: options.format,
         database_type,
     };
-    state.query_export_form.status = DataExportStatus::Exporting;
-    state.query_export_form.error = None;
+    state.results.export_form.status = DataExportStatus::Exporting;
+    state.results.export_form.error = None;
     tab.export_status = Some(NativeQueryExportStatus::ChoosingFile);
     let extension = options.format.file_extension();
     let picker = FileDialogOptions {

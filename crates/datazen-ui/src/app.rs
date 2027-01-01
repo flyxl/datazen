@@ -448,7 +448,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     && state.owns_results_rerun_shortcut(tx);
                 if !tx.key_repeat() {
                     if results_rerun {
-                        if let Some(id) = state.selected_query_result {
+                        if let Some(id) = state.results.selected {
                             state.run_query_from(
                                 tx,
                                 crate::query_editor_tabs::execution_ask::Opener::Results(id),
@@ -478,7 +478,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // keyboard: arrows walk its selection, Command-C copies TSV. Typing
         // or Escape hands the keys back to the editor, and so does any key
         // the grid does not answer.
-        if state.result_focused {
+        if state.results.focused {
             let find = Chord::new(ChordKey::Char('f')).with(ChordMod::Primary);
             if tx.focused() == Some("result-data-grid-scroll") && find.matches_tx(ev, tx) {
                 crate::views::result_workspace::native_result_find::open(state, tx);
@@ -489,7 +489,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 && ev.key == Key::Enter
             {
                 let selection = state
-                    .result_grid
+                    .results
+                    .grid
                     .as_ref()
                     .filter(|grid| grid.has_selection())
                     .map(|grid| grid.focus());
@@ -500,21 +501,22 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 }
             }
             if matches!(ev.key, Key::Escape) {
-                if let Some(grid) = state.result_grid.as_mut() {
+                if let Some(grid) = state.results.grid.as_mut() {
                     grid.clear_selection();
                 }
-                state.result_focused = false;
+                state.results.focused = false;
                 return true;
             } else if matches!(ev.key, Key::Text(_)) {
-                state.result_focused = false;
+                state.results.focused = false;
             } else if state
-                .result_grid
+                .results
+                .grid
                 .as_mut()
                 .is_some_and(|grid| crate::data_grid::on_key(grid, ev, tx))
             {
                 return true;
             } else {
-                state.result_focused = false;
+                state.results.focused = false;
             }
         }
         if ev.key == Key::Escape {
@@ -803,7 +805,8 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     if query_selected(state) {
         return dirty
             || state
-                .result_grid
+                .results
+                .grid
                 .as_mut()
                 .is_some_and(|grid| grid.sync_scroll());
     }

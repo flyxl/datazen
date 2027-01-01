@@ -101,7 +101,7 @@ impl NativeQueryExportStatus {
 
 /// A3: one query result tab. Multiple executions produce multiple tabs; pinned
 /// tabs stay across later runs.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct QueryResultTab {
     pub id: u32,
     pub label: String,

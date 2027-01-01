@@ -99,7 +99,8 @@ fn selection_action_runs_only_the_selected_statement() {
     click(&mut rt, "query-document-context-item6"); // Run Selection
     assert_eq!(
         rt.state
-            .result_grid
+            .results
+            .grid
             .as_ref()
             .expect("actual query result")
             .cell(0, 0),
@@ -289,7 +290,8 @@ fn whitespace_only_selection_uses_the_current_caret_statement_in_current_mode() 
     click(&mut rt, "query-document-context-item5"); // Ordinary Run, default Current
     assert_eq!(
         rt.state
-            .result_grid
+            .results
+            .grid
             .as_ref()
             .expect("actual query result")
             .cell(0, 0),

@@ -257,10 +257,10 @@ fn a_query_result_renders_in_the_shared_grid_and_cannot_stage() {
         "the placeholder leaves"
     );
     assert_eq!(
-        runtime.state.result_grid.as_ref().unwrap().cell(0, 1),
+        runtime.state.results.grid.as_ref().unwrap().cell(0, 1),
         "one"
     );
-    assert!(!runtime.state.result_grid.as_ref().unwrap().is_editable());
+    assert!(!runtime.state.results.grid.as_ref().unwrap().is_editable());
     assert!(
         runtime
             .state
@@ -351,7 +351,7 @@ fn a_result_from_an_old_generation_is_dropped() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(
-        runtime.state.result_grid.is_none(),
+        runtime.state.results.grid.is_none(),
         "generation 1 arriving after generation 2 is ignored"
     );
 
@@ -361,7 +361,8 @@ fn a_result_from_an_old_generation_is_dropped() {
     runtime.frame(0.0);
     let grid = runtime
         .state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .expect("the current generation lands");
     assert_eq!(grid.cell(0, 0), "1");
@@ -405,12 +406,12 @@ fn query_result_type_receipts_follow_their_generation_and_each_retained_script_t
     let current = rt.state.next_query_generation();
     rt.state
         .deliver_host_job(deliver(stale, page(&["TIMESTAMPTZ", "TEXT"])));
-    assert!(rt.state.result_grid.is_none());
+    assert!(rt.state.results.grid.is_none());
     rt.state
         .deliver_host_job(deliver(current, page(&["TEXT", "TIMESTAMPTZ"])));
     rt.state
         .deliver_host_job(deliver(stale, page(&["TIMESTAMPTZ", "TEXT"])));
-    let grid = rt.state.result_grid.as_mut().unwrap();
+    let grid = rt.state.results.grid.as_mut().unwrap();
     assert_eq!(grid.query_column_type(0), Some("TEXT"));
     assert_eq!(grid.query_column_type(1), Some("TIMESTAMPTZ"));
     assert_eq!(
@@ -441,36 +442,37 @@ fn query_result_type_receipts_follow_their_generation_and_each_retained_script_t
             })
             .collect()),
         });
-    let first = rt.state.selected_query_result.unwrap();
+    let first = rt.state.results.selected.unwrap();
     let following: Vec<_> = rt
         .state
-        .query_result_tabs
+        .results
+        .tabs
         .iter()
         .filter(|tab| tab.generation.is_none())
         .map(|tab| tab.id)
         .collect();
     assert_eq!(following.len(), 2);
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().query_column_type(0),
+        rt.state.results.grid.as_ref().unwrap().query_column_type(0),
         Some("TIMESTAMPTZ")
     );
     assert!(rt.state.select_query_result_tab(following[0]));
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().query_column_type(0),
+        rt.state.results.grid.as_ref().unwrap().query_column_type(0),
         Some("TEXT")
     );
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().query_column_type(1),
+        rt.state.results.grid.as_ref().unwrap().query_column_type(1),
         None
     );
     assert!(rt.state.select_query_result_tab(following[1]));
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().query_column_type(0),
+        rt.state.results.grid.as_ref().unwrap().query_column_type(0),
         None
     );
     assert!(rt.state.select_query_result_tab(first));
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().query_column_type(0),
+        rt.state.results.grid.as_ref().unwrap().query_column_type(0),
         Some("TIMESTAMPTZ")
     );
 }
@@ -491,7 +493,7 @@ fn a_cancelled_generation_never_reaches_the_grid() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(
-        runtime.state.result_grid.is_none(),
+        runtime.state.results.grid.is_none(),
         "the cancelled result does not enter the grid"
     );
 
@@ -501,7 +503,7 @@ fn a_cancelled_generation_never_reaches_the_grid() {
     runtime.state.deliver_query_result(fresh, page);
     runtime.settle_all();
     runtime.frame(0.0);
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 
 #[test]
@@ -532,7 +534,7 @@ fn the_run_button_fills_the_lower_half_with_the_result_grid() {
         runtime.find("query-results").is_none(),
         "the placeholder leaves"
     );
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 
 #[test]
@@ -561,7 +563,8 @@ fn command_enter_runs_the_statement_at_the_cursor() {
     runtime.frame(0.0);
     let grid = runtime
         .state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .expect("first statement ran");
     assert_eq!(
@@ -584,7 +587,8 @@ fn command_enter_runs_the_statement_at_the_cursor() {
     runtime.frame(0.0);
     let grid = runtime
         .state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .expect("second statement ran");
     assert_eq!(grid.rows, 1);
@@ -613,16 +617,16 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
         },
     });
     runtime.frame(1.0);
-    assert!(runtime.state.result_grid.is_some(), "the statement ran");
+    assert!(runtime.state.results.grid.is_some(), "the statement ran");
 
     // Pressing a result cell takes the selection and the keyboard.
     let (x, y) = runtime.find("result-cell-0-1").expect("result cell");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().focus(), (0, 1));
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().focus(), (0, 1));
     assert!(
-        runtime.state.result_focused,
+        runtime.state.results.focused,
         "the result grid holds the keyboard"
     );
 
@@ -646,7 +650,7 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
         mods: Mods::default(),
     });
     runtime.frame(0.0);
-    let grid = runtime.state.result_grid.as_ref().unwrap();
+    let grid = runtime.state.results.grid.as_ref().unwrap();
     let expected = format!(
         "{}\t{}\n{}\t{}",
         grid.cell(0, 1),
@@ -675,7 +679,7 @@ fn the_result_grid_takes_the_keyboard_and_copies_tsv() {
     });
     runtime.frame(0.0);
     assert!(
-        !runtime.state.result_focused,
+        !runtime.state.results.focused,
         "typing goes back to the editor"
     );
     assert!(runtime.state.sql.doc().ends_with('x'));
@@ -838,7 +842,7 @@ fn a_failed_run_keeps_the_previous_result() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert!(runtime.state.result_grid.is_some());
+    assert!(runtime.state.results.grid.is_some());
 
     runtime.state.sql = sql_editor::SqlEditor::from_doc("drop table customers");
     let (x, y) = runtime.find("sql-run").unwrap();
@@ -846,7 +850,7 @@ fn a_failed_run_keeps_the_previous_result() {
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.result_grid.as_ref().unwrap().cell(0, 0),
+        runtime.state.results.grid.as_ref().unwrap().cell(0, 0),
         "1",
         "a failed execution leaves the interface as it was"
     );
@@ -866,7 +870,7 @@ fn the_cancel_button_drops_a_result_that_arrives_after_it() {
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     let generation = runtime.state.query_generation;
     let (x, y) = runtime.find("sql-cancel").expect("cancel button");
@@ -883,7 +887,7 @@ fn the_cancel_button_drops_a_result_that_arrives_after_it() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.result_grid.as_ref().unwrap().cell(0, 0),
+        runtime.state.results.grid.as_ref().unwrap().cell(0, 0),
         "1",
         "the cancelled delivery is dropped, the previous result stays"
     );
@@ -1177,7 +1181,7 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
 
     click(&mut runtime, "result-find-toggle");
     assert!(
-        runtime.state.result_find.focused,
+        runtime.state.results.find.input.focused,
         "real focus moved on open"
     );
     runtime.key(KeyEvent {
@@ -1186,18 +1190,18 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
     });
     runtime.settle_all();
     runtime.frame(0.0);
-    let grid = runtime.state.result_grid.as_ref().unwrap();
+    let grid = runtime.state.results.grid.as_ref().unwrap();
     assert_eq!(
         grid.rows, 2,
         "two rows match, even with three matching cells"
     );
     click(&mut runtime, "result-find-column");
     click(&mut runtime, "result-find-column-option-b");
-    let grid = runtime.state.result_grid.as_ref().unwrap();
+    let grid = runtime.state.results.grid.as_ref().unwrap();
     assert_eq!(grid.rows, 1, "the filter applies to the selected column");
     assert_eq!(grid.cell(0, 1), "needle needle");
     assert_eq!(runtime.state.query_generation, first_generation);
-    assert_eq!(runtime.state.query_result_tabs.len(), 1);
+    assert_eq!(runtime.state.results.tabs.len(), 1);
 
     runtime.key(KeyEvent {
         key: Key::Escape,
@@ -1206,8 +1210,8 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(runtime.find("result-find-bar").is_none());
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().rows, 2);
-    assert!(!runtime.state.result_find.focused);
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().rows, 2);
+    assert!(!runtime.state.results.find.input.focused);
 
     click(&mut runtime, "result-find-toggle");
     runtime.key(KeyEvent {
@@ -1226,12 +1230,12 @@ fn native_result_find_filters_rows_without_rerunning_and_resets_by_tab() {
         runtime.find("result-find-bar").is_none(),
         "the new result has no last tab draft"
     );
-    let first_id = runtime.state.query_result_tabs[0].id;
+    let first_id = runtime.state.results.tabs[0].id;
     assert!(runtime.state.select_query_result_tab(first_id));
     runtime.settle_all();
     runtime.frame(0.0);
     assert!(runtime.find("result-find-bar").is_none());
-    let grid = runtime.state.result_grid.as_ref().unwrap();
+    let grid = runtime.state.results.grid.as_ref().unwrap();
     assert_eq!(
         grid.rows, 2,
         "the returned tab shows its full retained result"

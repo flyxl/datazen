@@ -40,7 +40,7 @@ fn activate(
     }
     let favorite = state.query_editor_tabs.context_favorite.take();
     state.close_query_document_context();
-    state.result_focused = false;
+    state.results.focused = false;
     state.sql.focus();
     tx.focus(QUERY_EDITOR, false);
     match cmd {

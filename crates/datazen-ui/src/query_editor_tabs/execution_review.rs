@@ -386,7 +386,7 @@ impl AppState {
         let (decision, display) = self.query_evaluation(&p.sql);
         match decision {
             Disposition::Block if display.proven_safe_mode_block => {
-                self.query_notice = None;
+                self.results.notice = None;
                 self.query_editor_tabs.execution_review.arm_safe_notice(p);
             }
             Disposition::Block => self.query_action_notice(
@@ -520,7 +520,7 @@ impl AppState {
             || self.connection_rename.is_some()
             || self.toolbar_history_clear_dialog().is_some()
             || self.query_database_picker_tab.is_some()
-            || self.query_export_dialog.is_some()
+            || self.results.export_dialog.is_some()
             || self.native_object_search_is_current()
             || self.navigator_value_search_is_current()
             || crate::views::native_table_import::active(self)

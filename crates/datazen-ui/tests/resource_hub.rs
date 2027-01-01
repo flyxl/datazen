@@ -133,7 +133,7 @@ fn save_shortcut_and_toolbar_save_the_document_without_closing_it() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), rt.state.sql.doc());
     assert_eq!(rt.state.tabs.selected().unwrap().id, tab);
     assert!(rt.find(&format!("tab-dirty-{tab}")).is_none());
-    assert_eq!(rt.state.query_notice.as_deref(), Some("SQL 文件已保存"));
+    assert_eq!(rt.state.results.notice.as_deref(), Some("SQL 文件已保存"));
     click(&mut rt, "sql-files");
     assert_eq!(tab_order(&rt), [format!("hub-tab-{tab}")]);
     click(&mut rt, &format!("hub-tab-{tab}"));
@@ -383,7 +383,7 @@ fn navigator_inserts_favorites_and_snippets_without_replacing_the_draft() {
     assert_eq!(rt.state.sql.doc(), "SELECT 42 AS result;");
     assert_eq!(rt.state.tabs.selected().unwrap().id, id);
     assert_eq!(rt.state.tabs.tabs().len(), 1);
-    assert!(rt.state.query_result_tabs.is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
 #[test]

@@ -48,7 +48,7 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         .load_result_page(vec!["second".into()], vec![vec!["keep this row".into()]]);
     assert!(rt.state.select_tab(first));
     assert!(
-        rt.state.result_grid.is_none(),
+        rt.state.results.grid.is_none(),
         "the second tab's rows stay with it"
     );
 
@@ -67,11 +67,11 @@ fn delayed_query_results_land_in_their_editor_without_replacing_the_visible_grid
         native_block_reason: None,
     });
     assert_eq!(
-        rt.state.result_grid.as_ref().unwrap().cell(0, 0),
+        rt.state.results.grid.as_ref().unwrap().cell(0, 0),
         "keep this row"
     );
     assert!(rt.state.select_tab(first));
-    assert_eq!(rt.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(rt.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
 use datazen_ui::constants::{QUERY_EDITOR_HEIGHT_DEFAULT, QUERY_EDITOR_HEIGHT_KEY};
 
@@ -105,33 +105,34 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
 
     runtime.state.run_query();
-    assert_eq!(runtime.state.query_result_tabs.len(), 1);
-    let first = runtime.state.query_result_tabs[0].id;
-    assert_eq!(runtime.state.selected_query_result, Some(first));
+    assert_eq!(runtime.state.results.tabs.len(), 1);
+    let first = runtime.state.results.tabs[0].id;
+    assert_eq!(runtime.state.results.selected, Some(first));
     assert!(
-        runtime.state.result_grid.is_some(),
+        runtime.state.results.grid.is_some(),
         "first run produced a result"
     );
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     // Second run creates another result tab and selects it.
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 1");
     runtime.state.run_query();
-    assert_eq!(runtime.state.query_result_tabs.len(), 2);
-    let second = runtime.state.query_result_tabs[1].id;
+    assert_eq!(runtime.state.results.tabs.len(), 2);
+    let second = runtime.state.results.tabs[1].id;
     assert_ne!(first, second);
-    assert_eq!(runtime.state.selected_query_result, Some(second));
+    assert_eq!(runtime.state.results.selected, Some(second));
 
     // Switch back to the first result tab and keep its grid content.
     assert!(runtime.state.select_query_result_tab(first));
-    assert_eq!(runtime.state.selected_query_result, Some(first));
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.selected, Some(first));
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 
     // Pin the first tab; it remains present after a new run.
     runtime.state.toggle_pin_query_result_tab(first);
     assert!(runtime
         .state
-        .query_result_tabs
+        .results
+        .tabs
         .iter()
         .any(|t| t.id == first && t.pinned));
 
@@ -140,12 +141,13 @@ fn a3_multi_result_tabs_switch_and_pin_across_runs() {
     assert!(
         runtime
             .state
-            .query_result_tabs
+            .results
+            .tabs
             .iter()
             .any(|t| t.id == first && t.pinned),
         "pinned tab persists across runs"
     );
-    assert!(runtime.state.query_result_tabs.len() >= 3);
+    assert!(runtime.state.results.tabs.len() >= 3);
 }
 
 #[test]
@@ -252,7 +254,8 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     tap_query(&mut rt, "sql-run");
     let grid = rt
         .state
-        .result_grid
+        .results
+        .grid
         .as_ref()
         .expect("toolbar executes the selected statement");
     assert_eq!(grid.cell(0, 0), "1");
@@ -280,7 +283,7 @@ fn query_toolbar_is_above_flex_idle_editor_and_run_preserves_the_selected_statem
     tap_query(&mut rt, "query-library-history-toggle");
     assert!(rt.find("query-sidebar-pane").is_none());
     tap_query(&mut rt, "query-result-close-1");
-    assert!(rt.state.result_grid.is_none());
+    assert!(rt.state.results.grid.is_none());
     assert_eq!(query_rect(&rt, "query-editor-pane"), editor);
     assert_eq!(rt.state.layout_size(QUERY_EDITOR_HEIGHT_KEY), Some(350));
     assert!(rt.find("query-idle-hint").is_some());
@@ -503,7 +506,10 @@ fn real_query_library_disclosures_switch_and_collapse_without_disturbing_the_edi
     }
     tap_query(&mut rt, "query-snippet-0");
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
-    assert!(rt.state.result_grid.is_none(), "insertion does not execute");
+    assert!(
+        rt.state.results.grid.is_none(),
+        "insertion does not execute"
+    );
     tap_query(&mut rt, "query-library-close");
     assert_closed(&rt);
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
@@ -631,7 +637,7 @@ fn right_query_drawer_uses_the_existing_layout_key_and_physical_resize_direction
     assert_eq!(rt.state.sql.doc(), "SELECT 42;");
     assert_eq!(rt.state.sql.main_head(), 4);
     assert!(
-        rt.state.query_result_tabs.is_empty(),
+        rt.state.results.tabs.is_empty(),
         "resizing or opening never executes"
     );
 
@@ -919,14 +925,15 @@ fn rejected_native_run_does_not_execute_the_demo_statement() {
     runtime.state.run_query();
     let previous = runtime
         .state
-        .selected_query_result
+        .results
+        .selected
         .expect("live demo result before worker loss");
     let attempted = Rc::new(Cell::new(0));
     runtime.state.desktop = Box::new(ClosedWorker(attempted.clone()));
     runtime.state.sql = sql_editor::SqlEditor::from_doc("select 2");
     runtime.state.run_query();
     assert_eq!(attempted.get(), 1);
-    assert_eq!(runtime.state.selected_query_result, Some(previous));
-    assert_eq!(runtime.state.query_result_tabs.len(), 1);
-    assert_eq!(runtime.state.result_grid.as_ref().unwrap().cell(0, 0), "1");
+    assert_eq!(runtime.state.results.selected, Some(previous));
+    assert_eq!(runtime.state.results.tabs.len(), 1);
+    assert_eq!(runtime.state.results.grid.as_ref().unwrap().cell(0, 0), "1");
 }
