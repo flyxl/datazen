@@ -1,0 +1,69 @@
+// Only translate the common Rune form to the existing authorized Server client.
+// Core owns profile creation, credentials, rename and revision checks.
+import {
+  ApiError,
+  toCounter,
+  toId,
+  type BackendClient,
+  type ProfileDraft,
+} from '@datazen/backend-client';
+
+function invalid(): Error {
+  return new Error('Invalid Rune Web connection request.');
+}
+
+export async function listConnectionDrivers(client: BackendClient) {
+  try {
+    return await client.listConnectionDrivers();
+  } catch (error) {
+    // A viewer can open existing profiles without collection Write.
+    if (error instanceof ApiError && error.code === 'PermissionDenied') return {};
+    throw error;
+  }
+}
+
+export async function createConnection(client: BackendClient, argument: unknown): Promise<boolean> {
+  if (!Array.isArray(argument) || argument.length !== 7) throw invalid();
+  const [name, driverId, host, port, username, password, database] = argument;
+  if (
+    typeof name !== 'string' ||
+    typeof driverId !== 'string' ||
+    typeof host !== 'string' ||
+    (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) ||
+    typeof username !== 'string' ||
+    typeof password !== 'string' ||
+    typeof database !== 'string'
+  )
+    throw invalid();
+  const draft: ProfileDraft = {
+    name,
+    driverId,
+    initialNamespace: { database: database || null, schema: null, catalog: null, path: [] },
+    publicOptions: { host, ...(port === null ? {} : { port }), ...(username ? { username } : {}) },
+    ...(password ? { credentials: { password } } : {}),
+  };
+  const token = await client.issueSubmissionToken('createProfile', null);
+  const created = await client.createConnection(draft, token);
+  return created.enabled && created.driverId === driverId && created.name === name;
+}
+
+export async function loadConnectionRename(client: BackendClient, argument: unknown) {
+  if (typeof argument !== 'string') throw invalid();
+  const profile = (await client.listConnections()).find(
+    (row) => row.connectionId === argument && row.enabled,
+  );
+  if (!profile) throw new Error('The selected connection is unavailable. Refresh the connection list.');
+  const revision = toCounter(profile.configRevision);
+  if (revision === undefined || !Number.isSafeInteger(revision)) throw invalid();
+  return [profile.name, String(revision)];
+}
+
+export async function renameConnection(client: BackendClient, argument: unknown): Promise<boolean> {
+  if (!Array.isArray(argument) || argument.length !== 3) throw invalid();
+  const [rawId, rawRevision, name] = argument;
+  const id = toId(rawId);
+  const revision = typeof rawRevision === 'string' ? toCounter(rawRevision) : undefined;
+  if (id === undefined || revision === undefined || typeof name !== 'string') throw invalid();
+  const updated = await client.updateConnection(id, revision, { name });
+  return updated.enabled && updated.connectionId === id && updated.name === name;
+}

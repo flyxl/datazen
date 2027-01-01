@@ -1,0 +1,241 @@
+use super::*;
+use datazen_ui_api::{
+    AdapterDelivery, ColumnFilter, ColumnSort, ConnectionDraft, ConnectionProfile, DesktopAdapter,
+    TablePage,
+};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Default)]
+struct Calls {
+    save: Vec<u64>,
+    load: Vec<u64>,
+    rename: Vec<u64>,
+    refresh: usize,
+}
+
+#[derive(Clone, Default)]
+struct PendingPort(Rc<RefCell<Calls>>);
+
+datazen_ui_api::default_desktop_ports!(PendingPort);
+
+impl datazen_ui_api::ports::ConnectionPort for PendingPort {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        panic!("Async list must not be replaced with a synchronous fallback")
+    }
+
+    fn begin_connection_list(&mut self) -> bool {
+        self.0.borrow_mut().refresh += 1;
+        true
+    }
+
+    fn available_engines(&self) -> Vec<String> {
+        vec!["postgresql".into()]
+    }
+
+    fn default_connection_port(&self, engine: &str) -> Option<u16> {
+        (engine == "postgresql").then_some(5432)
+    }
+
+    fn supports_connection_rename(&self) -> bool {
+        true
+    }
+
+    fn start_connection_save(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+    ) -> ConnectionMutationStart<()> {
+        assert_eq!(draft.network_endpoint(), Ok(("fixture", Some(5432))));
+        assert_eq!(draft.address, "fixture:5432");
+        self.0.borrow_mut().save.push(request_id);
+        ConnectionMutationStart::Pending
+    }
+
+    fn start_connection_rename(
+        &mut self,
+        request_id: u64,
+        _: &str,
+    ) -> ConnectionMutationStart<(String, String)> {
+        self.0.borrow_mut().load.push(request_id);
+        ConnectionMutationStart::Pending
+    }
+
+    fn submit_connection_rename(
+        &mut self,
+        request_id: u64,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> ConnectionMutationStart<()> {
+        self.0.borrow_mut().rename.push(request_id);
+        ConnectionMutationStart::Pending
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for PendingPort {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("Profile mutations must not query database data")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("Profile mutations must not mutate database data")
+    }
+}
+
+impl DesktopAdapter for PendingPort {}
+
+fn state() -> (AppState, PendingPort) {
+    let mut state = AppState::without_demo_data();
+    let port = PendingPort::default();
+    state.desktop = Box::new(port.clone());
+    state.desktop_connections = Some(vec![ConnectionProfile {
+        id: "profile".into(),
+        name: "Before".into(),
+        engine: "postgresql".into(),
+        host: Some("fixture".into()),
+    }]);
+    (state, port)
+}
+
+fn fill_form(state: &mut AppState, name: &str) {
+    state.open_connection_dialog();
+    state.select_connection_form_engine("postgresql");
+    state.connection_name = TextEdit::new(name);
+    state.connection_address = TextEdit::new("fixture");
+    state.connection_port = TextEdit::new("5432");
+    state.connection_password = TextEdit::new("synthetic-secret");
+}
+
+#[test]
+fn async_create_finishes_only_on_matching_real_receipt_and_blocks_duplicate_save() {
+    let (mut state, port) = state();
+    fill_form(&mut state, "New");
+    state.save_connection_form();
+    let request_id = port.0.borrow().save[0];
+    state.save_connection_form();
+    assert_eq!(&port.0.borrow().save[..], &[request_id]);
+    assert!(state.connection_dialog_open);
+    assert!(state.workspace.connections().is_empty());
+    state.deliver_host_job(AdapterDelivery::ConnectionSaved {
+        request_id,
+        result: Err("Denied".into()),
+    });
+    assert_eq!(state.connection_error.as_deref(), Some("Denied"));
+    assert_eq!(state.connection_password.text, "synthetic-secret");
+    assert!(state.connection_dialog_open);
+    state.save_connection_form();
+    let retry = port.0.borrow().save[1];
+    assert_ne!(request_id, retry);
+    state.deliver_host_job(AdapterDelivery::ConnectionSaved {
+        request_id,
+        result: Err("Delayed".into()),
+    });
+    assert_eq!(state.connection_save_pending, Some(retry));
+    state.deliver_host_job(AdapterDelivery::ConnectionSaved {
+        request_id: retry,
+        result: Ok(()),
+    });
+    assert!(!state.connection_dialog_open);
+    assert!(state.connection_password.text.is_empty());
+    assert!(state.connection_port.text.is_empty());
+    assert!(state.workspace.connections().is_empty());
+    assert_eq!(port.0.borrow().refresh, 1);
+}
+
+#[test]
+fn late_create_does_not_clear_reopened_draft_or_create_demo_profile() {
+    let (mut state, port) = state();
+    fill_form(&mut state, "Old");
+    state.save_connection_form();
+    let old = port.0.borrow().save[0];
+    state.close_connection_dialog();
+    fill_form(&mut state, "Current");
+    state.save_connection_form();
+    let current = port.0.borrow().save[1];
+    state.deliver_host_job(AdapterDelivery::ConnectionSaved {
+        request_id: old,
+        result: Ok(()),
+    });
+    assert!(state.connection_dialog_open);
+    assert_eq!(state.connection_name.text, "Current");
+    assert_eq!(state.connection_save_pending, Some(current));
+    assert_eq!(port.0.borrow().refresh, 1);
+    assert!(state.workspace.connections().is_empty());
+}
+
+#[test]
+fn async_rename_load_and_save_are_bound_to_the_original_modal() {
+    let (mut state, port) = state();
+    state.start_connection_rename("profile");
+    let old = port.0.borrow().load[0];
+    state.cancel_connection_rename();
+    state.start_connection_rename("profile");
+    let current = port.0.borrow().load[1];
+    let load = |request_id, name: &str| AdapterDelivery::ConnectionRenameLoaded {
+        request_id,
+        id: "profile".into(),
+        result: Ok((name.into(), "7".into())),
+    };
+    state.deliver_host_job(load(old, "Old"));
+    assert!(!state.connection_rename.as_ref().unwrap().can_save());
+    state.deliver_host_job(load(current, "Before"));
+    let draft = state.connection_rename.as_mut().unwrap();
+    assert!(draft.can_save());
+    draft.name = TextEdit::new("After");
+    state.save_connection_rename();
+    state.save_connection_rename();
+    let rename = port.0.borrow().rename[0];
+    assert_ne!(rename, current);
+    assert_eq!(port.0.borrow().rename.len(), 1);
+    state.cancel_connection_rename();
+    state.start_connection_rename("profile");
+    let latest = port.0.borrow().load[2];
+    state.deliver_host_job(AdapterDelivery::ConnectionRenamed {
+        request_id: rename,
+        id: "profile".into(),
+        name: "After".into(),
+        result: Ok(()),
+    });
+    assert_eq!(state.connection_rename.as_ref().unwrap().request_id, latest);
+    assert_eq!(
+        state.desktop_connections.as_ref().unwrap()[0].name,
+        "Before"
+    );
+    assert_eq!(port.0.borrow().refresh, 1);
+    state.deliver_host_job(load(latest, "After"));
+    state.save_connection_rename();
+    let final_rename = port.0.borrow().rename[1];
+    state.deliver_host_job(AdapterDelivery::ConnectionRenamed {
+        request_id: final_rename,
+        id: "profile".into(),
+        name: "After".into(),
+        result: Ok(()),
+    });
+    assert!(state.connection_rename.is_none());
+    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "After");
+}
+
+#[test]
+fn late_driver_catalog_respects_a_user_entered_port_and_uses_separate_default_fields() {
+    let (mut state, _) = state();
+    state.open_connection_dialog();
+    // Represent an initially empty catalog followed by the real capability delivery.
+    state.connection_engine = TextEdit::new("");
+    state.connection_address = TextEdit::new("");
+    state.connection_port = TextEdit::new("6543");
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated);
+    assert_eq!(state.connection_port.text, "6543");
+    assert!(state.connection_engine.text.is_empty());
+    state.connection_port = TextEdit::new("");
+    state.deliver_host_job(AdapterDelivery::ConnectionDriverCatalogUpdated);
+    assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
+    assert_eq!(state.connection_address.text, LOOPBACK);
+    assert_eq!(state.connection_port.text, "5432");
+}

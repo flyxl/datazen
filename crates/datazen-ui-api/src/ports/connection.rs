@@ -112,6 +112,35 @@ pub trait ConnectionPort {
         fn confirm_import(&mut self, _handle: u64) -> Result<u32, String>;
     }
 
+    /// Completion is scoped to the caller's unique request ID. Pending requests
+    /// report their authoritative result through `poll_jobs`; the default
+    /// keeps existing synchronous host implementations intact.
+    fn start_connection_save(
+        &mut self,
+        _request_id: u64,
+        draft: &ConnectionDraft,
+    ) -> ConnectionMutationStart<()> {
+        ConnectionMutationStart::Complete(self.save_connection(draft))
+    }
+
+    fn start_connection_rename(
+        &mut self,
+        _request_id: u64,
+        id: &str,
+    ) -> ConnectionMutationStart<(String, String)> {
+        ConnectionMutationStart::Complete(self.begin_saved_connection_rename(id))
+    }
+
+    fn submit_connection_rename(
+        &mut self,
+        _request_id: u64,
+        id: &str,
+        token: &str,
+        name: &str,
+    ) -> ConnectionMutationStart<()> {
+        ConnectionMutationStart::Complete(self.rename_saved_connection(id, token, name))
+    }
+
     fn begin_native_saved_delete(
         &mut self,
         _request: native_saved_delete::Request,
@@ -194,8 +223,8 @@ pub trait ConnectionPort {
     fn cancel_saved_connection_rename(&mut self, _id: &str, _token: &str) {}
 
     /// The engines the host's registry admitted (E4/E5) — the connection
-    /// form's whitelist; "linked means offered". Empty means no live host
-    /// and the memory port's own rules apply.
+    /// form's whitelist; "linked means offered". Empty may mean loading,
+    /// unauthorized or unsupported; only explicit demo mode permits fallback.
     fn available_engines(&self) -> Vec<String> {
         Vec::new()
     }

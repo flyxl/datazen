@@ -748,7 +748,7 @@ pub enum ConnectionProbeError {
 }
 
 mod connection_draft;
-pub use connection_draft::ConnectionDraft;
+pub use connection_draft::{ConnectionDraft, ConnectionMutationStart};
 
 /// Non-secret settings returned with a saved connection's edit draft.
 #[derive(Clone, Debug, PartialEq, Eq)]

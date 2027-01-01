@@ -174,6 +174,27 @@ impl AppState {
                     self.native_transfer.embedded_schema_compared(epoch, result);
                 }
             }
+            AdapterDelivery::ConnectionDriverCatalogUpdated => {
+                self.connection_driver_catalog_updated()
+            }
+            AdapterDelivery::ConnectionSaved { request_id, result } => {
+                self.complete_connection_save(request_id, result);
+            }
+            AdapterDelivery::ConnectionRenameLoaded {
+                request_id,
+                id,
+                result,
+            } => {
+                self.complete_connection_rename_load(request_id, &id, result);
+            }
+            AdapterDelivery::ConnectionRenamed {
+                request_id,
+                id,
+                name,
+                result,
+            } => {
+                self.complete_connection_rename_save(request_id, &id, name, result);
+            }
             AdapterDelivery::ConnectionProbed { request_id, result } => {
                 if self.connection_dialog_open
                     && self.connection_probe == ProbeState::Pending

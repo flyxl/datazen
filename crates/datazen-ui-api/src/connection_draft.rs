@@ -13,7 +13,31 @@ pub struct ConnectionDraft {
     pub database: String,
 }
 
+/// The shared form accepts either an immediate host result or a job receipt.
+pub enum ConnectionMutationStart<T> {
+    Complete(Result<T, String>),
+    Pending,
+}
+
 impl ConnectionDraft {
+    /// Interpret the network endpoint identically for desktop and browser hosts.
+    pub fn network_endpoint(&self) -> Result<(&str, Option<u16>), &'static str> {
+        let address = self.address.trim();
+        if address.is_empty() {
+            return Err("address is required");
+        }
+        match address.rsplit_once(':') {
+            Some((host, port)) => Ok((
+                host,
+                Some(
+                    port.parse::<u16>()
+                        .map_err(|_| "the address must be host or host:port with a numeric port")?,
+                ),
+            )),
+            None => Ok((address, None)),
+        }
+    }
+
     pub fn display_name(&self) -> &str {
         match self.name.trim() {
             "" => "Untitled",

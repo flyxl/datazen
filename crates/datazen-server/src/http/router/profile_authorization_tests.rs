@@ -248,6 +248,7 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     assert_eq!(status, StatusCode::OK);
     assert_eq!(drivers["postgresql"], 5432);
     assert!(drivers.get("sqlite").is_none(), "file-backed driver is not direct-network provisioning");
+    assert!(drivers.get("redis").is_none(), "KV-specific form is not wired over the generic SQL port");
     assert!(drivers.get("unknown-fixture-driver").is_none());
     let (status, _) = member.call(&app, "GET", "/api/v1/connection-drivers", serde_json::Value::Null).await;
     assert_eq!(status, StatusCode::FORBIDDEN);

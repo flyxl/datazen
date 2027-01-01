@@ -1,23 +1,24 @@
 //! Browser jobs for the shared Rune connection list, workspace and query editor.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
-    FilterCondition, NativeQueryDatabase, NativeQueryPage, NativeStructureTarget,
-    QueryExecutionStats, TablePage,
+    AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionDraft,
+    ConnectionMutationStart, ConnectionProfile, DesktopAdapter, FilterCondition,
+    NativeQueryDatabase, NativeQueryPage, NativeStructureTarget, QueryExecutionStats, TablePage,
 };
-use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
+use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::AppState;
 
 mod tables;
-use tables::{display_cell, Read, TableSession};
+use tables::{Read, TableSession, display_cell};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
 const INVALID_RESULT: &str = "The server returned an invalid query result.";
@@ -29,6 +30,8 @@ struct Mailbox {
     tables: RefCell<Option<TableSession>>,
     latest_open: Cell<Option<u32>>,
     running: Cell<Option<u32>>,
+    driver_catalog: RefCell<BTreeMap<String, Option<u16>>>,
+    driver_catalog_pending: Cell<bool>,
 }
 
 struct WebAdapter {
@@ -47,13 +50,39 @@ impl WebAdapter {
         argument: String,
         deliver: impl FnOnce(Result<JsValue, String>) -> Option<AdapterDelivery> + 'static,
     ) {
+        self.enqueue_value(operation, argument.into(), deliver);
+    }
+
+    fn enqueue_value(
+        &self,
+        operation: &'static str,
+        argument: JsValue,
+        deliver: impl FnOnce(Result<JsValue, String>) -> Option<AdapterDelivery> + 'static,
+    ) {
         let dispatch = self.dispatch.clone();
         let mailbox = self.mailbox.clone();
         spawn_local(async move {
-            let result = call(&dispatch, operation, &argument.into()).await;
+            let result = call(&dispatch, operation, &argument).await;
             if let Some(delivery) = deliver(result) {
                 mailbox.push(delivery);
             }
+        });
+    }
+
+    fn request_driver_catalog(&self) {
+        if self.mailbox.driver_catalog_pending.replace(true) {
+            return;
+        }
+        let dispatch = self.dispatch.clone();
+        let mailbox = self.mailbox.clone();
+        spawn_local(async move {
+            let result = call(&dispatch, "listConnectionDrivers", &JsValue::UNDEFINED)
+                .await
+                .and_then(decode_driver_catalog);
+            // Never offer stale capabilities after an authorization/fetch failure.
+            *mailbox.driver_catalog.borrow_mut() = result.unwrap_or_default();
+            mailbox.driver_catalog_pending.set(false);
+            mailbox.push(AdapterDelivery::ConnectionDriverCatalogUpdated);
         });
     }
 
@@ -131,6 +160,38 @@ fn browser_error(value: JsValue) -> String {
         .unwrap_or_else(|| "The browser request failed.".into())
 }
 
+fn decode_driver_catalog(reply: JsValue) -> Result<BTreeMap<String, Option<u16>>, String> {
+    const INVALID: &str = "The server returned invalid connection capabilities.";
+    let object = reply.dyn_into::<Object>().map_err(|_| INVALID.to_owned())?;
+    if Array::is_array(&object) {
+        return Err(INVALID.into());
+    }
+    Object::entries(&object)
+        .iter()
+        .map(|entry| {
+            let pair = Array::from(&entry);
+            let key = pair.get(0).as_string().ok_or(INVALID)?;
+            let value = pair.get(1);
+            let port = if value.is_null() {
+                None
+            } else {
+                let n = value
+                    .as_f64()
+                    .filter(|n| *n >= 1.0 && *n <= u16::MAX as f64 && n.fract() == 0.0)
+                    .ok_or(INVALID)?;
+                Some(n as u16)
+            };
+            Ok((key, port))
+        })
+        .collect()
+}
+
+fn confirmed(reply: JsValue) -> Result<(), String> {
+    (reply.as_bool() == Some(true))
+        .then_some(())
+        .ok_or_else(|| "The server did not confirm the connection change.".into())
+}
+
 datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
@@ -160,6 +221,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     }
 
     fn begin_connection_list(&mut self) -> bool {
+        self.request_driver_catalog();
         if !self.listing_pending {
             self.listing_pending = true;
             self.enqueue("listConnections", String::new(), |result| {
@@ -172,6 +234,105 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
             });
         }
         true
+    }
+
+    fn available_engines(&self) -> Vec<String> {
+        self.mailbox
+            .driver_catalog
+            .borrow()
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    fn default_connection_port(&self, engine: &str) -> Option<u16> {
+        self.mailbox
+            .driver_catalog
+            .borrow()
+            .get(engine)
+            .copied()
+            .flatten()
+    }
+
+    fn supports_connection_rename(&self) -> bool {
+        true
+    }
+
+    fn start_connection_save(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+    ) -> ConnectionMutationStart<()> {
+        let (host, port) = match draft.network_endpoint() {
+            Ok(endpoint) => endpoint,
+            Err(error) => return ConnectionMutationStart::Complete(Err(error.into())),
+        };
+        let argument = Array::new();
+        for value in [
+            draft.display_name().into(),
+            draft.engine.as_str().into(),
+            host.into(),
+            port.map_or(JsValue::NULL, |value| JsValue::from_f64(value.into())),
+            draft.username.trim().into(),
+            draft.password.as_str().into(),
+            draft.database.trim().into(),
+        ] {
+            argument.push(&value);
+        }
+        self.enqueue_value("createConnection", argument.into(), move |result| {
+            Some(AdapterDelivery::ConnectionSaved {
+                request_id,
+                result: result.and_then(confirmed),
+            })
+        });
+        ConnectionMutationStart::Pending
+    }
+
+    fn start_connection_rename(
+        &mut self,
+        request_id: u64,
+        id: &str,
+    ) -> ConnectionMutationStart<(String, String)> {
+        let id = id.to_owned();
+        self.enqueue("loadConnectionRename", id.clone(), move |result| {
+            let result = result.and_then(|reply| {
+                let invalid = || "The server returned an invalid connection revision.".to_owned();
+                let values = reply.dyn_into::<Array>().map_err(|_| invalid())?;
+                if values.length() != 2 {
+                    return Err(invalid());
+                }
+                Ok((
+                    values.get(0).as_string().ok_or_else(invalid)?,
+                    values.get(1).as_string().ok_or_else(invalid)?,
+                ))
+            });
+            Some(AdapterDelivery::ConnectionRenameLoaded {
+                request_id,
+                id,
+                result,
+            })
+        });
+        ConnectionMutationStart::Pending
+    }
+
+    fn submit_connection_rename(
+        &mut self,
+        request_id: u64,
+        id: &str,
+        token: &str,
+        name: &str,
+    ) -> ConnectionMutationStart<()> {
+        let argument = Array::of3(&id.into(), &token.into(), &name.into());
+        let (id, name) = (id.to_owned(), name.to_owned());
+        self.enqueue_value("renameConnection", argument.into(), move |result| {
+            Some(AdapterDelivery::ConnectionRenamed {
+                request_id,
+                id,
+                name,
+                result: result.and_then(confirmed),
+            })
+        });
+        ConnectionMutationStart::Pending
     }
 
     fn begin_database_catalog_view(

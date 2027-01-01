@@ -77,19 +77,7 @@ pub(super) fn connection_draft_record(
         }
         None
     } else {
-        let address = draft.address.trim();
-        if address.is_empty() {
-            return Err("address is required".into());
-        }
-        Some(match address.rsplit_once(':') {
-            Some((host, port)) => (
-                host,
-                Some(port.parse::<u16>().map_err(|_| {
-                    String::from("the address must be host or host:port with a numeric port")
-                })?),
-            ),
-            None => (address, None),
-        })
+        Some(draft.network_endpoint().map_err(str::to_owned)?)
     };
     Ok(record(draft, id, timeout, endpoint))
 }

@@ -1,0 +1,108 @@
+import { createBackendClient } from '@datazen/backend-client';
+import { describe, expect, it, vi } from 'vitest';
+import { createRuneDispatch } from '../../../rune-backend';
+import { createWebBackendTransport, WEB_BACKEND_ID } from '../backendTransport';
+
+const namespace = { database: 'test_db', schema: null, catalog: null, path: [] };
+const profile = {
+  connectionId: 'profile-a',
+  driverId: 'postgresql',
+  name: 'Old',
+  enabled: true,
+  configRevision: '22',
+  initialNamespace: namespace,
+  publicOptions: { host: 'fixture.local', port: 5432, username: 'fixture' },
+};
+
+function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision') {
+  const calls: { method?: string; path: string; body: unknown }[] = [];
+  const fail = (code: string, status: number) =>
+    Response.json({ code, message: 'private diagnosis' }, { status });
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const path = String(input).replace('/api/v1', '');
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    calls.push({ method: init?.method, path, body });
+    if (init?.method !== 'GET') {
+      expect(init?.credentials).toBe('include');
+      expect(new Headers(init?.headers).get('x-dz-csrf-token')).toBe('csrf-fixture');
+    }
+    if (path === '/connection-drivers')
+      return failure === 'viewer' ? fail('PermissionDenied', 403) : Response.json({ postgresql: 5432 });
+    if (path === '/submission-tokens')
+      return Response.json({ idempotencyKey: 'real-ticket' });
+    if (path === '/connections' && init?.method === 'POST')
+      return failure === 'create'
+        ? fail('PermissionDenied', 403)
+        : Response.json({ ...profile, name: 'New' }, { status: 201 });
+    if (path === '/connections')
+      return Response.json([{ ...profile, configRevision: failure === 'revision' ? '9007199254740993' : '22' }]);
+    if (path === '/connections/profile-a')
+      return failure === 'stale'
+        ? fail('ConfigRevisionMismatch', 409)
+        : Response.json({ ...profile, name: 'New name', configRevision: '23' });
+    throw new Error('Unexpected connection route.');
+  });
+  const transport = createWebBackendTransport({
+    fetchImpl: fetcher,
+    csrfTokenProvider: () => 'csrf-fixture',
+  });
+  const client = createBackendClient(WEB_BACKEND_ID, transport);
+  return { dispatch: createRuneDispatch(client, 'client-a', transport.readTableDataJson), calls };
+}
+
+describe('Rune Web real profile mutations', () => {
+  it('uses the linked driver catalog, and no invented options for a viewer', async () => {
+    const { dispatch } = setup();
+    expect(await dispatch('listConnectionDrivers', undefined)).toEqual({ postgresql: 5432 });
+    const viewer = setup('viewer');
+    expect(await viewer.dispatch('listConnectionDrivers', undefined)).toEqual({});
+    expect(await viewer.dispatch('listConnections', '')).toContain('profile-a');
+  });
+
+  it('creates through an authorized write-only draft, without opening a session', async () => {
+    const { dispatch, calls } = setup();
+    expect(await dispatch('createConnection', [
+      'New', 'postgresql', 'fixture.local', 5432, 'fixture', 'synthetic-password', 'test_db',
+    ])).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ method: 'POST', path: '/submission-tokens', body: { operation: 'createProfile', handle: null } });
+    expect(calls[1]).toMatchObject({
+      method: 'POST', path: '/connections',
+      body: {
+        driverId: 'postgresql', name: 'New', initialNamespace: namespace,
+        publicOptions: { host: 'fixture.local', port: 5432, username: 'fixture' },
+        credentials: { password: 'synthetic-password' },
+        submissionToken: { idempotencyKey: 'real-ticket' },
+      },
+    });
+    expect((calls[1].body as { publicOptions: Record<string, unknown> }).publicOptions).not.toHaveProperty('password');
+  });
+
+  it('refuses invalid port and failed actual writes, with no false success/retry', async () => {
+    const { dispatch, calls } = setup('create');
+    await expect(dispatch('createConnection', ['New', 'postgresql', 'fixture.local', 0, '', '', ''])).rejects.toThrow('Invalid Rune Web');
+    expect(calls).toHaveLength(0);
+    await expect(dispatch('createConnection', ['New', 'postgresql', 'fixture.local', null, '', '', ''])).rejects.toThrow('PermissionDenied');
+    expect(calls).toHaveLength(2);
+    expect(calls[1].body).not.toHaveProperty('credentials');
+  });
+
+  it('loads only the redacted name/revision and uses a target-specific rename ticket and CAS', async () => {
+    const { dispatch, calls } = setup();
+    expect(await dispatch('loadConnectionRename', 'profile-a')).toEqual(['Old', '22']);
+    expect(await dispatch('renameConnection', ['profile-a', '22', 'New name'])).toBe(true);
+    expect(calls).toHaveLength(3);
+    expect(calls[1]).toMatchObject({ path: '/submission-tokens', body: { operation: 'createProfile', connectionId: 'profile-a' } });
+    expect(calls[2]).toMatchObject({ method: 'PATCH', path: '/connections/profile-a', body: { expectedRevision: 22, patch: { name: 'New name' }, submissionToken: { idempotencyKey: 'real-ticket' } } });
+  });
+
+  it('does not retry a stale rename or lose precision on a revision', async () => {
+    const stale = setup('stale');
+    await expect(stale.dispatch('renameConnection', ['profile-a', '22', 'New name'])).rejects.toThrow('ConfigRevisionMismatch');
+    expect(stale.calls).toHaveLength(2);
+    const oversized = setup('revision');
+    await expect(oversized.dispatch('loadConnectionRename', 'profile-a')).rejects.toThrow('Invalid Rune Web');
+    await expect(oversized.dispatch('renameConnection', ['profile-a', '9007199254740993', 'New name'])).rejects.toThrow('Invalid Rune Web');
+    expect(oversized.calls).toHaveLength(1);
+  });
+});

@@ -3,7 +3,9 @@
 use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
 use crate::state_def::{AppState, KvDraft, ProbeState};
 use datazen_ui_api::native_kv::WORKBENCH_ENGINE;
-use datazen_ui_api::{ProgressSnapshot, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{
+    ConnectionMutationStart, DESKTOP_NOT_IMPLEMENTED, ProgressSnapshot, WorkspaceApi,
+};
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 /// Dialog-local drafts of non-secret fields. Passwords never enter this cache
@@ -38,6 +40,8 @@ pub(crate) struct ConnectionEdit {
 
 pub(crate) struct ConnectionRename {
     id: String,
+    request_id: u64,
+    pub(crate) pending: bool,
     token: Option<String>,
     pub(crate) name: TextEdit,
     pub(crate) error: Option<String>,
@@ -45,7 +49,7 @@ pub(crate) struct ConnectionRename {
 
 impl ConnectionRename {
     pub(crate) fn can_save(&self) -> bool {
-        self.token.is_some()
+        self.token.is_some() && !self.pending
     }
 }
 
@@ -66,16 +70,47 @@ impl AppState {
         if !self.can_start_connection_rename(id) {
             return;
         }
-        let (name, token, error) = match self.desktop.begin_saved_connection_rename(id) {
-            Ok((name, token)) => (name, Some(token), None),
-            Err(error) => (String::new(), None, Some(error)),
-        };
+        let request_id = self.next_connection_mutation_id();
         self.connection_rename = Some(ConnectionRename {
             id: id.to_owned(),
-            token,
-            name: TextEdit::new(name),
-            error,
+            request_id,
+            pending: true,
+            token: None,
+            name: TextEdit::new(""),
+            error: None,
         });
+        if let ConnectionMutationStart::Complete(result) =
+            self.desktop.start_connection_rename(request_id, id)
+        {
+            self.complete_connection_rename_load(request_id, id, result);
+        }
+    }
+
+    pub(crate) fn complete_connection_rename_load(
+        &mut self,
+        request_id: u64,
+        id: &str,
+        result: Result<(String, String), String>,
+    ) {
+        let Some(draft) = self.connection_rename.as_mut().filter(|draft| {
+            draft.request_id == request_id
+                && draft.id == id
+                && draft.pending
+                && draft.token.is_none()
+        }) else {
+            if let Ok((_, token)) = result {
+                self.desktop.cancel_saved_connection_rename(id, &token);
+            }
+            return;
+        };
+        draft.pending = false;
+        match result {
+            Ok((name, token)) => {
+                draft.name = TextEdit::new(name);
+                draft.token = Some(token);
+            }
+            Err(error) => draft.error = Some(error),
+        }
     }
 
     pub(crate) fn cancel_connection_rename(&mut self) {
@@ -91,6 +126,9 @@ impl AppState {
         let Some(draft) = self.connection_rename.as_ref() else {
             return;
         };
+        if !draft.can_save() {
+            return;
+        }
         let Some(token) = draft.token.as_deref() else {
             return;
         };
@@ -105,28 +143,75 @@ impl AppState {
             self.cancel_connection_rename();
             return;
         }
-        let result = if name.is_empty() || name.chars().any(char::is_control) {
+        let validation = if name.is_empty() || name.chars().any(char::is_control) {
             Err("Enter a valid connection name.".into())
         } else if crate::views::navigator_saved_delete::in_flight(self) {
             Err("The saved connection is no longer available for Rename.".into())
         } else {
-            self.desktop.rename_saved_connection(&id, &token, &name)
+            Ok(())
         };
+        let request_id = self.next_connection_mutation_id();
+        if let Some(draft) = self.connection_rename.as_mut() {
+            draft.request_id = request_id;
+            draft.pending = true;
+            draft.error = None;
+        }
+        let result = validation.map_or_else(
+            |error| ConnectionMutationStart::Complete(Err(error)),
+            |()| {
+                self.desktop
+                    .submit_connection_rename(request_id, &id, &token, &name)
+            },
+        );
+        if let ConnectionMutationStart::Complete(result) = result {
+            self.complete_connection_rename_save(request_id, &id, name, result);
+        }
+    }
+
+    pub(crate) fn complete_connection_rename_save(
+        &mut self,
+        request_id: u64,
+        id: &str,
+        name: String,
+        result: Result<(), String>,
+    ) {
+        let Some(draft) = self.connection_rename.as_mut().filter(|draft| {
+            draft.request_id == request_id
+                && draft.id == id
+                && draft.pending
+                && draft.token.is_some()
+        }) else {
+            if result.is_ok() {
+                self.refresh_connections_after_mutation();
+            }
+            return;
+        };
+        draft.pending = false;
         match result {
             Ok(()) => {
                 // Reflect only the confirmed name; a general reload can materialize credentials.
                 if let Some(rows) = self.desktop_connections.as_mut() {
                     for row in rows.iter_mut().filter(|row| row.id == id) {
-                        row.name = name.clone();
+                        row.name.clone_from(&name);
                     }
                 }
                 self.cancel_connection_rename();
             }
-            Err(error) => {
-                if let Some(draft) = self.connection_rename.as_mut() {
-                    draft.error = Some(error);
-                }
-            }
+            Err(error) => draft.error = Some(error),
+        }
+    }
+
+    fn next_connection_mutation_id(&mut self) -> u64 {
+        self.connection_mutation_id = self.connection_mutation_id.wrapping_add(1);
+        self.connection_mutation_id
+    }
+
+    /// Keep an unrelated open modal while reconciling an already committed
+    /// async mutation after its original dialog was retired.
+    fn refresh_connections_after_mutation(&mut self) {
+        if !self.desktop.begin_connection_list() {
+            let rows = self.desktop.list_connections();
+            self.apply_connection_list(rows);
         }
     }
 
@@ -206,6 +291,7 @@ impl AppState {
             return;
         }
         self.connection_dialog_open = true;
+        self.connection_save_pending = None;
         if self.desktop.supports_native_saved_ssh() {
             if let Ok(rows) = self.desktop.native_saved_tunnel_summaries() {
                 self.connection_ssh_preset.load_presets(rows);
@@ -221,6 +307,7 @@ impl AppState {
         self.connection_name = TextEdit::new(String::new());
         self.connection_engine = TextEdit::new(String::new());
         self.connection_address = TextEdit::new(String::new());
+        self.connection_port = TextEdit::new(String::new());
         self.connection_username = TextEdit::new(String::new());
         self.connection_password = TextEdit::new(String::new());
         self.connection_database = TextEdit::new(String::new());
@@ -234,6 +321,7 @@ impl AppState {
 
     pub fn close_connection_dialog(&mut self) {
         self.connection_dialog_open = false;
+        self.connection_save_pending = None;
         self.kv_draft = KvDraft::default();
         self.connection_ssh_preset = Default::default();
         if let Some(edit) = self.connection_edit.take() {
@@ -246,8 +334,28 @@ impl AppState {
         self.connection_password = TextEdit::new("");
     }
 
+    pub(crate) fn connection_driver_catalog_updated(&mut self) {
+        // A catalog may arrive after the window is opened. Only initialize
+        // the default when the user has not yet entered another draft.
+        if self.connection_dialog_open
+            && self.connection_edit.is_none()
+            && self.connection_engine.text.is_empty()
+            && self.connection_address.text.is_empty()
+            && self.connection_port.text.is_empty()
+            && self.connection_username.text.is_empty()
+            && self.connection_password.text.is_empty()
+            && self.connection_database.text.is_empty()
+            && self
+                .desktop
+                .default_connection_port(DEFAULT_ENGINE)
+                .is_some()
+        {
+            self.select_connection_form_engine(DEFAULT_ENGINE);
+        }
+    }
+
     pub(crate) fn select_connection_form_engine(&mut self, engine: &str) {
-        if self.connection_engine.text == engine {
+        if self.connection_save_pending.is_some() || self.connection_engine.text == engine {
             return;
         }
         self.invalidate_connection_probe();
@@ -260,8 +368,11 @@ impl AppState {
         }
         // The in-memory demo has no linked engine vocabulary; keep its old
         // immediate form behavior and let the native driver own defaults.
-        if self.desktop.available_engines().is_empty() {
-            self.connection_engine = TextEdit::new(engine);
+        let engines = self.desktop.available_engines();
+        if !engines.iter().any(|available| available == engine) {
+            if engines.is_empty() && self.demo_fallback_allowed() {
+                self.connection_engine = TextEdit::new(engine);
+            }
             return;
         }
         let previous = self.connection_engine.text.clone();
@@ -362,7 +473,7 @@ impl AppState {
     }
 
     pub(crate) fn test_connection_form(&mut self) {
-        if !self.connection_dialog_open {
+        if !self.connection_dialog_open || self.connection_save_pending.is_some() {
             return;
         }
         let engine = self.connection_engine.text.trim().to_owned();
@@ -445,6 +556,9 @@ impl AppState {
     }
 
     pub fn save_connection_form(&mut self) {
+        if self.connection_save_pending.is_some() {
+            return;
+        }
         // The linked engine list is a whitelist, not a mode signal.
         let engines = self.desktop.available_engines();
         let demo_fallback = self.demo_fallback_allowed();
@@ -455,14 +569,17 @@ impl AppState {
                 self.connection_error = Some(if engines.is_empty() {
                     "an engine is required".into()
                 } else {
-                    format!("an engine is required — the host links {}", engines.join(", "))
+                    format!(
+                        "an engine is required — the host links {}",
+                        engines.join(", ")
+                    )
                 });
                 return;
             }
             engine => engine,
         }
         .to_owned();
-        if !engines.is_empty() && !engines.contains(&engine) {
+        if (!demo_fallback || !engines.is_empty()) && !engines.contains(&engine) {
             self.connection_error = Some(format!(
                 "the host links {} — '{engine}' is not among them",
                 engines.join(", ")
@@ -515,7 +632,14 @@ impl AppState {
             let options = self.kv_draft.options();
             self.desktop.save_kv_connection(&draft, &options)
         } else {
-            self.desktop.save_connection(&draft)
+            let request_id = self.next_connection_mutation_id();
+            match self.desktop.start_connection_save(request_id, &draft) {
+                ConnectionMutationStart::Complete(result) => result,
+                ConnectionMutationStart::Pending => {
+                    self.connection_save_pending = Some(request_id);
+                    return;
+                }
+            }
         };
         let saved = match result {
             Ok(()) => Ok(true),
@@ -530,26 +654,52 @@ impl AppState {
         };
         match saved {
             Ok(saved_on_desktop) => {
-                self.close_connection_dialog();
-                self.connection_name = TextEdit::new(String::new());
-                self.connection_engine = TextEdit::new(String::new());
-                self.connection_address = TextEdit::new(String::new());
-                self.connection_username = TextEdit::new(String::new());
-                self.connection_password = TextEdit::new(String::new());
-                self.connection_database = TextEdit::new(String::new());
-                if let Some(id) = edited_id.as_deref() {
-                    self.forget_parked_redis(id);
-                }
-                if retire_active {
-                    self.clear_disconnected_workspace();
-                }
-                if saved_on_desktop {
-                    // Refresh the redacted list, without opening a session.
-                    // A list failure is independent of the committed save.
-                    self.sync_desktop_connections();
-                }
+                self.finish_connection_save(saved_on_desktop, edited_id.as_deref(), retire_active);
             }
             Err(error) => self.connection_error = Some(error),
+        }
+    }
+
+    pub(crate) fn complete_connection_save(&mut self, request_id: u64, result: Result<(), String>) {
+        if !self.connection_dialog_open
+            || self.connection_save_pending != Some(request_id)
+        {
+            if result.is_ok() {
+                self.refresh_connections_after_mutation();
+            }
+            return;
+        }
+        self.connection_save_pending = None;
+        match result {
+            Ok(()) => self.finish_connection_save(true, None, false),
+            Err(error) => self.connection_error = Some(error),
+        }
+    }
+
+    fn finish_connection_save(
+        &mut self,
+        saved_on_desktop: bool,
+        edited_id: Option<&str>,
+        retire_active: bool,
+    ) {
+        self.close_connection_dialog();
+        self.connection_name = TextEdit::new(String::new());
+        self.connection_engine = TextEdit::new(String::new());
+        self.connection_address = TextEdit::new(String::new());
+        self.connection_port = TextEdit::new(String::new());
+        self.connection_username = TextEdit::new(String::new());
+        self.connection_password = TextEdit::new(String::new());
+        self.connection_database = TextEdit::new(String::new());
+        if let Some(id) = edited_id {
+            self.forget_parked_redis(id);
+        }
+        if retire_active {
+            self.clear_disconnected_workspace();
+        }
+        if saved_on_desktop {
+            // Refresh the redacted list, without opening a session.
+            // A list failure is independent of the committed save.
+            self.sync_desktop_connections();
         }
     }
     pub fn open_import_dialog(&mut self) {
@@ -696,3 +846,5 @@ impl AppState {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod mutation_tests;

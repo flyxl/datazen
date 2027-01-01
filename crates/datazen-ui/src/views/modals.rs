@@ -77,6 +77,7 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
         let mut body = col().gap(8.0).child(text("Connection name")).child(
             crate::ui::field::TextField::standard("connection-rename-name", &draft.name)
                 .height(36.0)
+                .disabled(draft.pending)
                 .on_edit(|state: &mut AppState| {
                     &mut state
                         .connection_rename
@@ -86,6 +87,9 @@ pub fn modal_layer(state: &AppState, theme: tok::Theme, dark: bool) -> Vec<El> {
                 })
                 .build(dark),
         );
+        if draft.pending {
+            body = body.child(text(t("common.loading")).key("connection-rename-pending"));
+        }
         if let Some(error) = &draft.error {
             body = body.child(text(error.clone()).key("connection-rename-error"));
         }
@@ -427,11 +431,14 @@ fn connection_dialog(
         .footer_pad((24.0, 12.0))
         .footer_height(62.0)
         .sidebar(connection_type_sidebar(state, theme, dark))
-        .child(connections::connection_form_fields(
-            state, theme, dark, overlays,
-        ))
+        .child(if state.connection_save_pending.is_some() {
+            text(t("common.loading")).key("connection-save-pending")
+        } else {
+            connections::connection_form_fields(state, theme, dark, overlays)
+        })
         .footer(
             button::extra_large(t("newConn.testConnection"), ButtonVariant::Neutral)
+                .disabled(state.connection_save_pending.is_some())
                 .on_press(AppState::test_connection_form)
                 .build_keyed(kit(dark), "connection-test"),
         )
@@ -442,6 +449,7 @@ fn connection_dialog(
         )
         .footer(
             button::extra_large(t("common.save"), ButtonVariant::Contrast)
+                .disabled(state.connection_save_pending.is_some())
                 .on_press(AppState::save_connection_form_tx)
                 .build_keyed(kit(dark), "connection-save"),
         )
@@ -453,7 +461,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
     let mut list = col().w_full().gap(2.0).px(8.0).py(8.0);
     let current = state.connection_engine.text.trim().to_ascii_lowercase();
     let mut engines = state.desktop.available_engines();
-    if engines.is_empty() {
+    if engines.is_empty() && state.demo_fallback_allowed() {
         engines = DEFAULT_DB_TYPES.map(|(engine, _)| engine.to_owned()).into();
     }
 
@@ -465,7 +473,7 @@ fn connection_type_sidebar(state: &AppState, theme: tok::Theme, dark: bool) -> E
             continue;
         }
         matched = true;
-        let is_selected = if current.is_empty() {
+        let is_selected = if current.is_empty() && state.demo_fallback_allowed() {
             engine.eq_ignore_ascii_case(DEFAULT_ENGINE)
         } else {
             current == engine.to_ascii_lowercase()

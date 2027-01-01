@@ -12,6 +12,12 @@ import {
   type SessionView,
 } from '@datazen/backend-client';
 import { waitForRuneQuery } from './rune-execution-events';
+import {
+  createConnection,
+  listConnectionDrivers,
+  loadConnectionRename,
+  renameConnection,
+} from './rune-connection-mutations';
 
 const RESULT_ROWS = 1000;
 const EXECUTION_TIMEOUT_MS = 60_000;
@@ -410,6 +416,14 @@ export function createRuneDispatch(
 
   async function dispatch(operation: string, argument: unknown): Promise<unknown> {
     switch (operation) {
+      case 'listConnectionDrivers':
+        return listConnectionDrivers(client);
+      case 'createConnection':
+        return createConnection(client, argument);
+      case 'loadConnectionRename':
+        return loadConnectionRename(client, argument);
+      case 'renameConnection':
+        return renameConnection(client, argument);
       case 'listConnections': {
         const profiles = await client.listConnections();
         return JSON.stringify(

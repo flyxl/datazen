@@ -379,13 +379,19 @@ impl DriverRegistry {
         Some(driver)
     }
 
-    /// The map contains only real admitted drivers. A null port means that
-    /// the driver requires an explicit port, not a missing or demo driver.
-    pub async fn direct_network_profile_ports(&self) -> std::collections::BTreeMap<DatabaseType, Option<u16>> {
+    /// Only the network SQL form is wired to Server provisioning. KV and
+    /// document workflows have distinct profile fields/ports; they are not yet
+    /// advertised as available by the generic browser form.
+    /// A null port requires an explicit port.
+    pub async fn direct_network_profile_ports(
+        &self,
+    ) -> std::collections::BTreeMap<DatabaseType, Option<u16>> {
         let mut ports = std::collections::BTreeMap::new();
         for engine in self.available_types() {
             if let Some(driver) = self.direct_network_profile_driver(&engine).await {
-                ports.insert(engine, driver.default_port());
+                if driver.driver_category() == DriverCategory::Sql {
+                    ports.insert(engine, driver.default_port());
+                }
             }
         }
         ports

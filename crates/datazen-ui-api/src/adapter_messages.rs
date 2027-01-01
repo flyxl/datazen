@@ -496,6 +496,22 @@ pub enum AdapterDelivery {
         epoch: u32,
         result: Result<native_transfer::NativeSchemaDiff, String>,
     },
+    ConnectionDriverCatalogUpdated,
+    ConnectionSaved {
+        request_id: u64,
+        result: Result<(), String>,
+    },
+    ConnectionRenameLoaded {
+        request_id: u64,
+        id: String,
+        result: Result<(String, String), String>,
+    },
+    ConnectionRenamed {
+        request_id: u64,
+        id: String,
+        name: String,
+        result: Result<(), String>,
+    },
     ConnectionProbed {
         request_id: u64,
         result: Result<(), ConnectionProbeError>,
