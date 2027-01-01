@@ -42,11 +42,6 @@ impl DataGrid {
         self.displayed.is_some()
     }
 
-    pub(super) fn displayed_width(&self, position: u32) -> f32 {
-        self.displayed_raw(position)
-            .map_or(0.0, |raw| self.col_w(raw))
-    }
-
     pub(in crate::data_grid) fn is_primary_key(&self, column: &str) -> bool {
         self.pk.iter().any(|key| key == column)
     }
@@ -87,35 +82,5 @@ impl DataGrid {
         self.origin_col = 0;
         self.sync_scroll();
         true
-    }
-
-    pub(in crate::data_grid) fn projected_key_reveal(
-        &self,
-        pinned: u32,
-        gutter: f32,
-        viewport: f32,
-        current: f32,
-    ) -> Option<f32> {
-        if !self.is_projected() || viewport <= 0.0 {
-            return None;
-        }
-        let position = self.displayed_index(self.focus.1)?;
-        if position < pinned {
-            return None;
-        }
-        let visible_left = if pinned > 0 {
-            gutter + self.x_of_col(pinned)
-        } else {
-            0.0
-        };
-        let left = gutter + self.x_of_col(position);
-        let right = left + self.displayed_width(position);
-        if left < current + visible_left {
-            Some((left - visible_left).max(0.0))
-        } else if right > current + viewport {
-            Some((right - viewport).max(0.0))
-        } else {
-            None
-        }
     }
 }

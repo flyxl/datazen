@@ -8,7 +8,7 @@ impl DataGrid {
         let previous = (self.table_label() == read.page.table
             && self.columns == read.page.columns
             && self.column_types == read.column_types)
-            .then(|| self.column_widths());
+            .then(|| std::mem::take(&mut self.col_widths));
         self.load_native_table_page_owned(read);
         let widths = previous.unwrap_or_else(|| self.measured_widths(Self::column_type));
         self.set_column_widths(widths);
@@ -68,8 +68,11 @@ mod tests {
         grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [150]);
         grid.set_col_w(0, 205);
+        let resized_allocation = grid.col_widths.as_ptr();
         grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [205]);
+        assert!(std::ptr::eq(grid.col_widths.as_ptr(), resized_allocation),
+                "same-schema page owns its existing width allocation");
         read.page.columns[0] = "description".into();
         grid.load_table_page_with_column_sizing_owned(read.clone());
         assert_eq!(grid.column_widths(), [400]);
