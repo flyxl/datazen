@@ -253,8 +253,24 @@ class MigrationWindowJourneys:
         self.expect_rendered(reviewed, key="data-transfer-preview")
         self.expect_rendered(reviewed, text="a_records → a_records (insert)")
         self.expect_rendered(reviewed, text="z_control → z_control (insert)")
-        self.expect_rendered(reviewed, text='Source recordset: ORDER BY "id" ASC LIMIT 2')
-        self.expect_rendered(reviewed, text="Estimated rows: —")
+        def preview_card(label):
+            matches = [node["path"].rsplit("/", 1)[0] for node in reviewed["elements"]
+                       if node.get("text") == label and not node.get("exiting")]
+            self.assertEqual(len(matches), 1, label)
+            return [node.get("text") for node in reviewed["elements"]
+                    if node["path"].startswith(matches[0] + "/") and not node.get("exiting")]
+
+        scoped_card = preview_card("a_records → a_records (insert)")
+        control_card = preview_card("z_control → z_control (insert)")
+        summary = 'Source recordset: ORDER BY "id" ASC LIMIT 2'
+        self.expect_rendered(reviewed, text=summary)
+        self.assertIn(summary, scoped_card)
+        self.assertNotIn(summary, control_card)
+        # Native enriches the Core preview with an independent scoped COUNT,
+        # capped by the recordset limit; it must not show the four raw rows.
+        self.assertIn("Estimated rows: 2", scoped_card)
+        self.assertNotIn("Estimated rows: 4", scoped_card)
+        self.assertIn("Estimated rows: 2", control_card)
         self.assertEqual(stored(), initial, "real reviewed source scope must not write target rows")
         self.assertEqual(self.db.read_bytes(), source_before)
         finished = self.replay(
