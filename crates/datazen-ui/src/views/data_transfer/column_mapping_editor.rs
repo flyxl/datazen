@@ -117,10 +117,6 @@
 //!   React's `commit()` — the kit controls are additionally built
 //!   disabled, so the guard is the second gate, not the only one.
 
-// The production consumer is the transfer `Section` wiring (not yet
-// ported); until then the component tests are the only callers, so the
-// dead-code lint is silenced here rather than in a crate-wide allow.
-
 use crate::ui::prelude::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -269,10 +265,19 @@ impl ColumnMappingEditorState {
     /// outside the normalized rows (defensive: the shell skips it).
     pub fn row_vm(&self, index: usize) -> Option<ColumnMappingRowVm> {
         let mappings = self.mappings();
-        let mapping = mappings.get(index)?.clone();
+        Some(self.row_vm_for(index, mappings.get(index)?, true))
+    }
+
+    /// The frame already owns the normalized list. Project only this row;
+    /// do not normalize and clone every other column for each visible row.
+    fn row_vm_for(
+        &self,
+        index: usize,
+        mapping: &TransferColumnMapping,
+        include_target_options: bool,
+    ) -> ColumnMappingRowVm {
         let table = &self.table;
-        let target_columns = table.target_columns.clone().unwrap_or_default();
-        Some(ColumnMappingRowVm {
+        ColumnMappingRowVm {
             row: mapping.clone(),
             create_new: table.create_new,
             show_target_type: show_target_type(self.structure_mode, table),
@@ -282,18 +287,22 @@ impl ColumnMappingEditorState {
                 .get(&mapping.source_column)
                 .cloned(),
             type_text_updates_live: false,
-            target_options: target_options(
-                &target_columns,
-                &mapping.target_column,
-                t("transfer.mapping.pickTargetColumn"),
-            ),
+            target_options: if include_target_options {
+                target_options(
+                    table.target_columns.as_deref().unwrap_or_default(),
+                    &mapping.target_column,
+                    t("transfer.mapping.pickTargetColumn"),
+                )
+            } else {
+                Vec::new()
+            },
             target_select_open: self
                 .rows
                 .get(index)
                 .map(|host| host.target_select_open)
                 .unwrap_or(false),
             disabled: self.disabled,
-        })
+        }
     }
 }
 
@@ -366,7 +375,8 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         let k = kit(dark);
         let state = self.state;
         let table = &state.table;
-        let mappings = state.mappings();
+        // Both buttons own the same frame snapshot; the row renderer borrows it.
+        let mappings = Rc::new(state.mappings());
         let unmapped_targets = unmapped_target_columns(table);
         let show_types = show_target_type(state.structure_mode, table);
         let target_table_invalid = table.create_new && table.target_table.trim().is_empty();
@@ -384,7 +394,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         if !self.columns_only {
             root = root.child(self.top_row(k, dark, &change, &editor, target_table_invalid));
         }
-        root = root.child(self.actions_row(k, &change, &mappings));
+        root = root.child(self.actions_row(k, &change, Rc::clone(&mappings)));
 
         if !unmapped_targets.is_empty() {
             let warning = t("transfer.mapping.unmappedTargetWarning")
@@ -404,7 +414,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             .fill(k.c.surface_base)
             .border(1.0, k.c.border_base);
         table_el = table_el.child(self.header_row(k, show_types));
-        table_el = table_el.child(self.rows_list(dark, layer, &change, &editor));
+        table_el = table_el.child(self.rows_list(dark, layer, &change, &editor, &mappings));
         root = root.child(table_el);
 
         // Mount points the slices below own: T023-S3 fills
@@ -557,7 +567,7 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         &self,
         k: &'static rune_kit::Kit,
         change: &TableChange<S>,
-        mappings: &[TransferColumnMapping],
+        mappings: Rc<Vec<TransferColumnMapping>>,
     ) -> El {
         let state = self.state;
         let table = &state.table;
@@ -569,13 +579,13 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
 
         // `handleAutoMatch`: the target pool is the source columns while
         // creating a new table, the target columns otherwise.
-        let source_columns = table.auto_match_sources(mappings);
+        let source_columns = table.auto_match_sources(&mappings);
         let target_columns = if table.create_new {
             source_columns.clone()
         } else {
             table.target_columns.clone().unwrap_or_default()
         };
-        let existing = mappings.to_vec();
+        let existing = Rc::clone(&mappings);
         let auto_change = Rc::clone(change);
         let auto_match_label = t("transfer.mapping.autoMatch");
         let mut auto_match = Button::new(auto_match_label)
@@ -607,7 +617,6 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
                 .px(8.5),
         );
 
-        let mappings = mappings.to_vec();
         let clear_change = Rc::clone(change);
         let clear_label = t("transfer.mapping.clearUnmapped");
         let mut clear = Button::new(clear_label)
@@ -688,19 +697,18 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         layer: &mut Vec<El>,
         change: &TableChange<S>,
         editor: &Option<EditorFn<S>>,
+        mappings: &[TransferColumnMapping],
     ) -> El {
         let state = self.state;
-        let mappings = state.mappings();
         let mut list = crate::ui::layout::flexible_column("data-transfer-column-rows")
             .flex_height()
             .scroll(ScrollSpec::default());
         for (index, mapping) in mappings.iter().enumerate() {
-            let Some(mut vm) = state.row_vm(index) else {
-                continue;
-            };
             let Some(host) = state.rows.get(index) else {
                 continue;
             };
+            // A create-new row renders a text input, not a target select.
+            let mut vm = state.row_vm_for(index, mapping, !state.table.create_new);
             let row_key = format!("data-transfer-column-row-{}", mapping.source_column);
             let row_source = mapping.source_column.clone();
             vm.type_text_updates_live = self.columns_only;

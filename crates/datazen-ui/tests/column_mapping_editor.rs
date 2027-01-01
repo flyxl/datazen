@@ -645,3 +645,54 @@ fn the_shell_stays_inside_both_window_sizes_in_both_themes() {
         }
     }
 }
+
+#[test]
+fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
+    let columns: Vec<_> = (0..200).map(|index| format!("c{index:03}")).collect();
+    let mut table = TransferTableVm {
+        source_table: "wide_source".into(),
+        target_table: "wide_target".into(),
+        status: TransferMappingStatus::CreateNew,
+        create_new: true,
+        enabled: true,
+        source_columns: Some(columns.clone()),
+        target_columns: Some(columns.clone()),
+        column_mappings: columns.iter().take(100)
+            .map(|column| mapping(column, column, false)).collect(),
+        source_column_types: columns.iter().map(|column| (column.clone(), "TEXT".into())).collect(),
+        ..Default::default()
+    };
+    // Preserve the React last-wins duplicate and the live blank target.
+    table.column_mappings[17] = mapping(&columns[17], "", false);
+    table.column_mappings.push(TransferColumnMapping {
+        target_native_type: Some("VARCHAR(42)".into()),
+        ..mapping(&columns[0], "legacy", false)
+    });
+    let mut probe = seeded();
+    probe.editor = ColumnMappingEditorState::new(table, true, false);
+    // The existing public projection remains compatible even though this
+    // actual create-new frame needs text inputs, not a target-select menu.
+    let public = probe.editor.row_vm(0).expect("first normalized column");
+    assert_eq!(public.row.target_column, "legacy");
+    assert!(public.target_options.iter().any(|option| option.value == "legacy"));
+    let mut rt = runtime(probe, DESIGN);
+    assert_eq!(kit_roots(&rt), 1);
+    assert!(has_key(&rt, "data-transfer-column-row-c199"));
+    click(&mut rt, "data-transfer-clear-unmapped");
+    assert_eq!(rt.state.patches.len(), 1);
+    let cleared = rt.state.patches[0].column_mappings.as_ref().unwrap();
+    assert_eq!(cleared.len(), columns.len());
+    assert_eq!(cleared[17], mapping(&columns[17], "", true));
+    assert_eq!(cleared[0].target_native_type.as_deref(), Some("VARCHAR(42)"));
+    click(&mut rt, "data-transfer-auto-match");
+    assert_eq!(rt.state.patches.len(), 2);
+    let matched = rt.state.patches[1].column_mappings.as_ref().unwrap();
+    assert_eq!(matched.len(), columns.len());
+    for (row, name) in matched.iter().zip(&columns) {
+        assert_eq!(&row.source_column, name);
+        assert_eq!(&row.target_column, name);
+        assert!(!row.skip);
+    }
+    assert_eq!(matched[0].target_native_type.as_deref(), Some("VARCHAR(42)"));
+    assert_eq!(rt.state.editor.table.column_mappings, *matched);
+}
