@@ -39,7 +39,7 @@ async fn verify(
     .await
 }
 
-async fn worker_response(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
+fn worker_response(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         for reply in port.poll_jobs() {
@@ -51,7 +51,7 @@ async fn worker_response(port: &mut dyn DesktopAdapter) -> AdapterDelivery {
             std::time::Instant::now() < deadline,
             "the detached recovery port did not return"
         );
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
@@ -439,99 +439,112 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     drop(reopened);
     // The actual detached Native worker hydrates the typed recovery receipt
     // and verifies it through its capability-bound Request/Response route.
-    let adapter = crate::live::LiveAdapter::with_data_dir(repo, directory.path());
-    let mut sync = adapter.open_native_sync_window_port().unwrap();
-    let mut schema = adapter.open_native_schema_window_port().unwrap();
-    assert!(sync.begin_job(AdapterJob::ReadNativeDataSyncJobs));
-    let AdapterDelivery::NativeDataSyncJobsRead(Ok(receipts)) =
-        worker_response(sync.as_mut()).await
-    else {
-        panic!("expected actual durable job history");
-    };
-    let receipt = receipts
-        .iter()
-        .find(|rec| rec.id == ui_id.as_str())
-        .unwrap();
-    use datazen_ui_api::native_data_sync::{JobRecoveryVerdict as UiVerdict, RecoveryEvidence};
-    assert_eq!(receipt.state_version, Some(ui_pending.state_version.get()));
-    assert_eq!(
-        receipt.recovery_verdict,
-        Some(UiVerdict::PendingVerification)
-    );
-    assert_eq!(receipt.recovery_evidence, None);
+    // LiveAdapter owns its own Tokio Runtime, just as at Native startup.
+    // Create, poll and destroy it on the synchronous blocking worker, never
+    // while an unrelated #[tokio::test] runtime is being polled (including
+    // assertion unwinding). This keeps the genuine detached port lifecycle.
+    let data_dir = directory.path().to_path_buf();
+    let port_source = (*source).clone();
+    let port_target = (*destination).clone();
+    let port_job_id = ui_id.clone();
+    let pending_version = ui_pending.state_version;
+    let receipt = tokio::task::spawn_blocking(move || {
+        let adapter = crate::live::LiveAdapter::with_data_dir(repo, &data_dir);
+        let mut sync = adapter.open_native_sync_window_port().unwrap();
+        let mut schema = adapter.open_native_schema_window_port().unwrap();
+        assert!(sync.begin_job(AdapterJob::ReadNativeDataSyncJobs));
+        let AdapterDelivery::NativeDataSyncJobsRead(Ok(receipts)) = worker_response(sync.as_mut())
+        else {
+            panic!("expected actual durable job history");
+        };
+        let receipt = receipts
+            .iter()
+            .find(|rec| rec.id == port_job_id.as_str())
+            .unwrap();
+        use datazen_ui_api::native_data_sync::{JobRecoveryVerdict as UiVerdict, RecoveryEvidence};
+        assert_eq!(receipt.state_version, Some(pending_version.get()));
+        assert_eq!(
+            receipt.recovery_verdict,
+            Some(UiVerdict::PendingVerification)
+        );
+        assert_eq!(receipt.recovery_evidence, None);
 
-    // A real read-only comparison creates a plan before the recovery request.
-    assert!(sync.begin_job(AdapterJob::NativeDataSync {
-        epoch: 31,
-        request: Request::Compare {
-            source: source.clone(),
-            target: destination.clone(),
-            tables: vec![TablePair {
-                source_table: "records".into(),
-                target_table: "records".into()
-            }],
-            scopes: Default::default(),
-            options: Default::default(),
-        }
-    }));
-    let AdapterDelivery::NativeDataSync {
-        epoch: 31,
-        result: Ok(Response::Compared(plan)),
-    } = worker_response(sync.as_mut()).await
-    else {
-        panic!("expected a genuine SQLite comparison");
-    };
-    assert!(!plan.default_rows.is_empty());
-    let verify_request = Request::VerifyRecovery {
-        job_id: receipt.id.clone(),
-        state_version: receipt.state_version.unwrap(),
-        source: RecoveryEndpoint::from(source),
-        target: RecoveryEndpoint::from(destination),
-    };
-    assert!(!schema.begin_job(AdapterJob::NativeDataSync {
-        epoch: 32,
-        request: verify_request.clone()
-    }));
-    assert!(sync.begin_job(AdapterJob::NativeDataSync {
-        epoch: 32,
-        request: verify_request
-    }));
-    let AdapterDelivery::NativeDataSync {
-        epoch: 32,
-        result: Ok(Response::RecoveryVerified(receipt)),
-    } = worker_response(sync.as_mut()).await
-    else {
-        panic!("expected verified typed recovery receipt");
-    };
-    assert_eq!(receipt.id, ui_id.as_str());
-    assert_eq!(
-        receipt.recovery_verdict,
-        Some(UiVerdict::RequireManualReview)
-    );
-    assert_eq!(
-        receipt.recovery_evidence,
-        Some(RecoveryEvidence::ScopeReauthorized)
-    );
-    assert!(receipt.state_version.unwrap() > ui_pending.state_version.get());
-    // Recovery cannot resurrect a review minted before acknowledgement.
-    assert!(sync.begin_job(AdapterJob::NativeDataSync {
-        epoch: 33,
-        request: Request::Preview {
-            plan: plan.plan,
-            rows: plan.default_rows,
-        }
-    }));
-    let AdapterDelivery::NativeDataSync {
-        epoch: 33,
-        result: Err(message),
-    } = worker_response(sync.as_mut()).await
-    else {
-        panic!("old plan must be refused");
-    };
-    assert!(message.contains("expired"));
-    drop(sync);
-    drop(schema);
-    drop(adapter);
+        // A real read-only comparison creates a plan before the recovery request.
+        assert!(sync.begin_job(AdapterJob::NativeDataSync {
+            epoch: 31,
+            request: Request::Compare {
+                source: port_source.clone(),
+                target: port_target.clone(),
+                tables: vec![TablePair {
+                    source_table: "records".into(),
+                    target_table: "records".into()
+                }],
+                scopes: Default::default(),
+                options: Default::default(),
+            }
+        }));
+        let AdapterDelivery::NativeDataSync {
+            epoch: 31,
+            result: Ok(Response::Compared(plan)),
+        } = worker_response(sync.as_mut())
+        else {
+            panic!("expected a genuine SQLite comparison");
+        };
+        assert!(!plan.default_rows.is_empty());
+        let verify_request = Request::VerifyRecovery {
+            job_id: receipt.id.clone(),
+            state_version: receipt.state_version.unwrap(),
+            source: RecoveryEndpoint::from(&port_source),
+            target: RecoveryEndpoint::from(&port_target),
+        };
+        assert!(!schema.begin_job(AdapterJob::NativeDataSync {
+            epoch: 32,
+            request: verify_request.clone()
+        }));
+        assert!(sync.begin_job(AdapterJob::NativeDataSync {
+            epoch: 32,
+            request: verify_request
+        }));
+        let AdapterDelivery::NativeDataSync {
+            epoch: 32,
+            result: Ok(Response::RecoveryVerified(receipt)),
+        } = worker_response(sync.as_mut())
+        else {
+            panic!("expected verified typed recovery receipt");
+        };
+        assert_eq!(receipt.id, port_job_id.as_str());
+        assert_eq!(
+            receipt.recovery_verdict,
+            Some(UiVerdict::RequireManualReview)
+        );
+        assert_eq!(
+            receipt.recovery_evidence,
+            Some(RecoveryEvidence::ScopeReauthorized)
+        );
+        assert!(receipt.state_version.unwrap() > pending_version.get());
+        // Recovery cannot resurrect a review minted before acknowledgement.
+        assert!(sync.begin_job(AdapterJob::NativeDataSync {
+            epoch: 33,
+            request: Request::Preview {
+                plan: plan.plan,
+                rows: plan.default_rows,
+            }
+        }));
+        let AdapterDelivery::NativeDataSync {
+            epoch: 33,
+            result: Err(message),
+        } = worker_response(sync.as_mut())
+        else {
+            panic!("old plan must be refused");
+        };
+        assert!(message.contains("expired"));
+        drop(sync);
+        drop(schema);
+        drop(adapter);
+        receipt
+    })
+    .await
+    .unwrap();
     let reopened = super::super::apply::jobs_host(directory.path())
         .await
         .unwrap();
