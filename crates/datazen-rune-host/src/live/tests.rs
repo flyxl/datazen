@@ -210,6 +210,17 @@ fn integer_display_case(wait_for_expiry: bool) {
     }
     a.release_native_dashboard_integer_display(&target, &lease);
     assert!(!a.native_dashboard_integer_table_display_current(&target, &lease));
+    if !wait_for_expiry {
+        let db_before = std::fs::read(&db).unwrap();
+        let board_before = std::fs::read(dir.join("dashboards.json")).unwrap();
+        let workflow_before = std::fs::read(dir.join("workflows.json")).unwrap();
+        let history_before = retained_reports::report_history_files(&dir);
+        retained_reports::check_mounted_integer_archive(open(), &target, &id);
+        assert_eq!(std::fs::read(&db).unwrap(), db_before);
+        assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board_before);
+        assert_eq!(std::fs::read(dir.join("workflows.json")).unwrap(), workflow_before);
+        assert_eq!(retained_reports::report_history_files(&dir), history_before);
+    }
     assert!(matches!(act(&mut a,&target,Action::History),Outcome::History(v) if v.len()==1));
     let next = a
         .native_dashboard_integer_table_display_lease(&target)

@@ -260,8 +260,56 @@ fn report_wait(rt: &mut rune::Runtime<datazen_ui::AppState>, key: &str) {
     }
 }
 
+#[cfg(all(
+    target_os = "linux",
+    feature = "native-legacy-dashboard-report",
+    feature = "native-workflow-widget-run"
+))]
+pub(super) fn check_mounted_integer_archive(
+    adapter: LiveAdapter,
+    target: &datazen_ui_api::native_dashboard_integer_table::Target,
+    run: &str,
+) {
+    use rune::{Env, Runtime};
+    let mut rt = Runtime::new(
+        datazen_ui::start_shared_app_state(Some(Box::new(adapter))),
+        datazen_ui::view,
+        (1440.0, 900.0),
+        Env { system_dark: false, scale: 1.0 },
+    );
+    rt.poll = Some(datazen_ui::app_poll);
+    report_click(&mut rt, "rail-dashboards");
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    report_click(&mut rt, &format!("dashboard-integer-{}-history", target.widget));
+    report_wait(&mut rt, &format!("run-history-drawer-entry-{run}"));
+    report_wait(&mut rt, "dashboard-exact-cell-1-2");
+    let drawn = rt.elements();
+    let panel = drawn.iter().find(|element| {
+        !element.exiting && element.key.as_deref() == Some("run-history-drawer-panel")
+    }).expect("mounted archived drawer");
+    for (key, value) in [
+        ("dashboard-exact-cell-0-1", "NULL"),
+        ("dashboard-exact-cell-0-2", "9223372036854775807"),
+        ("dashboard-exact-cell-1-1", "-7.25"),
+        ("dashboard-exact-cell-1-2", "原始"),
+    ] {
+        let matches: Vec<_> = drawn.iter()
+            .filter(|element| !element.exiting && element.key.as_deref() == Some(key))
+            .collect();
+        assert_eq!(matches.len(), 1, "{key} must not also render on the tile");
+        assert!(matches[0].path.starts_with(&panel.path));
+        assert_eq!(matches[0].text.as_deref(), Some(value));
+    }
+    let lease = rt.state.desktop.native_dashboard_integer_table_display_lease(target)
+        .expect("the displayed rows came through the real retained guard");
+    assert!(rt.state.desktop.native_dashboard_integer_table_display_current(target, &lease));
+    report_click(&mut rt, "run-history-drawer-close");
+    assert!(rt.find("dashboard-exact-data-grid").is_none());
+    assert!(!rt.state.desktop.native_dashboard_integer_table_display_current(target, &lease));
+}
+
 #[cfg(target_os = "linux")]
-fn report_history_files(dir: &std::path::Path) -> [Option<Vec<u8>>; 3] {
+pub(super) fn report_history_files(dir: &std::path::Path) -> [Option<Vec<u8>>; 3] {
     [
         "query-history.json",
         "workflow-run-history.json",
