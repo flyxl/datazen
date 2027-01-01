@@ -8,7 +8,7 @@ import os
 tool = Path(__file__).resolve().parent
 root = Path(sp.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip())
 os.chdir(root)
-base = '3ce27c4cf1d84862002c5a81d0bbaa983931fa4a'
+base = '203a769a745cbcb7d07b7405942571009374ea84'
 crates = ['datazen-ui', 'datazen-ui-api', 'datazen-rune-host']
 def git(*args):
     return sp.check_output(['git', *args])

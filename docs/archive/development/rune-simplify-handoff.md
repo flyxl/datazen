@@ -12,7 +12,7 @@ git switch refactor/rune-simplify
 git pull --ff-only origin refactor/rune-simplify
 git submodule update --init --recursive vendor/rune
 git -C vendor/rune rev-parse HEAD
-git cat-file -e '3ce27c4cf1^{commit}'
+git cat-file -e '203a769a^{commit}'
 python3 scripts/rune-loc/audit.py
 cargo build --locked -p datazen-rune-host --bin datazen-native
 ```
@@ -21,7 +21,7 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 272 轮 | 第 271 轮 | 第 270 轮 |
+| 范围 | 203a769a | 第 272 轮 | 第 271 轮 | 第 270 轮 |
 |---|---:|---:|---:|---:|
 | datazen-ui | 318,427 | 219,131 | 219,137 | 219,152 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
@@ -33,9 +33,9 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
 
-## 第 272.5 次修复：误提交的 core dump
+## 第 272.5 次修复：误提交的 core dump（含历史重写）
 
-`crates/datazen-ui/core`（16.9MB）在第 262 轮提交 `b25ee3252` 中被 `git add -A` 误扫入并推送。根因：core 清理一直是仓库根目录的 `rm -f core`，而测试在子目录崩溃时把 core 落在 `crates/datazen-ui/` 下；提交前 `git status` 检查只看了前几行。**修正后的纪律**：(a) 清理用 `find . -maxdepth 4 -name 'core*' -size +1M -delete`（不限根目录）；(b) 提交前查看**完整** `git status --short`（不许截断）；(c) `git ls-files | grep -E 'core$'` 作为提交前最后一道检查。本提交从索引与工作树删除该文件；历史中该 blob 仍存在（约 11 个已推送提交），是否重写历史由用户决定。
+`crates/datazen-ui/core`（16.9MB）在第 262 轮提交 `b25ee3252` 中被 `git add -A` 误扫入并推送。根因：core 清理一直是仓库根目录的 `rm -f core`，而测试在子目录崩溃时把 core 落在 `crates/datazen-ui/` 下；提交前 `git status` 检查只看了前几行。**修正后的纪律**：(a) 清理用 `find . -maxdepth 4 -name 'core*' -size +1M -delete`（不限根目录）；(b) 提交前查看**完整** `git status --short`（不许截断）；(c) `git ls-files | grep -E 'core$'` 作为提交前最后一道检查。应用户裁决，随后用 `git filter-repo` 从全部历史中清除了该文件并 force-push：`b25ee3252` 起的提交哈希全部改变（文档中此前引用的旧哈希如 `3ce27c4cf1` 已过时）；审计基线提交的新哈希为 `203a769a`（`audit.py` 与本表已同步更新，基线树逐字节等价——重写后 audit 仍复现 472,278 基线）。
 
 ## 第 272 轮完成的工作
 
