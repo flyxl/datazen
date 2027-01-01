@@ -185,3 +185,6 @@ mod tests {
         assert!(runtime_rules::match_name_pattern(&pattern, "É"));
     }
 }
+
+#[cfg(test)]
+mod preview_contract_tests;
