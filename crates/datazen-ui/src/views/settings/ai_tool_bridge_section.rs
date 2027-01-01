@@ -14,15 +14,13 @@
 //!   null answer is an empty list) and a failure through
 //!   [`AiToolBridgeSectionState::note_workflow_error`]
 //!   (`toErrorMessage`, the red line). The wapp list is the host's own
-//!   store, passed as [`BridgeWappVm`] rows (id, name, enabled, the
+//!   store, passed as [`WappSummary`] rows (id, name, enabled, the
 //!   manifest's `aiTools` — the only fields this section reads of
 //!   `WappSummary`).
 //! - `bridgePlugins` (wapps with at least one declared AI tool) is this
 //!   section's own filter, kept here.
-//! - The toggles' set logic is [`toggle_tool_id`]: enable = remove-then-
-//!   append (deduped, latest position), disable = remove. The host
-//!   applies it to `settings.aiPluginToolIds` /
-//!   `aiWorkflowToolIds` through the section's callbacks.
+//! - The host alone merges and persists both tool allowlists; the view
+//!   sends only the requested id and enabled value.
 //! - The plugin hint: enabled wapps spell `{id} · {tool list}` with each
 //!   read-only tool suffixed ` (read-only)`; a disabled wapp says
 //!   请先启用该插件 (`settings.ai.toolsPluginDisabled`) and its row is
@@ -46,30 +44,12 @@
 //! `<key>-workflows-empty`, and the error line `<key>-error`.
 
 use crate::ui::prelude::*;
+use datazen_ui_api::types::wapp::WappSummary;
 use std::rc::Rc;
 
 use crate::icons::{ICON_BOT, ICON_WORKFLOWS};
 use crate::views::settings::ai_settings_section::section_title;
 use crate::views::settings::settings_ui::{toggle_row, ToggleRow as ToggleRowSpec};
-
-/// One bridge-eligible wapp row (the `WappSummary` fields this section
-/// reads: the manifest's AI tools decide eligibility, `enabled` decides
-/// whether the row can toggle).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BridgeWappVm {
-    pub id: String,
-    pub name: String,
-    pub enabled: bool,
-    pub ai_tools: Vec<BridgeAiToolVm>,
-}
-
-/// One declared AI tool (`WappAiToolSummary`'s name + readOnly — the
-/// hint's currency).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BridgeAiToolVm {
-    pub name: String,
-    pub read_only: bool,
-}
 
 /// One workflow row (`WorkflowListItem`'s id/name/description — the
 /// section's whole read of it).
@@ -78,20 +58,6 @@ pub struct BridgeWorkflowVm {
     pub id: String,
     pub name: String,
     pub description: String,
-}
-
-/// The toggle's set logic: enable = remove-then-append (deduped, the id
-/// moves to the end), disable = remove.
-pub fn toggle_tool_id(ids: &[String], id: &str, enabled: bool) -> Vec<String> {
-    let mut next: Vec<String> = ids
-        .iter()
-        .filter(|existing| existing.as_str() != id)
-        .cloned()
-        .collect();
-    if enabled {
-        next.push(id.to_owned());
-    }
-    next
 }
 
 /// The section's own state: the workflow list and its load error.
@@ -123,6 +89,11 @@ impl AiToolBridgeSectionState {
         self.workflow_error = None;
     }
 
+    /// A successful write renews the allowlist, not the workflow catalog.
+    pub(crate) fn clear_workflow_error(&mut self) {
+        self.workflow_error = None;
+    }
+
     /// `workflowList`'s rejection (`toErrorMessage`): the red line; the
     /// rows stay whatever they were.
     pub fn note_workflow_error(&mut self, message: String) {
@@ -136,7 +107,7 @@ pub struct AiToolBridgeSection<'a, S: 'static> {
     state: &'a AiToolBridgeSectionState,
     /// The host's wapp rows; the bridge filter (`aiTools` non-empty) is
     /// applied here.
-    wapps: &'a [BridgeWappVm],
+    wapps: &'a [WappSummary],
     /// `settings.aiPluginToolIds ?? []`.
     plugin_ids: &'a [String],
     /// `settings.aiWorkflowToolIds ?? []`.
@@ -148,7 +119,7 @@ pub struct AiToolBridgeSection<'a, S: 'static> {
 impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
     pub fn new(
         state: &'a AiToolBridgeSectionState,
-        wapps: &'a [BridgeWappVm],
+        wapps: &'a [WappSummary],
         plugin_ids: &'a [String],
         workflow_ids: &'a [String],
     ) -> Self {
@@ -164,11 +135,9 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// A plugin switch's press (the host applies [`toggle_tool_id`] to
-        /// `aiPluginToolIds`).
+        /// A plugin switch requests a change to the host-owned allowlist.
         on_toggle_plugin(&mut S, String, bool);
-        /// A workflow switch's press (the host applies [`toggle_tool_id`] to
-        /// `aiWorkflowToolIds`).
+        /// A workflow switch requests a change to the host-owned allowlist.
         on_toggle_workflow(&mut S, String, bool);
     }
 
@@ -200,12 +169,15 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 )),
         );
 
-        let bridge_plugins: Vec<&BridgeWappVm> = self
+        let mut bridge_plugins = self
             .wapps
             .iter()
-            .filter(|wapp| !wapp.ai_tools.is_empty())
-            .collect();
-        if bridge_plugins.is_empty() {
+            .filter_map(|wapp| {
+                let tools = wapp.ai_tools.as_deref().filter(|tools| !tools.is_empty())?;
+                Some((wapp, tools))
+            })
+            .peekable();
+        if bridge_plugins.peek().is_none() {
             card = card.child(
                 k.muted_text(
                     t("settings.ai.toolsNoPlugins").to_owned(),
@@ -214,21 +186,20 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
                 .key(format!("{key}-plugins-empty")),
             );
         } else {
-            for wapp in bridge_plugins {
+            for (wapp, tools) in bridge_plugins {
                 let enabled = self.plugin_ids.iter().any(|id| id == &wapp.id);
                 let hint = if wapp.enabled {
-                    let tools: Vec<String> = wapp
-                        .ai_tools
-                        .iter()
-                        .map(|tool| {
-                            if tool.read_only {
-                                format!("{} (read-only)", tool.name)
-                            } else {
-                                tool.name.clone()
-                            }
-                        })
-                        .collect();
-                    format!("{} · {}", wapp.id, tools.join(", "))
+                    let mut hint = format!("{} · ", wapp.id);
+                    for (index, tool) in tools.iter().enumerate() {
+                        if index != 0 {
+                            hint.push_str(", ");
+                        }
+                        hint.push_str(&tool.name);
+                        if tool.read_only {
+                            hint.push_str(" (read-only)");
+                        }
+                    }
+                    hint
                 } else {
                     t("settings.ai.toolsPluginDisabled").to_owned()
                 };
@@ -309,3 +280,6 @@ impl<'a, S: 'static> AiToolBridgeSection<'a, S> {
         section.child(card)
     }
 }
+
+#[cfg(test)]
+mod tests;

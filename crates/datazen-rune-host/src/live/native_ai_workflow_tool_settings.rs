@@ -11,13 +11,15 @@ use super::LiveAdapter;
 const FAILURE: &str = "Could not update the AI tool selection.";
 
 pub(super) fn read(adapter: &LiveAdapter) -> Result<NativeAiToolBridgeSettings, String> {
-    let document = adapter
-        .settings_document
-        .lock()
-        .map_err(|_| FAILURE.to_owned())?
-        .clone();
-    let plugins = read_plugins(adapter)?;
-    Ok(settings(&document, plugins))
+    let mut snapshot = {
+        let document = adapter
+            .settings_document
+            .lock()
+            .map_err(|_| FAILURE.to_owned())?;
+        settings(&document, Vec::new())
+    };
+    snapshot.plugins = read_plugins(adapter)?;
+    Ok(snapshot)
 }
 
 pub(super) fn set(
@@ -71,7 +73,7 @@ fn update_selection(
     );
     let stored = repository
         .update_strict(|object| {
-            let mut ids = selection_ids(&Value::Object(object.clone()), key);
+            let mut ids = selection_ids(Some(object), key);
             ids.retain(|existing| existing != id);
             if enabled {
                 ids.push(id.to_owned());
@@ -104,15 +106,14 @@ fn validate_id(id: &str) -> Result<&str, String> {
 
 fn settings(document: &Value, plugins: Vec<WappSummary>) -> NativeAiToolBridgeSettings {
     NativeAiToolBridgeSettings {
-        plugin_ids: selection_ids(document, "aiPluginToolIds"),
+        plugin_ids: selection_ids(document.as_object(), "aiPluginToolIds"),
         plugins,
-        workflow_ids: selection_ids(document, "aiWorkflowToolIds"),
+        workflow_ids: selection_ids(document.as_object(), "aiWorkflowToolIds"),
     }
 }
 
-fn selection_ids(document: &Value, key: &str) -> Vec<String> {
+fn selection_ids(document: Option<&serde_json::Map<String, Value>>, key: &str) -> Vec<String> {
     let Some(rows) = document
-        .as_object()
         .and_then(|object| object.get(key))
         .and_then(Value::as_array)
     else {

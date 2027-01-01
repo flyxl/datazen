@@ -1,6 +1,6 @@
 use super::{read, set, set_plugin};
-use crate::store::FileConnectionRepository;
 use crate::LiveAdapter;
+use crate::store::FileConnectionRepository;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep};
 use std::path::Path;
 use std::sync::Arc;
@@ -55,10 +55,12 @@ fn selection_merges_settings_and_survives_a_fresh_adapter() {
     )
     .unwrap_or_else(|error| panic!("seed isolated settings: {error}"));
 
-    assert!(read(&host)
-        .expect("default workflow settings")
-        .workflow_ids
-        .is_empty());
+    assert!(
+        read(&host)
+            .expect("default workflow settings")
+            .workflow_ids
+            .is_empty()
+    );
     let saved = set(&mut host, "daily-read", true).expect("enable visible workflow");
     assert_eq!(saved.workflow_ids, vec!["daily-read"]);
     let document: serde_json::Value = serde_json::from_slice(
@@ -145,4 +147,44 @@ fn plugin_selection_requires_an_enabled_declared_command_tool_and_persists() {
     let settings = read(&reopened).expect("read bridge settings after reopen");
     assert_eq!(settings.plugin_ids, vec!["acme.demo"]);
     assert_eq!(settings.plugins[0].ai_tools.as_ref().map(Vec::len), Some(1));
+}
+
+#[test]
+fn actual_tool_selection_dedups_appends_and_preserves_other_ids_and_fields() {
+    let directory = tempfile::tempdir().expect("isolated settings directory");
+    let path = crate::settings::settings_path(directory.path());
+    std::fs::write(
+        &path,
+        br#"{
+        "aiWorkflowToolIds":["a","b","b","unknown-retain",7,""],
+        "aiPluginToolIds":["other-plugin"],
+        "future":{"opaque":[1,2,3]}
+    }"#,
+    )
+    .expect("seed disposable settings");
+    let mut host = adapter(directory.path());
+    let scope = crate::dashboards::host_scope();
+    for id in ["a", "b", "c"] {
+        let mut definition = workflow(id);
+        definition.name = format!("Fixture workflow {id}");
+        futures_executor::block_on(host.workflows.save(&scope, &definition))
+            .expect("save disposable workflow");
+    }
+    for (id, enabled, expected) in [
+        ("c", true, vec!["a", "b", "unknown-retain", "c"]),
+        ("a", true, vec!["b", "unknown-retain", "c", "a"]),
+        ("a", false, vec!["b", "unknown-retain", "c"]),
+        ("a", false, vec!["b", "unknown-retain", "c"]),
+    ] {
+        let saved = set(&mut host, id, enabled).expect("authorized visible workflow");
+        assert_eq!(saved.workflow_ids, expected);
+        assert_eq!(saved.plugin_ids, vec!["other-plugin"]);
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(raw["aiWorkflowToolIds"], serde_json::json!(expected));
+        assert_eq!(raw["future"], serde_json::json!({"opaque":[1,2,3]}));
+    }
+    let before = std::fs::read(&path).unwrap();
+    assert!(set(&mut host, "missing-workflow", true).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }

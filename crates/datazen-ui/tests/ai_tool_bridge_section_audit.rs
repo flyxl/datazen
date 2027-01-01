@@ -11,22 +11,33 @@
 use rune::{col, El, Env, Runtime};
 
 use datazen_ui::views::ai_tool_bridge_section::{
-    toggle_tool_id, AiToolBridgeSection, AiToolBridgeSectionState, BridgeAiToolVm, BridgeWappVm,
-    BridgeWorkflowVm,
+    AiToolBridgeSection, AiToolBridgeSectionState, BridgeWorkflowVm,
 };
+use datazen_ui_api::types::wapp::{WappAiToolSummary, WappSummary};
 
-fn wapp(id: &str, name: &str, enabled: bool, tools: &[(&str, bool)]) -> BridgeWappVm {
-    BridgeWappVm {
+fn wapp(id: &str, name: &str, enabled: bool, tools: &[(&str, bool)]) -> WappSummary {
+    WappSummary {
         id: id.to_owned(),
         name: name.to_owned(),
+        version: "1.0.0".to_owned(),
+        api_version: 2,
+        author: None,
+        description: Some("fixture manifest description not shown here".into()),
+        icon: None,
         enabled,
-        ai_tools: tools
-            .iter()
-            .map(|(name, read_only)| BridgeAiToolVm {
-                name: name.to_string(),
-                read_only: *read_only,
-            })
-            .collect(),
+        permissions: Vec::new(),
+        pages: Vec::new(),
+        themes: Vec::new(),
+        ai_tools: Some(
+            tools
+                .iter()
+                .map(|(name, read_only)| WappAiToolSummary {
+                    name: name.to_string(),
+                    description: Some("fixture tool description not shown here".into()),
+                    read_only: *read_only,
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -41,7 +52,7 @@ fn workflow(id: &str, name: &str, description: &str) -> BridgeWorkflowVm {
 #[derive(Clone)]
 struct AuditState {
     bridge: AiToolBridgeSectionState,
-    wapps: Vec<BridgeWappVm>,
+    wapps: Vec<WappSummary>,
     plugin_ids: Vec<String>,
     workflow_ids: Vec<String>,
     dark: bool,
@@ -68,11 +79,9 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     let section =
         AiToolBridgeSection::<AuditState>::new(&s.bridge, &s.wapps, &s.plugin_ids, &s.workflow_ids)
             .on_toggle_plugin(|s: &mut AuditState, id: String, enabled: bool| {
-                s.plugin_ids = toggle_tool_id(&s.plugin_ids, &id, enabled);
                 s.plugin_toggles.push((id, enabled));
             })
             .on_toggle_workflow(|s: &mut AuditState, id: String, enabled: bool| {
-                s.workflow_ids = toggle_tool_id(&s.workflow_ids, &id, enabled);
                 s.workflow_toggles.push((id, enabled));
             })
             .build(s.dark, &mut layer);
@@ -124,21 +133,9 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
     settle(rt);
 }
 
-// ---- the toggle's set logic (the handlers' whole body) -----------------------
-
-#[test]
-fn toggle_tool_id_enables_by_deduped_append() {
-    let ids: Vec<String> = ["a", "b"].iter().map(|s| s.to_string()).collect();
-    // Enable a new id: appended at the end.
-    assert_eq!(toggle_tool_id(&ids, "c", true), vec!["a", "b", "c"]);
-    // Enable an existing id: deduped, moved to the end.
-    assert_eq!(toggle_tool_id(&ids, "a", true), vec!["b", "a"]);
-    // Disable: removed wherever it sat.
-    assert_eq!(toggle_tool_id(&ids, "a", false), vec!["b"]);
-    assert_eq!(toggle_tool_id(&ids, "c", false), vec!["a", "b"]);
-    // A no-op disable stays a no-op.
-    assert_eq!(toggle_tool_id(&[], "a", false), Vec::<String>::new());
-}
+// The authoritative host owns merging, deduping and persisting allowlists.
+// Its actual repository journey tests cover those semantics. This view fixture
+// records requests and only installs explicit synthetic host receipts.
 
 // ---- the bridge filter and the rows ------------------------------------------
 
@@ -150,6 +147,10 @@ fn only_wapps_with_tools_render_plugin_rows() {
     scene.wapps = vec![
         wapp("with-tools", "Query helper", true, &[("run_query", true)]),
         wapp("no-tools", "Plain wapp", true, &[]),
+        WappSummary {
+            ai_tools: None,
+            ..wapp("no-declaration", "No declaration", true, &[])
+        },
         wapp("disabled-tools", "Sleepy", false, &[("dream", false)]),
     ];
     let rt = rt(scene);
@@ -160,6 +161,7 @@ fn only_wapps_with_tools_render_plugin_rows() {
         !has(&rt, "ai-plugin-tool-no-tools"),
         "no declared tools, no row"
     );
+    assert!(!has(&rt, "ai-plugin-tool-no-declaration"));
     assert!(!has(&rt, "ai-tool-bridge-section-plugins-empty"));
 }
 
@@ -189,14 +191,24 @@ fn plugin_presses_toggle_the_setting() {
     scene.wapps = vec![wapp("w1", "Helper", true, &[("run_query", true)])];
     let mut rt = rt(scene);
     press(&mut rt, "ai-plugin-tool-w1-switch");
-    let state = rt.state.clone();
-    assert_eq!(state.plugin_ids, vec!["w1".to_owned()]);
-    assert_eq!(state.plugin_toggles, vec![("w1".to_owned(), true)]);
-    // Press again: off.
+    assert!(
+        rt.state.plugin_ids.is_empty(),
+        "a press alone is not persistence"
+    );
+    assert_eq!(rt.state.plugin_toggles, vec![("w1".to_owned(), true)]);
+    rt.state.plugin_ids = vec!["w1".into()]; // verified host receipt
+    rt.invalidate();
+    settle(&mut rt);
     press(&mut rt, "ai-plugin-tool-w1-switch");
-    let state = rt.state.clone();
-    assert!(state.plugin_ids.is_empty());
-    assert_eq!(state.plugin_toggles.last(), Some(&("w1".to_owned(), false)));
+    assert_eq!(rt.state.plugin_ids, vec!["w1"]);
+    assert_eq!(
+        rt.state.plugin_toggles.last(),
+        Some(&("w1".to_owned(), false))
+    );
+    rt.state.plugin_ids.clear(); // host's subsequent receipt
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(rt.state.plugin_ids.is_empty());
 }
 
 /// Workflow rows: press toggles `aiWorkflowToolIds`; the empty line
@@ -214,16 +226,21 @@ fn workflow_rows_toggle_and_fall_back() {
     assert!(has(&rt, "ai-workflow-tool-wf-2"));
     assert!(!has(&rt, "ai-tool-bridge-section-workflows-empty"));
     press(&mut rt, "ai-workflow-tool-wf-1-switch");
-    let state = rt.state.clone();
-    assert_eq!(state.workflow_ids, vec!["wf-1".to_owned()]);
-    assert_eq!(state.workflow_toggles, vec![("wf-1".to_owned(), true)]);
+    assert!(rt.state.workflow_ids.is_empty());
+    assert_eq!(rt.state.workflow_toggles, vec![("wf-1".to_owned(), true)]);
+    rt.state.workflow_ids = vec!["wf-1".into()];
+    rt.invalidate();
+    settle(&mut rt);
     press(&mut rt, "ai-workflow-tool-wf-2-switch");
-    let state = rt.state.clone();
-    // Both switches are on: the list holds both ids (independent rows).
+    assert_eq!(rt.state.workflow_ids, vec!["wf-1"]);
     assert_eq!(
-        state.workflow_ids,
-        vec!["wf-1".to_owned(), "wf-2".to_owned()]
+        rt.state.workflow_toggles.last(),
+        Some(&("wf-2".to_owned(), true))
     );
+    rt.state.workflow_ids = vec!["wf-1".into(), "wf-2".into()];
+    rt.invalidate();
+    settle(&mut rt);
+    assert_eq!(rt.state.workflow_ids, vec!["wf-1", "wf-2"]);
 }
 
 /// The workflow load seam: a null answer is an empty list, a rejection
@@ -273,11 +290,31 @@ fn plugin_rows_use_the_shared_settings_hints() {
         ),
         wapp("w2", "Sleepy", false, &[("dream", false)]),
     ];
-    let rt = rt(scene);
+    let mut rt = rt(scene);
     assert!(has(&rt, "ai-plugin-tool-w1-hint-tooltip-trigger"));
     assert!(has(&rt, "ai-plugin-tool-w2-hint-tooltip-trigger"));
     assert!(has(&rt, "ai-plugin-tool-w1-switch"));
     assert!(has(&rt, "ai-plugin-tool-w2-switch"));
+    let elements = rt.elements();
+    assert!(elements
+        .iter()
+        .any(|el| el.help.as_deref() == Some("w1 · run_query (read-only), list")));
+    assert!(elements
+        .iter()
+        .any(|el| el.help.as_deref() == Some("请先启用该插件。")));
+    assert!(elements.iter().all(|el| [
+        el.text.as_deref(),
+        el.help.as_deref(),
+        el.description.as_deref()
+    ]
+    .into_iter()
+    .flatten()
+    .all(|text| !text.contains("description not shown here"))));
+    press(&mut rt, "ai-plugin-tool-w2-switch");
+    assert!(
+        rt.state.plugin_toggles.is_empty(),
+        "disabled wapp cannot request a write"
+    );
 }
 
 /// A stored id renders checked (absent from the list = unchecked).
@@ -289,5 +326,6 @@ fn stored_ids_render_checked() {
     let mut rt = rt(scene);
     // Pressing the checked row flips it off.
     press(&mut rt, "ai-plugin-tool-w1-switch");
-    assert!(rt.state.plugin_ids.is_empty());
+    assert_eq!(rt.state.plugin_ids, vec!["w1"]);
+    assert_eq!(rt.state.plugin_toggles, vec![("w1".to_owned(), false)]);
 }

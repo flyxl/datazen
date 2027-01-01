@@ -1,9 +1,9 @@
 //! Native host wiring for the shared AI workflow-tool settings section.
 
-use datazen_ui_api::{native_ai_profiles::NativeAiToolBridgeSettings, types::wapp::WappSummary};
+use datazen_ui_api::native_ai_profiles::NativeAiToolBridgeSettings;
 
 use super::super::ai_tool_bridge_section::{
-    AiToolBridgeSection, AiToolBridgeSectionState, BridgeAiToolVm, BridgeWappVm, BridgeWorkflowVm,
+    AiToolBridgeSection, AiToolBridgeSectionState, BridgeWorkflowVm,
 };
 use crate::AppState;
 
@@ -11,28 +11,6 @@ use crate::AppState;
 pub(super) struct Panel {
     section: AiToolBridgeSectionState,
     settings: NativeAiToolBridgeSettings,
-    wapps: Vec<BridgeWappVm>,
-}
-
-fn bridge_wapps(plugins: &[WappSummary]) -> Vec<BridgeWappVm> {
-    plugins
-        .iter()
-        .map(|wapp| BridgeWappVm {
-            id: wapp.id.clone(),
-            name: wapp.name.clone(),
-            enabled: wapp.enabled,
-            ai_tools: wapp
-                .ai_tools
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .map(|tool| BridgeAiToolVm {
-                    name: tool.name.clone(),
-                    read_only: tool.read_only,
-                })
-                .collect(),
-        })
-        .collect()
 }
 
 pub(super) fn refresh(state: &mut AppState) -> bool {
@@ -49,14 +27,9 @@ pub(super) fn refresh(state: &mut AppState) -> bool {
     let panel = &mut state.native_ai_profiles.tool_bridge;
     let mut changed = false;
 
-    if let Ok(settings) = &settings {
-        if panel.settings != *settings {
-            panel.settings = settings.clone();
-            changed = true;
-        }
-        let wapps = bridge_wapps(&settings.plugins);
-        if panel.wapps != wapps {
-            panel.wapps = wapps;
+    if let Ok(settings) = settings {
+        if panel.settings != settings {
+            panel.settings = settings;
             changed = true;
         }
     }
@@ -92,7 +65,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
     let panel = &state.native_ai_profiles.tool_bridge;
     let section = AiToolBridgeSection::new(
         &panel.section,
-        &panel.wapps,
+        &panel.settings.plugins,
         &panel.settings.plugin_ids,
         &panel.settings.workflow_ids,
     )
@@ -102,7 +75,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
         }
         match state.desktop.set_native_ai_plugin_tool(&id, enabled) {
             Ok(settings) => {
-                state.native_ai_profiles.tool_bridge.wapps = bridge_wapps(&settings.plugins);
                 state.native_ai_profiles.tool_bridge.settings = settings;
             }
             Err(error) => {
@@ -111,7 +83,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
                     .native_ai_profiles
                     .tool_bridge
                     .section
-                    .note_workflow_error(error.clone());
+                    .note_workflow_error(error);
             }
         }
     })
@@ -121,19 +93,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
         }
         match state.desktop.set_native_ai_workflow_tool(&id, enabled) {
             Ok(settings) => {
-                state.native_ai_profiles.tool_bridge.wapps = bridge_wapps(&settings.plugins);
                 state.native_ai_profiles.tool_bridge.settings = settings;
-                let rows = state
-                    .native_ai_profiles
-                    .tool_bridge
-                    .section
-                    .workflows()
-                    .to_vec();
                 state
                     .native_ai_profiles
                     .tool_bridge
                     .section
-                    .note_workflow_rows(Some(rows));
+                    .clear_workflow_error();
             }
             Err(error) => {
                 state.settings_error = Some(error.clone());
@@ -141,10 +106,14 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<rune::El>) -> O
                     .native_ai_profiles
                     .tool_bridge
                     .section
-                    .note_workflow_error(error.clone());
+                    .note_workflow_error(error);
             }
         }
     })
     .build(dark, layer);
     Some(section)
 }
+
+#[cfg(test)]
+#[path = "native_ai_tool_bridge_tests.rs"]
+mod tests;
