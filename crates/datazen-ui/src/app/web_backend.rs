@@ -11,6 +11,7 @@ use datazen_ui_api::{
     QueryExecutionStats, TablePage,
 };
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
+use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
@@ -20,7 +21,7 @@ use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
 mod tables;
-use tables::{display_cell, Read, TableSession, INVALID_CATALOG};
+use tables::{accept_opening, display_cell, Read, TableSession, INVALID_CATALOG};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
 
@@ -160,6 +161,40 @@ fn reply_text(reply: JsValue) -> Result<String, String> {
     reply
         .as_string()
         .ok_or_else(|| "The browser did not return a server response.".into())
+}
+
+fn catalog_blocks(value: JsValue) -> Result<impl Iterator<Item = Result<Vec<u8>, String>>, String> {
+    let chunks = value.dyn_into::<Array>().map_err(|_| INVALID_CATALOG)?;
+    Ok((0..chunks.length()).map(move |index| {
+        chunks
+            .get(index)
+            .dyn_into::<Uint8Array>()
+            .map(|bytes| bytes.to_vec())
+            .map_err(|_| INVALID_CATALOG.into())
+    }))
+}
+
+fn decode_opening(
+    reply: JsValue,
+    connection: String,
+    generation: u32,
+) -> Result<(TableSession, datazen_ui_api::Catalog, Vec<String>), String> {
+    let fields = reply.dyn_into::<Array>().map_err(|_| INVALID_CATALOG)?;
+    if fields.length() != 5 {
+        return Err(INVALID_CATALOG.into());
+    }
+    let scope = fields.get(0).as_string().ok_or(INVALID_CATALOG)?;
+    let driver = fields.get(1).as_string().ok_or(INVALID_CATALOG)?;
+    let default = fields.get(2);
+    let default = if default.is_null() { None } else {
+        Some(default.as_string().ok_or(INVALID_CATALOG)?)
+    };
+    let databases = fields.get(3).dyn_into::<Array>().map_err(|_| INVALID_CATALOG)?;
+    let databases = databases.iter().map(|name| name.as_string().ok_or_else(|| INVALID_CATALOG.to_owned()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let catalog = fields.get(4);
+    let catalog = if catalog.is_null() { None } else { Some(catalog_blocks(catalog)?) };
+    TableSession::from_raw_open(connection, generation, scope, driver, default, databases, catalog)
 }
 
 fn browser_error(value: JsValue) -> String {
@@ -430,16 +465,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         spawn_local(async move {
             let reply = call(&dispatch, "readDatabaseCatalog", &argument)
                 .await
-                .and_then(|value| value.dyn_into::<Array>().map_err(|_| INVALID_CATALOG.into()))
-                .map(|chunks| {
-                    (0..chunks.length()).map(move |index| {
-                        chunks
-                            .get(index)
-                            .dyn_into::<Uint8Array>()
-                            .map(|bytes| bytes.to_vec())
-                            .map_err(|_| INVALID_CATALOG.into())
-                    })
-                });
+                .and_then(catalog_blocks);
             let result = mailbox.tables.borrow_mut().as_mut().and_then(|tables| {
                 tables.finish_catalog(&connection, generation, &database, reply)
             });
@@ -594,15 +620,39 @@ impl DesktopAdapter for WebAdapter {
         match job {
             AdapterJob::OpenConnection { generation, id } => {
                 self.mailbox.latest_open.set(Some(generation));
+                let dispatch = self.dispatch.clone();
                 let mailbox = self.mailbox.clone();
-                self.enqueue("openConnection", id.clone(), move |result| {
+                spawn_local(async move {
+                    let candidate = Rc::new(RefCell::new(None));
+                    let callback_candidate = Rc::clone(&candidate);
+                    let callback_mailbox = Rc::clone(&mailbox);
+                    let callback_id = id.clone();
+                    let validator = Closure::wrap(Box::new(move |reply: JsValue| {
+                        let Ok(mut receipt) = callback_candidate.try_borrow_mut() else {
+                            return false;
+                        };
+                        accept_opening(
+                            || callback_mailbox.latest_open.get() == Some(generation),
+                            &mut receipt,
+                            || decode_opening(reply, callback_id.clone(), generation),
+                        )
+                    }) as Box<dyn FnMut(JsValue) -> bool>);
+                    let argument = Array::of2(&id.clone().into(), validator.as_ref());
+                    let result = call(&dispatch, "openConnection", &argument).await;
+                    drop(validator);
                     if mailbox.latest_open.get() != Some(generation) {
-                        return None;
+                        return;
                     }
-                    let catalog = result
-                        .and_then(reply_text)
-                        .and_then(|reply| TableSession::parse(&reply, id.clone(), generation));
-                    Some(match catalog {
+                    let decoded = candidate.borrow_mut().take();
+                    let catalog = match (decoded, result) {
+                        // JS may report that releasing the rejected candidate
+                        // was not confirmed; do not hide that behind decode failure.
+                        (_, Err(error)) | (Some(Err(error)), _) => Err(error),
+                        (Some(Ok(parts)), Ok(scope))
+                            if scope.as_string().as_deref() == Some(parts.0.routing_scope()) => Ok(parts),
+                        _ => Err(INVALID_CATALOG.into()),
+                    };
+                    mailbox.push(match catalog {
                         Ok((tables, catalog, unloaded_databases)) => {
                             mailbox.tables.replace(Some(tables));
                             AdapterDelivery::ConnectionOpenedDeferred {
@@ -617,7 +667,7 @@ impl DesktopAdapter for WebAdapter {
                             id,
                             catalog: Err(error),
                         },
-                    })
+                    });
                 });
             }
             AdapterJob::ReadTable {

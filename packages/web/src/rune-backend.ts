@@ -146,57 +146,49 @@ async function* catalogCommandChunks(
   yield* readChunks(client, execution);
 }
 
-async function readCatalogCommand(
-  client: BackendClient,
-  profile: ConnectionBinding,
-  database: string | null,
-  call: CommandCall,
-) {
+async function readDatabaseNames(client: BackendClient, profile: ProfileView): Promise<string[]> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  for await (const bytes of catalogCommandChunks(client, profile, database, call)) {
-    // DB names and the initial connection handoff still need JS validation.
-    // Lazy catalog and SQL/table rows now go directly to their Rust decoder.
+  for await (const bytes of catalogCommandChunks(client, profile, null, {
+    command: 'list_databases',
+    input: {},
+  })) {
     let chunk: { output?: { kind?: string; data?: unknown } };
     try {
       chunk = JSON.parse(decoder.decode(bytes));
     } catch {
       throw new Error('The server returned an invalid database catalog.');
     }
-    if (chunk?.output?.kind === 'commandResult') return chunk.output.data;
+    if (chunk?.output?.kind !== 'commandResult') continue;
+    const databases = (chunk.output.data as { databases?: unknown } | null)?.databases;
+    if (
+      !Array.isArray(databases) ||
+      !databases.every((name) => typeof name === 'string' && name.length > 0) ||
+      new Set(databases).size !== databases.length
+    ) {
+      throw new Error('The server returned an invalid database list.');
+    }
+    return databases;
   }
   throw new Error('The server did not publish a database catalog.');
 }
 
-async function readDatabaseNames(client: BackendClient, profile: ProfileView): Promise<string[]> {
-  const listing = await readCatalogCommand(client, profile, null, {
-    command: 'list_databases',
-    input: {},
-  });
-  const databases = (listing as { databases?: unknown } | null)?.databases;
-  if (
-    !Array.isArray(databases) ||
-    !databases.every((name) => typeof name === 'string' && name.length > 0) ||
-    new Set(databases).size !== databases.length
-  ) {
-    throw new Error('The server returned an invalid database list.');
-  }
-  return databases;
-}
-
-function listCatalog(database: string): CommandCall {
-  return { command: 'list_catalog', input: { database, schema: null } };
-}
-
-async function readDatabaseCatalog(
+async function readDatabaseCatalogChunks(
   client: BackendClient,
   binding: ConnectionBinding,
   database: string,
-) {
-  const catalog = await readCatalogCommand(client, binding, database, listCatalog(database));
-  if ((catalog as { database?: unknown } | null)?.database !== database) {
-    throw new Error('The server returned a different database catalog.');
+): Promise<Uint8Array[]> {
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of catalogCommandChunks(client, binding, database, {
+    command: 'list_catalog',
+    input: { database, schema: null },
+  })) {
+    bytes += chunk.byteLength;
+    if (bytes > RESULT_ARTIFACT_BYTES)
+      throw new Error('The database catalog exceeds the result artifact budget.');
+    chunks.push(chunk);
   }
-  return catalog;
+  return chunks;
 }
 
 export function createRuneDispatch(
@@ -446,7 +438,10 @@ export function createRuneDispatch(
           }));
       }
       case 'openConnection': {
-        const profile = await readCurrentConnection(client, argument);
+        if (!Array.isArray(argument) || argument.length !== 2 || typeof argument[1] !== 'function')
+          throw new Error('Invalid Rune Web connection request.');
+        const [id, acceptOpening] = argument;
+        const profile = await readCurrentConnection(client, id);
         // A saved driver name is not a capability. Use only actual linked
         // metadata from this authorized fresh profile response. Older servers
         // that omit it cannot confirm the SQL workspace contract.
@@ -460,19 +455,23 @@ export function createRuneDispatch(
         const databases = await readDatabaseNames(client, profile);
         const session = await openLease(profile, profile.initialNamespace);
         const defaultDatabase = databaseOf(session);
-        let catalogs: unknown[] = [];
         try {
-          // Preserve the single-database landing. With multiple databases,
-          // the shared Navigator loads each catalog only when requested.
-          if (
+          // Rust validates the candidate before committing its lease. Keep an
+          // existing workspace untouched if decoding or the generation fails.
+          const catalog =
             defaultDatabase !== null &&
             databases.length === 1 &&
             databases[0] === defaultDatabase
-          ) {
-            catalogs = [await readDatabaseCatalog(client, session, defaultDatabase)];
-          }
+              ? await readDatabaseCatalogChunks(client, session, defaultDatabase)
+              : null;
+          const accepted = acceptOpening([
+            session.handle.dbSessionId, profile.driverId, defaultDatabase, databases, catalog,
+          ]);
+          if (accepted !== true)
+            throw new Error('Rune rejected the candidate database catalog.');
         } catch (error) {
-          await close(session);
+          if (!(await close(session)))
+            throw new Error('The candidate connection was rejected, but cleanup could not be confirmed.');
           throw error;
         }
         const previous = active;
@@ -487,14 +486,7 @@ export function createRuneDispatch(
           editors: new Map(),
         };
         if (previous) await closeWorkspace(previous);
-        return JSON.stringify({
-          dbSessionId: active.scope,
-          // The fresh profile's revision was checked by the opening lease.
-          driverId: profile.driverId,
-          defaultDatabase,
-          databases,
-          catalogs,
-        });
+        return active.scope;
       }
       case 'readDatabaseCatalog': {
         const session = active;
@@ -508,17 +500,7 @@ export function createRuneDispatch(
         ) {
           throw new Error('The database catalog session changed. Reopen the connection.');
         }
-        // The execution and chunk identities were already checked by the
-        // authorized transport. Let the existing Rust catalog owner decode
-        // the result once and verify its actual database against this request.
-        const chunks: Uint8Array[] = [];
-        let bytes = 0;
-        for await (const chunk of catalogCommandChunks(client, session, argument[1], listCatalog(argument[1]))) {
-          bytes += chunk.byteLength;
-          if (bytes > RESULT_ARTIFACT_BYTES)
-            throw new Error('The database catalog exceeds the result artifact budget.');
-          chunks.push(chunk);
-        }
+        const chunks = await readDatabaseCatalogChunks(client, session, argument[1]);
         if (active !== session)
           throw new Error('The database catalog session changed. Reopen the connection.');
         return chunks;

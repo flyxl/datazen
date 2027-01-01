@@ -14,8 +14,8 @@ pub(super) const INVALID_CATALOG: &str = "The server returned an invalid databas
 const INVALID_PAGE: &str = "The server returned an invalid table page.";
 const STALE: &str = "The selected table connection changed. Reopen the table.";
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(Deserialize))]
+#[cfg_attr(test, serde(rename_all = "camelCase"))]
 struct ConnectionReply {
     db_session_id: String,
     driver_id: String,
@@ -69,6 +69,25 @@ struct RelationReply {
     kind: TableType,
 }
 
+/// Accept at most one request-local receipt. A retired generation never
+/// invokes the decoder, so stale JS callbacks do not copy or install a catalog.
+pub(super) fn accept_opening<T>(
+    is_current: impl Fn() -> bool,
+    receipt: &mut Option<Result<T, String>>,
+    decode: impl FnOnce() -> Result<T, String>,
+) -> bool {
+    if !is_current() || receipt.is_some() {
+        return false;
+    }
+    let result = decode();
+    if !is_current() {
+        return false;
+    }
+    let accepted = result.is_ok();
+    *receipt = Some(result);
+    accepted
+}
+
 /// Only retain exact routing identities, not a second catalog/view-model copy.
 pub(super) struct TableSession {
     connection: String,
@@ -84,12 +103,47 @@ fn schema_label(relation: &RelationRef) -> &str {
 }
 
 impl TableSession {
+    #[cfg(test)]
     pub(super) fn parse(
         source: &str,
         connection: String,
         generation: u32,
     ) -> Result<(Self, Catalog, Vec<String>), String> {
         let reply: ConnectionReply = serde_json::from_str(source).map_err(|_| INVALID_CATALOG)?;
+        Self::from_reply(reply, connection, generation)
+    }
+
+    pub(super) fn from_raw_open(
+        connection: String,
+        generation: u32,
+        db_session_id: String,
+        driver_id: String,
+        default_database: Option<String>,
+        databases: Vec<String>,
+        chunks: Option<impl IntoIterator<Item = Result<Vec<u8>, String>>>,
+    ) -> Result<(Self, Catalog, Vec<String>), String> {
+        let expects_catalog = databases.len() == 1 && default_database.as_ref() == databases.first();
+        if expects_catalog != chunks.is_some() {
+            return Err(INVALID_CATALOG.into());
+        }
+        let catalog = chunks.map(decode_catalog_artifact).transpose()?;
+        if catalog.as_ref().is_some_and(|catalog| Some(&catalog.database) != default_database.as_ref()) {
+            return Err(INVALID_CATALOG.into());
+        }
+        Self::from_reply(ConnectionReply {
+            db_session_id,
+            driver_id,
+            default_database,
+            databases,
+            catalogs: catalog.into_iter().collect(),
+        }, connection, generation)
+    }
+
+    fn from_reply(
+        reply: ConnectionReply,
+        connection: String,
+        generation: u32,
+    ) -> Result<(Self, Catalog, Vec<String>), String> {
         if reply.db_session_id.is_empty() || reply.driver_id.is_empty() {
             return Err(INVALID_CATALOG.into());
         }
@@ -561,6 +615,59 @@ mod tests {
             .relations
             .iter()
             .any(|r| r.database == "b" && r.name == "t.with.dot"));
+    }
+
+    #[test]
+    fn initial_raw_candidate_validates_single_database_before_handoff() {
+        let open = |catalog: Option<[Result<Vec<u8>, String>; 1]>| {
+            TableSession::from_raw_open(
+                "target".into(), 17, "new-lease".into(), "sql".into(),
+                Some("main".into()), vec!["main".into()], catalog,
+            )
+        };
+        let raw = |database: &str| [Ok(json!({"output":{"kind":"commandResult","data":{
+            "database":database,"schemas":[database],"relations":[{"ref":{
+                "database":database,"schema":null,"name":"table.with.dot"},"kind":"table"
+            }]
+        }}}).to_string().into_bytes())];
+        assert!(open(None).is_err());
+        assert!(open(Some([Ok(b"bad JSON".to_vec())])).is_err());
+        assert!(open(Some(raw("other"))).is_err());
+        let (lease, catalog, unloaded) = open(Some(raw("main"))).unwrap();
+        assert_eq!(lease.routing_scope(), "new-lease");
+        assert_eq!(catalog.databases[0].schemas[0].tables, ["table.with.dot"]);
+        assert!(unloaded.is_empty());
+        let (lease, catalog, unloaded) =
+            TableSession::from_raw_open("target".into(), 17, "new-lease".into(), "sql".into(),
+                Some("main".into()), vec!["main".into(), "other".into()], None::<[Result<Vec<u8>,String>; 1]>)
+                .unwrap();
+        assert_eq!(lease.routing_scope(), "new-lease");
+        assert!(catalog.databases.iter().all(|database| database.schemas.is_empty()));
+        assert_eq!(unloaded, ["main", "other"]);
+    }
+
+    #[test]
+    fn opening_receipt_is_one_shot_and_never_installs_retired_or_reentrant_decode() {
+        use std::cell::Cell;
+        let current = Cell::new(false);
+        let mut slot = None;
+        assert!(!accept_opening(|| current.get(), &mut slot, || -> Result<u32,String> {
+            panic!("retired opening must not copy or decode")
+        }));
+        assert!(slot.is_none());
+        current.set(true);
+        assert!(!accept_opening(|| current.get(), &mut slot, || {
+            current.set(false);
+            Ok(17)
+        }));
+        assert!(slot.is_none(), "generation retired during decode");
+        current.set(true);
+        assert!(accept_opening(|| current.get(), &mut slot, || Ok(18)));
+        assert!(!accept_opening(|| current.get(), &mut slot, || panic!("one shot")));
+        assert_eq!(slot.take(), Some(Ok(18)));
+        assert!(!accept_opening(|| current.get(), &mut slot, || Err("invalid catalog".into())));
+        assert!(!accept_opening(|| current.get(), &mut slot, || panic!("failed receipt is terminal")));
+        assert_eq!(slot.take(), Some(Err("invalid catalog".into())));
     }
 
     #[test]

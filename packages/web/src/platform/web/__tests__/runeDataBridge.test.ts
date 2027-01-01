@@ -40,6 +40,30 @@ function queryRequest(
   return [generation, tab, scope, database, sql];
 }
 
+type Opening = {
+  dbSessionId: string; driverId: string; defaultDatabase: string | null;
+  databases: string[]; catalogs: any[];
+};
+async function openConnection(
+  dispatch: (operation: string, argument: unknown) => Promise<unknown>,
+  validate: (opening: Opening) => boolean = () => true,
+): Promise<Opening> {
+  let opened: Opening | undefined;
+  const scope = await dispatch('openConnection', ['profile-a', (fields: unknown[]) => {
+    expect(fields).toHaveLength(5);
+    const [dbSessionId, driverId, defaultDatabase, databases, rawCatalog] = fields as
+      [string, string, string | null, string[], Uint8Array[] | null];
+    const catalogs = rawCatalog === null ? [] : rawCatalog.map(block => {
+      expect(block).toBeInstanceOf(Uint8Array);
+      return JSON.parse(new TextDecoder().decode(block)).output.data;
+    });
+    opened = { dbSessionId, driverId, defaultDatabase, databases, catalogs };
+    return validate(opened);
+  }]);
+  expect(opened?.dbSessionId).toBe(scope);
+  return opened!;
+}
+
 function setup(
   failure?:
     | 'stale'
@@ -49,6 +73,7 @@ function setup(
     | 'deferredCatalog'
     | 'catalogOpaque'
     | 'catalogArtifactIndex'
+    | 'closeUnknown'
     | 'delayOpen'
     | 'wrongDatabase'
     | 'wrongOwner',
@@ -117,7 +142,7 @@ function setup(
       return Response.json({
         dbSessionId: sessionId,
         state: 'closed',
-        resourceRelease: 'confirmed',
+        resourceRelease: failure === 'closeUnknown' ? 'unknown' : 'confirmed',
       });
     }
     if (path === '/executions' || (sessionId && segments[3] === 'executions')) {
@@ -239,7 +264,7 @@ describe('Rune Web data adapter', () => {
   it('rejects a contradictory or disabled exact profile before any session or command', async () => {
     for (const returned of [{ ...profile, connectionId: 'foreign-profile' }, { ...profile, enabled: false }]) {
       const { dispatch, fetcher, opens, commands } = setup(undefined, () => returned);
-      await expect(dispatch('openConnection', 'profile-a')).rejects.toThrow('selected connection is unavailable');
+      await expect(openConnection(dispatch)).rejects.toThrow('selected connection is unavailable');
       expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(['/api/v1/connections/profile-a']);
       expect(opens).toHaveLength(0);
       expect(commands).toHaveLength(0);
@@ -251,7 +276,7 @@ describe('Rune Web data adapter', () => {
     expect(await dispatch('listConnections', undefined)).toEqual([
       { id: 'profile-a', name: 'Fixture', engine: 'sqlite', host: null },
     ]);
-    expect(await dispatch('openConnection', 'profile-a')).toContain('"dbSessionId":"session-a"');
+    expect((await openConnection(dispatch)).dbSessionId).toBe('session-a');
     const reads = fetcher.mock.calls.filter(([url]) => String(url).includes('/connections'));
     expect(reads.map(([url]) => String(url))).toEqual(['/api/v1/connections', '/api/v1/connections/profile-a']);
     expect(await dispatch('readTable', wireRead)).toBe(wirePage);
@@ -275,7 +300,7 @@ describe('Rune Web data adapter', () => {
         ...profile,
         driverCategory,
       }));
-      await expect(dispatch('openConnection', 'profile-a')).rejects.toThrow(
+      await expect(openConnection(dispatch)).rejects.toThrow(
         'server-confirmed linked SQL driver',
       );
       expect(fetcher.mock.calls).toHaveLength(1);
@@ -291,13 +316,13 @@ describe('Rune Web data adapter', () => {
       { id: 'profile-a', name: 'Fixture', engine: 'sqlite', host: null },
     ]);
     current = { ...current, driverId: 'other-linked-sql' };
-    const opened = JSON.parse(String(await dispatch('openConnection', 'profile-a')));
+    const opened = await openConnection(dispatch);
     expect(opened.driverId).toBe('other-linked-sql');
   });
 
   it('closes a newly opened session that did not match the catalog revision', async () => {
     const { dispatch, fetcher } = setup('stale');
-    await expect(dispatch('openConnection', 'profile-a')).rejects.toThrow('connection changed');
+    await expect(openConnection(dispatch)).rejects.toThrow('connection changed');
     expect(
       fetcher.mock.calls.some(([url]) => String(url).endsWith('/sessions/session-a/close')),
     ).toBe(true);
@@ -306,19 +331,19 @@ describe('Rune Web data adapter', () => {
 
   it('refuses a missing finalized chunk index and keeps server errors sanitized', async () => {
     const artifact = setup('artifactIndex').dispatch;
-    await artifact('openConnection', 'profile-a');
+    await openConnection(artifact);
     await expect(artifact('runQuery', queryRequest('SELECT 1'))).resolves.toEqual({
       state: 'succeeded',
       artifactUnavailable: true,
     });
     const table = setup('table401').dispatch;
-    await table('openConnection', 'profile-a');
+    await openConnection(table);
     await expect(table('readTable', wireRead)).rejects.toThrow('Sign in to DataZen Server');
   });
 
   it('stops the exact pending generation out of band, without resubmitting SQL', async () => {
     const { dispatch, fetcher, admit, commands, opens, cancelledHandles } = setup('delayQuery');
-    await dispatch('openConnection', 'profile-a');
+    await openConnection(dispatch);
     const run = dispatch('runQuery', queryRequest('SELECT 1', 14));
     await vi.waitFor(() => expect(commands).toContain('query'));
     const before = fetcher.mock.calls.length;
@@ -338,7 +363,7 @@ describe('Rune Web data adapter', () => {
 
   it('refuses a command bound to another database or lease before a network request', async () => {
     const { dispatch, fetcher } = setup();
-    await dispatch('openConnection', 'profile-a');
+    await openConnection(dispatch);
     const before = fetcher.mock.calls.length;
     await expect(dispatch('runQuery', queryRequest('SELECT 1', 15, 'wrong'))).rejects.toThrow(
       'session changed',
@@ -351,7 +376,7 @@ describe('Rune Web data adapter', () => {
 
   it('loads multi-database catalogs only on exact workspace expansion', async () => {
     const { dispatch, commands, fetcher } = setup('deferredCatalog');
-    const reply = JSON.parse(String(await dispatch('openConnection', 'profile-a')));
+    const reply = await openConnection(dispatch);
     expect(reply.databases).toEqual(['main', 'archive']);
     expect(reply.catalogs).toEqual([]);
     expect(commands).toEqual(['list_databases']);
@@ -382,19 +407,46 @@ describe('Rune Web data adapter', () => {
 
   it('hands opaque lazy catalog bytes to Rust unchanged, but refuses a contradictory artifact index', async () => {
     const opaque = setup('catalogOpaque');
-    await opaque.dispatch('openConnection', 'profile-a');
+    await openConnection(opaque.dispatch);
     const blocks = await opaque.dispatch('readDatabaseCatalog', ['session-a', 'archive']) as Uint8Array[];
     expect(blocks).toHaveLength(1);
     expect(new TextDecoder().decode(blocks[0])).toBe('not-json-and-must-reach-the-Rust-decoder');
 
     const wrongIndex = setup('catalogArtifactIndex');
-    await wrongIndex.dispatch('openConnection', 'profile-a');
+    await openConnection(wrongIndex.dispatch);
     await expect(wrongIndex.dispatch('readDatabaseCatalog', ['session-a', 'archive'])).rejects.toThrow();
+  });
+
+  it('withdraws only a rejected opening candidate and keeps the previous real lease usable', async () => {
+    const { dispatch, opens, closes, executes } = setup();
+    const old = await openConnection(dispatch);
+    const first = await dispatch('runQuery', queryRequest('SELECT 1', 1, old.dbSessionId));
+    expect(first).toMatchObject({ state: 'succeeded' });
+    await expect(openConnection(dispatch, () => false)).rejects.toThrow('rejected the candidate');
+    expect(opens).toHaveLength(2);
+    expect(closes).toEqual([opens[1].handle.dbSessionId]);
+    expect(closes).not.toContain(old.dbSessionId);
+    await expect(openConnection(dispatch, () => { throw new Error('bad candidate decode'); })).rejects.toThrow('bad candidate decode');
+    expect(opens).toHaveLength(3);
+    expect(closes).toEqual([opens[1].handle.dbSessionId, opens[2].handle.dbSessionId]);
+    expect(await dispatch('runQuery', queryRequest('SELECT 2', 2, old.dbSessionId))).toMatchObject({ state: 'succeeded' });
+    expect(executes).toEqual([old.dbSessionId, old.dbSessionId]);
+    expect(closes).not.toContain(old.dbSessionId);
+  });
+
+  it('reports unconfirmed candidate cleanup without replacing the existing workspace', async () => {
+    const { dispatch, opens, closes, executes } = setup('closeUnknown');
+    const old = await openConnection(dispatch);
+    await expect(openConnection(dispatch, () => false)).rejects.toThrow('cleanup could not be confirmed');
+    expect(opens).toHaveLength(2);
+    expect(closes).toEqual([opens[1].handle.dbSessionId]);
+    expect(await dispatch('runQuery', queryRequest('SELECT 1', 1, old.dbSessionId))).toMatchObject({ state: 'succeeded' });
+    expect(executes).toEqual([old.dbSessionId]);
   });
 
   it('adopts the default seed once, forks exact editor leases, and retires only the closed tab', async () => {
     const { dispatch, opens, executes, closes } = setup('deferredCatalog');
-    await dispatch('openConnection', 'profile-a');
+    await openConnection(dispatch);
     const run = (tab: number, database: string, generation: number) =>
       dispatch('runQuery', queryRequest('SELECT 1', generation, 'session-a', database, tab));
     await run(1, 'main', 20);
@@ -422,7 +474,7 @@ describe('Rune Web data adapter', () => {
 
   it('stops before submission while an alternate database lease is opening', async () => {
     const { dispatch, opens, executes, closes, cancelledHandles, admit } = setup('delayOpen');
-    await dispatch('openConnection', 'profile-a');
+    await openConnection(dispatch);
     const run = dispatch('runQuery', queryRequest('SELECT 1', 25, 'session-a', 'archive', 2));
     await vi.waitFor(() => expect(opens).toHaveLength(2));
     await expect(dispatch('stopQuery', 24)).resolves.toBe(false);
@@ -439,7 +491,7 @@ describe('Rune Web data adapter', () => {
   it('refuses an alternate lease resolved to the wrong database or a different owner', async () => {
     for (const failure of ['wrongDatabase', 'wrongOwner'] as const) {
       const { dispatch, executes, closes } = setup(failure);
-      await dispatch('openConnection', 'profile-a');
+      await openConnection(dispatch);
       await expect(
         dispatch('runQuery', queryRequest('SELECT 1', 27, 'session-a', 'archive', 2)),
       ).rejects.toThrow('session changed');
