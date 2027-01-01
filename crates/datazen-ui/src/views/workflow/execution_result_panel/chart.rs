@@ -173,12 +173,13 @@ pub(super) fn frame<S: 'static>(
             move |s, _| change(s, StepUiChange::ShowChart(false))
         })
         .axis_configurator(move |slot| {
-            let axis_scope = axis_scope.clone();
+            let focus_scope = axis_scope.clone();
             let axis_change = Rc::clone(&axis_change);
             let open = change.clone();
             let mut axes =
                 AxisConfigurator::<S>::new(slot.fields, slot.config, recommendation.as_ref())
                     .collapsed(axes_collapsed)
+                    .select_scope(&axis_scope)
                     .on_collapsed_tx(move |s, value, tx| {
                         if axis_change(s, index, StepUiChange::AxesCollapsed(value)) {
                             let next = if value {
@@ -186,7 +187,7 @@ pub(super) fn frame<S: 'static>(
                             } else {
                                 "chart-axis-config-collapse"
                             };
-                            tx.focus_in(axis_scope.clone(), next, tx.by_keys());
+                            tx.focus_in(focus_scope.clone(), next, tx.by_keys());
                         }
                     })
                     .on_select_open(axis_open.clone(), move |s, key, value| {

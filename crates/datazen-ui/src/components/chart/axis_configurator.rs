@@ -22,6 +22,7 @@
 //! Axis choices and the recommendation share the same dashboard chart types.
 
 use crate::ui::prelude::*;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -297,6 +298,7 @@ pub struct AxisConfigurator<'a, S: 'static> {
     recommendation: Option<&'a AxisRecommendation>,
     collapsed: bool,
     embedded: bool,
+    select_scope: Option<&'a str>,
     on_collapsed: Option<CollapsedFn<S>>,
     on_change: Option<ChangeFn<S>>,
     select_open: Option<OpenFn<S>>,
@@ -316,6 +318,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             recommendation,
             collapsed: false,
             embedded: false,
+            select_scope: None,
             on_collapsed: None,
             on_change: None,
             select_open: None,
@@ -327,6 +330,18 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
     pub(crate) fn embedded(mut self) -> Self {
         self.embedded = true;
         self
+    }
+
+    /// Give portals unique trigger identities when multiple charts are mounted.
+    /// Unscoped, single-chart callers keep their existing element keys.
+    pub(crate) fn select_scope(mut self, scope: &'a str) -> Self {
+        self.select_scope = Some(scope);
+        self
+    }
+
+    fn select_key<'b>(&self, key: &'b str) -> Cow<'b, str> {
+        self.select_scope
+            .map_or(Cow::Borrowed(key), |scope| Cow::Owned(format!("{scope}-{key}")))
     }
 
     crate::ui::setters! {
@@ -431,7 +446,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             layout::stack("chart-axis-x-block", 4.0)
                 .child(typography::caption(k, t("chart.xAxis")).key("chart-axis-x-label"))
                 .child(select_el(
-                    "chart-axis-x-select",
+                    &self.select_key("chart-axis-x-select"),
                     &all_labels,
                     &all_values,
                     &x_current(self.config, self.fields),
@@ -464,7 +479,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             let mut row_el = layout::full_row(format!("chart-axis-y-row-{idx}"))
                 .gap(4.0)
                 .child(select_el(
-                    &format!("chart-axis-y-select-{idx}"),
+                    &self.select_key(&format!("chart-axis-y-select-{idx}")),
                     &num_labels,
                     &num_values,
                     &y_current(self.fields, y_key),
@@ -543,7 +558,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
                 layout::stack("chart-axis-group-block", 4.0)
                     .child(typography::caption(k, t("chart.groupBy")).key("chart-axis-group-label"))
                     .child(select_el(
-                        "chart-axis-group-select",
+                        &self.select_key("chart-axis-group-select"),
                         &group_labels,
                         &group_values,
                         &group_current(self.config, self.fields),
@@ -573,7 +588,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             layout::stack("chart-axis-agg-block", 4.0)
                 .child(typography::caption(k, t("chart.aggregation")).key("chart-axis-agg-label"))
                 .child(select_el(
-                    "chart-axis-agg-select",
+                    &self.select_key("chart-axis-agg-select"),
                     &agg_labels,
                     &agg_values,
                     t(&format!(
@@ -616,7 +631,7 @@ impl<'a, S: 'static> AxisConfigurator<'a, S> {
             layout::stack("chart-axis-sort-block", 4.0)
                 .child(typography::caption(k, t("chart.sortBy")).key("chart-axis-sort-label"))
                 .child(select_el(
-                    "chart-axis-sort-select",
+                    &self.select_key("chart-axis-sort-select"),
                     &sort_labels,
                     &sort_values,
                     t(current_sort),
