@@ -1,4 +1,4 @@
-//! Shared layout for the native query and workflow history views.
+//! Shared presentation for native Dashboard overlays.
 //! Callers own the data, actions, and focus restoration for each session.
 use super::run_history_drawer::{DRAWER_MAX_W, LIST_W, SCRIM_ALPHA};
 use crate::ui::button::{self, KeyedButton};
@@ -10,7 +10,7 @@ use crate::{
     },
     AppState,
 };
-use rune::{col, el, row, Color, El, ScrollSpec, Tx};
+use rune::{col, el, row, text, Color, El, ScrollSpec, Tx};
 use rune_kit::{ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit};
 
 pub(super) fn close_icon(
@@ -76,6 +76,38 @@ pub(super) fn run_list(key: impl Into<String>, k: &Kit) -> El {
         .scroll(ScrollSpec::default())
 }
 
+pub(super) fn status(k: &Kit, label: &str, error: bool) -> El {
+    text(t(label))
+        .role("status")
+        .wrap()
+        .color(if error { k.c.danger.fg } else { k.c.text_muted })
+}
+
+pub(super) fn notice(k: &Kit, key: &str, label: &str, error: bool) -> El {
+    status(k, label, error).key(key).font(k.ty.body)
+}
+
+pub(super) fn edit_feedback(k: &Kit, key: &str, label: &str) -> El {
+    status(k, label, true)
+        .key(key)
+        .w_full()
+        .shrink()
+        .px(12.0)
+        .py(6.0)
+}
+
+pub(super) fn side_panel(k: &Kit, panel: El) -> El {
+    row()
+        .cover_parent()
+        .justify_end()
+        .child(
+            el().cover_parent()
+                .a11y_hidden()
+                .fill(Color::BLACK.alpha(SCRIM_ALPHA)),
+        )
+        .child(k.elevate(panel, &k.elevation.overlay))
+}
+
 pub(super) fn history(
     k: &Kit,
     (overlay_key, panel_key): (String, String),
@@ -105,16 +137,7 @@ pub(super) fn history(
         .modal_tx(false, close)
         .child(header)
         .child(row().w_full().flex_height().child(list).child(detail));
-    row()
-        .key(overlay_key)
-        .cover_parent()
-        .justify_end()
-        .child(
-            el().cover_parent()
-                .a11y_hidden()
-                .fill(Color::BLACK.alpha(SCRIM_ALPHA)),
-        )
-        .child(k.elevate(aside, &k.elevation.overlay))
+    side_panel(k, aside).key(overlay_key)
 }
 
 pub(super) fn expansion(

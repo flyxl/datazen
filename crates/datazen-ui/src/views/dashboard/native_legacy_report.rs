@@ -12,15 +12,12 @@ fn number(value: &ReportNumber) -> Option<(f64, String)> {
 }
 
 fn notice(key: String, message: &str, error: bool, k: &Kit) -> El {
-    text(t(message))
+    super::native_overlay::status(k, message, error)
         .key(key)
-        .role("status")
         .w_full()
         .px(8.0)
         .py(6.0)
-        .wrap()
         .font(k.ty.text_xsmall)
-        .color(if error { k.c.danger.fg } else { k.c.text_muted })
 }
 
 pub(super) fn report_rows(key: &str, rows: &[ReportRow], k: &Kit) -> El {

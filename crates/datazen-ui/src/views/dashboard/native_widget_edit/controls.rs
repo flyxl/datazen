@@ -6,7 +6,7 @@ use crate::{
     state_def::AppState,
     ui::{button, dialog::focused_enter},
 };
-use rune::{col, el, row, Color, El, Tx};
+use rune::{col, row, El, Tx};
 use rune_kit::{Button, ButtonVariant, Kit};
 
 pub(super) fn panel(
@@ -27,20 +27,13 @@ pub(super) fn panel(
         .fill(k.c.bg_base)
 }
 
-pub(super) fn overlay(k: &Kit, key: Option<&str>, pane: El) -> El {
-    let mut drawer = row();
-    if let Some(key) = key {
-        drawer = drawer.key(key);
-    }
-    drawer
-        .cover_parent()
+pub(super) fn action_row(cancel: El, save: El) -> El {
+    row()
+        .w_full()
         .justify_end()
-        .child(
-            el().cover_parent()
-                .a11y_hidden()
-                .fill(Color::BLACK.alpha(0.4)),
-        )
-        .child(k.elevate(pane, &k.elevation.overlay))
+        .gap(8.0)
+        .child(cancel)
+        .child(save)
 }
 
 pub(super) fn actions(

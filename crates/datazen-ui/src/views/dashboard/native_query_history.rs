@@ -398,14 +398,10 @@ fn read_error(k: &Kit, key: &str, error: NativeDashboardCaptureError) -> El {
 }
 
 fn message(k: &Kit, key: &str, label: &str, is_error: bool) -> El {
-    text(t(label))
-        .key(format!("dashboard-query-history-{key}"))
-        .role("status")
-        .font(k.ty.body)
-        .color(if is_error {
-            k.c.danger.fg
-        } else {
-            k.c.text_muted
-        })
-        .wrap()
+    native_overlay::notice(
+        k,
+        &format!("dashboard-query-history-{key}"),
+        label,
+        is_error,
+    )
 }

@@ -477,15 +477,9 @@ fn expanded_table(
         )
     };
     let escape = |state: &mut AppState, tx: &mut Tx| state.escape_projection_expansion(tx);
-    col()
-        .key(widget_key(&widget.id, "expanded"))
-        .cover_parent()
-        .min_h(0.0)
+    native_overlay::expansion(k, widget_key(&widget.id, "expanded"), &widget.title, escape)
         .min_w(0.0)
         .fill(k.c.bg_base)
-        .role("dialog")
-        .label(widget.title.clone())
-        .modal_tx(false, escape)
         .child(title)
         .children(view.preference_failed.then(|| {
             text(t("dashboard.projectionPresentationSaveFailed"))

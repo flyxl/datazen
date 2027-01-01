@@ -262,15 +262,6 @@ pub(in crate::views) fn notice(
     k: &Kit,
 ) -> Option<El> {
     let (id, key) = state.native_dashboard_selection.rename.feedback.as_ref()?;
-    (id == &board.id).then(|| {
-        text(t(key))
-            .key("dashboard-exact-rename-feedback")
-            .role("status")
-            .w_full()
-            .shrink()
-            .px(12.0)
-            .py(6.0)
-            .wrap()
-            .color(k.c.danger.fg)
-    })
+    (id == &board.id)
+        .then(|| super::native_overlay::edit_feedback(k, "dashboard-exact-rename-feedback", key))
 }

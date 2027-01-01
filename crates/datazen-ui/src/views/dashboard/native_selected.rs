@@ -4,7 +4,7 @@ use crate::ui::prelude::*;
 use std::sync::Arc;
 
 mod board_create;
-use super::native_overlay;
+use super::native_overlay::{self, notice};
 pub(in crate::views) use board_create::new_board_action;
 use board_create::NewBoardNotice;
 
@@ -1255,15 +1255,6 @@ fn expanded_query_chart(
         .children(feedback)
         .child(col().w_full().flex_height().children(axis));
     layout.child(panel).child(canvas).children(layer)
-}
-
-fn notice(k: &Kit, key: &str, message: &str, error: bool) -> El {
-    text(t(message))
-        .key(key)
-        .role("status")
-        .font(k.ty.body)
-        .wrap()
-        .color(if error { k.c.danger.fg } else { k.c.text_muted })
 }
 
 fn query_view_key(widget: &str, table: bool) -> String {

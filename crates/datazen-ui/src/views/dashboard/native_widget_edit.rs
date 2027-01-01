@@ -1,4 +1,5 @@
 //! Guarded edits for one exact saved report.
+use super::native_overlay;
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
 use datazen_ui_api::{
@@ -608,17 +609,7 @@ pub(crate) fn notice(state: &AppState, board: &str, k: &Kit) -> Option<El> {
         .widget_edit
         .feedback
         .as_ref()?;
-    (id == board).then(|| {
-        text(t(key))
-            .key("dashboard-widget-title-feedback")
-            .role("status")
-            .w_full()
-            .shrink()
-            .px(12.0)
-            .py(6.0)
-            .wrap()
-            .color(k.c.danger.fg)
-    })
+    (id == board).then(|| native_overlay::edit_feedback(k, "dashboard-widget-title-feedback", key))
 }
 
 pub(crate) fn overlay(
@@ -735,25 +726,13 @@ pub(crate) fn overlay(
                 .wrap()
         }))
         .child(field)
-        .children(draft.invalid.then(|| {
-            text(t("dashboard.nativeWidgetTitleInvalid"))
-                .role("status")
-                .color(k.c.danger.fg)
-                .wrap()
-        }))
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(cancel_button)
-                .child(save_button),
-        );
-    Some(controls::overlay(
-        k,
-        Some("dashboard-widget-title-drawer"),
-        pane,
-    ))
+        .children(
+            draft
+                .invalid
+                .then(|| native_overlay::status(k, "dashboard.nativeWidgetTitleInvalid", true)),
+        )
+        .child(controls::action_row(cancel_button, save_button));
+    Some(native_overlay::side_panel(k, pane).key("dashboard-widget-title-drawer"))
 }
 
 fn uses_shared_title_drawer(source: &Source) -> bool {
@@ -1008,15 +987,8 @@ fn create_overlay(
         .child(text(description).wrap().color(k.c.text_muted))
         .child(field)
         .child(list)
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(8.0)
-                .child(cancel_button)
-                .child(save_button),
-        );
-    Some(controls::overlay(k, None, pane))
+        .child(controls::action_row(cancel_button, save_button));
+    Some(native_overlay::side_panel(k, pane))
 }
 
 const PENDING_TITLE: &str = "dashboard-pending-query-title";
@@ -1196,7 +1168,7 @@ fn pending_overlay(
     } else {
         "dashboard.addPendingQuery"
     });
-    let close = super::native_overlay::close_icon(k, "dashboard-pending-query-close", cancel);
+    let close = native_overlay::close_icon(k, "dashboard-pending-query-close", cancel);
     let header = crate::ui::layout::full_row("dashboard-pending-query-header")
         .shrink()
         .px(16.0)
@@ -1232,30 +1204,26 @@ fn pending_overlay(
                     t("dashboard.pendingQuerySql"),
                 ))
                 .child(sql)
-                .children(draft.invalid.then(|| {
-                    text(t("dashboard.pendingQueryInvalid"))
-                        .role("status")
-                        .color(k.c.danger.fg)
-                        .wrap()
-                })),
+                .children(
+                    draft
+                        .invalid
+                        .then(|| native_overlay::status(k, "dashboard.pendingQueryInvalid", true)),
+                ),
         );
-    let footer = crate::ui::layout::full_row("dashboard-pending-query-footer")
+    let footer = controls::action_row(cancel_button, save_button)
+        .key("dashboard-pending-query-footer")
         .shrink()
         .px(16.0)
         .py(12.0)
-        .gap(8.0)
-        .justify_end()
         .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
-        .child(cancel_button)
-        .child(save_button);
+        .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base);
     let pane = controls::panel(k, "dashboard-pending-query-panel", label, 448.0, cancel)
         .min_w(0.0)
         .border_sides([0.0, 0.0, 0.0, 1.0], k.c.border_base)
         .child(header)
         .child(body)
         .child(footer);
-    Some(controls::overlay(k, None, pane))
+    Some(native_overlay::side_panel(k, pane))
 }
 #[cfg(test)]
 mod tests {
