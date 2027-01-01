@@ -202,8 +202,8 @@ fn expected_revision_of(body: &Value) -> Option<u64> {
 /// `listConnections`（§6.3：GET /api/v1/connections，不分页）→ 200
 /// `ProfileView[]`。净化视图：投影在 application 层（`ProfileView::from_record`），
 /// 凭据与敏感选项不进响应（见模块头红线）。集合类路由不经 L6 id 寻址，
-/// 可见性过滤在本 handler（组织 + enabled，镜像用例面 `list_connections`
-/// 的双过滤）。
+/// 既有集合读取权限不变（不同于会话用例的 Connect 权限）。组织、enabled
+/// 与净化字段使用 Core 唯一集合投影。
 async fn handler_list_connections(
     State(state): State<ConnectionsState>,
     identity: SessionIdentity,
@@ -214,17 +214,32 @@ async fn handler_list_connections(
         .await
     {
         Ok(records) => {
-            let views: Vec<ProfileView> = records
-                .iter()
-                .filter(|record| {
-                    record.organization_id == identity.ctx.organization_id && record.enabled
-                })
-                .map(ProfileView::from_record)
-                .collect();
+            let mut views = ProfileView::visible_profiles(&records, &identity.ctx.organization_id);
+            attach_linked_categories(&state, &mut views).await;
             Json(views).into_response()
         }
         Err(error) => api_error_response(profile_error(error)),
     }
+}
+
+/// The transport only supplies observed registry facts to the shared view.
+async fn attach_linked_categories(state: &ConnectionsState, views: &mut [ProfileView]) {
+    let categories = state
+        .registry
+        .linked_driver_categories(views.iter().map(|view| view.driver_id.as_str()))
+        .await;
+    for view in views {
+        view.driver_category = categories.get(&view.driver_id).copied();
+    }
+}
+
+async fn linked_profile_view(
+    state: &ConnectionsState,
+    record: &datazen::connection::domain::ProfileRecord,
+) -> ProfileView {
+    let mut view = ProfileView::from_record(record);
+    attach_linked_categories(state, std::slice::from_mut(&mut view)).await;
+    view
 }
 
 /// Real linked capabilities for the authorized create form. A viewer may
@@ -281,7 +296,7 @@ async fn handler_create_connection(
         .await
     {
         Ok(record) => {
-            (StatusCode::CREATED, Json(ProfileView::from_record(&record))).into_response()
+            (StatusCode::CREATED, Json(linked_profile_view(&state, &record).await)).into_response()
         }
         Err(error) => api_error_response(profile_error(error)),
     }
@@ -332,7 +347,7 @@ async fn disable(
         ));
     }
     match state.profiles.disable(&ctx, connection_id).await {
-        Ok(record) => Json(ProfileView::from_record(&record)).into_response(),
+        Ok(record) => Json(linked_profile_view(&state, &record).await).into_response(),
         Err(error) => api_error_response(profile_error(error)),
     }
 }
@@ -369,7 +384,7 @@ async fn update(
         .compare_and_set(&ctx, connection_id, ConfigRevision::new(expected), patch)
         .await
     {
-        Ok(record) => Json(ProfileView::from_record(&record)).into_response(),
+        Ok(record) => Json(linked_profile_view(&state, &record).await).into_response(),
         Err(error) => api_error_response(profile_error(error)),
     }
 }

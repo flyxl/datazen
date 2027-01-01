@@ -362,6 +362,22 @@ impl DriverRegistry {
         capabilities.get(db_type).copied()
     }
 
+    /// Fold actual linked metadata once per distinct driver. This does not
+    /// acquire a connection; an unavailable type has no category entry.
+    pub async fn linked_driver_categories<'a>(
+        &self,
+        engines: impl IntoIterator<Item = &'a str>,
+    ) -> std::collections::BTreeMap<DatabaseType, DriverCategory> {
+        let mut categories = std::collections::BTreeMap::new();
+        for engine in engines.into_iter().collect::<std::collections::BTreeSet<_>>() {
+            let key = engine.to_owned();
+            if let Some(driver) = self.get(&key).await {
+                categories.insert(key, driver.driver_category());
+            }
+        }
+        categories
+    }
+
     /// Only linked, provider-backed, non-file drivers with an explicit
     /// direct-network default are offered by the shared network profile form.
     /// This is the same admission rule used for create, never a driver-name list.
@@ -838,6 +854,23 @@ mod tests {
             ]
             .into_iter()
             .collect()
+        );
+        let categories = registry.linked_driver_categories([
+            "neutral-sql",
+            "neutral-sql",
+            "neutral-kv",
+            "neutral-document",
+            "neutral-file",
+            "missing-driver",
+        ]).await;
+        assert_eq!(
+            categories,
+            [
+                ("neutral-sql".to_owned(), DriverCategory::Sql),
+                ("neutral-kv".to_owned(), DriverCategory::KeyValue),
+                ("neutral-document".to_owned(), DriverCategory::Document),
+                ("neutral-file".to_owned(), DriverCategory::Sql),
+            ].into_iter().collect()
         );
         // The older direct-network API's admission is deliberately broader
         // than the common SQL form; existing non-SQL clients are not changed.

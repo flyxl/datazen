@@ -10,10 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use datazen_driver_api::DriverCategory;
 use serde::{Deserialize, Serialize};
 
 use crate::connection::domain::ProfileRecord;
-use crate::shared::id::{ConnectionId, Counter};
+use crate::shared::id::{ConnectionId, Counter, OrganizationId};
 
 /// 连接配置视图。**不含** `secretRef`、`networkRouteRef`、明文密码等敏感字段。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -22,6 +23,10 @@ pub struct ProfileView {
     pub connection_id: ConnectionId,
     pub name: String,
     pub driver_id: String,
+    /// Actual linked registry metadata. Absence is unknown, not a default SQL
+    /// driver and not permission to open or execute on this profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver_category: Option<DriverCategory>,
     /// 配置版本。变更时该连接上所有会话被判失效（租约仍保持固定，INV-02）。
     pub config_revision: Counter,
     pub credential_revision: Counter,
@@ -43,6 +48,7 @@ impl ProfileView {
             connection_id,
             name: name.into(),
             driver_id: driver_id.into(),
+            driver_category: None,
             config_revision: Counter::ZERO,
             credential_revision: Counter::ZERO,
             initial_namespace: crate::connection::domain::NamespaceTarget::default(),
@@ -83,6 +89,16 @@ impl ProfileView {
     pub fn with_enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
         self
+    }
+
+    /// The common collection projection. Callers still enforce their own
+    /// existing read vs execution authorization before exposing this view.
+    pub fn visible_profiles(records: &[ProfileRecord], organization_id: &OrganizationId) -> Vec<Self> {
+        records
+            .iter()
+            .filter(|record| &record.organization_id == organization_id && record.enabled)
+            .map(Self::from_record)
+            .collect()
     }
 
     /// 投影为可回显视图：剔除 `secretRef`、网络路由与内部开关，只留下非敏感配置。
@@ -173,6 +189,30 @@ mod tests {
                 "postgres",
             )
         }
+    }
+
+    #[test]
+    fn visible_projection_retains_org_scope_and_omits_unknown_category() {
+        let active = record();
+        let mut disabled = active.clone();
+        disabled.enabled = false;
+        let mut foreign = active.clone();
+        foreign.organization_id = OrganizationId::new("other-org");
+        let views = ProfileView::visible_profiles(
+            &[active, disabled, foreign],
+            &OrganizationId::new("org-1"),
+        );
+        assert_eq!(views.len(), 1);
+        let mut view = views.into_iter().next().unwrap();
+        assert!(view.driver_category.is_none());
+        let legacy = serde_json::to_value(&view).unwrap();
+        assert!(legacy.get("driverCategory").is_none());
+        assert_eq!(serde_json::from_value::<ProfileView>(legacy).unwrap(), view);
+        view.driver_category = Some(DriverCategory::KeyValue);
+        let linked = serde_json::to_value(&view).unwrap();
+        assert_eq!(linked["driverCategory"], "keyvalue");
+        assert!(linked["publicOptions"].get("password").is_none());
+        assert!(linked.get("secretRef").is_none());
     }
 
     #[test]

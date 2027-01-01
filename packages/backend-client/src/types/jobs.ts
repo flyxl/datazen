@@ -44,6 +44,8 @@ export interface ProfileView {
   connectionId: Id;
   name: string;
   driverId: string;
+  /** Actual linked driver category; omitted when unknown. Not an authorization grant. */
+  driverCategory?: 'sql' | 'keyvalue' | 'document';
   configRevision: Counter;
   credentialRevision: Counter;
   initialNamespace: NamespaceTarget;

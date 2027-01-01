@@ -157,6 +157,9 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     let admin = Login::new(&store, &engine, ORG, "fixture-admin", Role::OrgAdmin);
     let member = Login::new(&store, &engine, ORG, "fixture-member", Role::OrgMember);
     let owner = Login::new(&store, &engine, ORG, "fixture-owner", Role::ConnectionOwner);
+    let viewer = Login::new(&store, &engine, ORG, "fixture-viewer", Role::ConnectionViewer);
+    let auditor = Login::new(&store, &engine, ORG, "fixture-auditor", Role::Auditor);
+    let operator = Login::new(&store, &engine, ORG, "fixture-operator", Role::JobOperator);
     let foreign = Login::new(
         &store,
         &engine,
@@ -280,7 +283,23 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     let (status, created) = admin.create(&app, "authorized profile", token).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     assert!(!created.to_string().contains("synthetic-only"));
+    assert_eq!(created["driverCategory"], "sql");
     let id = created["connectionId"].as_str().unwrap();
+    // Read-only roles must keep their existing collection view. Replacing
+    // collection Read with the runtime Connect action would break this case.
+    for login in [&admin, &member, &owner, &viewer, &auditor, &operator] {
+        let (status, listed) = login.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        let rows = listed.as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["connectionId"], id);
+        assert_eq!(rows[0]["driverCategory"], "sql");
+        assert!(!rows[0].to_string().contains("synthetic-only"));
+        assert!(rows[0].get("secretRef").is_none());
+    }
+    let (status, listed) = foreign.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listed, serde_json::json!([]));
     let (status, _) = foreign.mint(&app, Some(id)).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "cross-organization target");
     let (status, _) = member.mint(&app, Some(id)).await;
@@ -332,6 +351,32 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
         .await;
     assert_eq!(status, StatusCode::OK, "{renamed_again}");
     assert_eq!(renamed_again["name"], "ACL rename");
+    assert_eq!(renamed_again["driverCategory"], "sql");
+    {
+        // Synthetic persisted legacy metadata: an unlinked type is still a
+        // visible saved profile, never an inferred SQL workspace.
+        let conn = store.lock_for_adapter().unwrap();
+        assert_eq!(conn.execute(
+            "UPDATE connection_profile SET driver_id='unlinked-fixture-driver' WHERE organization_id=?1 AND connection_id=?2",
+            rusqlite::params![ORG, id],
+        ).unwrap(), 1);
+    }
+    let (status, listed) = viewer.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(listed[0]["driverId"], "unlinked-fixture-driver");
+    assert!(listed[0].get("driverCategory").is_none());
+    {
+        let conn = store.lock_for_adapter().unwrap();
+        assert_eq!(conn.execute(
+            "UPDATE connection_profile SET enabled=0 WHERE organization_id=?1 AND connection_id=?2",
+            rusqlite::params![ORG, id],
+        ).unwrap(), 1);
+    }
+    for login in [&admin, &viewer, &auditor, &operator, &foreign] {
+        let (status, listed) = login.call(&app, "GET", "/api/v1/connections", serde_json::Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(listed, serde_json::json!([]));
+    }
     let conn = store.lock_for_adapter().unwrap();
     assert_eq!(
         conn.query_row(

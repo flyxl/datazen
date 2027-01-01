@@ -277,6 +277,8 @@ interface ProfileView {
   connectionId: Id;
   name: string;
   driverId: string;
+  // 实际 linked driver 注册类别；旧服务/未知类别可缺省，不代表 SQL 或授权。
+  driverCategory?: 'sql' | 'keyvalue' | 'document';
   configRevision: Counter;
   credentialRevision: Counter;
   initialNamespace: NamespaceTarget;

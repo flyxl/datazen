@@ -363,16 +363,13 @@ fn gateway_error(error: GatewayError) -> ApiError {
 impl ConnectionUseCases for RuntimeConnectionUseCases {
     async fn list_connections(&self, ctx: &RequestContext) -> Result<Vec<ProfileView>, ApiError> {
         self.authorize(ctx, AuthorizationAction::Connect).await?;
-        Ok(self
+        let records = self
             .inner
             .profiles
             .list(ctx, ProfileScope::from_context(ctx))
             .await
-            .map_err(convert::port)?
-            .into_iter()
-            .filter(|p| p.organization_id == ctx.organization_id && p.enabled)
-            .map(|p| ProfileView::from_record(&p))
-            .collect())
+            .map_err(convert::port)?;
+        Ok(ProfileView::visible_profiles(&records, &ctx.organization_id))
     }
     async fn authorize_profile_write(
         &self,
