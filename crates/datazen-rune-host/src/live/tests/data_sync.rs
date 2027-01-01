@@ -1,47 +1,6 @@
 use super::*;
 
 #[test]
-fn the_sync_structure_reads_serve_the_job_filled_cache_and_refuse_the_rest() {
-    let dir = temp_dir("sync-teardown");
-    let mut adapter = opened_adapter(&dir);
-
-    // Before any job: a cache miss is an honest sentence, never a
-    // synchronous fetch.
-    let missing = adapter
-        .table_columns("orders")
-        .expect_err("the cache is empty");
-    assert!(
-        missing.contains("not loaded"),
-        "the sentence names the cache: {missing}"
-    );
-
-    // One structure job fills the worker-maintained cache; the sync
-    // reads answer from it afterwards.
-    assert!(adapter.begin_job(AdapterJob::ReadStructure {
-        generation: 2,
-        table: "orders".into(),
-    }));
-    poll_structure(&mut adapter, "orders").expect("the structure reads");
-    let columns = adapter
-        .table_columns("orders")
-        .expect("the cache serves the read");
-    assert_eq!(columns.len(), 3, "{columns:?}");
-    assert!(
-        adapter.table_indexes("orders").is_ok(),
-        "the same cache serves the indexes"
-    );
-
-    // The DDL read is part of the structure job; its sync path refuses.
-    let ddl = adapter
-        .table_ddl("orders")
-        .expect_err("the sync DDL path refuses");
-    assert!(
-        ddl.contains("structure job"),
-        "the sentence names the job: {ddl}"
-    );
-}
-
-#[test]
 fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_rows() {
     use datazen_ui_api::{
         native_database_transfer::{Outcome, PlanRequest, Reply, Request, TableMapping},

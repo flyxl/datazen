@@ -1166,10 +1166,8 @@ pub struct LiveAdapter {
     /// The query history use case over the history files (N9): every executed
     /// statement lands in it, success or failure.
     history: datazen::history::HistoryService,
-    /// The live session's table schemas, keyed by table (N10): the jobs
-    /// own the reads (E1's structure jobs, every page read) and warm this
-    /// cache; the adapter answers from it and a miss is an honest sentence
-    /// (E3 — the synchronous fetch went away with the sync session).
+    /// Inspect the worker's schema cache from native tests only.
+    #[cfg(test)]
     schemas: Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
     /// E3: the one runtime the adapter's remaining synchronous block-on
     /// needs — the workflow fallback's `run_query`. The UI's workflow run
@@ -1689,8 +1687,9 @@ impl LiveAdapter {
             .enable_all()
             .build()
             .expect("the adapter's sync runtime starts");
-        let schemas = Arc::new(Mutex::new(std::collections::HashMap::new()));
-        let worker_schemas = Arc::clone(&schemas);
+        let worker_schemas = Arc::new(Mutex::new(std::collections::HashMap::new()));
+        #[cfg(test)]
+        let schemas = Arc::clone(&worker_schemas);
         let worker_repository = repository;
         let worker_service = Arc::clone(&service);
         let session = Arc::new(Mutex::new(LiveSession::default()));
@@ -3087,6 +3086,7 @@ impl LiveAdapter {
             ))]
             regex_marks: None,
             history,
+            #[cfg(test)]
             schemas,
             sync_runtime,
             registry: adapter_registry,
@@ -3145,24 +3145,6 @@ impl LiveAdapter {
             .ok_or_else(|| format!("no connection '{connection}' in the store"))?;
         crate::live_tunnels::require_direct_native_connection(&config)?;
         Ok(config)
-    }
-
-    /// The table's schema from the worker-maintained cache (E3): the jobs
-    /// own the reads — every structure job and page read warms it — and a
-    /// miss is an honest sentence. The synchronous fetch that used to live
-    /// here went away with the sync session: a remote schema read is
-    /// unbounded IO and never the frame loop's to wait for.
-    fn cached(&self, table: &str) -> Result<datazen_driver_api::TableSchema, String> {
-        self.schemas
-            .lock()
-            .expect("the schema lock")
-            .get(table)
-            .cloned()
-            .ok_or_else(|| {
-                format!(
-                    "the structure of '{table}' is not loaded — open the table and the job reads it"
-                )
-            })
     }
 }
 

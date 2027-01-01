@@ -354,30 +354,6 @@ impl datazen_ui_api::ports::SchemaPort for LiveAdapter {
         saved
     }
 
-    fn table_ddl(&self, _table: &str) -> Result<String, String> {
-        // E3: the DDL read runs as part of the structure job (E1) — a
-        // remote DDL render is unbounded IO and never the frame loop's to
-        // wait for. The DDL view renders the job's cached answer; this
-        // synchronous path stays closed so no caller can block the loop
-        // by accident.
-        Err("the DDL read goes through the structure job — open the table and switch to the DDL view".into())
-    }
-
-    fn table_columns(&self, table: &str) -> Result<Vec<datazen_ui_api::ColumnSpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema.columns.into_iter().map(structure_view::column).collect())
-    }
-
-    fn table_indexes(&self, table: &str) -> Result<Vec<datazen_ui_api::IndexSpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema.indexes.into_iter().map(structure_view::index).collect())
-    }
-
-    fn table_foreign_keys(&self, table: &str) -> Result<Vec<datazen_ui_api::ForeignKeySpec>, String> {
-        let schema = self.cached(table)?;
-        Ok(schema.foreign_keys.into_iter().map(structure_view::foreign_key).collect())
-    }
-
     fn table_inbound_references(&self, _table: &str) -> Result<Vec<InboundRef>, String> {
         // E3: the inbound scan runs as a job over the live session — the
         // walk of the whole catalog is unbounded IO and never the frame

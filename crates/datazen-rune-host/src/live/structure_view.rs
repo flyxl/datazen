@@ -12,7 +12,7 @@ use datazen_ui_api::{
     TableStructure,
 };
 
-pub(super) fn column(value: ColumnSchema) -> ColumnSpec {
+fn column(value: ColumnSchema) -> ColumnSpec {
     ColumnSpec {
         name: value.name,
         sql_type: value.data_type,
@@ -20,7 +20,7 @@ pub(super) fn column(value: ColumnSchema) -> ColumnSpec {
     }
 }
 
-pub(super) fn index(value: IndexInfo) -> IndexSpec {
+fn index(value: IndexInfo) -> IndexSpec {
     IndexSpec {
         name: value.name,
         columns: value.columns,
@@ -30,7 +30,7 @@ pub(super) fn index(value: IndexInfo) -> IndexSpec {
     }
 }
 
-pub(super) fn foreign_key(value: ForeignKeyInfo) -> ForeignKeySpec {
+fn foreign_key(value: ForeignKeyInfo) -> ForeignKeySpec {
     ForeignKeySpec {
         name: value.name,
         columns: value.columns,

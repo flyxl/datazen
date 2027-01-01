@@ -215,11 +215,13 @@ fn structure_jobs_answer_the_four_segments_from_sqlite() {
     let dir = temp_dir("structure");
     let mut adapter = opened_adapter(&dir);
 
+    assert!(adapter.schemas.lock().unwrap().is_empty());
     assert!(adapter.begin_job(AdapterJob::ReadStructure {
         generation: 2,
         table: "orders".into(),
     }));
     let structure = poll_structure(&mut adapter, "orders").expect("the structure reads");
+    assert_eq!(adapter.schemas.lock().unwrap()["orders"].columns.len(), 3);
     // The four segments, one job: the columns, the unique index, the
     // foreign key, and the driver's own DDL render.
     let names: Vec<&str> = structure
@@ -436,6 +438,8 @@ fn structure_reads_answer_the_real_catalog() {
     let dir = temp_dir("structure-warm-catalog");
     let mut adapter = opened_adapter(&dir);
 
+    assert!(adapter.schemas.lock().unwrap().is_empty());
+
     // Warm the cache through a read (the page the grid would load).
     assert!(adapter.begin_job(AdapterJob::ReadTable {
         generation: 2,
@@ -447,9 +451,17 @@ fn structure_reads_answer_the_real_catalog() {
         structured: vec![],
     }));
     poll_read(&mut adapter).expect("the read answers");
+    let warm = adapter.schemas.lock().unwrap()["orders"].clone();
+    assert_eq!(warm.columns.len(), 3);
+    assert!(adapter.begin_job(AdapterJob::ReadStructure {
+        generation: 3,
+        table: "orders".into(),
+    }));
+    let structure = poll_structure(&mut adapter, "orders").expect("the structure answers");
+    assert_eq!(adapter.schemas.lock().unwrap().get("orders"), Some(&warm));
 
     // The columns page: the driver's names, types, nullability.
-    let columns = adapter.table_columns("orders").expect("the columns answer");
+    let columns = &structure.columns;
     assert_eq!(columns.len(), 3);
     assert_eq!(columns[0].name, "id");
     assert_eq!(columns[1].name, "user_id");
@@ -458,7 +470,7 @@ fn structure_reads_answer_the_real_catalog() {
 
     // The index list keeps the compound-free but real index, with its
     // uniqueness.
-    let indexes = adapter.table_indexes("orders").expect("the indexes answer");
+    let indexes = &structure.indexes;
     let unique = indexes
         .iter()
         .find(|index| index.name == "idx_orders_note")
@@ -467,9 +479,7 @@ fn structure_reads_answer_the_real_catalog() {
     assert_eq!(unique.columns, vec!["note".to_string()]);
 
     // The foreign key list keeps the reference whole.
-    let keys = adapter
-        .table_foreign_keys("orders")
-        .expect("the keys answer");
+    let keys = &structure.foreign_keys;
     let fk = keys
         .iter()
         .find(|key| key.columns == vec!["user_id".to_string()])
@@ -477,24 +487,13 @@ fn structure_reads_answer_the_real_catalog() {
     assert_eq!(fk.target_table, "users");
     assert_eq!(fk.target_columns, vec!["id".to_string()]);
 
-    // The DDL travels with the structure job (E1); its synchronous
-    // path is closed (E3).
-    assert!(adapter.begin_job(AdapterJob::ReadStructure {
-        generation: 3,
-        table: "orders".into(),
-    }));
-    let structure = poll_structure(&mut adapter, "orders").expect("the structure answers");
+    // The exact table DDL travels with the other three segments.
     let ddl = &structure.ddl;
     assert!(
         ddl.to_lowercase().contains("create table"),
         "the DDL names the object: {ddl}"
     );
     assert!(ddl.contains("orders"), "the DDL is about this table: {ddl}");
-
-    // A table the catalog does not know is a failure sentence — the
-    // cache-miss sentence now that the jobs own the reads (E3).
-    let error = adapter.table_columns("nope").unwrap_err();
-    assert!(!error.is_empty(), "the failure carries a sentence: {error}");
 }
 
 #[test]
