@@ -75,6 +75,7 @@ pub use native_installed_language_packs::{
 };
 pub use native_wapp_management::{
     NativeWappAction, NativeWappActionDelivery, NativeWappActionError, NativeWappActionOutcome,
+    ReviewedWapp, WappListDelivery, WappListError, WappReviewDelivery,
 };
 mod native_bound_structure;
 pub mod native_combined_retention;
@@ -1406,36 +1407,6 @@ pub trait QueryApi {
 /// The fixed error an unwired desktop adapter answers with. The UI displays
 /// this sentence verbatim next to the data it falls back to.
 pub const DESKTOP_NOT_IMPLEMENTED: &str = "not implemented in the desktop adapter yet";
-
-/// Display-only data: neither a package path nor an installation capability.
-pub struct ReviewedWapp {
-    /// Opaque receipt for the exact package snapshot the host reviewed.
-    pub pick_token: String,
-    pub label: String,
-    pub name: String,
-    pub version: String,
-    pub description: Option<String>,
-    pub author: Option<String>,
-    pub permissions: Vec<String>,
-}
-
-pub struct WappReviewDelivery {
-    pub epoch: u64,
-    pub preview: Option<ReviewedWapp>,
-}
-
-/// An installed Workspace App list from one adapter/profile. The view only
-/// accepts the latest requested generation.
-pub struct WappListDelivery {
-    pub generation: u32,
-    pub result: Result<Vec<types::wapp::WappSummary>, WappListError>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WappListError {
-    Unavailable,
-    Unreadable,
-}
 
 /// Bounded choices consumed by the mounted worksheet New Query action.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
