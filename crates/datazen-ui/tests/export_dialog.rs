@@ -129,6 +129,23 @@ fn format_options_keep_their_order_and_web_reasons() {
 }
 
 #[test]
+fn export_surfaces_share_one_form_status_vocabulary_with_old_public_names() {
+    use datazen_ui::components::{
+        connection::batch_export_dialog::BatchExportStatus,
+        data_table::data_export_dialog::DataExportStatus,
+        export::ExportFormStatus,
+    };
+    let states: [ExportFormStatus; 4] = [
+        ExportStatus::Form, BatchExportStatus::Exporting,
+        DataExportStatus::Success, ExportStatus::Aborted,
+    ];
+    assert_eq!(states, [ExportFormStatus::Form, ExportFormStatus::Exporting,
+                        ExportFormStatus::Success, ExportFormStatus::Aborted]);
+    assert_eq!(BatchExportStatus::default(), DataExportStatus::default());
+    assert_eq!(ExportStatus::default(), ExportFormStatus::Form);
+}
+
+#[test]
 fn object_and_grid_share_availability_but_not_their_format_scope_or_key_selection() {
     use datazen_ui::components::data_table::data_export_dialog_options::{
         build_format_options, ExportScope as GridScope,

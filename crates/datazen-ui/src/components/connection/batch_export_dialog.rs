@@ -51,15 +51,7 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::Dialog;
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone, SpinnerVariant};
 
-/// React's `status` union: form / exporting / success / aborted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BatchExportStatus {
-    #[default]
-    Form,
-    Exporting,
-    Success,
-    Aborted,
-}
+pub use crate::components::export::ExportFormStatus as BatchExportStatus;
 
 pub use datazen_ui_api::native_batch_export::{BatchExportMode, DataFormat, OutputMode};
 

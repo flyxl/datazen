@@ -73,15 +73,7 @@ impl ExportScope {
     }
 }
 
-/// React `status` state.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ExportStatus {
-    #[default]
-    Form,
-    Exporting,
-    Success,
-    Aborted,
-}
+pub use crate::components::export::ExportFormStatus as ExportStatus;
 
 /// One format option with its availability and i18n reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

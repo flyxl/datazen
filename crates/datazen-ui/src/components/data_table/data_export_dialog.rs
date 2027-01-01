@@ -78,15 +78,7 @@ use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
 use crate::ui::select::Select;
 
-/// React's `status` union: form / exporting / success / aborted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum DataExportStatus {
-    #[default]
-    Form,
-    Exporting,
-    Success,
-    Aborted,
-}
+pub use crate::components::export::ExportFormStatus as DataExportStatus;
 
 /// The `ColumnDef` slice the dialog needs: a name, its optional data-type
 /// label, in display order (the export writes the picked columns in exactly
