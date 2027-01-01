@@ -11,8 +11,8 @@ import unittest
 from contextlib import closing
 
 import run
-from offline import scroll_settings
-from scenarios import fixture, tap, visible
+from offline import key, scroll_settings
+from scenarios import fixture, tap, type_text, visible
 
 THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
 
@@ -171,6 +171,61 @@ class TableDataExportLight(run.NativeJourneys):
         self.assertEqual(self.db.read_bytes(), source_before)
 
 
+    def test_grid_filtered_export_keeps_applied_filter_and_explicit_order(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executemany("INSERT INTO customers VALUES (?, ?)", [
+                (i, f"{'drop' if i % 5 == 0 else 'keep'}-{i:02}") for i in range(3, 48)
+            ])
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        (self.root / "settings.json").write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": THEME, "tablePageSize": 25}, "rowCountMode": "exact",
+        }), encoding="utf-8")
+        source_before = self.db.read_bytes()
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            expected = [["id", "customer_name"], *map(list, db.execute(
+                "SELECT CAST(id AS TEXT), customer_name FROM customers "
+                "WHERE customer_name LIKE ? ORDER BY customer_name DESC", ("keep-%",),
+            ))]
+        self.assertEqual(len(expected) - 1, 36, "the filtered export must span beyond the 25-row page")
+        self.assertEqual(expected[1], ["47", "keep-47"])
+        self.assertEqual(expected[-1], ["3", "keep-03"])
+
+        destination = self.root / "filtered.csv"
+        operand = "filter-condition-value"
+        script = [
+            tap(.65, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers"),
+            tap(5, "head-1"), tap(6.35, "head-1"), tap(7.75, "table-filter-toggle"),
+            tap(8.5, "filter-condition-column-trigger"), tap(9.1, "option1"),
+            tap(9.65, operand), type_text(10.15, "keep-"), tap(11.15, "filter-apply"),
+            tap(12.7, operand), key(13, "a", cmd=True), type_text(13.4, "drop-"),
+            tap(14.9, "table-filter-export"), tap(16.35, "data-export-dialog-footer-export"),
+            {"t": 17.75, "type": "file-dialog", "path": str(destination)},
+        ]
+        try:
+            saved = self.replay(script, until=21, theme=THEME, checkpoints=(14.4, 15.8), timeout=135)
+        finally:
+            if self.artifacts:
+                for i, name in enumerate(("applied-filter", "filtered-review")):
+                    snap = self.root / f"tree.{i}.json"
+                    if snap.is_file():
+                        (self.artifacts / f"{name}.tree.json").write_bytes(snap.read_bytes())
+        grid, review = (json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in (0, 1))
+        self._expect_table_header_sort(grid, 1, "customer_name", "descending")
+        self.expect_rendered(grid, text="keep-47", within="cell-0-1")
+        self.expect_rendered(grid, text="drop-", within=operand)
+        self.expect_rendered(review, text="Current filter results (entire table, streamed)",
+                             within="data-export-dialog-range-field-trigger")
+        self.expect_rendered(saved, key="data-export-dialog-success")
+        with destination.open(newline="", encoding="utf-8") as file:
+            self.assertEqual(list(csv.reader(file)), expected)
+        self.assertEqual(self.db.read_bytes(), source_before)
+        if self.artifacts:
+            (self.artifacts / "filtered-result.csv").write_bytes(destination.read_bytes())
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("--binary", required=True, type=Path)
@@ -190,6 +245,7 @@ if __name__ == "__main__":
                 "test_table_export_writes_loaded_rows_and_reports_destination_failure"
             ),
             TableDataExportLight("test_grid_entire_table_and_settings_write_the_same_sqlite_data"),
+            TableDataExportLight("test_grid_filtered_export_keeps_applied_filter_and_explicit_order"),
         ]
     )
     raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
