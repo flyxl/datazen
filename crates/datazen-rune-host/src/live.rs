@@ -1169,11 +1169,8 @@ pub struct LiveAdapter {
     /// Inspect the worker's schema cache from native tests only.
     #[cfg(test)]
     schemas: Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
-    /// E3: the one runtime the adapter's remaining synchronous block-on
-    /// needs — the workflow fallback's `run_query`. The UI's workflow run
-    /// goes through the job channel, so this path is unreachable from the
-    /// UI; every driver read the adapter used to make synchronously now
-    /// runs on the worker's runtime as a job.
+    /// Runtime for synchronous port calls such as command discovery and
+    /// connection admission. Saved workflow execution uses the worker.
     sync_runtime: tokio::runtime::Runtime,
     /// The static driver registry, for the job flows' driver resolution.
     registry: Arc<DriverRegistry>,

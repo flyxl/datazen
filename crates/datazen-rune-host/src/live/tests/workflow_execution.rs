@@ -319,47 +319,79 @@ fn an_ai_step_and_a_past_deadline_answer_honestly() {
 
 #[test]
 fn a_workflow_runs_its_steps_through_the_live_session() {
-    let dir = temp_dir("workflow-run");
-    let database = dir.join("live.db");
-    create_sqlite_file(&database);
-    let store_path = dir.join("connections.json");
-    save_connection(
-        &store_path,
-        sqlite_config("live", Some(database.to_string_lossy().into_owned())),
-    );
-    let mut adapter = LiveAdapter::with_data_dir(
-        Arc::new(FileConnectionRepository::open(&store_path).unwrap()),
-        &dir,
-    );
-    adapter.begin_job(AdapterJob::OpenConnection {
-        generation: 1,
-        id: "live".into(),
-    });
-    poll_open(&mut adapter).expect("the session opens");
+    use datazen_ui_api::{native_workflow_edit::CreateInput, StepStatus};
 
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = opened_adapter(dir.path());
+    let database = dir.path().join("live.db");
+    let source = std::fs::read(&database).unwrap();
+    let sql = "SELECT count(*) AS observed FROM users";
+    let workflow = format!(
+        "id: count-users\nname: Counts\ndescription: ''\nsteps:\n  - type: query\n    id: count\n    sql: {sql}\n  - type: query\n    id: failure\n    sql: SELECT no_such_column FROM users\n"
+    );
     adapter
-        .save_workflow(
-            "counts",
-            &[
-                "SELECT count(*) FROM users".into(),
-                "SELECT no_such_column FROM users".into(),
-            ],
-        )
-        .unwrap();
-    let results = adapter.run_workflow("counts").unwrap();
-    assert_eq!(results.len(), 2, "every step reports");
-    assert!(results[0].ok, "the count ran: {}", results[0].summary);
-    assert!(
-        results[0].summary.contains("1 rows"),
-        "count answers one row: {}",
-        results[0].summary
+        .create_native_workflow(CreateInput::Yaml(workflow))
+        .expect("the real editor port saves an exact-ID definition");
+    assert_eq!(
+        adapter.run_workflow("Counts").unwrap_err(),
+        DESKTOP_NOT_IMPLEMENTED,
+        "a native workflow never uses the obsolete synchronous executor"
     );
-    assert!(!results[1].ok, "the broken statement failed");
+    let path = dir.path().join("workflow-run-history.json");
+    assert!(!path.exists());
+
+    assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
+        generation: 1,
+        workflow_id: "count-users".into(),
+        variables: Default::default(),
+    }));
+    let answer = poll_native_workflow_run(&mut adapter, 1)
+        .expect("the workflow job answers")
+        .expect("the engine keeps a report even when a step fails");
+    assert_eq!(answer.workflow_id, "count-users");
+    assert_eq!(answer.summaries.len(), 2, "every step reports");
+    assert_eq!(answer.summaries[0].step, sql);
+    assert!(answer.summaries[0].ok);
+    assert_eq!(answer.summaries[0].summary, "1 rows");
+    assert!(!answer.summaries[1].ok);
+    assert!(answer.summaries[1].summary.contains("no_such_column"));
+
+    assert!(!answer.report.success);
+    let [count, failure] = answer.report.steps.as_slice() else {
+        panic!("the report retains the successful step and the SQL failure");
+    };
+    assert_eq!(count.step_id, "count");
+    assert_eq!(count.status, StepStatus::Success);
+    assert_eq!(
+        count.result.as_ref().unwrap()["rows"][0]["observed"],
+        serde_json::json!(60)
+    );
+    assert_eq!(failure.step_id, "failure");
+    assert_eq!(failure.status, StepStatus::Failed);
     assert!(
-        !results[1].summary.is_empty(),
-        "the failure carries a sentence"
+        failure.error.as_deref().unwrap().contains("no_such_column"),
+        "the real database error survives in the report"
     );
 
-    // The port's contract: an unknown workflow is an error.
-    assert!(adapter.run_workflow("no-such").is_err());
+    let history = std::fs::read(&path).unwrap();
+    let saved = crate::workflow_run_history::FileWorkflowRunHistory::open(&path)
+        .get(answer.history_run_id.as_deref().unwrap())
+        .unwrap()
+        .expect("a fresh history store reads the durable report");
+    assert_eq!(saved.workflow_id, answer.workflow_id);
+    assert_eq!(saved.workflow_name, "Counts");
+    assert_eq!(saved.result, answer.report);
+    assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
+        generation: 2,
+        workflow_id: "no-such".into(),
+        variables: Default::default(),
+    }));
+    assert_eq!(
+        poll_native_workflow_run(&mut adapter, 2)
+            .unwrap()
+            .unwrap_err(),
+        "The selected workflow is no longer available."
+    );
+    assert_eq!(std::fs::read(path).unwrap(), history);
+    assert_eq!(std::fs::read(database).unwrap(), source);
 }

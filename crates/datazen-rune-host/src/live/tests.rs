@@ -385,6 +385,14 @@ fn poll_workflow_run(
     adapter: &mut LiveAdapter,
     generation: u32,
 ) -> Option<Result<Vec<WorkflowStepResult>, String>> {
+    poll_native_workflow_run(adapter, generation)
+        .map(|result| result.map(|answer| answer.summaries))
+}
+
+fn poll_native_workflow_run(
+    adapter: &mut LiveAdapter,
+    generation: u32,
+) -> Option<Result<datazen_ui_api::NativeWorkflowRun, String>> {
     for _ in 0..300 {
         for delivery in adapter.poll_jobs() {
             if let AdapterDelivery::NativeWorkflowRun {
@@ -393,7 +401,7 @@ fn poll_workflow_run(
             } = delivery
             {
                 if g == generation {
-                    return Some(results.map(|result| result.summaries));
+                    return Some(results);
                 }
             }
         }
