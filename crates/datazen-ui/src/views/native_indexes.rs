@@ -68,26 +68,46 @@ pub(super) fn control(
     label: &'static str,
     action: IndexesAction,
 ) -> rune::El {
+    owner_control(owner, key, label, move |state, expected| {
+        if let Some(schema) = state
+            .structures
+            .get(&expected.target.table)
+            .and_then(|entry| entry.data.as_ref())
+        {
+            let mut vm = IndexesViewState {
+                columns: columns(schema),
+                ..Default::default()
+            };
+            vm.reduce(&action, &expected.target.table);
+            state.native_index_dialog = IndexDialog {
+                owner: Some(expected.clone()),
+                vm,
+                pending: None,
+                reloading: false,
+            };
+        }
+    })
+}
+
+pub(super) fn edit_structure_control(owner: &Owner, key: &str) -> rune::El {
+    owner_control(
+        owner,
+        key.to_owned(),
+        crate::i18n::t("indexes.editInStructure"),
+        |state, _| state.set_table_view(TableView::Columns),
+    )
+}
+
+fn owner_control(
+    owner: &Owner,
+    key: String,
+    label: &'static str,
+    action: impl Fn(&mut AppState, &Owner) + 'static,
+) -> rune::El {
     let expected = owner.clone();
     let press = move |state: &mut AppState, _: &mut rune::Tx| {
         if owner_is_current(state, &expected) && state.native_index_dialog.pending.is_none() {
-            if let Some(schema) = state
-                .structures
-                .get(&expected.target.table)
-                .and_then(|entry| entry.data.as_ref())
-            {
-                let mut vm = IndexesViewState {
-                    columns: columns(schema),
-                    ..Default::default()
-                };
-                vm.reduce(&action, &expected.target.table);
-                state.native_index_dialog = IndexDialog {
-                    owner: Some(expected.clone()),
-                    vm,
-                    pending: None,
-                    reloading: false,
-                };
-            }
+            action(state, &expected);
         }
     };
     crate::ui::dialog::on_activate(

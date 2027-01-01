@@ -168,6 +168,98 @@ class ConnectedIndexesLight(run.NativeJourneys):
             self.assertEqual(oracle.execute(f"PRAGMA index_info({name})").fetchall(), [])
             self.assertEqual(oracle.execute("SELECT COUNT(*) FROM customers").fetchone(), (2,))
 
+    def test_edit_index_structure_navigation_reuses_real_selected_table(self):
+        fixture(self.store, self.db)
+        profiles = json.loads(self.store.read_text())
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": THEME}, "safeMode": False,
+        }))
+        with closing(sqlite3.connect(self.db)) as seed:
+            seed.executescript("""
+                CREATE TABLE nav_populated (id INTEGER PRIMARY KEY, owned_marker TEXT);
+                CREATE INDEX nav_owned_idx ON nav_populated(owned_marker);
+                CREATE TABLE nav_empty (id INTEGER PRIMARY KEY, empty_marker TEXT);
+            """)
+            seed.commit()
+            self.assertEqual(seed.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        for read_only in (False, True):
+            profiles["connections"][0]["readOnly"] = read_only
+            self.store.write_text(json.dumps(profiles))
+            before = {path: path.read_bytes() for path in (self.db, self.store, settings)}
+            for table, opener, marker in (
+                ("nav_populated", "idx-edit-in-structure", "owned_marker"),
+                ("nav_empty", "idx-edit-in-structure-empty", "empty_marker"),
+            ):
+                with self.subTest(table=table, read_only=read_only):
+                    route = [tap(.65, "conn-open-e2e-sqlite"),
+                             tap(3.25, f"tree-table-{table}"), tap(5.15, "view-indexes")]
+                    tree = self.replay(route, until=6.4, size="960x640", theme=THEME)
+                    self.assertEqual(visible(tree, key=opener), not read_only)
+                    if read_only:
+                        self.assertFalse(visible(tree, key="idx-new-index"))
+                        self.assertFalse(visible(tree, key="idx-create-first"))
+                    else:
+                        switched = self.replay([*route, tap(6.5, opener)], until=8.5,
+                                               size="960x640", theme=THEME)
+                        self.expect_rendered(switched, text=marker, within="connected-column-name-1")
+                        self.assertFalse(visible(switched, key="idx-create-dialog"))
+                        self.assertFalse(visible(switched, key="idx-delete-dialog"))
+                        self.expect_rendered(switched, key="view-columns-active-indicator")
+                        self.assertFalse(visible(switched, key="view-indexes-active-indicator"))
+                    for path, content in before.items():
+                        self.assertEqual(path.read_bytes(), content)
+
+    def test_first_index_create_uses_real_owner_and_cancel_restores_focus(self):
+        fixture(self.store, self.db)
+        settings = self.root / "settings.json"
+        settings.write_text(json.dumps({
+            "ui": {"language": "en", "themeMode": THEME}, "safeMode": False,
+        }))
+        with closing(sqlite3.connect(self.db)) as seed:
+            seed.execute("CREATE TABLE first_index_owner(id INTEGER PRIMARY KEY, marker TEXT)")
+            seed.commit()
+            self.assertEqual(seed.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+        route = [tap(.65, "conn-open-e2e-sqlite"), tap(3.25, "tree-table-first_index_owner"),
+                 tap(5.15, "view-indexes")]
+        before = {path: path.read_bytes() for path in (self.db, self.store, settings)}
+        initial = self.replay(route, until=6.4, size="960x640", theme=THEME)
+        self.expect_rendered(initial, key="indexes-empty")
+        self.expect_rendered(initial, key="idx-create-first")
+        cancelled = self.replay([*route, tap(6.5, "idx-create-first"),
+                                 tap(7.2, "idx-col-toggle-marker"), key(8.25, "Escape")],
+                                until=9.0, size="960x640", theme=THEME, checkpoints=(7.8,))
+        opened = json.loads((self.root / "tree.0.json").read_text())
+        self.expect_rendered(opened, key="idx-create-dialog")
+        self.expect_rendered(opened, key="idx-name-input")
+        self.assertTrue(any(
+            node.get("key") == "idx-sql-text" and "idx_first_index_owner_marker" in node.get("text", "")
+            and not node.get("exiting") for node in opened["elements"]
+        ))
+        self.assertFalse(visible(cancelled, key="idx-create-dialog"))
+        self.assertTrue(any(
+            node.get("key") == "idx-create-first" and node.get("focused")
+            and not node.get("exiting") for node in cancelled["elements"]
+        ))
+        for path, content in before.items():
+            self.assertEqual(path.read_bytes(), content)
+        created = self.replay([*route, tap(6.5, "idx-create-first"),
+                               tap(7.2, "idx-col-toggle-marker"), tap(8.5, "idx-create-submit")],
+                              until=10.5, size="960x640", theme=THEME)
+        name = "idx_first_index_owner_marker"
+        self.expect_rendered(created, text=name, within="connected-index-name-0")
+        self.assertFalse(visible(created, key="indexes-empty"))
+        self.assertFalse(visible(created, key="idx-create-dialog"))
+        with closing(sqlite3.connect(self.db)) as oracle:
+            self.assertEqual(oracle.execute(
+                "SELECT tbl_name FROM sqlite_schema WHERE type='index' AND name=?", (name,),
+            ).fetchall(), [("first_index_owner",)])
+            self.assertEqual(oracle.execute(
+                f"PRAGMA index_info({name})",
+            ).fetchall(), [(0, 1, "marker")])
+        self.assertEqual(self.store.read_bytes(), before[self.store])
+        self.assertEqual(settings.read_bytes(), before[settings])
+
     def _expect_index(self, name):
         with closing(sqlite3.connect(self.db)) as oracle:
             self.assertEqual(oracle.execute(
@@ -273,6 +365,8 @@ if __name__ == "__main__":
         "test_duplicate_index_retry_reloads_and_reopens_a_fresh_draft",
         "test_delete_retry_does_not_reopen_confirmation_for_a_removed_index",
         "test_live_index_create_cancel_delete_and_confirm",
+        "test_edit_index_structure_navigation_reuses_real_selected_table",
+        "test_first_index_create_uses_real_owner_and_cancel_restores_focus",
         "test_ordinary_indexes_show_only_delivered_metadata_and_true_empty",
     ]
     suite = unittest.TestSuite(ConnectedIndexesLight(name) for name in names)

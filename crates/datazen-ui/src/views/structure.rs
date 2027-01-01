@@ -177,6 +177,9 @@ fn connected_index_rows(
             panel::summary("connected-index-summary", title, count, theme)
                 .child(row().grow(1.0))
                 .children(owner.as_ref().map(|owner| {
+                    native_indexes::edit_structure_control(owner, "idx-edit-in-structure")
+                }))
+                .children(owner.as_ref().map(|owner| {
                     native_indexes::control(
                         owner,
                         "idx-new-index".into(),
@@ -186,7 +189,25 @@ fn connected_index_rows(
                 })),
         );
     if indexes.is_empty() {
-        return view.child(panel::empty("indexes-empty", t("indexes.noIndexes"), theme));
+        let Some(owner) = owner.as_ref() else {
+            return view.child(panel::empty("indexes-empty", t("indexes.noIndexes"), theme));
+        };
+        return view.child(
+            layout::full_column("indexes-empty")
+                .min_h(88.0)
+                .px(12.0)
+                .py(12.0)
+                .center()
+                .gap(8.0)
+                .child(typography::secondary_label(theme, t("indexes.noIndexes")).wrap())
+                .child(native_indexes::edit_structure_control(owner, "idx-edit-in-structure-empty"))
+                .child(native_indexes::control(
+                    owner,
+                    "idx-create-first".into(),
+                    t("indexes.createFirst"),
+                    IndexesAction::OpenCreate,
+                )),
+        );
     }
     let fields = [
         Field("name", t("indexes.colName"), Flex(1.3)),
