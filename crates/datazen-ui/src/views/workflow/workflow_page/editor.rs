@@ -5,7 +5,7 @@ use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
 use crate::views::workflow::page_model::{
     step_needs_database, WorkflowEditPanel, WorkflowEditorMode, WorkflowPanel,
 };
-use crate::views::workflow::workflow_form::{WorkflowForm, WorkflowFormVariant};
+use crate::views::workflow::workflow_form::{compact_save_disabled, WorkflowForm};
 use rune::{Color, ScrollSpec};
 
 /// The edit pane — React's mode tabs, the visual form or the yaml document,
@@ -81,13 +81,11 @@ pub(super) fn edit_pane(
                         original.is_some_and(|doc| doc.editable_variable_metadata),
                     )
                     .native_create(edit.native_create)
-                    .variant(WorkflowFormVariant::Page)
                     .query_keys(
                         owns_visual_query_step_keys,
                         AppState::workflow_format_key,
                         AppState::workflow_format_field_changed,
                     )
-                    .show_action_bar(false)
                     .build_into_layer(state, dark, layer),
                 ),
         );
@@ -136,9 +134,7 @@ pub(super) fn edit_pane(
     // command's own.
     let save_disabled = readonly.is_some()
         || visual
-            && (draft.id_trimmed().is_empty()
-                || draft.name_trimmed().is_empty()
-                || draft.steps.is_empty()
+            && (compact_save_disabled(draft)
                 || (edit.native_create
                     && draft.steps
                         .iter()

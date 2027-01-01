@@ -523,7 +523,7 @@ fn step_card<S: 'static>(
             .on_edit(move |s: &mut S| &mut (slots.draft_mut)(s).steps[i].sql);
         if let Some(owner) = form
             .query_key_owner
-            .filter(|_| form.variant == WorkflowFormVariant::Page)
+            .filter(|_| matches!(&form.variant, WorkflowFormVariant::Page))
         {
             let mount = draft.visual_mount.clone();
             let lease = step.edit_lease.clone();

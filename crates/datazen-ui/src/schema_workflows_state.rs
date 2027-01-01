@@ -595,43 +595,8 @@ impl AppState {
         self.draft_name = TextEdit::new(String::new());
         self.draft_type = TextEdit::new(String::new());
     }
-    /// Save the workflow the visual form carries — the form's footer Save
-    /// (React's `onSave` caller: `workflowDraftToDefinition` →
-    /// `workflowSave`): the draft's name and its steps through the host's
-    /// registry use case (N13), the memory port under it. A successful save
-    /// closes the edit panel, writes the feedback line and reloads the list
-    /// (the page's `handleSave`); a failure writes the feedback line
-    /// (React's catch). The lite editor's own save (of `workflow_editing`)
-    /// went with the lite page this port replaced.
-    pub fn save_workflow_form(&mut self) {
-        let name = self.workflow_draft().name_trimmed().to_owned();
-        let steps = crate::views::workflow_page::workflow_draft_to_steps(self.workflow_draft());
-        match self.save_workflow_through_host(&name, &steps) {
-            Ok(()) => {
-                let active = self.workflow_active_panel.clone();
-                if let Some(id) = active {
-                    if matches!(
-                        self.workflow_panels.iter().find(|panel| panel.id() == id),
-                        Some(crate::views::workflow_page::WorkflowPanel::Edit(_))
-                    ) {
-                        self.close_workflow_panel(&id);
-                    }
-                }
-                // React's 2s feedback reset is the timer seam — the line
-                // stays until the next feedback write.
-                self.workflow_feedback = crate::i18n::t("workflows.saved").to_owned();
-                self.fetch_workflow_list();
-            }
-            Err(error) => {
-                self.workflow_feedback = error;
-            }
-        }
-    }
-
-    /// The registry save both workflow save halves share (the lite editor's
-    /// save and this port's edit-pane/form saves): the host's use case first
-    /// (N13); its fixed not-implemented error means the demo process, and the
-    /// memory port answers instead.
+    /// The legacy editor's save. On an explicit unsupported response, the
+    /// memory workspace supplies the demo registry.
     pub fn save_workflow_through_host(
         &mut self,
         name: &str,
@@ -644,23 +609,6 @@ impl AppState {
             }
             Err(error) => Err(error),
         }
-    }
-
-    /// The form's footer Cancel (React's `onCancel` → the caller's
-    /// `closePanel`): the edit panel closes and the form's interaction
-    /// state resets with the unmount; the run read the lite editor cleared
-    /// goes with it — the compact variant's own tests pin that half. The
-    /// page's own edit-pane Cancel is the shared action bar's
-    /// (`close_edit_panel`, React's page-level `closePanel` exactly).
-    pub fn close_workflow_editor(&mut self) {
-        let active = self.workflow_active_panel.clone();
-        if let Some(id) = active {
-            self.close_workflow_panel(&id);
-        }
-        self.reset_workflow_form_caches();
-        self.workflow_runs.clear_latest();
-        self.workflow_step_expanded.clear();
-        self.workflow_step_chart.clear();
     }
 
     /// T019: the execution-result panel's per-row expansion state.
@@ -696,8 +644,6 @@ impl AppState {
             commands_loading: |s: &AppState| &s.workflow_form_commands_loading,
             databases: |s: &AppState| &s.workflow_form_databases,
             databases_loading: |s: &AppState| &s.workflow_form_databases_loading,
-            on_save: |s: &mut AppState| s.save_workflow_form(),
-            on_cancel: |s: &mut AppState| s.close_workflow_editor(),
         }
     }
 

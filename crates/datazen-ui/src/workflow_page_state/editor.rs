@@ -375,7 +375,7 @@ impl AppState {
         }
     }
 
-    /// Save only the active edit owner. The compact form uses its own save path.
+    /// Save only the active edit owner.
     pub fn save_workflow_edit_panel(&mut self) {
         let Some(edit) = self.active_workflow_edit() else {
             return;

@@ -102,7 +102,7 @@ fn the_page_mounts_its_sections_and_the_list_survives_the_swap() {
 }
 
 /// The edit pane — the family mounts the page was waiting for: the visual
-/// form (T070's, `showActionBar={false}`), the mode tabs, and the shared
+/// form body (which has no page actions), the mode tabs, and the shared
 /// bottom action bar (T019's, carrying React's page `saveTestId` key).
 #[test]
 fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
@@ -125,7 +125,7 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
     );
     assert!(
         rt.find("workflow-form-save").is_none(),
-        "the form's own footer is off (React's showActionBar=false)"
+        "only the page owns the action bar (React's showActionBar=false)"
     );
     assert!(
         rt.find("workflow-editor-action-bar").is_some(),
@@ -153,7 +153,17 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("workflow-yaml-save"))
         .expect("the shared Save");
+    assert_eq!(save.role, "button");
     assert!(!save.focusable, "an empty draft disables the shared Save");
+    let draft = rt.state.workflow_draft_mut();
+    draft.id = rune::TextEdit::new("wf1");
+    draft.name = rune::TextEdit::new("夜跑");
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(
+        element(&rt, "workflow-yaml-save").focusable,
+        "id, name and an existing step enable the editor-owned Save"
+    );
 
     // Cancel closes the active edit panel (React's closePanel).
     click(&mut rt, "workflow-editor-cancel");
@@ -164,6 +174,44 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
     assert!(
         rt.find("workflow-tab-edit-1").is_some(),
         "the audit edit panel stayed"
+    );
+}
+
+#[test]
+fn the_shared_cancel_retires_form_inputs_but_keeps_the_previous_run() {
+    use datazen_ui::views::WorkflowFormSelect;
+
+    let mut rt = runtime();
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    click(&mut rt, "workflow-audit");
+    click(&mut rt, "workflow-execute-button");
+    let run_id = rt.state.workflow_active_panel.clone().unwrap();
+    let previous = rt.state.latest_workflow_summaries().to_vec();
+    assert!(!previous.is_empty(), "the demo engine answered the mounted Run");
+
+    click(&mut rt, "workflow-create");
+    let opened = rt.state.workflow_active_panel.clone().unwrap();
+    assert_ne!(opened, run_id);
+    // Set both temporary form slots as if opening a list and editing a
+    // command argument; neither belongs to the retained run.
+    rt.state.workflow_form_open = Some(WorkflowFormSelect::StepCommand(0));
+    rt.state
+        .workflow_form_input_edits
+        .insert("step0.input".into(), rune::TextEdit::new("discard"));
+    assert!(!rt.state.workflow_form_input_edits.is_empty());
+    click(&mut rt, "workflow-editor-cancel");
+    assert_eq!(
+        rt.state.workflow_active_panel.as_deref(),
+        Some(run_id.as_str())
+    );
+    assert!(!rt.state.workflow_panels.iter().any(|panel| panel.id() == opened));
+    assert!(rt.state.workflow_form_open.is_none());
+    assert!(rt.state.workflow_form_input_edits.is_empty());
+    assert_eq!(
+        rt.state.latest_workflow_summaries(),
+        previous.as_slice(),
+        "cancelling a draft cannot discard an unrelated result"
     );
 }
 

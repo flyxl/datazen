@@ -178,7 +178,7 @@ impl WorkflowDraft {
     }
 }
 
-/// React's compact footer's `disabled` prop.
+/// React's compact Save gate; the page adds its own SQL and database checks.
 pub fn compact_save_disabled(draft: &WorkflowDraft) -> bool {
     draft.id_trimmed().is_empty() || draft.name_trimmed().is_empty() || draft.steps.is_empty()
 }

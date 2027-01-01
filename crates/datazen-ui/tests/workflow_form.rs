@@ -73,7 +73,6 @@ fn page_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         &state.workflow_form_connections,
         state.workflow_form_slots(),
     )
-    .variant(WorkflowFormVariant::Page)
     .build(state, true)
 }
 
@@ -82,7 +81,10 @@ fn compact_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         &state.workflow_form_connections,
         state.workflow_form_slots(),
     )
-    .variant(WorkflowFormVariant::Compact)
+    .variant(WorkflowFormVariant::Compact {
+        on_save: AppState::save_workflow_edit_panel,
+        on_cancel: AppState::close_edit_panel,
+    })
     .build(state, true)
 }
 
@@ -91,7 +93,10 @@ fn compact_editing_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         &state.workflow_form_connections,
         state.workflow_form_slots(),
     )
-    .variant(WorkflowFormVariant::Compact)
+    .variant(WorkflowFormVariant::Compact {
+        on_save: AppState::save_workflow_edit_panel,
+        on_cancel: AppState::close_edit_panel,
+    })
     .editing_id(Some(state.workflow_draft().id.text.as_str()))
     .build(state, true)
 }
@@ -227,7 +232,6 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
         "workflow-form-schedule",
         "workflow-form-variables-head",
         "workflow-form-steps-head",
-        "workflow-form-save",
     ];
     let mut previous_bottom = 0.0;
     for key in order {
@@ -281,20 +285,13 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     assert!(has_key(&rt, "workflow-form-step-0-type-trigger"));
     assert!(has_key(&rt, "workflow-form-step-0-sql"));
 
-    // The shared footer bar carries the form's own Save slot; its gate is
-    // the compact rule (id/name/steps), so an empty draft keeps it closed.
-    let save = element(&rt, "workflow-form-save");
-    assert_eq!(save.role, "button");
+    assert!(!has_key(&rt, "workflow-form-save"));
     assert!(
-        !save.focusable,
-        "an empty id/name keeps the shared Save disabled"
+        !has_key(&rt, "workflow-editor-action-bar"),
+        "a standalone page body cannot mount its own editor action bar"
     );
     type_into(&mut rt, "workflow-form-id", "wf1");
     type_into(&mut rt, "workflow-form-name", "夜跑");
-    assert!(
-        element(&rt, "workflow-form-save").focusable,
-        "id + name + the seeded step enable the shared Save"
-    );
 
     // Choosing the workflow connection mounts the multi-db database picker
     // and both choices land in the draft through the real slots.
@@ -404,7 +401,11 @@ fn the_page_root_keeps_reacts_max_w_3xl_centered_column_geometry() {
 
 #[test]
 fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
-    let mut rt = compact_runtime(AppState::default());
+    // Mount the reusable compact body with an explicit edit owner, not a
+    // fallback Save supplied by the form itself.
+    let mut state = AppState::default();
+    state.open_workflow_edit_panel(None);
+    let mut rt = compact_runtime(state);
     let root = element(&rt, "workflow-form-root");
     // w-full of the sidebar-sized probe window.
     assert!(
@@ -481,9 +482,10 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     assert_eq!(
         rt.state.workflow_feedback,
         datazen_ui::i18n::t("workflows.saved"),
-        "the enabled Save ran save_workflow_form over the real slots"
+        "the enabled Save called the bound editor owner"
     );
-    // The draft's steps reached the memory registry: the empty first step's
+    assert!(rt.state.workflow_panels.is_empty(), "Save closes that editor");
+    // The draft's steps reached the demo registry: the empty first step's
     // sql rides as its id (the lean projection workflowDraftToDefinition
     // carries, T225's full conversion is ahead).
     use datazen_ui_api::WorkspaceApi;
@@ -496,20 +498,13 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         .expect("the registry saved the draft");
     assert_eq!(saved.steps, vec!["step1".to_owned()]);
 
-    // Seed the last result through a real demo run, then Cancel the edit.
-    rt.state.fetch_workflow_list();
-    let workflow = rt.state.workflow_list[0].clone();
-    rt.state.select_workflow_list_item(&workflow);
-    rt.state.execute_active_workflow();
-    assert!(!rt.state.latest_workflow_summaries().is_empty());
     rt.state.open_workflow_edit_panel(None);
-    assert!(!rt.state.latest_workflow_summaries().is_empty());
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "workflow-form-cancel");
     assert!(
-        rt.state.latest_workflow_summaries().is_empty(),
-        "on_cancel ran close_workflow_editor over the real state"
+        rt.state.workflow_panels.is_empty(),
+        "Cancel called the bound editor"
     );
 
     // The editing form (React's editingId): the title flips to the zh edit

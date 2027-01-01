@@ -89,7 +89,6 @@ use rune::TextEdit;
 use crate::icons::ICON_TRASH;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
-use crate::views::workflow::editor_action_bar::workflow_editor_action_bar;
 
 // ── geometry constants (Tailwind → points) ─────────────────────────────────
 
@@ -175,9 +174,6 @@ pub struct WorkflowFormSlots<S: 'static> {
     /// React's `databasesByConn` / `loadingDatabases`.
     pub databases: fn(&S) -> &BTreeMap<String, Vec<String>>,
     pub databases_loading: fn(&S) -> &BTreeSet<String>,
-    /// React's `onSave` / `onCancel` props.
-    pub on_save: fn(&mut S),
-    pub on_cancel: fn(&mut S),
 }
 
 impl<S: 'static> WorkflowFormSlots<S> {
@@ -189,12 +185,14 @@ impl<S: 'static> WorkflowFormSlots<S> {
     }
 }
 
-/// The two React layout variants: `compact` fits the AI panel sidebar, `page`
-/// is the full workflow window editor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkflowFormVariant {
+/// Page actions belong to the window's editor. A compact caller owns its
+/// inline actions and must bind them explicitly.
+pub enum WorkflowFormVariant<S: 'static> {
     Page,
-    Compact,
+    Compact {
+        on_save: fn(&mut S),
+        on_cancel: fn(&mut S),
+    },
 }
 
 /// The workflow form.
@@ -208,8 +206,7 @@ pub struct WorkflowForm<'a, S: 'static> {
     allow_saved_variable_append: bool,
     saved_steps: &'a [datazen_ui_api::native_workflow_edit::Step],
     connections: &'a [WorkflowConnectionOption],
-    variant: WorkflowFormVariant,
-    show_action_bar: bool,
+    variant: WorkflowFormVariant<S>,
     query_key_owner: Option<fn(&S) -> bool>,
     query_format_key: Option<fn(&mut S, usize, &rune::KeyEvent, &mut Tx) -> bool>,
     query_field_changed: Option<fn(&mut S, usize)>,
@@ -231,7 +228,6 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             allow_saved_variable_append: false,
             connections,
             variant: WorkflowFormVariant::Page,
-            show_action_bar: true,
             query_key_owner: None,
             query_format_key: None,
             query_field_changed: None,
@@ -244,10 +240,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         /// header).
         pub editing_id: Option<&'a str>;
         /// React's `variant` prop.
-        pub variant: WorkflowFormVariant;
-        /// React's `showActionBar` prop: `false` when the page-level shared bar
-        /// (a sibling, T019's port) is used instead.
-        pub show_action_bar: bool;
+        pub variant: WorkflowFormVariant<S>;
         pub(super) native_create: bool;
     }
 
@@ -302,7 +295,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     pub(super) fn build_into_layer(&self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let draft = (self.slots.draft)(s);
-        let compact = self.variant == WorkflowFormVariant::Compact;
+        let compact = matches!(&self.variant, WorkflowFormVariant::Compact { .. });
         let mut root = if compact {
             // `space-y-2 border border-edge rounded-md p-3 bg-surface w-full`
             crate::ui::layout::full_column("workflow-form-root")
@@ -414,31 +407,23 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         root = root.child(self.variables_section(s, k, dark, layer));
         root = root.child(self.steps_section(s, k, dark, layer));
 
-        if compact {
-            // React's compact footer: `flex justify-end gap-2 pt-1`.
-            root = root.child(self.compact_footer(s, k));
-        } else if self.show_action_bar {
-            // React's default: the shared bottom bar (T019's port) with the
-            // form's own callbacks. The disabled rule is the compact
-            // footer's (id/name/steps presence) — the lite page's use of
-            // the bar passes its own.
-            root = root.child(workflow_editor_action_bar::<S>(
-                "workflow-form-save",
+        if let WorkflowFormVariant::Compact { on_save, on_cancel } = &self.variant {
+            root = root.child(Self::compact_footer(
+                k,
                 compact_save_disabled(draft),
-                self.slots.on_save,
-                self.slots.on_cancel,
-                dark,
+                *on_save,
+                *on_cancel,
             ));
         }
-
         root
     }
 
-    // ── the compact footer (React's inline Save/Cancel) ────────────────────
-
-    fn compact_footer(&self, s: &S, k: &Kit) -> El {
-        let draft = (self.slots.draft)(s);
-        let slots = self.slots;
+    fn compact_footer(
+        k: &Kit,
+        save_disabled: bool,
+        on_save: fn(&mut S),
+        on_cancel: fn(&mut S),
+    ) -> El {
         // `flex justify-end gap-2 pt-1` with a small primary + secondary.
         crate::ui::layout::full_row("workflow-form-footer")
             .shrink()
@@ -447,13 +432,13 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             .pt(4.0)
             .child(
                 button::small(t("common.save").to_owned(), ButtonVariant::Contrast)
-                    .disabled(compact_save_disabled(draft))
-                    .on_press(move |s: &mut S| (slots.on_save)(s))
+                    .disabled(save_disabled)
+                    .on_press(on_save)
                     .build_keyed(k, "workflow-form-save"),
             )
             .child(
                 button::small(t("common.cancel").to_owned(), ButtonVariant::Outline)
-                    .on_press(move |s: &mut S| (slots.on_cancel)(s))
+                    .on_press(on_cancel)
                     .build_keyed(k, "workflow-form-cancel"),
             )
     }

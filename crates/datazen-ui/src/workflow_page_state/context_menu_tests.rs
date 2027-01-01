@@ -117,14 +117,36 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
     }
 
     impl DesktopAdapter for Adapter {}
-    let mut state = AppState::default();
-    state.desktop = Box::new(Adapter::default());
-    state.fetch_workflow_list();
+    let mut rt = crate::test_support::runtime();
+    rt.state.desktop = Box::new(Adapter::default());
+    rt.state.select(crate::types::Section::Workflows);
+    rt.frame(0.0);
+    let click = |rt: &mut rune::Runtime<AppState>, key: &str| {
+        let (x, y) = rt.find(key).expect(key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+    };
+    let state = &mut rt.state;
     for id in ["peer-a", "peer-b"] {
         assert_eq!(state.saved_workflow_menu_target(id), Ok(Some(id.into())));
     }
     assert_eq!(state.saved_workflow_menu_target("same"), Err(()));
-    state.open_workflow_edit_panel(None);
+    click(&mut rt, "workflow-create");
+    let save = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("workflow-yaml-save"))
+        .expect("the mounted action bar owns Save");
+    assert!(!save.focusable);
+    click(&mut rt, "workflow-yaml-save");
+    assert!(rt.state.active_workflow_edit().is_some());
+    assert_eq!(
+        rt.state.saved_edit_feedback,
+        None,
+        "disabled Save must not hit the writer"
+    );
+    let state = &mut rt.state;
     state.workflow_draft_mut().id = TextEdit::new("peer-a");
     state.workflow_draft_mut().name = TextEdit::new("same");
     state.workflow_draft_mut().connection = Some("default-profile".into());
@@ -162,10 +184,21 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
         WorkflowEditorMode::Visual,
     );
     assert_eq!(state.saved_edit_feedback, None);
-    state.save_workflow_edit_panel();
-    assert!(state.active_workflow_edit().is_some_and(|edit| edit.native_create));
-    assert_eq!(state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
-    assert_eq!(state.workflow_draft().id.text, "peer-a");
+    rt.settle_all();
+    rt.frame(0.0);
+    click(&mut rt, "workflow-yaml-save");
+    assert!(rt.state.active_workflow_edit().is_some_and(|edit| edit.native_create));
+    assert_eq!(rt.state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
+    assert_eq!(rt.state.workflow_draft().id.text, "peer-a");
+    let message = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("workflow-feedback"))
+        .expect("the host error is visible");
+    assert_eq!(
+        message.text.as_deref(),
+        Some(crate::i18n::t("workflows.nativeCreate.duplicateId"))
+    );
 }
 
 #[test]
