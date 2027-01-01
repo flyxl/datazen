@@ -566,6 +566,150 @@ async fn workflow_inventory_reports_actual_sqlite_read_failure_without_losing_le
     }
 }
 
+#[tokio::test]
+async fn rune_history_reads_exact_recorded_report_without_variables_or_cross_org() {
+    use datazen::workflow::domain::model::{StepExecutionResult, StepStatus, WorkflowExecutionResult};
+
+    struct FixtureDir(std::path::PathBuf);
+    impl Drop for FixtureDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = FixtureDir(std::env::temp_dir().join(format!(
+        "dz-history-report-{}",
+        uuid::Uuid::new_v4()
+    )));
+    std::fs::create_dir(&dir.0).unwrap();
+    let path = dir.0.join("management.sqlite");
+    let fx = wired_fixture_with_store(Arc::new(AdminStore::open(&path).unwrap())).await;
+    let scope = datazen::shared::scope::OrganizationScope::new(
+        datazen::shared::id::OrganizationId::new("org-1"),
+    );
+    let mut definition: datazen::workflow::domain::model::WorkflowDefinition =
+        serde_json::from_value(data_only_workflow_json("retired")).unwrap();
+    fx.registry.save(&scope, &definition).await.unwrap();
+    definition.id = "hidden".into();
+    definition.visibility = datazen::workflow::domain::model::WorkflowVisibility::DashboardHidden;
+    fx.registry.save(&scope, &definition).await.unwrap();
+    let result = WorkflowExecutionResult {
+        success: true,
+        final_output: "actual recorded output".into(),
+        steps: vec![StepExecutionResult {
+            step_id: "projection".into(),
+            step_type: "transform".into(),
+            status: StepStatus::Success,
+            result: Some(serde_json::json!({"exact": i64::MAX})),
+            execution_time_ms: 2,
+            error: None,
+            connection_name: None,
+            sql_executed: None,
+        }],
+        total_time_ms: 9,
+        error: None,
+    };
+    let variables = serde_json::json!({"example": "disposable-do-not-return-variable"});
+    fx.history
+        .record("run", "retired", "Retained workflow", &variables, &result, &now_rfc3339())
+        .await
+        .unwrap();
+    let foreign = ServerWorkflowHistoryStore::scoped(fx.store.clone(), "org-2");
+    let other_result = WorkflowExecutionResult {
+        final_output: "foreign-only".into(),
+        ..result.clone()
+    };
+    foreign
+        .record("run", "retired", "Foreign workflow", &variables, &other_result, &now_rfc3339())
+        .await
+        .unwrap();
+    foreign
+        .record("foreign", "retired", "Foreign only", &variables, &other_result, &now_rfc3339())
+        .await
+        .unwrap();
+    // Historical user reports survive removal of their saved definition.
+    fx.registry.delete(&scope, "retired").await.unwrap();
+    assert!(fx.registry.get(&scope, "retired").await.is_none());
+
+    let list = "/api/v1/workflow-runs";
+    let report = "/api/v1/workflow-run-report?historyId=run&workflowId=retired";
+    let (status, original) = call(&fx.app, "GET", list, &fx.primary.cookie, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let [row] = original.as_array().unwrap().as_slice() else {
+        panic!("one persisted user report in this organisation");
+    };
+    assert_eq!(row["id"], "run");
+    assert_eq!(row["workflowName"], "Retained workflow");
+    assert_eq!(call(&fx.app, "GET", list, &fx.primary.cookie, Some(&fx.primary.csrf), None).await,
+        (StatusCode::OK, original.clone()));
+    let expected = serde_json::to_value(&result).unwrap();
+    let (status, actual) =
+        call(&fx.app, "GET", report, &fx.primary.cookie, Some(&fx.primary.csrf), None).await;
+    assert_eq!(status, StatusCode::OK, "{actual}");
+    assert_eq!(actual, expected);
+    assert_eq!(actual["steps"][0]["result"]["exact"].as_i64(), Some(i64::MAX));
+    assert!(!actual.to_string().contains("disposable-do-not-return-variable"));
+    assert_eq!(
+        call(&fx.app, "GET", report, &fx.primary.cookie, None, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    for denied in [
+        "/api/v1/workflow-run-report?historyId=run&workflowId=other",
+        "/api/v1/workflow-run-report?historyId=foreign&workflowId=retired",
+        "/api/v1/workflow-run-report?historyId=hidden&workflowId=hidden",
+    ] {
+        assert_eq!(
+            call(&fx.app, "GET", denied, &fx.primary.cookie, Some(&fx.primary.csrf), None).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        call(&fx.app, "GET", report, &fx.other_org.cookie, Some(&fx.other_org.csrf), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let replacement = create_login(&fx.store, "org-1", "user-1", "sess-wf-history-replacement");
+    for uri in [list, report] {
+        assert_eq!(
+            call(&fx.app, "GET", uri, &replacement.cookie, Some(&fx.primary.csrf), None).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(
+        call(&fx.app, "GET", report, "", Some(&replacement.csrf), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&fx.app, "GET", report, &replacement.cookie, Some(&replacement.csrf), None).await,
+        (StatusCode::OK, expected.clone())
+    );
+
+    // The report route neither selects nor decodes stored input variables.
+    let legacy = "/api/v1/workflow-runs/run";
+    assert_eq!(call(&fx.app, "GET", legacy, &fx.primary.cookie, None, None).await.1["variables"], variables);
+    let damage = rusqlite::Connection::open(&path).unwrap();
+    damage.execute(
+        "UPDATE workflow_run_history SET variables_json='[' WHERE organization_id='org-1' AND id='run'",
+        [],
+    ).unwrap();
+    assert_eq!(
+        call(&fx.app, "GET", legacy, &fx.primary.cookie, None, None).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        call(&fx.app, "GET", report, &fx.primary.cookie, Some(&fx.primary.csrf), None).await,
+        (StatusCode::OK, expected)
+    );
+    damage.execute(
+        "UPDATE workflow_run_history SET result_json='[' WHERE organization_id='org-1' AND id='run'",
+        [],
+    ).unwrap();
+    for uri in [list, report] {
+        assert_eq!(
+            call(&fx.app, "GET", uri, &fx.primary.cookie, Some(&fx.primary.csrf), None).await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+}
+
 // ── t1：定义 CRUD 往返 ──────────────────────────────────────────────────────
 
 #[tokio::test]

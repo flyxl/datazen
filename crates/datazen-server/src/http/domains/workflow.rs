@@ -13,6 +13,7 @@
 //! | `reloadWorkflows` | `POST /api/v1/workflows/reload` | — | 204 | —（库后端 no-op，桌面同语义） |
 //! | `listWorkflowRuns` | `GET /api/v1/workflow-runs?workflowId=` | — | 200 | — → `WorkflowRunListItem[]` |
 //! | `getWorkflowRun` | `GET /api/v1/workflow-runs/{id}` | — | 200 | — → `WorkflowRunRecord` |
+//! | Rune report-only read | `GET /api/v1/workflow-run-report?historyId=&workflowId=` | login proof | 200 | `WorkflowExecutionResult` (no variables) |
 //! | `clearWorkflowRuns` | `DELETE /api/v1/workflow-runs?workflowId=` | — | 200 | — → `{ cleared }` |
 //!
 //! 域裁决（契约 §6.14 全文逐字对照）：
@@ -114,6 +115,7 @@ pub fn workflow_router(state: WorkflowState) -> Router {
             get(handler_list_workflow_runs).delete(handler_clear_workflow_runs),
         )
         .route("/api/v1/workflow-runs/{id}", get(handler_get_workflow_run))
+        .route("/api/v1/workflow-run-report", get(handler_get_workflow_report))
         .with_state(state)
 }
 
@@ -474,7 +476,12 @@ async fn handler_list_workflow_runs(
         return response;
     }
     match state.history.list(params.workflow_id.as_deref()).await {
-        Ok(runs) => (StatusCode::OK, Json(runs)).into_response(),
+        Ok(runs) => (
+            StatusCode::OK,
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(runs),
+        )
+            .into_response(),
         Err(error) => store_unavailable(error),
     }
 }
@@ -491,6 +498,39 @@ async fn handler_get_workflow_run(
     }
     match state.history.get(&run_id).await {
         Ok(Some(record)) => (StatusCode::OK, Json(record)).into_response(),
+        Ok(None) => not_found_response(),
+        Err(error) => store_unavailable(error),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportParams {
+    history_id: String,
+    workflow_id: String,
+}
+
+/// A mounted Rune history panel needs the immutable recorded result, not its
+/// input variables. Require both persisted IDs and the L4 login proof.
+async fn handler_get_workflow_report(
+    State(state): State<WorkflowState>,
+    identity: SessionIdentity,
+    QueryParams(params): QueryParams<ReportParams>,
+) -> Response {
+    if let Err(response) = ensure_bound_organization(&state, &identity) {
+        return response;
+    }
+    match state
+        .history
+        .report(&params.history_id, &params.workflow_id)
+        .await
+    {
+        Ok(Some(report)) => (
+            StatusCode::OK,
+            [(axum::http::header::CACHE_CONTROL, "no-store")],
+            Json(report),
+        )
+            .into_response(),
         Ok(None) => not_found_response(),
         Err(error) => store_unavailable(error),
     }

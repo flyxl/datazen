@@ -340,6 +340,34 @@ impl ServerWorkflowHistoryStore {
         .map_err(|error| backend(error.to_string()))?
     }
 
+    /// A recorded report only; no variables or other user's row are read.
+    pub async fn report(
+        &self,
+        history_id: &str,
+        workflow_id: &str,
+    ) -> Result<Option<WorkflowExecutionResult>, WorkflowStoreError> {
+        let store = self.store.clone();
+        let org = self.organization_id.clone();
+        let id = history_id.to_owned();
+        let workflow = workflow_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let conn = store.lock_for_adapter().map_err(backend)?;
+            conn.query_row(
+                "SELECT result_json FROM workflow_run_history
+                 WHERE organization_id = ?1 AND id = ?2 AND workflow_id = ?3",
+                params![org, id, workflow],
+                |row| {
+                    serde_json::from_str::<WorkflowExecutionResult>(&row.get::<_, String>(0)?)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+                },
+            )
+            .optional()
+            .map_err(backend)
+        })
+        .await
+        .map_err(|error| backend(error.to_string()))?
+    }
+
     /// 清空（`workflow_id` 缺省 = 全部）；返回移除行数（调用方据此拒绝
     /// no-op 的成功，桌面同语义）。
     pub async fn clear(&self, workflow_id: Option<&str>) -> Result<usize, WorkflowStoreError> {
