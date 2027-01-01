@@ -179,6 +179,7 @@ impl AppState {
                 Some("No more workflows can run in this session.".into());
             return;
         };
+        let demo = self.demo_fallback_allowed();
         let Some(WorkflowPanel::Run(run)) = self.workflow_panels.get_mut(slot) else {
             return;
         };
@@ -216,7 +217,7 @@ impl AppState {
             WorkflowRunReply::Saved(Err("Could not start the saved workflow by ID.".into()))
         } else {
             let result = match self.desktop.run_workflow(name) {
-                Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
+                Err(error) if error == DESKTOP_NOT_IMPLEMENTED && demo => {
                     self.workspace.run_workflow(name)
                 }
                 other => other,
@@ -251,6 +252,12 @@ impl AppState {
                 return;
             }
         };
+        let legacy_error = match &reply {
+            WorkflowRunReply::Legacy(Err(error)) => {
+                Some(self.legacy_workflow_error(error, "workflows.legacyRunFailed"))
+            }
+            _ => None,
+        };
         let Some(WorkflowPanel::Run(run)) = self
             .workflow_panels
             .iter_mut()
@@ -279,7 +286,10 @@ impl AppState {
                 summaries,
                 None,
             )),
-            WorkflowRunReply::Legacy(Err(_)) => None,
+            WorkflowRunReply::Legacy(Err(_)) => {
+                self.workflow_operation_error = legacy_error;
+                None
+            }
         };
         run.history_run_id = None;
         let steps = result.map(|(report, summaries, run_id)| {

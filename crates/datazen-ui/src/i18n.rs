@@ -386,6 +386,12 @@ fn local_labels(key: &str) -> Option<Labels> {
             "所选的已保存工作流已不存在。",
             "The selected saved workflow is no longer available.",
         ),
+        "workflows.backendUnavailable" => (
+            "当前后端不支持工作流。",
+            "Workflows are unavailable on this backend.",
+        ),
+        "workflows.registryLoadFailed" => ("无法读取工作流。", "Could not load workflows."),
+        "workflows.legacyRunFailed" => ("无法执行工作流。", "Could not run the workflow."),
         "workflows.inventoryReadOnly" => (
             "当前工作流仅供查看。执行、编辑和清除历史暂不可用。",
             "Workflows are view-only here. Execution, editing, and clearing history are unavailable.",

@@ -51,7 +51,8 @@ fn bootstrap_installs_the_host_adapter_and_syncs_connections() {
     let state = start_shared_app_state(Some(Box::new(Inventory(Some(Ok(vec![profile()]))))));
     assert_eq!(state.visible_connections(), vec![profile()]);
     assert!(state.workspace.connections().is_empty());
-    assert!(state.host_workflows().is_empty());
+    assert!(state.host_workflows().is_err());
+    assert!(state.workspace.workflows().is_empty());
     assert!(state.host_widgets().is_empty());
     // The first-paint guarantee: the adapter was consulted before the
     // first frame (the sync ran during construction, not after).
@@ -77,7 +78,7 @@ fn bootstrap_without_adapter_keeps_the_unwired_fallback() {
         "the unimplemented adapter's fixed error must be recorded by the sync"
     );
     assert_eq!(state.visible_connections().len(), 2);
-    assert_eq!(state.host_workflows().len(), 3);
+    assert_eq!(state.host_workflows().unwrap().len(), 3);
 }
 
 #[test]
@@ -101,9 +102,10 @@ fn demo_entry_state_matches_the_shared_chain() {
         entry.value_presentation_registry.list().len()
     );
     assert_eq!(chain.visible_connections(), entry.visible_connections());
-    assert!(chain.host_workflows().is_empty());
+    assert!(chain.host_workflows().is_err());
+    assert!(chain.workspace.workflows().is_empty());
     assert_eq!(
-        entry.host_workflows().len(),
+        entry.host_workflows().unwrap().len(),
         3,
         "only the explicit demo seeds workflows"
     );
@@ -165,7 +167,8 @@ fn a_host_without_an_inventory_gets_defaults_but_no_demo_business_data() {
     );
     assert!(state.visible_connections().is_empty());
     assert!(state.catalog().databases.is_empty());
-    assert!(state.host_workflows().is_empty());
+    assert!(state.host_workflows().is_err());
+    assert!(state.workspace.workflows().is_empty());
     assert!(state.host_widgets().is_empty());
     assert!(state.workspace.connect("local").is_err());
     assert_eq!(
@@ -193,7 +196,8 @@ fn hosted_pending_denial_and_recovery_never_render_demo_profiles() {
     rt.frame(0.0);
     assert!(rt.find("connections-empty").is_some());
     assert!(rt.state.visible_connections().is_empty());
-    assert!(rt.state.host_workflows().is_empty());
+    assert!(rt.state.host_workflows().is_err());
+    assert!(rt.state.workspace.workflows().is_empty());
 
     let denied = "Not permitted to list connections";
     rt.update(|state, _| {
@@ -221,7 +225,8 @@ fn hosted_pending_denial_and_recovery_never_render_demo_profiles() {
         vec![profile()],
         "a failed refresh preserves the last real inventory"
     );
-    assert!(rt.state.host_workflows().is_empty());
+    assert!(rt.state.host_workflows().is_err());
+    assert!(rt.state.workspace.workflows().is_empty());
 }
 
 #[test]

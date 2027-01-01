@@ -107,31 +107,29 @@ impl AppState {
             self.finish_workflow_inventory(generation, Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
             return;
         }
-        match self.desktop.native_workflow_list() {
-            Ok(flows) => {
-                self.workflow_list = flows
-                    .into_iter()
-                    .map(WorkflowListItem::from_native)
-                    .collect()
-            }
-            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                self.workflow_list = self
-                    .host_workflows()
-                    .iter()
-                    .map(WorkflowListItem::from_workflow)
-                    .collect();
-            }
-            Err(error) => {
-                self.workflow_list = Rc::default();
-                self.workflow_store_error = Some(error.clone());
-                self.workflow_operation_error = Some(error);
-            }
-        }
-        self.workflow_list_loading = false;
+        let list = match self.desktop.native_workflow_list() {
+            Ok(flows) => Ok(flows.into_iter().map(WorkflowListItem::from_native).collect()),
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => self
+                .host_workflows()
+                .map(|flows| flows.iter().map(WorkflowListItem::from_workflow).collect()),
+            Err(error) => Err(error),
+        };
+        self.finish_workflow_inventory_rows(generation, list, std::convert::identity);
     }
 
     pub(crate) fn finish_workflow_inventory(
         &mut self, generation: u64, result: Result<Vec<datazen_ui_api::WorkflowListItem>, String>,
+    ) {
+        self.finish_workflow_inventory_rows(generation, result, |flows| {
+            flows.into_iter().map(WorkflowListItem::from_native).collect()
+        });
+    }
+
+    fn finish_workflow_inventory_rows<Rows>(
+        &mut self,
+        generation: u64,
+        result: Result<Rows, String>,
+        project: impl FnOnce(Rows) -> Rc<[WorkflowListItem]>,
     ) {
         if !self.workflow_list_loading || self.workflow_list_generation != generation {
             return;
@@ -143,9 +141,7 @@ impl AppState {
             return;
         }
         match result {
-            Ok(flows) => {
-                self.workflow_list = flows.into_iter().map(WorkflowListItem::from_native).collect();
-            }
+            Ok(rows) => self.workflow_list = project(rows),
             Err(error) => {
                 // A rejected/rotated login may no longer own the last list
                 // or its read-only panels. Never show them as current data.

@@ -234,15 +234,18 @@ impl AppState {
     /// lookup's miss is React's catch branch (the feedback line).
     pub fn edit_workflow_from_list(&mut self, workflow_id: &str) {
         if self.desktop.workflow_read_only() { return; }
-        let Some(flow) = self
-            .host_workflows()
-            .into_iter()
-            .find(|flow| flow.name == workflow_id)
-        else {
+        let workflows = match self.host_workflows() {
+            Ok(workflows) => workflows,
+            Err(error) => {
+                self.workflow_operation_error = Some(error);
+                return;
+            }
+        };
+        let Some(flow) = workflows.iter().find(|flow| flow.name == workflow_id) else {
             self.workflow_feedback = format!("workflow not found: {workflow_id}");
             return;
         };
-        let draft = workflow_definition_to_draft(&flow);
+        let draft = workflow_definition_to_draft(flow);
         self.open_workflow_edit_panel_with(Some(workflow_id), draft);
     }
 

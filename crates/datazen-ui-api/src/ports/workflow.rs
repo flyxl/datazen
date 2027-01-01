@@ -71,10 +71,7 @@ pub trait WorkflowPort {
 
     desktop_fallback! {
         Err(native_workflow_edit::Error::Unsupported);
-        /// The host's saved workflows through the registry use case (N13),
-        /// sorted by name. The default answers the fixed error; the UI falls
-        /// back to the memory port.
-        /// User-visible workflow definitions projected for the native run picker.
+        /// Open an exact saved workflow in the native editor.
         fn open_native_workflow_edit(
             &self,
             _id: &str,
@@ -113,15 +110,15 @@ pub trait WorkflowPort {
         /// Persist deletion strictly before the confirmed absolute UTC cutoff.
         /// This operation does not touch query history or workflow definitions.
         fn retain_native_workflow_history_before(&mut self, _cutoff: &str) -> Result<usize, String>;
+        /// Earlier compatible registry. Only the standalone demo may fall
+        /// back to its memory fixtures when the registry is unavailable.
         fn workflows(&self) -> Result<Vec<Workflow>, String>;
         /// Save a workflow through the host's registry use case (N13); an edit
         /// of a stored name replaces its steps. An empty name is refused at the
-        /// port. The default answers the fixed error; the UI falls back to the
-        /// memory port.
+        /// port. Only the standalone demo uses the memory fallback.
         fn save_workflow(&mut self, _name: &str, _steps: &[String]) -> Result<(), String>;
         /// Run a workflow through the host (N13); every step reports name,
-        /// success and one summary line. The default answers the fixed error;
-        /// the UI falls back to the memory port.
+        /// success and one summary line. Only the standalone demo uses memory.
         fn run_workflow(&mut self, _name: &str) -> Result<Vec<WorkflowStepResult>, String>;
     }
 

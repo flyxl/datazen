@@ -47,10 +47,25 @@ fn legacy_dashboard_read_error(error: String) -> String {
 }
 
 impl AppState {
-    pub fn host_workflows(&self) -> Vec<Workflow> {
-        self.desktop
-            .workflows()
-            .unwrap_or_else(|_| self.workspace.workflows())
+    /// Legacy workflow definitions are authoritative when supplied by an
+    /// adapter. A hosted failure must never uncover anonymous demo rows.
+    pub fn host_workflows(&self) -> Result<Vec<Workflow>, String> {
+        match self.desktop.workflows() {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
+                Ok(self.workspace.workflows())
+            }
+            read => read
+                .map_err(|error| self.legacy_workflow_error(&error, "workflows.registryLoadFailed")),
+        }
+    }
+
+    fn legacy_workflow_error(&self, error: &str, failure: &str) -> String {
+        let key = if error == DESKTOP_NOT_IMPLEMENTED {
+            "workflows.backendUnavailable"
+        } else {
+            failure
+        };
+        crate::i18n::translate_for_view(None, self.builtin_language(), key).to_owned()
     }
 
     /// A connected backend's read is authoritative. Only the standalone demo
