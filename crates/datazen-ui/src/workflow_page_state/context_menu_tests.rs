@@ -187,7 +187,7 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "workflow-yaml-save");
-    assert!(rt.state.active_workflow_edit().is_some_and(|edit| edit.native_create));
+    assert!(rt.state.active_workflow_edit().is_some_and(|edit| edit.is_native_create()));
     assert_eq!(rt.state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
     assert_eq!(rt.state.workflow_draft().id.text, "peer-a");
     let message = rt

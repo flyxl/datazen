@@ -101,7 +101,7 @@ pub fn panel_tab_label(panel: &WorkflowPanel, labels: &PanelTabLabels) -> String
         // to the edit label; the create tab is the create label.
         WorkflowPanel::Edit(edit) => {
             let edit_draft_name = &edit.document.draft.name.text;
-            if edit.editing_id.is_some() {
+            if edit.editing_id().is_some() {
                 if edit_draft_name.is_empty() {
                     labels.edit.clone()
                 } else {

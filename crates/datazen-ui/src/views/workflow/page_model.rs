@@ -4,8 +4,8 @@ use std::sync::Arc;
 use crate::sql_editor::SqlEditor;
 use crate::views::workflow::step_result_utils::WorkflowExecutionResult;
 use crate::views::workflow::workflow_form::{
-    connection_allows_multi_db, WorkflowConnectionOption, WorkflowDraft, WorkflowStepDraft,
-    WorkflowStepKind,
+    connection_allows_multi_db, SavedWorkflowRules, WorkflowConnectionOption, WorkflowDraft,
+    WorkflowStepDraft, WorkflowStepKind,
 };
 use rune::TextEdit;
 
@@ -131,24 +131,53 @@ pub(crate) struct WorkflowEditorDocument {
     pub(crate) mode: WorkflowEditorMode,
 }
 
-impl std::fmt::Debug for WorkflowEditorDocument {
+pub(crate) struct SavedWorkflowEdit {
+    pub(crate) id: String,
+    pub(crate) revision: String,
+    /// A display-only document has no editable rules.
+    pub(crate) rules: Option<SavedWorkflowRules>,
+}
+
+pub(crate) enum WorkflowEditTarget {
+    Legacy(Option<String>),
+    Create,
+    Saved(SavedWorkflowEdit),
+}
+
+/// The write target and this tab's only live document.
+pub struct WorkflowEditPanel {
+    pub id: String,
+    pub(crate) target: WorkflowEditTarget,
+    pub(crate) document: Box<WorkflowEditorDocument>,
+}
+
+impl std::fmt::Debug for WorkflowEditPanel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WorkflowEditorDocument")
-            .field("mode", &self.mode)
+        f.debug_struct("WorkflowEditPanel")
+            .field("mode", &self.document.mode)
             .finish_non_exhaustive()
     }
 }
 
-/// The persisted target plus this tab's only live document.
-#[derive(Debug)]
-pub struct WorkflowEditPanel {
-    pub id: String,
-    /// `None` is React's create flow (an unsaved draft).
-    pub editing_id: Option<String>,
-    /// Host-reviewed immutable saved target; absent only for Create or legacy.
-    pub native_create: bool,
-    pub native_edit: Option<datazen_ui_api::native_workflow_edit::Document>,
-    pub(crate) document: Box<WorkflowEditorDocument>,
+impl WorkflowEditPanel {
+    pub(crate) fn editing_id(&self) -> Option<&str> {
+        match &self.target {
+            WorkflowEditTarget::Legacy(id) => id.as_deref(),
+            WorkflowEditTarget::Saved(origin) => Some(&origin.id),
+            WorkflowEditTarget::Create => None,
+        }
+    }
+
+    pub(crate) fn saved(&self) -> Option<&SavedWorkflowEdit> {
+        match &self.target {
+            WorkflowEditTarget::Saved(origin) => Some(origin),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_native_create(&self) -> bool {
+        matches!(self.target, WorkflowEditTarget::Create)
+    }
 }
 
 /// The history detail panel (React `HistoryDetailPanel`).

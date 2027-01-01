@@ -142,7 +142,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     pub(super) fn schedule_box(&self, s: &S, k: &Kit, dark: bool) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
-        let protected = !self.saved_steps.is_empty();
+        let protected = self.has_saved_steps();
         // `rounded-lg border p-3 space-y-2`
         let mut schedule = crate::ui::layout::full_column("workflow-form-schedule")
             .shrink()

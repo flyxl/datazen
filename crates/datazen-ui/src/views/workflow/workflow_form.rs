@@ -82,7 +82,10 @@
 //! the listbox rows `option<i>`.
 
 use crate::ui::prelude::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use rune::TextEdit;
 
@@ -193,16 +196,23 @@ pub enum WorkflowFormVariant<S: 'static> {
     },
 }
 
+/// Read-only facts from the host review, never a second copy of the draft.
+pub(crate) struct SavedWorkflowRules {
+    pub(crate) step_ids: Rc<[String]>,
+    pub(crate) variable_count: usize,
+    pub(crate) can_edit_variable_metadata: bool,
+    pub(crate) renamable_variables: Vec<usize>,
+    pub(crate) removable_variables: Vec<usize>,
+    pub(crate) can_append_variable: bool,
+    pub(crate) schedule_enabled: bool,
+    pub(crate) schedule_interval_secs: Option<u64>,
+}
+
 /// The workflow form.
 pub struct WorkflowForm<'a, S: 'static> {
     editing_id: Option<&'a str>,
     native_create: bool,
-    editable_saved_variable_metadata: bool,
-    renamable_saved_variables: &'a [usize],
-    removable_saved_variables: &'a [usize],
-    original_variable_count: Option<usize>,
-    allow_saved_variable_append: bool,
-    saved_steps: &'a [datazen_ui_api::native_workflow_edit::Step],
+    saved_rules: Option<&'a SavedWorkflowRules>,
     connections: &'a [WorkflowConnectionOption],
     variant: WorkflowFormVariant<S>,
     query_key_owner: Option<fn(&S) -> bool>,
@@ -218,12 +228,7 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         Self {
             editing_id: None,
             native_create: false,
-            saved_steps: &[],
-            editable_saved_variable_metadata: false,
-            renamable_saved_variables: &[],
-            removable_saved_variables: &[],
-            original_variable_count: None,
-            allow_saved_variable_append: false,
+            saved_rules: None,
             connections,
             variant: WorkflowFormVariant::Page,
             query_key_owner: None,
@@ -240,33 +245,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         /// React's `variant` prop.
         pub variant: WorkflowFormVariant<S>;
         pub(super) native_create: bool;
+        pub(super) saved_rules: Option<&'a SavedWorkflowRules>;
     }
 
-    pub(super) fn lock_saved_step_ids(
-        mut self,
-        steps: &'a [datazen_ui_api::native_workflow_edit::Step],
-    ) -> Self {
-        self.saved_steps = steps;
-        self
-    }
-
-    crate::ui::setters! {
-        pub(super) allow_saved_variable_append: bool;
-    }
-
-    pub(super) fn removable_saved_variables(
-        mut self,
-        rows: &'a [usize],
-        count: Option<usize>,
-    ) -> Self {
-        self.removable_saved_variables = rows;
-        self.original_variable_count = count;
-        self
-    }
-
-    crate::ui::setters! {
-        pub(super) renamable_saved_variables: &'a [usize];
-        pub(super) editable_saved_variable_metadata: bool;
+    fn has_saved_steps(&self) -> bool {
+        self.saved_rules
+            .is_some_and(|rules| !rules.step_ids.is_empty())
     }
 
     pub(super) fn query_keys(

@@ -9,13 +9,13 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     pub(super) fn variables_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
-        let protected = !self.saved_steps.is_empty();
-        let staged_removal = self
-            .original_variable_count
-            .is_some_and(|count| draft.variables.len() < count);
-        let staged_append = self
-            .original_variable_count
-            .is_some_and(|count| draft.variables.len() > count);
+        let protected = self.has_saved_steps();
+        let rules = self.saved_rules;
+        let original_count = rules.map(|rules| rules.variable_count);
+        let staged_removal = original_count.is_some_and(|count| draft.variables.len() < count);
+        let staged_append = original_count.is_some_and(|count| draft.variables.len() > count);
+        let stable_shape = !staged_removal && !staged_append;
+        let can_edit_metadata = rules.is_some_and(|rules| rules.can_edit_variable_metadata);
         // Header: `flex items-center justify-between mb-2` with the accent
         // `+ 添加变量` text button.
         let mut header = layout::full_row("workflow-form-variables-head")
@@ -36,11 +36,11 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                         "One variable will be added on Save; use Cancel to discard"
                     } else if staged_removal {
                         "One variable will be removed on Save; use Cancel to discard"
-                    } else if !self.removable_saved_variables.is_empty() {
+                    } else if rules.is_some_and(|rules| !rules.removable_variables.is_empty()) {
                         "Change the type or remove one unused variable without a default, then Save"
-                    } else if !self.renamable_saved_variables.is_empty() {
+                    } else if rules.is_some_and(|rules| !rules.renamable_variables.is_empty()) {
                         "Rename one unused variable per save; types are read-only"
-                    } else if self.editable_saved_variable_metadata {
+                    } else if can_edit_metadata {
                         "Saved variable names and types are read-only"
                     } else {
                         "Saved variables are read-only"
@@ -52,8 +52,9 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
             );
         }
         if !protected
-            || (self.allow_saved_variable_append
-                && self.original_variable_count == Some(draft.variables.len()))
+            || rules.is_some_and(|rules| {
+                rules.can_append_variable && rules.variable_count == draft.variables.len()
+            })
         {
             let max_count = protected.then_some(draft.variables.len());
             header = header.child(accent_text_button(
@@ -70,8 +71,12 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
         }
         let mut section = col().gap(8.0).child(header);
         for (i, var) in draft.variables.iter().enumerate() {
-            let new_row = staged_append && self.original_variable_count == Some(i);
+            let new_row = staged_append && original_count == Some(i);
             let locked = protected && !new_row;
+            let can_rename =
+                stable_shape && rules.is_some_and(|rules| rules.renamable_variables.contains(&i));
+            let can_remove =
+                stable_shape && rules.is_some_and(|rules| rules.removable_variables.contains(&i));
             section = section.child(variable_row(
                 self.slots,
                 s,
@@ -80,21 +85,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 i,
                 var,
                 locked,
-                locked
-                    && (staged_append
-                        || staged_removal
-                        || !self.renamable_saved_variables.contains(&i)),
-                locked
-                    && (staged_append
-                        || staged_removal
-                        || !self.removable_saved_variables.contains(&i)),
-                locked
-                    && (staged_append || staged_removal || !self.editable_saved_variable_metadata),
-                (!locked
-                    || (!staged_append
-                        && !staged_removal
-                        && self.removable_saved_variables.contains(&i)))
-                .then_some(draft.variables.len()),
+                locked && !can_rename,
+                locked && !can_remove,
+                locked && !(stable_shape && can_edit_metadata),
+                (!locked || can_remove).then_some(draft.variables.len()),
                 self.native_create || new_row,
                 layer,
             ));
@@ -107,12 +101,8 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
     pub(super) fn steps_section(&self, s: &S, k: &Kit, dark: bool, layer: &mut Vec<El>) -> El {
         let draft = (self.slots.draft)(s);
         let slots = self.slots;
-        let protected = self.native_create || !self.saved_steps.is_empty();
-        let original_ids: Vec<String> = self
-            .saved_steps
-            .iter()
-            .map(|saved| saved.id.clone())
-            .collect();
+        let protected = self.native_create || self.has_saved_steps();
+        let original_ids = self.saved_rules.map(|rules| rules.step_ids.clone());
         let header = layout::full_row("workflow-form-steps-head")
             .shrink()
             .center_y()
@@ -128,9 +118,10 @@ impl<'a, S: 'static> WorkflowForm<'a, S> {
                 move |s: &mut S| {
                     let draft = (slots.draft_mut)(s);
                     if protected {
-                        draft
-                            .steps
-                            .push(new_protected_query_step(&draft.steps, &original_ids));
+                        draft.steps.push(new_protected_query_step(
+                            &draft.steps,
+                            original_ids.as_deref().unwrap_or_default(),
+                        ));
                     } else {
                         // React's unrestricted editor adds a Command step.
                         let id = format!("step{}", draft.steps.len() + 1);
@@ -322,9 +313,8 @@ fn step_card<S: 'static>(
     head = head.child(
         TextField::standard(format!("{key}-id"), &step.id)
             .disabled(
-                form.saved_steps
-                    .iter()
-                    .any(|saved| saved.id == step.id.text),
+                form.saved_rules
+                    .is_some_and(|rules| rules.step_ids.iter().any(|id| id == &step.id.text)),
             )
             .height(28.0)
             .width(112.0)

@@ -6,21 +6,23 @@ use super::workflow_form::{WorkflowStepDraft, WorkflowStepKind};
 use datazen_ui_api::native_workflow_edit::{Step, StepKind};
 use rune::TextEdit;
 
-pub(crate) fn from_saved(saved: &Step) -> WorkflowStepDraft {
-    let mut draft = WorkflowStepDraft::query(&saved.id);
-    draft.kind = match saved.kind {
-        StepKind::Query => WorkflowStepKind::Query,
-        StepKind::Command => WorkflowStepKind::Command,
-        StepKind::Ai => WorkflowStepKind::Ai,
-    };
-    draft.sql = TextEdit::new(saved.sql.clone());
-    draft.prompt = TextEdit::new(saved.prompt.clone());
-    draft.connection = saved.connection.clone();
-    draft.database = saved.database.clone();
-    draft.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
-    draft.command = saved.command.clone();
-    draft.input = saved.input.clone().into_iter().collect();
-    draft
+pub(crate) fn from_saved(saved: Step) -> WorkflowStepDraft {
+    WorkflowStepDraft {
+        edit_lease: Default::default(),
+        kind: match saved.kind {
+            StepKind::Query => WorkflowStepKind::Query,
+            StepKind::Command => WorkflowStepKind::Command,
+            StepKind::Ai => WorkflowStepKind::Ai,
+        },
+        id: TextEdit::new(saved.id),
+        sql: TextEdit::new(saved.sql),
+        prompt: TextEdit::new(saved.prompt),
+        connection: saved.connection,
+        create_database_text: TextEdit::new(saved.database.as_deref().unwrap_or_default()),
+        database: saved.database,
+        command: saved.command,
+        input: saved.input.into_iter().collect(),
+    }
 }
 
 pub(crate) fn into_saved(draft: &WorkflowStepDraft) -> Step {

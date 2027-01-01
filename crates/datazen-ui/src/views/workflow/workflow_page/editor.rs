@@ -18,11 +18,9 @@ pub(super) fn edit_pane(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let original = edit.native_edit.as_ref();
-    let readonly = original.filter(|doc| doc.draft.is_none());
-    let saved_steps = original
-        .and_then(|doc| doc.draft.as_ref())
-        .map_or(&[][..], |draft| draft.steps.as_slice());
+    let origin = edit.saved();
+    let saved_rules = origin.and_then(|origin| origin.rules.as_ref());
+    let readonly = origin.is_some() && saved_rules.is_none();
     let draft = &edit.document.draft;
     let visual = edit.document.mode == WorkflowEditorMode::Visual;
     let mut pane = col().key("workflow-edit-panel").flex_height().child(
@@ -38,7 +36,7 @@ pub(super) fn edit_pane(
                 t("workflows.editor.visual"),
                 WorkflowEditorMode::Visual,
                 visual,
-                readonly.is_none(),
+                !readonly,
                 &edit.id,
                 k,
             ))
@@ -47,7 +45,7 @@ pub(super) fn edit_pane(
                 t("workflows.editor.yaml"),
                 WorkflowEditorMode::Yaml,
                 !visual,
-                readonly.is_none(),
+                !readonly,
                 &edit.id,
                 k,
             )),
@@ -63,24 +61,9 @@ pub(super) fn edit_pane(
                         &state.workflow_form_connections,
                         state.workflow_form_slots(),
                     )
-                    .editing_id(edit.editing_id.as_deref())
-                    .lock_saved_step_ids(saved_steps)
-                    .allow_saved_variable_append(
-                        original.is_some_and(|doc| doc.can_append_variable),
-                    )
-                    .removable_saved_variables(
-                        original.map_or(&[], |doc| doc.removable_variable_rows.as_slice()),
-                        original
-                            .and_then(|doc| doc.draft.as_ref())
-                            .map(|draft| draft.variables.len()),
-                    )
-                    .renamable_saved_variables(
-                        original.map_or(&[], |doc| doc.renamable_variable_rows.as_slice()),
-                    )
-                    .editable_saved_variable_metadata(
-                        original.is_some_and(|doc| doc.editable_variable_metadata),
-                    )
-                    .native_create(edit.native_create)
+                    .editing_id(edit.editing_id())
+                    .saved_rules(saved_rules)
+                    .native_create(edit.is_native_create())
                     .query_keys(
                         owns_visual_query_step_keys,
                         AppState::workflow_format_key,
@@ -89,7 +72,7 @@ pub(super) fn edit_pane(
                     .build_into_layer(state, dark, layer),
                 ),
         );
-    } else if let Some(document) = readonly {
+    } else if readonly {
         pane = pane.child(
             layout::flexible_column("workflow-edit-yaml-read-only")
                 .flex_height()
@@ -107,7 +90,7 @@ pub(super) fn edit_pane(
                         .flex_height()
                         .scroll(ScrollSpec::default())
                         .child(
-                            text(document.yaml.clone())
+                            text(edit.document.yaml.doc().to_owned())
                                 .key("workflow-read-only-yaml")
                                 .fit_width()
                                 .color(k.c.text_base)
@@ -125,18 +108,20 @@ pub(super) fn edit_pane(
             layout::vertical_pane("workflow-edit-yaml")
                 .padding(12.0)
                 .child(super::super::workflow_yaml_editor::workflow_yaml_editor(
-                    &edit.document.yaml, dark,
+                    &edit.document.yaml,
+                    dark,
                 )),
         );
     }
     // React's Save-disabled rule: the visual mode's draft validity (id, name,
     // steps, the multi-db database need); the yaml mode's parse is the
     // command's own.
-    let save_disabled = readonly.is_some()
+    let save_disabled = readonly
         || visual
             && (compact_save_disabled(draft)
-                || (edit.native_create
-                    && draft.steps
+                || (edit.is_native_create()
+                    && draft
+                        .steps
                         .iter()
                         .any(|step| step.sql.text.trim().is_empty()))
                 || step_needs_database(draft, &state.workflow_form_connections));

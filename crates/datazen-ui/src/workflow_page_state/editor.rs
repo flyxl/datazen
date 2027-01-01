@@ -6,45 +6,79 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use crate::views::page_model::{
     parse_lite_workflow_yaml, workflow_definition_to_draft, workflow_draft_to_steps,
-    WorkflowEditPanel, WorkflowEditorDocument, WorkflowEditorMode, WorkflowPanel, WorkflowSideTab,
+    SavedWorkflowEdit, WorkflowEditPanel, WorkflowEditTarget, WorkflowEditorDocument,
+    WorkflowEditorMode, WorkflowPanel, WorkflowSideTab,
 };
-use crate::views::workflow_form::{WorkflowDraft, WorkflowVariableDraft};
+use crate::views::workflow_form::{SavedWorkflowRules, WorkflowDraft, WorkflowVariableDraft};
 use crate::views::workflow_yaml;
 use datazen_ui_api::native_workflow_edit::{CreateInput, Document, Draft, Error, Input, Variable};
 use rune::TextEdit;
 
-fn saved_edit_draft(document: &Document) -> WorkflowDraft {
-    let mut draft = WorkflowDraft::empty();
-    draft.id = TextEdit::new(document.id.clone());
-    draft.name = TextEdit::new(document.title.clone());
-    let Some(saved) = &document.draft else {
-        return draft;
+fn saved_edit_draft(id: &str, title: String, saved: Option<Draft>) -> WorkflowDraft {
+    let Some(saved) = saved else {
+        return WorkflowDraft {
+            id: TextEdit::new(id),
+            name: TextEdit::new(title),
+            ..WorkflowDraft::empty()
+        };
     };
-    draft.name = TextEdit::new(saved.name.clone());
-    draft.description = TextEdit::new(saved.description.clone());
-    draft.connection = saved.connection.clone();
-    draft.database = saved.database.clone();
-    draft.create_database_text = TextEdit::new(saved.database.clone().unwrap_or_default());
-    draft.steps = saved
-        .steps
-        .iter()
-        .map(crate::views::native_edit_step::from_saved)
-        .collect();
-    draft.variables = saved
-        .variables
-        .iter()
-        .map(|variable| WorkflowVariableDraft {
-            name: TextEdit::new(variable.name.clone()),
-            var_type: variable.kind.clone(),
-            description: TextEdit::new(variable.description.clone()),
-            required: variable.required,
-        })
-        .collect();
-    draft.schedule_enabled = saved.schedule_enabled;
-    if let Some(interval) = saved.schedule_interval_secs {
-        draft.schedule_interval = TextEdit::new(interval.to_string());
+    WorkflowDraft {
+        visual_mount: Default::default(),
+        id: TextEdit::new(id),
+        name: TextEdit::new(saved.name),
+        description: TextEdit::new(saved.description),
+        connection: saved.connection,
+        create_database_text: TextEdit::new(saved.database.as_deref().unwrap_or_default()),
+        database: saved.database,
+        steps: saved
+            .steps
+            .into_iter()
+            .map(crate::views::native_edit_step::from_saved)
+            .collect(),
+        variables: saved
+            .variables
+            .into_iter()
+            .map(|variable| WorkflowVariableDraft {
+                name: TextEdit::new(variable.name),
+                var_type: variable.kind,
+                description: TextEdit::new(variable.description),
+                required: variable.required,
+            })
+            .collect(),
+        schedule_enabled: saved.schedule_enabled,
+        schedule_interval: TextEdit::new(saved.schedule_interval_secs.unwrap_or(3600).to_string()),
     }
-    draft
+}
+
+fn open_saved_document(document: Document) -> (SavedWorkflowEdit, WorkflowEditorDocument) {
+    let rules = document.draft.as_ref().map(|draft| SavedWorkflowRules {
+        step_ids: draft.steps.iter().map(|step| step.id.clone()).collect(),
+        variable_count: draft.variables.len(),
+        can_edit_variable_metadata: document.editable_variable_metadata,
+        renamable_variables: document.renamable_variable_rows,
+        removable_variables: document.removable_variable_rows,
+        can_append_variable: document.can_append_variable,
+        schedule_enabled: draft.schedule_enabled,
+        schedule_interval_secs: draft.schedule_interval_secs,
+    });
+    let mode = if rules.is_some() {
+        WorkflowEditorMode::Visual
+    } else {
+        WorkflowEditorMode::Yaml
+    };
+    let draft = saved_edit_draft(&document.id, document.title, document.draft);
+    (
+        SavedWorkflowEdit {
+            id: document.id,
+            revision: document.revision,
+            rules,
+        },
+        WorkflowEditorDocument {
+            draft,
+            yaml: SqlEditor::from_doc(document.yaml),
+            mode,
+        },
+    )
 }
 
 fn native_draft(
@@ -79,8 +113,8 @@ fn native_draft(
 }
 
 impl WorkflowEditorDocument {
-    fn saved_input(&self, origin: &Document) -> Result<Input, Error> {
-        let opened = origin.draft.as_ref().ok_or(Error::Unsupported)?;
+    fn saved_input(&self, origin: &SavedWorkflowEdit) -> Result<Input, Error> {
+        let opened = origin.rules.as_ref().ok_or(Error::Unsupported)?;
         if self.mode == WorkflowEditorMode::Yaml {
             return Ok(Input::Yaml(self.yaml.doc().to_owned()));
         }
@@ -125,6 +159,12 @@ fn active_edit_mut<'a>(
     })
 }
 
+fn writable_yaml(edit: &mut WorkflowEditPanel) -> Option<&mut SqlEditor> {
+    edit.saved()
+        .is_none_or(|origin| origin.rules.is_some())
+        .then_some(&mut edit.document.yaml)
+}
+
 impl AppState {
     pub(super) fn active_workflow_edit(&self) -> Option<&WorkflowEditPanel> {
         match self.active_workflow_panel()? {
@@ -163,8 +203,7 @@ impl AppState {
     }
 
     pub fn workflow_yaml_mut(&mut self) -> Option<&mut SqlEditor> {
-        self.active_workflow_edit_mut()
-            .map(|edit| &mut edit.document.yaml)
+        writable_yaml(self.active_workflow_edit_mut()?)
     }
 
     pub(crate) fn retire_workflow_editor_mount(&mut self) {
@@ -179,12 +218,10 @@ impl AppState {
             return None;
         }
         let edit = self.active_workflow_edit_mut()?;
-        (edit.document.mode == WorkflowEditorMode::Yaml
-            && edit
-                .native_edit
-                .as_ref()
-                .is_none_or(|doc| doc.draft.is_some()))
-        .then_some(&mut edit.document.yaml)
+        if edit.document.mode != WorkflowEditorMode::Yaml {
+            return None;
+        }
+        writable_yaml(edit)
     }
 
     fn set_saved_edit_feedback(&mut self, status: Option<Result<(), Error>>) {
@@ -223,7 +260,7 @@ impl AppState {
         }
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Edit(edit) if
-                edit.native_edit.as_ref().is_some_and(|origin| origin.id == saved_id))
+                edit.saved().is_some_and(|origin| origin.id == saved_id))
         }) {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
@@ -239,25 +276,8 @@ impl AppState {
                 return;
             }
         };
-        let document = Box::new(WorkflowEditorDocument {
-            draft: saved_edit_draft(&original),
-            yaml: SqlEditor::from_doc(original.yaml.clone()),
-            mode: if original.draft.is_some() {
-                WorkflowEditorMode::Visual
-            } else {
-                WorkflowEditorMode::Yaml
-            },
-        });
-        let id = self.next_workflow_panel_id("edit");
-        self.workflow_panels
-            .push(WorkflowPanel::Edit(WorkflowEditPanel {
-                id: id.clone(),
-                editing_id: Some(saved_id.to_owned()),
-                native_create: false,
-                native_edit: Some(original),
-                document,
-            }));
-        self.activate_workflow_panel(Some(id));
+        let (origin, document) = open_saved_document(original);
+        self.mount_workflow_edit(WorkflowEditTarget::Saved(origin), document);
         self.set_saved_edit_feedback(None);
     }
 
@@ -268,9 +288,9 @@ impl AppState {
 
     /// React's `openEditPanel`: reactivate that exact draft or create a new one.
     fn open_workflow_edit_panel_with(&mut self, editing_id: Option<&str>, draft: WorkflowDraft) {
-        if let Some(existing) = self.workflow_panels.iter().find(|panel| {
-            matches!(panel, WorkflowPanel::Edit(edit) if edit.editing_id.as_deref() == editing_id)
-        }) {
+        if let Some(existing) = self.workflow_panels.iter().find(
+            |panel| matches!(panel, WorkflowPanel::Edit(edit) if edit.editing_id() == editing_id),
+        ) {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
@@ -290,18 +310,32 @@ impl AppState {
             };
             SqlEditor::from_doc(workflow_yaml(&draft.name.text, &steps))
         };
+        let target = if native_create {
+            WorkflowEditTarget::Create
+        } else {
+            WorkflowEditTarget::Legacy(editing_id.map(str::to_owned))
+        };
+        self.mount_workflow_edit(
+            target,
+            WorkflowEditorDocument {
+                draft,
+                yaml,
+                mode: WorkflowEditorMode::Visual,
+            },
+        );
+    }
+
+    fn mount_workflow_edit(
+        &mut self,
+        target: WorkflowEditTarget,
+        document: WorkflowEditorDocument,
+    ) {
         let id = self.next_workflow_panel_id("edit");
         self.workflow_panels
             .push(WorkflowPanel::Edit(WorkflowEditPanel {
                 id: id.clone(),
-                editing_id: editing_id.map(str::to_owned),
-                native_create,
-                native_edit: None,
-                document: Box::new(WorkflowEditorDocument {
-                    draft,
-                    yaml,
-                    mode: WorkflowEditorMode::Visual,
-                }),
+                target,
+                document: Box::new(document),
             }));
         self.activate_workflow_panel(Some(id));
     }
@@ -316,19 +350,19 @@ impl AppState {
         if document.mode == mode {
             return;
         }
-        let preview = if edit.native_create {
-            Some(
+        let preview = match &edit.target {
+            WorkflowEditTarget::Create => Some(
                 document
                     .create_input()
                     .and_then(|input| self.desktop.preview_native_workflow_create(input)),
-            )
-        } else {
-            edit.native_edit.as_ref().map(|origin| {
-                document.saved_input(origin).and_then(|input| {
+            ),
+            WorkflowEditTarget::Saved(origin) => {
+                Some(document.saved_input(origin).and_then(|input| {
                     self.desktop
                         .preview_native_workflow_edit(&origin.id, &origin.revision, input)
-                })
-            })
+                }))
+            }
+            WorkflowEditTarget::Legacy(_) => None,
         };
         let Some(edit) = self.active_workflow_edit_mut() else {
             return;
@@ -340,7 +374,9 @@ impl AppState {
                     document.draft.retire_visual_mount();
                     match mode {
                         WorkflowEditorMode::Yaml => document.yaml = SqlEditor::from_doc(next.yaml),
-                        WorkflowEditorMode::Visual => document.draft = saved_edit_draft(&next),
+                        WorkflowEditorMode::Visual => {
+                            document.draft = saved_edit_draft(&next.id, next.title, next.draft);
+                        }
                     }
                     document.mode = mode;
                     self.set_saved_edit_feedback(None);
@@ -381,13 +417,13 @@ impl AppState {
             return;
         };
         let document = &edit.document;
-        if edit.native_create {
+        if edit.is_native_create() {
             let input = document.create_input();
             let result = input.and_then(|input| self.desktop.create_native_workflow(input));
             self.finish_typed_workflow_save(result);
             return;
         }
-        if let Some(origin) = &edit.native_edit {
+        if let Some(origin) = edit.saved() {
             let (id, revision, input) = (
                 origin.id.clone(),
                 origin.revision.clone(),
