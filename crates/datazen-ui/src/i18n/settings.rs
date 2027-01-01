@@ -46,7 +46,7 @@ pub(super) fn labels(key: &str) -> Option<super::Labels> {
             "在 SQL 编辑器中自动换行，不改动 SQL 文本。",
             "Wrap long lines in the SQL editor without changing the SQL text.",
         ),
-        "settings.extensions.title" => ("驱动设置", "Driver settings"),
+        "settings.extensions.title" => ("扩展", "Extensions"),
         "settings.nativeAppearance.scope" => (
             "配色方案可选择浅色、深色或跟随系统。此版本使用内置主题。",
             "Choose Light, Dark, or System under Color scheme. This build uses the built-in theme pack.",
