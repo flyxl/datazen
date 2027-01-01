@@ -3072,7 +3072,9 @@ class OfflineJourneys:
         before = self.replay(query, until=10.5)
         self.expect_rendered(before, key="conn-toolbar-new-query")
         self.expect_rendered(before, text="customers", within="tab-1")
-        self.expect_rendered(before, text="Query", within="tab-2")
+        # Default unnamed tabs use a whitelisted SQL verb and stable id, not
+        # literal SQL (views/hub/activity.rs::resource_name).
+        self.expect_rendered(before, text="SELECT #2", within="tab-2")
         self.expect_rendered(before, text=expected, within="result-workspace")
 
         table = [*query, tap(10.7, "tab-1")]

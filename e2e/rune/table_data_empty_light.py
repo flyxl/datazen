@@ -56,7 +56,7 @@ class TableDataEmptyLight(run.NativeJourneys):
                     text="此查询没有返回任何行。",
                 )
                 self.expect_rendered(tree, key="grid-page-range", text="0–0 / 0")
-                self.expect_rendered(tree, key="grid-page-label", text="Page 1 / 1")
+                self.expect_rendered(tree, key="grid-page-label", text="第 1 / 1 页")
                 self.expect_rendered(tree, key="page-prev")
                 self.expect_rendered(tree, key="page-next")
                 self.assertFalse(visible(tree, key="cell-0-0"))
@@ -105,7 +105,7 @@ class TableDataEmptyLight(run.NativeJourneys):
             text="此查询没有返回任何行。",
         )
         self.expect_rendered(tree, key="grid-page-range", text="0–0 / 0")
-        self.expect_rendered(tree, key="grid-page-label", text="Page 1 / 1")
+        self.expect_rendered(tree, key="grid-page-label", text="第 1 / 1 页")
         self.assertFalse(visible(tree, key="cell-0-0"))
         self.assertEqual(self.db.read_bytes(), before)
 
