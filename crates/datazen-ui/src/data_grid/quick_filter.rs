@@ -46,7 +46,9 @@ fn apply(state: &mut AppState, owner: (u32, u32)) {
 }
 
 pub(crate) fn poll_blur(state: &mut AppState, tx: &rune::Tx) -> bool {
-    if tx.focused() == Some(INPUT_KEY) || state.table_loading.is_some() {
+    // TextField's focusable node is its inner `input`, not the keyed wrapper.
+    // Typing is not losing focus; never apply a partially entered expression.
+    if tx.focus_within(INPUT_KEY) || state.table_loading.is_some() {
         return false;
     }
     let Some(owner) = state.grid.quick_filter_pending_blur.take() else {
