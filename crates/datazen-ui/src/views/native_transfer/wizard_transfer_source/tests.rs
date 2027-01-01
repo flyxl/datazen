@@ -170,3 +170,66 @@ fn mounted_transfer_filter_stays_disabled_while_busy() {
     click(&mut rt, ADD);
     assert!(rt.state.native_transfer.source_selections.is_empty());
 }
+
+#[test]
+fn actual_transfer_source_recordset_preserves_exact_scalar_and_composite_values_then_clears() {
+    for tuple in [false, true] {
+        let mut state = fixture(false);
+        let owner = "transfer_table";
+        if tuple {
+            state.native_transfer.source.catalog.as_mut().unwrap().primary_keys =
+                vec!["id".into(), "note".into()];
+        }
+        // A separate table's actual draft may coexist.
+        let other = state.native_transfer.source_selections.entry("sync_table".into()).or_default();
+        other.set_recordset(Some(crate::views::TransferRecordset {
+            order_by: Some("id".into()),
+            limit: Some(7.0),
+            ..Default::default()
+        }), &["id".into()]);
+        let other_before = other.request().unwrap();
+
+        let mut rt = Runtime::new(state, transfer, (1280.0, 800.0), Env::new(false, 1.0));
+        frame(&mut rt);
+        click(&mut rt, "data-transfer-recordset-enable");
+        let fields: &[(&str, &str)] = if tuple {
+            &[
+                ("data-transfer-recordset-tuple-start-0", "9007199254740993"),
+                ("data-transfer-recordset-tuple-start-1", "明细"),
+            ]
+        } else {
+            &[("data-transfer-recordset-start", "9007199254740993")]
+        };
+        for (key, value) in fields {
+            click(&mut rt, key);
+            rt.key(KeyEvent::from(Key::Text((*value).into())));
+            frame(&mut rt);
+            rt.key(KeyEvent::from(Key::Enter));
+            frame(&mut rt);
+        }
+        click(&mut rt, "data-transfer-recordset-limit");
+        rt.key(KeyEvent::from(Key::Text("11".into())));
+        frame(&mut rt);
+        rt.key(KeyEvent::from(Key::Enter));
+        frame(&mut rt);
+        let recordset = rt.state.native_transfer.source_selections[owner].request().unwrap().recordset.unwrap();
+        assert_eq!(recordset.limit, Some(11));
+        if tuple {
+            let range = recordset.tuple_range.unwrap();
+            assert_eq!(range.columns, ["id", "note"]);
+            assert_eq!(range.start.unwrap().values, [serde_json::json!("9007199254740993"), serde_json::json!("明细")]);
+        } else {
+            assert_eq!(recordset.order_by.as_deref(), Some("id"));
+            assert_eq!(recordset.start.unwrap().value, serde_json::json!("9007199254740993"));
+        }
+        assert_eq!(rt.state.native_transfer.source_selections["sync_table"].request().unwrap(), other_before);
+        click(&mut rt, "data-transfer-recordset-enable");
+        let draft = &rt.state.native_transfer.source_selections[owner];
+        assert!(draft.recordset.is_none());
+        assert!(draft.request().unwrap().recordset.is_none());
+        assert!(draft.range.start_edit.text.is_empty());
+        assert!(draft.range.limit_edit.text.is_empty());
+        assert!(draft.range.tuple_start_edits.iter().all(|edit| edit.text.is_empty()));
+        assert_eq!(rt.state.native_transfer.source_selections["sync_table"].request().unwrap(), other_before);
+    }
+}

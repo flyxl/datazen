@@ -532,3 +532,45 @@ fn transfer_across_the_same_physical_identity_cannot_leave_endpoints() {
     assert!(!node(&rt, "data-transfer-next").focusable);
     assert!(!has(&rt, "data-transfer-execute"));
 }
+
+#[test]
+fn actual_mapping_parent_owns_the_target_draft_and_existing_target_picker() {
+    use rune::{Key, KeyEvent};
+
+    let mut s = transfer(Mapping);
+    s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+    s.select_database_mapping("t1");
+    let mut rt = mount(s, DESIGN, false);
+    assert!(has(&rt, "data-transfer-target-table-trigger"));
+    assert!(has(&rt, "data-transfer-create-new"));
+    click(&mut rt, "data-transfer-create-new");
+    assert!(has(&rt, "data-transfer-new-target-table"));
+    assert!(rt.state.database_transfer_request().is_err(), "empty new table cannot clear mapping gate");
+    click(&mut rt, "data-transfer-new-target-table");
+    rt.key(KeyEvent::from(Key::Text("t1_copy".into())));
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+    let request = rt.state.database_transfer_request().expect("actual named target");
+    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    assert!(row.create_new);
+    assert_eq!(row.target_table, "t1_copy");
+    click(&mut rt, "data-transfer-auto-match");
+    let request = rt.state.database_transfer_request().expect("column edits keep the parent-owned target");
+    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    assert!(row.create_new);
+    assert_eq!(row.target_table, "t1_copy");
+    assert_eq!(row.columns.as_deref().unwrap(), &[("id".to_owned(), "id".to_owned())]);
+    assert!(!request.tables.iter().find(|row| row.source_table == "t2").unwrap().create_new);
+
+    click(&mut rt, "data-transfer-create-new");
+    assert!(has(&rt, "data-transfer-target-table-trigger"));
+    assert!(rt.state.database_transfer_request().is_err(), "existing target must be selected");
+    click(&mut rt, "data-transfer-target-table-trigger");
+    click(&mut rt, "option0");
+    let request = rt.state.database_transfer_request().expect("existing target restored");
+    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    assert_eq!(row.target_table, "t1");
+    assert!(!row.create_new);
+    assert!(!has(&rt, "data-transfer-new-target-table"));
+}
