@@ -51,12 +51,6 @@ pub struct StepColumn<'a> {
     pub data_type: Option<&'a str>,
 }
 
-// The wire types `stepToStatementResult` assembles (`driverCommands.ts`):
-// the same `ColumnInfo`/`StatementResult` the aggregate exports. The step
-// conversion fills the React defaults (`dataType || 'text'`, `nullable:
-// true`) and never sets the provenance legs — they stay `None`.
-pub use datazen_ui_api::{ColumnInfo, StatementResult};
-
 /// The original host cells and the normalized column mapping for this result.
 pub struct StepRows<'a> {
     view: &'a Value,
@@ -131,12 +125,6 @@ impl<'a> StepRows<'a> {
             |row, column| self.cell(row, column),
         )
     }
-
-    fn owned_rows(&self) -> Vec<Vec<Option<Value>>> {
-        (0..self.len())
-            .map(|row| self.row(row).map(|cell| cell.cloned()).collect())
-            .collect()
-    }
 }
 
 /// React's `extractStepColumnNames`: the `columns` array wins when it has
@@ -196,34 +184,6 @@ pub(super) fn step_row_layout(step: &StepExecutionResult) -> Option<StepRows<'_>
 
 pub fn step_rows(step: &StepExecutionResult) -> Option<StepRows<'_>> {
     step_row_layout(step).filter(StepRows::is_projectable)
-}
-
-/// Materialize the wire shape only for consumers that ask for owned rows.
-pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementResult> {
-    let view = step_rows(step)?;
-    Some(StatementResult {
-        sql: step.sql_executed.clone().unwrap_or_default(),
-        columns: view
-            .headers()
-            .map(|(name, data_type)| ColumnInfo {
-                name: name.to_owned(),
-                data_type: data_type.to_owned(),
-                nullable: true,
-            })
-            .collect(),
-        rows: view.owned_rows(),
-        execution_time_ms: view
-            .view
-            .get("execution_time_ms")
-            .and_then(Value::as_u64)
-            .unwrap_or(step.execution_time_ms),
-        source: None,
-        runtime_binding: None,
-        provenance: None,
-        rows_affected: None,
-        truncated: None,
-        pinned: None,
-    })
 }
 
 // The chart's mode check uses the same numeric declaration and the first

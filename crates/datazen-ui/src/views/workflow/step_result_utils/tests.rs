@@ -43,14 +43,11 @@ fn nested_named_rows_borrow_original_values_and_keep_declared_count() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows.rows_count(), 2048);
     assert!(rows.is_chartable());
-    let statement = step_to_statement_result(&step).unwrap();
     assert_eq!(
-        statement.rows[0][0].as_ref().and_then(Value::as_u64),
+        rows.cell(0, 0).and_then(Value::as_u64),
         Some(9007199254740993)
     );
-    assert_eq!(statement.columns[1].data_type, "text");
-    assert_eq!(statement.execution_time_ms, 22);
-    assert_eq!(statement.sql, "SELECT 1");
+    assert_eq!(rows.headers().nth(1), Some(("id", "text")));
 }
 
 #[test]
@@ -85,7 +82,27 @@ fn positional_rows_keep_lengths_and_refuse_malformed_tails_after_the_chart_sampl
     raw.push(Value::Bool(false));
     assert!(step_row_layout(&step).is_some());
     assert!(step_rows(&step).is_none());
-    assert!(step_to_statement_result(&step).is_none());
+}
+
+#[test]
+fn actual_preview_ignores_extra_object_keys_and_keeps_ragged_array_lengths() {
+    let named = step(json!({"columns":[{"name":"a"},{"name":"b"}],
+        "rows":[{"a":1,"b":"x","extra":9},{"a":2},[7,8]]}));
+    let named = step_rows(&named).unwrap();
+    assert_eq!(
+        named.row(0).collect::<Vec<_>>(),
+        [Some(&json!(1)), Some(&json!("x"))]
+    );
+    assert_eq!(named.row(1).collect::<Vec<_>>(), [Some(&json!(2)), None]);
+    assert_eq!(named.row(2).collect::<Vec<_>>(), [None, None]);
+
+    let array = step(json!({"columns":[{"name":"a"},{"name":"b"}],"rows":[[1,"x"],[2]]}));
+    let array = step_rows(&array).unwrap();
+    assert_eq!(
+        array.row(0).collect::<Vec<_>>(),
+        [Some(&json!(1)), Some(&json!("x"))]
+    );
+    assert_eq!(array.row(1).collect::<Vec<_>>(), [Some(&json!(2))]);
 }
 
 #[test]
@@ -96,7 +113,6 @@ fn chart_inference_on_borrowed_rows_takes_only_the_first_fifty() {
     let rows = step_rows(&step).unwrap();
     assert_eq!(rows.len(), 51);
     assert!(rows.is_chartable());
-    assert_eq!(step_to_statement_result(&step).unwrap().rows.len(), 51);
 }
 
 #[test]
@@ -116,20 +132,14 @@ fn thousand_row_display_projection_retains_every_original_cell() {
         {"name":"missing"}, {"name":"data"}], "rows":rows}));
     let source = step.result.as_ref().unwrap()["rows"].as_array().unwrap();
     let borrowed = step_rows(&step).unwrap();
-    let owned = step_to_statement_result(&step).unwrap();
     let mut borrowed_cells = 0;
-    let mut owned_copies = 0;
     for (index, raw) in source.iter().enumerate() {
         for (column, source) in raw.as_array().unwrap().iter().enumerate() {
             let live = borrowed.cell(index, column).unwrap();
-            let copy = owned.rows[index][column].as_ref().unwrap();
-            assert_eq!(source, copy);
             borrowed_cells += usize::from(std::ptr::eq(source, live));
-            owned_copies += usize::from(!std::ptr::eq(source, copy));
         }
     }
     assert_eq!(borrowed_cells, N * 4);
-    assert_eq!(owned_copies, N * 4);
     assert_eq!(borrowed.len(), N);
 }
 

@@ -3,9 +3,7 @@
 use serde_json::{json, Value};
 
 use datazen_ui::views::{
-    extract_step_column_names, step_rows,
-    step_to_statement_result, ColumnInfo, StepColumn, StepExecutionResult,
-    WorkflowStepStatus,
+    extract_step_column_names, step_rows, StepColumn, StepExecutionResult, WorkflowStepStatus,
 };
 
 /// The probe's step: a query step carrying the raw result JSON the host's
@@ -54,8 +52,7 @@ fn views_use_the_original_api_report_and_its_typed_workflow_statuses() {
     let rows = step_rows(&report.steps[0]).expect("the original values are present");
     assert!(rows.is_chartable());
     assert_eq!(
-        step_to_statement_result(&report.steps[0]).unwrap().rows[0][0]
-            .as_ref().and_then(Value::as_u64),
+        report.steps[0].result.as_ref().unwrap()["rows"][0][0].as_u64(),
         Some(9007199254740993),
     );
 }
@@ -100,134 +97,46 @@ fn extract_step_column_names_prefers_declared_columns_then_row_keys_then_nothing
     assert!(extract_step_column_names(&json!({ "rows": [[1, 2]] })).is_empty());
 }
 
-// ---- stepToStatementResult: the conversion -----------------------------------
+// ---- the actual borrowed projection ---------------------------------------
 
 #[test]
-fn step_to_statement_result_returns_null_without_rows_or_without_columns() {
-    // React's first null: `!r?.rows` — no result at all, or no rows array.
-    assert!(step_to_statement_result(&step(None)).is_none());
-    assert!(step_to_statement_result(&step(Some(json!({})))).is_none());
-    assert!(
-        step_to_statement_result(&step(Some(json!({ "columns": [{ "name": "a" }] }))))
-            .is_none()
-    );
-    // React's second null: nothing extractable as columns (empty rows carry
-    // no keys to read).
-    assert!(step_to_statement_result(&step(Some(json!({ "rows": [] })))).is_none());
-    // A scalar row under a declared column set cannot become cells (React's
-    // unchecked cast would hand the raw scalar to the grid as a "row"); the
-    // port refuses it.
+fn step_rows_refuses_missing_rows_columns_or_scalar_rows() {
+    assert!(step_rows(&step(None)).is_none());
+    assert!(step_rows(&step(Some(json!({})))).is_none());
+    assert!(step_rows(&step(Some(json!({ "columns": [{ "name": "a" }] })))).is_none());
+    assert!(step_rows(&step(Some(json!({ "rows": [] })))).is_none());
     let scalar_row = json!({ "columns": [{ "name": "a" }], "rows": [5] });
-    assert!(step_to_statement_result(&step(Some(scalar_row))).is_none());
+    assert!(step_rows(&step(Some(scalar_row))).is_none());
 }
 
 #[test]
-fn step_to_statement_result_assembles_the_react_column_defaults_sql_and_timing() {
-    let mut with_sql = step(Some(json!({
-        "columns": [
-            { "name": "a", "dataType": "integer" },
-            { "name": "b" }
-        ],
-        "rows": [{ "a": 1, "b": "x" }],
-        "execution_time_ms": 42
+fn the_preview_keeps_declared_column_order_defaults_and_duplicate_aliases() {
+    let declared = step(Some(json!({
+        "columns": [ {"name":"客户"}, {"name":"value", "dataType":"integer"}, {"name":"客户"} ],
+        "rows": [ {"客户":"Ada", "value":1, "ignored":"extra"} ]
     })));
-    with_sql.sql_executed = Some("SELECT a, b".to_owned());
-    let statement = step_to_statement_result(&with_sql).expect("the statement converts");
-    assert_eq!(statement.sql, "SELECT a, b");
-    assert_eq!(
-        statement.columns,
-        vec![
-            ColumnInfo {
-                name: "a".to_owned(),
-                data_type: "integer".to_owned(),
-                nullable: true
-            },
-            // React's default typing: `c.dataType || 'text'`, nullable pinned.
-            ColumnInfo {
-                name: "b".to_owned(),
-                data_type: "text".to_owned(),
-                nullable: true
-            },
-        ]
-    );
-    assert_eq!(statement.execution_time_ms, 42);
-
-    // Without the result's own timing and SQL, the step's clock and the ''
-    // default stand in (React: `?? step.executionTimeMs` / `?? ''`).
-    let bare = step(Some(json!({
-        "columns": [{ "name": "a" }],
-        "rows": [{ "a": 1 }]
-    })));
-    let statement = step_to_statement_result(&bare).expect("the statement converts");
-    assert_eq!(statement.sql, "");
-    assert_eq!(statement.execution_time_ms, 7);
-
-    // A timing the u64 field cannot hold honestly (a fraction) falls back
-    // to the step's own clock rather than lying about the type.
-    let fractional = step(Some(json!({
-        "columns": [{ "name": "a" }],
-        "rows": [{ "a": 1 }],
-        "execution_time_ms": 0.5
-    })));
-    let statement = step_to_statement_result(&fractional).expect("the statement converts");
-    assert_eq!(statement.execution_time_ms, 7);
+    let preview = step_rows(&declared).expect("the displayed report accepts its object rows");
+    assert_eq!(preview.headers().collect::<Vec<_>>(),
+               [("客户", "text"), ("value", "integer"), ("客户", "text")]);
+    assert_eq!(preview.len(), 1);
+    assert!(preview.is_chartable());
 }
 
 #[test]
-fn step_to_statement_result_maps_object_rows_per_column_and_passes_arrays_through() {
-    // Object mode: the first row is an object, so every row is read per
-    // column — a missing key is a null cell, an extra key is ignored, and a
-    // non-object row maps to nulls (React's property access there yields
-    // undefined → null).
-    let object_mode = step(Some(json!({
-        "columns": [{ "name": "a" }, { "name": "b" }],
-        "rows": [
-            { "a": 1, "b": "x", "extra": 9 },
-            { "a": 2 },
-            [7, 8]
-        ]
-    })));
-    let statement = step_to_statement_result(&object_mode).expect("the statement converts");
-    assert_eq!(
-        statement.rows,
-        vec![
-            vec![Some(json!(1)), Some(json!("x"))],
-            vec![Some(json!(2)), None],
-            vec![None, None],
-        ]
-    );
-
-    // Pass-through mode: the first row is an array, so rows keep their own
-    // shape and length — including rows shorter than the column set, the way
-    // React hands `rawRows` to the grid unchanged.
-    let array_mode = step(Some(json!({
-        "columns": [{ "name": "a" }, { "name": "b" }],
-        "rows": [[1, "x"], [2]]
-    })));
-    let statement = step_to_statement_result(&array_mode).expect("the statement converts");
-    assert_eq!(
-        statement.rows,
-        vec![
-            vec![Some(json!(1)), Some(json!("x"))],
-            vec![Some(json!(2))],
-        ]
-    );
-
-    // The empty-rows branch: `[]` is truthy in React, so declared columns
-    // still assemble a zero-row statement result.
-    let empty_rows = step(Some(json!({ "columns": [{ "name": "a" }], "rows": [] })));
-    let statement = step_to_statement_result(&empty_rows).expect("the statement converts");
-    assert!(statement.rows.is_empty());
-    assert_eq!(statement.columns.len(), 1);
+fn a_zero_row_report_keeps_declared_headers_but_has_no_chartable_data() {
+    let empty = step(Some(json!({"columns":[{"name":"value","dataType":"integer"}],"rows":[]})));
+    let preview = step_rows(&empty).expect("declared columns still describe a zero-row result");
+    assert_eq!(preview.headers().collect::<Vec<_>>(), [("value", "integer")]);
+    assert_eq!(preview.rows_count(), 0);
+    assert!(preview.is_empty());
+    assert!(!preview.is_chartable());
 }
 
 // ---- the preview the panel consumes -------------------------------------------
 
 #[test]
-fn the_preview_projects_the_statement_result_with_the_hosts_row_count() {
-    // The preview is the panel's display slice of the statement result: the
-    // host's `rows_count` wins when it reported one (React's panel reads it
-    // off the raw result the same way).
+fn the_preview_uses_the_hosts_row_count_without_materializing_rows() {
+    // The loaded rows and the host's displayed count are distinct.
     let counted = step(Some(json!({
         "columns": [{ "name": "a", "dataType": "integer" }],
         "rows": [{ "a": 1 }, { "a": 2 }],
@@ -262,10 +171,9 @@ fn the_preview_projects_the_statement_result_with_the_hosts_row_count() {
 fn the_second_null_guard_holds_even_when_rows_are_present() {
     // React's second null: nothing extractable as columns converts to
     // nothing — even when the result carries rows. Array-shaped or scalar
-    // rows have no object keys to extract, so the statement result is null
-    // despite `rows` being truthy (React's `!r?.rows` passes them through).
-    assert!(step_to_statement_result(&step(Some(json!({ "rows": [[1, 2]] })))).is_none());
-    assert!(step_to_statement_result(&step(Some(json!({ "rows": [5] })))).is_none());
+    // rows have no object keys to extract, so no data preview can mount.
+    assert!(step_rows(&step(Some(json!({ "rows": [[1, 2]] })))).is_none());
+    assert!(step_rows(&step(Some(json!({ "rows": [5] })))).is_none());
 }
 
 #[test]
@@ -302,21 +210,11 @@ fn nameless_column_entries_are_dropped_and_the_row_keys_take_over() {
 #[test]
 fn an_empty_data_type_string_defaults_like_reacts_falsy_or() {
     // React's `c.dataType || 'text'` is falsy semantics: an empty string
-    // defaults exactly like an absent one, at the ColumnInfo assembly.
+    // defaults exactly like an absent one in the actual preview headers.
     let declared_empty = step(Some(json!({
         "columns": [{ "name": "a", "dataType": "" }],
         "rows": [{ "a": 1 }]
     })));
-    let statement = step_to_statement_result(&declared_empty).expect("the statement converts");
-    assert_eq!(
-        statement.columns,
-        vec![ColumnInfo {
-            name: "a".to_owned(),
-            data_type: "text".to_owned(),
-            nullable: true
-        }]
-    );
-    // The preview re-types off the defaulted statement column.
     let preview = step_rows(&declared_empty).expect("the preview converts");
     assert_eq!(
         preview.headers().collect::<Vec<_>>(),

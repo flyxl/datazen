@@ -250,6 +250,9 @@ impl AppState {
 }
 
 #[cfg(test)]
+mod tests;
+
+#[cfg(test)]
 mod localization_tests {
     use super::Feedback;
     use crate::i18n::with_language;
