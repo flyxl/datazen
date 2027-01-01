@@ -79,16 +79,12 @@ impl ParseFailure {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct FlattenedFilterCondition {
-    pub condition: FilterExpression,
-    pub connector: Option<FilterExpressionLogic>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ParsedFilterApplication {
-    pub expression: FilterExpression,
-    pub conditions: Vec<crate::FilterCondition>,
+/// Syntax errors and valid but nonrepresentable groupings are distinct
+/// user-visible refusals; both leave the previously applied filter alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FilterApplicationError {
+    Parse(ParseFailure),
+    NestedLogic,
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use crate::{
     ui::{field::TextField, kit::kit},
     AppState,
 };
-use datazen_ui_api::{flatten_to_connectors, parse_filter_for_apply};
+use datazen_ui_api::{parse_filter_for_apply, FilterApplicationError};
 use rune::{row, El, Key};
 
 const INPUT_KEY: &str = "table-quick-filter";
@@ -31,26 +31,17 @@ fn apply(state: &mut AppState, owner: (u32, u32)) {
     let columns = (0..state.grid.cols)
         .filter_map(|index| state.grid.column_name(index).map(str::to_owned))
         .collect::<Vec<_>>();
-    let parsed = match parse_filter_for_apply(input, &columns) {
-        Ok(parsed) => parsed,
-        Err(error) => {
+    let conditions = match parse_filter_for_apply(input, &columns) {
+        Ok(conditions) => conditions,
+        Err(FilterApplicationError::Parse(error)) => {
             state.grid.quick_filter_error = Some(Error::Expression(error.error));
             return;
         }
+        Err(FilterApplicationError::NestedLogic) => {
+            state.grid.quick_filter_error = Some(Error::NestedLogic);
+            return;
+        }
     };
-    let Some(flattened) = flatten_to_connectors(&parsed.expression) else {
-        state.grid.quick_filter_error = Some(Error::NestedLogic);
-        return;
-    };
-    let conditions = parsed
-        .conditions
-        .into_iter()
-        .zip(flattened)
-        .map(|(mut condition, part)| {
-            condition.connector = part.connector;
-            condition
-        })
-        .collect();
     super::filter_sql::apply_toolbar_conditions(state, conditions);
 }
 

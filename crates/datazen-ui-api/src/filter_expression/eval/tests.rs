@@ -1,5 +1,6 @@
 use super::*;
 use crate::filter_expression::types::FilterExpressionValue as ValueKind;
+use crate::ParseFailure;
 
 fn cond(column: &str, operator: FilterExpressionOperator, value: ValueKind) -> FilterExpression {
     FilterExpression::condition(column, operator, value)
@@ -17,7 +18,7 @@ fn a_condition_becomes_one_condition_with_no_connector() {
         ValueKind::Str("x".to_owned()),
     );
     assert_eq!(
-        filter_expression_to_conditions(&tree),
+        into_conditions(tree).unwrap(),
         vec![FilterCondition {
             column: "a".to_owned(),
             operator: FilterOperator::Eq,
@@ -28,26 +29,25 @@ fn a_condition_becomes_one_condition_with_no_connector() {
 }
 
 #[test]
-fn logical_nodes_concatenate_conditions_without_connectors() {
+fn logical_nodes_produce_final_connectors_without_an_intermediate_vector() {
     let tree = FilterExpression::logical(
         FilterExpressionLogic::And,
         cond("a", FilterExpressionOperator::Eq, ValueKind::Num(1.0)),
         cond("b", FilterExpressionOperator::Ne, ValueKind::Bool(true)),
     );
-    let conditions = filter_expression_to_conditions(&tree);
+    let conditions = into_conditions(tree).unwrap();
     assert_eq!(conditions.len(), 2);
     assert_eq!(conditions[0].operator, FilterOperator::Eq);
     assert_eq!(conditions[1].operator, FilterOperator::Ne);
-    assert!(conditions
-        .iter()
-        .all(|condition| condition.connector.is_none()));
+    assert_eq!(conditions[0].connector, None);
+    assert_eq!(conditions[1].connector, Some(FilterExpressionLogic::And));
 }
 
 #[test]
 fn null_value_is_present_not_absent() {
     let tree = cond("a", FilterExpressionOperator::Eq, ValueKind::Null);
     assert_eq!(
-        filter_expression_to_conditions(&tree)[0].value,
+        into_conditions(tree).unwrap()[0].value,
         Some(serde_json::Value::Null)
     );
 }
@@ -68,70 +68,88 @@ fn every_operator_maps_to_the_shared_vocabulary() {
         ),
     ] {
         let tree = cond("a", operator, ValueKind::Null);
-        assert_eq!(filter_expression_to_conditions(&tree)[0].operator, expected);
+        assert_eq!(into_conditions(tree).unwrap()[0].operator, expected);
     }
 }
 
 #[test]
 fn a_single_condition_flattens_without_a_connector() {
     let tree = cond("a", FilterExpressionOperator::Eq, ValueKind::Num(1.0));
-    let parts = flatten_to_connectors(&tree);
-    assert_eq!(parts.as_ref().map(|parts| parts.len()), Some(1));
-    let parts = parts.unwrap_or_default();
-    assert_eq!(parts[0].connector, None);
+    let conditions = into_conditions(tree).unwrap();
+    assert_eq!(conditions.len(), 1);
+    assert_eq!(conditions[0].connector, None);
 }
 
 #[test]
 fn or_groups_of_and_conditions_flatten_with_the_right_connectors() {
-    let parsed = parse_filter_expression("a = 1 AND b = 2 OR c = 3", &cols(&["a", "b", "c"]));
-    let parts = flatten_to_connectors(&parsed.unwrap_or_else(|_| panic!("parse failed")));
-    let parts = parts.unwrap_or_default();
-    assert_eq!(parts.len(), 3);
-    assert_eq!(parts[0].connector, None);
-    assert_eq!(parts[1].connector, Some(FilterExpressionLogic::And));
-    assert_eq!(parts[2].connector, Some(FilterExpressionLogic::Or));
+    let conditions =
+        parse_filter_for_apply("a = 1 AND b = 2 OR c = 3", &cols(&["a", "b", "c"])).unwrap();
+    assert_eq!(conditions.len(), 3);
+    assert_eq!(conditions[0].connector, None);
+    assert_eq!(conditions[1].connector, Some(FilterExpressionLogic::And));
+    assert_eq!(conditions[2].connector, Some(FilterExpressionLogic::Or));
+}
+
+#[test]
+fn both_or_branches_keep_the_exact_condition_order() {
+    let conditions = parse_filter_for_apply(
+        "(a = 1 AND b = 2) OR (c = 3 AND d = 4)",
+        &cols(&["a", "b", "c", "d"]),
+    )
+    .unwrap();
+    assert_eq!(conditions.len(), 4);
+    assert_eq!(
+        conditions
+            .iter()
+            .map(|c| (c.column.as_str(), c.connector))
+            .collect::<Vec<_>>(),
+        vec![
+            ("a", None),
+            ("b", Some(FilterExpressionLogic::And)),
+            ("c", Some(FilterExpressionLogic::Or)),
+            ("d", Some(FilterExpressionLogic::And)),
+        ],
+    );
 }
 
 #[test]
 fn an_or_group_under_and_is_refused_without_guessing() {
-    let parsed = parse_filter_expression("a = 1 AND (b = 2 OR c = 3)", &cols(&["a", "b", "c"]));
-    let tree = parsed.unwrap_or_else(|_| panic!("parse failed"));
-    assert!(has_or_group_under_and(&tree));
-    assert_eq!(flatten_to_connectors(&tree), None);
+    assert_eq!(
+        parse_filter_for_apply("a = 1 AND (b = 2 OR c = 3)", &cols(&["a", "b", "c"])),
+        Err(FilterApplicationError::NestedLogic),
+    );
 }
 
 #[test]
 fn nested_or_groups_under_and_are_detected_recursively() {
-    let parsed = parse_filter_expression(
-        "a = 1 AND b = 2 AND (c = 3 OR d = 4)",
-        &cols(&["a", "b", "c", "d"]),
+    assert_eq!(
+        parse_filter_for_apply(
+            "a = 1 AND b = 2 AND (c = 3 OR d = 4)",
+            &cols(&["a", "b", "c", "d"]),
+        ),
+        Err(FilterApplicationError::NestedLogic),
     );
-    let tree = parsed.unwrap_or_else(|_| panic!("parse failed"));
-    assert_eq!(flatten_to_connectors(&tree), None);
 }
 
 #[test]
-fn parse_for_apply_carries_both_the_ast_and_the_conditions() {
-    let applied = parse_filter_for_apply("a = 1 AND b IS NULL", &cols(&["a", "b"]));
-    let applied = applied.unwrap_or_else(|_| panic!("parse failed"));
-    assert!(matches!(
-        applied.expression,
-        FilterExpression::Logical { .. }
-    ));
-    assert_eq!(applied.conditions.len(), 2);
-    assert_eq!(applied.conditions[1].operator, FilterOperator::IsNull);
-    assert_eq!(applied.conditions[1].value, Some(serde_json::Value::Null));
-    assert!(applied
-        .conditions
-        .iter()
-        .all(|condition| condition.connector.is_none()));
+fn parse_for_apply_returns_only_the_final_typed_conditions() {
+    let applied = parse_filter_for_apply("a = 1 AND b IS NULL", &cols(&["a", "b"])).unwrap();
+    assert_eq!(applied.len(), 2);
+    assert_eq!(applied[0].column, "a");
+    assert_eq!(applied[0].connector, None);
+    assert_eq!(applied[1].column, "b");
+    assert_eq!(applied[1].operator, FilterOperator::IsNull);
+    assert_eq!(applied[1].value, Some(serde_json::Value::Null));
+    assert_eq!(applied[1].connector, Some(FilterExpressionLogic::And));
 }
 
 #[test]
 fn parse_for_apply_passes_failures_through() {
-    let applied = parse_filter_for_apply("zz = 1", &cols(&["a"]));
     assert_eq!(
-        applied.err(),
-        Some(ParseFailure::new("Unknown filter column: zz.", 0))
+        parse_filter_for_apply("zz = 1", &cols(&["a"])),
+        Err(FilterApplicationError::Parse(ParseFailure::new(
+            "Unknown filter column: zz.",
+            0
+        ))),
     );
 }

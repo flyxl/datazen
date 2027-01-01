@@ -201,10 +201,9 @@ pub use extract_sql::{
     extract_sql_from_response, extract_sql_streaming, looks_like_sql, starts_sql_statement,
 };
 pub use filter_expression::{
-    filter_expression_to_conditions, flatten_parts, flatten_to_connectors, has_or_group_under_and,
-    parse_filter_expression, parse_filter_for_apply, token_positions, FilterExpression,
-    FilterExpressionLogic, FilterExpressionOperator, FilterExpressionValue,
-    FlattenedFilterCondition, ParseFailure, ParsedFilterApplication,
+    parse_filter_expression, parse_filter_for_apply, token_positions, FilterApplicationError,
+    FilterExpression, FilterExpressionLogic, FilterExpressionOperator, FilterExpressionValue,
+    ParseFailure,
 };
 pub use keymap::{
     format_mod_key, format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input,

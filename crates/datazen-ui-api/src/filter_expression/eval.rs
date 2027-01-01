@@ -1,7 +1,7 @@
 use crate::filter_expression::parse::parse_filter_expression;
 use crate::filter_expression::types::{
-    FilterExpression, FilterExpressionLogic, FilterExpressionOperator, FilterExpressionValue,
-    FlattenedFilterCondition, ParseFailure, ParsedFilterApplication,
+    FilterApplicationError, FilterExpression, FilterExpressionLogic, FilterExpressionOperator,
+    FilterExpressionValue,
 };
 use crate::{FilterCondition, FilterOperator};
 
@@ -18,110 +18,70 @@ fn to_filter_operator(operator: FilterExpressionOperator) -> FilterOperator {
     }
 }
 
-fn to_filter_value(value: FilterExpressionValue) -> Option<serde_json::Value> {
+fn to_filter_value(value: FilterExpressionValue) -> serde_json::Value {
     match value {
-        FilterExpressionValue::Str(text) => Some(serde_json::Value::String(text)),
-        FilterExpressionValue::Num(number) => Some(serde_json::json!(number)),
-        FilterExpressionValue::Bool(flag) => Some(serde_json::Value::Bool(flag)),
-        FilterExpressionValue::Null => Some(serde_json::Value::Null),
+        FilterExpressionValue::Str(text) => serde_json::Value::String(text),
+        FilterExpressionValue::Num(number) => serde_json::json!(number),
+        FilterExpressionValue::Bool(flag) => serde_json::Value::Bool(flag),
+        FilterExpressionValue::Null => serde_json::Value::Null,
     }
 }
 
-pub fn filter_expression_to_conditions(expression: &FilterExpression) -> Vec<FilterCondition> {
-    match expression {
+/// A flat request can preserve AND groups within OR groups, not OR inside
+/// AND. Move each condition into the one final result vector, carrying the
+/// incoming connector only to the first condition in that subtree.
+fn append_conditions(
+    node: FilterExpression,
+    connector: Option<FilterExpressionLogic>,
+    under_and: bool,
+    conditions: &mut Vec<FilterCondition>,
+) -> Result<(), FilterApplicationError> {
+    match node {
         FilterExpression::Condition {
             column,
             operator,
             value,
-        } => vec![FilterCondition {
-            column: column.clone(),
-            operator: to_filter_operator(*operator),
-            value: to_filter_value(value.clone()),
-            connector: None,
-        }],
-        FilterExpression::Logical { left, right, .. } => {
-            let mut out = filter_expression_to_conditions(left);
-            out.extend(filter_expression_to_conditions(right));
-            out
-        }
-    }
-}
-
-pub fn has_or_group_under_and(node: &FilterExpression) -> bool {
-    let FilterExpression::Logical {
-        operator,
-        left,
-        right,
-    } = node
-    else {
-        return false;
-    };
-    if *operator == FilterExpressionLogic::And {
-        let left_is_or = matches!(
-            &**left,
-            FilterExpression::Logical {
-                operator: FilterExpressionLogic::Or,
-                ..
-            }
-        );
-        let right_is_or = matches!(
-            &**right,
-            FilterExpression::Logical {
-                operator: FilterExpressionLogic::Or,
-                ..
-            }
-        );
-        if left_is_or || right_is_or {
-            return true;
-        }
-    }
-    has_or_group_under_and(left) || has_or_group_under_and(right)
-}
-
-pub fn flatten_parts(node: &FilterExpression) -> Vec<FlattenedFilterCondition> {
-    match node {
-        FilterExpression::Condition { .. } => {
-            vec![FlattenedFilterCondition {
-                condition: node.clone(),
-                connector: None,
-            }]
-        }
+        } => conditions.push(FilterCondition {
+            column,
+            operator: to_filter_operator(operator),
+            value: Some(to_filter_value(value)),
+            connector,
+        }),
         FilterExpression::Logical {
             operator,
             left,
             right,
         } => {
-            let mut parts = flatten_parts(left);
-            let mut right_parts = flatten_parts(right).into_iter();
-            if let Some(first) = right_parts.next() {
-                parts.push(FlattenedFilterCondition {
-                    condition: first.condition,
-                    connector: Some(*operator),
-                });
-                parts.extend(right_parts);
+            if under_and && operator == FilterExpressionLogic::Or {
+                return Err(FilterApplicationError::NestedLogic);
             }
-            parts
+            let under_and = under_and || operator == FilterExpressionLogic::And;
+            append_conditions(*left, connector, under_and, conditions)?;
+            append_conditions(*right, Some(operator), under_and, conditions)?;
         }
     }
+    Ok(())
 }
 
-pub fn flatten_to_connectors(node: &FilterExpression) -> Option<Vec<FlattenedFilterCondition>> {
-    if has_or_group_under_and(node) {
-        return None;
-    }
-    Some(flatten_parts(node))
+fn into_conditions(
+    expression: FilterExpression,
+) -> Result<Vec<FilterCondition>, FilterApplicationError> {
+    let mut conditions = Vec::new();
+    append_conditions(expression, None, false, &mut conditions)?;
+    Ok(conditions)
 }
 
+/// Parse and consume the actual quick-filter request. Neither parse failure
+/// nor unrepresentable nesting returns a partial list to the caller.
 pub fn parse_filter_for_apply(
     input: &str,
     columns: &[String],
-) -> Result<ParsedFilterApplication, ParseFailure> {
-    let expression = parse_filter_expression(input, columns)?;
-    Ok(ParsedFilterApplication {
-        conditions: filter_expression_to_conditions(&expression),
-        expression,
-    })
+) -> Result<Vec<FilterCondition>, FilterApplicationError> {
+    into_conditions(parse_filter_expression(input, columns).map_err(FilterApplicationError::Parse)?)
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod allocation;
