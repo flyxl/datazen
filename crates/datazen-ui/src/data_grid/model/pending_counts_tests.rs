@@ -10,7 +10,7 @@ use std::{
 };
 
 fn loaded(size: u32) -> DataGrid {
-    use NativeCellCopyKind::{BinaryPreview, Null, Text};
+    use NativeCellCopyKind::{BinaryPreview, Null, Text, Unsupported};
     let rows = (0..size)
         .map(|row| {
             vec![
@@ -31,7 +31,11 @@ fn loaded(size: u32) -> DataGrid {
                 Text,
                 if row % 4 == 0 { Null } else { Text },
                 Text,
-                BinaryPreview(Arc::from([0u8, 1, 2].as_slice())),
+                if (row as usize) < datazen_ui_api::NATIVE_BINARY_PREVIEW_PAGE_CELLS {
+                    BinaryPreview(Arc::from([0u8, 1, 2].as_slice()))
+                } else {
+                    Unsupported
+                },
             ]
         })
         .collect();
@@ -43,7 +47,7 @@ fn loaded(size: u32) -> DataGrid {
             rows,
             page: 0,
             page_size: size,
-            total_rows: u64::from(size),
+            total_rows: size,
             sort: None,
             filter: None,
             primary_key: vec!["id".into()],
@@ -73,7 +77,7 @@ fn staged(size: u32) -> DataGrid {
         if row % 3 == 0 {
             grid.store_draft((row, 2), Some("changed other".into()), false);
         }
-        if row % 5 == 0 {
+        if row % 5 == 0 && (row as usize) < datazen_ui_api::NATIVE_BINARY_PREVIEW_PAGE_CELLS {
             grid.stage_binary_file(row, 3, Arc::from([0u8, 7, 9].as_slice()));
         }
     }
