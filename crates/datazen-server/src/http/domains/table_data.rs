@@ -1557,4 +1557,5 @@ async fn handler_commit_query_result_cell(
 // 是本模块私有 fn，集成测试 crate 不可达，臂钉因此落在 `#[cfg(test)]`）。
 
 #[cfg(test)]
+#[path = "table_data/mutation_error_mapping_tests.rs"]
 mod mutation_error_mapping;
