@@ -1767,6 +1767,7 @@ dependencies = [
  "datazen-driver-postgres",
  "datazen-driver-sqlite",
  "datazen-infra",
+ "datazen-sql",
  "dirs",
  "fd-lock",
  "flate2",

@@ -18,13 +18,8 @@ pub(super) fn apply(mapping: &mut TableMapping, selection: &SourceSelection) -> 
         .map(SourceFilter);
     mapping.recordset = selection
         .recordset
-        .as_ref()
-        .map(|recordset| {
-            serde_json::to_value(recordset)
-                .and_then(serde_json::from_value)
-                .map_err(|_| "The source recordset range is invalid.")
-        })
-        .transpose()?;
+        .clone()
+        .map(|range| range.with_wire::<false>());
     Ok(())
 }
 
@@ -52,10 +47,8 @@ pub(super) fn read(mapping: &TableMapping) -> Result<SourceSelection, String> {
     }
     let recordset = mapping
         .recordset
-        .as_ref()
-        .map(|recordset| serde_json::to_value(recordset).and_then(serde_json::from_value))
-        .transpose()
-        .map_err(|_| "The saved source recordset range is invalid.")?;
+        .clone()
+        .map(|range| range.with_wire::<true>());
     Ok(SourceSelection {
         predicate,
         recordset,
@@ -116,4 +109,32 @@ pub(super) async fn summarize(
         predicate: scope.where_sql,
         recordset: scope.recordset_sql,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use datazen_ui_api::native_transfer_scope::Recordset;
+
+    #[test]
+    fn typed_transfer_recordset_roundtrip_keeps_both_profile_wires() {
+        for text in [
+            r#"{"orderBy":"id","start":{"value":9007199254740993},"limit":18446744073709551615}"#,
+            r#"{"tupleRange":{"columns":["tenant","id"],"start":{"values":["0001",9007199254740993],"inclusive":false}}}"#,
+        ] {
+            let selection = SourceSelection {
+                recordset: Some(serde_json::from_str::<Recordset>(text).unwrap()),
+                ..Default::default()
+            };
+            let mut mapping = TableMapping::auto("records");
+            apply(&mut mapping, &selection).unwrap();
+            assert_eq!(
+                mapping.recordset,
+                selection.recordset.clone().map(|r| r.with_wire::<false>())
+            );
+            assert_eq!(read(&mapping).unwrap(), selection);
+            apply(&mut mapping, &SourceSelection::default()).unwrap();
+            assert!(mapping.recordset.is_none());
+        }
+    }
 }

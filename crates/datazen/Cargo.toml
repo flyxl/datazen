@@ -312,7 +312,7 @@ tunnel = [
 ]
 # D5：迁移三件套的共享纯算法（原 migration-common crate 整体归位）。
 # 不依赖三件套或 execution（01 §4.2）；driver-api 提供分类学词汇。
-common = ["dep:datazen-driver-api", "dep:serde_json"]
+common = ["dep:datazen-driver-api", "dep:datazen-sql", "dep:serde_json"]
 # D5：Job 运行时（domain/application/engine 三分；原 kernel::job 与
 # platform-api 的 Job/时钟/原生工具词汇）。依赖 execution 的预算账本。
 jobs = [
@@ -443,6 +443,7 @@ datazen-infra = { workspace = true, optional = true }
 
 # connection / named_views features：连接配置形状与 filters 词汇（driver 契约 crate，允许的依赖边）
 datazen-driver-api = { workspace = true, optional = true }
+datazen-sql = { workspace = true, optional = true, features = ["schema"] }
 # shared::clock 的 SystemClock 生产实现常驻需要 chrono（D5 随 shared 自
 # platform-api 归位）。不再是可选依赖：shared 无 feature 门，且
 # run-platform-crate-tests.mjs 的单 feature 矩阵腿（settings/connection 等）

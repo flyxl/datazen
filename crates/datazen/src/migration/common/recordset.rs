@@ -3,56 +3,12 @@
 //! Validation and SQL remain domain-specific. Bounds retain exact JSON numbers
 //! and strings at the IPC/profile boundary until source column types are known.
 
-use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RecordsetBound {
-    pub value: serde_json::Value,
-    #[serde(default = "default_true")]
-    pub inclusive: bool,
-}
-
-/// A bounded source selection, never a resumable checkpoint.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Recordset {
-    /// Legacy scalar source column; each engine validates defaults and eligibility.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<RecordsetBound>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<RecordsetBound>,
-    /// Complete composite primary-key range; omitted on legacy scalar profiles.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tuple_range: Option<RecordsetTupleRange>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RecordsetTupleRange {
-    /// Must match the complete source primary key in declared order.
-    pub columns: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<RecordsetTupleBound>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<RecordsetTupleBound>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RecordsetTupleBound {
-    pub values: Vec<serde_json::Value>,
-    #[serde(default = "default_true")]
-    pub inclusive: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
+pub type Recordset = datazen_sql::recordset::Recordset<Value, false>;
+pub type RecordsetBound = datazen_sql::recordset::RecordsetBound<Value>;
+pub type RecordsetTupleRange = datazen_sql::recordset::RecordsetTupleRange<Value, false>;
+pub type RecordsetTupleBound = datazen_sql::recordset::RecordsetTupleBound<Value>;
 
 #[cfg(test)]
 mod tests {
