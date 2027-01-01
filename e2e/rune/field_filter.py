@@ -176,15 +176,15 @@ class TableFieldFilterJourney:
         self.expect_rendered(hidden_tree, text="Zürich", within="cell-0-2")
         self.expect_rendered(hidden_tree, key="grid-page-range", text="1–2 / 2")
         self.expect_rendered(hidden_tree, key="grid-page-label", text="Page 1 / 1")
-        self.expect_rendered(hidden_tree, key="data-grid-status",
-                             text="2×16 · window at column 0 · selection none · 0 dirty")
+        self.expect_rendered(hidden_tree, key="data-grid-status", text="2 rows · 16 columns")
         first, city = (self._settled_rect(hidden_tree, f"head-{i}") for i in (0, 2))
         self.assertAlmostEqual(first[0] + first[2], city[0], delta=.25)
 
         selected = [*hidden, tap(8.2, "cell-0-0"), key(8.65, "Right")]
         navigated = self.replay(selected, until=9.25)
+        # Status uses displayed coordinates: raw column 2 is now visible column 2.
         self.expect_rendered(navigated, key="data-grid-status",
-                             text="2×16 · window at column 0 · selection r0c2..r0c2 · 0 dirty")
+                             text="2 rows · 16 columns · R1C2")
         self.assertFalse(visible(navigated, key="grid-editor"))
         clear = [*selected, tap(9.55, "rownum-1"), tap(10.0, trigger)]
         open_all = self.replay(clear, until=10.55)
@@ -210,12 +210,15 @@ class TableFieldFilterJourney:
                             for node in reset["elements"] if node.get("key") == "status-context"))
         self.expect_rendered(reset, key="grid-page-range", text="1–2 / 2")
 
-        def row_fill(key):
-            return next(node["fill"] for node in reset["elements"]
+        def row_fill(tree, key):
+            return next(node["fill"] for node in tree["elements"]
                         if node.get("key") == key and not node.get("exiting"))
 
-        self.assertNotEqual(row_fill("rownum-0"), row_fill("rownum-1"))
-        self.assertEqual(row_fill("rownum-1"), row_fill("cell-1-1"))
+        # The gutter and the data cell have distinct selected palette roles.
+        # Check each against its own unselected paint, not against each other.
+        self.assertEqual(row_fill(reset, "rownum-0"), row_fill(search_tree, "rownum-0"))
+        self.assertNotEqual(row_fill(reset, "rownum-1"), row_fill(search_tree, "rownum-1"))
+        self.assertNotEqual(row_fill(reset, "cell-1-1"), row_fill(search_tree, "cell-1-1"))
         self.assertFalse(visible(reset, key=count))
 
         select_all = self.replay([

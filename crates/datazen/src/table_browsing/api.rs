@@ -25,9 +25,10 @@
 //! `table_editing`；查询历史在 `history`；均不在本模块。
 
 use datazen_driver_api::keyset::{CursorValue, KeysetUnavailableReason};
+use datazen_driver_api::sql_target::SqlTarget;
 use datazen_driver_api::{
-    CountStrategy, DatabaseDriver, LegacySqlDialect, SqlDialect, TableDataResult, TableSchema,
-    Value,
+    ConnectionHandle, CountStrategy, DatabaseDriver, DriverError, LegacySqlDialect, SqlDialect,
+    TableDataResult, TableSchema, Value,
 };
 use serde::Deserialize;
 use serde_json::{json, Value as Json};
@@ -36,7 +37,7 @@ use crate::execution::application::command_policy::inject_sql_target_fields;
 use crate::execution::target::{ExecutionTarget, NamespaceTarget, ObjectTarget};
 use crate::execution::SessionHandle;
 use crate::shared::context::RequestContext;
-use crate::shared::error::ApiError;
+use crate::shared::error::{ApiError, ApiErrorCode};
 use crate::shared::id::{ConnectionId, Counter};
 use crate::table_editing::change_set::{validate_table_context, RowChangeTableContext};
 use crate::table_editing::TableEditingError;
@@ -216,7 +217,7 @@ pub struct TargetBinding {
     pub manual_handle: Option<SessionHandle>,
 }
 
-/// Run one command at a table target and collect its outputs (F4b port).
+/// Run table reads at a resolved target (F4b port).
 ///
 /// 消费者定义端口（R1）：实现方持有 runtime 门面与目标解析（桌面 = 平台
 /// 适配器），完成提交令牌、执行、终态轮询与产物分块收集。返回的
@@ -226,9 +227,10 @@ pub struct TargetBinding {
 /// 端口**不重试、不缓存、不做业务判断**；失败一律 `ApiError`。
 #[async_trait::async_trait]
 pub trait TargetCommandRunner: Send + Sync {
-    /// Only the in-process Native SQLite table runner opts into this sidecar.
-    fn accepts_verified_sql_nulls(&self) -> bool {
-        false
+    /// A handle already resolved for this entire ordinary read. Runners
+    /// with artifact or manual-transaction semantics must leave this absent.
+    fn inline_table_session(&self) -> Option<(&dyn DatabaseDriver, &ConnectionHandle)> {
+        None
     }
 
     /// Execute `command` with `input` under `binding`, returning every output
@@ -519,6 +521,14 @@ async fn fetch_table_schema(
     database: &str,
     schema: Option<&str>,
 ) -> Result<TableSchema, TableReadError> {
+    if let Some((driver, _, handle)) = inline_table_read(runner, binding) {
+        return driver
+            .get_table_schema(
+                handle, table, database, SqlTarget::new(None, schema).schema(),
+            )
+            .await
+            .map_err(inline_table_error);
+    }
     let outputs = runner
         .run(
             context,
@@ -528,61 +538,61 @@ async fn fetch_table_schema(
         )
         .await?;
     let definition = outputs
-        .iter()
+        .into_iter()
         .find(|output| output["kind"] == "commandResult")
-        .and_then(|output| output.get("data"))
-        .and_then(|data| data.get("schema"))
+        .and_then(|mut output| output.get_mut("data")?.get_mut("schema").map(Json::take))
         .ok_or_else(|| {
             TableReadError::Validation("Typed table schema result unavailable".into())
         })?;
-    serde_json::from_value(definition.clone())
+    serde_json::from_value(definition)
         .map_err(|_| TableReadError::Validation("Invalid table schema result".into()))
 }
 
-/// The row sets of every statement a read executed, keyed by statement index.
-///
-/// Three shapes reach this code: tagged `rows` chunks, Runtime row chunks that
-/// omit the `kind` tag, and a single `commandResult` whose `data.results` holds
-/// one entry per statement in batch order.
-fn statement_row_sets(
-    outputs: Vec<Json>,
-) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
-    statement_row_sets_with_null_provenance(outputs, false)
+fn inline_table_read<'a>(
+    runner: &'a dyn TargetCommandRunner,
+    binding: &TargetBinding,
+) -> Option<(
+    &'a dyn DatabaseDriver,
+    &'a dyn datazen_driver_api::browsing::InlineTableQuery,
+    &'a ConnectionHandle,
+)> {
+    if binding.manual_handle.is_some() {
+        return None;
+    }
+    let (driver, handle) = runner.inline_table_session()?;
+    Some((driver, driver.inline_table_query()?, handle))
 }
 
-/// Restore only a complete, exact-width bitmap carried by this same statement.
-/// Never attach metadata from another chunk or accept a true bit over non-null data.
-fn restore_verified_sql_nulls(result: &mut Json, rows: &mut [Vec<Option<Value>>]) {
-    let field = datazen_driver_api::VERIFIED_SQL_NULLS;
-    let Some(width) = result["columns"].as_array().map(Vec::len) else {
-        return;
-    };
-    let Some(bitmap) = result
-        .get_mut(field)
-        .and_then(|bitmap| serde_json::from_value::<Vec<Vec<bool>>>(bitmap.take()).ok())
-    else {
-        return;
-    };
-    if width == 0
-        || bitmap.len() != rows.len()
-        || !bitmap.iter().zip(rows.iter()).all(|(bits, row)| {
-            bits.len() == width
-                && row.len() == width
-                && bits
-                    .iter()
-                    .zip(row)
-                    .all(|(&is_null, cell)| !is_null || cell.is_none())
-        })
-    {
-        return;
+fn inline_table_error(error: DriverError) -> TableReadError {
+    ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()).into()
+}
+
+/// Consume typed rows directly from the same driver handle as the schema.
+/// For runtime/legacy runners only, use the existing command artifact shape.
+async fn query_table_rows(
+    context: &RequestContext,
+    runner: &dyn TargetCommandRunner,
+    binding: &TargetBinding,
+    sql: &str,
+    target: SqlTarget<'_>,
+) -> Result<StatementRows, TableReadError> {
+    if let Some((_, query, handle)) = inline_table_read(runner, binding) {
+        return query
+            .query_table_at(handle, sql, target)
+            .await
+            .map(|result| {
+                result
+                    .results
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, statement)| (index as u64, statement.rows))
+                    .collect()
+            })
+            .map_err(inline_table_error);
     }
-    for (bits, row) in bitmap.into_iter().zip(rows) {
-        for (is_null, cell) in bits.into_iter().zip(row) {
-            if is_null {
-                *cell = Some(Value::Null);
-            }
-        }
-    }
+    let mut input = json!({ "sql": sql });
+    inject_sql_target_fields(&mut input, target.database(), target.schema());
+    statement_row_sets(runner.run(context, binding, "query", input).await?)
 }
 
 /// Decode the common JSON scalars without routing each cell through serde's
@@ -624,12 +634,9 @@ fn decode_table_rows(rows: Json) -> Result<Vec<Vec<Option<Value>>>, ()> {
         .collect()
 }
 
-fn statement_row_sets_with_null_provenance(
-    outputs: Vec<Json>,
-    restore_nulls: bool,
-) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
-    let mut statements: std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>> =
-        std::collections::BTreeMap::new();
+/// Tagged and untagged runtime row chunks, or a command result in batch order.
+fn statement_row_sets(outputs: Vec<Json>) -> Result<StatementRows, TableReadError> {
+    let mut statements = StatementRows::new();
     for mut output in outputs {
         let kind = output["kind"].as_str();
         let streamed_rows = kind == Some("rows")
@@ -656,12 +663,9 @@ fn statement_row_sets_with_null_provenance(
                     .unwrap_or_default();
                 for (index, mut result) in results.into_iter().enumerate() {
                     let rows = result.get_mut("rows").map(Json::take).unwrap_or_default();
-                    let mut rows = decode_table_rows(rows).map_err(|_| {
+                    let rows = decode_table_rows(rows).map_err(|_| {
                         TableReadError::Validation("Invalid table result rows".into())
                     })?;
-                    if restore_nulls {
-                        restore_verified_sql_nulls(&mut result, &mut rows);
-                    }
                     statements.entry(index as u64).or_default().extend(rows);
                 }
             }
@@ -845,11 +849,9 @@ pub async fn read_native_table_page_with_plan(
         &request.context.table,
         ReadQueryShape::for_page(&request, native_default_order, raw_where),
     )?;
+    // Every statement qualifies its bare relation against the same target (F7).
+    let target = SqlTarget::new(Some(database), request.context.schema.as_deref());
     let applied_plan = retain_plan.then(|| {
-        let target = datazen_driver_api::sql_target::SqlTarget::new(
-            Some(database),
-            request.context.schema.as_deref(),
-        );
         let qualify = |sql: &str| driver.qualified_sql(sql, target);
         TableReadPreviewSql {
             data_sql: qualify(&assembled.select),
@@ -886,31 +888,12 @@ pub async fn read_native_table_page_with_plan(
         }
     };
     let mut estimate_failed = false;
-    // F7: the read's `FROM` carries the bare table name the driver reported, so
-    // the schema has to travel with the statement. An at-target `query` bypasses
-    // the `driver_command` envelope that injects the targeting fields, and every
-    // SQL driver qualifies unqualified relations from exactly those fields
-    // (`qualify_sql_target`) instead of switching the session — without them a
-    // read of a non-default schema resolves against the session default and
-    // fails with "Invalid object name".
-    let read_call = |sql: &str| {
-        let mut input = json!({ "sql": sql });
-        inject_sql_target_fields(
-            &mut input,
-            Some(database),
-            request.context.schema.as_deref(),
-        );
-        input
-    };
-    let outputs = match runner
-        .run(&context, &binding, "query", read_call(&sql))
-        .await
-    {
-        Ok(outputs) => outputs,
+    let statements = match query_table_rows(&context, runner, &binding, &sql, target).await {
+        Ok(statements) => statements,
         // The estimate shares the batch with the rows, so a failed estimate
         // takes the batch down with it. The rows are then asked for on their
         // own: a missing row count must not cost the user the rows.
-        Err(error) if count_plan == CountPlan::Estimated => {
+        Err(TableReadError::Runtime(error)) if count_plan == CountPlan::Estimated => {
             tracing::warn!(
                 %database,
                 table = %request.context.table,
@@ -918,11 +901,9 @@ pub async fn read_native_table_page_with_plan(
                 "table read: the row count estimate failed; reading the rows on their own"
             );
             estimate_failed = true;
-            runner
-                .run(&context, &binding, "query", read_call(&select))
-                .await?
+            query_table_rows(&context, runner, &binding, &select, target).await?
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     };
     // A batch that carries a count puts it first and the rows second; a
     // batch that carries only the rows has the rows at index 0.
@@ -931,8 +912,6 @@ pub async fn read_native_table_page_with_plan(
         _ => None,
     };
     let rows_at = u64::from(count_at.is_some());
-    let statements =
-        statement_row_sets_with_null_provenance(outputs, runner.accepts_verified_sql_nulls())?;
     let mut rows = Vec::new();
     let mut total_rows = None;
     for (index, result_rows) in statements {
@@ -970,29 +949,19 @@ pub async fn read_native_table_page_with_plan(
     // already in hand, the table is small by construction, and the same read
     // already counts exactly whenever the driver cannot estimate at all.
     if count_plan == CountPlan::Estimated && total_rows.is_none() {
-        let counted = runner
-            .run(
-                &context,
-                &binding,
-                "query",
-                read_call(assembled.exact_count_statement.as_str()),
-            )
-            .await;
-        if let Ok(outputs) = counted {
-            for (index, result_rows) in statement_row_sets(outputs).unwrap_or_default() {
-                if index != 0 {
-                    continue;
-                }
-                let cell = result_rows
-                    .first()
-                    .and_then(|row| row.first())
-                    .and_then(Option::as_ref);
-                if let Some(count) = cell.and_then(browsing::target_count_cell) {
-                    total_rows = Some(count);
-                    count_plan = CountPlan::Exact;
-                    break;
-                }
-            }
+        let counted = query_table_rows(
+            &context,
+            runner,
+            &binding,
+            &assembled.exact_count_statement,
+            target,
+        )
+        .await;
+        if let Some(count) = counted.ok().and_then(|rows| {
+            browsing::target_count_cell(rows.get(&0)?.first()?.first()?.as_ref()?)
+        }) {
+            total_rows = Some(count);
+            count_plan = CountPlan::Exact;
         }
     }
     Ok((
@@ -1011,6 +980,7 @@ pub async fn read_native_table_page_with_plan(
 }
 
 type TableRows = Vec<Vec<Option<Value>>>;
+type StatementRows = std::collections::BTreeMap<u64, TableRows>;
 
 #[allow(clippy::too_many_arguments)]
 fn table_page_result(
@@ -1250,10 +1220,8 @@ pub async fn estimate_table_rows(
         // failure: nothing ran, so there is no statement outcome to report.
         return Ok(None);
     };
-    let outputs = runner
-        .run(&context, binding, "query", json!({"sql": sql}))
-        .await?;
-    let statements = statement_row_sets(outputs)?;
+    let statements =
+        query_table_rows(&context, runner, binding, &sql, SqlTarget::default()).await?;
     let rows = statements
         .into_values()
         .next()
@@ -1342,33 +1310,16 @@ mod tests {
     }
 
     #[test]
-    fn validated_sql_null_bitmap_is_local_to_the_exact_statement_and_fails_closed() {
-        let make = |mask: Json| {
-            json!({"kind": "commandResult", "data": {"results": [
-                {"columns": [{}], "rows": [[null]]},
-                {"columns": [{}, {}, {}], "rows": [[null, "", null]], "verifiedSqlNulls": mask}
-            ]}})
-        };
-        let expected = vec![None, Some(Value::String(String::new())), None];
-        let bitmap = json!([[true, false, false]]);
-        let legacy = statement_row_sets(vec![make(bitmap.clone())]).unwrap();
-        assert_eq!(legacy[&1][0], expected);
-        let with_mask = statement_row_sets_with_null_provenance(vec![make(bitmap)], true).unwrap();
-        assert_eq!(with_mask[&0][0], vec![None]);
+    fn legacy_artifacts_do_not_supply_sql_null_proof() {
+        let statements = statement_row_sets(vec![json!({
+            "kind": "commandResult", "data": {"results": [{
+                "columns": [{}, {}], "rows": [[null, ""]], "verifiedSqlNulls": [[true, false]]
+            }]}
+        })]).unwrap();
         assert_eq!(
-            with_mask[&1][0],
-            vec![Some(Value::Null), Some(Value::String(String::new())), None]
+            statements[&0][0],
+            vec![None, Some(Value::String(String::new()))]
         );
-        for invalid in [
-            json!([[true, false]]),
-            json!([[true, false, false], [false, false, false]]),
-            json!([[true, true, false]]),
-            json!([[true, "not-a-bit", false]]),
-        ] {
-            let restored =
-                statement_row_sets_with_null_provenance(vec![make(invalid)], true).unwrap();
-            assert_eq!(restored[&1][0], expected);
-        }
     }
 
     #[test]
@@ -1776,6 +1727,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn inline_page_uses_one_sqlite_handle_and_keeps_cell_provenance() {
+        struct InlineOnly<'a>(&'a dyn DatabaseDriver, &'a ConnectionHandle);
+
+        #[async_trait::async_trait]
+        impl TargetCommandRunner for InlineOnly<'_> {
+            fn inline_table_session(&self) -> Option<(&dyn DatabaseDriver, &ConnectionHandle)> {
+                Some((self.0, self.1))
+            }
+
+            async fn run(
+                &self, _: &RequestContext, binding: &TargetBinding, _: &str, _: Json,
+            ) -> Result<Vec<Json>, ApiError> {
+                assert!(binding.manual_handle.is_some(), "ordinary read entered the JSON port");
+                Err(ApiError::new(ApiErrorCode::ResourceBusy, "manual artifact sentinel"))
+            }
+        }
+
+        let driver = datazen_driver_sqlite::SqliteDriver::new();
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().join("table.sqlite");
+        std::fs::File::create(&path).unwrap();
+        let config = serde_json::from_value(json!({
+            "id": "inline", "name": "inline", "databaseType": "sqlite",
+            "database": path, "maxPoolSize": 1
+        })).unwrap();
+        let handle = driver.connect(&config).await.unwrap();
+        driver.execute(&handle, "CREATE TABLE inline_probe (
+            id INTEGER PRIMARY KEY, sql_null TEXT, undecodable TEXT,
+            empty_text TEXT, zero_num INTEGER, payload BLOB, json_text TEXT,
+            nonfinite REAL, exact_integer INTEGER
+        )").await.unwrap();
+        driver.execute(&handle, r#"INSERT INTO inline_probe VALUES
+            (1, NULL, CAST(X'FF' AS TEXT), '', 0, X'00FF', '[0,255]', 1e999, 9223372036854775807),
+            (2, 'sentinel', 'ok', 'different', 42, X'FE', '[]', 1.25, 42)"#).await.unwrap();
+
+        let runner = InlineOnly(&driver, &handle);
+        let mut request = read_request();
+        request.context.database = Some("main".into());
+        request.context.driver_type = "sqlite".into();
+        request.context.table = "inline_probe".into();
+        request.filters = Some(vec![FilterCondition {
+            column: "id".into(),
+            operator: datazen_driver_api::filters::FilterOperator::Eq,
+            value: Value::Integer(1),
+            connector: None,
+        }]);
+        let mut manual = read_request();
+        manual.context = request.context.clone();
+        let result = read_table_page(&driver, request, Counter::ZERO, context(), &runner)
+            .await.unwrap();
+        assert_eq!(result.total_rows, Some(1));
+        assert_eq!(result.columns.len(), 9);
+        assert_eq!(result.rows, [vec![
+            Some(Value::Integer(1)),
+            Some(Value::Null),
+            None,
+            Some(Value::String(String::new())),
+            Some(Value::Integer(0)),
+            Some(Value::Bytes(vec![0, 255])),
+            Some(Value::String("[0,255]".into())),
+            None,
+            Some(Value::Integer(i64::MAX)),
+        ]]);
+
+        use crate::shared::id::{DbSessionId, RuntimeEpoch};
+        manual.manual_handle = Some(SessionHandle::new(
+            DbSessionId::new("manual"), RuntimeEpoch::new("epoch"),
+        ));
+        let error = read_table_page(&driver, manual, Counter::ZERO, context(), &runner)
+            .await.unwrap_err();
+        assert!(matches!(error, TableReadError::Runtime(error)
+            if error.code == ApiErrorCode::ResourceBusy && error.message == "manual artifact sentinel"));
+        driver.disconnect(handle).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_read_assembles_against_the_fetched_schema_and_returns_rows() {
         let runner = ScriptedRunner {
             outputs: vec![schema_output(), batched_query_output()],
@@ -1910,6 +1937,31 @@ mod tests {
             }
             Ok(self.outputs.clone())
         }
+    }
+
+    #[tokio::test]
+    async fn malformed_legacy_estimate_artifact_cannot_trigger_a_second_read() {
+        let driver = MockDriver::new(
+            "postgres",
+            MockDriverOptions {
+                count_estimate_rows: Some(5),
+                count_strategy: Some(CountStrategy::Estimated),
+                ..MockDriverOptions::default()
+            },
+        );
+        let runner = CapturingRunner {
+            outputs: vec![
+                schema_output(),
+                json!({"kind": "rows", "statementIndex": 0, "rows": ["not a row"]}),
+            ],
+            queries: std::sync::Mutex::new(Vec::new()),
+        };
+        let error = read_table_page(
+            driver.as_ref(), read_request(), Counter::ZERO, context(), &runner,
+        ).await.unwrap_err();
+        assert!(matches!(error, TableReadError::Validation(_)));
+        assert_eq!(error.to_string(), "Invalid table result rows");
+        assert_eq!(runner.queries.lock().unwrap().len(), 1);
     }
 
     fn raw_where_driver() -> Arc<MockDriver> {

@@ -420,7 +420,33 @@ impl std::hash::Hasher for FileIdentityHasher {
 }
 
 #[async_trait]
+impl browsing::InlineTableQuery for SqliteDriver {
+    async fn query_table_at(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        target: SqlTarget<'_>,
+    ) -> Result<MultiQueryResult, DriverError> {
+        let mut result = self
+            .query_multi_with_null_provenance(handle, &self.qualified_sql(sql, target), None, true)
+            .await?;
+        // Non-finite REALs on the old grid's JSON path were unavailable,
+        // not verified SQL NULLs. Keep that visible/export behavior.
+        for cell in result.results.iter_mut().flat_map(|set| &mut set.rows).flatten() {
+            if matches!(cell, Some(Value::Float(number)) if !number.is_finite()) {
+                *cell = None;
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[async_trait]
 impl DatabaseDriver for SqliteDriver {
+    fn inline_table_query(&self) -> Option<&dyn browsing::InlineTableQuery> {
+        Some(self)
+    }
+
     fn supports_retained_report(&self) -> bool {
         cfg!(all(
             target_os = "linux",

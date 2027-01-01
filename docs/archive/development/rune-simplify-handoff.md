@@ -1,6 +1,31 @@
-# Rune 精简交接 · 第 273 轮
+# Rune 精简交接 · 第 274 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`。本轮生产改动基线为 `322af9f3`，父提交为 `60ad46cf`（用户确认的统一 DTO 和 JSON 边界[实施方案](rune-refactor/rune-plan.md)）。下一轮为 274；按用户最新要求每五轮做 Tauri 0.3.0 同场景截图对照，下一节点 275。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 274 轮基线为 `3dd7d2ad`；统一 DTO 和 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。下一轮 275 是 Tauri 0.3.0 同场景截图对照节点。代码减半目标仍在进行。
+
+## 第 274 轮：普通 Native 表读取
+
+- 普通 Native 表读向内核传入已绑定的 driver/handle，schema 和分页批次复用 `TableSchema`、`MultiQueryResult` 与原始 cell 类型。内核只检查驱动声明的 `InlineTableQuery`，不按驱动名分流。本轮只有 SQLite 实现了该能力；其他驱动、手动事务、绑定表、独立预览和 Server 继续原执行路径。SQLite 的旧 JSON command opt-in 位图保留，普通 Native 不再产生也不从产物恢复它。原始行移交导出回执，网格文本由借用行生成；没有把 Driver 类型引入 UI API。
+- 确认的 SQL NULL 与不可解码值仍有区分；BLOB 不等同于 JSON 形状的文本，保留全精度整数。SQLite 非有限 REAL 按此前普通网格行为保持不可用。运行错误、坏产物和计数回退仍是不同情形。没有修改 HTTP/SSE、WASM/React DTO、配置或产物格式。本轮没有消掉筛选输入 DTO 本身的 JSON 适配，不把该处计入完成。
+- 同口径生产 LOC：三 crate `323,697 → 323,679`（UI/API 不变，Host 净减 18），相关外围净增 14；累计调整后 `326,129 → 326,125`，本轮净减 4 行，距严格上限 236,138 仍差 **89,987** 行。脚本原始调整量还包含无关 Tauri 删除，不作为项目减半进度。
+- 转换基准：[复现程序](../../../scripts/rune-loc/bench-inline-table.py)，以真实内存 SQLite 的同一 typed 批次核对逐格等价，复用 273 实际序列化、位图及解包代码和 274 实际移交代码。不计 SQL、样本复制、网格格式化、排队、渲染和最终销毁；分配为调用次数/请求累计字节，并非峰值或进程 RSS。Linux Rust 1.101.0，优化的测量入口链接相同 dev 依赖，41 次采样。
+
+| 样本 | 局部 p50（旧 → 新，ms） | 局部 p95（ms） | 分配/重分配 | 申请累计字节 |
+|---|---:|---:|---:|---:|
+| 100 行 × 8 列 | 0.093 → 0.00062 | 0.115 → 0.00068 | 1,138 → 2 | 145,433 → 464 |
+| 1,000 行 × 8 列 | 0.928 → 0.0046 | 1.001 → 0.0052 | 10,138 → 2 | 1,319,037 → 464 |
+| 10,000 行 × 8 列 | 10.301 → 0.048 | 14.175 → 0.062 | 100,138 → 2 | 13,073,041 → 464 |
+| 128 行，每行 4 KiB BLOB | 31.883 → 0.00047 | 67.588 → 0.00053 | 3,406 → 2 | 51,041,277 → 464 |
+
+```sh
+cargo build --locked -p datazen-rune-host --bin datazen-native
+python3 scripts/rune-loc/bench-inline-table.py --output /tmp/datazen-table-transport
+```
+
+- 验证：内核 `table-browsing,workflow` 下表读取测试 24/24（含真 SQLite 的筛选、计数、NULL/空串、BLOB/JSON 形状文本和 i64 极值，以及手动路由不绕行）；Driver API 转发门禁 3/3，SQLite 旧 JSON 位图测试 1/1。Server 表相关单测 13/13，`table_data_routes` 20/20（真实 Server runner、HTTP 路由和产物适配器，MockDriver，不是外部数据库）；React Web 197/197 与类型检查通过，Rune WASM 编译检查通过，不等同于浏览器里的 WASM 操作验收。DDD 31 个 crate、平台 86 成员、Server 300 crate 依赖闭包检查通过。
+- Linux Native 初版二进制 `090398516eaf` 真 SQLite 浏览、收藏恢复、分页、提交/回滚、BLOB 操作、导出均过。列筛选旧断言只在源码上与基线比对，未运行基线二进制；基线已有新状态文案，且选中行头用混色、数据格用选中填充。调整测试为当前文案、可见列坐标和各自选中前后着色，不删除列筛选、跨标签、Freeze 和只读文件未改的断言；完整 Native 旅程重跑通过。
+- 最终生产二进制 SHA-256 `b5013f9780b76b858e7e0b22746fada5e3fa9b66d4e661b16b19222f844fd37e`，实测真 SQLite 浏览、BLOB、提交/回滚 3/3，导出取消、写出和错误路径 2/2。均为选定的 Linux offscreen E2E，不是全量套件，也不是 Tauri 视觉对比。
+
+第 275 轮先解决真实截图条件：云端先前 Xvfb 无法创建 AF_UNIX socket，已保存的 Tauri 0.3.0 Linux deb 并不是视觉验收结果。下一代码切片可优先处理筛选输入的重复 DTO 适配，或逐驱动核证兼容后推广普通读；不可假设 PG/MySQL 的命令、目标和事务语义等于 SQLite。
 
 ## 第 273 轮完成的工作
 

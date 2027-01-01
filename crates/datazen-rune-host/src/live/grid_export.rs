@@ -147,7 +147,7 @@ impl Work {
                     let runner = SessionRunner {
                         pinned: Some((driver.clone(), handle.clone())),
                         session: live.clone(),
-                        verified_file_nulls: false,
+                        inline: None,
                     };
                     let preview = preview_table_read_with_projection(
                         driver.as_ref(),

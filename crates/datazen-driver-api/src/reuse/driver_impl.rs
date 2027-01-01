@@ -24,6 +24,10 @@ impl DatabaseDriver for ReuseDriver {
         self.db_type.clone()
     }
 
+    fn inline_table_query(&self) -> Option<&dyn crate::browsing::InlineTableQuery> {
+        self.inner.inline_table_query()
+    }
+
     fn transfer_inserts_require_commit(&self) -> bool {
         self.inner.transfer_inserts_require_commit()
     }

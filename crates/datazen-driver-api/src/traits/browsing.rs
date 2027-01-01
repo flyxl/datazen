@@ -23,7 +23,24 @@
 //! * `allow_first_column_fallback_order` is `true`, so a table without a
 //!   primary key is still ordered by its first column.
 
-use crate::types::{ColumnSchema, CountStrategy};
+use crate::sql_target::SqlTarget;
+use crate::types::{ColumnSchema, ConnectionHandle, CountStrategy, DriverError, MultiQueryResult};
+
+/// Opt-in for direct **in-process** standard table reads on an existing handle.
+///
+/// The driver runs the same qualified, ordered statement batch as its command
+/// adapter and returns the original typed rows. Confirmed SQL NULL is
+/// `Some(Value::Null)`, distinct from an unavailable cell (`None`). Opting in
+/// also promises that `get_table_schema` is the schema command's typed source.
+#[async_trait::async_trait]
+pub trait InlineTableQuery: Send + Sync {
+    async fn query_table_at(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        target: SqlTarget<'_>,
+    ) -> Result<MultiQueryResult, DriverError>;
+}
 
 /// The row-count strategy that follows from "this driver skips the count".
 ///

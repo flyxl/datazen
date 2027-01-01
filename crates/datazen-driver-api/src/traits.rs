@@ -36,7 +36,8 @@ pub mod filter_contract;
 
 pub use command_api::{execute_standard_sql_command, sql_input_with_target};
 
-/// Internal opt-in for the Native SQLite table-read command adapter.
+/// Legacy opt-in for SQLite's JSON command adapter. Ordinary in-process
+/// table browsing now keeps the typed SQL NULL directly.
 pub const VERIFIED_SQL_NULLS: &str = "verifiedSqlNulls";
 pub use schema_target::{validate_schema_target, SchemaScope};
 
@@ -123,6 +124,12 @@ pub trait DatabaseDriver: Send + Sync {
 
     fn skip_count_query(&self) -> bool {
         false
+    }
+
+    /// Drivers with a verified typed path may bypass command artifacts for
+    /// ordinary local table reads. Other drivers keep their command behavior.
+    fn inline_table_query(&self) -> Option<&dyn browsing::InlineTableQuery> {
+        None
     }
 
     /// How trustworthy this driver's row count is. See [`browsing::count_strategy`].

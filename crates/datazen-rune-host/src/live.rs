@@ -3696,7 +3696,7 @@ impl LiveAdapter {
         let runner = SessionRunner {
             pinned: None,
             session: Arc::clone(&source_session),
-            verified_file_nulls: false,
+            inline: None,
         };
         let context = crate::host_request_context().clone();
         let binding = TargetBinding {
@@ -4378,23 +4378,18 @@ impl datazen::migration::schema_diff::api::ComparisonPreviewHost for NoPreview {
     }
 }
 
-/// The single-session host's form of the read port's runner: the command
-/// runs inline on the session the host already holds — no submission tokens,
-/// no polling, no artifact chunks, because there is no runtime facade in
-/// front of the driver to go through. The output wraps the driver's command
-/// result in the one `commandResult` chunk the read algorithm reads
-/// (`data.results` for queries, `data.schema` for schema fetches), the same
-/// shape the desktop and server runners publish from their runtimes.
-struct SessionRunner {
+/// Prefer the already-resolved inline handle for an ordinary typed read.
+/// The legacy driver command still uses the runtime artifact shape.
+struct SessionRunner<'a> {
     session: Arc<Mutex<LiveSession>>,
     pinned: Option<(Arc<dyn DatabaseDriver>, ConnectionHandle)>,
-    verified_file_nulls: bool,
+    inline: Option<(&'a dyn DatabaseDriver, &'a ConnectionHandle)>,
 }
 
 #[async_trait::async_trait]
-impl TargetCommandRunner for SessionRunner {
-    fn accepts_verified_sql_nulls(&self) -> bool {
-        self.pinned.is_none() && self.verified_file_nulls
+impl TargetCommandRunner for SessionRunner<'_> {
+    fn inline_table_session(&self) -> Option<(&dyn DatabaseDriver, &ConnectionHandle)> {
+        self.inline
     }
 
     async fn run(
@@ -4402,46 +4397,24 @@ impl TargetCommandRunner for SessionRunner {
         _context: &RequestContext,
         _binding: &TargetBinding,
         command: &str,
-        mut input: serde_json::Value,
+        input: serde_json::Value,
     ) -> Result<Vec<serde_json::Value>, ApiError> {
         let (driver, handle) = if let Some(binding) = &self.pinned {
             binding.clone()
         } else {
-            let session = self.session.lock().expect("the live session lock");
+            let session = self.session.lock().map_err(|_| session_closed())?;
             (
                 session.driver.clone().ok_or_else(session_closed)?,
                 session.handle.clone().ok_or_else(session_closed)?,
             )
         };
-        if let Some(fields) = input.as_object_mut() {
-            fields.remove(datazen_driver_api::VERIFIED_SQL_NULLS);
-            if command == "query"
-                && self.accepts_verified_sql_nulls()
-                && local_db::supports(&driver.driver_type())
-            {
-                fields.insert(datazen_driver_api::VERIFIED_SQL_NULLS.into(), true.into());
-            }
-        }
         let result = driver
             .execute_command(&handle, command, input)
             .await
             .map_err(|error| ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()))?;
-        let mut data = result.data;
-        if !self.accepts_verified_sql_nulls() || !local_db::supports(&driver.driver_type()) {
-            if let Some(items) = data
-                .get_mut("results")
-                .and_then(serde_json::Value::as_array_mut)
-            {
-                for item in items {
-                    if let Some(fields) = item.as_object_mut() {
-                        fields.remove(datazen_driver_api::VERIFIED_SQL_NULLS);
-                    }
-                }
-            }
-        }
         Ok(vec![serde_json::json!({
             "kind": "commandResult",
-            "data": data,
+            "data": result.data,
         })])
     }
 }
@@ -4510,7 +4483,7 @@ async fn preview_live_table(
     let runner = SessionRunner {
         pinned: Some((Arc::clone(&driver), handle)),
         session: Arc::clone(session),
-        verified_file_nulls: false,
+        inline: None,
     };
     if let Some(fragment) = raw_preview.as_deref() {
         if !driver.supports_raw_where_filter() || filter.is_some() || !structured.is_empty() {
@@ -4643,7 +4616,7 @@ async fn read_table(
     let session_runner = SessionRunner {
         pinned: bound.map(|_| (Arc::clone(&driver), handle.clone())),
         session: Arc::clone(session),
-        verified_file_nulls: bound.is_none() && file_source,
+        inline: bound.is_none().then_some((driver.as_ref(), &handle)),
     };
     let runtime_runner = manual.as_ref().map(|manual| {
         live_table_transaction::RuntimeRunner::new(Arc::clone(runtime), manual.clone())
@@ -4792,6 +4765,9 @@ async fn read_table(
     } else {
         Vec::new()
     };
+    let rows = read.rows.iter()
+        .map(|row| row.iter().map(|cell| cell_text(cell.as_ref())).collect())
+        .collect();
     *export_receipt = Some(grid_export::Receipt {
         owner: datazen_ui_api::native_grid_export::Page {
             connection: export_context.connection_id.clone(),
@@ -4807,7 +4783,7 @@ async fn read_table(
         order: default_order,
         headers: columns.clone(),
         primary_key: primary_key.first().cloned(),
-        rows: read.rows.clone(),
+        rows: read.rows,
     });
     Ok(NativeTablePage {
         applied_plan: applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
@@ -4831,11 +4807,7 @@ async fn read_table(
         page: TablePage {
             table: table.to_owned(),
             columns,
-            rows: read
-                .rows
-                .into_iter()
-                .map(|row| row.into_iter().map(cell_to_text).collect())
-                .collect(),
+            rows,
             page: read.page,
             page_size: read.page_size,
             // The native consumer uses row_count above. Keep the legacy
@@ -5402,13 +5374,19 @@ mod native_binary_preview_tests {
 /// as their lossy text, everything else its own display form.
 fn cell_to_text(cell: Option<Cell>) -> String {
     match cell {
+        Some(Cell::String(text) | Cell::Timestamp(text)) => text,
+        cell => cell_text(cell.as_ref()),
+    }
+}
+
+fn cell_text(cell: Option<&Cell>) -> String {
+    match cell {
         None | Some(Cell::Null) => String::new(),
         Some(Cell::Bool(value)) => value.to_string(),
         Some(Cell::Integer(value)) => value.to_string(),
         Some(Cell::Float(value)) => value.to_string(),
-        Some(Cell::String(value)) => value,
-        Some(Cell::Bytes(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
-        Some(Cell::Timestamp(value)) => value,
+        Some(Cell::String(value) | Cell::Timestamp(value)) => value.clone(),
+        Some(Cell::Bytes(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
         Some(Cell::Json(value)) => value.to_string(),
     }
 }
