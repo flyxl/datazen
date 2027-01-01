@@ -1,76 +1,8 @@
 //! The paging decision at the production target bound read. The mock driver
 //! observes the ordinary catalog and query commands and their resulting SQL.
 
+use super::super::target_reader::TargetReadFixture;
 use super::*;
-use crate::execution::target::{ExecutionTarget, NamespaceTarget, ObjectTarget};
-use crate::shared::{
-    context::RequestContext,
-    error::{ApiError, ApiErrorCode},
-    id::{ClientInstanceId, ConnectionId, Counter, OrganizationId, PrincipalId, RequestId},
-};
-use crate::table_browsing::api::{
-    read_table_page, TableReadRequest, TargetBinding, TargetCommandRunner,
-};
-use crate::table_editing::change_set::RowChangeTableContext;
-use datazen_driver_api::TableSchema;
-use serde_json::{json, Value as Json};
-
-struct MockTarget<'a>(&'a MockDriver);
-
-#[async_trait::async_trait]
-impl TargetCommandRunner for MockTarget<'_> {
-    async fn run(
-        &self,
-        context: &RequestContext,
-        binding: &TargetBinding,
-        command: &str,
-        input: Json,
-    ) -> Result<Vec<Json>, ApiError> {
-        let target = ExecutionTarget::new(
-            ConnectionId::new("conn1"),
-            NamespaceTarget::new(Some("db1".into()), None, None, Vec::new()),
-        )
-        .with_object(ObjectTarget::new("table", "users"));
-        if binding.target != target
-            || binding.revision != Counter::new(7)
-            || binding.manual_handle.is_some()
-            || context.organization_id != OrganizationId::new("fixture-org")
-            || !matches!(command, "get_table_schema" | "query")
-        {
-            return Err(ApiError::new(
-                ApiErrorCode::TargetConflict,
-                "unexpected fixture target",
-            ));
-        }
-        let handle = ConnectionHandle {
-            id: "h1".into(),
-            pool_id: "p1".into(),
-        };
-        let result = self
-            .0
-            .execute_command(&handle, command, input)
-            .await
-            .map_err(|error| ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()))?;
-        Ok(vec![
-            json!({ "kind": "commandResult", "data": result.data }),
-        ])
-    }
-}
-
-fn target_driver(mut options: MockDriverOptions) -> Arc<MockDriver> {
-    // The old fixture populated the get_columns response. A target read uses
-    // the catalog schema: publish the same attributes and authoritative key.
-    options.table_schema = Some(TableSchema {
-        table_name: "users".into(),
-        columns: options.columns.clone(),
-        primary_keys: options.primary_keys.clone(),
-        indexes: Vec::new(),
-        foreign_keys: Vec::new(),
-        check_constraints: Vec::new(),
-        table_options: Default::default(),
-    });
-    MockDriver::new("postgres", options)
-}
 
 fn columns() -> Vec<ColumnSchema> {
     vec![key_column("id"), plain_column("name", false)]
@@ -84,7 +16,7 @@ fn rows() -> Vec<Vec<Option<Value>>> {
 }
 
 async fn read_page(
-    mock: &Arc<MockDriver>,
+    mock: &TargetReadFixture,
     after_key: Option<&[CursorValue]>,
     sorts: Option<Vec<SortCondition>>,
 ) -> TableDataResult {
@@ -94,7 +26,7 @@ async fn read_page(
 /// A reachable keyset page carries a cursor. A page number beyond the
 /// first with no boundary still uses the requested offset.
 async fn read_page_at(
-    mock: &Arc<MockDriver>,
+    mock: &TargetReadFixture,
     page: u32,
     after_key: Option<&[CursorValue]>,
     sorts: Option<Vec<SortCondition>>,
@@ -103,56 +35,24 @@ async fn read_page_at(
 }
 
 async fn read_page_sized(
-    mock: &Arc<MockDriver>,
+    mock: &TargetReadFixture,
     page: u32,
     page_size: u32,
     after_key: Option<&[CursorValue]>,
     sorts: Option<Vec<SortCondition>>,
 ) -> TableDataResult {
-    let request = TableReadRequest {
-        manual_handle: None,
-        context: RowChangeTableContext {
-            connection_id: "conn1".into(),
-            db_session_id: "session1".into(),
-            driver_type: mock.driver_type(),
-            database: Some("db1".into()),
-            schema: None,
-            table: "users".into(),
-        },
-        page,
-        page_size,
-        filters: None,
-        sorts,
-        skip_count: Some(true),
-        filter_logic: None,
-        raw_where: None,
-        count_strategy: None,
-        default_order_columns: None,
-        after_key: after_key.map(<[CursorValue]>::to_vec),
-        require_keyset: None,
-        cursor_depth: None,
-    };
-    read_table_page(
-        mock.as_ref(),
-        request,
-        Counter::new(7),
-        RequestContext::new(
-            OrganizationId::new("fixture-org"),
-            PrincipalId::new("fixture-reader"),
-            None,
-            ClientInstanceId::new("fixture-client"),
-            RequestId::new("fixture-request"),
-            None,
-        ),
-        &MockTarget(mock.as_ref()),
-    )
-    .await
-    .expect("the target read succeeds")
+    let mut request = mock.request();
+    request.page = page;
+    request.page_size = page_size;
+    request.sorts = sorts;
+    request.skip_count = Some(true);
+    request.after_key = after_key.map(<[CursorValue]>::to_vec);
+    mock.read(request).await.expect("the target read succeeds")
 }
 
 #[tokio::test]
 async fn get_table_data_page_returns_keyset_metadata_when_mock_supports_it() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -183,7 +83,7 @@ async fn get_table_data_page_returns_keyset_metadata_when_mock_supports_it() {
 /// contract existed, compared as a whole string.
 #[tokio::test]
 async fn a_driver_without_the_capability_reads_the_baseline_statement_verbatim() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         query_rows: rows(),
@@ -203,7 +103,7 @@ async fn a_driver_without_the_capability_reads_the_baseline_statement_verbatim()
     let paging = result.paging.expect("the read reports its paging");
     assert_eq!(paging.mode, PagingMode::Offset);
     assert_eq!(paging.next_after_key, None);
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     assert_eq!(
         log.last().map(String::as_str),
         Some("SELECT \"id\", \"name\" FROM \"users\" ORDER BY \"name\" ASC LIMIT 50 OFFSET 50"),
@@ -213,7 +113,7 @@ async fn a_driver_without_the_capability_reads_the_baseline_statement_verbatim()
 
 #[tokio::test]
 async fn a_driver_without_the_capability_says_so_when_a_page_is_asked_for() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         query_rows: rows(),
@@ -249,7 +149,7 @@ async fn a_page_the_caller_cannot_reach_is_read_by_offset() {
         Some(Value::Integer(4)),
         Some(Value::String("dan".into())),
     ]);
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -265,7 +165,7 @@ async fn a_page_the_caller_cannot_reach_is_read_by_offset() {
         paging.unavailable_reason,
         Some(KeysetUnavailableReason::NotAdjacent)
     );
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     assert_eq!(
         log.last().map(String::as_str),
         Some("SELECT \"id\", \"name\" FROM \"users\" ORDER BY \"id\" ASC LIMIT 50 OFFSET 350"),
@@ -290,7 +190,7 @@ async fn a_non_adjacent_page_holds_the_rows_of_that_page() {
         Some(Value::Integer(4)),
         Some(Value::String("dan".into())),
     ]);
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -315,7 +215,7 @@ async fn a_non_adjacent_page_holds_the_rows_of_that_page() {
 
 #[tokio::test]
 async fn get_table_data_page_sends_the_seek_condition_when_a_boundary_is_given() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -327,7 +227,7 @@ async fn get_table_data_page_sends_the_seek_condition_when_a_boundary_is_given()
 
     let paging = result.paging.expect("the read reports its paging");
     assert_eq!(paging.mode, PagingMode::Keyset);
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     let statement = log.last().expect("a statement was sent");
     assert!(
         statement.contains("WHERE ((\"id\" > 2))"),
@@ -346,7 +246,7 @@ async fn get_table_data_page_sends_the_seek_condition_when_a_boundary_is_given()
 /// stale cursor from another sort.
 #[tokio::test]
 async fn multi_column_sort_seeks_in_the_caller_order_with_the_key_appended() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: vec![
             key_column("id"),
             plain_column("age", false),
@@ -381,7 +281,7 @@ async fn multi_column_sort_seeks_in_the_caller_order_with_the_key_appended() {
 
     let paging = result.paging.expect("the read reports its paging");
     assert_eq!(paging.mode, PagingMode::Keyset);
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     let statement = log.last().expect("a statement was sent");
     assert!(
         statement.contains("ORDER BY \"age\" DESC, \"score\" ASC, \"id\" ASC"),
@@ -399,7 +299,7 @@ async fn multi_column_sort_seeks_in_the_caller_order_with_the_key_appended() {
 async fn get_table_data_page_ignores_cursor_when_decision_is_unavailable() {
     // A table without a key has no total order, so the boundary cannot
     // locate anything: the cursor is dropped, not used.
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: vec![plain_column("name", false)],
         primary_keys: Vec::new(),
         supports_keyset_pagination: true,
@@ -415,7 +315,7 @@ async fn get_table_data_page_ignores_cursor_when_decision_is_unavailable() {
         paging.unavailable_reason,
         Some(KeysetUnavailableReason::NoStableOrder)
     );
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     let statement = log.last().expect("a statement was sent");
     assert!(
         !statement.contains("> 2"),
@@ -427,7 +327,7 @@ async fn get_table_data_page_ignores_cursor_when_decision_is_unavailable() {
 async fn stale_cursor_signature_mismatch_returns_page_zero() {
     // The boundary has one value, the order has two columns: the cursor
     // belongs to another sort and cannot be used.
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: vec![key_column("id"), plain_column("name", false)],
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -456,7 +356,7 @@ async fn stale_cursor_signature_mismatch_returns_page_zero() {
 #[tokio::test]
 async fn get_table_data_without_after_key_still_compiles_and_behaves() {
     // An ordinary first page still emits the original offset statement.
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         query_rows: rows(),
@@ -464,7 +364,7 @@ async fn get_table_data_without_after_key_still_compiles_and_behaves() {
     });
     let result = read_page(&mock, None, None).await;
     assert_eq!(result.rows.len(), 2);
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     assert_eq!(
         log.last().map(String::as_str),
         Some("SELECT \"id\", \"name\" FROM \"users\" ORDER BY \"id\" ASC LIMIT 50 OFFSET 0")
@@ -473,7 +373,7 @@ async fn get_table_data_without_after_key_still_compiles_and_behaves() {
 
 #[tokio::test]
 async fn a_null_boundary_degrades_to_offset() {
-    let mock = target_driver(MockDriverOptions {
+    let mock = TargetReadFixture::new(MockDriverOptions {
         columns: columns(),
         primary_keys: vec!["id".into()],
         supports_keyset_pagination: true,
@@ -489,7 +389,7 @@ async fn a_null_boundary_degrades_to_offset() {
         paging.unavailable_reason,
         Some(KeysetUnavailableReason::NullBoundary)
     );
-    let log = mock.query_log();
+    let log = mock.driver().query_log();
     let statement = log.last().expect("a statement was sent");
     assert!(
         !statement.contains("> NULL"),

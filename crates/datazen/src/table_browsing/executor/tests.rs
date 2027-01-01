@@ -89,6 +89,7 @@ impl SqlDialect for TestDialect {
 mod borrowed_filter_tests;
 mod browsing_tests;
 mod keyset_tests;
+mod target_reader;
 
 fn make_column(name: &str, is_pk: bool) -> ColumnSchema {
     ColumnSchema {
