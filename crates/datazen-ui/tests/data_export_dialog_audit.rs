@@ -605,3 +605,36 @@ fn the_dialog_keeps_unique_keys_and_stays_inside_both_windows_in_both_themes() {
         }
     }
 }
+
+
+#[test]
+fn direct_settled_format_matches_old_option_lookup_for_every_effective_scope() {
+    use datazen_ui::components::data_table::data_export_dialog_options::ARRAY_EXPORT_FORMATS;
+    for scope in [ExportScope::CurrentPage, ExportScope::Selected,
+                  ExportScope::FilteredTable, ExportScope::EntireTable] {
+        for desktop in [false, true] {
+            for has_key in [false, true] {
+                for connected in [false, true] {
+                    for filtered in [false, true] {
+                        let mut vm = Scene::default().vm;
+                        vm.scope = scope;
+                        vm.is_desktop = desktop;
+                        vm.primary_key_columns = if has_key { vec!["id".into()] } else { vec![] };
+                        vm.db_session_id = connected.then(|| "current".into());
+                        vm.has_filtered_builder = filtered;
+                        for format in ARRAY_EXPORT_FORMATS {
+                            vm.format = format;
+                            let original_options = build_format_options(
+                                vm.settled_scope(), desktop, has_key,
+                            );
+                            let previous = if original_options.iter().any(|option| {
+                                option.format == format && option.disabled
+                            }) { DataFormat::Csv } else { format };
+                            assert_eq!(vm.settled_format(), previous);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

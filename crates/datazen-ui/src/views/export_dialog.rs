@@ -154,15 +154,7 @@ impl ExportVm {
 
     /// React `disabledFormatReasons`: each reason once, in option order.
     pub fn disabled_format_reasons(&self) -> Vec<&'static str> {
-        let mut reasons = Vec::new();
-        for option in self.format_options() {
-            if let Some(reason) = option.reason_key {
-                if option.disabled && !reasons.contains(&reason) {
-                    reasons.push(reason);
-                }
-            }
-        }
-        reasons
+        disabled_reasons(&self.format_options())
     }
 
     /// React `buildExportScopeOptions` labels.
@@ -462,6 +454,18 @@ pub(crate) fn build_tx<S: 'static>(
         .build(k, layer);
 }
 
+fn disabled_reasons(options: &[FormatOption]) -> Vec<&'static str> {
+    let mut reasons = Vec::new();
+    for option in options {
+        if let (true, Some(reason)) = (option.disabled, option.reason_key) {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        }
+    }
+    reasons
+}
+
 fn build_body<S: 'static>(
     vm: &ExportVm,
     on_action: &Option<ActionFn<S>>,
@@ -503,6 +507,7 @@ fn build_body<S: 'static>(
 
     // Format select + disabled reasons.
     let options = vm.format_options();
+    let reasons = disabled_reasons(&options);
     let mut select = Select::from_pairs(
         format!("{ROOT}-format"),
         options.iter().map(|o| (o.format.value(), o.format.label())),
@@ -542,7 +547,7 @@ fn build_body<S: 'static>(
     } else {
         body.child(label).child(format)
     };
-    for (index, reason) in vm.disabled_format_reasons().into_iter().enumerate() {
+    for (index, reason) in reasons.into_iter().enumerate() {
         body = body.child(
             text(t(reason))
                 .key(format!("{ROOT}-format-disabled-reason-{index}"))

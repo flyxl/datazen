@@ -68,7 +68,7 @@ use rune::el;
 
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use crate::components::data_table::data_export_dialog_options::{
-    build_format_options, build_scope_options, disabled_reason_keys, format_option, ExportScope,
+    build_format_options, build_scope_options, disabled_reason_keys, format_availability, format_option, ExportScope,
 };
 use crate::components::export::export_column_picker::{
     ExportColumnPicker, ExportColumnPickerColumn, IsSelectedFn, PickerActionFn, ToggleColumnFn,
@@ -255,11 +255,15 @@ impl DataExportVm {
     /// became streaming, or no key column) falls back to CSV instead of
     /// keeping a disabled selection (DBR-06).
     pub fn settled_format(&self) -> DataFormat {
-        let options =
-            build_format_options(self.settled_scope(), self.is_desktop, self.has_key_column());
-        match format_option(&options, self.format) {
-            Some(option) if option.disabled => DataFormat::Csv,
-            _ => self.format,
+        if format_availability(
+            self.format,
+            self.settled_scope().is_streaming(),
+            self.is_desktop,
+            self.has_key_column(),
+        ).disabled {
+            DataFormat::Csv
+        } else {
+            self.format
         }
     }
 
