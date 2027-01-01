@@ -82,3 +82,41 @@ fn probe_reuses_real_network_validation_without_minting_a_saved_profile() {
         .is_err());
     }
 }
+
+#[test]
+fn direct_profile_addresses_are_hosts_not_authority_strings() {
+    for host in [
+        "local-fixture:5432",
+        "[::1]:5432",
+        "local-fixture?other",
+        "local-fixture#other",
+        "local-fixture%2fother",
+        "local-fixture@other",
+    ] {
+        let input = draft().with_public_option("host", json!(host));
+        assert!(direct_network_config(&input, "saved".into()).is_err());
+        assert!(direct_network_probe_config(&input, "test".into()).is_err());
+    }
+    for (host, expected) in [
+        ("local-fixture", "local-fixture"),
+        ("127.0.0.1", "127.0.0.1"),
+        ("::1", "::1"),
+        ("[::1]", "::1"),
+    ] {
+        let input = draft().with_public_option("host", json!(host));
+        assert_eq!(
+            direct_network_config(&input, "saved".into())
+                .unwrap()
+                .host
+                .as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            direct_network_probe_config(&input, "test".into())
+                .unwrap()
+                .host
+                .as_deref(),
+            Some(expected)
+        );
+    }
+}

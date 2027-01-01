@@ -106,3 +106,16 @@ async fn unregistered_routes_are_not_found() {
         .revision(NetworkRouteRef::new("route://none"))
         .is_err());
 }
+
+#[test]
+fn direct_host_allowlist_never_splits_a_configured_host_like_a_url() {
+    let provider = make_provider(&["db.internal", "::", "[::2]"]);
+    assert!(provider.whitelist_host("DB.Internal").is_ok());
+    assert!(provider.whitelist_host("::2").is_ok());
+    assert!(provider.whitelist_host("[::2]").is_ok());
+    assert!(provider.whitelist_host("0:0:0:0:0:0:0:2").is_ok());
+    assert!(provider.whitelist_host("::1").is_err());
+    assert!(provider.whitelist_host("db.internal:5432").is_err());
+    assert!(provider.whitelist_host("db.internal/path").is_err());
+    assert!(provider.whitelist_host("db.internal@other").is_err());
+}

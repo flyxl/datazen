@@ -315,7 +315,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         std::sync::Arc::new(move |config: &datazen_driver_api::ConnectionConfig| {
             match &config.host {
                 Some(host) => network
-                    .whitelist_check(&format!("tcp://{host}"))
+                    .whitelist_host(host)
                     .map_err(|error| error.to_string()),
                 None => Ok(()),
             }

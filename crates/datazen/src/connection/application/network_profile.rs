@@ -46,12 +46,7 @@ fn validate_direct_network_endpoint(draft: &ProfileDraft) -> Result<(), ApiError
         .get("host")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?;
-    if host.is_empty()
-        || host.chars().any(|c| c.is_whitespace() || c.is_control())
-        || host.contains(['/', '\\', '@'])
-    {
-        return Err(invalid());
-    }
+    validate_network_host(host)?;
     for (key, value) in &draft.public_options {
         match key.as_str() {
             "host" => (),
@@ -76,6 +71,26 @@ fn validate_direct_network_endpoint(draft: &ProfileDraft) -> Result<(), ApiError
         return Err(ApiError::invalid_argument(UNSUPPORTED_OPTIONS));
     }
     Ok(())
+}
+
+// Public options have a separate numeric port; never interpret a host as a URL,
+// host:port pair, userinfo, or an escaped/zone-qualified address.
+fn validate_network_host(host: &str) -> Result<&str, ApiError> {
+    let unbracketed = host
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+        .unwrap_or(host);
+    if unbracketed.parse::<std::net::Ipv6Addr>().is_ok() {
+        return Ok(unbracketed);
+    }
+    if host.is_empty()
+        || !host
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
+        return Err(invalid());
+    }
+    Ok(unbracketed)
 }
 
 pub fn direct_network_config(
@@ -107,6 +122,15 @@ fn network_config_fields(draft: &ProfileDraft, id: String) -> Result<ConnectionC
     // config is not a second wire/store DTO.
     let mut fields: serde_json::Map<String, Value> =
         draft.public_options.clone().into_iter().collect();
+    let host = draft
+        .public_options
+        .get("host")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    fields.insert(
+        "host".into(),
+        Value::String(validate_network_host(host)?.into()),
+    );
     fields.insert("id".into(), Value::String(id));
     fields.insert("name".into(), Value::String(draft.name.clone()));
     fields.insert(

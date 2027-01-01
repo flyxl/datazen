@@ -76,7 +76,7 @@ impl ServerNetworkProvider {
     pub fn new(allowed_hosts: Vec<String>) -> Self {
         let allowed_hosts = allowed_hosts
             .into_iter()
-            .map(|host| host.to_ascii_lowercase())
+            .map(|host| Self::canonical_host(&host))
             .collect();
         Self {
             allowed_hosts,
@@ -124,19 +124,39 @@ impl ServerNetworkProvider {
         (!host.is_empty()).then(|| host.to_ascii_lowercase())
     }
 
-    /// 出站白名单判定（宿主 EgressGate 闸门复用；`pub(crate)` 供
-    /// bootstrap 的驱动出口闸注入——driver_exec.rs 账目表「未接线 = 不设防」
-    /// 的接线件）。
+    // Legacy registered routes have an endpoint URI, unlike direct configs.
     pub(crate) fn whitelist_check(&self, endpoint: &str) -> Result<(), PortError> {
         let host = Self::endpoint_host(endpoint).ok_or_else(|| {
             PortError::BackendUnavailable(format!("route endpoint is not parseable: {endpoint}"))
         })?;
-        if self.allowed_hosts.iter().any(|allowed| allowed == &host) {
+        self.whitelist_host(&host).map_err(|_| {
+            PortError::BackendUnavailable(format!(
+                "egress to {host} is blocked by the server egress whitelist"
+            ))
+        })
+    }
+
+    fn canonical_host(host: &str) -> String {
+        let bare = host
+            .strip_prefix('[')
+            .and_then(|value| value.strip_suffix(']'))
+            .unwrap_or(host);
+        match bare.parse::<std::net::Ipv6Addr>() {
+            Ok(address) => address.to_string(),
+            Err(_) => host.to_ascii_lowercase(),
+        }
+    }
+
+    /// The driver's configuration already has separate host and port fields.
+    /// Never parse that host as a URI or discard a final IPv6 component.
+    pub(crate) fn whitelist_host(&self, host: &str) -> Result<(), PortError> {
+        let host = Self::canonical_host(host);
+        if !host.is_empty() && self.allowed_hosts.iter().any(|allowed| allowed == &host) {
             return Ok(());
         }
-        Err(PortError::BackendUnavailable(format!(
-            "egress to {host} is blocked by the server egress whitelist"
-        )))
+        Err(PortError::BackendUnavailable(
+            "egress is blocked by the server egress whitelist".into(),
+        ))
     }
 }
 
