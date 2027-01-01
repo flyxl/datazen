@@ -4,6 +4,7 @@ import os
 import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
+from contextlib import closing
 
 from offline import fill, key
 from query_editor_assertions import sql_document, sql_selection
@@ -353,6 +354,10 @@ class QueryHistoryJourney:
         }
         history.write_text(json.dumps([foreign]), encoding="utf-8")
         before = history.read_bytes()
+        # The real writable SQLite session initializes WAL. Record the empty
+        # history read's witness after the fixture's expected journal setup.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
         db_before = self.db.read_bytes()
         opened = [
             tap(.5, "conn-open-e2e-sqlite"),
@@ -371,12 +376,13 @@ class QueryHistoryJourney:
         self.assertEqual(self.db.read_bytes(), db_before)
 
         # A first genuine query restores the actionable search/scope controls.
-        query = "SELECT 'a real first history entry' AS marker;"
+        query = "SELECT 'a real first history entry' AS marker"
         run = self.replay([
             *query_steps(query), tap(10.2, "query-library-history-toggle"),
         ], until=12.0, theme=THEME_MODE)
         for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
             self.expect_rendered(run, key=key_name)
+        self.expect_rendered(run, text="a real first history entry", within="result-workspace")
         self.assertFalse(any(
             "foreign never shown" in (node.get("text") or "")
             for node in run["elements"] if not node.get("exiting")
