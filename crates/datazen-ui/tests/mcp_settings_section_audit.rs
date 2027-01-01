@@ -156,20 +156,20 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         // The host's store write is IN FLIGHT (the React dirty state is
         // exactly this lag): the local list moves, the settings land
         // with the save below.
-        let next = s.section.toggle_tool(&tool);
+        let next = s.section.toggle_tool(&tool).to_vec();
         s.pending_disabled_tools = next;
     })
     .on_toggle_allowed(|s, id| {
         s.allowed_toggled.push(id.clone());
-        s.section.settings.allowed_connection_ids = s.section.toggle_allowed(&id);
+        s.section.settings.allowed_connection_ids = s.section.toggle_allowed(&id).to_vec();
     })
     .on_enable_all(|s| {
         s.enable_alls += 1;
-        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(true);
+        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(true).to_vec();
     })
     .on_disable_all(|s| {
         s.disable_alls += 1;
-        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(false);
+        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(false).to_vec();
     })
     .on_save_tools(|s| {
         s.tools_saved += 1;
@@ -504,17 +504,73 @@ fn resync_seeds_the_drafts() {
 fn the_membership_flips() {
     let mut state = McpSettingsSectionState::new();
     state.all_tools = vec!["t1".to_owned(), "t2".to_owned()];
-    assert_eq!(state.toggle_tool("t1"), ["t1"]);
+    let tools = state.toggle_tool("t1");
+    assert_eq!(tools, ["t1".to_owned()].as_slice());
+    let returned = (tools.as_ptr(), tools[0].as_ptr());
     assert_eq!(
-        state.toggle_tool("t1"),
-        Vec::<String>::new(),
-        "the second press removes"
+        returned,
+        (state.disabled_tools.as_ptr(), state.disabled_tools[0].as_ptr())
     );
-    assert_eq!(state.toggle_tool("t2"), ["t2"]);
-    assert_eq!(state.set_all_tools_enabled(false), ["t1", "t2"]);
-    assert_eq!(state.set_all_tools_enabled(true), Vec::<String>::new());
-    assert_eq!(state.toggle_allowed("c1"), ["c1"]);
-    assert_eq!(state.toggle_allowed("c1"), Vec::<String>::new());
+    assert!(state.toggle_tool("t1").is_empty(), "the second press removes");
+    assert_eq!(state.toggle_tool("t2"), ["t2".to_owned()].as_slice());
+    assert_eq!(
+        state.set_all_tools_enabled(false),
+        ["t1".to_owned(), "t2".to_owned()].as_slice()
+    );
+    assert!(state.set_all_tools_enabled(true).is_empty());
+    let allowed = state.toggle_allowed("c1");
+    assert_eq!(allowed, ["c1".to_owned()].as_slice());
+    let returned = (allowed.as_ptr(), allowed[0].as_ptr());
+    assert_eq!(
+        returned,
+        (state.allowed_ids.as_ptr(), state.allowed_ids[0].as_ptr())
+    );
+    assert!(state.toggle_allowed("c1").is_empty());
+}
+
+#[test]
+fn borrowed_dirty_comparison_matches_original_sorted_multiset_and_scope_order() {
+    // The old code deep-cloned both lists and sorted each. Compare the actual
+    // new dirty method against that oracle even for duplicated and case-
+    // sensitive Unicode entries, not just the common unique sorted list.
+    let words = ["query", "Ω", "Query"];
+    let mut lists = vec![Vec::<String>::new()];
+    for length in 1..=3u32 {
+        for number in 0..3usize.pow(length) {
+            let mut remaining = number;
+            let mut list = Vec::new();
+            for _ in 0..length {
+                list.push(words[remaining % words.len()].to_owned());
+                remaining /= words.len();
+            }
+            lists.push(list);
+        }
+    }
+    let mut state = McpSettingsSectionState::new();
+    for left in &lists {
+        for right in &lists {
+            state.disabled_tools.clone_from(left);
+            state.settings.disabled_tools.clone_from(right);
+            let (mut a, mut b) = (left.to_vec(), right.to_vec());
+            a.sort();
+            b.sort();
+            assert_eq!(state.tools_dirty(), a != b, "{left:?} vs {right:?}");
+        }
+    }
+    state.settings.disabled_tools.clear();
+    state.disabled_tools.clear();
+    state.database_scope = TextEdit::new("\tΩ, app\n Ω, APP".to_owned());
+    assert_eq!(
+        McpSettingsSectionState::parse_scope(&state.database_scope.text),
+        ["Ω", "app", "APP"]
+    );
+    state.settings.allowed_databases = vec!["app".to_owned(), "APP".to_owned(), "Ω".to_owned()];
+    assert!(!state.scope_dirty());
+    state.settings.allowed_databases.push("Ω".to_owned());
+    assert!(
+        state.scope_dirty(),
+        "duplicates in the baseline remain a meaningful mismatch"
+    );
 }
 
 // ---- the element evidence ------------------------------------------------------

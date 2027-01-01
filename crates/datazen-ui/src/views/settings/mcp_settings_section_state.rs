@@ -504,33 +504,33 @@ impl McpSettingsSectionState {
 
     /// `toggleTool`: membership flip + the immediate
     /// `mcpDisabledTools` write.
-    pub fn toggle_tool(&mut self, tool: &str) -> Vec<String> {
+    pub fn toggle_tool(&mut self, tool: &str) -> &[String] {
         if self.disabled_tools.iter().any(|n| n == tool) {
             self.disabled_tools.retain(|n| n != tool);
         } else {
             self.disabled_tools.push(tool.to_owned());
         }
-        self.disabled_tools.clone()
+        &self.disabled_tools
     }
 
     /// `toggleAllowed`.
-    pub fn toggle_allowed(&mut self, id: &str) -> Vec<String> {
+    pub fn toggle_allowed(&mut self, id: &str) -> &[String] {
         if self.allowed_ids.iter().any(|x| x == id) {
             self.allowed_ids.retain(|x| x != id);
         } else {
             self.allowed_ids.push(id.to_owned());
         }
-        self.allowed_ids.clone()
+        &self.allowed_ids
     }
 
     /// `handleEnableAll` / `handleDisableAll`.
-    pub fn set_all_tools_enabled(&mut self, enabled: bool) -> Vec<String> {
-        self.disabled_tools = if enabled {
-            Vec::new()
+    pub fn set_all_tools_enabled(&mut self, enabled: bool) -> &[String] {
+        if enabled {
+            self.disabled_tools.clear();
         } else {
-            self.all_tools.clone()
-        };
-        self.disabled_tools.clone()
+            self.disabled_tools.clone_from(&self.all_tools);
+        }
+        &self.disabled_tools
     }
 
     /// `handleSaveTools`: both writes + the reload + the 2s saved
@@ -542,59 +542,34 @@ impl McpSettingsSectionState {
 
     /// `parseScope`: split on newlines/commas, trim, drop empties,
     /// dedup keeping FIRST-SEEN order (`Array.from(new Set(...))`).
+    /// Materialize owned strings only for the authoritative write request.
     pub fn parse_scope(text: &str) -> Vec<String> {
-        let mut seen: Vec<String> = Vec::new();
-        for entry in text.split([',', '\n']) {
-            let entry = entry.trim();
-            if !entry.is_empty() && !seen.iter().any(|s| s == entry) {
-                seen.push(entry.to_owned());
-            }
-        }
-        seen
+        scope_entries(text).into_iter().map(str::to_owned).collect()
     }
 
-    /// `scopeDirty`: the parsed scopes vs the settings' lists,
-    /// ORDER-INSENSITIVE (both sides sorted — the React
-    /// `JSON.stringify(...sort())` comparison).
+    /// Scope dirtiness ignores order, not duplicate counts. Borrow the
+    /// trimmed draft entries rather than cloning strings to compare them.
     pub fn scope_dirty(&self) -> bool {
-        let sorted_eq = |a: &[String], b: &[String]| {
-            let mut a = a.to_vec();
-            let mut b = b.to_vec();
-            a.sort();
-            b.sort();
-            a != b
-        };
-        sorted_eq(
-            &Self::parse_scope(&self.database_scope.text),
+        unordered_lists_differ(
+            &scope_entries(&self.database_scope.text),
             &self.settings.allowed_databases,
-        ) || sorted_eq(
-            &Self::parse_scope(&self.namespace_scope.text),
+        ) || unordered_lists_differ(
+            &scope_entries(&self.namespace_scope.text),
             &self.settings.allowed_namespaces,
         )
     }
 
-    /// `handleSaveScope`'s writes (the parsed scopes) — the host
-    /// persists, reloads per the plan, and the saved window arms.
-    pub fn begin_save_scope(&mut self, now: f64) -> (Vec<String>, Vec<String>, ReloadIfRunning) {
+    /// Arm scope-save feedback. The real host request parses the scopes
+    /// once via `parse_scope`; arming feedback does not parse them again.
+    pub fn begin_save_scope(&mut self, now: f64) -> ReloadIfRunning {
         self.scope_saved_until = Some(now + MCP_SAVED_WINDOW);
-        (
-            Self::parse_scope(&self.database_scope.text),
-            Self::parse_scope(&self.namespace_scope.text),
-            self.reload_if_running(),
-        )
+        self.reload_if_running()
     }
 
     /// `toolsDirty`: the local lists vs the settings', sorted.
     pub fn tools_dirty(&self) -> bool {
-        let sorted_eq = |a: &[String], b: &[String]| {
-            let mut a = a.to_vec();
-            let mut b = b.to_vec();
-            a.sort();
-            b.sort();
-            a != b
-        };
-        sorted_eq(&self.disabled_tools, &self.settings.disabled_tools)
-            || sorted_eq(&self.allowed_ids, &self.settings.allowed_connection_ids)
+        unordered_lists_differ(&self.disabled_tools, &self.settings.disabled_tools)
+            || unordered_lists_differ(&self.allowed_ids, &self.settings.allowed_connection_ids)
     }
 
     // ---- the copy feedback and the snippet ----
@@ -620,6 +595,36 @@ impl McpSettingsSectionState {
     pub fn tools_saved(&self, now: f64) -> bool {
         self.saved_until.is_some_and(|until| now < until)
     }
+}
+
+fn scope_entries(text: &str) -> Vec<&str> {
+    let mut seen = Vec::new();
+    for entry in text.split([',', '\n']).map(str::trim) {
+        if !entry.is_empty() && !seen.contains(&entry) {
+            seen.push(entry);
+        }
+    }
+    seen
+}
+
+/// Compare the original sorted multiset semantics without duplicating the
+/// strings, and avoid even reference vectors for identical ordered lists.
+fn unordered_lists_differ<L: AsRef<str>, R: AsRef<str>>(left: &[L], right: &[R]) -> bool {
+    if left.len() != right.len() {
+        return true;
+    }
+    if left
+        .iter()
+        .map(|v| v.as_ref())
+        .eq(right.iter().map(|v| v.as_ref()))
+    {
+        return false;
+    }
+    let mut left: Vec<_> = left.iter().map(|v| v.as_ref()).collect();
+    let mut right: Vec<_> = right.iter().map(|v| v.as_ref()).collect();
+    left.sort_unstable();
+    right.sort_unstable();
+    left != right
 }
 
 /// The pure reload request for a `Reload` plan (the host runs it, then
