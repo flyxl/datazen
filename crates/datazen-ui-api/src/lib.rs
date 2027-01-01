@@ -1183,14 +1183,6 @@ pub struct NativeDashboardReadback {
     pub widgets: Vec<NativeDashboardWidgetIdentity>,
 }
 
-/// One object of a structure comparison: its name and whether the target
-/// endpoint has an object of the same name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompareObject {
-    pub name: String,
-    pub present_on_target: bool,
-}
-
 /// Metadata for snippets edited through the native Settings form.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

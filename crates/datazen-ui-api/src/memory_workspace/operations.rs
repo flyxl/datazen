@@ -181,7 +181,6 @@ impl WorkspaceApi for MemoryWorkspace {
             format.to_owned(),
             range.to_owned(),
             format!("exporting {format} of {range}"),
-            None,
         ))
     }
 
@@ -202,17 +201,13 @@ impl WorkspaceApi for MemoryWorkspace {
                 Some(snapshot("running", 50, entry))
             }
             _ => {
-                let failed = entry.format == "broken"
-                    || entry.range == "no-such-table"
-                    || entry.fail_line.is_some();
+                let failed = entry.format == "broken" || entry.range == "no-such-table";
                 if entry.reads == 3 {
                     // The terminal line lands once, on the transition.
                     if entry.format == "broken" {
                         entry.log.push("the port cannot write broken files".into());
                     } else if entry.range == "no-such-table" {
                         entry.log.push("no such table no-such-table".into());
-                    } else if let Some(line) = &entry.fail_line {
-                        entry.log.push(line.clone());
                     } else {
                         entry.log.push("done".into());
                     }
@@ -224,91 +219,6 @@ impl WorkspaceApi for MemoryWorkspace {
                 ))
             }
         }
-    }
-
-    fn sync_endpoints(&mut self, source: &str, target: &str) -> Result<(), String> {
-        for endpoint in [source, target] {
-            if !self
-                .connections
-                .iter()
-                .any(|profile| profile.id == endpoint)
-            {
-                return Err(format!("unknown connection {endpoint}"));
-            }
-        }
-        if source == target {
-            return Err("both ends are the same connection".into());
-        }
-        Ok(())
-    }
-
-    fn sync_preview(&mut self, source: &str, table: &str) -> Result<TablePage, String> {
-        if !self.connections.iter().any(|profile| profile.id == source) {
-            return Err(format!("unknown connection {source}"));
-        }
-        if !self
-            .connection_tables(source)
-            .iter()
-            .any(|name| name == table)
-        {
-            return Err(format!("{source} cannot see {table}"));
-        }
-        let stored = self
-            .tables
-            .iter()
-            .find(|(name, _)| name == table)
-            .ok_or_else(|| format!("unknown table {table}"))?;
-        let mut page = Self::result_page(stored.1.columns.clone(), stored.1.rows.clone());
-        page.table = format!("sync preview: {table}");
-        page.read_only = Some("sync preview".into());
-        Ok(page)
-    }
-
-    fn run_sync(&mut self, source: &str, target: &str, tables: &[String]) -> Result<u64, String> {
-        self.sync_endpoints(source, target)?;
-        if tables.is_empty() {
-            return Err("no tables selected".into());
-        }
-        Ok(self.queue_job(
-            "sync".into(),
-            format!("{} tables", tables.len()),
-            format!("syncing {source} into {target}"),
-            None,
-        ))
-    }
-
-    fn compare_objects(&self, source: &str, target: &str) -> Result<Vec<CompareObject>, String> {
-        for endpoint in [source, target] {
-            if !self
-                .connections
-                .iter()
-                .any(|profile| profile.id == endpoint)
-            {
-                return Err(format!("unknown connection {endpoint}"));
-            }
-        }
-        let target_tables = self.connection_tables(target);
-        Ok(self
-            .connection_tables(source)
-            .into_iter()
-            .map(|name| CompareObject {
-                present_on_target: target_tables.contains(&name),
-                name,
-            })
-            .collect())
-    }
-
-    fn run_compare_plan(&mut self, plan: &str) -> Result<u64, String> {
-        if plan.trim().is_empty() {
-            return Err("nothing to apply".into());
-        }
-        let fails = plan.contains("CREATE TABLE catalog");
-        Ok(self.queue_job(
-            "compare".into(),
-            "the compare plan".into(),
-            "applying the plan".into(),
-            fails.then(|| "the replica cannot create analytics tables".to_owned()),
-        ))
     }
 
     fn dashboard_widgets(&self) -> Vec<DashboardWidget> {
@@ -388,41 +298,6 @@ impl WorkspaceApi for MemoryWorkspace {
             ("wed".into(), 7),
             ("thu".into(), 12),
         ])
-    }
-
-    fn run_transfer(&mut self, pairs: &[(String, String)]) -> Result<u64, String> {
-        if pairs.is_empty() {
-            return Err("no column pairs to transfer".into());
-        }
-        Ok(self.queue_job(
-            "transfer".into(),
-            format!("{} pairs", pairs.len()),
-            format!("transferring {} column pairs", pairs.len()),
-            None,
-        ))
-    }
-
-    fn compare_plan(&self, source: &str, target: &str) -> Result<String, String> {
-        let objects = self.compare_objects(source, target)?;
-        let lines: Vec<String> = objects
-            .iter()
-            .filter(|object| !object.present_on_target)
-            .map(|object| {
-                format!(
-                    "CREATE TABLE {} (...); -- missing on {}",
-                    object.name, target
-                )
-            })
-            .collect();
-        Ok(lines.join("\n"))
-    }
-
-    fn connection_tables(&self, connection: &str) -> Vec<String> {
-        self.tables
-            .iter()
-            .filter(|(_, stored)| !(connection == "replica" && stored.schema == "analytics"))
-            .map(|(name, _)| name.clone())
-            .collect()
     }
 
     fn save_connection(&mut self, draft: &ConnectionDraft) -> Result<(), String> {

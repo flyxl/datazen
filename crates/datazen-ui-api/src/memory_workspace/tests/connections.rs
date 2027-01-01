@@ -63,3 +63,14 @@ fn a_connection_without_an_address_cannot_be_saved() {
         "remote-postgres-2"
     );
 }
+
+#[test]
+fn replica_session_omits_the_demo_analytics_schema() {
+    // The still-used demo connection/catalog behavior is distinct from the
+    // retired pretend Sync/SchemaDiff execution.
+    let mut workspace = MemoryWorkspace::new();
+    workspace.connect("replica").unwrap();
+    let session = workspace.session().unwrap();
+    assert!(session.tables.contains(&"customers".to_owned()));
+    assert!(!session.tables.contains(&"catalog".to_owned()));
+}

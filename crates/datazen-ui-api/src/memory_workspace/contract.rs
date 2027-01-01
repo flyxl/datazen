@@ -2,9 +2,9 @@
 //! adapters retain their separate production ports.
 
 use crate::{
-    Catalog, ColumnFilter, ColumnSort, ColumnSpec, CompareObject, ConnectionDraft,
-    ConnectionProfile, DashboardWidget, ForeignKeySpec, IndexSpec, ProgressSnapshot, Session,
-    Snippet, TablePage, Workflow, WorkflowStepResult,
+    Catalog, ColumnFilter, ColumnSort, ColumnSpec, ConnectionDraft, ConnectionProfile,
+    DashboardWidget, ForeignKeySpec, IndexSpec, ProgressSnapshot, Session, Snippet, TablePage,
+    Workflow, WorkflowStepResult,
 };
 
 /// Runs SQL against the workspace. The memory implementation answers a few
@@ -43,26 +43,6 @@ pub trait WorkspaceApi {
     /// One job's progress snapshot, if the job exists. The memory port
     /// advances the job one step per read.
     fn job_progress(&mut self, job: u64) -> Option<ProgressSnapshot>;
-    /// D1: the two endpoints of a sync. Unknown endpoints, or the same endpoint
-    /// twice, are refused.
-    fn sync_endpoints(&mut self, source: &str, target: &str) -> Result<(), String>;
-    /// The tables a connection can see, without opening a session.
-    fn connection_tables(&self, connection: &str) -> Vec<String>;
-    /// D4: a read-only preview page of one table, as the sync would copy it.
-    fn sync_preview(&mut self, source: &str, table: &str) -> Result<TablePage, String>;
-    /// D5: run the sync as a job. No tables selected, no job.
-    fn run_sync(&mut self, source: &str, target: &str, tables: &[String]) -> Result<u64, String>;
-    /// D6: the source's objects, marked when the target has the same name.
-    fn compare_objects(&self, source: &str, target: &str) -> Result<Vec<CompareObject>, String>;
-    /// D7: the plan as text — one statement per object the target lacks.
-    /// An empty string means no differences.
-    fn compare_plan(&self, source: &str, target: &str) -> Result<String, String>;
-    /// D8: run the plan as a job. An empty plan has nothing to apply; the
-    /// replica cannot create analytics tables, so that plan's job fails and
-    /// the difference stays.
-    fn run_compare_plan(&mut self, plan: &str) -> Result<u64, String>;
-    /// D10: run the transfer as a job. No pairs, no job.
-    fn run_transfer(&mut self, pairs: &[(String, String)]) -> Result<u64, String>;
     /// W1: the dashboard's widgets.
     fn dashboard_widgets(&self) -> Vec<DashboardWidget>;
     /// W2: save a widget (a title and its query text); an empty title is

@@ -73,3 +73,6 @@ pub trait TransferPort {
 
     fn cancel_native_data_sync_explain(&mut self) {}
 }
+
+#[cfg(test)]
+mod tests;

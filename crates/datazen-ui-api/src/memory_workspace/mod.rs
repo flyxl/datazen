@@ -9,7 +9,7 @@ mod tests;
 pub use contract::{QueryApi, WorkspaceApi};
 pub use table_draft::MemoryTableDraft;
 
-/// One job the port runs (export or backup). The memory port advances a job
+/// One export job the fallback port runs. The memory port advances a job
 /// on every progress read; real drivers advance by themselves.
 #[derive(Clone, Debug)]
 struct MemoryJob {
@@ -18,8 +18,6 @@ struct MemoryJob {
     range: String,
     reads: u32,
     log: Vec<String>,
-    /// The error line a failing job reports; None means the job succeeds.
-    fail_line: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -73,13 +71,7 @@ impl Default for MemoryWorkspace {
 }
 
 impl MemoryWorkspace {
-    fn queue_job(
-        &mut self,
-        format: String,
-        range: String,
-        detail: String,
-        fail_line: Option<String>,
-    ) -> u64 {
+    fn queue_job(&mut self, format: String, range: String, detail: String) -> u64 {
         let job = self.jobs.last().map(|job| job.job + 1).unwrap_or(1);
         self.jobs.push(MemoryJob {
             job,
@@ -87,7 +79,6 @@ impl MemoryWorkspace {
             range,
             reads: 0,
             log: vec!["queued".to_owned(), detail],
-            fail_line,
         });
         job
     }
