@@ -383,7 +383,6 @@ impl AppState {
             self.activate_workflow_panel(neighbour);
             // The active panel's content unmounts with it.
             self.workflow_variable_select = None;
-            self.workflow_step_expanded.clear();
             self.workflow_step_chart.clear();
             self.workflow_chart_expanded.clear();
             self.workflow_chart_split.clear();

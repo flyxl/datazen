@@ -508,9 +508,7 @@ crate::state_macros::state_with_defaults! {
         pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
         /// Workflow admission and the most recently accepted run.
         pub(crate) workflow_runs: crate::schema_workflows_state::WorkflowRuns,
-        /// T019: the panel's per-step interaction state — step ids whose rows are
-        /// expanded, and step ids currently showing the chart view.
-        pub workflow_step_expanded: std::collections::BTreeSet<String>,
+        /// Standalone result steps currently showing the chart view.
         pub workflow_step_chart: std::collections::BTreeSet<String>,
         /// The standalone compact form has no edit tab and owns only its draft.
         pub(crate) compact_workflow_draft: WorkflowDraft = WorkflowDraft::empty(),

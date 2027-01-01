@@ -78,7 +78,7 @@ fn has_key(rt: &Runtime<PanelState>, key: &str) -> bool {
         .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
-fn click(rt: &mut Runtime<PanelState>, key: &str) {
+fn click<S: 'static>(rt: &mut Runtime<S>, key: &str) {
     // Freshly-mounted content rides a reveal: a press cannot reach it until
     // the reveal lands, and what the press mounts is itself mid-reveal until
     // it settles. Settle both sides — the rail-modals suite's ruling.
@@ -773,30 +773,59 @@ fn the_workflows_page_shows_only_the_active_failed_step() {
     assert!(rt.find("workflow-execution-result").is_none());
 }
 
-/// The app wiring: closing the run panel clears the interaction state the
-/// panel's rows own, like React unmounting the panel resets its row
-/// `useState`s — while the store's result slot survives the close (React
-/// keeps `workflowExecutionResult` in the store).
+/// Close a live chart/detail through the actual panel controls, not by
+/// writing a detached expansion flag. Reopening mounts a fresh table even
+/// when the report's step identifier is the same.
 #[test]
 fn closing_the_run_panel_clears_the_panel_state() {
+    use datazen_ui::views::workflow_page::WorkflowPanel;
     let mut rt = runtime();
     rt.frame(0.0);
-    rt.state.active = datazen_ui::types::Section::Workflows;
-    rt.state.fetch_workflow_list();
-    let workflow = rt.state.workflow_list[0].clone();
-    rt.state.select_workflow_list_item(&workflow);
-    rt.state.execute_active_workflow();
-    rt.state.toggle_workflow_step_expanded("apply plan");
-    assert!(rt.state.workflow_step_expanded.contains("apply plan"));
+    click(&mut rt, "rail-workflows");
+    click(&mut rt, "workflow-audit");
+    click(&mut rt, "workflow-execute-button");
     assert!(rt.state.latest_workflow_report().is_some());
-    let active = rt
-        .state
-        .workflow_active_panel
-        .clone()
-        .expect("the run panel is open");
-    rt.state.close_workflow_panel(&active);
+
+    let install_chartable_result = |rt: &mut Runtime<datazen_ui::AppState>| {
+        let Some(WorkflowPanel::Run(panel)) = rt.state.workflow_panels.last_mut() else {
+            panic!("the mounted row opened a run panel");
+        };
+        panel.result = Some(run(vec![data_step(
+            json!([{"category": "Ada", "amount": 3}, {"category": "Lin", "amount": 5}]),
+            None,
+        )]).into());
+        rt.state.set_workflow_active_step(0);
+        rt.settle_all();
+        rt.frame(0.0);
+    };
+    install_chartable_result(&mut rt);
+    click(&mut rt, "workflow-view-chart");
+    assert!(rt.find("chart-view").is_some());
+    assert!(rt.find("workflow-step-table").is_none());
+
+    click(&mut rt, "chart-toolbar-expand");
+    assert!(rt.find("chart-view-expand").is_some());
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("chart-view-expand").is_none());
+    assert!(rt.elements().iter().any(|element| {
+        !element.exiting && element.key.as_deref() == Some("chart-toolbar-expand") && element.focused
+    }));
+    let active = rt.state.workflow_active_panel.clone().expect("the run panel is open");
+    click(&mut rt, &format!("workflow-tab-{active}-close"));
     assert!(rt.state.workflow_panels.is_empty());
-    assert!(rt.state.latest_workflow_report().is_some(), "the store slot survives");
-    assert!(rt.state.workflow_step_expanded.is_empty());
-    assert!(rt.state.workflow_step_chart.is_empty());
+    assert!(rt.find("chart-view").is_none());
+    assert!(rt.find("workflow-step-detail").is_none());
+    assert!(rt.state.latest_workflow_report().is_some(), "the historical store slot survives");
+
+    click(&mut rt, "workflow-audit");
+    assert_ne!(rt.state.workflow_active_panel.as_deref(), Some(active.as_str()));
+    assert!(rt.find("workflow-step-detail").is_none(), "reopening does not execute");
+    install_chartable_result(&mut rt);
+    assert!(rt.find("workflow-step-table-cell-0-0").is_some());
+    assert!(rt.find("chart-view").is_none());
 }

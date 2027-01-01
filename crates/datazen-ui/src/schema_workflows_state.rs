@@ -610,13 +610,6 @@ impl AppState {
         }
     }
 
-    /// T019: the execution-result panel's per-row expansion state.
-    pub fn toggle_workflow_step_expanded(&mut self, step_id: &str) {
-        if !self.workflow_step_expanded.remove(step_id) {
-            self.workflow_step_expanded.insert(step_id.to_owned());
-        }
-    }
-
     /// T019: the execution-result panel's per-row table/chart view state.
     pub fn set_workflow_step_chart(&mut self, step_id: &str, chart: bool) {
         self.retire_workflow_csv_picker();
