@@ -1,6 +1,20 @@
-# Rune 精简交接 · 第 276 轮
+# Rune 精简交接 · 第 278 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 276 轮基线为 `a19a1be1`；统一 DTO、Web Rune-only 与 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。第 275 轮 Tauri 0.3.0 对照经用户明确同意延期，仍待补验，未标通过；每五轮节点保留。下一轮依已验收切片编号，代码减半目标仍在进行。
+交接日期为 2027-01-01。分支 `refactor/rune-simplify`；第 277/278 轮基线 `c67c4cb3`，统一 DTO 和 Web Rune-only 见[实施方案](rune-refactor/rune-plan.md)。第 275 轮 Tauri 0.3.0 对照经用户同意延期，未标通过；下一视觉节点 280，不能因图形故障冒充截图。第 277/278 轮合批只构建一次 Native，分开验收。下一轮依验收切片编号，严格减半目标继续。
+
+## 第 277 轮：Dashboard 无矩阵验据
+
+- 独立 `eb6bef97` 合流 `3db403f`。三个仅需要判定已捕获产物授权/形状的 Dashboard 路径沿用已有 `retained_table(..., 0)`，不构造显示行；元数据、宽度、身份、完整尾块与计数等校验仍执行。实际预览仍保持原上限；未改导出、旧 artifact decoder 或持久化格式。
+- 独立 Host 真 SQLite 测试 3/3（capture/reopen/history 和新增 200×20 证据）。只验据的投影 4,000→0 格，矩阵持有缓冲 187,344→0B（非进程 RSS）；错误列/行数仍拒绝，数据库和历史未写。完整稀疏扫描候选 `74ffc3b2` 局部空间有收益但重复测量未证明速度改善且仍净增 47 生产行，留在独立分支未合流、未计减量。
+- 合批 Native 实际构建 1m06s，二进制 SHA256 `5f8b7f0d2cfed1ce3a19fd64432d74b2ca33ff1b383de14d54a5f245ff837c14`；真实 SQLite Native 4/4（browse、retained fullscreen 无写入、SQL chart widget、exact retained dashboard attach），DDD 与平台门禁通过。Host 净减8行。
+
+## 第 278 轮：MySQL 强类型普通表读取
+
+- 独立 `3d019be7` 合流 `22d26ba983f29a1dd204319dd0f0a03f7c10f2cf`；原 pooled/fixed 批次执行循环共用，保留数据库目标、连接与事务语义；仅 MySQL driver 声明能力（MariaDB 未启用）。实际 SQLx 零日期不能用 `is_null()` 判断真正协议 NULL，保留 0 DATE/DATETIME 及精度；JSON 数字数组/BLOB 区分与 PG 同样使用通用显示语义。无 Host 改动或引擎判断。旧版二进制真实 MySQL 中 JSON `[65,67]` 与 BLOB `4143` 均显示 `AC`；候选正确分开。
+- 同版 SHA 如277，真实 Oracle MySQL Community 8.4.13 隔离 TCP fixture Native 3/3（类型、旧连接认证、目录/读表/SQL/修改独立数据库回读）。真库 driver 首批15/15、完整 live E2E 71/71（0跳过）；旧限量器换行断言和安全认证错误文案均在基线实际复现失败，test-only `8e89150d2602c024b4e0eb81e0716dff87187442` 修正对应既有契约并增加尾注释保护。全 lib 仍不能标绿：旧 fixed admin refusal 期望与现有 Observe/Read 行为差异及持有checkout等待pool.close的自锁已基线实证；未修改权限代码或调整该管理断言。DDD/平台/Server依赖闭包通过。真实SQL与旧行为证据归驱动目录。
+- 复用统一 [benchmark](../../../scripts/rune-loc/bench-inline-table.py) `--driver mysql` 与[复现说明](../../../crates/drivers/mysql/e2e/COVERAGE.md)，实际 MySQL 8.4.13 同批10k×8局部转换p50 8.621831→0.000771ms、80,132→2 alloc；实际SQL+转换1k×8 p50 28.108105→26.623707ms（p95 44.625→64.127ms，不称尾延迟提升）；128×4KiB p50 57.548138→6.924742ms。相同候选执行器与旧解包，不含完整UI/网络之外的应用阶段；单机样本，非RSS或整机性能。PG/SQLite脚本模式实际复跑保持正常。
+- 官方审计合批三 crate 323,705→323,697（UI219,172 / API29,127 / Host75,398），归属外围2,420→2,397（MySQL净减23），调整 326,125→326,094，合批净减 **31 行**，距严格目标仍差 **89,956 行**。原始 audit 280,005 含无关历史删除，不计为减量成绩。已推送并核实产品和测试提交，更新[减量测算](rune-refactor/rune-budget.html)。
+- 下一切片：Core Data Sync/Transfer 共用四同形 recordset 类型，实库 >2^53 精确筛选及旧JSON兼容；裸 feature 已基线复现旧 E0433（workflow引用缺失，不标本轮通过）。标准 table filter 条件合并已有公共leaf中的22种操作符，保持 UI、Driver、Web 序列化兼容；Web第一纵切在独立分支新增功能（真实Server/SQLite目录、读表及查询artifacts已测），待WASM构建与真实PG对照后合流，功能新增成本单列，不提前撤React默认入口。
 
 ## 第 276 轮：PG 普通表读强类型执行
 
