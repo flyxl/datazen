@@ -1,6 +1,15 @@
-# Rune 精简交接 · 第 274 轮
+# Rune 精简交接 · 第 275 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 274 轮基线为 `3dd7d2ad`；统一 DTO 和 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。下一轮 275 是 Tauri 0.3.0 同场景截图对照节点。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 275 轮基线为 `89cb2d6a`；统一 DTO 和 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。本轮 Tauri 0.3.0 同场景视觉验收经用户明确同意延期，视觉仍待补验，功能与后续开发继续。下一轮为 276；后续每五轮截图对照仍保留。代码减半目标仍在进行。
+
+## 第 275 轮：Workflow 结果共享单份投影
+
+- 独立候选 `360be57d` 合流到 `ebffca6`。Workflow 详情的 `StepStatement` 由一次结果矩阵投影提供表及图所需的数据；显示徽标用原声明列，图表保留原有默认类型逻辑。原 `StatementPreview` 其他消费者保持兼容，报告 `rows_count` 与实际加载量分开，列顺序、重复列、缺字段与显式 null、嵌套结果及 1000 行图截断语义不变。未改变 API、持久化或 Web wire；没有增加 Driver 依赖。
+- 真实临时 SQLite 100、1000、10000×20 行样本的局部基准，10,000×20 每次投影 400,000→200,000 格；41 次交替测量 p50 51.772→31.330 ms，重复测量 55.923→30.955 ms。见[性能记录](rune-refactor/performance.md)及[复现脚本](rune-refactor/bench-workflow-projection.sh)。不含 SQL/IO、完整 UI 首帧时间或进程 RSS，不将局部收益外推整机。
+- 生产 LOC 计数三 crate `323,679 → 323,692`（UI 219,159→219,172，API 29,127，Host 75,393），本轮净增 13 行，单列为有实测收益的性能改动，不能报为减量。计入已归属外围 +2,446 行，累计 `326,138`，相对基线减 146,140（30.944%），距严格目标 236,138 尚差 **90,000 行**。已逐文件用相同 Rust 计数规则复计 1,398 个源文件并更新[减量测算](rune-refactor/rune-budget.html)，分类沿用历史 CSV；不纳入无关 Tauri 删除。
+- 定向 Rust UI 测试 63/63（workflow_execution_panel 14、workflow_page 37、workflow_step_result_utils 12），独立 WASM 编译成功，DDD 和平台门禁通过。合流后的 Native 构建 1m34s，二进制 SHA-256 `03187c0b2e3827ae55afaae05a3c211858e803e37fac28213e7b7c98b1adc3a2`，真实隔离 SQLite E2E 3/3（执行后图↔表、长 SQL 独立滚动、结果顺序切换），合流 DDD/平台门禁均通过。合流 `cargo check --locked --offline -p datazen-ui --lib --target wasm32-unknown-unknown` 也退出 0（3m30s）；这不是浏览器交互验收。
+- 视觉延期具体原因：官方 Tauri 0.3.0 Linux deb 依赖完整，但实际启动退出 101 `Failed to initialize gtk backend!`；无 X/Wayland 图形会话，Xvfb 无法创建 AF_UNIX socket（EPERM，提升权限后仍失败），Dot 查看器不提供原生控制入口。用户 2027-01-01 明确选择「视觉验收延期，继续开发」。不能以 Native offscreen tree 或 Chromium React 代替真实 Tauri 对照。待可用真实桌面环境后补验，不标通过。
+- 下一切片：retained export / Dashboard 结果块投影（全块授权/身份/宽度/计数校验、16MiB 输入输出预算与无覆盖写入，先验证再对原 ordinal 投影，对未选中 edits 仍完整验证）；并独立核证 PG typed opt-in，真实临时 PostgreSQL 已成功启动，启用前需验证 JSON/BLOB/SQL NULL、精度、目标和手动会话语义。Web/Server、WASM 和第三方 Driver 兼容为硬约束。
 
 ## 第 274 轮：普通 Native 表读取
 
