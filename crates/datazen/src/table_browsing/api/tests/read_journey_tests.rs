@@ -129,27 +129,30 @@ async fn an_incomplete_context_is_rejected() {
 
 #[tokio::test]
 async fn a_preview_uses_the_real_driver_target_rewrite_for_a_literal_dot_relation() {
-    let drivers: Vec<(Box<dyn DatabaseDriver>, &str, &str)> = vec![
+    let drivers: Vec<(Box<dyn DatabaseDriver>, &str, &str, &str)> = vec![
         (
             Box::new(datazen_driver_postgres::PostgresDriver::new()),
             "exact_schema",
             "\"exact_schema\".\"same.name\"",
+            "$datazen$literal ' dotted.name$datazen$",
         ),
         (
             Box::new(datazen_driver_mysql::MysqlDriver::new(false)),
             "",
             "`app`.`same.name`",
+            "CONVERT(X'6c69746572616c202720646f747465642e6e616d65' USING utf8mb4)",
         ),
         (
             Box::new(datazen_driver_sqlite::SqliteDriver::new()),
             "main",
             "\"same.name\"",
+            "CAST(X'6c69746572616c202720646f747465642e6e616d65' AS TEXT)",
         ),
     ];
     let mut definition = schema();
     definition.table_name = "same.name".into();
     let metadata = json!({"kind":"commandResult","data":{"schema":definition}});
-    for (driver, schema, expected_relation) in drivers {
+    for (driver, schema, expected_relation, expected_literal) in drivers {
         let input = json!({
             "context":{"connectionId":"conn-1","dbSessionId":"session-1",
                 "driverType":driver.driver_type(),"database":"app","schema":schema,
@@ -176,7 +179,8 @@ async fn a_preview_uses_the_real_driver_target_rewrite_for_a_literal_dot_relatio
             preview.count_sql.as_ref().unwrap(),
         ] {
             assert!(sql.contains(expected_relation), "{sql}");
-            assert!(sql.contains("dotted.name"), "{sql}");
+            // Each real driver uses its established lossless text literal encoding.
+            assert!(sql.contains(expected_literal), "{sql}");
         }
         assert!(runner.queries.lock().unwrap().is_empty());
 
@@ -220,6 +224,7 @@ async fn a_preview_uses_the_real_driver_target_rewrite_for_a_literal_dot_relatio
         .await
         .unwrap();
         assert!(projection.data_sql.contains(expected_relation));
+        assert!(projection.data_sql.contains(expected_literal));
         assert!(!projection.data_sql.to_ascii_uppercase().contains(" LIMIT "));
         assert_eq!(
             driver.qualified_sql(&projection.data_sql, target),
