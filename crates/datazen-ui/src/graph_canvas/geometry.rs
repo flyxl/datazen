@@ -94,5 +94,9 @@ pub(crate) fn graph_anchor_offset(
     Some(y)
 }
 
+pub(super) fn contains([x, y, w, h]: [f32; 4], [px, py]: [f32; 2]) -> bool {
+    w > 0.0 && h > 0.0 && px >= x && px <= x + w && py >= y && py <= y + h
+}
+
 #[cfg(test)]
 mod tests;
