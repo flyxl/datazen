@@ -271,7 +271,6 @@ pub(super) fn filter_bar(
             filter_panel_open: open,
             applied_filter_count: filter_sql::applied(state).len(),
             draft_filter_count: usize::from(!state.filter_editor.text.trim().is_empty()),
-            ..Default::default()
         };
         if let Some(owner) = owner {
             bar = bar.child(table_data_refresh(state, owner, dark)).child(

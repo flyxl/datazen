@@ -423,3 +423,82 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
         assert!(rt.state.grid.filter_sql_menu.is_none());
     }
 }
+
+// T540's old isolated toolbar scene has no production caller. Its active,
+// seed/close/loading, geometry and capability assertions live here on the
+// real AppState. The actual quick-input submit/clear/error-recovery/blur
+// assertions are in e2e/rune/table_quick_filter.py, and genuine saved/AI
+// entries are exercised in e2e/rune/table_toolbar_light.py.
+#[test]
+fn mounted_table_manual_toggle_keeps_seed_draft_and_loading_guards() {
+    use rune::{Env, Runtime};
+    for size in [(960.0, 640.0), (1440.0, 816.0)] {
+        for dark in [false, true] {
+            let (state, jobs) = filter_table();
+            let generation = state.read_generation;
+            let mut rt = Runtime::new(
+                state,
+                crate::view,
+                size,
+                Env {
+                    system_dark: dark,
+                    scale: 1.0,
+                },
+            );
+            rt.frame(0.0);
+            let element = |rt: &Runtime<AppState>, key: &str| {
+                rt.elements()
+                    .into_iter()
+                    .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("missing real control {key}"))
+            };
+            for key in ["table-filter-toggle", "table-quick-filter"] {
+                let [x, y, w, h] = element(&rt, key).rect;
+                assert!(
+                    x >= -0.5 && y >= -0.5 && x + w <= size.0 + 0.5 && y + h <= size.1 + 0.5,
+                    "real {key} inside {size:?} dark={dark}"
+                );
+            }
+            // The adapter lacks the actual toolbar capability. No placeholder
+            // caption or icon may simulate saved views or the AI action.
+            assert!(rt.find("named-view-trigger").is_none());
+            assert!(rt.find("smart-filter-toggle").is_none());
+            assert!(rt.find("table-quick-filter-error").is_none());
+            assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
+            assert!(!rt.state.grid.filter_first_present);
+            click(&mut rt, "table-filter-toggle");
+            assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(true));
+            assert!(rt.state.grid.filter_first_present);
+            assert_eq!(rt.state.grid.filter_first.column, 0);
+            assert_eq!(rt.state.grid.column_name(0), Some("id"));
+            assert!(rt.state.grid.filter_extra.is_empty());
+            // The actual draft owner is preserved across a close and reopen.
+            rt.state.grid.filter_first.value = rune::TextEdit::new("draft retained");
+            click(&mut rt, "table-filter-toggle");
+            assert_eq!(element(&rt, "table-filter-toggle").expanded, Some(false));
+            assert!(rt.find("filter-body").is_none());
+            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
+            click(&mut rt, "table-filter-toggle");
+            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
+            assert!(rt.state.grid.filter_extra.is_empty());
+            assert!(rt.state.effective_structured_filter().is_empty());
+            assert_eq!(rt.state.read_generation, generation);
+            assert!(
+                jobs.borrow().is_empty(),
+                "opening, closing and editing a draft do not query rows"
+            );
+
+            // Hold a real UI read-in-flight state rather than a fake toolbar
+            // VM's pending flag: neither the button nor the real input acts.
+            rt.state.table_loading = Some(generation);
+            rt.invalidate();
+            rt.frame(0.0);
+            assert!(element(&rt, "table-filter-toggle").disabled);
+            assert!(element(&rt, "table-quick-filter").disabled);
+            click(&mut rt, "table-filter-toggle");
+            assert!(filter_sql::panel_open(&rt.state));
+            assert_eq!(rt.state.grid.filter_first.value.text, "draft retained");
+            assert!(jobs.borrow().is_empty());
+        }
+    }
+}

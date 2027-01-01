@@ -41,6 +41,18 @@ class TableQuickFilterJourney:
         self.expect_rendered(error, text="fixture-ada", within="cell-0-1")
         self.assertFalse(visible(error, key="cell-1-0"))
 
+        # Correcting an invalid expression clears its error immediately, but
+        # does not execute the partially typed replacement before submit/blur.
+        corrected_draft = self.replay(
+            [*invalid, tap(11.0, "table-quick-filter"),
+             key(11.25, "a", cmd=True), type_text(11.5, "id = 2")],
+            until=12.6,
+            theme=THEME,
+        )
+        self.assertFalse(visible(corrected_draft, key="table-quick-filter-error"))
+        self.expect_rendered(corrected_draft, text="fixture-ada", within="cell-0-1")
+        self.assertFalse(visible(corrected_draft, key="cell-1-0"))
+
         cleared = self.replay(
             [
                 *invalid,
