@@ -28,7 +28,7 @@ DataZen's Dashboard doesn't require you to leave the app or export data to anoth
 
 **Step 3**: The chart appears in your Dashboard immediately. Drag to reposition, drag the border to resize — a professional data dashboard is born.
 
-![Dashboard Overview](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/10-dashboard-overview.png)
+![Dashboard Overview](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/10-dashboard-overview.png)
 
 No data exports, no format conversions, no extra BI tools. Your data stays inside DataZen from database to visualization.
 
@@ -45,7 +45,7 @@ DataZen includes a variety of chart types covering common data visualization nee
 
 Each chart supports custom titles, color schemes, and data formatting. No visualization library or CSS knowledge required — everything is configured with mouse clicks.
 
-![Chart Configuration Interface](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/10-dashboard-chart-config.png)
+![Chart Configuration Interface](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/10-dashboard-chart-config.png)
 
 ## Drag-and-Drop Layout, Free Composition
 
@@ -132,4 +132,4 @@ Try it now — completely free, no registration required.
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

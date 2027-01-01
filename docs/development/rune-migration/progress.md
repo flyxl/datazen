@@ -90,7 +90,7 @@ React 页面和组件保留。不删除、不改成空壳、不把现有入口�
 
 ## 增量：首页对齐 Tauri/React 参考（本次）
 
-- **目标**：按 Tauri 参考截图（`site/assets/screenshots/01-main-window.png`）与 React `ConnectionWorkspaceHome`/home 组件对齐 Rune Connections 首页布局与观感（在当前契约/数据限制内）。
+- **目标**：按 Tauri 参考截图（`../datazen-site/assets/screenshots/01-main-window.png`，官网已迁至独立仓库）与 React `ConnectionWorkspaceHome`/home 组件对齐 Rune Connections 首页布局与观感（在当前契约/数据限制内）。
 - **改动**：`crates/datazen-ui/src/views/connections_home.rs`、`crates/datazen-ui/src/icons.rs`
   - Hero：标题字号/权重与间距调整；副标题改为 `N connections · M groups · K engine types` 三段加粗计数（groups 因 `ConnectionProfile` 无分组元数据暂显示 0）；引擎徽章簇与对齐细节微调。
   - 连接区头部：保留 `connections-header`/`connections-section-title`/`home-connections-filter`/`import-connections`/`connection-new`，筛选框增加搜索图标容器与更贴近 React 的按钮文案/样式。

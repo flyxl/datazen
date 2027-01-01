@@ -30,7 +30,7 @@ In short, DataZen delivers both "great to use" and "completely free."
 
 ## Step 1: Download and Install
 
-Visit the [DataZen download page](https://flyxl.github.io/datazen/download.html) and choose the right installer for your operating system:
+Visit the [DataZen download page](https://flyxl.github.io/datazen-site/download.html) and choose the right installer for your operating system:
 
 | Operating System | Installer Format | Notes |
 |----------|-----------|------|
@@ -72,13 +72,13 @@ We'll use PostgreSQL as an example to demonstrate how to create and connect to a
 
 Click the **+** button in the left navigation bar, or select **New Connection** from the welcome page.
 
-![New Connection Entry](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-02-new-connection.png)
+![New Connection Entry](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-02-new-connection.png)
 
 ### Select the Database Type
 
 Choose **PostgreSQL** from the database type dropdown. DataZen will automatically display the connection fields specific to that database.
 
-![Select Database Type](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-03-select-db-type.png)
+![Select Database Type](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-03-select-db-type.png)
 
 ### Fill in Connection Details
 
@@ -116,7 +116,7 @@ SELECT * FROM users LIMIT 10;
 
 Press `Ctrl + Enter` (or `Cmd + Enter`) to execute. Results are displayed in a table below, with support for sorting, filtering, and exporting.
 
-![SQL Query Results](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-06-query-result.png)
+![SQL Query Results](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-06-query-result.png)
 
 ### Handy Features
 
@@ -136,7 +136,7 @@ Connecting to a database is just the beginning. DataZen offers a wealth of power
 - **Workflow** — Define automated workflows in YAML for batch SQL execution, scheduled backups, cross-database synchronization, and more.
 - **MCP Server** — Run DataZen as an MCP server, allowing AI assistants to access your databases directly.
 
-Start with the [Features page](https://flyxl.github.io/datazen/features.html) to explore these capabilities step by step.
+Start with the [Features page](https://flyxl.github.io/datazen-site/features.html) to explore these capabilities step by step.
 
 ## Final Thoughts
 
@@ -146,4 +146,4 @@ Try it now — completely free, no registration required.
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

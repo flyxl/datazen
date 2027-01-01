@@ -1,95 +1,43 @@
-# GitHub Pages 启用与验证指南
+# 官网已迁至独立仓库 datazen-site
 
-落地页源文件: [`site/index.html`](../../site/index.html)（英文根目录；中文见 [`site/zh/`](../../site/zh/)）  
-部署工作流: [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml)  
-上线地址: **https://flyxl.github.io/datazen/**
+官网不再存放在本仓库。落地页与博客页现在位于独立公开仓库
+[`flyxl/datazen-site`](https://github.com/flyxl/datazen-site)，帮助文档
+（手册）链接同样指向新域名：
 
-## 第一步：合并并推送到 main
+- 上线地址: **https://flyxl.github.io/datazen-site/**
+- 本地路径: 与本仓库同级的 `../datazen-site/`
 
-Pages 工作流在 `main` 分支上运行。确保以下文件已提交并推送:
+本仓库只保留两类引用：README / 博客 / 产品文档里的截图改用新仓库的 raw
+链接（`https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/...`），
+应用内的手册链接指向 `https://flyxl.github.io/datazen-site/manual.html`
+（见 `crates/datazen-ui-api/src/docs_urls.rs` 与
+`packages/frontend/src/lib/docsUrls.ts`）。
 
-- `site/index.html` 及 `site/*.html`（英文 7 页）
-- `site/zh/index.html` 及 `site/zh/*.html`（中文 7 页）
-- `site/assets/`（CSS、JS、`logo.png`、`screenshots/`）
-- `site/robots.txt`、`site/sitemap.xml`
-- `site/.nojekyll`
-- `.github/workflows/pages.yml`
+## 维护流程
 
-```bash
-git add site/ .github/workflows/pages.yml
-git commit -m "Add bilingual marketing site and GitHub Pages deploy"
-git push origin main
-```
-
-## 第二步：在 GitHub 启用 Pages
-
-### 仓库可见性
-
-GitHub Pages 对 **私有免费库不可用**。若仓库为 private，需改为 **Public** 或升级 GitHub Pro:
+在 `../datazen-site/` 中操作，细节见该仓库 README：
 
 ```bash
-gh repo edit flyxl/datazen --visibility public --accept-visibility-change-consequences
-gh api -X POST repos/flyxl/datazen/pages -f build_type=workflow
+cd ../datazen-site
+python3 -m http.server 8765          # 本地预览
+pnpm install && pnpm check:seo       # SEO/i18n 结构检查（CI 同步执行）
+DATAZEN_BLOG_DIR=$PWD/../datazen/docs/blogs/seo pnpm build:blog   # 博客需从本仓库 seo 源生成时
+git add -A && git commit -m "..." && git push   # push main 即触发 Pages 发布
 ```
 
-也可在 Settings → General → Danger zone 中修改。
+## 截图与演示视频素材
 
-启用后:
+- 截图仍由本仓库的 E2E 捕获（`e2e/screenshots/site/`），用
+  `node scripts/normalize-screenshots.mjs` 归一化后拷入 datazen-site 的
+  `assets/screenshots/`；演示视频的 16:9 截图集写入其
+  `assets/screenshots-video/`（该仓库 gitignore，不提交），再由该仓库的
+  `scripts/build-demo-video.mjs` 合成。
+- README 与本仓库文档引用的截图 URL 一律走新仓库 raw 链接；素材更新后
+  链接路径不变（`assets/...`），直接 push 新仓库即可生效。
 
-1. 打开 https://github.com/flyxl/datazen/settings/pages  
-2. **Build and deployment** → **Source**: `GitHub Actions`  
-3. 重新运行 Actions 中的 **Deploy GitHub Pages**（或再 push 一次 `site/`）
+## 发布机制
 
-### 用 CLI 启用（公开库或 Pro 账户）
-
-```bash
-gh api -X POST repos/flyxl/datazen/pages -f build_type=workflow
-```
-
-私有免费库会返回 422，需先按上表方案 A 或 B 处理。
-
-## 第三步：确认部署成功
-
-1. **Actions**: https://github.com/flyxl/datazen/actions → “Deploy GitHub Pages” 为绿色  
-2. **Settings → Pages**: 显示  
-   `Your site is live at https://flyxl.github.io/datazen/`  
-3. 浏览器打开该 URL，检查:
-   - [ ] 英文首页标题与 Download / GitHub / Contact 按钮；导航显示 `中` 语言切换
-   - [ ] https://flyxl.github.io/datazen/zh/ 中文首页；导航显示 `EN`
-   - [ ] 各子页（features、ai、charts 等）语言切换可往返
-   - [ ] 截图与 macOS `xattr` 提示块
-   - [ ] View Source 可见 canonical / hreflang（非 JS 注入）
-
-本地结构校验（可选）:
-
-```bash
-node scripts/check-site-seo.mjs
-```
-
-## 本地预览（推送前）
-
-在仓库根目录:
-
-```bash
-cd site && python3 -m http.server 8765
-```
-
-访问:
-
-- http://127.0.0.1:8765/index.html — 英文；导航 `中`
-- http://127.0.0.1:8765/zh/index.html — 中文；导航 `EN`
-
-（本地无 `/datazen` 前缀；相对链接与 `/zh/` 路径检测仍可用。）
-
-## 常见问题
-
-| 问题 | 处理 |
-|------|------|
-| 404 | 确认 `site/index.html` 存在且工作流成功；等待 1–5 分钟 CDN |
-| 图片 404 | 确认 `site/assets/logo.png` 与 `site/assets/screenshots/` 已提交 |
-| Actions 无权限 | Settings → Actions → General → Workflow permissions 选 **Read and write** |
-| OG 预览不对 | 社交缓存可测 https://www.opengraph.xyz/ |
-
-## README 链接
-
-README 中官网链接指向 `https://flyxl.github.io/datazen/`，Pages 上线后即可点击验证。
+`datazen-site` 仓库的 `pages.yml` 在 push 到 `main` 时以整仓为 artifact
+部署 GitHub Pages；其 `ci.yml` 在每次 push / PR 时运行
+`scripts/check-site-seo.mjs`。本仓库的 `pages.yml` 已删除，本仓库不再
+启用 Pages。

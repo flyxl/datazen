@@ -34,7 +34,7 @@ DataZen 会检测到你粘贴的内容，自动识别这是一组值，然后将
 SELECT * FROM _blog_employee WHERE name IN ('张三', '李四', '王五', '赵六', '钱七');
 ```
 
-![Paste-as-IN](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-paste-as-in.png)
+![Paste-as-IN](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-paste-as-in.png)
 
 不需要你手动加引号，不需要你手动加逗号。粘贴就完事了。
 
@@ -73,9 +73,9 @@ SELECT _blog_employee.name | FROM _blog_employee
 
 DataZen 的参数绑定面板改变了这个体验。当你在编辑器中写下带有参数占位符的 SQL 时，编辑器会自动提取所有参数，在编辑器下方弹出一个参数绑定面板：
 
-![参数绑定面板 — 位置参数 $1 $2 $3](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params.png)
+![参数绑定面板 — 位置参数 $1 $2 $3](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params.png)
 
-![参数绑定面板 — 命名参数 :emp_name](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params-named.png)
+![参数绑定面板 — 命名参数 :emp_name](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params-named.png)
 
 这个面板会显示：
 
@@ -95,7 +95,7 @@ DataZen 内置了 SQL Guard 安全拦截机制，专门针对那些可能造成�
 
 在 DataZen 中，当你尝试执行一条没有 WHERE 条件的 UPDATE 或 DELETE 时，SQL Guard 会自动拦截并弹出警告：
 
-![SQL Guard 拦截](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-sql-guard-danger.png)
+![SQL Guard 拦截](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-sql-guard-danger.png)
 
 警告会告诉你：
 
@@ -117,4 +117,4 @@ SQL 编辑器不只是一个文本框。DataZen 通过智能粘贴、拖拽插�
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

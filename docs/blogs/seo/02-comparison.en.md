@@ -139,4 +139,4 @@ If you haven't tried it yet, spend 5 minutes to download and experience it. Comp
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

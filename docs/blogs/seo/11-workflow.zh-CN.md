@@ -60,7 +60,7 @@ steps:
     sql: "SELECT order_id, channel, sent_at, status AS notify_status FROM notifications WHERE order_id = '{{order_id}}' AND type = 'shipping'"
 ```
 
-![跨库操作示意](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-cross-db.png)
+![跨库操作示意](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-cross-db.png)
 
 一个命令，五个数据库的结果全部拿到。你不需要登录五个不同的数据库客户端，不需要在脑子里拼凑结果——Workflow 引擎替你搞定连接管理、执行调度、结果汇总。
 
@@ -275,7 +275,7 @@ steps:
 
 不习惯写 YAML？DataZen 提供了可视化 Workflow 编辑器，让你用拖拽的方式构建工作流。
 
-![Workflow 编辑器](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-editor.png)
+![Workflow 编辑器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-editor.png)
 
 在编辑器中：
 
@@ -286,7 +286,7 @@ steps:
 
 编辑器会自动生成对应的 YAML 文件，你也可以在 YAML 和可视化之间切换——选择你最舒服的方式。
 
-![Workflow 执行界面](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-execution.png)
+![Workflow 执行界面](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-execution.png)
 
 执行 Workflow 时，GUI 会实时展示每个步骤的执行状态、耗时和结果。哪一步出错了、哪一步耗时异常，一目了然。
 
@@ -302,4 +302,4 @@ DataZen 的 Workflow 把这个过程变成了一个 YAML 文件——定义一�
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

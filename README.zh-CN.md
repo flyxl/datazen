@@ -1,5 +1,5 @@
 <div align="center">
-<img src="site/assets/logo.png" width="96" alt="DataZen" />
+<img src="https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/logo.png" width="96" alt="DataZen" />
 
 # DataZen
 
@@ -11,10 +11,10 @@
 [![License](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=flat-square)](#安装)
 
-[下载](https://flyxl.github.io/datazen/zh/download.html) · [官网](https://flyxl.github.io/datazen/zh/) · [English](README.md) · [使用手册](https://flyxl.github.io/datazen/zh/manual.html) · [贡献指南](CONTRIBUTING.md)
+[下载](https://flyxl.github.io/datazen-site/zh/download.html) · [官网](https://flyxl.github.io/datazen-site/zh/) · [English](README.md) · [使用手册](https://flyxl.github.io/datazen-site/zh/manual.html) · [贡献指南](CONTRIBUTING.md)
 </div>
 
-<video src="site/assets/video/demo-recording.mp4" controls width="100%" poster="site/assets/video/demo-poster.png"></video>
+<video src="https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/video/demo-recording.mp4" controls width="100%" poster="https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/video/demo-poster.png"></video>
 
 <p align="center">
   <b>17 个数据库驱动</b> · <b>10 种界面语言</b> · <b>MCP Server 与 Client</b> · <b>无需账号、不依赖云端</b> · <b>macOS · Windows · Linux</b>
@@ -44,7 +44,7 @@
 
 ## 三分钟开始使用
 
-1. [下载 DataZen](https://flyxl.github.io/datazen/zh/download.html)，安装对应你平台的安装包。
+1. [下载 DataZen](https://flyxl.github.io/datazen-site/zh/download.html)，安装对应你平台的安装包。
 2. 打开一个本地 SQLite 文件，或新建 PostgreSQL、MySQL/MariaDB、Redis 连接。
 3. 浏览 Schema，跑一条查询——或者让 AI 写一条——然后把结果一键切成图表。
 
@@ -72,53 +72,53 @@
 | **格式化 SQL** | 一键统一格式 |
 | **流式结果** | 结果随数据库产出逐行到达，不必等全量返回 |
 
-![SQL 编辑器](site/assets/screenshots/17-sql-editor.png)
+![SQL 编辑器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/17-sql-editor.png)
 
 **只执行你真正想执行的那条语句。** 选定执行策略，并让 DataZen 在危险语句执行前拦下它。
 
-![SQL 安全门网](site/assets/screenshots/30-sql-editor-danger-guard.png)
+![SQL 安全门网](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/30-sql-editor-danger-guard.png)
 
 ### 可视化构建查询——或者让 AI 写
 
 更想拖拽表来完成？可视化查询构建器提供子句列表、字段选择弹窗，以及可以连线成 JOIN 的画布。外键可以从元数据推断，且这一份推断结果由构建器、编辑器与 ER 图共用同一个开关。
 
-![可视化查询构建器](site/assets/screenshots/14-query-builder.png)
+![可视化查询构建器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/14-query-builder.png)
 
 而当你更想描述结果而不是查询本身，就用自然语言把它写下来。提问所依据的是你**已经连上的那份 Schema**——真实的表名与字段名，不是猜的——SQL 会流式写回编辑器，运行之前你可以随意修改。
 
-![自然语言生成 SQL，基于已连接的 Schema 作答](site/assets/screenshots/03-ai-nl2sql.png)
+![自然语言生成 SQL，基于已连接的 Schema 作答](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/03-ai-nl2sql.png)
 
 ### 查询报错时，问出真正错在哪
 
 数据库的报错很少把话说清楚。DataZen 会把错误与 Schema 结合，说明原因并给出可直接执行的修正 SQL。
 
-![AI 错误诊断](site/assets/screenshots/05-ai-diagnosis.png)
+![AI 错误诊断](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/05-ai-diagnosis.png)
 
 执行计划也是同样的处理：先读懂计划，再让 AI 指出代价高昂的扫描和背后缺失的索引。
 
-![AI EXPLAIN 分析](site/assets/screenshots/06-ai-explain.png)
+![AI EXPLAIN 分析](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/06-ai-explain.png)
 
 AI 侧边栏还可以进行懂 Schema 的对话：接着追问、拿到修正后的 SQL，再一键推回编辑器，成为可继续编辑的代码。
 
-![懂 Schema 的 AI 对话，以及它产出的 SQL](site/assets/screenshots/07-ai-chat.png)
+![懂 Schema 的 AI 对话，以及它产出的 SQL](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/07-ai-chat.png)
 
 AI 是可选的，配置权在你：OpenAI、Anthropic、DeepSeek、Ollama（全本地模型），或任何 OpenAI 兼容端点。严格出网模式默认开启，生成中的任务随时可取消。
 
-![AI 设置](site/assets/screenshots/09-ai-more.png)
+![AI 设置](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/09-ai-more.png)
 
 ### 把结果变成图表，再把图表变成监控
 
 想看懂一份结果集，不该先导出到 Excel。DataZen 会从列结构推断出合适的图表，表格与图表之间可以随时切换。
 
-![图表类型](site/assets/screenshots/10-chart-types.png)
+![图表类型](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/10-chart-types.png)
 
 支持折线、柱状、饼图、散点、面积图，可做聚合与分组，并支持 PNG/SVG 导出。
 
-![图表导出](site/assets/screenshots/11-chart-export.png)
+![图表导出](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/11-chart-export.png)
 
 **Ops Dashboard** 更进一步：一块由图表组件组成的画布，每个组件绑定 SQL，按间隔后台刷新，保留运行历史，并在越过阈值时触发桌面通知或 webhook 告警。
 
-![Ops Dashboard](site/assets/screenshots/21-dashboard.png)
+![Ops Dashboard](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/21-dashboard.png)
 
 ### 带着可读的方案搬数据
 
@@ -129,16 +129,16 @@ AI 是可选的，配置权在你：OpenAI、Anthropic、DeepSeek、Ollama（全
 - **数据传输**——通过映射与预览流程在异构数据库系统之间迁移结构与数据，含外键顺序感知与能力门控。
 - **结构比对**——比较两个结构，产出可先审查再应用 DDL 的部署计划。
 
-![数据同步](site/assets/screenshots/26-data-sync-en.png)
-![结构比对](site/assets/screenshots/27-schema-diff-en.png)
-![数据传输](site/assets/screenshots/28-data-transfer-en.png)
+![数据同步](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/26-data-sync-en.png)
+![结构比对](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/27-schema-diff-en.png)
+![数据传输](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/28-data-transfer-en.png)
 
 ### 把手工重复的部分交给自动化
 
 Workflow 用 YAML 描述数据库操作：查询、驱动命令、AI 步骤、条件、循环、合并与迁移。每个步骤都可以指定自己的连接与目标库，因此一个 Workflow 可以从 PostgreSQL 读订单、从 MySQL 取物流，再让 AI 汇总结果。
 
-![Workflow 编辑器](site/assets/screenshots/04-workflow.png)
-![跨库 Workflow](site/assets/screenshots/12-workflow-crossdb.png)
+![Workflow 编辑器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/04-workflow.png)
+![跨库 Workflow](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/12-workflow-crossdb.png)
 
 Workflow 可以从原生 UI、浏览器、AI 侧边栏或 MCP 启动，也可以由 AI 生成——还有间隔调度器负责定时备份与自动化任务。各入口共用同一套执行 runtime，无论从哪里启动，行为完全一致。
 
@@ -146,14 +146,14 @@ Workflow 可以从原生 UI、浏览器、AI 侧边栏或 MCP 启动，也可以
 
 Redis 在这里不是二等公民。按命名空间树或扁平列表浏览 Key，SCAN 游标保持当前位置，按类型过滤，查看 `MEMORY USAGE`，并以正确的 `KEEPTTL` 与 `EXPIREAT` 语义编辑值。压缩值（gzip、zlib、raw deflate、base64）会被解码查看，JSON 自动格式化。
 
-![Redis 键浏览器](site/assets/screenshots/15-redis.png)
-![Redis 控制台工作台](site/assets/screenshots/35-redis-workbench.png)
+![Redis 键浏览器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/15-redis.png)
+![Redis 控制台工作台](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/35-redis-workbench.png)
 
 Console、Slowlog、Pub/Sub 与实时 MONITOR 面板并排就位，Console 命令采用 fail-closed 的危险分类，并在适用时感知集群与哨兵模式。
 
 ### 看见数据的形状
 
-![ER 图](site/assets/screenshots/16-er.png)
+![ER 图](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/16-er.png)
 
 ### 连上无法直连的数据库
 
@@ -180,7 +180,7 @@ DataZen 既是 **MCP Server**，也是 **MCP Client**。
 - 只读连接、SQL 安全门网与显式执行策略，让误操作的语句不至于造成破坏。
 - Workspace App 运行在沙箱中；主题是纯静态资源，不执行任何代码。
 
-![安全](site/assets/screenshots/20-security.png)
+![安全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/20-security.png)
 
 ## 为扩展而生
 
@@ -211,7 +211,7 @@ DataZen 把应用与所有数据库相关、所有展现相关的东西彻底分
 - **Workspace App** 是沙箱全屏应用，为工作区贡献页面与主题。
 - **`@datazen/ui`** 是宿主与插件共用的设计系统。
 
-![Workspace App](site/assets/screenshots/22-wapps.png)
+![Workspace App](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/22-wapps.png)
 
 ### 编写你自己的驱动
 
@@ -259,7 +259,7 @@ English、简体中文、繁體中文、日本語、한국어、Deutsch、Españ
 
 ## 安装
 
-从 **[下载 DataZen](https://flyxl.github.io/datazen/zh/download.html)** 获取对应平台的安装包，或直接浏览 **[GitHub Releases](https://github.com/flyxl/datazen/releases)**。
+从 **[下载 DataZen](https://flyxl.github.io/datazen-site/zh/download.html)** 获取对应平台的安装包，或直接浏览 **[GitHub Releases](https://github.com/flyxl/datazen/releases)**。
 
 | 平台 | 安装包 |
 |---|---|
@@ -291,7 +291,7 @@ pnpm build
 
 ## 文档
 
-- [官网](https://flyxl.github.io/datazen/zh/) · [使用手册 (ZH)](https://flyxl.github.io/datazen/zh/manual.html) · [User Manual (EN)](https://flyxl.github.io/datazen/manual.html)
+- [官网](https://flyxl.github.io/datazen-site/zh/) · [使用手册 (ZH)](https://flyxl.github.io/datazen-site/zh/manual.html) · [User Manual (EN)](https://flyxl.github.io/datazen-site/manual.html)
 - [功能指南](docs/features/) · [架构文档](docs/architecture/README.md) · [开发与发布文档](docs/development/)
 - [Workflow 指南](docs/features/workflow-guide.zh-CN.md) · [可视化查询构建器](docs/features/query-builder.md) · [Ops Dashboard](docs/features/ops-dashboard-guide.zh-CN.md) · [结构比对部署](docs/features/schema-diff-deploy.md) · [隧道指南](docs/features/tunnel-guide.zh-CN.md)
 - [独立驱动开发（中文）](docs/development/independent-driver-development.zh-CN.md) · [English](docs/development/independent-driver-development.en.md)

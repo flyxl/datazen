@@ -2,11 +2,11 @@
 
 > 标签：`开源` `数据库工具` `Rust` `Tauri` `AI` `NL2SQL` `MCP` `平替 Navicat / DBeaver`
 >
-> 官网：https://flyxl.github.io/datazen/ · 源码：https://github.com/flyxl/datazen · 下载：https://flyxl.github.io/datazen/download.html
+> 官网：https://flyxl.github.io/datazen-site/ · 源码：https://github.com/flyxl/datazen · 下载：https://flyxl.github.io/datazen-site/download.html
 >
 > 本文基于 2026-11-14 发布的 v0.3.0（CHANGELOG：自 v0.2.3 以来 2326 次提交）撰写，所有截图均为当前版本真实界面。
 
-![DataZen v0.3.0 主视觉](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/promo/v030-hero.svg)
+![DataZen v0.3.0 主视觉](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/promo/v030-hero.svg)
 
 ## 前言：数据库客户端的几个老大难
 
@@ -34,7 +34,7 @@ DataZen 基于 **Tauri v2 + Rust + React 18 + TypeScript** 构建（前端不是
 | 隐私 | 无账号 · 无云端 · 无遥测 · 凭据 AES-256-GCM + 系统钥匙串 |
 | 开源协议 | 核心 GPLv3+（驱动/插件/扩展链接例外），`datazen-driver-api` 单独 MIT |
 
-![DataZen 主界面：连接管理，含 MCP Server 接入卡片](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/01-main-window.png)
+![DataZen 主界面：连接管理，含 MCP Server 接入卡片](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/01-main-window.png)
 
 首次启动内置示例 SQLite 库和演示连接，跟着向导 3 分钟就能上手。
 
@@ -46,15 +46,15 @@ DataZen 基于 **Tauri v2 + Rust + React 18 + TypeScript** 构建（前端不是
 
 输入一句中文业务描述，生成的是**针对你当前连接方言**的 SQL，流式回填到编辑器里，你可以先改再执行：
 
-![NL2SQL：基于真实 Schema 生成 SQL](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/03-ai-nl2sql.png)
+![NL2SQL：基于真实 Schema 生成 SQL](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/03-ai-nl2sql.png)
 
 ### 报错一键诊断、EXPLAIN 一键解读
 
 SQL 执行报错时，AI 拿到错误信息和真实 Schema，给出原因和可直接运行的修正 SQL；慢查询贴进来，AI 解读执行计划，指出昂贵扫描和缺失索引：
 
-![AI 错误诊断](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/05-ai-diagnosis.png)
+![AI 错误诊断](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/05-ai-diagnosis.png)
 
-![AI EXPLAIN 分析](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/06-ai-explain.png)
+![AI EXPLAIN 分析](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/06-ai-explain.png)
 
 ### v0.3.0 新增：Ask / Agent 双模式 + AI 记忆
 
@@ -62,7 +62,7 @@ SQL 执行报错时，AI 拿到错误信息和真实 Schema，给出原因和可
 - **Agent 模式**：AI 可以自主调用只读查询与采样工具，多步完成"看结构 → 写查询 → 执行 → 迭代"；未绑定连接时 fail-closed，宁可拒绝也不越权；
 - **AI 记忆**：记住你的表间关系、业务口径和修正偏好，检索注入到对话与 NL2SQL；支持连接笔记和记忆管理 UI，下次提问不用重复交代背景。
 
-![AI 对话侧栏：Schema 感知的多轮对话](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/07-ai-chat.png)
+![AI 对话侧栏：Schema 感知的多轮对话](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/07-ai-chat.png)
 
 ### 模型随便换，数据不外泄
 
@@ -72,7 +72,7 @@ Provider 支持 OpenAI、Anthropic、DeepSeek、**Ollama（全本地）**、任�
 
 这是 DataZen 最与众不同的部分：它不只是"被人用"，还能**被 Agent 用**。
 
-![DataZen Agent 生态：MCP Server / Client、CLI、Agent Skill](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/promo/v030-agents.svg)
+![DataZen Agent 生态：MCP Server / Client、CLI、Agent Skill](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/promo/v030-agents.svg)
 
 ### 作为 MCP Server
 
@@ -125,7 +125,7 @@ datazen agent setup
 - **筛选与分页重做**：逐条 AND/OR 条件、算子按列类型分派（几何/数组/二进制各有正确的算子集）、keyset 分页按驱动能力启用、表头单击三态循环排序；
 - **查询结果直接编辑**：含主键列的查询结果可进入 live 编辑——暂存修改 → 预览 SQL → 显式提交/回滚，一次提交多处修改，Navicat 式体验。
 
-![数据编辑：类型化单元格、筛选、外键跳转](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/18-data-editor.png)
+![数据编辑：类型化单元格、筛选、外键跳转](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/18-data-editor.png)
 
 ## 四、导入导出：XLSX 和 Parquet 都来了
 
@@ -140,7 +140,7 @@ v0.3.0 把导入导出补成了全家桶：
 
 ## 五、SQL 编辑器与查询体验
 
-![SQL 编辑器：Schema 感知补全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/17-sql-editor.png)
+![SQL 编辑器：Schema 感知补全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/17-sql-editor.png)
 
 - **Schema 感知补全**：基于真实表/列元数据，不是关键字联想；悬浮提示、函数签名帮助齐全；
 - **实时 Linter 与 Alt+Enter 快速修复**：写错即提示，一键修；
@@ -152,11 +152,11 @@ v0.3.0 把导入导出补成了全家桶：
 
 不写 SQL 也能查：三区布局，拖拽连线生成 JOIN，外键关系自动推断，随时切回 SQL 视图。
 
-![可视化查询构建器](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/14-query-builder.png)
+![可视化查询构建器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/14-query-builder.png)
 
 ### ER 图与对象浏览
 
-![ER 图](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/16-er.png)
+![ER 图](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/16-er.png)
 
 ## 六、迁移三件套：Schema Diff / Data Sync / Data Transfer
 
@@ -166,30 +166,30 @@ v0.3.0 把导入导出补成了全家桶：
 - **Data Sync**：同族数据库行级同步，大体量比较溢写磁盘、流式执行、稳定读快照、冲突策略显式声明；
 - **Data Transfer**：异构迁移带外键依赖写入排序、检查点续传（断了能接着传）、SQL 文件目标；PostgreSQL 序列身份连续性也照顾到了。
 
-![Schema Diff：依赖 DAG 部署计划](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/27-schema-diff-en.png)
+![Schema Diff：依赖 DAG 部署计划](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/27-schema-diff-en.png)
 
-![Data Sync：行级同步](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/26-data-sync-en.png)
+![Data Sync：行级同步](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/26-data-sync-en.png)
 
-![Data Transfer：异构迁移](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/28-data-transfer-en.png)
+![Data Transfer：异构迁移](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/28-data-transfer-en.png)
 
 三件套共享运行历史与可复用 Profile（AES-GCM 加密），可挂到 Workflow 调度器定时执行。
 
 ## 七、不止 SQL：Redis 工作台、Workflow、看板、隧道
 
-![Redis 工作台](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/35-redis-workbench.png)
+![Redis 工作台](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/35-redis-workbench.png)
 
 - **Redis 工作台**：键树/扁平双模式浏览（SCAN 游标保持位置）、类型过滤、MEMORY USAGE、压缩值解码（gzip/zlib/deflate/base64）、Console 危险命令分类 fail-closed、Slowlog、Pub/Sub、MONITOR、集群与哨兵感知；
 - **YAML Workflow**：把 Query、Command、AI、Condition、ForEach 编排成可复用工作流，从 GUI、MCP 或无头模式运行，可定时调度；
 - **Ops Dashboards**：运营看板定时刷新、阈值告警走桌面通知或 webhook；
 - **数据库隧道**：SSH / HTTP CONNECT / WebSocket 隧道直连内网库，不用额外工具。
 
-![Workflow 编排](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/04-workflow.png)
+![Workflow 编排](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/04-workflow.png)
 
-![Ops Dashboard](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/21-dashboard.png)
+![Ops Dashboard](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/21-dashboard.png)
 
 ## 八、安全与隐私：数据库工具的底线
 
-![安全中心](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/20-security.png)
+![安全中心](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/20-security.png)
 
 - **无账号、无云端、无遥测**：不收集查询、连接与数据；
 - **凭据 AES-256-GCM 加密**：macOS 走登录钥匙串，Windows 走 DPAPI，密钥明文文件默认不落盘；
@@ -233,7 +233,7 @@ v0.3.0 同步交付了服务端半边（`crates/datazen-server`）：axum HTTP �
 | Windows | NSIS `.exe` / 便携 `.zip` |
 | Linux x86_64 | `.deb` / `.rpm` / `.AppImage` |
 
-![新建连接](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/29-new-connection.png)
+![新建连接](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/29-new-connection.png)
 
 - 免费、无需注册账号，自动更新可关闭；
 - **macOS 提示"已损坏"或无法验证开发者**：应用尚未公证，执行 `xattr -cr /Applications/DataZen.app` 或右键 → 打开一次即可；
@@ -290,8 +290,8 @@ DataZen 的差异化不是某一个大功能，而是三件事叠在一起：
 
 **项目归档**
 
-- 官网：https://flyxl.github.io/datazen/
-- 下载：https://flyxl.github.io/datazen/download.html
+- 官网：https://flyxl.github.io/datazen-site/
+- 下载：https://flyxl.github.io/datazen-site/download.html
 - GitHub：https://github.com/flyxl/datazen
 - 架构系列文章：[docs/blogs/README.md](README.md)
 - v0.3.0 完整变更：[CHANGELOG.md](../CHANGELOG.md)

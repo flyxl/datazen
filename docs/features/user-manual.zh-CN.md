@@ -31,7 +31,7 @@
 
 ## 1. 安装与启动
 
-1. 从[官网下载页](https://flyxl.github.io/datazen/download.html)或 [GitHub Releases](https://github.com/flyxl/datazen/releases) 下载安装包：
+1. 从[官网下载页](https://flyxl.github.io/datazen-site/download.html)或 [GitHub Releases](https://github.com/flyxl/datazen/releases) 下载安装包：
 
    | 平台 | 安装包 |
    | --- | --- |

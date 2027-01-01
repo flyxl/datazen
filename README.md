@@ -1,5 +1,5 @@
 <div align="center">
-<img src="site/assets/logo.png" width="96" alt="DataZen" />
+<img src="https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/logo.png" width="96" alt="DataZen" />
 
 # DataZen
 
@@ -11,10 +11,10 @@
 [![License](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=flat-square)](#installation)
 
-[Download](https://flyxl.github.io/datazen/download.html) · [Website](https://flyxl.github.io/datazen/) · [中文](README.zh-CN.md) · [Manual](https://flyxl.github.io/datazen/manual.html) · [Contributing](CONTRIBUTING.md)
+[Download](https://flyxl.github.io/datazen-site/download.html) · [Website](https://flyxl.github.io/datazen-site/) · [中文](README.zh-CN.md) · [Manual](https://flyxl.github.io/datazen-site/manual.html) · [Contributing](CONTRIBUTING.md)
 </div>
 
-<img src="site/assets/video/demo-recording.gif" alt="DataZen demo" width="100%" />
+<img src="https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/video/demo-recording.gif" alt="DataZen demo" width="100%" />
 
 <p align="center">
   <b>17 database drivers</b> · <b>10 interface languages</b> · <b>MCP server &amp; client</b> · <b>No account, no cloud</b> · <b>macOS · Windows · Linux</b>
@@ -44,7 +44,7 @@ Doing real database work usually means stitching together five tools: one to bro
 
 ## Get started in three minutes
 
-1. [Download DataZen](https://flyxl.github.io/datazen/download.html) and install the build for your platform.
+1. [Download DataZen](https://flyxl.github.io/datazen-site/download.html) and install the build for your platform.
 2. Open a local SQLite file, or create a PostgreSQL, MySQL/MariaDB, or Redis connection.
 3. Browse the schema, run a query — or ask AI to write one — then flip the result into a chart.
 
@@ -72,53 +72,53 @@ The editor is not a text box with syntax colors. It reads your live database and
 | **Format SQL** | One-click consistent formatting |
 | **Streaming results** | Rows arrive as the database produces them, not after the full result set |
 
-![SQL editor](site/assets/screenshots/17-sql-editor.png)
+![SQL editor](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/17-sql-editor.png)
 
 **Run only what you mean to run.** Pick an execution strategy, and let DataZen stop dangerous statements before they execute.
 
-![SQL safety guard](site/assets/screenshots/30-sql-editor-danger-guard.png)
+![SQL safety guard](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/30-sql-editor-danger-guard.png)
 
 ### Build queries visually — or let AI write them
 
 Prefer dragging tables together? The visual query builder gives you a clause list, a field picker, and a canvas where you connect columns to form joins. Foreign keys can be inferred from metadata, and that inference is a single setting shared by the builder, the editor, and the ER diagram.
 
-![Visual query builder](site/assets/screenshots/14-query-builder.png)
+![Visual query builder](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/14-query-builder.png)
 
 And when you would rather describe the result than the query, write it in plain language. The prompt is answered against the schema you already have connected — real table and column names, not a guess — and the SQL streams back into the editor where you can edit it before it runs.
 
-![Natural-language SQL, answered against the connected schema](site/assets/screenshots/03-ai-nl2sql.png)
+![Natural-language SQL, answered against the connected schema](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/03-ai-nl2sql.png)
 
 ### When a query fails, ask what actually went wrong
 
 Database errors rarely explain themselves. DataZen combines the error with your schema to tell you the cause and hand you corrected SQL you can run immediately.
 
-![AI error diagnosis](site/assets/screenshots/05-ai-diagnosis.png)
+![AI error diagnosis](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/05-ai-diagnosis.png)
 
 Execution plans get the same treatment: read the plan, then let AI point out the expensive scans and the missing indexes behind them.
 
-![AI EXPLAIN analysis](site/assets/screenshots/06-ai-explain.png)
+![AI EXPLAIN analysis](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/06-ai-explain.png)
 
 The AI sidebar can also hold a schema-aware conversation: ask a follow-up, get corrected SQL, and push it straight into the editor as editable code.
 
-![Schema-aware AI conversation, with the SQL it produced](site/assets/screenshots/07-ai-chat.png)
+![Schema-aware AI conversation, with the SQL it produced](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/07-ai-chat.png)
 
 AI is optional and yours to configure: OpenAI, Anthropic, DeepSeek, Ollama for fully local models, or any OpenAI-compatible endpoint. Strict egress mode is on by default, and you can cancel a running generation at any time.
 
-![AI settings](site/assets/screenshots/09-ai-more.png)
+![AI settings](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/09-ai-more.png)
 
 ### Turn results into charts, and charts into monitoring
 
 You should not have to export to Excel just to understand a result set. DataZen infers a sensible chart from your columns, and you can switch between table and chart freely.
 
-![Chart types](site/assets/screenshots/10-chart-types.png)
+![Chart types](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/10-chart-types.png)
 
 Supported visualizations include line, bar, pie, scatter, and area charts, with aggregation and grouping, and PNG/SVG export.
 
-![Chart export](site/assets/screenshots/11-chart-export.png)
+![Chart export](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/11-chart-export.png)
 
 **Ops Dashboards** take it further: a saved canvas of chart widgets bound to SQL, refreshed on an interval, with run history and threshold alerts that can raise a desktop notification or hit a webhook.
 
-![Ops dashboard](site/assets/screenshots/21-dashboard.png)
+![Ops dashboard](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/21-dashboard.png)
 
 ### Move data with a plan you can read
 
@@ -129,16 +129,16 @@ Data operations are the ones you regret doing casually, so DataZen keeps them ex
 - **Data Transfer** — move structure and data between different database systems through a mapping and preview workflow, with foreign-key-aware ordering and capability gating.
 - **Schema Diff** — compare two structures and produce a DDL deployment plan you inspect before applying.
 
-![Data Sync](site/assets/screenshots/26-data-sync-en.png)
-![Schema Diff](site/assets/screenshots/27-schema-diff-en.png)
-![Data Transfer](site/assets/screenshots/28-data-transfer-en.png)
+![Data Sync](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/26-data-sync-en.png)
+![Schema Diff](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/27-schema-diff-en.png)
+![Data Transfer](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/28-data-transfer-en.png)
 
 ### Automate the parts you keep doing by hand
 
 Workflows describe database operations in YAML: queries, driver commands, AI steps, conditions, loops, merges, and migrations. Each step can target its own connection and database, so one workflow can read orders from PostgreSQL, pull logistics from MySQL, and let AI summarize the combination.
 
-![Workflow editor](site/assets/screenshots/04-workflow.png)
-![Cross-database workflow](site/assets/screenshots/12-workflow-crossdb.png)
+![Workflow editor](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/04-workflow.png)
+![Cross-database workflow](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/12-workflow-crossdb.png)
 
 A workflow can be started from the native UI, browser app, AI sidebar, or MCP — and an interval scheduler runs timed backups and automations for you. These entry points share one execution runtime, so a workflow behaves identically however you start it.
 
@@ -146,14 +146,14 @@ A workflow can be started from the native UI, browser app, AI sidebar, or MCP �
 
 Redis is not a second-class citizen here. Browse keys as a namespace tree or a flat list with SCAN cursors that keep your place, filter by type, inspect `MEMORY USAGE`, and edit values with correct `KEEPTTL` and `EXPIREAT` semantics. Compressed values (gzip, zlib, raw deflate, base64) are decoded for viewing, and JSON is formatted.
 
-![Redis key browser](site/assets/screenshots/15-redis.png)
-![Redis console workbench](site/assets/screenshots/35-redis-workbench.png)
+![Redis key browser](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/15-redis.png)
+![Redis console workbench](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/35-redis-workbench.png)
 
 Console, Slowlog, Pub/Sub, and a live MONITOR panel sit alongside, with a fail-closed danger classification for console commands and cluster/sentinel awareness where it applies.
 
 ### See the shape of your data
 
-![ER diagram](site/assets/screenshots/16-er.png)
+![ER diagram](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/16-er.png)
 
 ### Reach databases that are not directly reachable
 
@@ -180,7 +180,7 @@ DataZen is both an **MCP Server** and an **MCP Client**.
 - Read-only connections, a SQL safety gate, and explicit execution modes keep a stray statement from doing damage.
 - Workspace Apps run sandboxed; themes are static assets with no code execution.
 
-![Security](site/assets/screenshots/20-security.png)
+![Security](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/20-security.png)
 
 ## Extensible by design
 
@@ -211,7 +211,7 @@ DataZen separates the application from everything database-specific, and from ev
 - **Workspace Apps** are sandboxed full-screen applications that contribute pages and themes to the workspace.
 - **`@datazen/ui`** is the shared design system both the host and plugins build on.
 
-![Workspace Apps](site/assets/screenshots/22-wapps.png)
+![Workspace Apps](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/22-wapps.png)
 
 ### Writing your own driver
 
@@ -259,7 +259,7 @@ English, 简体中文, 繁體中文, 日本語, 한국어, Deutsch, Español, Fr
 
 ## Installation
 
-Get the platform-matched installer from **[Download DataZen](https://flyxl.github.io/datazen/download.html)**, or browse **[GitHub Releases](https://github.com/flyxl/datazen/releases)**.
+Get the platform-matched installer from **[Download DataZen](https://flyxl.github.io/datazen-site/download.html)**, or browse **[GitHub Releases](https://github.com/flyxl/datazen/releases)**.
 
 | Platform | Package |
 |---|---|
@@ -291,7 +291,7 @@ The desktop release builds `datazen-native` from the Rune UI and Rust host. The 
 
 ## Documentation
 
-- [Project website](https://flyxl.github.io/datazen/) · [User Manual (EN)](https://flyxl.github.io/datazen/manual.html) · [使用手册 (ZH)](https://flyxl.github.io/datazen/zh/manual.html)
+- [Project website](https://flyxl.github.io/datazen-site/) · [User Manual (EN)](https://flyxl.github.io/datazen-site/manual.html) · [使用手册 (ZH)](https://flyxl.github.io/datazen-site/zh/manual.html)
 - [Feature guides](docs/features/) · [Architecture docs](docs/architecture/README.md) · [Development & release docs](docs/development/)
 - [Workflow guide](docs/features/workflow-guide.en.md) · [Visual query builder](docs/features/query-builder.md) · [Ops Dashboards](docs/features/ops-dashboard-guide.en.md) · [Schema Diff deploy](docs/features/schema-diff-deploy.md) · [Tunnel guide](docs/features/tunnel-guide.zh-CN.md)
 - [Independent Driver Development](docs/development/independent-driver-development.en.md) · [中文](docs/development/independent-driver-development.zh-CN.md)

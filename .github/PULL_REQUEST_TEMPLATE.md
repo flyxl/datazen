@@ -9,7 +9,6 @@
 - [ ] `pnpm test:unit`
 - [ ] `RUST_MIN_STACK=16777216 cargo test -p datazen-rune-host --lib`
 - [ ] `cargo test -p datazen --features ai --lib`
-- [ ] `node scripts/check-site-seo.mjs`
 - [ ] Manual / E2E checks (describe, if applicable):
 
 ## Checklist

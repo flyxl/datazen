@@ -45,7 +45,7 @@ WHERE t.status = 'active';
 
 In this statement, `nonexistent_column` doesn't exist in the `_blog_employee` table, and `_nonexistent_table` is a table that doesn't exist. In a traditional SQL client, you'd only discover these errors after execution. In DataZen, the squiggly underlines appear the moment you type these names, telling you they can't be found in the database.
 
-![Unknown table or column names](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-unknown-table-column.png)
+![Unknown table or column names](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-unknown-table-column.png)
 
 ### Type Mismatches
 
@@ -61,7 +61,7 @@ SELECT name, email WHERE is_active = true;
 
 Assuming `salary` is a NUMERIC type, comparing it with the string `'not_a_number'` is semantically incorrect. DataZen's real-time diagnostics detects this type of mismatch and flags it with squiggly underlines. Statements missing the `FROM` keyword are also marked as syntax errors.
 
-![Type mismatch](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-type-mismatch.png)
+![Type mismatch](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-type-mismatch.png)
 
 ### Potential Performance Issues
 
@@ -79,7 +79,7 @@ These two statements will update or delete **every** row in the table. If your t
 
 DataZen's real-time diagnostics issues warnings for these "dangerous operations," flagging them with squiggly underlines. Even if you're certain you want to perform a full-table update, this warning gives you a chance to double-check — what if the WHERE clause was accidentally omitted?
 
-![Potential performance issues](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-dangerous-operation.png)
+![Potential performance issues](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-dangerous-operation.png)
 
 ### Syntax Errors
 
@@ -123,4 +123,4 @@ Unknown table names, typos, type mismatches, dangerous operations — all of the
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)

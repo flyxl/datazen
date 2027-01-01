@@ -59,7 +59,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 scripts/ci_scope.py
 
-  # ── 前端段：pnpm → codegen → typecheck → 守卫 → 单测 → site 检查 ──
+  # ── 前端段：pnpm → codegen → typecheck → 守卫 → 单测 ──
   # 与 rust job 并行：两者互不依赖（Rust 段不消费 typecheck/单测产物，
   # 前端段不消费 cargo 产物），墙钟时间 = max(前端, Rust) 而非两者之和。
   frontend:
@@ -69,7 +69,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 全量历史：site SEO/i18n 检查要用 base sha / event.before 做 diff。
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -152,7 +151,7 @@ jobs:
       # Path 驱动 UI 单测（AGENTS.md「驱动测试落点」表）。宿主单测不碰
       # crates/drivers，所以 `pnpm test:unit` 从不收集这些用例；不单独跑一步
       # 就没有任何合并门禁执行它们。放在 codegen（`pretest:unit` 产生的
-      # generated.ts）之后、site 检查之前，避开 rust job 里 resolve-drivers 那段。
+      # generated.ts）之后，避开 rust job 里 resolve-drivers 那段。
       - name: Driver UI unit tests
         run: pnpm test:unit:drivers
       # The step above only ever judges `basic`, because that is what
@@ -211,24 +210,6 @@ jobs:
       - name: Frontend unit tests (all path drivers)
         run: pnpm test:unit:driver-set
 
-      - name: Check site changes
-        id: site-changes
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE="${{ github.event.pull_request.base.sha }}"
-          else
-            BASE="${{ github.event.before }}"
-          fi
-          if git diff --name-only "$BASE" HEAD 2>/dev/null | grep -q '^site/'; then
-            echo "site_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "site_changed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Site SEO/i18n checks
-        if: steps.site-changes.outputs.site_changed == 'true'
-        run: node scripts/check-site-seo.mjs
-
   # ── Rust 段：工具链 → 系统依赖 → rust-cache → 驱动注入 → cargo 测试 ──
   rust:
     needs: [detect-changes]
@@ -247,8 +228,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
 
     steps:
-      # 浅克隆即可：basic 预设全是 path 驱动，resolve-drivers 不做 git fetch；
-      # 需要全量历史的 site diff 只在 frontend job。
+      # 浅克隆即可：basic 预设全是 path 驱动，resolve-drivers 不做 git fetch。
       - uses: actions/checkout@v5
         with:
           submodules: recursive

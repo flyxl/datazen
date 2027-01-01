@@ -46,11 +46,11 @@ pnpm test:unit || fail "test:unit"
 pnpm test:unit:drivers || fail "test:unit:drivers"
 pnpm test:unit:driver-set || fail "test:unit:driver-set"
 
-if [ "${CI_LOCAL_SITE:-0}" = "1" ]; then
-  step "Run site SEO checks"
-  node scripts/check-site-seo.mjs || fail "check-site-seo"
+if [ -d ../datazen-site/scripts ]; then
+  step "Run site SEO checks (../datazen-site)"
+  (cd ../datazen-site && node scripts/check-site-seo.mjs) || fail "check-site-seo"
 else
-  step "Skip site SEO checks (set CI_LOCAL_SITE=1 to force)"
+  step "Skip site SEO checks (no sibling ../datazen-site checkout)"
 fi
 
 if [ "${CI_LOCAL_SKIP_CARGO:-0}" = "1" ]; then

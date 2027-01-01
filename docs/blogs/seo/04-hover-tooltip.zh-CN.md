@@ -32,7 +32,7 @@ DataZen 的方案是：**让你不用离开编辑器，就能看到 Schema 的�
 
 在 DataZen 的 SQL 编辑器中，当你把鼠标悬停在一个表名或表别名上时，编辑器会自动弹出一个 Schema 悬浮卡片。
 
-![表结构悬浮卡片](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-tooltip.png)
+![表结构悬浮卡片](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-tooltip.png)
 
 这张卡片包含的信息比你想象的要丰富：
 
@@ -60,7 +60,7 @@ DataZen 的方案是：**让你不用离开编辑器，就能看到 Schema 的�
 
 DataZen 的悬浮卡片支持同时显示多个。你可以把鼠标依次悬停在 JOIN 的每张表上，快速对比各表的列名和类型，确认关联条件是否正确。
 
-![多表同时悬停对比](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-multi-table.png)
+![多表同时悬停对比](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-multi-table.png)
 
 举个例子：你在写 `_blog_employee` JOIN `_blog_dept` JOIN `_blog_emp_project` 的查询。把鼠标悬停在 `_blog_employee` 上看看它有哪些外键，再移到 `_blog_dept` 上确认部门表的主键字段名，然后移到 `_blog_emp_project` 上确认关联字段。整个过程不需要移动光标，不需要切换面板，不需要打断思路。
 
@@ -100,6 +100,6 @@ DataZen 的悬浮卡片和快捷跳转，把"查看 Schema 信息"这个辅助�
 
 下次写多表 JOIN 时，试试在 DataZen 的 SQL 编辑器里悬停表名看看——你会发现，原来确认一个字段名可以这么快。
 
-👉 [下载 DataZen](https://flyxl.github.io/datazen/)，体验不离开编辑器就能查看完整 Schema 的流畅工作流。
+👉 [下载 DataZen](https://flyxl.github.io/datazen-site/)，体验不离开编辑器就能查看完整 Schema 的流畅工作流。
 
 📦 源码开放在 [GitHub](https://github.com/flyxl/datazen)，欢迎 Star 和反馈。
