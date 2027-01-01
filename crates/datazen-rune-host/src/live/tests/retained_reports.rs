@@ -234,36 +234,56 @@ fn integer_table_archived_display_outlives_run_authority() {
 }
 
 #[cfg(target_os = "linux")]
+fn report_click(rt: &mut rune::Runtime<datazen_ui::AppState>, key: &str) {
+    for _ in 0..24 {
+        rt.frame(1.0 / 60.0);
+    }
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+#[cfg(target_os = "linux")]
+fn report_wait(rt: &mut rune::Runtime<datazen_ui::AppState>, key: &str) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while rt.find(key).is_none() {
+        rt.frame(1.0 / 60.0);
+        assert!(std::time::Instant::now() < end, "unmounted result {key}");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn report_history_files(dir: &std::path::Path) -> [Option<Vec<u8>>; 3] {
+    [
+        "query-history.json",
+        "workflow-run-history.json",
+        "workflows.json",
+    ]
+    .map(|name| match std::fs::read(dir.join(name)) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("fixture read failed: {e}"),
+    })
+}
+
+#[cfg(all(target_os = "linux", not(feature = "native-legacy-dashboard-report")))]
+mod manual_policy_tests;
+
+#[cfg(target_os = "linux")]
 #[test]
 fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
     use crate::startup_diagnostics_consent::{DefaultProfile, ProfileAnchor};
-    use datazen_ui::{app_poll, view, AppState};
+    use datazen_ui::{AppState, app_poll, view};
     use rune::{Env, Runtime};
     use std::os::unix::fs::PermissionsExt;
-    fn click(rt: &mut Runtime<AppState>, key: &str) {
-        for _ in 0..24 {
-            rt.frame(1.0 / 60.0);
-        }
-        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("unmounted {key}"));
-        rt.pointer_move(x, y);
-        rt.frame(1.0 / 60.0);
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for _ in 0..8 {
-            rt.frame(1.0 / 60.0);
-        }
-    }
-    fn wait(rt: &mut Runtime<AppState>, key: &str) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while rt.find(key).is_none() {
-            rt.frame(1.0 / 60.0);
-            assert!(std::time::Instant::now() < end, "unmounted result {key}");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        for _ in 0..8 {
-            rt.frame(1.0 / 60.0);
-        }
-    }
     for size in [(960.0, 640.0), (1440.0, 900.0)] {
         let scratch = tempfile::tempdir().unwrap();
         let base = scratch.path().canonicalize().unwrap();
@@ -335,7 +355,9 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
         );
         rt.state.desktop = Box::new(adapter);
         rt.poll = Some(app_poll);
-        click(&mut rt, "rail-dashboards");
+        let bars_generation_before = rt.state.widget_bars_generation;
+        let history_before_mount = report_history_files(&dir);
+        report_click(&mut rt, "rail-dashboards");
         let selected = format!("dashboard-legacy-run-{id}");
         let other = format!("dashboard-legacy-run-{sibling}");
         if opt_in {
@@ -345,39 +367,26 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             // A real selected card (two deliberately share a title) opens the
             // title-only drawer. Cancel must not trigger Test/Run or write history.
             let edit = format!("dashboard-widget-title-edit-{selected_widget}");
-            let history = || {
-                [
-                    "query-history.json",
-                    "workflow-run-history.json",
-                    "workflows.json",
-                ]
-                .map(|name| match std::fs::read(dir.join(name)) {
-                    Ok(bytes) => Some(bytes),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => panic!("fixture read failed: {e}"),
-                })
-            };
-            let history_before = history();
-            click(&mut rt, &edit);
-            wait(&mut rt, "dashboard-widget-title-input");
-            click(&mut rt, "dashboard-widget-title-cancel");
+            let history_before = report_history_files(&dir);
+            report_click(&mut rt, &edit);
+            report_wait(&mut rt, "dashboard-widget-title-input");
+            report_click(&mut rt, "dashboard-widget-title-cancel");
             assert!(rt.find("dashboard-widget-title-input").is_none());
             assert!(rt.find(&format!("{selected}-idle")).is_some());
             assert!(rt.find(&format!("{other}-idle")).is_some());
-            assert_eq!(history(), history_before);
+            assert_eq!(report_history_files(&dir), history_before);
             assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board);
             assert_eq!(std::fs::read(&db).unwrap(), original);
-            click(&mut rt, &edit);
-            wait(&mut rt, "dashboard-widget-title-input");
+            report_click(&mut rt, &edit);
+            report_wait(&mut rt, "dashboard-widget-title-input");
             rt.ime(rune::Ime::Commit("Renamed proof".into()));
             for _ in 0..8 {
                 rt.frame(1.0 / 60.0);
             }
-            click(&mut rt, "dashboard-widget-title-save");
+            report_click(&mut rt, "dashboard-widget-title-save");
             assert!(rt.find("dashboard-widget-title-input").is_none());
             let edited_board_bytes = std::fs::read(dir.join("dashboards.json")).unwrap();
-            let edited: serde_json::Value =
-                serde_json::from_slice(&edited_board_bytes).unwrap();
+            let edited: serde_json::Value = serde_json::from_slice(&edited_board_bytes).unwrap();
             let prior: serde_json::Value = serde_json::from_slice(&board).unwrap();
             let updated = edited["widgets"].as_array().unwrap();
             let mut title = String::new();
@@ -397,16 +406,17 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
                 }
             }
             assert!(!title.is_empty());
-            assert!(rt
-                .elements()
-                .iter()
-                .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str())));
-            assert_eq!(history(), history_before);
+            assert!(
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str()))
+            );
+            assert_eq!(report_history_files(&dir), history_before);
             assert_eq!(std::fs::read(&db).unwrap(), original);
             assert!(rt.find(&format!("{selected}-idle")).is_some());
             assert!(rt.find(&format!("{other}-idle")).is_some());
-            click(&mut rt, &selected);
-            wait(&mut rt, &format!("{selected}-output-row-3-value"));
+            report_click(&mut rt, &selected);
+            report_wait(&mut rt, &format!("{selected}-output-row-3-value"));
             let els = rt.elements();
             let render = |index: usize, part: &str| {
                 let key = format!("{selected}-output-row-{index}-{part}");
@@ -459,27 +469,62 @@ fn legacy_dashboard_mounted_light_reports_follow_compiled_capability() {
             );
             rt.state.desktop = Box::new(adapter);
             rt.poll = Some(app_poll);
-            click(&mut rt, "rail-dashboards");
+            report_click(&mut rt, "rail-dashboards");
             let mounted = rt.elements();
-            assert!(mounted
-                .iter()
-                .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str())));
-            assert!(mounted
-                .iter()
-                .any(|e| !e.exiting && e.text.as_deref() == Some("Same title")));
+            assert!(
+                mounted
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some(title.as_str()))
+            );
+            assert!(
+                mounted
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some("Same title"))
+            );
             assert!(rt.find(&format!("{selected}-output-rows")).is_none());
-            assert_eq!(history(), history_before);
+            assert_eq!(report_history_files(&dir), history_before);
         } else {
             assert!(
                 rt.find(&selected).is_none(),
                 "ordinary Basic does not enable this opt-in"
             );
-            wait(&mut rt, &format!("widget-chart-{sibling}"));
-            wait(&mut rt, &format!("widget-chart-{id}"));
-            assert!(
-                rt.find(&format!("widget-chart-{id}")).is_some(),
-                "ordinary Basic's old report still functions"
+            let persisted: serde_json::Value = serde_json::from_slice(&board).unwrap();
+            let widgets = persisted["widgets"].as_array().unwrap();
+            assert_eq!(widgets.len(), 2);
+            assert!(widgets.iter().all(|w| w["refreshMode"] == "manual"));
+            // A saved manual chart is not a request to execute SQL on mount.
+            // Check the dispatch generation as well as the mounted idle UI;
+            // absence of a chart alone would not prove that no read began.
+            assert_eq!(rt.state.widget_bars_generation, bars_generation_before);
+            assert!(rt.state.widget_bars.is_empty());
+            for widget in [id, sibling] {
+                assert!(rt.find(&format!("widget-chart-notice-{widget}")).is_some());
+                assert!(rt.find(&format!("widget-chart-{widget}")).is_none());
+            }
+            assert_eq!(report_history_files(&dir), history_before_mount);
+            assert_eq!(std::fs::read(dir.join("dashboards.json")).unwrap(), board);
+            assert_eq!(std::fs::read(&db).unwrap(), original);
+
+            // The ordinary Basic toolbar's actual Refresh All action must still
+            // execute the two saved manual reports, not just show chart shells.
+            report_click(&mut rt, "widget-refresh");
+            report_wait(&mut rt, &format!("widget-chart-{sibling}"));
+            report_wait(&mut rt, &format!("widget-chart-{id}"));
+            let selected_bars = rt.state.widget_bars[&id].bars.as_ref().unwrap();
+            assert_eq!(selected_bars.len(), 4);
+            assert!(selected_bars.contains(&("Same".into(), 2)));
+            assert_eq!(
+                rt.state.widget_bars[&sibling].bars.as_deref(),
+                Some(&[("Sibling".into(), 77)][..])
             );
+            for value in ["Same 2", "Sibling 77"] {
+                assert!(
+                    rt.elements()
+                        .iter()
+                        .any(|e| { !e.exiting && e.text.as_deref() == Some(value) }),
+                    "actual mounted chart label {value}"
+                );
+            }
         }
         assert_eq!(
             std::fs::read(&db).unwrap(),
