@@ -21,6 +21,34 @@ pub(super) fn card(dark: bool) -> El {
         .border_layout()
 }
 
+/// Common object-list chrome for both transfer destinations. Each mode owns
+/// its selection policy, labels and callbacks; the rows retain stable keys.
+pub(super) fn transfer_object_list(
+    dark: bool,
+    tables: &[String],
+    mut cells: impl FnMut(usize, &String) -> [El; 4],
+) -> El {
+    let c = colors(dark);
+    layout::full_column("data-transfer-table-list")
+        .radius(12.0)
+        .fill(c.surface_alt)
+        .border(1.0, c.edge)
+        .border_layout()
+        .children(tables.iter().enumerate().map(|(index, name)| {
+            let mut row = layout::full_row(format!("data-transfer-table-row-{index}"))
+                .min_h(36.0)
+                .px(12.0)
+                .py(7.0)
+                .gap(8.0)
+                .center_y()
+                .children(cells(index, name));
+            if index + 1 < tables.len() {
+                row = row.border_sides([0.0, 0.0, 1.0, 0.0], c.edge);
+            }
+            row
+        }))
+}
+
 fn step_name(step: MigrationStep) -> &'static str {
     use MigrationStep::*;
     match step {

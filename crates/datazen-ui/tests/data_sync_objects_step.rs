@@ -180,3 +180,65 @@ fn pass_through_callbacks_reach_the_step() {
     );
     assert_eq!(rt.state.transfer_opens, 1);
 }
+
+
+/// Reproduce only the eliminated clone stage; this is not a whole-frame
+/// benchmark. Run explicitly with --ignored --nocapture.
+#[test]
+#[ignore]
+fn receipt_mapping_object_projection_clone_stage() {
+    use std::{hint::black_box, time::Instant};
+
+    let rows: Vec<_> = (0..200)
+        .map(|table_index| DataSyncTableResult {
+            source_table: format!("source_{table_index:03}"),
+            target_table: format!("target_{table_index:03}"),
+            columns: (0..40).map(|index| format!("column_{index:02}")).collect(),
+            column_types: (0..40).map(|_| "VARCHAR(128)".to_owned()).collect(),
+            primary_keys: vec!["column_00".to_owned()],
+            ..Default::default()
+        })
+        .collect();
+    let cloned_bytes = |rows: &Vec<DataSyncTableResult>| {
+        rows.capacity() * std::mem::size_of::<DataSyncTableResult>()
+            + rows
+                .iter()
+                .map(|row| {
+                    row.source_table.capacity()
+                        + row.target_table.capacity()
+                        + [&row.columns, &row.column_types, &row.primary_keys]
+                            .into_iter()
+                            .map(|values| {
+                                values.capacity() * std::mem::size_of::<String>()
+                                    + values.iter().map(String::capacity).sum::<usize>()
+                            })
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    };
+    let mut clone_times = Vec::new();
+    let mut move_times = Vec::new();
+    let mut copied = 0;
+    for _ in 0..31 {
+        // Both paths start with the already-owned projection.
+        let owned = rows.clone();
+        let started = Instant::now();
+        let duplicate = black_box(owned.clone());
+        clone_times.push(started.elapsed());
+        copied = cloned_bytes(&duplicate);
+        assert_eq!(duplicate, owned);
+        let ptr = owned.as_ptr();
+        let started = Instant::now();
+        let moved = black_box(owned);
+        move_times.push(started.elapsed());
+        assert_eq!(moved.as_ptr(), ptr);
+        assert_eq!(moved, rows);
+    }
+    clone_times.sort();
+    move_times.sort();
+    println!(
+        "200x40 mapping clone stage extra selected Vec/String capacity={copied}B -> 0B; clone median={}ns move median={}ns (not frame latency or RSS)",
+        clone_times[15].as_nanos(), move_times[15].as_nanos()
+    );
+    assert!(copied > 0);
+}

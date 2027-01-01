@@ -127,36 +127,36 @@ impl<S: 'static> DataSyncObjectsStep<S> {
 
     /// The mapping panel, `compared=false` (the pre-comparison face), with
     /// every callback wired through.
-    fn mapping_branch(&self) -> El {
+    fn mapping_branch(self) -> El {
         let mut panel = MappingPanel::<S>::new(MappingPanelVm {
-            rows: self.rows.clone(),
-            disabled_tables: self.disabled_tables.clone(),
+            rows: self.rows,
+            disabled_tables: self.disabled_tables,
             compared: false,
             filter_table: None,
         });
-        if let Some(callback) = self.callbacks.on_toggle_disabled.clone() {
+        if let Some(callback) = self.callbacks.on_toggle_disabled {
             panel = panel.on_toggle_disabled(move |s, table| callback(s, table));
         }
-        if let Some(callback) = self.callbacks.on_open_schema_diff.clone() {
+        if let Some(callback) = self.callbacks.on_open_schema_diff {
             panel = panel.on_open_schema_diff(move |s| callback(s));
         }
-        if let Some(callback) = self.callbacks.on_open_schema_diff_tx.clone() {
+        if let Some(callback) = self.callbacks.on_open_schema_diff_tx {
             panel = panel.on_open_schema_diff_tx(move |s, tx| callback(s, tx));
         }
-        if let Some(callback) = self.callbacks.on_open_data_transfer.clone() {
+        if let Some(callback) = self.callbacks.on_open_data_transfer {
             panel = panel.on_open_data_transfer(move |s| callback(s));
         }
-        if let Some(callback) = self.callbacks.on_open_data_transfer_tx.clone() {
+        if let Some(callback) = self.callbacks.on_open_data_transfer_tx {
             panel = panel.on_open_data_transfer_tx(move |s, tx| callback(s, tx));
         }
-        if let Some(callback) = self.callbacks.on_update_source_filter.clone() {
+        if let Some(callback) = self.callbacks.on_update_source_filter {
             panel =
                 panel.on_update_source_filter(move |s, table, filter| callback(s, table, filter));
         }
-        if let Some(callback) = self.callbacks.on_toggle_filter_editor.clone() {
+        if let Some(callback) = self.callbacks.on_toggle_filter_editor {
             panel = panel.on_toggle_filter_editor(move |s, table| callback(s, table));
         }
-        if let Some(editor) = self.scope_editor.clone() {
+        if let Some(editor) = self.scope_editor {
             panel = panel.scope_editor(editor);
         }
         panel.build(self.dark)

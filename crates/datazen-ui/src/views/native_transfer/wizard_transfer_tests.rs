@@ -242,6 +242,58 @@ fn object_step_gates_empty_selection_and_shows_target_and_status_for_real_rows()
 }
 
 #[test]
+fn object_list_modes_keep_geometry_and_distinct_selection_owners() {
+    for size in [MINIMUM, DESIGN] {
+        for dark in [false, true] {
+            let mut db = mount(transfer(Objects), size, dark);
+            let mut file = mount(sql_file(Objects), size, dark);
+            for index in 0..2 {
+                let key = format!("data-transfer-table-row-{index}");
+                let row_db = node(&db, &key).rect;
+                let row_file = node(&file, &key).rect;
+                assert!(row_db[3] >= 36.0 && row_file[3] >= 36.0);
+                assert_eq!(row_db[0], row_file[0]);
+                assert_eq!(row_db[2], row_file[2]);
+                assert_eq!(
+                    node(&db, &format!("data-transfer-table-check-{index}")).label,
+                    node(&file, &format!("data-transfer-table-check-{index}")).label
+                );
+            }
+            let enabled = |state: &AppState, name: &str| {
+                let draft = &state.native_transfer;
+                draft.database_transfer.enabled(
+                    name,
+                    draft.target.catalog.as_ref().unwrap(),
+                    draft.profiles.transfer_options.mode,
+                )
+            };
+            assert!(enabled(&db.state, "t1") && enabled(&db.state, "t2"));
+            click(&mut db, "data-transfer-table-check-0");
+            assert!(!enabled(&db.state, "t1") && enabled(&db.state, "t2"));
+            assert!(db.state.native_transfer.sql_file.table_selected("t1"));
+            click(&mut db, "data-transfer-deselect-all");
+            assert!(!enabled(&db.state, "t1") && !enabled(&db.state, "t2"));
+            assert!(!node(&db, "data-transfer-next").focusable);
+            click(&mut db, "data-transfer-select-all");
+            assert!(enabled(&db.state, "t1") && enabled(&db.state, "t2"));
+            assert!(node(&db, "data-transfer-next").focusable);
+
+            assert!(file.state.native_transfer.sql_file.table_selected("t1"));
+            click(&mut file, "data-transfer-table-check-0");
+            let draft = &file.state.native_transfer;
+            assert!(!draft.sql_file.table_selected("t1"));
+            assert!(draft.sql_file.table_selected("t2"));
+            assert!(enabled(&file.state, "t1"));
+            assert!(node(&file, "data-transfer-next").focusable);
+            click(&mut file, "data-transfer-table-check-1");
+            assert!(!node(&file, "data-transfer-next").focusable);
+            click(&mut file, "data-transfer-table-check-0");
+            assert!(node(&file, "data-transfer-next").focusable);
+        }
+    }
+}
+
+#[test]
 fn a_long_object_list_fits_the_narrow_design_without_horizontal_overflow() {
     let mut s = transfer(Objects);
     s.native_transfer.source.catalog.as_mut().unwrap().tables =

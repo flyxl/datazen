@@ -102,98 +102,80 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
     let file = draft.sql_file.active;
     let selected = source.choice.table.as_deref();
     let target = draft.target.catalog.as_ref();
-    let list = layout::full_column("data-transfer-table-list")
-        .radius(12.0)
-        .fill(c.surface_alt)
-        .border(1.0, c.edge)
-        .border_layout()
-        .children(source.tables.iter().enumerate().map(|(index, table)| {
-            let active = selected == Some(table.as_str());
-            let checked = if file {
-                draft.sql_file.table_selected(table)
-            } else {
-                active && !draft.transfer_object_skipped
-            };
-            let file_name = file.then(|| draft.sql_file.target_for(selected, table));
-            let target_table = if file {
-                file_name.as_deref()
-            } else {
-                target.and_then(|catalog| {
-                    if active {
-                        catalog.choice.table.as_deref()
+    let list = wizard_chrome::transfer_object_list(dark, &source.tables, |index, table| {
+        let active = selected == Some(table.as_str());
+        let checked = if file {
+            draft.sql_file.table_selected(table)
+        } else {
+            active && !draft.transfer_object_skipped
+        };
+        let file_name = file.then(|| draft.sql_file.target_for(selected, table));
+        let target_table = if file {
+            file_name.as_deref()
+        } else {
+            target.and_then(|catalog| {
+                if active {
+                    catalog.choice.table.as_deref()
+                } else {
+                    catalog
+                        .tables
+                        .iter()
+                        .find(|name| *name == table)
+                        .map(String::as_str)
+                }
+            })
+        };
+        let status = if file {
+            "CREATE_NEW"
+        } else if target_table.is_some() {
+            "MATCHED"
+        } else {
+            "UNMAPPED_TARGET"
+        };
+        let choice = TransferChoice {
+            table: Some(table.clone()),
+            ..source.choice.clone()
+        };
+        let next_target = if active || file {
+            None
+        } else {
+            target.zip(target_table).and_then(|(catalog, name)| {
+                (catalog.choice.table.as_deref() != Some(name)).then(|| TransferChoice {
+                    table: Some(name.to_owned()),
+                    ..catalog.choice.clone()
+                })
+            })
+        };
+        [
+            Checkbox::new(format!("data-transfer-table-check-{index}"), checked)
+                .on_toggle(move |state: &mut AppState| {
+                    if file {
+                        let draft = &mut state.native_transfer;
+                        if let (Some(catalog), Some(table)) = (&draft.source.catalog, &choice.table)
+                        {
+                            if catalog.choice.connection_id == choice.connection_id {
+                                draft.sql_file.toggle_table(&catalog.tables, table);
+                            }
+                        }
+                    } else if active {
+                        let draft = &mut state.native_transfer;
+                        draft.transfer_object_skipped = !draft.transfer_object_skipped;
                     } else {
-                        catalog
-                            .tables
-                            .iter()
-                            .find(|name| *name == table)
-                            .map(String::as_str)
+                        state.choose_transfer(TransferSide::Source, choice.clone());
+                        if let Some(target) = &next_target {
+                            state.choose_transfer(TransferSide::Target, target.clone());
+                        }
                     }
                 })
-            };
-            let status = if file {
-                "CREATE_NEW"
-            } else if target_table.is_some() {
-                "MATCHED"
-            } else {
-                "UNMAPPED_TARGET"
-            };
-            let choice = TransferChoice {
-                table: Some(table.clone()),
-                ..source.choice.clone()
-            };
-            let next_target = if active || file {
-                None
-            } else {
-                target.zip(target_table).and_then(|(catalog, name)| {
-                    (catalog.choice.table.as_deref() != Some(name)).then(|| TransferChoice {
-                        table: Some(name.to_owned()),
-                        ..catalog.choice.clone()
-                    })
-                })
-            };
-            let mut entry = layout::full_row(format!("data-transfer-table-row-{index}"))
-                .min_h(36.0)
-                .px(12.0)
-                .py(7.0)
-                .gap(8.0)
-                .center_y()
-                .child(
-                    Checkbox::new(format!("data-transfer-table-check-{index}"), checked)
-                        .on_toggle(move |state: &mut AppState| {
-                            if file {
-                                let draft = &mut state.native_transfer;
-                                if let (Some(catalog), Some(table)) =
-                                    (&draft.source.catalog, &choice.table)
-                                {
-                                    if catalog.choice.connection_id == choice.connection_id {
-                                        draft.sql_file.toggle_table(&catalog.tables, table);
-                                    }
-                                }
-                            } else if active {
-                                let draft = &mut state.native_transfer;
-                                draft.transfer_object_skipped = !draft.transfer_object_skipped;
-                            } else {
-                                state.choose_transfer(TransferSide::Source, choice.clone());
-                                if let Some(target) = &next_target {
-                                    state.choose_transfer(TransferSide::Target, target.clone());
-                                }
-                            }
-                        })
-                        .build(kit(dark))
-                        .label(table.clone()),
-                )
-                .child(mono(table, dark).w(0.0).flex_width().truncate())
-                .child(muted(format!("→ {}", target_table.unwrap_or("—")), dark).truncate())
-                .child(
-                    text(status)
-                        .font(TextStyle::new(11.0, 500.0).lh(16.0))
-                        .color(c.fg_muted),
-                );
-            if index + 1 < source.tables.len() {
-                entry = entry.border_sides([0.0, 0.0, 1.0, 0.0], c.edge);
-            }
-            entry
-        }));
+                .build(kit(dark))
+                .label(table.clone()),
+            mono(table, dark).w(0.0).flex_width().truncate(),
+            muted(format!("→ {}", target_table.unwrap_or("—")), dark).truncate(),
+            text(status)
+                .font(TextStyle::new(11.0, 500.0).lh(16.0))
+                .color(c.fg_muted),
+        ]
+    });
     contents
         .child(list)
         .children(draft.target.error.as_deref().map(|message| {

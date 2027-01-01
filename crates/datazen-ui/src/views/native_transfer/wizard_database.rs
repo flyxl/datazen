@@ -42,69 +42,51 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
     if source.tables.is_empty() || draft.source.loading || draft.target.loading {
         return super::wizard_transfer_views::objects(state, dark);
     }
-    let c = colors(dark);
     let form = &draft.database_transfer;
     let mode = draft.profiles.transfer_options.mode;
-    let targets = layout::full_column("data-transfer-table-list")
-        .radius(12.0)
-        .fill(c.surface_alt)
-        .border(1.0, c.edge)
-        .border_layout()
-        .children(source.tables.iter().enumerate().map(|(index, name)| {
-            let table = name.clone();
-            let (destination, create) = form.target_for(name, target, mode);
-            let status = if create {
-                t("common.newTable")
-            } else if destination.is_empty() {
-                t("sync.mappingUnmappedTarget")
-            } else {
-                t("sync.mappingMatched")
-            };
-            let mut item = layout::full_row(format!("data-transfer-table-row-{index}"))
-                .min_h(36.0)
-                .px(12.0)
-                .py(7.0)
-                .gap(8.0)
-                .center_y()
-                .child(
-                    Checkbox::new(
-                        format!("data-transfer-table-check-{index}"),
-                        form.enabled(name, target, mode),
-                    )
-                    .on_toggle(move |s: &mut AppState| {
-                        let draft = &mut s.native_transfer;
-                        if let Some(target) = &draft.target.catalog {
-                            draft.database_transfer.toggle(
-                                &table,
-                                target,
-                                draft.profiles.transfer_options.mode,
-                            );
-                        }
-                    })
-                    .build(kit(dark))
-                    .label(name.clone()),
-                )
-                .child(label(name, dark).w(0.0).flex_width().truncate())
-                .child(
-                    muted(
-                        format!(
-                            "→ {}",
-                            if destination.is_empty() {
-                                "—"
-                            } else {
-                                &destination
-                            }
-                        ),
-                        dark,
-                    )
-                    .truncate(),
-                )
-                .child(muted(status, dark));
-            if index + 1 < source.tables.len() {
-                item = item.border_sides([0.0, 0.0, 1.0, 0.0], c.edge);
-            }
-            item
-        }));
+    let targets = wizard_chrome::transfer_object_list(dark, &source.tables, |index, name| {
+        let table = name.clone();
+        let (destination, create) = form.target_for(name, target, mode);
+        let status = if create {
+            t("common.newTable")
+        } else if destination.is_empty() {
+            t("sync.mappingUnmappedTarget")
+        } else {
+            t("sync.mappingMatched")
+        };
+        [
+            Checkbox::new(
+                format!("data-transfer-table-check-{index}"),
+                form.enabled(name, target, mode),
+            )
+            .on_toggle(move |s: &mut AppState| {
+                let draft = &mut s.native_transfer;
+                if let Some(target) = &draft.target.catalog {
+                    draft.database_transfer.toggle(
+                        &table,
+                        target,
+                        draft.profiles.transfer_options.mode,
+                    );
+                }
+            })
+            .build(kit(dark))
+            .label(name.clone()),
+            label(name, dark).w(0.0).flex_width().truncate(),
+            muted(
+                format!(
+                    "→ {}",
+                    if destination.is_empty() {
+                        "—"
+                    } else {
+                        &destination
+                    }
+                ),
+                dark,
+            )
+            .truncate(),
+            muted(status, dark),
+        ]
+    });
     let selected = form.selected(source, target, mode).count();
     layout::flexible_stack("data-transfer-objects", 8.0)
         .child(targets)
