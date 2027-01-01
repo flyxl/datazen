@@ -17,13 +17,12 @@ pub struct TablePair {
     pub target_table: String,
 }
 
+/// The mapping-list verdict. Column metadata belongs to the selected
+/// table's separately requested TableEditorMetadata, not every list row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MappingInspection {
     pub table: TablePair,
     pub incompatible_reason: Option<String>,
-    pub columns: Vec<String>,
-    pub column_types: Vec<String>,
-    pub primary_keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

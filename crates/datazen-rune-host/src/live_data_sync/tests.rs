@@ -110,6 +110,10 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
                 .await
                 .unwrap();
             driver.execute(&handle, inserts).await.unwrap();
+            driver
+                .execute(&handle, "CREATE TABLE blocked (id INTEGER, note TEXT)")
+                .await
+                .unwrap();
             driver.disconnect(handle).await.unwrap();
             config.read_only = true;
             service
@@ -131,6 +135,46 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
     }));
     let source = endpoint(port.as_mut(), TransferSide::Source, "source", false, None);
     let target = endpoint(port.as_mut(), TransferSide::Target, "target", false, None);
+    let tables = vec![
+        TablePair {
+            source_table: "records".into(),
+            target_table: "records".into(),
+        },
+        TablePair {
+            source_table: "blocked".into(),
+            target_table: "blocked".into(),
+        },
+    ];
+    let Response::InspectedMappings(inspected) = request(
+        port.as_mut(),
+        Request::InspectMappings {
+            source: source.clone(),
+            target: target.clone(),
+            tables: tables.clone(),
+        },
+    )
+    .unwrap() else {
+        panic!("unexpected mapping verdicts");
+    };
+    assert_eq!(
+        inspected.iter().map(|row| &row.table).collect::<Vec<_>>(),
+        tables.iter().collect::<Vec<_>>()
+    );
+    assert!(inspected[0].incompatible_reason.is_none());
+    assert!(inspected[1]
+        .incompatible_reason
+        .as_deref()
+        .is_some_and(|reason| reason.contains("PRIMARY KEY")));
+    assert!(request(
+        port.as_mut(),
+        Request::InspectMappings {
+            source: source.clone(),
+            target: target.clone(),
+            tables: vec![tables[0].clone(); 2],
+        },
+    )
+    .unwrap_err()
+    .contains("distinct table pairs"));
     let compare = Request::Compare {
         source: source.clone(),
         target,
@@ -399,6 +443,7 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
             let config: ConnectionConfig = serde_json::from_value(json!({
                 "id": id, "name": id, "databaseType": "postgresql", "database": "datazen_sync_default",
                 "schema": schema, "host": "127.0.0.1", "port": port, "username": "datazen_e2e",
+                "password": std::env::var("DATAZEN_SYNC_SCOPE_TEST_PG_PASSWORD").ok(),
                 "readOnly": read_only
             })).unwrap();
             let handle = driver.connect(&config).await.unwrap();
@@ -454,6 +499,38 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
             Some(destination.clone()),
         );
         assert_eq!(target.sql_scope.as_ref(), Some(&destination));
+        let table = TablePair {
+            source_table: "records".into(),
+            target_table: "records".into(),
+        };
+        let Response::InspectedMappings(inspected) = request(
+            port,
+            Request::InspectMappings {
+                source: source.clone(),
+                target: target.clone(),
+                tables: vec![table.clone()],
+            },
+        )
+        .unwrap() else {
+            panic!("expected mapping verdict");
+        };
+        assert_eq!(inspected.len(), 1);
+        assert_eq!(inspected[0].table, table);
+        assert!(inspected[0].incompatible_reason.is_none());
+        let Response::Inspected(metadata) = request(
+            port,
+            Request::InspectTable {
+                source: source.clone(),
+                target: target.clone(),
+                table: table.clone(),
+            },
+        )
+        .unwrap() else {
+            panic!("expected scoped editor metadata");
+        };
+        assert_eq!(metadata.table, table);
+        assert_eq!(metadata.primary_keys, ["id"]);
+        assert!(metadata.columns.contains(&"id".to_owned()));
         let Response::Compared(comparison) = request(
             port,
             Request::Compare {

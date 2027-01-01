@@ -190,34 +190,12 @@ pub(super) async fn inspect_mappings(
                     require_table_pair(&source_names, &target_names, &table)?;
                     let source_schema = source.table_schema(&table.source_table).await?;
                     let target_schema = target.table_schema(&table.target_table).await?;
-                    match check_table_gate(&family, &source_schema, &target_schema) {
-                        datazen::migration::data_sync::GateVerdict::Compatible {
-                            primary_key,
-                        } => inspections.push(MappingInspection {
-                            table,
-                            incompatible_reason: None,
-                            columns: source_schema
-                                .columns
-                                .iter()
-                                .map(|column| column.name.clone())
-                                .collect(),
-                            column_types: source_schema
-                                .columns
-                                .iter()
-                                .map(|column| column.data_type.clone())
-                                .collect(),
-                            primary_keys: primary_key,
-                        }),
-                        incompatible @ datazen::migration::data_sync::GateVerdict::Incompatible {
-                            ..
-                        } => inspections.push(MappingInspection {
-                            table,
-                            incompatible_reason: Some(incompatible.reason_text()),
-                            columns: Vec::new(),
-                            column_types: Vec::new(),
-                            primary_keys: Vec::new(),
-                        }),
-                    }
+                    let verdict = check_table_gate(&family, &source_schema, &target_schema);
+                    inspections.push(MappingInspection {
+                        table,
+                        incompatible_reason: (!verdict.is_compatible())
+                            .then(|| verdict.reason_text()),
+                    });
                 }
                 Ok(inspections)
             }

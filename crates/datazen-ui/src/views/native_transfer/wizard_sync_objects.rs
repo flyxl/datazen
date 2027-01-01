@@ -185,9 +185,6 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     DataSyncMappingStatus::Matched
                 },
                 incompatible_reason: inspected.and_then(|row| row.incompatible_reason.clone()),
-                columns: inspected.map_or_else(Vec::new, |row| row.columns.clone()),
-                column_types: inspected.map_or_else(Vec::new, |row| row.column_types.clone()),
-                primary_keys: inspected.map_or_else(Vec::new, |row| row.primary_keys.clone()),
                 ..Default::default()
             }
         })
@@ -586,9 +583,6 @@ mod tests {
                     |table| datazen_ui_api::native_data_sync::MappingInspection {
                         table,
                         incompatible_reason: None,
-                        columns: vec!["id".into()],
-                        column_types: vec!["INTEGER".into()],
-                        primary_keys: vec!["id".into()],
                     },
                 )
                 .collect(),
@@ -941,6 +935,152 @@ mod tests {
             AdapterJob::NativeDataSync { request: Request::InspectMappings { tables: sent, .. }, .. }
             if sent == &reordered
         ));
+    }
+
+    #[test]
+    fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
+        use datazen_ui_api::native_data_sync::{Request, Response, TableEditorMetadata};
+
+        fn render(s: &AppState, cx: &mut Cx<AppState>) -> El {
+            cx.web_focus();
+            let mut layer = Vec::new();
+            let body = view(s, false, &mut layer);
+            rune_kit::root(body, layer)
+        }
+        fn focus_tab(rt: &mut Runtime<AppState>, key: &str) {
+            for _ in 0..64 {
+                if rt.elements().iter().any(|el| {
+                    el.focused
+                        && (el.key.as_deref() == Some(key) || el.path.contains(&format!("/{key}/")))
+                }) {
+                    return;
+                }
+                press(rt, Key::Tab);
+            }
+            panic!("no keyboard focus for {key}");
+        }
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let mut state = multiple_tables();
+        state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
+        state
+            .native_transfer
+            .formal_sync
+            .mapping_inspections
+            .as_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap()
+            .incompatible_reason = Some("fixture incompatible".to_owned());
+        let mut rt = Runtime::new(state, render, (960.0, 640.0), Env::new(false, 1.0));
+        rt.frame(0.0);
+        assert_eq!(
+            selected_tables(&rt.state),
+            vec![
+                pair("source_table", "target_table"),
+                pair("people", "people"),
+            ]
+        );
+        assert!(rt
+            .find("data-sync-mapping-row-purchases->purchases-data-sync-recordset")
+            .is_none());
+
+        for (mapping, column, value, previous) in [
+            (
+                pair("source_table", "target_table"),
+                "source_pk",
+                "9007199254740993",
+                None,
+            ),
+            (
+                pair("people", "people"),
+                "people_pk",
+                "9007199254740995",
+                Some("source_table"),
+            ),
+        ] {
+            let action = format!(
+                "data-sync-mapping-row-{}->{}-data-sync-recordset",
+                mapping.source_table, mapping.target_table
+            );
+            focus_tab(&mut rt, &action);
+            press(&mut rt, Key::Enter);
+            let epoch = match jobs.borrow().last().unwrap() {
+                AdapterJob::NativeDataSync {
+                    epoch,
+                    request: Request::InspectTable { table, .. },
+                } => {
+                    assert_eq!(table, &mapping);
+                    *epoch
+                }
+                _ => panic!("expected the selected table metadata request"),
+            };
+            rt.state.finish_formal_sync(
+                epoch,
+                Ok(Response::Inspected(TableEditorMetadata {
+                    table: mapping.clone(),
+                    columns: vec![column.into(), "note".into()],
+                    primary_keys: vec![column.into()],
+                })),
+            );
+            assert_eq!(
+                rt.state.native_transfer.formal_sync.scope_table.as_ref(),
+                Some(&mapping)
+            );
+            assert_eq!(
+                rt.state
+                    .native_transfer
+                    .formal_sync
+                    .scope_metadata
+                    .as_ref()
+                    .map(|metadata| &metadata.table),
+                Some(&mapping)
+            );
+            // Emulate the actual host-delivery repaint after this direct
+            // state mutation rather than expecting an idle frame to rebuild.
+            rt.invalidate();
+            for _ in 0..10 {
+                rt.frame(1.0 / 60.0);
+            }
+            assert!(rt
+                .find(&format!("data-sync-table-scope-{}", mapping.source_table))
+                .is_some());
+            if let Some(previous) = previous {
+                assert!(rt
+                    .find(&format!("data-sync-table-scope-{previous}"))
+                    .is_none());
+            }
+            focus_tab(&mut rt, "data-sync-recordset-toggle");
+            press(&mut rt, Key::Enter);
+            focus_tab(&mut rt, "data-sync-recordset-start");
+            press(&mut rt, Key::Text(value.into()));
+            press(&mut rt, Key::Enter);
+            let scope = rt.state.formal_sync_scope(&mapping.source_table).unwrap();
+            let range = scope.recordset.unwrap();
+            assert_eq!(range.order_by.as_deref(), Some(column));
+            assert_eq!(
+                range.start.unwrap().value,
+                serde_json::Value::String(value.into())
+            );
+        }
+        assert_eq!(
+            rt.state.native_transfer.source_selections["source_table"]
+                .range
+                .start_edit
+                .text,
+            "9007199254740993"
+        );
+        assert_eq!(
+            rt.state.native_transfer.source_selections["people"]
+                .range
+                .start_edit
+                .text,
+            "9007199254740995"
+        );
+        assert!(!rt
+            .state
+            .native_transfer
+            .source_selections
+            .contains_key("purchases"));
     }
 
     #[test]
