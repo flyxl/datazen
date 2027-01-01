@@ -386,15 +386,16 @@ fn template_resets_on_connection_and_database_type_change_only() {
 #[test]
 fn snapshot_sync_seeds_updates_and_never_resurrects() {
     let mut panel = AiChatPanelState::new("sess-1");
-    panel.sync_auto_context(None);
+    assert!(!panel.sync_auto_context(None));
     assert_eq!(panel.area().snapshot(), None);
     let full = full_snapshot();
-    panel.sync_auto_context(Some(&full));
+    assert!(panel.sync_auto_context(Some(&full)));
     assert_eq!(panel.area().snapshot(), Some(&full));
     // The user removes a field; the same host snapshot must not bring it back.
     panel.area_mut().remove_snapshot_field("editorSql");
+    panel.area_mut().remove_snapshot_field("resultPreview");
     assert_eq!(panel.area().snapshot().unwrap().editor_sql, None);
-    panel.sync_auto_context(Some(&full));
+    assert!(!panel.sync_auto_context(Some(&full)));
     assert_eq!(
         panel.area().snapshot().unwrap().editor_sql,
         None,
@@ -403,18 +404,29 @@ fn snapshot_sync_seeds_updates_and_never_resurrects() {
     // A changed host value does resurrect it, with the new value.
     let mut changed = full.clone();
     changed.editor_sql = Some("select 2".to_string());
-    panel.sync_auto_context(Some(&changed));
+    assert!(panel.sync_auto_context(Some(&changed)));
     assert_eq!(
         panel.area().snapshot().unwrap().editor_sql.as_deref(),
         Some("select 2")
     );
+    assert!(panel.area().snapshot().unwrap().result_preview.is_none());
+    // Metadata is part of the same canonical host preview. Only a genuinely
+    // changed host value can restore the user's removed preview chip.
+    let mut preview_changed = changed.clone();
+    preview_changed.result_preview.as_mut().unwrap().row_count = Some(7);
+    assert!(panel.sync_auto_context(Some(&preview_changed)));
+    assert_eq!(
+        panel.area().snapshot().unwrap().result_preview.as_ref().unwrap().row_count,
+        Some(7)
+    );
+    assert!(!panel.sync_auto_context(Some(&preview_changed)));
     // An empty host string deletes the field, as JS truthiness does.
-    let mut emptied = changed.clone();
+    let mut emptied = preview_changed.clone();
     emptied.editor_sql = Some(String::new());
-    panel.sync_auto_context(Some(&emptied));
+    assert!(panel.sync_auto_context(Some(&emptied)));
     assert_eq!(panel.area().snapshot().unwrap().editor_sql, None);
     // The host snapshot going away clears the chips.
-    panel.sync_auto_context(None);
+    assert!(panel.sync_auto_context(None));
     assert_eq!(panel.area().snapshot(), None);
 }
 

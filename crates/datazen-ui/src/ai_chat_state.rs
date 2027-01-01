@@ -183,12 +183,8 @@ impl crate::AppState {
         }
 
         // The auto-context snapshot follows the live query panel.
-        let snapshot_before = self.ai_chat_panel.area().snapshot().cloned();
         let snapshot = self.ai_chat_snapshot();
-        self.ai_chat_panel.sync_auto_context(snapshot.as_ref());
-        if self.ai_chat_panel.area().snapshot().cloned() != snapshot_before {
-            changed = true;
-        }
+        changed |= self.ai_chat_panel.sync_auto_context(snapshot.as_ref());
 
         // S6 non-blocking #4: re-issue a parked draft when its issue
         // key changes (new draft, input emptiness flipped, or the

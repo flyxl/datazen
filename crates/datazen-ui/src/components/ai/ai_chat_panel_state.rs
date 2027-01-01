@@ -419,58 +419,46 @@ impl AiChatPanelState {
     /// deleted otherwise — an empty string deletes, exactly as JS
     /// `if (autoContext?.editorSql)` does). The snapshot itself goes
     /// `null` when nothing with content is left.
-    pub fn sync_auto_context(&mut self, next: Option<&AiChatContextSnapshot>) {
-        let previous = self.previous_auto_context.clone();
-        self.previous_auto_context = next.cloned();
+    pub fn sync_auto_context(&mut self, next: Option<&AiChatContextSnapshot>) -> bool {
+        let previous = self.previous_auto_context.as_ref();
+        if previous == next {
+            return false;
+        }
         let mut current = self.area.snapshot().cloned().unwrap_or_default();
-        let mut changed = false;
-        if next.and_then(|s| s.editor_sql.as_deref())
-            != previous.as_ref().and_then(|s| s.editor_sql.as_deref())
-        {
-            changed = true;
-            match next.and_then(|s| s.editor_sql.as_deref()) {
-                Some(value) if !value.is_empty() => {
-                    current.editor_sql = Some(value.to_string());
-                }
-                _ => current.editor_sql = None,
+        let sync_text = |field: &mut Option<String>, before: Option<&str>, after: Option<&str>| {
+            if before != after {
+                *field = after.filter(|value| !value.is_empty()).map(str::to_owned);
             }
-        }
-        if next.and_then(|s| s.selection.as_deref())
-            != previous.as_ref().and_then(|s| s.selection.as_deref())
+        };
+        sync_text(
+            &mut current.editor_sql,
+            previous.and_then(|s| s.editor_sql.as_deref()),
+            next.and_then(|s| s.editor_sql.as_deref()),
+        );
+        sync_text(
+            &mut current.selection,
+            previous.and_then(|s| s.selection.as_deref()),
+            next.and_then(|s| s.selection.as_deref()),
+        );
+        sync_text(
+            &mut current.last_error,
+            previous.and_then(|s| s.last_error.as_deref()),
+            next.and_then(|s| s.last_error.as_deref()),
+        );
+        if previous.and_then(|s| s.result_preview.as_ref())
+            != next.and_then(|s| s.result_preview.as_ref())
         {
-            changed = true;
-            match next.and_then(|s| s.selection.as_deref()) {
-                Some(value) if !value.is_empty() => {
-                    current.selection = Some(value.to_string());
-                }
-                _ => current.selection = None,
-            }
-        }
-        if next.and_then(|s| s.last_error.as_deref())
-            != previous.as_ref().and_then(|s| s.last_error.as_deref())
-        {
-            changed = true;
-            match next.and_then(|s| s.last_error.as_deref()) {
-                Some(value) if !value.is_empty() => {
-                    current.last_error = Some(value.to_string());
-                }
-                _ => current.last_error = None,
-            }
-        }
-        if next.and_then(|s| s.result_preview.as_ref())
-            != previous.as_ref().and_then(|s| s.result_preview.as_ref())
-        {
-            changed = true;
             current.result_preview = next.and_then(|s| s.result_preview.clone());
         }
+        // Only the incoming host snapshot is retained here; the separate
+        // edited snapshot remembers chips the user intentionally removed.
+        let snapshot = has_snapshot_content(Some(&current)).then_some(current);
+        let changed = self.area.snapshot() != snapshot.as_ref();
+        self.previous_auto_context = next.cloned();
         if changed {
-            let snapshot = if has_snapshot_content(Some(&current)) {
-                Some(current)
-            } else {
-                None
-            };
             self.area.set_snapshot(snapshot);
         }
+        changed
     }
 
     // -- Draft bridge (S3-B2) --
