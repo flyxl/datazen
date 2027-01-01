@@ -585,6 +585,45 @@ fn restore_verified_sql_nulls(result: &mut Json, rows: &mut [Vec<Option<Value>>]
     }
 }
 
+/// Decode the common JSON scalars without routing each cell through serde's
+/// untagged-enum content buffer. Compound values retain the generic fallback
+/// so the existing `Value` wire interpretation stays authoritative.
+fn decode_table_cell(value: Json) -> Result<Option<Value>, ()> {
+    match value {
+        Json::Null => Ok(None),
+        Json::Bool(value) => Ok(Some(Value::Bool(value))),
+        Json::Number(number) => {
+            if let Some(value) = number.as_i64() {
+                Ok(Some(Value::Integer(value)))
+            } else if let Some(value) = number.as_f64() {
+                Ok(Some(Value::Float(value)))
+            } else {
+                serde_json::from_value(Json::Number(number))
+                    .map(Some)
+                    .map_err(|_| ())
+            }
+        }
+        Json::String(value) => Ok(Some(Value::String(value))),
+        other => serde_json::from_value(other).map(Some).map_err(|_| ()),
+    }
+}
+
+/// Move a row-shaped JSON payload into its typed cells. The nested arrays are
+/// the stable table result shape; malformed outer or row shapes remain errors.
+fn decode_table_rows(rows: Json) -> Result<Vec<Vec<Option<Value>>>, ()> {
+    let Json::Array(rows) = rows else {
+        return Err(());
+    };
+    rows.into_iter()
+        .map(|row| {
+            let Json::Array(cells) = row else {
+                return Err(());
+            };
+            cells.into_iter().map(decode_table_cell).collect()
+        })
+        .collect()
+}
+
 fn statement_row_sets_with_null_provenance(
     outputs: Vec<Json>,
     restore_nulls: bool,
@@ -600,7 +639,7 @@ fn statement_row_sets_with_null_provenance(
                 TableReadError::Validation("Result statement identity unavailable".into())
             })?;
             let rows = output.get_mut("rows").map(Json::take).unwrap_or_default();
-            let chunk: Vec<Vec<Option<Value>>> = serde_json::from_value(rows)
+            let chunk = decode_table_rows(rows)
                 .map_err(|_| TableReadError::Validation("Invalid table result rows".into()))?;
             // Drivers publish a final empty result chunk after each statement;
             // appending it keeps the row data and adds nothing.
@@ -617,10 +656,9 @@ fn statement_row_sets_with_null_provenance(
                     .unwrap_or_default();
                 for (index, mut result) in results.into_iter().enumerate() {
                     let rows = result.get_mut("rows").map(Json::take).unwrap_or_default();
-                    let mut rows: Vec<Vec<Option<Value>>> =
-                        serde_json::from_value(rows).map_err(|_| {
-                            TableReadError::Validation("Invalid table result rows".into())
-                        })?;
+                    let mut rows = decode_table_rows(rows).map_err(|_| {
+                        TableReadError::Validation("Invalid table result rows".into())
+                    })?;
                     if restore_nulls {
                         restore_verified_sql_nulls(&mut result, &mut rows);
                     }
@@ -1591,6 +1629,47 @@ mod tests {
     }
 
     #[test]
+    fn direct_scalar_decode_matches_untagged_values_at_numeric_and_json_boundaries() {
+        let cells = [
+            json!(null),
+            json!(false),
+            json!(true),
+            json!(""),
+            json!("备注"),
+            json!(i64::MIN),
+            json!(i64::MAX),
+            json!(u64::MAX),
+            json!(-0.0f64),
+            json!(1.25),
+            json!(1e200),
+            json!([]),
+            json!([0, 255]),
+            json!([256]),
+            json!({"nested": [1, null, {"ok": true}]}),
+        ];
+
+        for cell in cells {
+            let expected = serde_json::from_value::<Option<Value>>(cell.clone())
+                .expect("generic Value decoder accepts JSON cells");
+            assert_eq!(
+                decode_table_cell(cell).expect("direct cell decoder accepts JSON cells"),
+                expected
+            );
+        }
+
+        let input = json!([
+            [null, false, 1, 2.5, "text", [0, 1], [256], {"nested": true}],
+            [null, true, -2, -0.0, "备注", [], [1, 2, 3], {"items": [4]}]
+        ]);
+        let expected = serde_json::from_value::<Vec<Vec<Option<Value>>>>(input.clone())
+            .expect("generic row decoder accepts the table row shape");
+        assert_eq!(
+            decode_table_rows(input).expect("direct row decoder accepts the table row shape"),
+            expected
+        );
+    }
+
+    #[test]
     fn consuming_result_payloads_preserves_stream_order_empty_chunks_and_errors() {
         let streamed = statement_row_sets(vec![
             json!({"kind": "rows", "statementIndex": 4, "rows": [["first"]]}),
@@ -1614,6 +1693,7 @@ mod tests {
 
         for bad in [
             json!({"kind": "rows", "statementIndex": 1, "rows": {}}),
+            json!({"kind": "rows", "statementIndex": 1, "rows": [1]}),
             json!({"kind": "commandResult", "data": {"results": [{"rows": {}}]}}),
             json!({"kind": "commandResult", "data": {"results": [{}]}}),
         ] {
