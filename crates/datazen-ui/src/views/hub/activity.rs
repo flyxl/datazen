@@ -37,7 +37,7 @@ impl AppState {
             let entry = Closed {
                 id,
                 title: self.resource_title(tab),
-                connection: self.query_editor_current_connection(),
+                connection: self.query_editor_current_connection().map(str::to_owned),
                 session: self.navigator_value_search_session_generation,
                 table: tab.title.clone(),
                 target,
@@ -60,7 +60,7 @@ impl AppState {
     pub(super) fn can_reopen(&self, entry: &Closed) -> bool {
         self.session_open()
             && self.connect_loading.is_none()
-            && self.query_editor_current_connection() == entry.connection
+            && self.query_editor_current_connection() == entry.connection.as_deref()
             && self.navigator_value_search_session_generation == entry.session
             && entry.target.as_ref().is_none_or(|t| {
                 self.desktop_catalog

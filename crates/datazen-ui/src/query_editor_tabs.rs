@@ -378,7 +378,8 @@ impl AppState {
             self.query_editor_tabs.bind_param_edits = draft.bind_param_edits;
             self.results = draft.results;
         } else if next.is_some() {
-            self.query_editor_tabs.connection = self.query_editor_current_connection();
+            self.query_editor_tabs.connection =
+                self.query_editor_current_connection().map(str::to_owned);
         }
         self.results.focused = false;
     }
@@ -532,8 +533,8 @@ impl AppState {
         true
     }
 
-    pub(crate) fn query_editor_current_connection(&self) -> Option<String> {
-        self.desktop_connection.clone().or_else(|| {
+    pub(crate) fn query_editor_current_connection(&self) -> Option<&str> {
+        self.desktop_connection.as_deref().or_else(|| {
             // Do not reinterpret the in-memory demo as the current connection
             // when a real live catalog is present without a profile identity.
             if self.desktop_catalog.is_some() {
@@ -541,15 +542,15 @@ impl AppState {
             }
             self.workspace
                 .session()
-                .map(|session| session.connection_id.clone())
+                .map(|session| session.connection_id.as_str())
         })
     }
 
     pub(crate) fn query_editor_matches_connection(&self) -> bool {
         self.query_editor_tabs
             .connection
-            .as_ref()
-            .is_none_or(|owner| self.query_editor_current_connection().as_ref() == Some(owner))
+            .as_deref()
+            .is_none_or(|owner| self.query_editor_current_connection() == Some(owner))
     }
 
     pub(crate) fn query_tab_connection(&self, id: u32) -> Option<&str> {
@@ -611,7 +612,8 @@ impl AppState {
             return false;
         }
         if self.query_editor_tabs.active.is_some() && self.query_editor_tabs.connection.is_none() {
-            self.query_editor_tabs.connection = self.query_editor_current_connection();
+            self.query_editor_tabs.connection =
+                self.query_editor_current_connection().map(str::to_owned);
         }
         true
     }
@@ -624,6 +626,47 @@ mod tests {
     fn restore_after_mount(state: &mut AppState) {
         assert!(!state.restore_query_editor_scroll(&mut Tx::default()));
         assert!(state.restore_query_editor_scroll(&mut Tx::default()));
+    }
+
+    #[test]
+    fn current_connection_borrows_the_real_owner_and_keeps_the_existing_fallback_boundary() {
+        let mut state = AppState::default();
+        assert_eq!(state.query_editor_current_connection(), None);
+        assert!(
+            state.query_editor_matches_connection(),
+            "unbound editor remains unbound"
+        );
+        state.workspace.connect("local").unwrap();
+        let demo_id = state.workspace.session().unwrap().connection_id.as_str();
+        assert!(std::ptr::eq(
+            state.query_editor_current_connection().unwrap(),
+            demo_id
+        ));
+        state.desktop_catalog = Some(datazen_ui_api::Catalog {
+            databases: Vec::new(),
+        });
+        assert_eq!(
+            state.query_editor_current_connection(),
+            None,
+            "live catalog without a profile cannot borrow demo owner"
+        );
+        state.desktop_connection = Some("native-profile".into());
+        assert!(std::ptr::eq(
+            state.query_editor_current_connection().unwrap(),
+            state.desktop_connection.as_deref().unwrap()
+        ));
+        let tab = state.open_query_tab("Draft").unwrap();
+        assert_eq!(state.query_tab_connection(tab), Some("native-profile"));
+        assert!(state.query_editor_matches_connection());
+        state.desktop_connection = Some("other".into());
+        assert!(!state.query_editor_matches_connection());
+        state.desktop_connection = None;
+        assert!(!state.query_editor_matches_connection());
+        state.desktop_connection = Some("native-profile".into());
+        assert!(
+            state.query_editor_matches_connection(),
+            "same profile can return without rebasing the draft"
+        );
     }
 
     #[test]

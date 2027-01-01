@@ -101,8 +101,7 @@ impl AppState {
         };
         if !self.can_start_sql()
             || (!saved.connection.is_empty()
-                && self.query_editor_current_connection().as_deref()
-                    != Some(saved.connection.as_str()))
+                && self.query_editor_current_connection() != Some(saved.connection.as_str()))
         {
             self.hub.error = Some("hub.wrongConnection");
             return;
@@ -274,7 +273,7 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
             },
         ));
     } else if let Some(owner) = state.query_editor_current_connection() {
-        if let Some(profile) = state.visible_profile(&owner) {
+        if let Some(profile) = state.visible_profile(owner) {
             let target = match state.new_query_target() {
                 Ok(Some(db)) => t("hub.target")
                     .replace("{name}", &format!("{} · {}", profile.name, db.database)),

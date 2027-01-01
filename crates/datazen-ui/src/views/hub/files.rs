@@ -17,7 +17,7 @@ pub(super) fn choose(state: &mut AppState, tx: &mut Tx) {
     }
     let lease = Rc::new(());
     state.hub.picker = Some(lease.clone());
-    let owner = state.query_editor_current_connection();
+    let owner = state.query_editor_current_connection().map(str::to_owned);
     let generation = state.navigator_value_search_session_generation;
     let options = rune::FileDialogOptions {
         title: t("hub.openFile").into(),
@@ -27,7 +27,7 @@ pub(super) fn choose(state: &mut AppState, tx: &mut Tx) {
     tx.open_file(options, move |s: &mut AppState, result, tx| {
         if !s.hub.picker.as_ref().is_some_and(|p| Rc::ptr_eq(p, &lease))
             || !s.sql_search_open()
-            || s.query_editor_current_connection() != owner
+            || s.query_editor_current_connection() != owner.as_deref()
             || s.navigator_value_search_session_generation != generation
         {
             return;
@@ -65,7 +65,7 @@ fn start_read(s: &mut AppState, path: PathBuf, tx: &mut Tx) {
         s.hub.error = Some("hub.fileError");
         return;
     }
-    let owner = s.query_editor_current_connection();
+    let owner = s.query_editor_current_connection().map(str::to_owned);
     let generation = s.navigator_value_search_session_generation;
     let result = s.desktop.read_dropped_sql(path.clone());
     #[cfg(not(target_arch = "wasm32"))]
@@ -154,7 +154,7 @@ pub(crate) fn poll(state: &mut AppState, tx: &mut Tx) -> bool {
         return false;
     };
     if !state.sql_search_open()
-        || state.query_editor_current_connection() != read.owner
+        || state.query_editor_current_connection() != read.owner.as_deref()
         || state.navigator_value_search_session_generation != read.generation
     {
         return true;
