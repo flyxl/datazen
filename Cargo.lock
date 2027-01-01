@@ -2323,6 +2323,7 @@ dependencies = [
 name = "datazen-ui-api"
 version = "0.1.0"
 dependencies = [
+ "datazen-sql",
  "serde",
  "serde_json",
 ]

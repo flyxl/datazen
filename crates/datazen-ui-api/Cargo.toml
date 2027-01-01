@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 description = "UI contracts and in-memory workspace for the DataZen Rune interface"
 
 [dependencies]
+datazen-sql = { workspace = true, features = ["schema"] }
 # The metadata identity keys are `JSON.stringify`-canonical strings;
 # `serde_json::Value`'s compact `Display` is the byte-exact serializer for
 # them (see src/metadata/identity.rs). Same workspace pin the rest of the

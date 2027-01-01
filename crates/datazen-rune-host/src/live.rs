@@ -33,7 +33,7 @@ use datazen::table_editing::ports::ArtifactChunkReader;
 use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, TableColumnSource};
 use datazen::workflow::application::registry::WorkflowRegistry;
 use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility};
-use datazen_driver_api::filters::{FilterCondition, FilterOperator, SortCondition};
+use datazen_driver_api::filters::{FilterCondition, SortCondition};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, TableType, Value as Cell};
 use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_kv::{KvProbeError, KvRead, KvReply};
@@ -115,8 +115,10 @@ mod job_admission;
 mod navigator_objects;
 mod navigator_values;
 mod sql_jobs;
+mod table_filters;
 mod toolbar_clear;
 use live_table_targets::LiveTableTargets;
+use table_filters::structured_conditions;
 #[cfg(test)]
 #[path = "live/data_browsing_settings_tests.rs"]
 mod data_browsing_settings_tests;
@@ -4424,28 +4426,6 @@ fn session_closed() -> ApiError {
         ApiErrorCode::ServiceUnavailable,
         "the live session is not open".to_string(),
     )
-}
-
-fn structured_conditions(
-    quick: Option<ColumnFilter>,
-    structured: Vec<datazen_ui_api::FilterCondition>,
-) -> Result<Option<Vec<FilterCondition>>, String> {
-    if !structured.is_empty() {
-        // Both typed DTOs use the same camel-case operator/connector names and
-        // scalar JSON values. Neither path accepts or assembles raw SQL.
-        let wire = serde_json::to_value(structured).map_err(|e| e.to_string())?;
-        return serde_json::from_value(wire)
-            .map(Some)
-            .map_err(|e| e.to_string());
-    }
-    Ok(quick.map(|f| {
-        vec![FilterCondition {
-            column: f.column,
-            operator: FilterOperator::Contains,
-            value: Cell::String(f.contains),
-            connector: None,
-        }]
-    }))
 }
 
 /// Fresh preview only for the current ordinary file-backed table.

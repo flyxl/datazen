@@ -1,0 +1,108 @@
+//! Stable SQL filter vocabulary shared by client and execution contracts.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FilterConnector {
+    #[default]
+    And,
+    Or,
+}
+
+impl FilterConnector {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::And => "and",
+            Self::Or => "or",
+        }
+    }
+}
+
+/// Expected number of operands for a SQL filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiteralArity {
+    None,
+    One,
+    Two,
+    Many,
+}
+
+// Keep each variant, its wire spelling, and its capability group together.
+macro_rules! operators {
+    (
+        existing {$($existing:ident => $existing_id:literal,)+}
+        shared {$($shared:ident => $shared_id:literal,)+}
+        dialect {$($dialect:ident => $dialect_id:literal,)+}
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum FilterOperator {
+            $(#[serde(rename = $existing_id)] $existing,)+
+            $(#[serde(rename = $shared_id)] $shared,)+
+            $(#[serde(rename = $dialect_id)] $dialect,)+
+        }
+
+        impl FilterOperator {
+            pub const SHARED_IDS: &'static [&'static str] = &[$($existing_id,)+ $($shared_id,)+];
+
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$existing => $existing_id,)+
+                    $(Self::$shared => $shared_id,)+
+                    $(Self::$dialect => $dialect_id,)+
+                }
+            }
+
+            pub const fn is_dialect_specific(self) -> bool {
+                matches!(self, $(Self::$dialect)|+)
+            }
+        }
+
+        pub const EXISTING_FILTER_OPERATORS: &[FilterOperator] = &[$(FilterOperator::$existing,)+];
+        pub const SHARED_FILTER_OPERATORS: &[FilterOperator] =
+            &[$(FilterOperator::$existing,)+ $(FilterOperator::$shared,)+];
+        pub const DIALECT_FILTER_OPERATORS: &[FilterOperator] = &[$(FilterOperator::$dialect,)+];
+    };
+}
+
+operators! {
+    existing {
+        Eq => "eq",
+        Ne => "ne",
+        Gt => "gt",
+        Lt => "lt",
+        Gte => "gte",
+        Lte => "lte",
+        Like => "like",
+        In => "in",
+        IsNull => "isNull",
+        IsNotNull => "isNotNull",
+    }
+    shared {
+        NotIn => "notIn",
+        Between => "between",
+        NotBetween => "notBetween",
+        Contains => "contains",
+        NotContains => "notContains",
+        StartsWith => "startsWith",
+        EndsWith => "endsWith",
+        IsEmpty => "isEmpty",
+        IsNotEmpty => "isNotEmpty",
+    }
+    dialect {
+        Regex => "regex",
+        NotRegex => "notRegex",
+        JsonContains => "jsonContains",
+    }
+}
+
+impl FilterOperator {
+    pub const fn literal_arity(self) -> LiteralArity {
+        match self {
+            Self::IsNull | Self::IsNotNull | Self::IsEmpty | Self::IsNotEmpty => LiteralArity::None,
+            Self::Between | Self::NotBetween => LiteralArity::Two,
+            Self::In | Self::NotIn => LiteralArity::Many,
+            _ => LiteralArity::One,
+        }
+    }
+}
