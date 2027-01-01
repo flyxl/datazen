@@ -193,13 +193,11 @@ impl AppState {
             return;
         }
         let form = &self.native_transfer.formal_sync;
-        if form.mapping_inspections.as_ref().is_some_and(|mappings| {
-            mappings
-                .iter()
-                .map(|mapping| mapping.table.clone())
-                .collect::<Vec<_>>()
-                == tables
-        }) {
+        if form
+            .mapping_inspections
+            .as_ref()
+            .is_some_and(|mappings| mappings.iter().map(|mapping| &mapping.table).eq(&tables))
+        {
             return;
         }
         let Some((source, target)) = self
@@ -273,7 +271,6 @@ impl AppState {
         else {
             return;
         };
-        let mapping_inspections = native.formal_sync.mapping_inspections.clone();
         let options = native.profiles.sync_options.clone();
         let scopes = tables
             .iter()
@@ -283,6 +280,9 @@ impl AppState {
                 Err(error) => Some(Err(error)),
             })
             .collect::<Result<BTreeMap<_, _>, _>>();
+        // The new comparison still uses the same inspected mapping, including
+        // when source validation fails. Move it through the normal reset.
+        let mapping_inspections = self.native_transfer.formal_sync.mapping_inspections.take();
         self.reset_formal_sync();
         self.native_transfer.formal_sync.mapping_inspections = mapping_inspections;
         let scopes = match scopes {

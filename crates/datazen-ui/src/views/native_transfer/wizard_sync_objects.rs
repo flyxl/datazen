@@ -424,7 +424,10 @@ mod tests {
         AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
     };
     use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
-    use std::{cell::RefCell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     use crate::native_transfer_state::SyncRecoveryScope;
 
@@ -467,7 +470,7 @@ mod tests {
 
     impl DesktopAdapter for FormalAdapter {}
 
-    struct CaptureAdapter(Rc<RefCell<Vec<AdapterJob>>>);
+    struct CaptureAdapter(Rc<RefCell<Vec<AdapterJob>>>, Rc<Cell<usize>>);
 
     datazen_ui_api::default_desktop_ports!(CaptureAdapter, except TransferPort);
 
@@ -501,6 +504,10 @@ mod tests {
 
         fn supports_native_data_sync(&self) -> bool {
             true
+        }
+
+        fn cancel_native_data_sync(&mut self) {
+            self.1.set(self.1.get() + 1);
         }
     }
 
@@ -762,12 +769,187 @@ mod tests {
     }
 
     #[test]
+    fn comparison_moves_inspections_across_reset_error_and_reopen() {
+        use crate::views::{TransferRecordset, TransferRecordsetBound};
+        use datazen_ui_api::native_data_sync::{Request, Response};
+
+        let jobs = Rc::new(RefCell::new(Vec::new()));
+        let cancels = Rc::new(Cell::new(0));
+        let mut state = multiple_tables();
+        state.desktop = Box::new(CaptureAdapter(jobs.clone(), cancels.clone()));
+        let tables = selected_tables(&state);
+        let cache_ptr = |s: &AppState| {
+            s.native_transfer
+                .formal_sync
+                .mapping_inspections
+                .as_ref()
+                .unwrap()
+                .as_ptr()
+        };
+        let pointer = cache_ptr(&state);
+        let cached = state
+            .native_transfer
+            .formal_sync
+            .mapping_inspections
+            .clone()
+            .unwrap();
+        let table = &tables[0].source_table;
+        let range = state
+            .native_transfer
+            .source_selections
+            .entry(table.clone())
+            .or_default();
+        range.set_recordset(
+            Some(TransferRecordset {
+                order_by: Some("id".into()),
+                start: Some(TransferRecordsetBound {
+                    value: "9007199254740993".into(),
+                    inclusive: true,
+                }),
+                limit: Some(3.0),
+                ..Default::default()
+            }),
+            &["id".into()],
+        );
+        let expected = state.formal_sync_scope(table).unwrap();
+        state.inspect_formal_sync_mappings(tables.clone());
+        assert!(
+            jobs.borrow().is_empty(),
+            "equal ordered mappings reuse the inspection"
+        );
+
+        state.compare_formal_sync(tables.clone());
+        assert_eq!(cancels.get(), 1);
+        assert_eq!(cache_ptr(&state), pointer);
+        assert!(state.native_transfer.formal_sync.comparing());
+        let epoch = match jobs.borrow().as_slice() {
+            [AdapterJob::NativeDataSync {
+                epoch,
+                request:
+                    Request::Compare {
+                        tables: sent,
+                        scopes,
+                        ..
+                    },
+            }] => {
+                assert_eq!(sent, &tables);
+                assert_eq!(scopes.get(table), Some(&expected));
+                *epoch
+            }
+            _ => panic!("expected the exact comparison request"),
+        };
+        state.finish_formal_sync(
+            epoch.wrapping_sub(1),
+            Ok(Response::InspectedMappings(Vec::new())),
+        );
+        assert_eq!(
+            cache_ptr(&state),
+            pointer,
+            "late inspection cannot replace the cache"
+        );
+        state.finish_formal_sync(epoch, Err("comparison failed".to_owned()));
+        assert!(state.native_transfer.step == MigrationStep::Objects);
+        assert_eq!(cache_ptr(&state), pointer);
+        assert_eq!(
+            state
+                .native_transfer
+                .formal_sync
+                .operation_error
+                .as_ref()
+                .unwrap()
+                .message,
+            "comparison failed"
+        );
+        state.inspect_formal_sync_mappings(tables.clone());
+        assert_eq!(jobs.borrow().len(), 1);
+
+        let range = state
+            .native_transfer
+            .source_selections
+            .get_mut(table)
+            .unwrap();
+        range.range.limit_edit.replace_text("bad");
+        state.compare_formal_sync(tables.clone());
+        assert_eq!(cancels.get(), 2);
+        assert_eq!(
+            cache_ptr(&state),
+            pointer,
+            "invalid draft retains inspected rows"
+        );
+        assert!(state.native_transfer.step == MigrationStep::Objects);
+        assert_eq!(
+            state
+                .native_transfer
+                .formal_sync
+                .operation_error
+                .as_ref()
+                .unwrap()
+                .message,
+            t("sync.recordsetLimitInvalid")
+        );
+        assert_eq!(
+            jobs.borrow().len(),
+            1,
+            "invalid range never requests comparison"
+        );
+        assert_eq!(
+            state.native_transfer.source_selections[table]
+                .range
+                .limit_edit
+                .text,
+            "bad"
+        );
+        assert_eq!(
+            state
+                .native_transfer
+                .formal_sync
+                .mapping_inspections
+                .as_ref(),
+            Some(&cached)
+        );
+
+        // Normal cancellation/reset still retires the old owner and a
+        // changed-order request really inspects again.
+        state.reset_formal_sync();
+        assert_eq!(cancels.get(), 3);
+        assert!(state
+            .native_transfer
+            .formal_sync
+            .mapping_inspections
+            .is_none());
+        state.inspect_formal_sync_mappings(tables.clone());
+        let new_epoch = match jobs.borrow().last().unwrap() {
+            AdapterJob::NativeDataSync {
+                epoch,
+                request: Request::InspectMappings { tables: sent, .. },
+            } => {
+                assert_eq!(sent, &tables);
+                *epoch
+            }
+            _ => panic!("expected a fresh inspection"),
+        };
+        state.finish_formal_sync(new_epoch, Ok(Response::InspectedMappings(cached)));
+        let mut reordered = tables;
+        reordered.reverse();
+        state.inspect_formal_sync_mappings(reordered.clone());
+        assert!(state
+            .native_transfer
+            .formal_sync
+            .mapping_inspections
+            .is_none());
+        assert!(matches!(jobs.borrow().last().unwrap(),
+            AdapterJob::NativeDataSync { request: Request::InspectMappings { tables: sent, .. }, .. }
+            if sent == &reordered
+        ));
+    }
+
+    #[test]
     fn server_catalog_table_choice_requests_the_exact_current_scope() {
         let jobs = Rc::new(RefCell::new(Vec::new()));
         let mut state = AppState::default();
         state.native_transfer.tool = NativeTool::SyncPreview;
         state.native_transfer.step = MigrationStep::Objects;
-        state.desktop = Box::new(CaptureAdapter(jobs.clone()));
+        state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
         for (side, id, database, read_only) in [
             (TransferSide::Source, "source", "source_db", true),
             (TransferSide::Target, "target", "target_db", false),
