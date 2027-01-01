@@ -6,7 +6,7 @@
 - 293运行结果已确证：旧291 Query Details实际空壳红→新同版SQLite只读完整旅程1/1（39.717s，原始序号/重复别名/NULL与空/Find筛选、搜索、焦点、Close、跨result不串、无虚构写/QuickLook、文件原字节）；旧292 Compact Expand真实红→新原补验1/1（35.701s，侧栏内完整控件/实际全屏、Escape/Enter焦点、Bar点击历史表），官方Compact同版1/1（32.580s）。主动展开轴栏仍会压窄侧栏柱点击区，折叠和全屏可用，未宣称任意布局全部通过。新真实Query+AI双Drawer同版诊断红：实际main→AI→Detail而React结构main→Detail→AI，记录三个实际坐标，尚需独立真实compose修复。
 - -915后冷Explain、原Retry/Ask真实同293全部3/3（真实local合成endpoint、真实冷启动/原结果/DB独立原值，Apply只改稿、Ask外发0）；Dev真实无CLI强制theme的Appearance5/5（语言/主题切换及重启、未知/保存失败保持真实原值），其他真实PG/MySQL/传输继续。Web新linked实际category/empty/missing/只读权限正负、two-login stale HTTP与实际bounded状态在独立真实证据下已验；中央WASM与TS通过，不称实际Web UI整页挂载通过。
 - 已归档[typed query result边界与真实Detail计划](rune-refactor/query-typed-result-boundary.md)：首次丢类型发生于Native/Server生产Sink旧untagged JSON，既有中性共享类型层，按实际execution授权选择codec、一次typed持久化，无双全量matrix、不猜历史歧义、保旧SDK/驱动公开路径，后续真实按位/owner/原codec兼容及DB负测。先完成真实只读Detail与双Drawer，再接真实可写/QuickLook，旧803物理shell需全部等价后退。
-- 中心three crate完整测试编译及剩余真实回归实际进行，Stacked后续候选保持独立，不插冻结产品。
+- 中心three crate实际统一链接4m50s，三个全套隔离配置、实际发现数和ELF SHA前后一致：UI1039/1039、API951/951、Host636通过/0失败/9专用fixture忽略（645注册）。真实Query detail新增5/5、Hosted Web export/no-fake与owner状态以及新的Legacy/Saved各一次真实SQLite执行、历史仅一条、启动错误两种封套等实际过。Chart五integration实际73/73（workflow_execution_panel17原狭窗9控件与Expand新实际通过、chart_view24/_audit14/toolbar16、workflow_page仅实际2/37其余35 filtered不算通过），并Store真实同版7/7含普通图表/全屏、图表SVG/PNG与SQLite真实Workflow CSV/cancel/历史重启无重跑。Query Detail额外真正0行同版1/1无假字段且焦点返还，root基础纯CPU真实SQLite3/3。Dev真实Appearance5、PG/MySQL直接2、SSH1、HTTP2、WebSocket2共12/12同版，真实旧授权端点与加密/读回。另PG/SQLite Web header窄片独立真实发现旧PG bigINT原driver即decimal string（不得下游猜恢复），同SQLite tab二次Run实际STALE_QUERY因真实post-observation被Unknown completion掩盖，列下一真实共享Core纠错，不冒充修复。所有后续候选独立，不插冻结产品。
 
 ## 第 292 轮
 
