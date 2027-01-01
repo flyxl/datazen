@@ -1,6 +1,8 @@
 use super::context::WorkflowContext;
 use crate::workflow::domain::model::MergeSource;
-use datazen_driver_api::MultiQueryResult;
+use datazen_driver_api::{MultiQueryResult, Value as Cell};
+use serde_json::Value;
+
 /// Resolve a command step's input. SQL-shaped fields use the shared SQL-aware
 /// renderer; every other field keeps the legacy workflow substitution exactly.
 pub(in crate::workflow) fn resolve_command_input_templates(
@@ -100,40 +102,45 @@ fn resolve_map_templates(
     Ok(out)
 }
 
-pub(in crate::workflow) fn normalize_query_result(
-    data: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    let multi: MultiQueryResult = serde_json::from_value(data.clone())
+pub(in crate::workflow) fn normalize_query_result(data: Value) -> Result<Value, String> {
+    let multi: MultiQueryResult = serde_json::from_value(data)
         .map_err(|e| format!("failed to decode query command result: {e}"))?;
     let result = multi
         .results
         .into_iter()
         .next()
         .ok_or_else(|| "Query command returned no statement result".to_string())?;
-    let columns = result.columns.clone();
-    let col_names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-    let rows: Vec<serde_json::Value> = result
+    let columns = result.columns;
+    let rows_count = result.rows.len();
+    let rows = result
         .rows
-        .iter()
+        .into_iter()
         .map(|row| {
-            let mut obj = serde_json::Map::new();
-            for (i, name) in col_names.iter().enumerate() {
-                let value = row.get(i).and_then(|v| v.as_ref());
-                obj.insert(
-                    name.clone(),
-                    value
-                        .map(|v| serde_json::to_value(v).unwrap_or(serde_json::Value::Null))
-                        .unwrap_or(serde_json::Value::Null),
-                );
-            }
-            serde_json::Value::Object(obj)
+            let cells = row.into_iter().chain(std::iter::repeat_with(|| None));
+            // The name-keyed workflow DSL keeps the last duplicate alias.
+            let pairs = columns.iter().zip(cells).map(|(column, cell)| {
+                let value = match cell {
+                    Some(Cell::Json(value)) => value,
+                    Some(cell) => serde_json::to_value(cell).unwrap_or(Value::Null),
+                    None => Value::Null,
+                };
+                (column.name.clone(), value)
+            });
+            Value::Object(pairs.collect())
         })
         .collect();
-    Ok(serde_json::json!({
-        "rows": rows,
-        "rows_count": result.rows.len(),
-        "columns": columns,
-        "execution_time_ms": result.execution_time_ms,
-        "truncated": result.truncated,
-    }))
+    Ok(Value::Object(
+        [
+            ("rows".into(), Value::Array(rows)),
+            ("rows_count".into(), rows_count.into()),
+            ("columns".into(), serde_json::json!(columns)),
+            ("execution_time_ms".into(), result.execution_time_ms.into()),
+            ("truncated".into(), result.truncated.into()),
+        ]
+        .into_iter()
+        .collect(),
+    ))
 }
+
+#[cfg(test)]
+mod tests;

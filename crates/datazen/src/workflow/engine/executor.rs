@@ -683,7 +683,7 @@ impl WorkflowExecutor {
                         Some(workflow_deadline),
                     )
                     .await?;
-                let structured = normalize_query_result(&result.data)?;
+                let structured = normalize_query_result(result.data)?;
                 context.set_step_result(&step.id, structured.clone());
                 return Ok(StepExecutionResult {
                     step_id: step.id,
