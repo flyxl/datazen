@@ -552,15 +552,15 @@ fn statement_row_sets(
 
 /// Restore only a complete, exact-width bitmap carried by this same statement.
 /// Never attach metadata from another chunk or accept a true bit over non-null data.
-fn restore_verified_sql_nulls(result: &Json, rows: &mut [Vec<Option<Value>>]) {
+fn restore_verified_sql_nulls(result: &mut Json, rows: &mut [Vec<Option<Value>>]) {
     let field = datazen_driver_api::VERIFIED_SQL_NULLS;
-    let Some(bitmap) = result
-        .get(field)
-        .and_then(|value| serde_json::from_value::<Vec<Vec<bool>>>(value.clone()).ok())
-    else {
+    let Some(width) = result["columns"].as_array().map(Vec::len) else {
         return;
     };
-    let Some(width) = result["columns"].as_array().map(Vec::len) else {
+    let Some(bitmap) = result
+        .get_mut(field)
+        .and_then(|bitmap| serde_json::from_value::<Vec<Vec<bool>>>(bitmap.take()).ok())
+    else {
         return;
     };
     if width == 0
@@ -591,7 +591,7 @@ fn statement_row_sets_with_null_provenance(
 ) -> Result<std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>>, TableReadError> {
     let mut statements: std::collections::BTreeMap<u64, Vec<Vec<Option<Value>>>> =
         std::collections::BTreeMap::new();
-    for output in outputs {
+    for mut output in outputs {
         let kind = output["kind"].as_str();
         let streamed_rows = kind == Some("rows")
             || (kind.is_none() && output.get("rows").is_some_and(serde_json::Value::is_array));
@@ -599,7 +599,8 @@ fn statement_row_sets_with_null_provenance(
             let index = output["statementIndex"].as_u64().ok_or_else(|| {
                 TableReadError::Validation("Result statement identity unavailable".into())
             })?;
-            let chunk: Vec<Vec<Option<Value>>> = serde_json::from_value(output["rows"].clone())
+            let rows = output.get_mut("rows").map(Json::take).unwrap_or_default();
+            let chunk: Vec<Vec<Option<Value>>> = serde_json::from_value(rows)
                 .map_err(|_| TableReadError::Validation("Invalid table result rows".into()))?;
             // Drivers publish a final empty result chunk after each statement;
             // appending it keeps the row data and adds nothing.
@@ -608,17 +609,20 @@ fn statement_row_sets_with_null_provenance(
         }
         match kind {
             Some("commandResult") => {
-                let results = output["data"]["results"]
-                    .as_array()
-                    .cloned()
+                let results = output
+                    .get_mut("data")
+                    .and_then(|data| data.get_mut("results"))
+                    .and_then(Json::as_array_mut)
+                    .map(std::mem::take)
                     .unwrap_or_default();
-                for (index, result) in results.into_iter().enumerate() {
+                for (index, mut result) in results.into_iter().enumerate() {
+                    let rows = result.get_mut("rows").map(Json::take).unwrap_or_default();
                     let mut rows: Vec<Vec<Option<Value>>> =
-                        serde_json::from_value(result["rows"].clone()).map_err(|_| {
+                        serde_json::from_value(rows).map_err(|_| {
                             TableReadError::Validation("Invalid table result rows".into())
                         })?;
                     if restore_nulls {
-                        restore_verified_sql_nulls(&result, &mut rows);
+                        restore_verified_sql_nulls(&mut result, &mut rows);
                     }
                     statements.entry(index as u64).or_default().extend(rows);
                 }
@@ -893,8 +897,8 @@ pub async fn read_native_table_page_with_plan(
         statement_row_sets_with_null_provenance(outputs, runner.accepts_verified_sql_nulls())?;
     let mut rows = Vec::new();
     let mut total_rows = None;
-    for (index, result_rows) in &statements {
-        if count_at == Some(*index) {
+    for (index, result_rows) in statements {
+        if count_at == Some(index) {
             // Drivers publish a final empty result chunk after each statement.
             // Do not let that metadata-only chunk erase the count row.
             let cell = result_rows
@@ -915,8 +919,8 @@ pub async fn read_native_table_page_with_plan(
             if let Some(count) = count {
                 total_rows = Some(count);
             }
-        } else if *index == rows_at {
-            rows.extend(result_rows.iter().cloned());
+        } else if index == rows_at {
+            rows = result_rows;
         }
     }
     // An unusable estimate is the absence of a fact, not a fact.
@@ -1569,6 +1573,11 @@ mod tests {
         assert_eq!(sets[&0].len(), 1);
         assert_eq!(sets[&1].len(), 1);
         assert_eq!(sets[&2].len(), 1);
+        assert_eq!(
+            sets[&0][0][0],
+            Some(Value::Json(json!({"v": 1}))),
+            "an empty terminal chunk must not replace earlier rows"
+        );
 
         // The one-piece shape: a single `commandResult` with per-statement
         // results in batch order.
@@ -1579,6 +1588,45 @@ mod tests {
         let sets = statement_row_sets(batched).expect("rows");
         assert_eq!(sets.len(), 2);
         assert_eq!(sets[&1].len(), 1);
+    }
+
+    #[test]
+    fn consuming_result_payloads_preserves_stream_order_empty_chunks_and_errors() {
+        let streamed = statement_row_sets(vec![
+            json!({"kind": "rows", "statementIndex": 4, "rows": [["first"]]}),
+            json!({"kind": "rows", "statementIndex": 4, "rows": [["second"]]}),
+            json!({"kind": "rows", "statementIndex": 7, "rows": []}),
+        ])
+        .expect("valid streamed rows");
+        assert_eq!(
+            streamed[&4],
+            vec![
+                vec![Some(Value::String("first".into()))],
+                vec![Some(Value::String("second".into()))]
+            ]
+        );
+        assert!(streamed[&7].is_empty());
+        assert_eq!(
+            streamed.keys().copied().collect::<Vec<_>>(),
+            vec![4, 7],
+            "the statement map keeps its established order"
+        );
+
+        for bad in [
+            json!({"kind": "rows", "statementIndex": 1, "rows": {}}),
+            json!({"kind": "commandResult", "data": {"results": [{"rows": {}}]}}),
+            json!({"kind": "commandResult", "data": {"results": [{}]}}),
+        ] {
+            let error = statement_row_sets(vec![bad]).expect_err("invalid row payload");
+            assert!(matches!(error, TableReadError::Validation(_)));
+            assert_eq!(error.to_string(), "Invalid table result rows");
+        }
+
+        assert!(statement_row_sets(vec![
+            json!({"kind": "commandResult", "data": {"results": null}})
+        ])
+        .expect("a missing result array still means no statements")
+        .is_empty());
     }
 
     #[test]
