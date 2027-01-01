@@ -34,7 +34,8 @@ use datazen_ui::views::workspace_navigator::{OpenWappPageSlot, WorkspacePageEntr
 use datazen_ui::views::workspace_view::{
     CloseByWappSlot, FetchWappsSlot, OpenPageEventPayload, WorkspaceView,
 };
-use datazen_ui::views::{WappPageSummaryVm, WappSummaryVm};
+use datazen_ui::views::WappPageSummaryVm;
+use datazen_ui_api::types::wapp::WappSummary;
 
 /// The windows the view mounts in (the connection page's right column).
 const W: f32 = 960.0;
@@ -92,8 +93,8 @@ fn page(key: &str, title: &str) -> WorkspacePageEntry {
 }
 
 /// React's `makePlugin()` — one enabled wapp contributing one page.
-fn wapp(id: &str, enabled: bool, pages: &[&str]) -> WappSummaryVm {
-    WappSummaryVm {
+fn wapp(id: &str, enabled: bool, pages: &[&str]) -> WappSummary {
+    WappSummary {
         id: id.to_owned(),
         name: id.to_owned(),
         version: "1.0.0".to_owned(),
@@ -112,6 +113,7 @@ fn wapp(id: &str, enabled: bool, pages: &[&str]) -> WappSummaryVm {
             })
             .collect(),
         themes: Vec::new(),
+        ai_tools: None,
     }
 }
 

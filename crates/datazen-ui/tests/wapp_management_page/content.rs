@@ -65,11 +65,55 @@ fn the_header_counts_the_installed_and_renders_one_card_per_wapp() {
 }
 
 #[test]
+fn shared_registry_summary_keeps_existing_permission_labels_without_exposing_ai_metadata() {
+    use datazen_ui_api::types::wapp::WappAiToolSummary;
+
+    let mut summary = wapp();
+    let permissions = [
+        (WappPermission::ContextConnections, "context:connections"),
+        (WappPermission::CommandInvoke, "command:invoke"),
+        (WappPermission::SessionStateful, "session:stateful"),
+        (WappPermission::StorageLocal, "storage:local"),
+        (WappPermission::UiNotify, "ui:notify"),
+    ];
+    summary.permissions = permissions.iter().map(|(value, _)| *value).collect();
+    summary.ai_tools = Some(vec![WappAiToolSummary {
+        name: "fixture-ai-summary-name".into(),
+        description: Some("fixture-ai-summary-description".into()),
+        read_only: true,
+    }]);
+    let mut rt = page_runtime(vec![summary.clone()], (1440.0, 900.0), true);
+    assert_eq!(rt.state.wapps, vec![summary]);
+    for (_, label) in permissions {
+        assert_eq!(
+            element(
+                &rt,
+                &format!("extension-card-acme.bill-audit-badge-permission-{label}"),
+            )
+            .label
+            .as_deref(),
+            Some(label),
+        );
+    }
+    assert!(!rt.elements().iter().any(|node| {
+        [node.text.as_deref(), node.label.as_deref(), node.key.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|value| value.contains("fixture-ai-summary"))
+    }));
+    search(&mut rt, "fixture-ai-summary-name");
+    assert!(
+        cards(&rt).is_empty(),
+        "search still covers only name/id/description"
+    );
+}
+
+#[test]
 fn a_wapp_without_an_author_shows_its_id_as_the_byline() {
     // React: `wapp.author ? `by ${wapp.author}` : wapp.id`
     // (`WappManagementPage.tsx:231-233`) — the missing and the empty author
     // both fall back to the id the card shows instead.
-    let no_author = WappSummaryVm {
+    let no_author = WappSummary {
         author: None,
         ..wapp()
     };
@@ -82,7 +126,7 @@ fn a_wapp_without_an_author_shows_its_id_as_the_byline() {
         "a missing author falls back to the id"
     );
 
-    let empty_author = WappSummaryVm {
+    let empty_author = WappSummary {
         author: Some(String::new()),
         ..wapp()
     };
@@ -102,7 +146,7 @@ fn the_chips_carry_the_counts_of_the_whole_installed_list() {
     // list, whatever the search shows (`WappManagementPage.tsx:157-164`, the
     // `t(..., { count: counts[f] })` at `362-369`) — the fixture's three
     // wapps split 2 workspace / 1 theme so a swapped pair cannot pass.
-    let afi = WappSummaryVm {
+    let afi = WappSummary {
         id: "acme.afi".into(),
         name: "AFI Pricing".into(),
         ..wapp()
@@ -204,7 +248,7 @@ fn the_all_view_groups_into_workspace_and_theme_sections() {
     // sections — the workspace pages first, then the theme-only wapps; a
     // wapp contributing both kinds belongs to the Workspace group and shows
     // exactly once.
-    let both = WappSummaryVm {
+    let both = WappSummary {
         id: "acme.both".into(),
         name: "Both".into(),
         themes: vec![WappThemeSummaryVm {
@@ -269,7 +313,7 @@ fn empty_groups_stay_hidden_and_single_kind_filters_keep_the_flat_grid() {
     let mut rt = page_runtime(
         vec![
             wapp(),
-            WappSummaryVm {
+            WappSummary {
                 id: "acme.afi".into(),
                 name: "AFI Pricing".into(),
                 ..wapp()
@@ -303,7 +347,7 @@ fn the_search_narrows_cards_across_name_id_and_description() {
     let mut rt = page_runtime(
         vec![
             wapp(),
-            WappSummaryVm {
+            WappSummary {
                 id: "acme.afi".into(),
                 name: "AFI Pricing".into(),
                 ..wapp()

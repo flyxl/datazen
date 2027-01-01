@@ -19,7 +19,7 @@
 //!   the `<img>` branch never materialises: a wapp that declares an icon (and
 //!   is enabled — React's same `!iconPath || !wapp.enabled` gate) still shows
 //!   the letter avatar, which is exactly the fallback React renders when the
-//!   read fails. The icon path rides [`WappSummaryVm::icon`] for the wiring.
+//!   read fails. The icon path rides [`WappSummary::icon`] for the wiring.
 //! - On Unix Native cards can toggle and uninstall packages through the host.
 //!   The Open action stays disabled until the host can mount an isolated Wapp
 //!   page surface; declared package icons still use the initial-letter fallback.
@@ -49,14 +49,15 @@ use crate::ui::badge::{Badge, BadgeTone};
 use crate::ui::prelude::*;
 use crate::ui::toggle::Switch;
 use crate::views::wapps::permission_labels::wapp_permission_label;
-use crate::views::wapps::wapp_summary::{has_pages, has_themes, WappSummaryVm, WAPP_API_VERSION};
+use crate::views::wapps::wapp_summary::{has_pages, has_themes, WAPP_API_VERSION};
+use datazen_ui_api::types::wapp::WappSummary;
 use rune_kit::{IconButton, IconButtonVariant};
 
 /// One installed wapp's card. `dark` carries the theme the hosting page built
 /// with; the card is a pure function of the wapp row (React's `renderCard`
 /// closes over nothing but the wapp).
 pub fn wapp_card(
-    wapp: &WappSummaryVm,
+    wapp: &WappSummary,
     dark: bool,
     read_only: bool,
     busy: bool,
@@ -153,8 +154,9 @@ pub fn wapp_card(
         .build(dark)
     });
     for perm in &wapp.permissions {
+        let perm = perm.as_str();
         badges = badges.child(
-            Badge::new(format!("{card_key}-badge-permission-{perm}"), perm.clone())
+            Badge::new(format!("{card_key}-badge-permission-{perm}"), perm)
                 .build(dark)
                 .help(wapp_permission_label(perm).unwrap_or(perm)),
         );
@@ -204,7 +206,7 @@ pub fn wapp_card(
 /// declares one and is enabled. The image branch is the `readWappFile` host
 /// seam (no adapter method), so the letter — React's fallback for a missing
 /// icon, a failed read or a disabled wapp — is what renders.
-fn card_icon_slot(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
+fn card_icon_slot(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     // React: `wapp.name.slice(0, 1).toUpperCase()` — the first character,
     // uppercased (a multi-character uppercase stays whole, as JS's does).
     let initial = wapp
@@ -231,7 +233,7 @@ fn card_icon_slot(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
 
 /// The `v{version}` chip beside the name (React: `shrink-0 rounded
 /// bg-surface-raised px-1 py-px text-[10px] text-fg-muted`).
-fn version_chip(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
+fn version_chip(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     row()
         .key(format!("{card_key}-version"))
         .shrink()
@@ -248,7 +250,7 @@ fn version_chip(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
 
 /// `by {author}` when the manifest carries a non-empty author, else the id
 /// (React: `wapp.author ? \`by ${wapp.author}\` : wapp.id`).
-fn card_byline(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
+fn card_byline(wapp: &WappSummary, k: &Kit, card_key: &str) -> El {
     let byline = match wapp.author.as_deref() {
         Some(author) if !author.is_empty() => format!("by {author}"),
         _ => wapp.id.clone(),
@@ -266,7 +268,7 @@ fn card_byline(wapp: &WappSummaryVm, k: &Kit, card_key: &str) -> El {
 /// border-edge pt-2.5`) — the enable switch, the Open action, the spacer and
 /// the uninstall.
 fn card_footer(
-    wapp: &WappSummaryVm,
+    wapp: &WappSummary,
     k: &Kit,
     card_key: &str,
     api_mismatch: bool,

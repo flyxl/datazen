@@ -11,13 +11,14 @@ use crate::views::workflow_page::{
 use crate::views::ConnectionHomeSlotVm;
 use crate::views::HistoryListItem;
 use crate::views::{
-    InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappRemoveRequest, WappSummaryVm,
+    InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappRemoveRequest,
 };
 use crate::views::{
     WorkflowCommandDefinition, WorkflowConnectionOption, WorkflowDraft, WorkflowFormSelect,
 };
 use std::cell::Cell;
 
+use datazen_ui_api::types::wapp::WappSummary;
 use datazen_ui_api::{
     ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, MemoryWorkspace,
     ProgressSnapshot, Tabs, UnimplementedAdapter,
@@ -316,8 +317,9 @@ crate::state_macros::state_with_defaults! {
         /// T022: the install flow's last error (the dialog's error branch).
         pub install_wapp_error: Option<String>,
         /// T072: the wapp store's installed list (React `wappStore.wapps`),
-        /// filled by the most recent successful list for this adapter.
-        pub wapps: Vec<WappSummaryVm>,
+        /// filled by the most recent successful list for this adapter. AI tool
+        /// summaries are already authorized list metadata, not UI grants.
+        pub wapps: Vec<WappSummary>,
         /// T072: the store's `loaded` flag — the page's mount-time fetch gate
         /// (React: `if (!loaded) void fetch()`).
         pub wapps_loaded: bool,

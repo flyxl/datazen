@@ -43,7 +43,8 @@ use std::rc::Rc;
 
 use crate::views::wapp_page_shell::WorkspaceTabVm;
 use crate::views::workspace_navigator::WorkspacePageEntry;
-use crate::views::{WappPageSummaryVm, WappSummaryVm};
+use crate::views::WappPageSummaryVm;
+use datazen_ui_api::types::wapp::WappSummary;
 
 /// Mirrors `WAPPS_OPEN_PAGE_EVENT` in `crates/datazen/src/wapps/protocol.rs`:
 /// the event the host emits when a `datazen://…/open?page=…` deep link
@@ -72,7 +73,7 @@ pub fn workspace_tab_key(wapp_id: &str, page_id: &str) -> String {
 /// React's `toEntry`: one flattened row from an enabled wapp and one of its
 /// contributed pages. `title: page.title || wapp.name` — truthiness, so an
 /// empty page title falls back to the wapp's name.
-fn to_entry(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspacePageEntry {
+fn to_entry(wapp: &WappSummary, page: &WappPageSummaryVm) -> WorkspacePageEntry {
     let tab = build_workspace_tab(wapp, page);
     WorkspacePageEntry {
         key: tab.key,
@@ -90,7 +91,7 @@ fn to_entry(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspacePageEntr
 /// in install order — the wapp list's order, each wapp's pages in their
 /// contribution order. This is the body `useWorkspacePages` memoizes; the
 /// host calls it over its wapps slice whenever it builds the workspace.
-pub fn derive_workspace_pages(wapps: &[WappSummaryVm]) -> Vec<WorkspacePageEntry> {
+pub fn derive_workspace_pages(wapps: &[WappSummary]) -> Vec<WorkspacePageEntry> {
     wapps
         .iter()
         .filter(|wapp| wapp.enabled && !wapp.pages.is_empty())
@@ -101,7 +102,7 @@ pub fn derive_workspace_pages(wapps: &[WappSummaryVm]) -> Vec<WorkspacePageEntry
 /// React's `buildWorkspaceTab`: the workspace tab a resolved page opens —
 /// the entry's fields minus `author`/`description` (the tab carries
 /// neither), i.e. the T067 `WorkspaceTabVm` payload.
-pub fn build_workspace_tab(wapp: &WappSummaryVm, page: &WappPageSummaryVm) -> WorkspaceTabVm {
+pub fn build_workspace_tab(wapp: &WappSummary, page: &WappPageSummaryVm) -> WorkspaceTabVm {
     WorkspaceTabVm {
         key: workspace_tab_key(&wapp.id, &page.id),
         wapp_id: wapp.id.clone(),
@@ -127,7 +128,7 @@ pub type OpenWorkspaceTabSlot<S> = Rc<dyn Fn(&mut S, WorkspaceTabVm)>;
 /// decide whether to surface that to the user. The wapp-store read is the
 /// `wapps` slice parameter; the tabs-store write is the [`OpenWorkspaceTabSlot`].
 pub fn open_wapp_page<S: 'static>(
-    wapps: &[WappSummaryVm],
+    wapps: &[WappSummary],
     wapp_id: &str,
     page_id: Option<&str>,
     open: &OpenWorkspaceTabSlot<S>,
@@ -143,7 +144,7 @@ pub fn open_wapp_page<S: 'static>(
 /// Resolve only the authorized page's tab metadata while borrowing the live
 /// registry; a caller can then release the read before writing the tab store.
 pub(crate) fn resolve_wapp_tab(
-    wapps: &[WappSummaryVm],
+    wapps: &[WappSummary],
     wapp_id: &str,
     page_id: Option<&str>,
 ) -> Option<WorkspaceTabVm> {

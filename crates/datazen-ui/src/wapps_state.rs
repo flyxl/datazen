@@ -3,7 +3,8 @@
 use crate::i18n::t;
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::views::{InstallWappStep, WappPackageKind, WappRemoveRequest, WappSummaryVm};
+use crate::views::{InstallWappStep, WappPackageKind, WappRemoveRequest};
+use datazen_ui_api::types::wapp::WappSummary;
 use datazen_ui_api::{
     NativeWappAction, NativeWappActionDelivery, NativeWappActionError, NativeWappActionOutcome,
     WappListDelivery, WappListError,
@@ -251,28 +252,7 @@ impl AppState {
         self.wapps_pending = None;
         self.wapps_loaded = true;
         match delivery.result {
-            Ok(wapps) => self.wapps_loaded(
-                wapps
-                    .into_iter()
-                    .map(|wapp| WappSummaryVm {
-                        id: wapp.id,
-                        name: wapp.name,
-                        version: wapp.version,
-                        api_version: wapp.api_version,
-                        author: wapp.author,
-                        description: wapp.description,
-                        icon: wapp.icon,
-                        enabled: wapp.enabled,
-                        permissions: wapp
-                            .permissions
-                            .into_iter()
-                            .map(|permission| permission.as_str().to_owned())
-                            .collect(),
-                        pages: wapp.pages,
-                        themes: wapp.themes,
-                    })
-                    .collect(),
-            ),
+            Ok(wapps) => self.wapps_loaded(wapps),
             Err(problem) => self.wapps_list_problem = Some(problem),
         }
         self.sync_native_theme_pack();
@@ -280,7 +260,7 @@ impl AppState {
     }
 
     /// Apply a fresh, verified list.
-    pub fn wapps_loaded(&mut self, wapps: Vec<WappSummaryVm>) {
+    pub fn wapps_loaded(&mut self, wapps: Vec<WappSummary>) {
         self.wapps = wapps;
         self.wapps_loaded = true;
         self.wapps_snapshot_known = true;
@@ -513,3 +493,6 @@ impl AppState {
         self.install_wapp_error = None;
     }
 }
+
+#[cfg(test)]
+mod tests;

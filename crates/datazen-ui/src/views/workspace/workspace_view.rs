@@ -102,7 +102,7 @@ use crate::views::workspace_navigator::{
     OpenExtensionsSlot, OpenWappPageSlot, WorkspaceNavigator, WorkspacePageEntry,
 };
 use crate::views::workspace_tab_bar::{ActivateTabSlot, CloseTabSlot, WorkspaceTabBar};
-use crate::views::WappSummaryVm;
+use datazen_ui_api::types::wapp::WappSummary;
 
 /// The wapp store's `fetch` — the initial list load's host slot.
 pub type FetchWappsSlot<S> = Rc<dyn Fn(&mut S)>;
@@ -395,7 +395,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// visited once, in tab order, and a missing or disabled wapp closes
     /// its tabs through the store's `closeByWapp`.
     pub fn resync_wapps(
-        wapps: &[WappSummaryVm],
+        wapps: &[WappSummary],
         wapps_loaded: bool,
         open_tabs: &[WorkspaceTabVm],
         close_by_wapp: &CloseByWappSlot<S>,
@@ -410,7 +410,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// result only borrows the already-owned tab snapshot, so the caller can
     /// update state without cloning the installed packages.
     pub(crate) fn gone_wapp_ids<'tabs>(
-        wapps: &[WappSummaryVm],
+        wapps: &[WappSummary],
         wapps_loaded: bool,
         open_tabs: &'tabs [WorkspaceTabVm],
     ) -> Vec<&'tabs str> {
@@ -436,7 +436,7 @@ impl<'a, S: 'static> WorkspaceView<'a, S> {
     /// is the workspace-tabs/T224 seam.
     pub fn open_page_deep_link(
         payload: &OpenPageEventPayload,
-        wapps: &[WappSummaryVm],
+        wapps: &[WappSummary],
         open_page: &OpenWappPageSlot<S>,
         host: &mut S,
     ) -> bool {

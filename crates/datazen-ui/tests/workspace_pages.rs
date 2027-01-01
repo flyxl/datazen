@@ -15,7 +15,8 @@ use datazen_ui::views::workspace_pages::{
     build_workspace_tab, derive_workspace_pages, open_wapp_page, workspace_tab_key,
     OpenPageEventPayload, OpenWorkspaceTabSlot, WAPPS_OPEN_PAGE_EVENT,
 };
-use datazen_ui::views::{WappPageSummaryVm, WappSummaryVm, WAPP_API_VERSION};
+use datazen_ui::views::{WappPageSummaryVm, WAPP_API_VERSION};
+use datazen_ui_api::types::wapp::WappSummary;
 
 /// One page contribution (`types/wapp.ts`'s `WappPageSummary`).
 fn page(id: &str, title: &str) -> WappPageSummaryVm {
@@ -36,8 +37,8 @@ fn page_with_icon(id: &str, title: &str, icon: &str) -> WappPageSummaryVm {
 
 /// One installed wapp row (`types/wapp.ts`'s `WappSummary`), with the
 /// metadata the entry mapping reads.
-fn wapp(id: &str, name: &str, enabled: bool, pages: Vec<WappPageSummaryVm>) -> WappSummaryVm {
-    WappSummaryVm {
+fn wapp(id: &str, name: &str, enabled: bool, pages: Vec<WappPageSummaryVm>) -> WappSummary {
+    WappSummary {
         id: id.into(),
         name: name.into(),
         version: "1.2.0".into(),
@@ -49,12 +50,13 @@ fn wapp(id: &str, name: &str, enabled: bool, pages: Vec<WappPageSummaryVm>) -> W
         permissions: Vec::new(),
         pages,
         themes: Vec::new(),
+        ai_tools: None,
     }
 }
 
 /// The workspace fixture: an enabled wapp contributing two pages, the first
 /// with its own icon.
-fn bill_audit() -> WappSummaryVm {
+fn bill_audit() -> WappSummary {
     wapp(
         "acme.bill-audit",
         "Bill Audit",

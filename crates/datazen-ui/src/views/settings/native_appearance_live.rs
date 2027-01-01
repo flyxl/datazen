@@ -245,7 +245,7 @@ mod tests {
         });
         state.active = Section::Settings;
         state.set_settings_section("appearance");
-        state.wapps_loaded(vec![crate::views::WappSummaryVm {
+        state.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
             id: "acme.theme-test".into(),
             name: "Theme Test".into(),
             version: "1.0.0".into(),
@@ -261,6 +261,7 @@ mod tests {
                 name: "Night".into(),
                 modes: vec!["light".into(), "dark".into()],
             }],
+            ai_tools: None,
         }]);
         let mut rt = Runtime::new(
             state,
@@ -356,7 +357,7 @@ mod tests {
         });
         state.active = Section::Settings;
         state.set_settings_section("appearance");
-        state.wapps_loaded(vec![crate::views::WappSummaryVm {
+        state.wapps_loaded(vec![datazen_ui_api::types::wapp::WappSummary {
             id: "acme.theme-test".into(),
             name: "Theme Test".into(),
             version: "1.0.0".into(),
@@ -372,6 +373,7 @@ mod tests {
                 name: "Night".into(),
                 modes: vec!["light".into(), "dark".into()],
             }],
+            ai_tools: None,
         }]);
         let mut rt = Runtime::new(
             state,

@@ -58,9 +58,8 @@ use crate::ui::dialog::Dialog;
 use crate::ui::palette;
 use crate::ui::prelude::*;
 use crate::views::wapps::wapp_card::wapp_card;
-use crate::views::wapps::wapp_summary::{
-    all_wapp_groups, filtered_wapps, wapp_counts, WappFilter, WappSummaryVm,
-};
+use crate::views::wapps::wapp_summary::{all_wapp_groups, filtered_wapps, wapp_counts, WappFilter};
+use datazen_ui_api::types::wapp::WappSummary;
 use datazen_ui_api::WappListError;
 use rune::tok;
 use rune::{Color, ScrollSpec, TextCase};
@@ -434,7 +433,7 @@ fn empty_state(k: &'static Kit) -> El {
 /// moving the last card when the fractional track widths round differently.
 fn wapp_grid(
     key: &str,
-    items: &[&WappSummaryVm],
+    items: &[&WappSummary],
     dark: bool,
     read_only: bool,
     busy: bool,

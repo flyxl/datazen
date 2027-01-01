@@ -13,7 +13,8 @@
 use datazen_ui::i18n::t;
 use datazen_ui::test_support::*;
 use datazen_ui::views::wapp_page_host::{WappPageSurfaceEvent, WappPageSurfaceHost};
-use datazen_ui::views::{WappPageSummaryVm, WappSummaryVm, WappThemeSummaryVm, WAPP_API_VERSION};
+use datazen_ui::views::{WappPageSummaryVm, WappThemeSummaryVm, WAPP_API_VERSION};
+use datazen_ui_api::types::wapp::{WappPermission, WappSummary};
 use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
 use rune::{Key, KeyEvent, Mods};
 use std::rc::Rc;
@@ -122,8 +123,8 @@ impl WappPageSurfaceHost for WappPageSurfaceFixture {
 
 /// React's fixture (`WappManagementPage.test.tsx:82-96`): the workspace wapp
 /// with one page and one permission.
-fn wapp() -> WappSummaryVm {
-    WappSummaryVm {
+fn wapp() -> WappSummary {
+    WappSummary {
         id: "acme.bill-audit".into(),
         name: "Bill Audit".into(),
         version: "1.0.0".into(),
@@ -132,19 +133,20 @@ fn wapp() -> WappSummaryVm {
         description: Some("Compare bills against quotas".into()),
         icon: None,
         enabled: true,
-        permissions: vec!["context:connections".into()],
+        permissions: vec![WappPermission::ContextConnections],
         pages: vec![WappPageSummaryVm {
             id: "quota-check".into(),
             title: "Quota Check".into(),
             icon: None,
         }],
         themes: Vec::new(),
+        ai_tools: None,
     }
 }
 
 /// The same installed package used by `e2e/fixtures/sample-wapp`.
-fn sample_wapp() -> WappSummaryVm {
-    WappSummaryVm {
+fn sample_wapp() -> WappSummary {
+    WappSummary {
         id: "datazen.sample".into(),
         name: "Sample Hello".into(),
         version: "1.0.0".into(),
@@ -157,9 +159,9 @@ fn sample_wapp() -> WappSummaryVm {
         icon: None,
         enabled: true,
         permissions: vec![
-            "context:connections".into(),
-            "command:invoke".into(),
-            "storage:local".into(),
+            WappPermission::ContextConnections,
+            WappPermission::CommandInvoke,
+            WappPermission::StorageLocal,
         ],
         pages: vec![WappPageSummaryVm {
             id: "hello".into(),
@@ -171,13 +173,14 @@ fn sample_wapp() -> WappSummaryVm {
             name: "Sample Light".into(),
             modes: vec!["light".into()],
         }],
+        ai_tools: None,
     }
 }
 
 /// React's theme-only twin (`pages: []`, one theme contribution, no
 /// permissions).
-fn theme_wapp() -> WappSummaryVm {
-    WappSummaryVm {
+fn theme_wapp() -> WappSummary {
+    WappSummary {
         id: "acme.midnight".into(),
         name: "Midnight".into(),
         pages: Vec::new(),
@@ -191,12 +194,12 @@ fn theme_wapp() -> WappSummaryVm {
     }
 }
 
-fn page_runtime(wapps: Vec<WappSummaryVm>, size: (f32, f32), dark: bool) -> Runtime<AppState> {
+fn page_runtime(wapps: Vec<WappSummary>, size: (f32, f32), dark: bool) -> Runtime<AppState> {
     page_runtime_with_list(wapps, size, dark, true)
 }
 
 fn page_runtime_with_list(
-    wapps: Vec<WappSummaryVm>,
+    wapps: Vec<WappSummary>,
     size: (f32, f32),
     dark: bool,
     supports_list: bool,

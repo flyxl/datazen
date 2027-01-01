@@ -307,9 +307,10 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     use crate::{
-        views::{WappPageSummaryVm, WappSummaryVm},
+        views::WappPageSummaryVm,
         workspace_tabs_store::WorkspaceTab,
     };
+    use datazen_ui_api::types::wapp::WappSummary;
     use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
     use rune::Tx;
 
@@ -449,8 +450,8 @@ mod tests {
 
     impl DesktopAdapter for PageAdapter {}
 
-    fn installed_wapp() -> WappSummaryVm {
-        WappSummaryVm {
+    fn installed_wapp() -> WappSummary {
+        WappSummary {
             id: "acme.audit".into(),
             name: "Audit".into(),
             version: "1.0.0".into(),
@@ -473,6 +474,7 @@ mod tests {
                 },
             ],
             themes: Vec::new(),
+            ai_tools: None,
         }
     }
 

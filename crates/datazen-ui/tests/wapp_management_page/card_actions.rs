@@ -66,7 +66,7 @@ fn api_mismatched_cards_are_dimmed_and_gated() {
     // renders dimmed with the mismatch badge, and its toggle/open actions
     // are blocked. The dim is the tree's opacity channel; the gate is the
     // focusability channel (React asserts `disabled`).
-    let mismatched = WappSummaryVm {
+    let mismatched = WappSummary {
         api_version: WAPP_API_VERSION + 1,
         ..wapp()
     };
@@ -105,7 +105,7 @@ fn a_disabled_wapp_is_dimmed_like_a_mismatched_one() {
     // `const dimmed = apiMismatch || !wapp.enabled`) — the mismatch half is
     // pinned above; the enabled half dims the disabled card at the same
     // 60%, its uninstall still live (React dims, it does not disable).
-    let disabled = WappSummaryVm {
+    let disabled = WappSummary {
         enabled: false,
         ..wapp()
     };
