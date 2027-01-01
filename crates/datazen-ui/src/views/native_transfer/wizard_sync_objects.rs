@@ -272,31 +272,35 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
 }
 
 fn open_migration_tool(state: &mut AppState, tx: &mut Tx, tool: NativeTool) {
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-    {
-        let opener = state
-            .native_sync_child_lifetime
-            .as_ref()
-            .and_then(|lifetime| lifetime.opener.clone());
-        let open = move |parent: &mut AppState, parent_tx: &mut Tx| match tool {
-            NativeTool::SchemaDiff => {
-                crate::app::native_sync_window::open_schema_or_focus(parent, parent_tx);
+    // The mapping buttons are the same real navigation actions as the Tools menu.
+    // A child uses the parent to keep its own inspected draft intact.
+    let open = move |parent: &mut AppState, _parent_tx: &mut Tx| match tool {
+        NativeTool::SchemaDiff => {
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            if crate::app::native_sync_window::open_schema_or_focus(parent, _parent_tx) {
+                return;
             }
-            NativeTool::Transfer => {
-                crate::app::native_sync_window::open_transfer_or_focus(parent, parent_tx);
-            }
-            NativeTool::SyncPreview => {}
-        };
-        if let Some(opener) = opener {
-            opener.update(open);
-        } else {
-            open(state, tx);
+            crate::views::shell_menu::open_embedded_schema_diff(parent);
         }
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+        NativeTool::Transfer => {
+            #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+            if crate::app::native_sync_window::open_transfer_or_focus(parent, _parent_tx) {
+                return;
+            }
+            crate::views::shell_menu::open_embedded_data_transfer(parent);
+        }
+        NativeTool::SyncPreview => {}
+    };
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    if let Some(opener) = state
+        .native_sync_child_lifetime
+        .as_ref()
+        .and_then(|lifetime| lifetime.opener.clone())
     {
-        let _ = (state, tx, tool);
+        opener.update(open);
+        return;
     }
+    open(state, tx);
 }
 
 /// Server catalogs already carry the full table list. Let users choose the

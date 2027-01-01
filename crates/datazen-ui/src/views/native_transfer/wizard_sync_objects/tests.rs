@@ -717,3 +717,103 @@ fn server_catalog_table_choice_requests_the_exact_current_scope() {
             && table == "alpha"
     ));
 }
+
+struct DestinationPort {
+    web: bool,
+    popup_allowed: Rc<Cell<bool>>,
+    opened: Rc<RefCell<Vec<datazen_ui_api::native_transfer::MigrationOperation>>>,
+}
+
+datazen_ui_api::default_desktop_ports!(DestinationPort, except ApplicationPort, TransferPort);
+
+impl datazen_ui_api::ports::ConnectionPort for DestinationPort {
+    fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl datazen_ui_api::ports::TablePort for DestinationPort {
+    fn read_table_page(
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
+    ) -> Result<TablePage, String> {
+        panic!("navigation must not read data")
+    }
+
+    fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+        panic!("navigation must not write data")
+    }
+}
+
+impl datazen_ui_api::ports::ApplicationPort for DestinationPort {
+    fn supports_rune_web_tool_tabs(&self) -> bool {
+        self.web
+    }
+
+    fn open_rune_web_tool_tab(
+        &mut self,
+        operation: datazen_ui_api::native_transfer::MigrationOperation,
+    ) -> bool {
+        self.opened.borrow_mut().push(operation);
+        self.popup_allowed.get()
+    }
+}
+
+impl datazen_ui_api::ports::TransferPort for DestinationPort {
+    fn supports_native_transfer(&self) -> bool {
+        !self.web
+    }
+}
+
+impl DesktopAdapter for DestinationPort {}
+
+#[test]
+fn mapping_navigation_reuses_web_tool_tab_and_popup_failure_contract() {
+    use datazen_ui_api::native_transfer::MigrationOperation;
+
+    let popup_allowed = Rc::new(Cell::new(false));
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    let mut state = draft();
+    state.desktop = Box::new(DestinationPort {
+        web: true,
+        popup_allowed: popup_allowed.clone(),
+        opened: opened.clone(),
+    });
+    let mut tx = Tx::default();
+    open_migration_tool(&mut state, &mut tx, NativeTool::SchemaDiff);
+    assert_eq!(
+        state.desktop_error.as_deref(),
+        Some(t("common.runeWebPopupBlocked")),
+    );
+    popup_allowed.set(true);
+    open_migration_tool(&mut state, &mut tx, NativeTool::Transfer);
+    assert!(state.desktop_error.is_none());
+    assert_eq!(
+        opened.borrow().as_slice(),
+        &[MigrationOperation::SchemaDiff, MigrationOperation::DataTransfer]
+    );
+    assert!(state.native_transfer.step == MigrationStep::Objects);
+    assert!(state.native_transfer.tool == NativeTool::SyncPreview);
+}
+
+#[test]
+fn mapping_navigation_uses_existing_embedded_route_without_detached_port() {
+    let mut state = draft();
+    let opened = Rc::new(RefCell::new(Vec::new()));
+    state.desktop = Box::new(DestinationPort {
+        web: false,
+        popup_allowed: Rc::new(Cell::new(false)),
+        opened: opened.clone(),
+    });
+    let mut tx = Tx::default();
+    open_migration_tool(&mut state, &mut tx, NativeTool::SchemaDiff);
+    assert_eq!(state.active, crate::types::Section::Tools);
+    assert!(state.native_transfer.tool == NativeTool::SchemaDiff);
+    open_migration_tool(&mut state, &mut tx, NativeTool::Transfer);
+    assert!(state.native_transfer.tool == NativeTool::Transfer);
+    assert!(opened.borrow().is_empty());
+}
