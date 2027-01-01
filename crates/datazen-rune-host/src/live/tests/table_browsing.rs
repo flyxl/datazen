@@ -529,7 +529,13 @@ fn native_bare_name_read_refuses_a_catalog_collision_before_warming_schema() {
     assert!(adapter.begin_job(job(2)));
     let baseline = poll_native_read(&mut adapter).expect("the unique real table opens");
     assert_eq!(baseline.page.rows[0][1], "user-00");
-    let previous = adapter.cached("users").expect("the ordinary read warmed the schema");
+    let previous = adapter
+        .schemas
+        .lock()
+        .unwrap()
+        .get("users")
+        .expect("the ordinary read warmed the schema")
+        .clone();
 
     // Inject only the conflicting catalog fact, never a substitute driver or
     // opened target. A real bare-name dispatch must refuse before reading the
@@ -548,10 +554,9 @@ fn native_bare_name_read_refuses_a_catalog_collision_before_warming_schema() {
         Err(error) => assert_eq!(error, "This table name is ambiguous across namespaces."),
         Ok(_) => panic!("an ambiguous bare name must not load a table"),
     };
-    let current = adapter.cached("users").expect("the old scoped cache was not replaced");
-    assert_eq!(current.primary_keys, previous.primary_keys);
     assert_eq!(
-        current.columns.iter().map(|col| &col.name).collect::<Vec<_>>(),
-        previous.columns.iter().map(|col| &col.name).collect::<Vec<_>>(),
+        adapter.schemas.lock().unwrap().get("users"),
+        Some(&previous),
+        "the refused read leaves the entire worker-owned schema unchanged"
     );
 }
