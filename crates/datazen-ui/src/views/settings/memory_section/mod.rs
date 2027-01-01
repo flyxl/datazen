@@ -14,19 +14,16 @@
 //! ## What maps where
 //!
 //! - `useAiStore.saveSettingsConfig` is the host seam: the persist is
-//!   optimistic with the revert-on-failure through
+//!   applied after the host accepts it through
 //!   [`MemorySectionState::note_persist_result`].
-//! - The debounced load effect (`setTimeout(200)` + `refreshToken`)
-//!   is [`MemorySectionState::load_deadline`] + `load_plan` (the host
-//!   wakes on the deadline, runs the plan, answers through
-//!   `begin_load`/`apply_loaded`/`deliver_stats`/`deliver_org`); the
-//!   search face's client-side connection/kind filters (T12's IPC
-//!   predates them) ride [`MemorySectionState::apply_loaded`].
+//! - The load uses the typed host filters from
+//!   [`MemorySectionState::list_params`]. Accepted pages, stats and
+//!   organization rows go back through the same state reducer.
 //! - `deletedIds` (the ref) is the state's `deleted_ids` tombstone set
 //!   — a deleted row never flashes back on a racing refresh.
 //! - `toggleEnabled`'s first-use gate, `confirmEnable`, and
 //!   `setCloudPolicy` are the state's plan methods; the export notice
-//!   arms at [`MemorySectionState::begin_export`] (the file download
+//!   arms at [`MemorySectionState::note_export_ready`] (the file download
 //!   itself is the host's — React's `downloadText` is browser DOM).
 //! - `SectionTitle` / `ToggleRow` are the `settingsUi.tsx` port; the
 //!   selects are the kit [`Select`]; the checkboxes are the kit
@@ -168,7 +165,6 @@ impl<'a, S: 'static> MemorySection<'a, S> {
     pub fn new(
         state: &'a MemorySectionState,
         dark: bool,
-        _now: f64,
         connections: &'a [(String, String)],
         search_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,
         edit_subject_edit: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + 'static,

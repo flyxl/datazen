@@ -20,16 +20,10 @@
 use std::collections::BTreeSet;
 
 use datazen_ui_api::{
-    AiMemoryCloudPolicy, AiMemoryEntry, AiMemoryKind, AiMemorySettings, AiMemoryStats,
-    AiMemoryStatus,
+    AiMemoryCloudPolicy, AiMemoryEntry, AiMemoryKind, AiMemoryListParams, AiMemorySettings,
+    AiMemoryStats, AiMemoryStatus, AiMemoryUpdateInput,
 };
 use rune::TextEdit;
-
-use crate::commands::ai::wire::AiRequest;
-use crate::commands::ai::wire::{
-    memory_delete_request, memory_export_request, memory_list_request, memory_search_request,
-    memory_stats_request, memory_update_request, org_memory_list_request,
-};
 
 /// `KINDS` — the kind filter's closed list (the enum's table order).
 pub const MEMORY_KINDS: [AiMemoryKind; 8] = [
@@ -63,8 +57,6 @@ pub const MEMORY_CLOUD_POLICIES: [AiMemoryCloudPolicy; 3] = [
 /// estimate for one automatic extraction pass.
 pub const MEMORY_EXTRACTION_TOKEN_ESTIMATE: u64 = 320;
 
-/// The load effect's debounce (`setTimeout(…, 200)`), in seconds.
-pub const MEMORY_LOAD_DEBOUNCE: f64 = 0.2;
 /// The load effect's fixed page (`limit: 200`).
 pub const MEMORY_PAGE_LIMIT: u64 = 200;
 
@@ -90,29 +82,6 @@ crate::ui::select::select_slot! {
 }
 
 pub use datazen_ui_api::ExportFormat as MemoryExportFormat;
-
-pub(super) struct MergedSelection<'a> {
-    pub subject: &'a str,
-    pub content: String,
-    pub confidence: f64,
-    /// The first row receives the update. Delete the rest only after it succeeds.
-    pub ids: Vec<String>,
-}
-
-/// What the load walk asks the host for (the debounce's answer): the
-/// search-vs-list face, both with the status filter and the limit.
-#[derive(Clone, Debug, PartialEq)]
-pub enum MemoryLoadPlan {
-    /// `search.trim()` non-empty: `memorySearch({ status?, limit, query })`
-    /// — the T12 search IPC predates the connection/kind filters, they
-    /// apply client-side after the page lands (see
-    /// [`MemorySectionState::apply_loaded`]).
-    Search { request: AiRequest, query: String },
-    /// `memoryList({ status?, limit, connectionId?, kind? })`.
-    List { request: AiRequest },
-    /// The stats read that always follows the page.
-    Stats { request: AiRequest },
-}
 
 /// The section's state: the settings draft plus React's `useState`
 /// fields and the `deletedIds` ref.
@@ -148,12 +117,6 @@ pub struct MemorySectionState {
     pub selected: BTreeSet<String>,
     /// `editing`.
     pub editing: Option<MemoryRowEdit>,
-    /// `refreshToken` — bumped by every mutation; the host re-arms the
-    /// load.
-    pub refresh_token: u64,
-    /// The load debounce's deadline (`setTimeout(200)`): the host
-    /// calls [`Self::load_plan`] when `now` passes it.
-    pub load_deadline: Option<f64>,
     /// `deletedIds` (the ref): a deleted row must never flash back if
     /// a host refresh races the delete or a stale list response is
     /// still in flight.
@@ -180,63 +143,26 @@ impl MemorySectionState {
 
     // ---- the load walk ----
 
-    /// `refresh()`: bump the token and arm the debounce.
-    pub fn refresh(&mut self, now: f64) {
-        self.refresh_token += 1;
-        self.load_deadline = Some(now + MEMORY_LOAD_DEBOUNCE);
+    /// The same closed filters drive the list, search and export host calls.
+    pub fn selected_status(&self) -> Option<AiMemoryStatus> {
+        MEMORY_STATUSES
+            .into_iter()
+            .find(|status| status.as_str() == self.status_filter)
     }
 
-    /// A filter changed: the effect re-runs (the 200ms debounce).
-    pub fn note_filters_changed(&mut self, now: f64) {
-        self.load_deadline = Some(now + MEMORY_LOAD_DEBOUNCE);
-    }
-
-    /// Whether the debounced load is due.
-    pub fn load_due(&self, now: f64) -> bool {
-        self.load_deadline.is_some_and(|at| now >= at)
-    }
-
-    /// The debounced effect's request plan: the search-vs-list face
-    /// with the status filter, both `limit: 200`. Call this when
-    /// [`Self::load_due`]; the host runs the returned requests in
-    /// order, then the org list, then answers through
-    /// [`Self::begin_load`] → [`Self::apply_loaded`] /
-    /// [`Self::deliver_org`] / [`Self::deliver_stats`] /
-    /// [`Self::deliver_load_error`].
-    pub fn load_plan(&mut self) -> Vec<MemoryLoadPlan> {
-        self.load_deadline = None;
-        let status = if self.status_filter.is_empty() {
-            None
-        } else {
-            Some(serde_json::json!(self.status_filter))
-        };
-        let mut params = serde_json::json!({ "limit": MEMORY_PAGE_LIMIT });
-        if let Some(status) = &status {
-            params["status"] = status.clone();
+    pub fn list_params(&self) -> AiMemoryListParams {
+        let search = self.search.text.trim();
+        AiMemoryListParams {
+            status: self.selected_status(),
+            kind: MEMORY_KINDS
+                .into_iter()
+                .find(|kind| kind.as_str() == self.kind_filter),
+            connection_id: (!self.connection_filter.is_empty())
+                .then(|| self.connection_filter.clone()),
+            query: (!search.is_empty()).then(|| search.to_owned()),
+            limit: Some(MEMORY_PAGE_LIMIT),
+            ..AiMemoryListParams::default()
         }
-        let query = self.search.text.trim().to_owned();
-        let mut plan = Vec::new();
-        if !query.is_empty() {
-            params["query"] = serde_json::json!(query);
-            plan.push(MemoryLoadPlan::Search {
-                request: memory_search_request(&params),
-                query,
-            });
-        } else {
-            if !self.connection_filter.is_empty() {
-                params["connectionId"] = serde_json::json!(self.connection_filter);
-            }
-            if !self.kind_filter.is_empty() {
-                params["kind"] = serde_json::json!(self.kind_filter);
-            }
-            plan.push(MemoryLoadPlan::List {
-                request: memory_list_request(&params),
-            });
-        }
-        plan.push(MemoryLoadPlan::Stats {
-            request: memory_stats_request(),
-        });
-        plan
     }
 
     /// The load begins (`setLoading(true); setError(null)`).
@@ -405,131 +331,64 @@ impl MemorySectionState {
 
     // ---- the row actions (plans the host runs) ----
 
-    /// The edit saved: the form closes and the list refreshes.
-    pub fn note_row_updated(&mut self, now: f64) {
-        self.editing = None;
-        self.refresh(now);
-    }
-
-    pub fn note_confirmed_all(&mut self, now: f64) {
-        self.selected.clear();
-        self.refresh(now);
-    }
-
     /// The delete landed: the tombstone guards the refresh race, the
-    /// row and its selection drop, the list refreshes.
-    pub fn note_deleted(&mut self, ids: &[String], now: f64) {
+    /// row and its selection drop before the real host reload.
+    pub fn note_deleted(&mut self, ids: &[String]) {
         for id in ids {
             self.deleted_ids.insert(id.clone());
             self.selected.remove(id);
         }
         self.entries.retain(|entry| !ids.contains(&entry.id));
-        self.refresh(now);
     }
 
-    /// Keep the order of the visible candidates. Native updates use a zero
-    /// confidence floor, while the legacy wire plan takes the largest input.
-    pub(super) fn merged_selection(&self, floor: f64) -> Option<MergedSelection<'_>> {
+    /// Update the first visible candidate, preserving its subject; only after
+    /// the host accepts this typed patch may it delete the remaining IDs.
+    pub fn merge_request(&self) -> Option<(Vec<String>, AiMemoryUpdateInput)> {
         let chosen = self.selected_candidates();
-        let [first, _, ..] = chosen.as_slice() else {
+        if chosen.len() < 2 {
             return None;
-        };
+        }
         let mut seen = std::collections::HashSet::new();
         let contents = chosen
             .iter()
             .map(|entry| entry.content.trim())
             .filter(|text| !text.is_empty() && seen.insert(*text))
             .collect::<Vec<_>>();
-        Some(MergedSelection {
-            subject: &first.subject,
-            content: contents.join("\n\n"),
-            confidence: chosen
-                .iter()
-                .map(|entry| entry.confidence)
-                .fold(floor, f64::max),
-            ids: chosen.iter().map(|entry| entry.id.clone()).collect(),
-        })
+        let confidence = chosen
+            .iter()
+            .map(|entry| entry.confidence)
+            .fold(0.0, f64::max);
+        Some((
+            chosen.iter().map(|entry| entry.id.clone()).collect(),
+            AiMemoryUpdateInput {
+                content: Some(contents.join("\n\n")),
+                confidence: Some(confidence),
+                status: Some(AiMemoryStatus::Active),
+                ..AiMemoryUpdateInput::default()
+            },
+        ))
     }
 
-    pub fn merge_selected_plan(&self) -> MemoryMergePlan {
-        let Some(merged) = self.merged_selection(f64::MIN) else {
-            return MemoryMergePlan::NeedTwo;
-        };
-        MemoryMergePlan::Merge {
-            update: memory_update_request(
-                &merged.ids[0],
-                &serde_json::json!({
-                    "subject": merged.subject,
-                    "content": merged.content,
-                    "confidence": merged.confidence,
-                    "status": "active",
-                }),
-            ),
-            delete_rest: merged.ids[1..]
-                .iter()
-                .map(|id| memory_delete_request(id))
-                .collect(),
-            merged_ids: merged.ids,
-        }
-    }
-
-    /// The merge landed: the merged-away rows tombstone, the selection
-    /// clears, the list refreshes.
-    pub fn note_merged(&mut self, merged_ids: &[String], now: f64) {
-        for id in &merged_ids[1..] {
-            self.deleted_ids.insert(id.clone());
-        }
-        self.selected.clear();
-        self.refresh(now);
-    }
-
-    /// `exportMemories`: the notice arms and the export request rides
-    /// with the CURRENT status filter; the host downloads the file
-    /// (`datazen-memory.{json|md}`) — the browser download is the
-    /// host's, the `jsdom` guard with it.
-    pub fn begin_export(&mut self, format: MemoryExportFormat) -> AiRequest {
+    /// Show the export notice after the real host produces the export contents.
+    pub fn note_export_ready(&mut self) {
         self.notice = Some("settings.ai.memory.exportNotice".to_owned());
-        let mut params = serde_json::json!({ "format": format.as_str() });
-        if !self.status_filter.is_empty() {
-            params["status"] = serde_json::json!(self.status_filter);
-        }
-        memory_export_request(&params)
-    }
-
-    /// The org list's mount request (`orgMemoryList({ limit: 200 })`,
-    /// re-run with every refresh token).
-    pub fn org_load_request(&self) -> AiRequest {
-        org_memory_list_request(&serde_json::json!({ "limit": MEMORY_PAGE_LIMIT }))
     }
 
     // ---- the edit form ----
 
-    /// The pencil press: seed the edit from the row.
-    pub fn begin_edit(&mut self, entry: &AiMemoryEntry) {
-        self.editing = Some(MemoryRowEdit {
-            id: entry.id.clone(),
-            subject: TextEdit::new(entry.subject.clone()),
-            content: TextEdit::new(entry.content.clone()),
-        });
+    /// The pencil press: copy only the fields needed by the transient draft.
+    pub fn begin_edit(&mut self, id: &str) {
+        if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
+            self.editing = Some(MemoryRowEdit {
+                id: entry.id.clone(),
+                subject: TextEdit::new(entry.subject.clone()),
+                content: TextEdit::new(entry.content.clone()),
+            });
+        }
     }
 
     /// The form's cancel.
     pub fn cancel_edit(&mut self) {
         self.editing = None;
     }
-}
-
-/// `mergeSelected`'s plan.
-#[derive(Clone, Debug, PartialEq)]
-pub enum MemoryMergePlan {
-    /// `chosen.length < 2`: nothing happens.
-    NeedTwo,
-    /// The first row's update (subject kept, merged content, max
-    /// confidence, active), the rest's deletes.
-    Merge {
-        update: AiRequest,
-        delete_rest: Vec<AiRequest>,
-        /// Every chosen id (the note_merged half needs them).
-        merged_ids: Vec<String>,
-    },
 }

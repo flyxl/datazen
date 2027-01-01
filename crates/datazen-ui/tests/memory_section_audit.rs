@@ -6,15 +6,14 @@
 //! `ai_settings_section_audit` harness pattern).
 
 use datazen_ui_api::{
-    AiMemoryEntry, AiMemoryKind, AiMemoryScopeKind, AiMemorySensitivity, AiMemorySettings,
-    AiMemorySource, AiMemoryStatus,
+    AiMemoryEntry, AiMemoryKind, AiMemoryListParams, AiMemoryScopeKind, AiMemorySensitivity,
+    AiMemorySettings, AiMemorySource, AiMemoryStatus,
 };
 use rune::{col, El, Env, Runtime, TextEdit};
 
 use datazen_ui::views::memory_section::MemorySection;
 use datazen_ui::views::memory_section_state::{
-    MemoryExportFormat, MemoryMergePlan, MemorySectionState, MEMORY_EXTRACTION_TOKEN_ESTIMATE,
-    MEMORY_LOAD_DEBOUNCE, MEMORY_PAGE_LIMIT,
+    MemoryExportFormat, MemorySectionState, MEMORY_EXTRACTION_TOKEN_ESTIMATE, MEMORY_PAGE_LIMIT,
 };
 
 /// The edit lenses as fn items (the Option-borrow chain cannot be a
@@ -76,7 +75,7 @@ fn memory() -> AiMemorySettings {
 struct AuditState {
     section: MemorySectionState,
     dark: bool,
-    now: f64,
+    loads: Vec<AiMemoryListParams>,
     // the host's records
     toggles: Vec<bool>,
     enables_confirmed: usize,
@@ -111,7 +110,7 @@ impl AuditState {
         Self {
             section: MemorySectionState::new(memory()),
             dark: true,
-            now: 100.0,
+            loads: Vec::new(),
             toggles: Vec::new(),
             enables_confirmed: 0,
             enables_cancelled: 0,
@@ -146,7 +145,6 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     let section = MemorySection::<AuditState>::new(
         &s.section,
         s.dark,
-        s.now,
         &connections,
         |s: &mut AuditState| &mut s.section.search,
         edit_subject_lens,
@@ -182,26 +180,26 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_search_commit(|s| {
         s.search_commits += 1;
-        s.section.note_filters_changed(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_set_connection_filter(|s, value| {
         s.connection_filters.push(value.clone());
         s.section.connection_filter = value;
-        s.section.note_filters_changed(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_set_kind_filter(|s, value| {
         s.kind_filters.push(value.clone());
         s.section.kind_filter = value;
-        s.section.note_filters_changed(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_set_status_filter(|s, value| {
         s.status_filters.push(value.clone());
         s.section.status_filter = value;
-        s.section.note_filters_changed(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_refresh(|s| {
         s.refreshes += 1;
-        s.section.refresh(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_toggle_selected(|s, id| {
         s.selection_toggles.push(id.clone());
@@ -213,44 +211,60 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_update_row(|s, id| {
         s.rows_updated.push(id.clone());
-        s.section.note_row_updated(s.now);
+        s.section.cancel_edit();
+        s.loads.push(s.section.list_params());
     })
     .on_confirm_all(|s| {
         s.confirm_alls += 1;
-        s.section.note_confirmed_all(s.now);
+        s.section.selected.clear();
+        s.loads.push(s.section.list_params());
     })
     .on_delete_one(|s, id| {
         s.deletes_one.push(id.clone());
-        s.section.note_deleted(&[id], s.now);
+        s.section.note_deleted(&[id]);
+        s.loads.push(s.section.list_params());
     })
     .on_delete_selected(|s| {
         s.deletes_selected += 1;
         let ids: Vec<String> = s.section.selected.iter().cloned().collect();
-        s.section.note_deleted(&ids, s.now);
+        s.section.note_deleted(&ids);
+        s.loads.push(s.section.list_params());
     })
     .on_merge_selected(|s| {
         s.merges += 1;
-        if let MemoryMergePlan::Merge { merged_ids, .. } = s.section.merge_selected_plan() {
-            s.section.note_merged(&merged_ids, s.now);
+        if let Some((ids, patch)) = s.section.merge_request() {
+            // Test-only accepted typed update followed by accepted deletes;
+            // the first candidate's subject remains unchanged as in the host.
+            let first = s
+                .section
+                .entries
+                .iter_mut()
+                .find(|e| e.id == ids[0])
+                .unwrap();
+            first.content = patch.content.unwrap();
+            first.confidence = patch.confidence.unwrap();
+            first.status = patch.status.unwrap();
+            assert!(patch.subject.is_none());
+            s.section.note_deleted(&ids[1..]);
+            s.section.selected.clear();
+            s.loads.push(s.section.list_params());
         }
     })
     .on_confirm_entry(|s, id| {
         s.entry_confirms.push(id.clone());
-        s.section.refresh(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_reject_entry(|s, id| {
         s.entry_rejects.push(id.clone());
-        s.section.refresh(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_mark_reviewed(|s, id| {
         s.reviewed.push(id.clone());
-        s.section.refresh(s.now);
+        s.loads.push(s.section.list_params());
     })
     .on_begin_edit(|s, id| {
         s.edits_begun.push(id.clone());
-        if let Some(found) = s.section.entries.iter().find(|e| e.id == id).cloned() {
-            s.section.begin_edit(&found);
-        }
+        s.section.begin_edit(&id);
     })
     .on_cancel_edit(|s| {
         s.edits_cancelled += 1;
@@ -258,7 +272,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_export(|s, _tx, format| {
         s.exports.push(format);
-        let _ = s.section.begin_export(format);
+        s.section.note_export_ready();
     })
     .on_select_toggle(|s, which| s.section.toggle_select(which))
     .on_select_close(|s| s.section.close_select())
@@ -307,63 +321,35 @@ fn press(rt: &mut Runtime<AuditState>, key: &str) {
 
 // ---- the pure rules ----------------------------------------------------------
 
-/// The debounced load plan: the search-vs-list face with the status
-/// filter and the fixed limit.
+/// The real typed request carries the complete filters in both list and search.
 #[test]
 fn the_load_plan_picks_the_face_and_carries_the_filters() {
     let mut state = MemorySectionState::new(memory());
-    state.refresh(100.0);
-    assert!(!state.load_due(100.19), "not before the deadline");
-    assert!(state.load_due(100.2), "due at 200ms");
-    let plan = state.load_plan();
-    // List face: no query; the limit rides; no filters set.
-    assert!(matches!(
-        plan[0],
-        datazen_ui::views::memory_section_state::MemoryLoadPlan::List { .. }
-    ));
-    assert!(matches!(
-        plan[1],
-        datazen_ui::views::memory_section_state::MemoryLoadPlan::Stats { .. }
-    ));
-    let datazen_ui::views::memory_section_state::MemoryLoadPlan::List { request } = &plan[0] else {
-        panic!("list face");
-    };
-    assert_eq!(request.value["limit"], MEMORY_PAGE_LIMIT);
-    assert!(request.value.get("status").is_none());
-    assert!(request.value.get("connectionId").is_none());
+    let params = state.list_params();
+    assert_eq!(params.limit, Some(MEMORY_PAGE_LIMIT));
+    assert!(params.query.is_none() && params.status.is_none() && params.connection_id.is_none());
+    assert!(
+        params.scope_id.is_none() && params.scope_type.is_none(),
+        "host owns scope"
+    );
 
-    // The search face: query + status; connection/kind do NOT ride
-    // (the T12 ruling — they filter client-side).
     state.search = TextEdit::new("  pg  ".to_owned());
     state.status_filter = "candidate".to_owned();
     state.connection_filter = "conn-a".to_owned();
     state.kind_filter = "preference".to_owned();
-    state.note_filters_changed(200.0);
-    let plan = state.load_plan();
-    let datazen_ui::views::memory_section_state::MemoryLoadPlan::Search { request, query } =
-        &plan[0]
-    else {
-        panic!("search face");
-    };
-    assert_eq!(query, "pg", "the trimmed query");
-    assert_eq!(request.value["query"], "pg");
-    assert_eq!(request.value["status"], "candidate");
-    assert!(
-        request.value.get("connectionId").is_none(),
-        "search does not carry the connection filter"
-    );
-    assert!(request.value.get("kind").is_none());
+    let params = state.list_params();
+    assert_eq!(params.query.as_deref(), Some("pg"), "trimmed search");
+    assert_eq!(params.status, Some(AiMemoryStatus::Candidate));
+    assert_eq!(params.connection_id.as_deref(), Some("conn-a"));
+    assert_eq!(params.kind, Some(AiMemoryKind::Preference));
+    assert!(params.scope_id.is_none() && params.scope_type.is_none());
 
-    // The list face carries them.
     state.search = TextEdit::new(String::new());
-    state.note_filters_changed(300.0);
-    let plan = state.load_plan();
-    let datazen_ui::views::memory_section_state::MemoryLoadPlan::List { request } = &plan[0] else {
-        panic!("list face");
-    };
-    assert_eq!(request.value["connectionId"], "conn-a");
-    assert_eq!(request.value["kind"], "preference");
-    assert_eq!(request.value["status"], "candidate");
+    let params = state.list_params();
+    assert!(params.query.is_none());
+    assert_eq!(params.connection_id.as_deref(), Some("conn-a"));
+    assert_eq!(params.kind, Some(AiMemoryKind::Preference));
+    assert_eq!(params.status, Some(AiMemoryStatus::Candidate));
 }
 
 /// `apply_loaded`: the tombstone guard, the search-mode client
@@ -465,37 +451,21 @@ fn the_first_use_gate_and_the_merge_plan() {
     chosen_two.entries[1].content = "two\n\n one ".to_owned();
     chosen_two.selected.insert("m1".to_owned());
     chosen_two.selected.insert("m2".to_owned());
-    let MemoryMergePlan::Merge {
-        update,
-        delete_rest,
-        merged_ids,
-    } = chosen_two.merge_selected_plan()
-    else {
-        panic!("two chosen candidates merge");
-    };
-    assert_eq!(update.value["id"], "m1");
-    assert_eq!(
-        update.value["patch"]["subject"], "M1",
-        "the first keeps its subject"
-    );
-    // The merged content: React trims the WHOLE content and dedups
-    // exact matches — "two\n\n one" is its own trimmed value, not a
-    // dup of "one".
-    assert_eq!(
-        update.value["patch"]["content"], "one\n\ntwo\n\n one",
-        "whole-content trim + exact dedup"
-    );
-    assert_eq!(update.value["patch"]["confidence"], 0.9, "max confidence");
-    assert_eq!(update.value["patch"]["status"], "active");
-    assert_eq!(delete_rest.len(), 1);
-    assert_eq!(merged_ids, ["m1".to_owned(), "m2".to_owned()]);
+    let (ids, patch) = chosen_two
+        .merge_request()
+        .expect("two chosen candidates merge");
+    assert_eq!(ids, ["m1", "m2"], "first updates, the rest delete");
+    assert_eq!(patch.subject, None, "the host keeps the first subject");
+    assert_eq!(chosen_two.entries[0].subject, "M1");
+    // React trims the WHOLE content and dedups exact text; partial paragraphs
+    // do not collapse.
+    assert_eq!(patch.content.as_deref(), Some("one\n\ntwo\n\n one"));
+    assert_eq!(patch.confidence, Some(0.9), "max confidence");
+    assert_eq!(patch.status, Some(AiMemoryStatus::Active));
     // Below two: nothing.
     let mut one = chosen_two.clone();
     one.selected.remove("m2");
-    assert!(matches!(
-        one.merge_selected_plan(),
-        MemoryMergePlan::NeedTwo
-    ));
+    assert!(one.merge_request().is_none());
 }
 
 /// The delete tombstones and the connection options union.
@@ -507,7 +477,7 @@ fn deletes_tombstone_and_connection_options_union() {
         entry("d2", "D2", AiMemoryStatus::Active, 0.9),
     ];
     state.selected.insert("d1".to_owned());
-    state.note_deleted(&["d1".to_owned()], 100.0);
+    state.note_deleted(&["d1".to_owned()]);
     assert_eq!(state.entries.len(), 1, "the row drops immediately");
     assert!(!state.selected.contains("d1"));
     assert!(state.deleted_ids.contains("d1"));
@@ -537,26 +507,44 @@ fn deletes_tombstone_and_connection_options_union() {
 /// The export notice and the constants.
 #[test]
 fn the_export_arms_the_notice() {
-    assert_eq!(MEMORY_LOAD_DEBOUNCE, 0.2);
     assert_eq!(MEMORY_PAGE_LIMIT, 200);
     assert_eq!(MEMORY_EXTRACTION_TOKEN_ESTIMATE, 320);
     let mut state = MemorySectionState::new(memory());
     state.status_filter = "active".to_owned();
-    let request = state.begin_export(MemoryExportFormat::Json);
+    assert_eq!(state.selected_status(), Some(AiMemoryStatus::Active));
+    assert!(
+        state.notice.is_none(),
+        "no optimistic notice before host reply"
+    );
+    state.note_export_ready();
     assert_eq!(
         state.notice.as_deref(),
         Some("settings.ai.memory.exportNotice")
     );
-    assert_eq!(request.value["format"], "json");
-    assert_eq!(
-        request.value["status"], "active",
-        "the CURRENT status filter rides"
-    );
-    let _ = state.begin_export(MemoryExportFormat::Markdown);
+    assert_eq!(MemoryExportFormat::Json.as_str(), "json");
     assert_eq!(MemoryExportFormat::Markdown.extension(), "md");
     assert_eq!(MemoryExportFormat::Json.extension(), "json");
-    // The org load request rides the fixed limit.
-    assert_eq!(state.org_load_request().value["limit"], 200);
+}
+
+#[test]
+fn rejected_memory_settings_and_failed_reads_do_not_report_success() {
+    let mut state = MemorySectionState::new(memory());
+    assert!(!state.toggle_enabled(true));
+    state.cancel_enable();
+    assert!(!state.pending_enable && !state.memory.enabled);
+    assert!(!state.toggle_enabled(true));
+    let request = state.confirm_enable();
+    state.note_persist_result(&request, false);
+    assert!(!state.memory.enabled && !state.memory.privacy_acknowledged);
+    state.note_persist_result(&request, true);
+    assert!(state.memory.enabled && state.memory.privacy_acknowledged);
+    state.entries = vec![entry("keep", "Keep", AiMemoryStatus::Active, 0.7)];
+    state.begin_load();
+    state.deliver_load_error("fixture read refused".to_owned());
+    assert!(!state.loading);
+    assert_eq!(state.error.as_deref(), Some("fixture read refused"));
+    assert_eq!(state.entries[0].id, "keep");
+    assert!(state.notice.is_none());
 }
 
 // ---- the element evidence ------------------------------------------------------
@@ -718,24 +706,29 @@ fn the_candidates_bar_follows_its_rules() {
     assert!(has(&rt, "ai-memory-merge-selected"));
     press(&mut rt, "ai-memory-merge-selected");
     assert_eq!(rt.state.merges, 1);
-    // The merged-away row tombstones — the visible row drops only
-    // when the debounced reload lands (React's refresh() ruling), so
-    // the tombstone + the armed deadline are the evidence.
+    // The merged-away row disappears after accepted host deletion, never on
+    // initial click alone. The typed host reload retains the first row.
     assert!(rt.state.section.deleted_ids.contains("c2"));
-    assert!(
-        rt.state.section.load_deadline.is_some(),
-        "the refresh armed"
-    );
+    assert_eq!(rt.state.section.entries.len(), 1);
+    assert_eq!(rt.state.section.entries[0].id, "c1");
+    assert_eq!(rt.state.section.entries[0].subject, "C1");
+    assert_eq!(rt.state.section.entries[0].status, AiMemoryStatus::Active);
+    assert_eq!(rt.state.loads.len(), 1);
+    assert!(rt.state.section.selected.is_empty());
 }
 
 /// The org list rows and the exports.
 #[test]
 fn the_org_list_and_exports() {
     let mut scene = AuditState::empty();
-    scene.section.organization_entries = vec![entry("o1", "Org note", AiMemoryStatus::Active, 0.9)];
+    let mut org_entry = entry("o1", "Org note", AiMemoryStatus::Active, 0.9);
+    org_entry.scope_type = AiMemoryScopeKind::Organization;
+    scene.section.organization_entries = vec![org_entry];
     let org = rt(scene.clone());
     assert!(has(&org, "ai-org-memory-row-o1"));
     assert!(!has(&org, "ai-org-memory-empty"));
+    assert!(!has(&org, "ai-memory-delete-o1"));
+    assert!(!has(&org, "ai-memory-edit-o1"));
 
     let mut rt = rt(scene);
     press(&mut rt, "ai-memory-export-json");
