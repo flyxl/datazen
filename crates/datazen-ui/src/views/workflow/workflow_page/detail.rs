@@ -4,8 +4,7 @@ use crate::state_def::AppState;
 use crate::ui::prelude::*;
 use crate::views::workflow::page_model::WorkflowPanel;
 use crate::views::workflow::step_result_utils::{
-    extract_step_column_names, is_chartable_preview, js_string, step_to_statement_preview,
-    step_to_statement_result, StatementResult, StepExecutionResult,
+    js_string, step_statement, StepExecutionResult, StepStatement,
 };
 use rune::{Color, ScrollSpec};
 
@@ -25,13 +24,12 @@ pub(super) fn step_detail_view(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let statement = step_to_statement_result(step);
-    let preview = step_to_statement_preview(step);
-    let chartable = preview.as_ref().is_some_and(is_chartable_preview);
-    let has_data = statement
+    let result = step_statement(step);
+    let chartable = result.as_ref().is_some_and(StepStatement::is_chartable);
+    let has_data = result
         .as_ref()
-        .is_some_and(|result| !result.columns.is_empty() && !result.rows.is_empty());
-    let rows_count = preview.as_ref().map_or(0, |preview| preview.rows_count);
+        .is_some_and(|result| !result.statement.rows.is_empty());
+    let rows_count = result.as_ref().map_or(0, |result| result.rows_count);
     // An empty error string is not an error in the original step pane.
     // Use the same test for displaying an error and hiding the empty hint.
     let step_error = step.error.as_deref().filter(|error| !error.is_empty());
@@ -177,7 +175,8 @@ pub(super) fn step_detail_view(
 
     // The body: the chart view or the lean table (or the no-result sentence).
     if chart_mode {
-        if let Some(statement) = statement.as_ref() {
+        if let Some(result) = result.as_ref() {
+            let statement = &result.statement;
             if statement.rows.len() > SAMPLE_LIMIT {
                 let warning = t("workflows.sampledWarning").replace("{limit}", "1000");
                 view = view.child(
@@ -213,9 +212,9 @@ pub(super) fn step_detail_view(
                 state, step, statement, dark, layer,
             ));
         }
-    } else if let Some(statement) = statement.as_ref().filter(|_| has_data) {
+    } else if let Some(result) = result.as_ref().filter(|_| has_data) {
         view.extend_children(result_csv::status(state, k));
-        view = view.child(step_table(step, statement, k));
+        view = view.child(step_table(result, k));
     } else if step.step_type.as_deref() == Some("query") && step_error.is_none() {
         view = view.child(
             layout::vertical_pane("workflow-step-no-result")
@@ -342,23 +341,10 @@ fn view_toggle_entry(
 /// Read-only preview of the real result, with the original DataTable's
 /// 40pt index lane/header and the workflow's 32pt body rows. The grid does
 /// not expose the unported export, virtualisation, or column-menu controls.
-fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) -> El {
-    // The statement converter supplies "text" for chart compatibility when
-    // the source carries no type. Do not present that fallback as a declared
-    // driver type or guess a type from one sampled value.
-    let metadata = step
-        .result
-        .as_ref()
-        .map(|result| {
-            let view = result
-                .get("rows")
-                .filter(|rows| rows.is_object())
-                .unwrap_or(result);
-            extract_step_column_names(view)
-        })
-        .unwrap_or_default();
+fn step_table(result: &StepStatement, k: &Kit) -> El {
     use crate::hooks::use_column_resize::{compute_initial_column_widths, ColumnWidthInput};
 
+    let statement = &result.statement;
     // The original read-only DataTable estimates from metadata and at most
     // its first 20 rows. Size headers and values from the same estimate;
     // display the actual type badge separately (never a guessed type).
@@ -408,9 +394,9 @@ fn step_table(step: &StepExecutionResult, statement: &StatementResult, k: &Kit) 
                     .shrink()
                     .truncate(),
             );
-        if let Some(kind) = metadata
+        if let Some(kind) = result
+            .declared_columns
             .get(column_index)
-            .filter(|field| field.name == column.name)
             .and_then(|field| field.data_type.as_deref())
             .filter(|kind| !kind.trim().is_empty())
         {

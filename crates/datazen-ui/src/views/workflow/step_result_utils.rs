@@ -191,6 +191,26 @@ pub struct StatementPreview {
     pub rows_count: usize,
 }
 
+/// One projection for the detail view. The table and chart borrow the same
+/// statement; the declared metadata is separate from the chart's `text` fallback.
+pub(super) struct StepStatement {
+    pub statement: StatementResult,
+    pub declared_columns: Vec<StepColumn>,
+    pub rows_count: usize,
+}
+
+impl StepStatement {
+    pub(super) fn is_chartable(&self) -> bool {
+        chartable(
+            &self.statement.rows,
+            self.statement
+                .columns
+                .iter()
+                .map(|column| column.data_type.as_str()),
+        )
+    }
+}
+
 impl WorkflowExecutionResult {
     /// Preserve the real engine's bounded result shape and stable step identities.
     pub fn from_native_report(result: datazen_ui_api::WorkflowExecutionResult) -> Self {
@@ -304,6 +324,10 @@ pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn> {
 /// `u64` field cannot hold honestly — negative or fractional — falls back
 /// to the step's own clock rather than lying about the type).
 pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementResult> {
+    step_statement(step).map(|result| result.statement)
+}
+
+pub(super) fn step_statement(step: &StepExecutionResult) -> Option<StepStatement> {
     // React: `const r = step.result; if (!r?.rows) return null`.
     let result = step.result.as_ref()?;
     // A host may deliver the statement result nested under `rows` (the
@@ -339,11 +363,16 @@ pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementR
             nullable: true,
         })
         .collect();
-    Some(StatementResult {
+    let rows = statement_rows(raw_rows, &cols)?;
+    let rows_count = view
+        .get("rows_count")
+        .and_then(Value::as_u64)
+        .map_or(rows.len(), |count| count as usize);
+    let statement = StatementResult {
         // React: `step.sqlExecuted ?? ''`.
         sql: step.sql_executed.clone().unwrap_or_default(),
         columns,
-        rows: statement_rows(raw_rows, &cols)?,
+        rows,
         // React: `(r.execution_time_ms as number) ?? step.executionTimeMs`.
         execution_time_ms: view
             .get("execution_time_ms")
@@ -356,6 +385,11 @@ pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementR
         rows_affected: None,
         truncated: None,
         pinned: None,
+    };
+    Some(StepStatement {
+        statement,
+        declared_columns: cols,
+        rows_count,
     })
 }
 
@@ -410,30 +444,18 @@ fn statement_rows(raw_rows: &[Value], cols: &[StepColumn]) -> Option<Vec<Vec<Opt
 /// same way (`(step.result?.rows_count as number) ?? rows.length ?? 0`), so
 /// the count is read here, not carried by the statement result.
 pub fn step_to_statement_preview(step: &StepExecutionResult) -> Option<StatementPreview> {
-    let statement = step_to_statement_result(step)?;
-    // A nested `{ rows: [...], rows_count }` host shape keeps the count on
-    // the `rows` object; the flat shape keeps it on `result`. Read both.
-    let rows_count = step
-        .result
-        .as_ref()
-        .and_then(|result| {
-            result.get("rows").and_then(|slot| {
-                if slot.is_object() {
-                    slot.get("rows_count")
-                } else {
-                    result.get("rows_count")
-                }
-            })
-        })
-        .and_then(Value::as_u64)
-        .map_or_else(|| statement.rows.len(), |count| count as usize);
+    let StepStatement {
+        statement,
+        rows_count,
+        ..
+    } = step_statement(step)?;
     Some(StatementPreview {
         columns: statement
             .columns
-            .iter()
+            .into_iter()
             .map(|column| StepColumn {
-                name: column.name.clone(),
-                data_type: Some(column.data_type.clone()),
+                name: column.name,
+                data_type: Some(column.data_type),
             })
             .collect(),
         rows: statement.rows,
@@ -450,14 +472,13 @@ pub fn step_to_statement_preview(step: &StepExecutionResult) -> Option<Statement
 /// strings, distinct counts) is T079's port, not this one's; this slice
 /// stays because the panel's table/chart toggle is this module's consumer.
 pub fn is_chartable_preview(preview: &StatementPreview) -> bool {
-    if preview.rows.is_empty() || preview.columns.is_empty() {
-        return false;
-    }
-    preview
-        .columns
-        .iter()
-        .enumerate()
-        .any(|(index, column)| column_infers_numeric(column, preview, index))
+    chartable(
+        &preview.rows,
+        preview
+            .columns
+            .iter()
+            .map(|column| column.data_type.as_deref().unwrap_or_default()),
+    )
 }
 
 pub fn column_infers_numeric(
@@ -465,11 +486,22 @@ pub fn column_infers_numeric(
     preview: &StatementPreview,
     index: usize,
 ) -> bool {
-    let declared = column
-        .data_type
-        .as_deref()
-        .unwrap_or_default()
-        .to_lowercase();
+    infers_numeric(
+        column.data_type.as_deref().unwrap_or_default(),
+        &preview.rows,
+        index,
+    )
+}
+
+fn chartable<'a>(rows: &[Vec<Option<Value>>], types: impl Iterator<Item = &'a str>) -> bool {
+    !rows.is_empty()
+        && types
+            .enumerate()
+            .any(|(index, declared)| infers_numeric(declared, rows, index))
+}
+
+fn infers_numeric(declared: &str, rows: &[Vec<Option<Value>>], index: usize) -> bool {
+    let declared = declared.to_lowercase();
     if declared.contains("bool") {
         return false; // React: 'boolean'
     }
@@ -488,19 +520,16 @@ pub fn column_infers_numeric(
     {
         return false; // React: 'datetime' by declaration
     }
-    let non_null: Vec<&Value> = preview
-        .rows
+    let mut non_null = rows
         .iter()
         .take(50)
         .filter_map(|row| row.get(index).and_then(Option::as_ref))
         // React's `filter(v => v != null)`: a JSON null cell is no sample
         // either — a nullable numeric column stays numeric.
-        .filter(|value| !value.is_null())
-        .collect();
-    if non_null.is_empty() {
-        return false; // React: 'unknown'
-    }
-    non_null.iter().all(|value| numeric_like(value))
+        .filter(|value| !value.is_null());
+    non_null
+        .next()
+        .is_some_and(|first| numeric_like(first) && non_null.all(numeric_like))
 }
 
 /// React's `isNumericLike`: a JSON number, or a non-empty string that parses

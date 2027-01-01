@@ -1627,7 +1627,8 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
                 {"name": "label", "dataType": "text"},
                 {"name": "n", "dataType": "int8"}
             ],
-            "rows": rows
+            "rows": rows,
+            "rows_count": 5_000
         })),
         execution_time_ms: 7,
         error: None,
@@ -1676,7 +1677,9 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
         if let Some(step) = run.result.as_mut().and_then(|r| r.steps.get_mut(0)) {
             if let Some(result) = step.result.as_mut() {
-                result["rows"] = json!([{"label": "row-0", "n": 0}]);
+                let rows = result["rows"].as_array_mut().expect("fixture rows");
+                rows.truncate(1_000);
+                assert_eq!(rows.len(), 1_000);
             }
         }
     }
@@ -2268,22 +2271,27 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
     rt.frame(0.0);
     enter_workflows(&mut rt);
 
-    // A step whose two rows carry a declared count of 500: the header reads
-    // the declaration, not the table (React 1167-1168).
+    // The nested result's declared count wins over both the outer count and
+    // the number of loaded rows. Only declarations become column badges.
     let declared = StepExecutionResult {
         step_id: "counted".to_owned(),
         step_type: Some("query".to_owned()),
         status: WorkflowStepStatus::Success,
         result: Some(json!({
-            "columns": [
-                {"name": "label", "dataType": "text"},
-                {"name": "n", "dataType": "int8"}
-            ],
-            "rows": [
-                {"label": "one", "n": 3},
-                {"label": "two", "n": 5}
-            ],
-            "rows_count": 500
+            "rows_count": 123,
+            "rows": {
+                "columns": [
+                    {"name": "label"},
+                    {"name": "n", "dataType": "int8"},
+                    {"name": "label", "dataType": ""},
+                    {"name": "info", "dataType": "  "}
+                ],
+                "rows": [
+                    {"label": "one", "n": 3, "info": null},
+                    {"label": "two", "n": 5}
+                ],
+                "rows_count": 500
+            }
         })),
         execution_time_ms: 4,
         error: None,
@@ -2315,6 +2323,30 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         Some(format!("{} {}", 500, t("common.rows")).as_str()),
         "React 1168: the declared rows_count wins over the table's length"
     );
+    for ordinal in [0, 2, 3] {
+        assert!(rt
+            .find(&format!("workflow-step-table-col-type-{ordinal}"))
+            .is_none());
+    }
+    assert_eq!(
+        element(&rt, "workflow-step-table-col-type-1")
+            .text
+            .as_deref(),
+        Some("int8")
+    );
+    assert_eq!(
+        element(&rt, "workflow-step-table-cell-0-2").text.as_deref(),
+        Some("one")
+    );
+    assert_eq!(
+        element(&rt, "workflow-step-table-cell-0-3").text.as_deref(),
+        Some("null")
+    );
+    assert!(element(&rt, "workflow-step-table-cell-1-3")
+        .text
+        .as_deref()
+        .unwrap_or_default()
+        .is_empty());
 
     // A declared zero keeps the count line away even while rows exist
     // (React 1183's `rowsCount > 0` gate).
