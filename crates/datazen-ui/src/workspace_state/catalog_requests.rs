@@ -180,10 +180,9 @@ impl AppState {
 
     /// E1: ask for one table's structure as a job — the four reads (DDL,
     /// columns, indexes, foreign keys) travel together and land as one
-    /// delivery. A host that declines the job keeps the synchronous reads:
-    /// the decline promises the synchronous methods serve, and the demo
-    /// process's memory port is memory-speed — the same cache fills on the
-    /// spot and the render path stays adapter-free either way.
+    /// delivery. A live Native attachment owns its structure even if the
+    /// worker refuses the job. The demo alone can synthesize an answer from
+    /// its own memory tables; the real attachment must not display those.
     pub fn begin_structure_read(&mut self, table: &str) {
         self.connected_fk_actions = None;
         if let Some(owner) = self.selected_bound_table().cloned() {
@@ -211,6 +210,21 @@ impl AppState {
                     generation,
                     loading: true,
                     error: None,
+                    data: None,
+                },
+            );
+            return;
+        }
+        // The live Native host owns this table. A declined queue request
+        // is not an empty structure, and a same-named demo table is unrelated.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.desktop_connection.is_some() {
+            self.structures.insert(
+                table.to_owned(),
+                StructureState {
+                    generation,
+                    loading: false,
+                    error: Some(crate::i18n::t("common.loadTableStructureFailed").into()),
                     data: None,
                 },
             );
@@ -304,3 +318,6 @@ impl AppState {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
