@@ -101,17 +101,20 @@ async fn same_held_sqlite_executor_reads_exact_relation_schema_and_rows_without_
     std::fs::create_dir(&scratch.0).unwrap();
     let main_path = scratch.0.join("main.sqlite");
     let aux_path = scratch.0.join("attached.sqlite");
-    // The ordinary driver opens a real, already-created SQLite file.
-    SqliteConnection::connect_with(
-        &SqliteConnectOptions::new()
-            .filename(&main_path)
-            .create_if_missing(true),
-    )
-    .await
-    .unwrap()
-    .close()
-    .await
-    .unwrap();
+    // The ordinary driver opens existing files; its SQLite open flags also
+    // apply to ATTACH. Seed both disposable database files, not either table.
+    for path in [&main_path, &aux_path] {
+        SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    }
     let driver = SqliteDriver::new();
     let handle = driver
         .connect(&test_config(main_path.to_str().unwrap()))
