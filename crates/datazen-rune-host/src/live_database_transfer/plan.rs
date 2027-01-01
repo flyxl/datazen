@@ -651,4 +651,5 @@ fn effective_database_mode(
 }
 
 #[cfg(test)]
+#[path = "plan/tests.rs"]
 mod tests;
