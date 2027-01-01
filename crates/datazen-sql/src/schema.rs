@@ -2,6 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Exact relation identity. Each component is a literal catalog name, not SQL.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RelationRef {
+    pub database: String,
+    pub schema: Option<String>,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum StructureChangeMode {

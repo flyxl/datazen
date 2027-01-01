@@ -2,13 +2,7 @@
 use crate::{ColumnSchema, TableSchema, TableType};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RelationRef {
-    pub database: String,
-    pub schema: Option<String>,
-    pub name: String,
-}
+pub use datazen_sql::schema::RelationRef;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
