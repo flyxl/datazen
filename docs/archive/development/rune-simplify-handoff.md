@@ -1,4 +1,14 @@
-# Rune 精简交接 · 第 289 轮
+# Rune 精简交接 · 第 290 轮
+
+第290轮产品 `73697c9a5a7a3600a85a30fbbec14a04270befd0`（24笔）已先fetch并正常推送核验。默认Native check 1m39s、仅验收WGSL build 3m25s、WASM 36.26s、Web212/212、typecheck、DDD/platform/server依赖门禁通过；Native验收 binary SHA-256 `5d7fb44d9a376d783fe73857bae29cb5957626193cb351fb3efd11729cf19e51`。真实产品改动不再夹入此冻结版本。
+
+- 规范三crate 323,112（UI218,738/API28,934/Host75,440）+归属外围3,086（本轮+85）=326,198，较严格上轮327,614净减1,416，较初始472,278下降30.9%，缺90,060。迁移生产Mock/旧同步链实际退役、空启动不创建演示数据、Grid真实空数据；测试搬移与纯职责模块拆分不计减量。
+- 中心实际全量lib：UI991/991、API1021/1021（对应d1b53b8，后续仅Host测试），Host `8bb99fb49a4a6bcfaa4ff08b3f8216e4c826751d` 624通过/0失败/9按fixture忽略，实际633项注册，ELF SHA `5b45ce86fdf41a767cda49c44db62d00b8688abc98951cf1db37d7d60032cfb3`。先前两处外置测试路径重复/漏注册及Transfer fixture非真实请求问题已在独立测试提交修正，实际新注册Bound1/plan2、真实SQLite schema diff必要列、transfer精确60行、catalog碰撞等定向11/11（已在全套内，不叠加）。余290专项integration分组执行，未宣称全套或覆盖率达标。
+- 同版真实Native：root browse/query/Dashboard3/3；PG/Oracle/SQLite structure、显式DDL与真实视图、PG200目录、三个独立SQLite工具18/18（原并发Transfer超时保留，正式重跑通过）；隔离真实PG精确keyset、1003行多页/独立数据库读回与SQLite mapped/composite/SchemaDiff rollback 5/5；Hosted空冷启动及Onboarding总6/6（样例8行7300）；Prompt/Memory/MCP本地生命周期4/4。整AI Skills旧测试因SKU缺feature仍非通过；Grid旧方法2/5，其余三项旧期望与现行locale/隐私tab title冲突，留原红及真实复验；ER3/3。
+- 第290轮正式Tauri 0.3.0 deb已在隔离配置真实启动，exit101 GTK初始化失败（无DISPLAY/Wayland、AF_UNIX EPERM），不得把Native截图当两版对照；用户已授权视觉延期，下一295轮重试。
+- 下一批按有序计划：真实旧Dialog壳退役、迁移typed progress/result、Core/Host过时Workflow name入口与owned记录、Web真实连接目录/创建改名、真实Workflow Chart；先各对口真实验证，保现有Native/Web语义、权限、精确数值及公开接口。生产净减候选未正式合流不计成绩。
+
+## 第 289 轮
 
 289 Rune产品 `4720fea30aaf09f07c5b693a394fa05b049fd7a1`（14笔），已先fetch、确认无额外远端改动并推送。默认check 1m42s、WGSL验收build 4m27s、WASM55.18s，SHA-256 `dd5e4ebf009ef6bd6f782af60188ff8116b5b6242f50e129734a8ba6349c198e`；不改发行默认feature。Web212/212、typecheck与DDD/platform/server closure通过。另独立Web授权修复 `0d334ccdc36a72700fb10fc82d51e284c72f43d1` 已先fetch并核实远端，实际同修复源 stock Server SHA `36f01eae0bd193bc9cd4234ca2691ae0b865010aef246f58b8af817cb49ac113`，真实隔离HTTP正负复验拒绝未授权签发/创建且零未经授权记录，OrgAdmin原合法创建仍成功、真SDK PG provision/replay2/2、Server254/254、Web212/212、typecheck与架构双门禁通过；不包括密码HTTP开放或跨login事务待修复片。
 
