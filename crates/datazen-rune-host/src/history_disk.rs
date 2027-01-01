@@ -1,6 +1,7 @@
 //! Anchored Unix history file access shared by query and workflow journals.
 //! The two repositories own record validation, locking, and cache publication.
 //! Rows retain their exact JSON bytes, including fields unknown to this host.
+use crate::json_spans::SpanReader;
 use rustix::{
     fs::{open, openat, renameat, unlinkat, AtFlags, Mode, OFlags},
     io::Errno,
@@ -36,99 +37,9 @@ pub(crate) fn revision(m: &Metadata) -> Revision {
     )
 }
 
-/// This scanner indexes ranges only in already serde-validated JSON, never
-/// interpreting/narrowing an unknown field's value or rewriting its bytes.
-pub(crate) struct SpanReader<'a, E> {
-    invalid: fn() -> E,
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<E> SpanReader<'_, E> {
-    pub(crate) fn offset(&self) -> usize {
-        self.at
-    }
-    pub(crate) fn peek(&mut self) -> Option<u8> {
-        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
-            self.at += 1;
-        }
-        self.bytes.get(self.at).copied()
-    }
-
-    pub(crate) fn take(&mut self, wanted: u8) -> Result<(), E> {
-        if self.peek() != Some(wanted) {
-            return Err((self.invalid)());
-        }
-        self.at += 1;
-        Ok(())
-    }
-
-    pub(crate) fn string(&mut self) -> Result<std::ops::Range<usize>, E> {
-        self.peek();
-        let start = self.at;
-        self.take(b'"')?;
-        while let Some(byte) = self.bytes.get(self.at).copied() {
-            self.at += 1;
-            if byte == b'"' {
-                return Ok(start..self.at);
-            }
-            if byte == 92 {
-                self.bytes.get(self.at).ok_or_else(self.invalid)?;
-                self.at += 1;
-            }
-        }
-        Err((self.invalid)())
-    }
-
-    pub(crate) fn value(&mut self) -> Result<std::ops::Range<usize>, E> {
-        let first = self.peek().ok_or_else(self.invalid)?;
-        let start = self.at;
-        if first == b'"' {
-            return self.string();
-        }
-        if matches!(first, b'[' | b'{') {
-            let mut nesting = 0usize;
-            while let Some(byte) = self.bytes.get(self.at).copied() {
-                match byte {
-                    b'"' => {
-                        self.string()?;
-                        continue;
-                    }
-                    b'[' | b'{' => nesting += 1,
-                    b']' | b'}' => {
-                        nesting = nesting.checked_sub(1).ok_or_else(self.invalid)?;
-                        if nesting == 0 {
-                            self.at += 1;
-                            return Ok(start..self.at);
-                        }
-                    }
-                    _ => {}
-                }
-                self.at += 1;
-            }
-            return Err((self.invalid)());
-        }
-        while self
-            .bytes
-            .get(self.at)
-            .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
-        {
-            self.at += 1;
-        }
-        if start == self.at {
-            return Err((self.invalid)());
-        }
-        Ok(start..self.at)
-    }
-}
-
 impl<E> HistoryFile<E> {
     pub(crate) fn scan<'a>(&self, bytes: &'a [u8]) -> SpanReader<'a, E> {
-        SpanReader {
-            bytes,
-            at: 0,
-            invalid: self.invalid,
-        }
+        SpanReader::new(bytes, self.invalid)
     }
     pub(crate) fn metadata(&self, f: &File) -> Result<Metadata, E> {
         f.metadata().map_err(|_| (self.io)())

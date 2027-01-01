@@ -16,6 +16,8 @@ pub mod history;
 mod history_disk;
 mod installed_language_packs;
 pub mod jobs;
+#[cfg(unix)]
+mod json_spans;
 pub mod live;
 mod live_tunnels;
 pub mod logging;

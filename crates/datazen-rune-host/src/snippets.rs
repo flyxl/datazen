@@ -153,7 +153,7 @@ mod tests;
 #[cfg(unix)]
 mod latest {
     use super::{FileSnippets, SnippetRow};
-    use crate::strict_json::UniqueJson;
+    use crate::{json_spans::SpanReader, strict_json::UniqueJson};
     use datazen_ui_api::{
         native_legacy_snippets::{Error, Outcome, Request},
         Snippet,
@@ -221,115 +221,38 @@ mod latest {
         metadata: Option<std::ops::Range<usize>>,
     }
 
-    // This indexes ranges only after the independent strict JSON validator
-    // accepted all syntax and decoded keys. Parsed floats never reach writes.
-    struct Spans<'a> {
-        bytes: &'a [u8],
-        at: usize,
-    }
-
-    impl Spans<'_> {
-        fn peek(&mut self) -> Option<u8> {
-            while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
-                self.at += 1;
+    // The independent strict parse accepts all syntax and decoded keys first.
+    // These spans keep the original bytes, never reserializing unknown values.
+    fn scan_row(scan: &mut SpanReader<'_, String>) -> Result<StoredRow, String> {
+        scan.peek();
+        let start = scan.offset();
+        scan.take(b'{')?;
+        let (mut sql, mut name, mut metadata) = (None, None, None);
+        while scan.peek() != Some(b'}') {
+            let span = scan.string()?;
+            let key: String = serde_json::from_slice(scan.slice(span)).map_err(|_| INVALID)?;
+            scan.take(b':')?;
+            let span = scan.value()?;
+            let relative = (span.start - start)..(span.end - start);
+            match key.as_str() {
+                "sql" => sql = Some(relative),
+                "name" => name = Some(relative),
+                "datazenSnippetSettingsV1" => metadata = Some(relative),
+                _ => {}
             }
-            self.bytes.get(self.at).copied()
+            if scan.peek() != Some(b',') {
+                break;
+            }
+            scan.take(b',')?;
         }
-        fn take(&mut self, wanted: u8) -> Result<(), String> {
-            if self.peek() != Some(wanted) {
-                return Err(INVALID.into());
-            }
-            self.at += 1;
-            Ok(())
-        }
-        fn string(&mut self) -> Result<std::ops::Range<usize>, String> {
-            self.peek();
-            let start = self.at;
-            self.take(b'"')?;
-            while let Some(byte) = self.bytes.get(self.at).copied() {
-                self.at += 1;
-                if byte == b'"' {
-                    return Ok(start..self.at);
-                }
-                if byte == 92 {
-                    // JSON escape introducer; syntax already validated.
-                    self.bytes.get(self.at).ok_or(INVALID)?;
-                    self.at += 1;
-                }
-            }
-            Err(INVALID.into())
-        }
-        fn value(&mut self) -> Result<std::ops::Range<usize>, String> {
-            let first = self.peek().ok_or(INVALID)?;
-            let start = self.at;
-            if first == b'"' {
-                return self.string();
-            }
-            if matches!(first, b'[' | b'{') {
-                let mut nesting = 0usize;
-                while let Some(byte) = self.bytes.get(self.at).copied() {
-                    match byte {
-                        b'"' => {
-                            self.string()?;
-                            continue;
-                        }
-                        b'[' | b'{' => nesting += 1,
-                        b']' | b'}' => {
-                            nesting = nesting.checked_sub(1).ok_or(INVALID)?;
-                            if nesting == 0 {
-                                self.at += 1;
-                                return Ok(start..self.at);
-                            }
-                        }
-                        _ => {}
-                    }
-                    self.at += 1;
-                }
-                return Err(INVALID.into());
-            }
-            while self
-                .bytes
-                .get(self.at)
-                .is_some_and(|b| !b.is_ascii_whitespace() && !matches!(*b, b',' | b']' | b'}'))
-            {
-                self.at += 1;
-            }
-            if self.at == start {
-                return Err(INVALID.into());
-            }
-            Ok(start..self.at)
-        }
-        fn row(&mut self) -> Result<StoredRow, String> {
-            self.peek();
-            let start = self.at;
-            self.take(b'{')?;
-            let (mut sql, mut name, mut metadata) = (None, None, None);
-            while self.peek() != Some(b'}') {
-                let span = self.string()?;
-                let key: String = serde_json::from_slice(&self.bytes[span]).map_err(|_| INVALID)?;
-                self.take(b':')?;
-                let span = self.value()?;
-                let relative = (span.start - start)..(span.end - start);
-                match key.as_str() {
-                    "sql" => sql = Some(relative),
-                    "name" => name = Some(relative),
-                    "datazenSnippetSettingsV1" => metadata = Some(relative),
-                    _ => {}
-                }
-                if self.peek() != Some(b',') {
-                    break;
-                }
-                self.take(b',')?;
-            }
-            self.take(b'}')?;
-            Ok(StoredRow {
-                start,
-                bytes: self.bytes[start..self.at].to_vec(),
-                sql: sql.ok_or(INVALID)?,
-                name: name.ok_or(INVALID)?,
-                metadata,
-            })
-        }
+        scan.take(b'}')?;
+        Ok(StoredRow {
+            start,
+            bytes: scan.slice(start..scan.offset()).to_vec(),
+            sql: sql.ok_or(INVALID)?,
+            name: name.ok_or(INVALID)?,
+            metadata,
+        })
     }
 
     // The legacy store had no fixture-derived cap. Keep 8 MiB for local
@@ -384,14 +307,14 @@ mod latest {
             return Err(INVALID.into());
         };
         let typed = rows(&values)?;
-        let mut scanner = Spans { bytes: &raw, at: 0 };
+        let mut scanner = SpanReader::new(&raw, || INVALID.into());
         scanner.take(b'[')?;
         let mut stored = Vec::with_capacity(typed.len());
         for idx in 0..typed.len() {
             if idx != 0 {
                 scanner.take(b',')?;
             }
-            stored.push(scanner.row()?);
+            stored.push(scan_row(&mut scanner)?);
         }
         scanner.take(b']')?;
         if scanner.peek().is_some() {
