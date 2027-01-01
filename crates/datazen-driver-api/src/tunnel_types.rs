@@ -34,7 +34,7 @@ pub enum TunnelKind {
 }
 
 /// HTTP CONNECT proxy tunnel (local listener -> proxy CONNECT -> remote DB).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpProxyTunnelConfig {
     #[serde(default = "default_true")]
@@ -52,7 +52,7 @@ pub struct HttpProxyTunnelConfig {
 }
 
 /// WebSocket tunnel client (local listener -> WS relay -> remote DB).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSocketTunnelConfig {
     #[serde(default = "default_true")]

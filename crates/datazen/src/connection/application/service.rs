@@ -58,9 +58,10 @@ pub fn merge_missing_secrets(config: &mut ConnectionConfig, saved: ConnectionCon
         return Ok(());
     }
     // Resolve only in a private copy: neither the Test command nor Save
-    // receives the old secret unless classification admits this edit.
+    // receives the old secret unless classification admits this edit. Borrow
+    // the stored config; clone only the missing credential fields.
     let mut resolved = config.clone();
-    merge_same_authority(&mut resolved, saved.clone());
+    merge_same_authority(&mut resolved, &saved);
     if saved.classify_edit(&resolved) == datazen_driver_api::ConnectionEditImpact::ConfirmationRequired {
         return Err(ConnectionError::CredentialsMustBeReentered);
     }
@@ -86,47 +87,44 @@ fn would_inherit_secret(next: &ConnectionConfig, old: &ConnectionConfig) -> bool
             missing(&n.auth_token, &o.auth_token) || missing(&n.headers, &o.headers))
 }
 
-fn merge_same_authority(config: &mut ConnectionConfig, saved: ConnectionConfig) {
-    if config.password.is_none() {
-        config.password = saved.password;
+fn fill_missing<T: Clone>(current: &mut Option<T>, saved: &Option<T>) {
+    if current.is_none() {
+        current.clone_from(saved);
     }
-    if let (Some(current), Some(previous)) = (config.ssh_tunnel.as_mut(), saved.ssh_tunnel) {
+}
+
+fn merge_same_authority(config: &mut ConnectionConfig, saved: &ConnectionConfig) {
+    fill_missing(&mut config.password, &saved.password);
+    if let Some((current, previous)) = config.ssh_tunnel.as_mut().zip(saved.ssh_tunnel.as_ref()) {
         merge_missing_ssh_secrets(current, previous);
     }
-    if let (Some(current), Some(previous)) =
-        (config.http_proxy_tunnel.as_mut(), saved.http_proxy_tunnel)
+    if let Some((current, previous)) = config
+        .http_proxy_tunnel
+        .as_mut()
+        .zip(saved.http_proxy_tunnel.as_ref())
     {
-        if current.password.is_none() {
-            current.password = previous.password;
-        }
-        if current.headers.is_none() {
-            current.headers = previous.headers;
-        }
+        fill_missing(&mut current.password, &previous.password);
+        fill_missing(&mut current.headers, &previous.headers);
     }
-    if let (Some(current), Some(previous)) =
-        (config.websocket_tunnel.as_mut(), saved.websocket_tunnel)
+    if let Some((current, previous)) = config
+        .websocket_tunnel
+        .as_mut()
+        .zip(saved.websocket_tunnel.as_ref())
     {
-        if current.auth_token.is_none() {
-            current.auth_token = previous.auth_token;
-        }
-        if current.headers.is_none() {
-            current.headers = previous.headers;
-        }
+        fill_missing(&mut current.auth_token, &previous.auth_token);
+        fill_missing(&mut current.headers, &previous.headers);
     }
 }
 
 fn merge_missing_ssh_secrets(
     current: &mut datazen_driver_api::SshTunnelConfig,
-    saved: datazen_driver_api::SshTunnelConfig,
+    saved: &datazen_driver_api::SshTunnelConfig,
 ) {
-    if current.password.is_none() {
-        current.password = saved.password;
-    }
-    if current.passphrase.is_none() {
-        current.passphrase = saved.passphrase;
-    }
-    if let (Some(current_jump), Some(saved_jump)) = (current.jump.as_deref_mut(), saved.jump) {
-        merge_missing_ssh_secrets(current_jump, *saved_jump);
+    fill_missing(&mut current.password, &saved.password);
+    fill_missing(&mut current.passphrase, &saved.passphrase);
+    if let Some((current_jump, saved_jump)) = current.jump.as_deref_mut().zip(saved.jump.as_deref())
+    {
+        merge_missing_ssh_secrets(current_jump, saved_jump);
     }
 }
 

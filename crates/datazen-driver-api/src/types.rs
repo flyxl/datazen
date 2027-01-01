@@ -52,7 +52,7 @@ impl std::fmt::Display for SyncCategory {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum SslMode {
     #[default]
@@ -89,7 +89,7 @@ pub struct PaginationSyntax {
     pub order_by_fallback: Option<&'static str>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SshTunnelConfig {
     #[serde(default = "default_ssh_enabled")]
@@ -176,6 +176,15 @@ pub enum ConnectionEditImpact {
     ConfirmationRequired,
 }
 
+// Compare borrowed fields once by name. Exhaustive destructuring makes an
+// added field a compile error until its authority/impact has been reviewed.
+macro_rules! same_fields {
+    ($old:expr, $new:ident, $ty:path; $($field:ident),+; $($ignored:ident),+) => {{
+        let $ty { $($field,)+ $($ignored: _,)+ } = $old;
+        true $(&& $field == &$new.$field)+
+    }};
+}
+
 impl ConnectionConfig {
     /// Classify only after the host merges unchanged redacted credentials.
     ///
@@ -186,72 +195,28 @@ impl ConnectionConfig {
     /// physical server or file identity.
     pub fn classify_edit(&self, proposed: &Self) -> ConnectionEditImpact {
         use ConnectionEditImpact::*;
-        fn without_keys(value: &mut serde_json::Map<String, serde_json::Value>, keys: &[&str]) {
-            for key in keys {
-                value.remove(*key);
-            }
-        }
-        let (Ok(serde_json::Value::Object(mut old)), Ok(serde_json::Value::Object(mut new))) =
-            (serde_json::to_value(self), serde_json::to_value(proposed))
-        else {
-            return ConfirmationRequired;
-        };
-        // The desktop object-filter preference only changes which Navigator
-        // rows are rendered. It is stored beside driver options for persistence,
-        // but cannot alter the effective connection target or access scope.
-        // Keep every other opaque option guarded because it may affect routing.
-        fn without_object_filter(fields: &mut serde_json::Map<String, serde_json::Value>) {
-            let empty = match fields.get_mut("options") {
-                Some(serde_json::Value::Object(options)) => {
-                    options.remove("objectFilter");
-                    options.is_empty()
-                }
-                Some(serde_json::Value::Null) => true,
-                _ => false,
-            };
-            if empty {
-                fields.remove("options");
-            }
-        }
-        without_object_filter(&mut old);
-        without_object_filter(&mut new);
-        let presentation = [
-            "name",
-            "colorTag",
-            "group",
-            "pinned",
-            "lastConnectedAt",
-            "serverVersion",
-        ];
-        without_keys(&mut old, &presentation);
-        without_keys(&mut new, &presentation);
-        if old == new {
-            return PresentationOnly;
-        }
-        // Do not remove the username: a new auth principal can change the
-        // default schema or access scope on the same host.
-        let reconnect = ["password", "connectionTimeout", "maxPoolSize"];
-        without_keys(&mut old, &reconnect);
-        without_keys(&mut new, &reconnect);
-        // A transport password rotation is not a routing change. Strip only
-        // typed password/passphrase fields, never the principal, host, port,
-        // key path, opaque headers, options, or an independently named tunnel.
-        fn without_transport_passwords(fields: &mut serde_json::Map<String, serde_json::Value>) {
-            let mut hop = fields.get_mut("sshTunnel");
-            while let Some(serde_json::Value::Object(ssh)) = hop {
-                without_keys(ssh, &["password", "passphrase"]);
-                hop = ssh.get_mut("jump");
-            }
-            if let Some(serde_json::Value::Object(proxy)) = fields.get_mut("httpProxyTunnel") {
-                without_keys(proxy, &["password"]);
-            }
-        }
-        without_transport_passwords(&mut old);
-        without_transport_passwords(&mut new);
-        if old == new {
+        if !same_fields!(self, proposed, Self;
+            id, database_type, host, port, database, schema, username, ssl_mode,
+            tunnel_kind, tunnel_id, websocket_tunnel, read_only;
+            name, password, connection_timeout, max_pool_size, ssh_tunnel, http_proxy_tunnel,
+            color_tag, group, last_connected_at, server_version, options, pinned
+        ) || !opaque_options_eq(self.options.as_ref(), proposed.options.as_ref())
+            || !ssh_authority_eq(self.ssh_tunnel.as_ref(), proposed.ssh_tunnel.as_ref())
+            || !proxy_authority_eq(
+                self.http_proxy_tunnel.as_ref(),
+                proposed.http_proxy_tunnel.as_ref(),
+            )
+        {
+            ConfirmationRequired
+        } else if self.password != proposed.password
+            || self.connection_timeout != proposed.connection_timeout
+            || self.max_pool_size != proposed.max_pool_size
+            || self.ssh_tunnel != proposed.ssh_tunnel
+            || self.http_proxy_tunnel != proposed.http_proxy_tunnel
+        {
             ReconnectRequired
         } else {
-            ConfirmationRequired
+            PresentationOnly
         }
     }
 
@@ -260,6 +225,54 @@ impl ConnectionConfig {
         self.max_pool_size.clamp(1, 100)
     }
 }
+
+// Absent/empty/objectFilter-only options are equivalent. All other driver
+// options are compared without copying their potentially large value trees.
+fn opaque_options_eq(
+    old: Option<&serde_json::Map<String, serde_json::Value>>,
+    new: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> bool {
+    fn subset(
+        a: Option<&serde_json::Map<String, serde_json::Value>>,
+        b: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> bool {
+        a.into_iter()
+            .flatten()
+            .filter(|(key, _)| *key != "objectFilter")
+            .all(|(key, value)| b.and_then(|other| other.get(key)) == Some(value))
+    }
+    subset(old, new) && subset(new, old)
+}
+
+fn ssh_authority_eq(old: Option<&SshTunnelConfig>, new: Option<&SshTunnelConfig>) -> bool {
+    match (old, new) {
+        (None, None) => true,
+        (Some(old), Some(new)) => {
+            same_fields!(old, new, SshTunnelConfig;
+                enabled, host, port, username, auth_method, private_key_path;
+                password, passphrase, jump
+            ) && ssh_authority_eq(old.jump.as_deref(), new.jump.as_deref())
+        }
+        _ => false,
+    }
+}
+
+fn proxy_authority_eq(
+    old: Option<&crate::HttpProxyTunnelConfig>,
+    new: Option<&crate::HttpProxyTunnelConfig>,
+) -> bool {
+    match (old, new) {
+        (None, None) => true,
+        (Some(old), Some(new)) => same_fields!(old, new, crate::HttpProxyTunnelConfig;
+            enabled, host, port, scheme, username, headers, connect_timeout_secs;
+            password
+        ),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod impact_tests;
 
 #[cfg(test)]
 mod connection_config_tests {
