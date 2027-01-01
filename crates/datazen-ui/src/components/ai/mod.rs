@@ -97,6 +97,4 @@ pub use context_picker::{
 /// T239: the failed query's AI diagnosis strip (the unconfigured notice,
 /// the header with the manual re-diagnose and close controls, and the four
 /// body states). The query workspace wiring task is the mount point.
-pub use diagnosis_panel::{
-    diagnose_request, DiagnoseRequest, DiagnosisPanel, DiagnosisPanelState, BODY_MAX_HEIGHT,
-};
+pub use diagnosis_panel::{DiagnosisPanel, DiagnosisPanelState, BODY_MAX_HEIGHT};

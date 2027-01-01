@@ -9,7 +9,7 @@
 //!
 //! | React source | Rune item |
 //! |---|---|
-//! | `handleDiagnose`'s `if (!diagnosisContext.ok) return` + spread | [`diagnose_request`] |
+//! | `handleDiagnose`'s valid-context gate | owner validation at dispatch |
 //! | the mount `useEffect`'s `!diagnosis && !isDiagnosing && !diagnosisError` gate | [`DiagnosisPanelState::should_auto_diagnose`] |
 //! | the `aiStore` fields the component reads | [`DiagnosisPanelState`] |
 //! | `handleApply` (`onApplySql` + `clearDiagnosis` + `onClose`) | the apply button's compound press |
@@ -32,7 +32,7 @@
 //!   frame, so React's `useEffect(() => { … }, [])` — run once on mount —
 //!   becomes [`DiagnosisPanelState::should_auto_diagnose`], the exact
 //!   condition React evaluates; the host that mounts the panel calls it
-//!   once and fires `on_diagnose` through [`diagnose_request`].
+//!   once and fires the typed host request from the current failed result.
 //! * **Icons** come from the registry: `Stethoscope` (T100's entry, the
 //!   accent-coloured header glyph and the diagnose/apply button glyphs at
 //!   React's 14 / 12 point sizes), `Settings`, `X`, and `ArrowDownToLine`
@@ -71,16 +71,13 @@
 //! | suggested label / pre / apply | `diagnosis-panel-suggested-label` / `-sql` / `-apply` |
 //! | idle prompt | `diagnosis-panel-idle` |
 //!
-//! No production consumer yet: the query workspace wiring task mounts it
-//! under a failed execution, next to `QueryErrorPanel` (T100).
-
-// The production consumer is the query-workspace wiring task; until then
-// the component tests are the only callers.
+//! The query workspace mounts this panel under a failed execution. The
+//! callback revalidates the current owner and builds the real Host request.
 
 use std::rc::Rc;
 
 use crate::ui::prelude::*;
-use datazen_ui_api::{DiagnosisResult, QueryActionBuildResult, QueryDiagnosisContext};
+use datazen_ui_api::DiagnosisResult;
 use rune::ScrollSpec;
 use rune_kit::{IconButton, IconButtonVariant};
 
@@ -90,40 +87,6 @@ use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 /// React's `max-h-[200px]` on the body (`DiagnosisPanel.tsx:112`): the
 /// scrolling window the four states mount inside.
 pub const BODY_MAX_HEIGHT: f32 = 200.0;
-
-/// React `handleDiagnose`'s spread object: `QueryDiagnosisParams` with
-/// `sql` / `errorMessage` overwritten by the redacted copies
-/// (`{ ...diagnosisParams, sql: safeSql, errorMessage: safeErrorMessage }`).
-/// This is the `diagnoseError` request the host receives.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiagnoseRequest {
-    pub db_session_id: String,
-    pub database: String,
-    /// `safeSql` — the redacted copy, not the editor's `sql`.
-    pub sql: String,
-    /// `safeErrorMessage` — the redacted copy.
-    pub error_message: String,
-}
-
-/// `handleDiagnose`: nothing when the context failed to build, the spread
-/// request when it is ok. The manual button and the host's mount effect
-/// both go through here, so an invalid context diagnoses nothing —
-/// React's "does not diagnose when the context is missing or invalid"
-/// contract.
-pub fn diagnose_request(
-    context: &QueryActionBuildResult<QueryDiagnosisContext>,
-) -> Option<DiagnoseRequest> {
-    let inner = match context {
-        QueryActionBuildResult::Success(success) => &success.context,
-        QueryActionBuildResult::Failure(_) => return None,
-    };
-    Some(DiagnoseRequest {
-        db_session_id: inner.diagnosis_params.db_session_id.clone(),
-        database: inner.diagnosis_params.database.clone(),
-        sql: inner.safe_sql.clone(),
-        error_message: inner.safe_error_message.clone(),
-    })
-}
 
 /// The `aiStore` slice the component reads (React's five selectors minus
 /// the two actions, which arrive as callbacks): the diagnosis result, the
@@ -163,7 +126,7 @@ impl Default for DiagnosisPanelState {
 /// diagnosis context, then attach the five host callbacks.
 pub struct DiagnosisPanel<'a, S: 'static> {
     state: &'a DiagnosisPanelState,
-    context: &'a QueryActionBuildResult<QueryDiagnosisContext>,
+    can_diagnose: bool,
     callbacks: Callbacks<S>,
 }
 
@@ -171,7 +134,7 @@ crate::ui::callback_group! {
     Callbacks<S> for DiagnosisPanel<'_, S> {
         /// React's `diagnoseError` — the host action behind the manual button
         /// and the mount effect.
-        on_diagnose(&mut S, DiagnoseRequest);
+        on_diagnose(&mut S);
         /// React's `onApplySql` prop.
         on_apply_sql(&mut S, &str);
         /// React's `clearDiagnosis` store action — `handleApply` and
@@ -188,13 +151,10 @@ crate::ui::callback_group! {
 }
 
 impl<'a, S: 'static> DiagnosisPanel<'a, S> {
-    pub fn new(
-        state: &'a DiagnosisPanelState,
-        context: &'a QueryActionBuildResult<QueryDiagnosisContext>,
-    ) -> Self {
+    pub fn new(state: &'a DiagnosisPanelState, can_diagnose: bool) -> Self {
         Self {
             state,
-            context,
+            can_diagnose,
             callbacks: Default::default(),
         }
     }
@@ -317,11 +277,11 @@ impl<'a, S: 'static> DiagnosisPanel<'a, S> {
                 .icon(&ICON_STETHOSCOPE)
                 .help(t("diagnosis.diagnose"))
                 .build_keyed(k, "diagnosis-panel-diagnose");
-        if let (Some(on_diagnose), Some(request)) =
-            (&self.callbacks.on_diagnose, diagnose_request(self.context))
-        {
-            let on_diagnose = Rc::clone(on_diagnose);
-            button = button.on_press(move |s: &mut S| on_diagnose(s, request.clone()));
+        if self.can_diagnose {
+            if let Some(on_diagnose) = &self.callbacks.on_diagnose {
+                let on_diagnose = Rc::clone(on_diagnose);
+                button = button.on_press(move |s: &mut S| on_diagnose(s));
+            }
         }
         button
     }

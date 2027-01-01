@@ -8,13 +8,12 @@
 //! type's identity round.
 
 use datazen_ui_api::DiagnosisResult;
-use datazen_ui_api::{build_query_diagnosis_context, QueryActionBuildResult, QueryDiagnosisContext};
-use rune::{Cx, El, Env, Runtime};
-use serde_json::json;
-
-use datazen_ui::components::ai::diagnosis_panel::{
-    diagnose_request, DiagnosisPanel, DiagnosisPanelState, DiagnoseRequest,
+use datazen_ui_api::{
+    native_query_diagnosis::NativeQueryDiagnosisRequest, BuiltinLanguage, NativeQueryDatabase,
 };
+use rune::{Cx, El, Env, Runtime};
+
+use datazen_ui::components::ai::diagnosis_panel::{DiagnosisPanel, DiagnosisPanelState};
 use datazen_ui::i18n::t;
 
 // ---------------------------------------------------------------------------
@@ -27,30 +26,32 @@ use datazen_ui::i18n::t;
 struct Scene {
     panel: DiagnosisPanelState,
     dark: bool,
-    context: QueryActionBuildResult<QueryDiagnosisContext>,
-    diagnoses: Vec<DiagnoseRequest>,
+    context: Option<NativeQueryDiagnosisRequest>,
+    diagnoses: Vec<NativeQueryDiagnosisRequest>,
     applied: Vec<String>,
     clears: u32,
     closes: u32,
     settings_opens: u32,
 }
 
-fn audit_input() -> serde_json::Value {
-    json!({
-        "sql": "SELECT unknown_col FROM report_lines WHERE stamp > '2026-01-01'",
-        "errorMessage": "column unknown_col does not exist",
-        "connectionId": "rpt",
-        "dbSessionId": "rpt-session",
-        "driverType": "sqlserver",
-        "currentDatabase": "warehouse",
-    })
+fn audit_input() -> Option<NativeQueryDiagnosisRequest> {
+    NativeQueryDiagnosisRequest::for_failed_query(
+        BuiltinLanguage::English,
+        &NativeQueryDatabase {
+            connection_id: "rpt".into(),
+            database: "warehouse".into(),
+        },
+        "sqlserver",
+        "SELECT unknown_col FROM report_lines WHERE stamp > '2026-01-01'",
+        "column unknown_col does not exist",
+    )
 }
 
 fn scene() -> Scene {
     Scene {
         panel: DiagnosisPanelState::new(),
         dark: false,
-        context: build_query_diagnosis_context(Some(&audit_input())),
+        context: audit_input(),
         diagnoses: Vec::new(),
         applied: Vec::new(),
         clears: 0,
@@ -60,8 +61,14 @@ fn scene() -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    DiagnosisPanel::<Scene>::new(&s.panel, &s.context)
-        .on_diagnose(|s, request| s.diagnoses.push(request))
+    DiagnosisPanel::<Scene>::new(&s.panel, s.context.is_some())
+        .on_diagnose(|s| {
+            let request = s
+                .context
+                .clone()
+                .expect("invalid contexts must not invoke the callback");
+            s.diagnoses.push(request);
+        })
         .on_apply_sql(|s, sql| s.applied.push(sql.to_owned()))
         .clear_diagnosis(|s| s.clears += 1)
         .on_close(|s| s.closes += 1)
@@ -71,13 +78,23 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
 
 fn runtime(s: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = s.dark;
-    let mut rt = Runtime::new(s, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        s,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
     rt.frame(0.0);
     rt
 }
 
 fn has<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
@@ -112,7 +129,9 @@ fn land<S>(rt: &mut Runtime<S>, dt: f64) {
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out before click"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
@@ -151,9 +170,15 @@ fn every_rendered_state_carries_the_zh_cn_pack_verbatim() {
         changes: vec!["改用正确的列名".to_owned()],
     });
     let rt = runtime(done, (1440.0, 816.0));
-    assert_eq!(text_of(&rt, "diagnosis-panel-explanation-label"), "错误原因");
+    assert_eq!(
+        text_of(&rt, "diagnosis-panel-explanation-label"),
+        "错误原因"
+    );
     assert_eq!(text_of(&rt, "diagnosis-panel-changes-label"), "修改说明");
-    assert_eq!(text_of(&rt, "diagnosis-panel-suggested-label"), "修正后的 SQL");
+    assert_eq!(
+        text_of(&rt, "diagnosis-panel-suggested-label"),
+        "修正后的 SQL"
+    );
     assert_eq!(
         element(&rt, "diagnosis-panel-apply").label.as_deref(),
         Some("应用修正")
@@ -165,11 +190,16 @@ fn the_unconfigured_notice_carries_the_zh_cn_pack_verbatim() {
     let mut s = scene();
     s.panel.is_configured = false;
     let rt = runtime(s, (1440.0, 816.0));
-    assert_eq!(text_of(&rt, "diagnosis-panel-unconfigured-text"), "请先在设置中配置 AI 服务");
+    assert_eq!(
+        text_of(&rt, "diagnosis-panel-unconfigured-text"),
+        "请先在设置中配置 AI 服务"
+    );
     // The configure button's accessible name is the settings pack's
     // 前往配置 (the kit Button carries the label as its a11y name).
     assert_eq!(
-        element(&rt, "diagnosis-panel-unconfigured-settings").label.as_deref(),
+        element(&rt, "diagnosis-panel-unconfigured-settings")
+            .label
+            .as_deref(),
         Some("前往配置")
     );
     assert_eq!(t("settings.ai.goToConfigure"), "前往配置");
@@ -201,13 +231,16 @@ fn the_panel_walks_react_full_journey_in_one_runtime() {
     land(&mut rt, 1.0 / 60.0);
     assert_eq!(text_of(&rt, "diagnosis-panel-error"), "网关超时");
     assert!(has(&rt, "diagnosis-panel-diagnose"));
-    assert!(!rt.state.panel.should_auto_diagnose(), "the effect stays off after a failure");
+    assert!(
+        !rt.state.panel.should_auto_diagnose(),
+        "the effect stays off after a failure"
+    );
 
     // The retry press: the second host request in the log.
     click(&mut rt, "diagnosis-panel-diagnose");
     assert_eq!(rt.state.diagnoses.len(), 1);
-    assert_eq!(rt.state.diagnoses[0].db_session_id, "rpt-session");
-    assert_eq!(rt.state.diagnoses[0].database, "warehouse");
+    assert_eq!(rt.state.diagnoses[0].target.connection_id, "rpt");
+    assert_eq!(rt.state.diagnoses[0].target.database, "warehouse");
 
     // The retry succeeds: the result mounts with the apply button.
     rt.state.panel.diagnosis_error = None;
@@ -222,10 +255,16 @@ fn the_panel_walks_react_full_journey_in_one_runtime() {
     // The apply press: the compound, and the store side is the host's
     // business — the logs tell the story.
     click(&mut rt, "diagnosis-panel-apply");
-    assert_eq!(rt.state.applied, vec!["SELECT stamp FROM report_lines".to_owned()]);
+    assert_eq!(
+        rt.state.applied,
+        vec!["SELECT stamp FROM report_lines".to_owned()]
+    );
     assert_eq!(rt.state.clears, 1);
     assert_eq!(rt.state.closes, 1);
-    assert_eq!(rt.state.settings_opens, 0, "the journey never opens settings");
+    assert_eq!(
+        rt.state.settings_opens, 0,
+        "the journey never opens settings"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +286,10 @@ fn the_strip_is_full_width_with_react_paddings_in_both_palettes() {
         // border-b rides on top without taking room, the kit's port
         // convention).
         let header = rect_of(&rt, "diagnosis-panel-header");
-        assert_eq!(header[3], 32.0, "py-1.5 + the 20pt small controls, dark={dark}");
+        assert_eq!(
+            header[3], 32.0,
+            "py-1.5 + the 20pt small controls, dark={dark}"
+        );
 
         // The unconfigured notice.
         let mut s = scene();
@@ -300,9 +342,15 @@ fn the_error_card_wraps_within_the_strip() {
         let size = (640.0, 480.0);
         let rt = runtime(s, size);
         let card = rect_of(&rt, "diagnosis-panel-error");
-        assert!(card[0] >= 0.0 && card[2] <= size.0, "the card stays inside the strip, dark={dark}");
+        assert!(
+            card[0] >= 0.0 && card[2] <= size.0,
+            "the card stays inside the strip, dark={dark}"
+        );
         let body = rect_of(&rt, "diagnosis-panel-body");
-        assert!(body[3] <= datazen_ui::components::ai::diagnosis_panel::BODY_MAX_HEIGHT, "the cap holds, dark={dark}");
+        assert!(
+            body[3] <= datazen_ui::components::ai::diagnosis_panel::BODY_MAX_HEIGHT,
+            "the cap holds, dark={dark}"
+        );
     }
 }
 
@@ -312,17 +360,21 @@ fn the_error_card_wraps_within_the_strip() {
 
 #[test]
 fn a_request_is_its_own_clone_and_never_the_original_sql() {
-    let input = json!({
-        "sql": "SELECT ledger FROM secrets WHERE password = 'k-live-9f27'",
-        "errorMessage": "query failed: {\"apiKey\":\"k-live-9f27\"}",
-        "connectionId": "sec",
-        "dbSessionId": "sec-session",
-        "driverType": "postgresql",
-        "currentDatabase": "prod",
-    });
-    let built = build_query_diagnosis_context(Some(&input));
-    let request = diagnose_request(&built).expect("the context is valid");
-    assert_eq!(request.clone(), request, "the request round-trips its own clone");
+    let request = NativeQueryDiagnosisRequest::for_failed_query(
+        BuiltinLanguage::English,
+        &NativeQueryDatabase {
+            connection_id: "sec".into(),
+            database: "prod".into(),
+        },
+        "postgresql",
+        "SELECT ledger FROM secrets WHERE password = 'k-live-9f27'",
+        "query failed: {\"apiKey\":\"k-live-9f27\"}",
+    )
+    .expect("the failed-query context is valid");
+    assert!(
+        request.clone() == request,
+        "the request round-trips its own clone"
+    );
 
     // Neither field carries the live key: the sanitizer rewrites the
     // assignment (`password = …`) and the api_key value (`Bearer …` /
@@ -331,5 +383,8 @@ fn a_request_is_its_own_clone_and_never_the_original_sql() {
     assert!(!request.sql.contains("k-live-9f27"));
     assert!(!request.error_message.contains("k-live-9f27"));
     assert!(request.sql.contains("[REDACTED]") || request.sql.contains("SELECT token"));
-    assert!(request.error_message.contains("[REDACTED]") || request.error_message.contains("permission denied"));
+    assert!(
+        request.error_message.contains("[REDACTED]")
+            || request.error_message.contains("permission denied")
+    );
 }

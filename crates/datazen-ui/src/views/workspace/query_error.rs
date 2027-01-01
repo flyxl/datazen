@@ -22,11 +22,11 @@ pub(super) fn view(
             state.open_query_error_chat_draft(result_tab);
         });
     }
-    let diagnosis_context = state.query_error_diagnosis_context(result_tab);
-    let diagnosis_available = state.desktop.supports_native_query_diagnosis()
-        && diagnosis_context.as_ref().is_some_and(|context| {
-            matches!(context, datazen_ui_api::QueryActionBuildResult::Success(_))
-        });
+    let diagnosis_context = state
+        .query_error_owner(result_tab)
+        .map(|owner| owner.can_diagnose());
+    let diagnosis_available =
+        state.desktop.supports_native_query_diagnosis() && diagnosis_context == Some(true);
     if diagnosis_available {
         panel = panel
             .on_explain(move |state: &mut AppState| {
@@ -50,12 +50,12 @@ pub(super) fn view(
         .py(14.0)
         .child(panel.build(dark));
     if state.query_error_diagnosis.visible_for == Some(result_tab) {
-        if let Some(context) = diagnosis_context {
+        if let Some(can_diagnose) = diagnosis_context {
             let diagnosis = crate::components::ai::DiagnosisPanel::new(
                 &state.query_error_diagnosis.panel,
-                &context,
+                can_diagnose,
             )
-            .on_diagnose(move |state: &mut AppState, _request| {
+            .on_diagnose(move |state: &mut AppState| {
                 state.start_query_error_diagnosis(result_tab);
             })
             .on_apply_sql(move |state: &mut AppState, sql| {
