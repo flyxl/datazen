@@ -133,6 +133,18 @@ fn database_dialect(state: &AppState, connection_id: &str) -> String {
 impl AppState {
     pub(crate) fn toggle_query_nl2sql(&mut self) {
         self.query_nl2sql.visible = !self.query_nl2sql.visible;
+        // A directly opened NL-to-SQL panel must reflect saved profiles even
+        // on cold launch, without requiring Settings or Chat to mount first.
+        // Only load the already-authorized local profile summary. Opening a
+        // panel does not contact a provider or read context/memory/tools.
+        if self.query_nl2sql.visible
+            && self
+                .query_editor_viewport()
+                .is_some_and(|owner| owner.owns_current_query(self))
+        {
+            self.refresh_native_ai_profile_snapshot();
+            self.query_nl2sql.vm.is_configured = self.native_ai_profiles.configured();
+        }
     }
 
     pub(crate) fn generate_query_nl2sql(&mut self) {
@@ -496,3 +508,6 @@ mod picker_tests {
         assert!(!state.query_nl2sql.input.picker_open());
     }
 }
+
+#[cfg(test)]
+mod profile_tests;
