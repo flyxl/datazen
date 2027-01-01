@@ -28,7 +28,7 @@ DataZen 的 Dashboard 不需要你离开应用，也不需要导出数据到其�
 
 **第三步**：图表立即呈现在 Dashboard 中。拖拽调整位置，拖动边框调整大小，一个专业的数据看板就这样诞生了。
 
-![Dashboard 总览](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/10-dashboard-overview.png)
+![Dashboard 总览](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/10-dashboard-overview.png)
 
 没有数据导出，没有格式转换，没有额外的 BI 工具。你的数据从数据库到可视化，全程留在 DataZen 里。
 
@@ -45,7 +45,7 @@ DataZen 内置多种图表类型，覆盖常见的数据可视化需求：
 
 每种图表都支持自定义标题、颜色方案和数据格式。你不需要学任何可视化库或 CSS，全靠鼠标点击配置。
 
-![图表配置界面](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/10-dashboard-chart-config.png)
+![图表配置界面](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/10-dashboard-chart-config.png)
 
 ## 拖拽式布局，自由组合
 
@@ -132,4 +132,4 @@ DataZen Dashboard 的定位不是取代专业 BI 工具，而是解决一个更�
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

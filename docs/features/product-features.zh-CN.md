@@ -3,9 +3,9 @@
 > 本文是 DataZen 的完整功能清单（不含 Workspace App），目标是让用户快速了解「DataZen 能做什么」。
 > 口径基于 **v0.3.0**（2026-11-14 发布）。逐步操作说明见 [DataZen 操作手册](user-manual.zh-CN.md)；领域深度文档见各功能指南（文末索引）。
 >
-> 官网：https://flyxl.github.io/datazen/ · 源码：https://github.com/flyxl/datazen
+> 官网：https://flyxl.github.io/datazen-site/ · 源码：https://github.com/flyxl/datazen
 
-![DataZen 主界面](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/01-main-window.png)
+![DataZen 主界面](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/01-main-window.png)
 
 ## 1. 产品定位
 
@@ -55,7 +55,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 3. 连接与工作区
 
-![新建连接](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/29-new-connection.png)
+![新建连接](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/29-new-connection.png)
 
 - **连接管理**：按类型建连（服务器型 / 文件型 / Redis 库索引 / TLS）、连接 URL / 连接串直接粘贴识别、测试连接、分组与颜色标记、环境命名（`prod` 等分组名会被 CLI 的生产保护识别）。
 - **高级设置**：SSL 模式（禁用 / 首选 / 必须）、**只读连接**（驱动层拒绝写入）、颜色标记、分组。
@@ -65,7 +65,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 4. SQL 编辑器
 
-![SQL 编辑器](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/17-sql-editor.png)
+![SQL 编辑器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/17-sql-editor.png)
 
 ### 4.1 基础与补全
 
@@ -91,7 +91,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 5. 数据浏览与编辑
 
-![数据编辑](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/18-data-editor.png)
+![数据编辑](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/18-data-editor.png)
 
 ### 5.1 浏览
 
@@ -133,7 +133,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 7. 对象与结构
 
-![ER 图](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/16-er.png)
+![ER 图](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/16-er.png)
 
 - **对象树**：数据库 / Schema / 表 / 视图 / 函数 / 存储过程 / 触发器 / 序列 / 类型；右键菜单提供建库、建 Schema、建用户、授权等管理命令（随驱动能力动态出现）。
 - **表结构**：数据 / 结构 / 索引 / 外键 / DDL 五视图；结构编辑器可改列、索引、注释等（随驱动）；新建表向导；**权限视图**查看与授予 / 回收。
@@ -143,7 +143,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 8. 查询结果图表
 
-![查询图表](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/02-query-chart.png)
+![查询图表](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/02-query-chart.png)
 
 - 结果区表格 ⇄ 图表切换（可设置自动切换）；按结果集智能推荐类型并给理由（时间序列 → 折线、占比 → 饼图、对比 → 柱状、两组数值 → 散点）。
 - 图表类型：折线 / 柱状 / 饼 / 散点 / 面积；多序列 X/Y、分组、聚合（求和/平均/计数/最值）、排序、配色、图例与数值标签。
@@ -151,7 +151,7 @@ DataZen 是一款**开源免费的跨平台数据库工作台**，运行在 macO
 
 ## 9. AI 助手
 
-![NL2SQL](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/03-ai-nl2sql.png)
+![NL2SQL](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/03-ai-nl2sql.png)
 
 - **Provider**：OpenAI、Anthropic、DeepSeek、Ollama（全本地）、自定义 OpenAI/Anthropic 兼容端点；协议支持 OpenAI Chat Completions / Responses、Anthropic Messages；兼容性自动探测；API Key 加密存储（`ai_config.enc`），不出现在日志。
 - **本地 CLI Agent Provider**：把 Claude Code、Codex、Cursor 等编码 CLI 作为模型后端。
@@ -193,7 +193,7 @@ datazen agent setup                    # 安装官方 SKILL.md → ~/.agents/ski
 
 ## 12. Workflow 自动化
 
-![Workflow](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/04-workflow.png)
+![Workflow](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/04-workflow.png)
 
 - **步骤类型**：`query` / `command`（驱动命令）/ `ai` / `condition` / `foreach`（默认上限 100 次）/ `merge` / `transform`（后两者为纯数据变换，不支持任意代码）。
 - **变量与模板**：`string` / `number` / `connection` 类型入参，`{{...}}` 替换 SQL、prompt、连接与结果（`{{steps.xxx.result}}`）。
@@ -205,7 +205,7 @@ datazen agent setup                    # 安装官方 SKILL.md → ~/.agents/ski
 
 ## 13. 运营看板（Ops Dashboard）
 
-![看板](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/21-dashboard.png)
+![看板](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/21-dashboard.png)
 
 - 独立监控窗口：12 列网格画布，组件绑定已保存连接 + 监控 SQL + 图表配置。
 - 后台 MonitorEngine 按间隔自动刷新（最低 30 秒）；关闭窗口不停止调度。
@@ -214,7 +214,7 @@ datazen agent setup                    # 安装官方 SKILL.md → ~/.agents/ski
 
 ## 14. 数据迁移三件套
 
-![Schema Diff](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/27-schema-diff-en.png)
+![Schema Diff](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/27-schema-diff-en.png)
 
 | 功能 | 场景 | 能力 |
 | --- | --- | --- |
@@ -228,7 +228,7 @@ datazen agent setup                    # 安装官方 SKILL.md → ~/.agents/ski
 
 ## 15. Redis 工具
 
-![Redis 工作台](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/35-redis-workbench.png)
+![Redis 工作台](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/35-redis-workbench.png)
 
 - 键浏览：键树 / 扁平双模式（SCAN 游标保持位置）、类型过滤、TTL 查看与修改、按类型查看与编辑值（String / Hash / List / Set / ZSet / Stream）。
 - Console：直接执行 Redis 命令，危险命令分类 fail-closed。
@@ -238,7 +238,7 @@ datazen agent setup                    # 安装官方 SKILL.md → ~/.agents/ski
 
 ## 16. 安全与隐私
 
-![安全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/screenshots/20-security.png)
+![安全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/screenshots/20-security.png)
 
 - **凭据加密**：AES-256-GCM；主密钥在 macOS 登录钥匙串 / Windows DPAPI（平台保险库），开发文件后端为显式配置；AI 配置单独加密存储。
 - **只读连接**：驱动层拒绝写入；**Safe Mode**：尽力防护，禁止无 WHERE 的 UPDATE/DELETE 及 TRUNCATE/DROP；关闭后高危 SQL 弹框确认。

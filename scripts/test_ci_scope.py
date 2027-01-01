@@ -663,7 +663,7 @@ class DocsOnlyExemptionTests(unittest.TestCase):
         self.assertFalse(is_docs_only_paths(["docs/plan.md", "src/app.ts"]))
         self.assertFalse(is_docs_only_paths(["docs/plan.md", ".github/workflows/ci.yml"]))
         self.assertFalse(is_docs_only_paths(["e2e/contract/README.md"]))
-        self.assertFalse(is_docs_only_paths(["site/manual.html"]))
+        self.assertFalse(is_docs_only_paths(["e2e/manual.html"]))
         # 空 diff：不主张豁免。
         self.assertFalse(is_docs_only_paths([]))
 

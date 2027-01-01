@@ -78,7 +78,7 @@ def classify_changed_paths(paths: list[str]) -> tuple[bool, bool]:
         suffix = path.suffix
         if name in CI_SCOPE_ONLY_FILES:
             continue
-        elif name.startswith("docs/") or suffix == ".md" or name.startswith(".superpowers/"):
+        elif name.startswith("docs/") or suffix == ".md":
             continue
         if name.startswith(SHARED_ROOTS) or name in {
             "package.json",
@@ -90,7 +90,7 @@ def classify_changed_paths(paths: list[str]) -> tuple[bool, bool]:
             "drivers-registry.json",
         }:
             frontend = rust = True
-        elif name.startswith(("src/", "e2e/", "site/", "test/", "public/", "fixtures/themes/")):
+        elif name.startswith(("src/", "e2e/", "test/", "public/", "fixtures/themes/")):
             frontend = True
         elif name.startswith(("crates/datazen-rune-host/", "crates/")) or (
             name.startswith("packages/") and suffix in {".rs", ".toml"}

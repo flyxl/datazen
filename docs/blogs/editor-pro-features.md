@@ -15,7 +15,7 @@
 
 DataZen 的 SQL 编辑器就是为解决这些问题而生的。它不是简单的文本编辑器，而是一个**理解你 SQL 语义的智能开发环境**。今天，我将详细拆解它的 44 项功能，看看它如何让你的 SQL 工作流彻底改变。
 
-![DataZen SQL 编辑器](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-06-query-result.png)
+![DataZen SQL 编辑器](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-06-query-result.png)
 
 ---
 
@@ -73,13 +73,13 @@ Ctrl+F 搜索，Ctrl+H 替换。在大型 SQL 脚本中快速定位和修改文�
 
 当你把光标放在某条语句中时，编辑器会用背景色高亮显示这条语句的完整范围。你一眼就能看出即将执行的是哪段 SQL。
 
-![语句高亮效果](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-highlight.png)
+![语句高亮效果](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-highlight.png)
 
 ### 13. 语句级执行按钮
 
 每条语句的行号旁边都有一个绿色的 ▶ 按钮。点击它就只执行这一条语句，不需要选中代码，不需要快捷键。执行时按钮变成旋转的加载动画，让你知道它在工作。
 
-![语句级执行按钮](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-gutter.png)
+![语句级执行按钮](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-gutter.png)
 
 ### 14. 执行当前语句（Ctrl+Enter）
 
@@ -105,13 +105,13 @@ Ctrl+F 搜索，Ctrl+H 替换。在大型 SQL 脚本中快速定位和修改文�
 
 不用切换到 Schema 树，不用打开新标签页，表的完整结构就在你眼前。
 
-![表结构悬浮卡片](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-tooltip.png)
+![表结构悬浮卡片](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-tooltip.png)
 
 ### 17. 列详情悬浮提示
 
 鼠标悬停在列名上，显示该列的详细信息：数据类型、是否可为空、默认值、是否主键、是否自增、注释，以及外键关系信息。
 
-![多表悬浮提示](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-multi-table.png)
+![多表悬浮提示](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-multi-table.png)
 
 ### 18. Ctrl+Click 跳转导航
 
@@ -131,13 +131,13 @@ Ctrl+F 搜索，Ctrl+H 替换。在大型 SQL 脚本中快速定位和修改文�
 
 支持复合主键（多列条件用 AND 连接）、自连接和多个外键关系。你不需要查文档就知道两张表怎么关联。
 
-![FK 感知的 JOIN 补全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-fk-join-completion.png)
+![FK 感知的 JOIN 补全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-fk-join-completion.png)
 
 ### 20. 增强的列补全
 
 输入裸列名时，编辑器能智能识别它属于哪个表。如果有多张表有同名列，它会用表别名消歧。如果没有 FROM 子句，它甚至会建议你添加。
 
-![列补全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-column-completion.png)
+![列补全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-column-completion.png)
 
 ---
 
@@ -147,7 +147,7 @@ Ctrl+F 搜索，Ctrl+H 替换。在大型 SQL 脚本中快速定位和修改文�
 
 选中 `SELECT *` 或 `SELECT alias.*`，按 Alt+Enter，选择"展开星号"。编辑器会从元数据中读取所有列名，生成完整的列列表。多表查询时自动添加表别名前缀。
 
-![SELECT * 展开效果](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-star-expand.png)
+![SELECT * 展开效果](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-star-expand.png)
 
 ### 22. 列列表折叠
 
@@ -169,9 +169,9 @@ Ctrl+F 搜索，Ctrl+H 替换。在大型 SQL 脚本中快速定位和修改文�
 
 一条完整的 INSERT 语句瞬间生成。
 
-![INSERT 模板生成](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-template.png)
+![INSERT 模板生成](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-template.png)
 
-![INSERT 列名列表](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-columns.png)
+![INSERT 列名列表](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-columns.png)
 
 ---
 
@@ -213,11 +213,11 @@ SELECT SUBSTRING(name, 1, 5) FROM _blog_employee;
 
 诊断有 400ms 的防抖延迟，大文档会自动降级，确保编辑器保持流畅。你不用执行 SQL 就能发现错误。
 
-![未知表/列诊断](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-unknown-table-column.png)
+![未知表/列诊断](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-unknown-table-column.png)
 
-![类型不匹配诊断](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-type-mismatch.png)
+![类型不匹配诊断](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-type-mismatch.png)
 
-![危险操作诊断](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-dangerous-operation.png)
+![危险操作诊断](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-dangerous-operation.png)
 
 ---
 
@@ -233,7 +233,7 @@ SELECT SUBSTRING(name, 1, 5) FROM _blog_employee;
 
 数字自动不加引号，字符串自动加引号。不用手动格式化。
 
-![智能粘贴 IN 子句](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-paste-as-in.png)
+![智能粘贴 IN 子句](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-paste-as-in.png)
 
 ### 29. 拖拽插入与视觉反馈
 
@@ -254,9 +254,9 @@ SELECT SUBSTRING(name, 1, 5) FROM _blog_employee;
 
 敏感参数（包含 password、token、secret 等关键词）不会被记录到历史中。调试存储过程时，不用反复弹窗输入参数值。
 
-![参数绑定面板](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params.png)
+![参数绑定面板](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params.png)
 
-![命名参数绑定](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params-named.png)
+![命名参数绑定](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params-named.png)
 
 ---
 
@@ -396,4 +396,4 @@ DataZen 的 SQL 编辑器不是一个简单的文本框，而是一个**理解�
 
 *DataZen 是一款免费开源的跨平台桌面数据库管理工具，基于 Tauri v2 构建，支持 PostgreSQL、MySQL、SQLite、Redis 等主流数据库，内置 AI 辅助功能。*
 
-*官网：https://flyxl.github.io/datazen/*
+*官网：https://flyxl.github.io/datazen-site/*

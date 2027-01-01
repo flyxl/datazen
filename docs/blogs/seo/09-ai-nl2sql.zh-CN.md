@@ -20,7 +20,7 @@ DataZen 的 AI Chat 面板，正是为此而生。
 
 打开 DataZen，连接好你的数据库，在右侧找到 AI Chat 面板。你不需要记任何语法，直接用日常语言描述你的需求就行：
 
-![AI Chat 面板](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-chat.png)
+![AI Chat 面板](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-chat.png)
 
 比如输入：
 
@@ -38,7 +38,7 @@ ORDER BY day DESC;
 
 生成的 SQL 会直接显示在编辑器中，你可以一键执行，也可以根据需要微调。从"我想查什么"到"看到结果"，整个过程可能只需要 10 秒钟。
 
-![AI 生成的 SQL](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-sql-generated.png)
+![AI 生成的 SQL](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-sql-generated.png)
 
 ## 上下文感知：AI 懂你的数据库
 
@@ -84,7 +84,7 @@ AI Chat 不仅能生成 SQL，还能帮你理解已有的 SQL。
 
 在 SQL 编辑器中，点击"AI 诊断"按钮，AI 会分析你的 SQL 执行计划（EXPLAIN 输出），然后给出具体的优化建议：
 
-![AI 诊断面板](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-diagnosis.png)
+![AI 诊断面板](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-diagnosis.png)
 
 常见的诊断结果包括：
 
@@ -126,4 +126,4 @@ NL2SQL 不是一个噱头，而是一个真正能提升效率的实用功能。�
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

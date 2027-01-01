@@ -32,7 +32,7 @@ DataZen's approach: **let you see complete Schema information without ever leavi
 
 In DataZen's SQL editor, when you hover over a table name or table alias, the editor automatically displays a Schema hover card.
 
-![Table Structure Hover Card](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-tooltip.png)
+![Table Structure Hover Card](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-tooltip.png)
 
 This card contains more information than you might expect:
 
@@ -60,7 +60,7 @@ When writing multi-table JOIN queries, you often need to reference multiple tabl
 
 DataZen's hover cards support displaying multiple at once. You can hover over each table in the JOIN one by one, quickly comparing column names and types to confirm that the join conditions are correct.
 
-![Multi-Table Hover Comparison](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/04-hover-multi-table.png)
+![Multi-Table Hover Comparison](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/04-hover-multi-table.png)
 
 For example, you're writing a query that joins `_blog_employee` JOIN `_blog_dept` JOIN `_blog_emp_project`. Hover over `_blog_employee` to see its foreign keys, then move to `_blog_dept` to confirm the primary key column name, then move to `_blog_emp_project` to verify the join column. The entire process requires no cursor movement, no panel switching, and no interruption to your thought process.
 
@@ -100,6 +100,6 @@ This isn't a "fancy" feature. It solves a small problem that you encounter every
 
 Next time you're writing a multi-table JOIN, try hovering over a table name in DataZen's SQL editor — you'll find that confirming a column name can be this fast.
 
-👉 [Download DataZen](https://flyxl.github.io/datazen/) and experience the seamless workflow of viewing complete Schema without leaving the editor.
+👉 [Download DataZen](https://flyxl.github.io/datazen-site/) and experience the seamless workflow of viewing complete Schema without leaving the editor.
 
 📦 Source code is open on [GitHub](https://github.com/flyxl/datazen) — Stars and feedback are welcome.

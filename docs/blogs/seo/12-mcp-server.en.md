@@ -174,4 +174,4 @@ Try it now — completely free, no registration required.
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

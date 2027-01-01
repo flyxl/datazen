@@ -60,4 +60,4 @@ Provider 单测验证协议解析、流式事件和错误转换；`modules/src/a
 
 多 Provider AI 架构的关键不是“支持更多模型”，而是把模型差异、数据库上下文和执行权限分开。Provider 负责生成，ContextBuilder 负责提供最小必要上下文，Command/MCP Runtime 负责执行和门控。下一篇将沿着这条边界进入 MCP，看看 DataZen 如何同时成为 MCP Server 和 MCP Client。
 
-相关资料：[AI 模块](../architecture/backend/ai.md) · [AI 模块入口](../../modules/src/ai/mod.rs) · [上下文文件技能](../../.cursor/skills/gen-ctx-yaml/SKILL.md)
+相关资料：[AI 模块](../architecture/backend/ai.md) · [AI 模块入口](../../modules/src/ai/mod.rs) · [上下文文件技能](../../.agents/skills/gen-ctx-yaml/SKILL.md)

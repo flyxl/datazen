@@ -34,7 +34,7 @@ DataZen 编辑器会实时解析编辑器中的 SQL 文本，以分号作为主�
 
 这不是简单的文本分割。编辑器理解 SQL 的基本语法结构，能够在字符串字面量、注释块等场景中正确跳过分号，不会误把注释里的分号当成语句分隔符。
 
-![语句边界识别与运行按钮](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-gutter.png)
+![语句边界识别与运行按钮](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-gutter.png)
 
 ### 每条语句左侧的独立运行按钮
 
@@ -46,7 +46,7 @@ DataZen 编辑器会实时解析编辑器中的 SQL 文本，以分号作为主�
 
 当你把光标放在某条 SQL 中间时，DataZen 会自动高亮当前这条语句的背景区域。这样你能直观地看到"即将被执行的是哪一段"，不用再靠肉眼去数分号的位置。
 
-![光标所在语句自动高亮](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-highlight.png)
+![光标所在语句自动高亮](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-highlight.png)
 
 这个视觉反馈和左侧的 ▶ 按钮配合起来，形成了一个非常清晰的操作闭环：
 
@@ -92,6 +92,6 @@ DataZen 编辑器会实时解析编辑器中的 SQL 文本，以分号作为主�
 
 如果你每天都会写多条 SQL——调试脚本、数据修复、批量查询——语句级运行会帮你省下不少反复选区的时间。
 
-👉 [下载 DataZen](https://flyxl.github.io/datazen/)，打开 SQL 编辑器，粘贴几条 SQL，感受一下光标移到哪条就执行哪条的流畅体验。
+👉 [下载 DataZen](https://flyxl.github.io/datazen-site/)，打开 SQL 编辑器，粘贴几条 SQL，感受一下光标移到哪条就执行哪条的流畅体验。
 
 📦 源码开放在 [GitHub](https://github.com/flyxl/datazen)，欢迎 Star 和反馈。

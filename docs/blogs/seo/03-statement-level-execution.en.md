@@ -34,7 +34,7 @@ The DataZen editor parses SQL text in real time, using semicolons as the primary
 
 This isn't simple text splitting. The editor understands basic SQL syntax structure, correctly skipping semicolons inside string literals, comment blocks, and similar contexts — it won't mistake a semicolon in a comment for a statement separator.
 
-![Statement Boundary Detection and Run Button](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-gutter.png)
+![Statement Boundary Detection and Run Button](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-gutter.png)
 
 ### Independent Run Button for Each Statement
 
@@ -46,7 +46,7 @@ You don't need to select any text. Simply place your cursor in a statement or cl
 
 When you place your cursor in a SQL statement, DataZen automatically highlights the background of that statement. This gives you a clear visual indication of "what's about to be executed" — no more counting semicolons by eye.
 
-![Automatic Highlighting of Current Statement](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/03-statement-highlight.png)
+![Automatic Highlighting of Current Statement](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/03-statement-highlight.png)
 
 This visual feedback works together with the ▶ button to form a very clear operational loop:
 
@@ -92,6 +92,6 @@ This "understand the content structure" philosophy is also reflected in other Da
 
 If you write multiple SQL statements every day — debugging scripts, data repair, batch queries — statement-level execution will save you a lot of time spent on repetitive selection.
 
-👉 [Download DataZen](https://flyxl.github.io/datazen/), open the SQL editor, paste a few SQL statements, and experience the smooth flow of executing whichever statement your cursor is in.
+👉 [Download DataZen](https://flyxl.github.io/datazen-site/), open the SQL editor, paste a few SQL statements, and experience the smooth flow of executing whichever statement your cursor is in.
 
 📦 Source code is open on [GitHub](https://github.com/flyxl/datazen) — Stars and feedback are welcome.

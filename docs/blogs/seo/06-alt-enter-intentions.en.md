@@ -38,7 +38,7 @@ SELECT * FROM _blog_employee
 SELECT id, name, email, salary, dept_id, is_active, hire_date, created_at, updated_at FROM _blog_employee
 ```
 
-![Star expansion](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-star-expand.png)
+![Star expansion](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-star-expand.png)
 
 After expansion, you can delete any columns you don't need — at least ten times faster than typing them out. And the column names are fetched in real time from the database schema, so there's no risk of typos.
 
@@ -78,13 +78,13 @@ INSERT INTO _blog_employee (
 );
 ```
 
-![INSERT template expansion](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-template.png)
+![INSERT template expansion](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-template.png)
 
 Each value comes with a column name comment, and the types are intelligently inferred: strings use empty string placeholders, numbers use 0, and datetime fields use `NOW()`. You just need to replace the placeholder values with actual data.
 
 Even better, if you only want to insert certain columns, just delete the unwanted columns and their corresponding values after expansion — far more efficient than starting from scratch.
 
-![INSERT column selection](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-columns.png)
+![INSERT column selection](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-columns.png)
 
 ## Adding and Removing Qualifiers
 
@@ -109,7 +109,7 @@ When writing SQL functions, do you often forget the parameter order? For example
 
 In DataZen, after typing a function name and the opening parenthesis `(`, the editor automatically shows a function signature hint displaying parameter names and types:
 
-![Function signature hint](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-signature-help.png)
+![Function signature hint](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-signature-help.png)
 
 For unfamiliar functions, this saves you from looking up documentation. For familiar functions, it helps confirm parameter order and avoid careless mistakes.
 
@@ -139,4 +139,4 @@ Combined with function signature hints and real-time completion, you can put mor
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)

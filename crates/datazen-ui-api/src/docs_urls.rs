@@ -1,5 +1,5 @@
-pub const DOCS_BASE_EN: &str = "https://flyxl.github.io/datazen/manual.html";
-pub const DOCS_BASE_ZH: &str = "https://flyxl.github.io/datazen/zh/manual.html";
+pub const DOCS_BASE_EN: &str = "https://flyxl.github.io/datazen-site/manual.html";
+pub const DOCS_BASE_ZH: &str = "https://flyxl.github.io/datazen-site/zh/manual.html";
 
 wire_enum! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,10 +73,13 @@ mod tests {
 
     #[test]
     fn the_two_bases_are_the_official_manual_urls() {
-        assert_eq!(DOCS_BASE_EN, "https://flyxl.github.io/datazen/manual.html");
+        assert_eq!(
+            DOCS_BASE_EN,
+            "https://flyxl.github.io/datazen-site/manual.html"
+        );
         assert_eq!(
             DOCS_BASE_ZH,
-            "https://flyxl.github.io/datazen/zh/manual.html"
+            "https://flyxl.github.io/datazen-site/zh/manual.html"
         );
     }
 

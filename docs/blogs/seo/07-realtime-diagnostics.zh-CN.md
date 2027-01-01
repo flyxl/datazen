@@ -45,7 +45,7 @@ WHERE t.status = 'active';
 
 在这条语句中，`nonexistent_column` 在 `_blog_employee` 表中不存在，`_nonexistent_table` 是一张不存在的表。在传统的 SQL 客户端中，你需要执行后才能发现这些错误。而在 DataZen 中，当你输入这些名字的瞬间，波浪线就会出现，告诉你这些名字在数据库中找不到。
 
-![未知表名或列名](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-unknown-table-column.png)
+![未知表名或列名](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-unknown-table-column.png)
 
 ### 类型不匹配
 
@@ -61,7 +61,7 @@ SELECT name, email WHERE is_active = true;
 
 假设 `salary` 是 NUMERIC 类型，这里用字符串 `'not_a_number'` 去比较，语义上就有问题。DataZen 的实时诊断会识别这种类型不匹配的情况，用波浪线标记出来。同时，缺少 `FROM` 关键字的语句也会被标记为语法错误。
 
-![类型不匹配](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-type-mismatch.png)
+![类型不匹配](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-type-mismatch.png)
 
 ### 潜在性能问题
 
@@ -79,7 +79,7 @@ DELETE FROM _blog_employee;
 
 DataZen 的实时诊断会对这类"危险操作"发出警告，用波浪线标记出来。即使你确定要执行全表更新，这个警告也能提醒你再确认一下——万一是手误漏掉了 WHERE 条件呢？
 
-![潜在性能问题](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/07-linter-dangerous-operation.png)
+![潜在性能问题](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/07-linter-dangerous-operation.png)
 
 ### 语法错误
 
@@ -123,4 +123,4 @@ SQL 写错了不可怕，可怕的是写错了还不知道。DataZen 的实时�
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

@@ -60,7 +60,7 @@ steps:
     sql: "SELECT order_id, channel, sent_at, status AS notify_status FROM notifications WHERE order_id = '{{order_id}}' AND type = 'shipping'"
 ```
 
-![Cross-Database Operation Diagram](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-cross-db.png)
+![Cross-Database Operation Diagram](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-cross-db.png)
 
 One command, all five databases queried. No logging into five different clients, no mentally stitching results — the Workflow engine handles connection management, execution scheduling, and result aggregation for you.
 
@@ -275,7 +275,7 @@ The `when` condition supports comparison and logical operators, allowing you to 
 
 Don't like writing YAML? DataZen provides a visual Workflow editor so you can build workflows with drag-and-drop.
 
-![Workflow Editor](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-editor.png)
+![Workflow Editor](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-editor.png)
 
 In the editor:
 
@@ -286,7 +286,7 @@ In the editor:
 
 The editor auto-generates the corresponding YAML file. You can switch between YAML and the visual editor — choose whichever feels most comfortable.
 
-![Workflow Execution Interface](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/11-workflow-execution.png)
+![Workflow Execution Interface](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/11-workflow-execution.png)
 
 When executing a workflow, the GUI shows real-time execution status, duration, and results for each step. Which step errored, which step took unusually long — it's all at a glance.
 
@@ -302,4 +302,4 @@ Try it now — completely free, no registration required.
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

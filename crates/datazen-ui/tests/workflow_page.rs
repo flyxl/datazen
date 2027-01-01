@@ -883,11 +883,11 @@ fn the_mount_effect_fills_the_list_and_the_connections() {
     for (locale, guide) in [
         (
             BuiltinLanguage::English,
-            "https://flyxl.github.io/datazen/manual.html#workflow",
+            "https://flyxl.github.io/datazen-site/manual.html#workflow",
         ),
         (
             BuiltinLanguage::SimplifiedChinese,
-            "https://flyxl.github.io/datazen/zh/manual.html#workflow",
+            "https://flyxl.github.io/datazen-site/zh/manual.html#workflow",
         ),
     ] {
         rt.state

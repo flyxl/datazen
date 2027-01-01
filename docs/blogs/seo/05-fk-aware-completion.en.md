@@ -35,7 +35,7 @@ DataZen's solution: **let the editor know about the relationships between tables
 
 When you type the `JOIN` keyword in DataZen's SQL editor, the editor automatically recommends possible related tables based on the foreign key definitions in the current schema.
 
-![Foreign-key-aware JOIN completion](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-fk-join-completion.png)
+![Foreign-key-aware JOIN completion](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-fk-join-completion.png)
 
 The recommendations go beyond a simple table name list:
 
@@ -53,7 +53,7 @@ After completing the JOIN, the next step is writing the SELECT column list. That
 
 **Alias-driven completion**: When you type a table alias followed by a dot (like `e.` or `d.`), the editor automatically lists all columns in that table. You don't need to remember which columns each table has — just pick from the list.
 
-![Alias-driven column completion](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-column-completion.png)
+![Alias-driven column completion](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-column-completion.png)
 
 **Prefix-free smart inference**: Going further, when you skip the table alias prefix and just type a column name directly, the editor intelligently infers which table that column might belong to, based on the tables in the current FROM and JOIN clauses.
 
@@ -81,7 +81,7 @@ Type `JOIN` again. The editor detects another relationship path — through the 
 
 Go back to the SELECT clause, type `e.`, and the editor lists all columns in `_blog_employee`. Pick the fields you need, like `name` and `email`. Then type `d.` to list columns in `_blog_dept` and select `name` as the department name.
 
-![Multi-table JOIN completion result](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-multi-join-completion.png)
+![Multi-table JOIN completion result](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-multi-join-completion.png)
 
 **Step 5: Complete WHERE and other clauses**
 
@@ -140,6 +140,6 @@ This difference in experience may not be obvious when you occasionally write a s
 
 Open DataZen, connect to your usual database, and try writing a multi-table JOIN query. You'll find that when you type `JOIN`, the editor already knows which table you might want to relate.
 
-👉 [Download DataZen](https://flyxl.github.io/datazen/) and experience foreign-key-aware smart SQL completion — make writing JOIN queries effortless.
+👉 [Download DataZen](https://flyxl.github.io/datazen-site/) and experience foreign-key-aware smart SQL completion — make writing JOIN queries effortless.
 
 📦 Source code is open on [GitHub](https://github.com/flyxl/datazen) — stars and feedback welcome.

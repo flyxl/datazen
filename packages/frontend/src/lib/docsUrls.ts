@@ -3,8 +3,8 @@
  * The former "docs.html" deep-dive page was removed; the manual is the
  * single documentation destination now.
  */
-export const DOCS_BASE_EN = 'https://flyxl.github.io/datazen/manual.html';
-export const DOCS_BASE_ZH = 'https://flyxl.github.io/datazen/zh/manual.html';
+export const DOCS_BASE_EN = 'https://flyxl.github.io/datazen-site/manual.html';
+export const DOCS_BASE_ZH = 'https://flyxl.github.io/datazen-site/zh/manual.html';
 
 /**
  * Legacy section ids (from the removed docs.html) mapped to their closest

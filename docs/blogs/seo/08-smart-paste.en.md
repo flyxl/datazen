@@ -34,7 +34,7 @@ DataZen detects the pasted content, recognizes it as a set of values, and automa
 SELECT * FROM _blog_employee WHERE name IN ('Zhang San', 'Li Si', 'Wang Wu', 'Zhao Liu', 'Qian Qi');
 ```
 
-![Paste-as-IN](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-paste-as-in.png)
+![Paste-as-IN](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-paste-as-in.png)
 
 No manual quotes needed. No manual commas needed. Just paste and done.
 
@@ -73,9 +73,9 @@ But here's the problem: when you've written a SQL statement with multiple parame
 
 DataZen's parameter binding panel changes this experience. When you write SQL with parameter placeholders in the editor, the editor automatically extracts all parameters and displays a parameter binding panel below the editor:
 
-![Parameter binding panel — positional parameters $1 $2 $3](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params.png)
+![Parameter binding panel — positional parameters $1 $2 $3](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params.png)
 
-![Parameter binding panel — named parameters :emp_name](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-bind-params-named.png)
+![Parameter binding panel — named parameters :emp_name](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-bind-params-named.png)
 
 This panel shows:
 
@@ -95,7 +95,7 @@ The most common scenario: you've written an UPDATE or DELETE statement but forgo
 
 In DataZen, when you try to execute an UPDATE or DELETE without a WHERE condition, SQL Guard automatically intercepts it and displays a warning:
 
-![SQL Guard interception](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/08-sql-guard-danger.png)
+![SQL Guard interception](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/08-sql-guard-danger.png)
 
 The warning tells you:
 
@@ -117,4 +117,4 @@ These features may seem minor, but once you use them, you'll find that efficienc
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source Code](https://github.com/flyxl/datazen)

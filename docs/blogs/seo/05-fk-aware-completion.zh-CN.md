@@ -35,7 +35,7 @@ DataZen 的方案是：**让编辑器知道表之间的关联关系，并在你�
 
 当你在 DataZen 的 SQL 编辑器中输入 `JOIN` 关键字后，编辑器会基于当前 Schema 中的外键定义，自动推荐可能的关联表。
 
-![外键感知 JOIN 补全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-fk-join-completion.png)
+![外键感知 JOIN 补全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-fk-join-completion.png)
 
 推荐结果不只是一个表名列表。它会包含：
 
@@ -53,7 +53,7 @@ DataZen 的方案是：**让编辑器知道表之间的关联关系，并在你�
 
 **别名驱动补全**：当你输入表别名加上点号（比如 `e.` 或 `d.`），编辑器会自动列出该表的所有列名。你不用记住每张表有哪些字段，直接从列表中选择即可。
 
-![表别名驱动的列补全](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-column-completion.png)
+![表别名驱动的列补全](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-column-completion.png)
 
 **无前缀智能推断**：更进一步，当你不输入表别名前缀，直接写一个字段名时，编辑器会根据当前 FROM 和 JOIN 子句中已有的表，智能推断这个字段可能属于哪张表。
 
@@ -81,7 +81,7 @@ DataZen 的方案是：**让编辑器知道表之间的关联关系，并在你�
 
 回到 SELECT 子句，输入 `e.`，编辑器列出 `_blog_employee` 表的所有列。选择需要的字段，比如 `name`、`email`。然后输入 `d.`，列出 `_blog_dept` 表的列，选择 `name` 作为部门名。
 
-![多表 JOIN 补全效果](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/05-multi-join-completion.png)
+![多表 JOIN 补全效果](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/05-multi-join-completion.png)
 
 **第五步：补全 WHERE 等其他子句**
 
@@ -140,6 +140,6 @@ SQL 补全的终极目标不是"少敲几个字"，而是**降低写查询的认
 
 打开 DataZen，连接到你常用的数据库，试着写一条多表 JOIN 查询。你会发现，当你输入 `JOIN` 的时候，编辑器已经知道你可能要关联哪张表了。
 
-👉 [下载 DataZen](https://flyxl.github.io/datazen/)，体验外键感知的智能 SQL 补全，让写 JOIN 查询变成一件轻松的事。
+👉 [下载 DataZen](https://flyxl.github.io/datazen-site/)，体验外键感知的智能 SQL 补全，让写 JOIN 查询变成一件轻松的事。
 
 📦 源码开放在 [GitHub](https://github.com/flyxl/datazen)，欢迎 Star 和反馈。

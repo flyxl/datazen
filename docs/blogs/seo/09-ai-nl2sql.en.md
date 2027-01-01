@@ -20,7 +20,7 @@ DataZen's AI Chat panel was built to solve exactly this problem.
 
 Open DataZen, connect to your database, and find the AI Chat panel on the right side. No syntax to memorize — just describe what you need in everyday language:
 
-![AI Chat Panel](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-chat.png)
+![AI Chat Panel](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-chat.png)
 
 For example, type:
 
@@ -38,7 +38,7 @@ ORDER BY day DESC;
 
 The generated SQL appears right in the editor — execute it with one click or fine-tune it as needed. From "what I want to know" to "seeing results" takes about 10 seconds.
 
-![AI-Generated SQL](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-sql-generated.png)
+![AI-Generated SQL](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-sql-generated.png)
 
 ## Context-Aware: The AI Knows Your Database
 
@@ -84,7 +84,7 @@ When a query runs slowly and you can't pinpoint why, the AI Diagnosis feature st
 
 Click the "AI Diagnosis" button in the SQL editor. The AI analyzes your query plan (EXPLAIN output) and provides specific optimization recommendations:
 
-![AI Diagnosis Panel](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/09-ai-diagnosis.png)
+![AI Diagnosis Panel](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/09-ai-diagnosis.png)
 
 Common diagnosis results include:
 
@@ -126,4 +126,4 @@ Try it now — completely free, no registration required.
 
 ---
 
-**[Download DataZen Now](https://flyxl.github.io/datazen/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)
+**[Download DataZen Now](https://flyxl.github.io/datazen-site/download.html)** · [GitHub Source](https://github.com/flyxl/datazen)

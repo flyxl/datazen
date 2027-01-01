@@ -38,7 +38,7 @@ SELECT * FROM _blog_employee
 SELECT id, name, email, salary, dept_id, is_active, hire_date, created_at, updated_at FROM _blog_employee
 ```
 
-![星号展开](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-star-expand.png)
+![星号展开](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-star-expand.png)
 
 展开后，你可以按需删除不需要的列，比手动敲快了十倍不止。而且列名是从数据库 Schema 实时获取的，不用担心拼写错误。
 
@@ -78,13 +78,13 @@ INSERT INTO _blog_employee (
 );
 ```
 
-![INSERT 模板展开](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-template.png)
+![INSERT 模板展开](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-template.png)
 
 每个值前面都有列名注释，类型也做了智能推断：字符串用空字符串占位，数字用 0，时间字段用 `NOW()`。你只需要把占位值替换成实际数据就行了。
 
 更贴心的是，如果你只想插入部分字段，展开后直接删除不需要的列和对应的值，比从零开始写要高效得多。
 
-![INSERT 列选择](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-intention-insert-columns.png)
+![INSERT 列选择](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-intention-insert-columns.png)
 
 ## 限定符添加与移除
 
@@ -109,7 +109,7 @@ INSERT INTO _blog_employee (
 
 在 DataZen 中，输入函数名并按下左括号 `(` 后，编辑器会自动弹出函数签名提示，显示参数名称和类型：
 
-![函数签名提示](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/06-signature-help.png)
+![函数签名提示](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/06-signature-help.png)
 
 对于不熟悉的函数，这个功能可以帮你省去查阅文档的时间。对于熟悉的函数，它也能帮你确认参数顺序，避免低级错误。
 
@@ -139,4 +139,4 @@ SQL 编辑器的智能程度，直接影响你的工作效率。DataZen 的 `Alt
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)

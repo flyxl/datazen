@@ -30,7 +30,7 @@ keywords:
 
 ## 第一步：下载安装
 
-访问 [DataZen 官网下载页](https://flyxl.github.io/datazen/download.html)，根据你的操作系统选择对应安装包：
+访问 [DataZen 官网下载页](https://flyxl.github.io/datazen-site/download.html)，根据你的操作系统选择对应安装包：
 
 | 操作系统 | 安装包格式 | 说明 |
 |----------|-----------|------|
@@ -72,13 +72,13 @@ chmod +x datazen_*.AppImage
 
 点击左侧导航栏的 **+** 按钮，或者在欢迎页面选择 **新建连接**。
 
-![新建连接入口](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-02-new-connection.png)
+![新建连接入口](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-02-new-connection.png)
 
 ### 选择数据库类型
 
 在数据库类型下拉菜单中选择 **PostgreSQL**。DataZen 会自动显示该数据库特有的连接字段。
 
-![选择数据库类型](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-03-select-db-type.png)
+![选择数据库类型](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-03-select-db-type.png)
 
 ### 填写连接信息
 
@@ -116,7 +116,7 @@ SELECT * FROM users LIMIT 10;
 
 按 `Ctrl + Enter`（或 `Cmd + Enter`）执行。查询结果会以表格形式呈现在下方，支持排序、筛选、导出。
 
-![SQL 查询执行结果](https://raw.githubusercontent.com/flyxl/datazen/main/site/assets/blog/getting-started-06-query-result.png)
+![SQL 查询执行结果](https://raw.githubusercontent.com/flyxl/datazen-site/main/assets/blog/getting-started-06-query-result.png)
 
 ### 一些实用小功能
 
@@ -136,7 +136,7 @@ SELECT * FROM users LIMIT 10;
 - **Workflow** — 用 YAML 定义自动化工作流，批量执行 SQL、定时备份、跨库同步等。
 - **MCP Server** — 将 DataZen 作为 MCP 服务器运行，让 AI 助手直接访问你的数据库。
 
-建议从 [功能页面](https://flyxl.github.io/datazen/features.html) 开始，逐步探索这些能力。
+建议从 [功能页面](https://flyxl.github.io/datazen-site/features.html) 开始，逐步探索这些能力。
 
 ## 写在最后
 
@@ -146,4 +146,4 @@ SELECT * FROM users LIMIT 10;
 
 ---
 
-**[立即下载 DataZen](https://flyxl.github.io/datazen/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
+**[立即下载 DataZen](https://flyxl.github.io/datazen-site/download.html)** · [GitHub 源码](https://github.com/flyxl/datazen)
