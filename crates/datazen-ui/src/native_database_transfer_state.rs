@@ -492,10 +492,8 @@ impl AppState {
             state.profiles.transfer_options.mode != Mode::Data,
             target.read_only,
         );
-        let target_engine = self
-            .desktop
-            .native_migration_engines()
-            .engine(target.sql_scope.as_ref());
+        let engines = self.desktop.native_migration_engines();
+        let target_engine = engines.engine(target.sql_scope.as_ref());
         form.editor.target_type_suggestions = source
             .column_types
             .iter()

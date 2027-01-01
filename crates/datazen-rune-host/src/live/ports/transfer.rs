@@ -2,7 +2,7 @@ use super::*;
 
 impl datazen_ui_api::ports::TransferPort for LiveAdapter {
     fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
-        live_transfer::ENGINES
+        live_transfer::engines()
     }
 
     fn supports_native_transfer(&self) -> bool {

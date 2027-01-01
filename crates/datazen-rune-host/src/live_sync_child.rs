@@ -6,7 +6,6 @@ mod worker;
 use super::{live_data_sync, live_database_transfer, live_migration_profiles};
 use super::{live_sql_transfer, live_sync, live_sync_recovery, live_transfer, HostJob};
 use datazen_driver_bundle::file as local_db;
-use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::native_data_sync;
 use datazen_ui_api::native_database_transfer;
 use datazen_ui_api::native_migration_profiles as migration_profiles;
@@ -57,7 +56,9 @@ impl Tool {
     pub(super) fn supports_engine(self, engine: &str) -> bool {
         match self {
             Self::Sync => live_data_sync::supported_engine(engine),
-            Self::Schema | Self::Transfer => ops::TRANSFER_TARGETS.contains(&engine),
+            Self::Schema | Self::Transfer => {
+                datazen_driver_api::registered_migration_targets().contains(&engine)
+            }
         }
     }
 }
@@ -430,7 +431,7 @@ impl datazen_ui_api::ports::TransferPort for Port {
     }
 
     fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
-        live_transfer::ENGINES
+        live_transfer::engines()
     }
 
     fn supports_native_transfer(&self) -> bool {

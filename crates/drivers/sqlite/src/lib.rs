@@ -92,6 +92,18 @@ impl DatabaseDriverFactory for SqliteFactory {
     fn driver_id(&self) -> &'static str {
         "sqlite"
     }
+    fn host_profile(&self) -> datazen_driver_api::DriverHostProfile {
+        datazen_driver_api::DriverHostProfile {
+            category: Some(datazen_driver_api::DriverCategory::Sql),
+            file_catalog: Some("main"),
+            migration_target: true,
+            index_changes: true,
+            transfer_truncate_error: Some(
+                "SQLite does not support Truncate + Insert. Choose Insert or Drop + Create + Insert.",
+            ),
+            ..datazen_driver_api::DriverHostProfile::default()
+        }
+    }
     fn supports_explain(&self) -> bool {
         true
     }

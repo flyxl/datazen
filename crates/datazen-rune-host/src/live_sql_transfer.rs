@@ -2,7 +2,6 @@
 #[path = "live_sql_transfer/side.rs"]
 mod side;
 use super::transfer_insert::{insert_job, Plan};
-use datazen_driver_bundle::operations as ops;
 pub(super) use side::Side;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -27,7 +26,7 @@ use datazen_ui_api::native_transfer::{
 };
 
 pub(super) fn scope(config: &ConnectionConfig) -> Result<NativeSqlScope, String> {
-    let server = ops::server(&config.database_type)
+    let server = datazen_driver_api::driver_server_profile(&config.database_type)
         .ok_or("This connection is not supported by native SQL Data Transfer.")?;
     Ok(NativeSqlScope {
         engine: config.database_type.clone(),
@@ -47,7 +46,7 @@ pub(super) fn scope_for_selection(
     if requested.engine != config.database_type || requested.database.trim().is_empty() {
         return Err("The selected database scope is unavailable.".into());
     }
-    let schema = ops::server(&requested.engine)
+    let schema = datazen_driver_api::driver_server_profile(&requested.engine)
         .ok_or("The selected database scope is unavailable.")?
         .selected_schema(
             config.schema.as_deref(),
@@ -225,7 +224,8 @@ pub(super) async fn catalog_in_scope(
                         .as_ref()
                         .is_some_and(|schema| !schemas.contains(schema))
                     {
-                        let preferred = ops::server(&scope.engine).and_then(|s| s.default_schema);
+                        let preferred = datazen_driver_api::driver_server_profile(&scope.engine)
+                            .and_then(|server| server.default_schema);
                         scope.schema = schemas
                             .iter()
                             .find(|schema| Some(schema.as_str()) == preferred)
@@ -308,7 +308,7 @@ async fn prepare<'a>(
     let source_table = schema(src, sh, &source.scope, &request.source.table).await?;
     let mut target_table = schema(tgt, th, &target.scope, &request.target.table).await?;
     if target_table.table_options.supports_consistent_snapshot != Some(true) {
-        let engine = ops::server(&target.scope.engine)
+        let engine = datazen_driver_api::driver_server_profile(&target.scope.engine)
             .ok_or("The selected database scope is unavailable.")?
             .label;
         return Err(format!(
@@ -341,7 +341,9 @@ async fn prepare<'a>(
     )
     .await
     .map_err(|_| "Could not verify the source column types.")?;
-    if ops::server(&target.scope.engine).is_some_and(|s| s.verify_column_modifiers) {
+    if datazen_driver_api::driver_server_profile(&target.scope.engine)
+        .is_some_and(|server| server.verify_column_modifiers)
+    {
         // If the catalog suppresses type modifiers, validate against the exact
         // declaration, not an apparently unbounded numeric or varchar.
         let target_types = adapters
@@ -542,9 +544,11 @@ async fn sides(
     let to = request.target.sql_scope.as_ref().map(|s| s.engine.as_str());
     if !from
         .zip(to)
-        .is_some_and(|(source, target)| ops::server_transfer(source, target))
+        .is_some_and(|(source, target)| {
+            datazen_driver_api::server_transfer_supported(source, target)
+        })
     {
-        return Err(ops::UNSUPPORTED_SERVER_PAIR.into());
+        return Err(datazen_driver_api::UNSUPPORTED_SERVER_TRANSFER_PAIR.into());
     }
     Ok((
         Side::load(service, registry, &request.source, TransferSide::Source).await?,

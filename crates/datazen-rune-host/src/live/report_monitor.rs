@@ -20,7 +20,6 @@ use datazen::{
     shared::{context::RequestContext, error::PortError, id::ConnectionId},
     workflow::domain::repository::decode_definition,
 };
-use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::native_dashboard_widget_edit::{ScheduleError as Error, ScheduleGrant, Target};
 use std::{path::Path, sync::Arc};
 use store::{Approval, Store};
@@ -130,7 +129,7 @@ impl Authority {
             .ok_or(Error::Stale)?;
         crate::live_tunnels::require_direct_native_connection(&profile)
             .map_err(|_| Error::UnsupportedRecipe)?;
-        if ops::server(&profile.database_type).is_none() {
+        if datazen_driver_api::driver_server_profile(&profile.database_type).is_none() {
             return Err(Error::UnsupportedRecipe);
         }
         let profile_binding =

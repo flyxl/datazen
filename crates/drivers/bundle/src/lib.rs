@@ -3,7 +3,6 @@
 use datazen_driver_api::DatabaseDriverFactory;
 
 pub mod file;
-pub mod operations;
 pub mod settings;
 pub use datazen_driver_redis::profile as key_value;
 

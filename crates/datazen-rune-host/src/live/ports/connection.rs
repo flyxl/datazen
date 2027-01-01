@@ -464,7 +464,7 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
             .as_ref()
             .filter(|(owner, current, _)| owner == id && current == token)
             .ok_or(ConnectionProbeError::Unavailable)?;
-        if ops::key_value(&draft.engine)
+        if datazen_driver_api::driver_is_key_value(&draft.engine)
             || self.default_connection_port(draft.engine.trim()).is_none()
         {
             return Err(ConnectionProbeError::Unavailable);
@@ -494,7 +494,9 @@ impl datazen_ui_api::ports::ConnectionPort for LiveAdapter {
         options: &datazen_ui_api::native_kv::KvConnectionOptions,
     ) -> Result<(), KvProbeError> {
         let engine = draft.engine.trim();
-        if !ops::key_value(engine) || !self.registry.available_types().iter().any(|e| e == engine) {
+        if !datazen_driver_api::driver_is_key_value(engine)
+            || !self.registry.available_types().iter().any(|e| e == engine)
+        {
             return Err(KvProbeError::NotLinked);
         }
         let mut config = connection_draft_record(draft, format!("native-{engine}-probe"), 4, false)

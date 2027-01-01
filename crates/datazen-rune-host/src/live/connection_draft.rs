@@ -2,7 +2,6 @@
 //! Connection tests keep the chosen route alive until the driver returns.
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen_driver_api::{ConnectionConfig, DriverError, SslMode};
-use datazen_driver_bundle::operations as ops;
 use datazen_ui_api::{ConnectionDraft, ConnectionProbeError};
 use std::path::Path;
 
@@ -52,7 +51,7 @@ pub(super) fn probe_draft(
     let engine = draft.engine.trim();
     // Only linked TCP engines. A file-driver test could create a database,
     // and key-value profiles need their topology and TLS options first.
-    if ops::key_value(engine) || !supported_tcp {
+    if datazen_driver_api::driver_is_key_value(engine) || !supported_tcp {
         return Err(ConnectionProbeError::Unavailable);
     }
     if draft.address.trim().is_empty() {

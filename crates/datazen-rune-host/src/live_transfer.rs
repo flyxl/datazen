@@ -3,7 +3,6 @@ use super::transfer_support::{
     file_driver as driver, read_profile, selected_columns, with_connection, TransferObservation,
 };
 use datazen_driver_bundle::file as local_db;
-use datazen_driver_bundle::operations as ops;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -30,12 +29,24 @@ use local_db::{
     NAMED_FILE_CHANGED,
 };
 
-pub(super) const ENGINES: datazen_ui_api::native_transfer::MigrationEngines =
-    datazen_ui_api::native_transfer::MigrationEngines {
-        targets: ops::TRANSFER_TARGETS,
-        file: FILE_ENGINE,
-        catalog: MAIN,
-    };
+pub(super) fn engines() -> datazen_ui_api::native_transfer::MigrationEngines {
+    use datazen_ui_api::native_transfer::{MigrationEngines, MigrationTarget};
+    MigrationEngines {
+        targets: datazen_driver_api::registered_native_migration_targets()
+            .iter()
+            .copied()
+            .filter_map(|entry| {
+                if let Some(catalog) = entry.profile.file_catalog {
+                    Some(MigrationTarget::file(entry.driver_id, catalog))
+                } else if entry.profile.server.is_some() {
+                    Some(MigrationTarget::server(entry.driver_id))
+                } else {
+                    None
+                }
+            })
+            .collect(),
+    }
+}
 
 pub(super) async fn profile(
     service: &ConnectionService,

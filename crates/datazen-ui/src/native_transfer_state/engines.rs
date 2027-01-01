@@ -21,9 +21,14 @@ impl AppState {
 }
 
 #[cfg(test)]
-pub(crate) const TEST_ENGINES: datazen_ui_api::native_transfer::MigrationEngines =
-    datazen_ui_api::native_transfer::MigrationEngines {
-        targets: &["sqlite", "postgresql", "mysql", "test-server"],
-        file: "sqlite",
-        catalog: "main",
-    };
+pub(crate) fn test_engines() -> datazen_ui_api::native_transfer::MigrationEngines {
+    use datazen_ui_api::native_transfer::{MigrationEngines, MigrationTarget};
+    MigrationEngines {
+        targets: vec![
+            MigrationTarget::file("sqlite", "main"),
+            MigrationTarget::server("postgresql"),
+            MigrationTarget::server("mysql"),
+            MigrationTarget::server("test-server"),
+        ],
+    }
+}

@@ -89,6 +89,35 @@ impl DatabaseDriverFactory for MysqlFamilyFactory {
         self.id
     }
 
+    fn host_profile(&self) -> datazen_driver_api::DriverHostProfile {
+        use datazen_driver_api::{DriverCategory, DriverHostProfile, ServerProfile};
+        match self.protocol {
+            FamilyProtocol::Mysql => DriverHostProfile {
+                category: Some(DriverCategory::Sql),
+                server: Some(ServerProfile {
+                    label: "MySQL",
+                    default_schema: None,
+                    verify_column_modifiers: false,
+                }),
+                migration_target: true,
+                index_changes: true,
+                transfer_truncate: true,
+                server_transfer_peer: Some("postgresql"),
+                reverse_validation_peer: Some("postgresql"),
+                ..DriverHostProfile::default()
+            },
+            FamilyProtocol::Mariadb => DriverHostProfile {
+                category: Some(DriverCategory::Sql),
+                index_changes: true,
+                ..DriverHostProfile::default()
+            },
+            FamilyProtocol::ReusedMysql => DriverHostProfile {
+                category: Some(DriverCategory::Sql),
+                ..DriverHostProfile::default()
+            },
+        }
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }

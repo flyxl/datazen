@@ -180,7 +180,7 @@ impl AppState {
                 .reject("Select two available saved connections of the same database engine.");
             return;
         };
-        let file = dialect == engines.file;
+        let file = engines.is_file(&dialect);
         if file
             && [
                 (&config.source_database, &config.source_schema),
@@ -591,7 +591,7 @@ mod tests {
 
     impl datazen_ui_api::ports::TransferPort for Desktop {
         fn native_migration_engines(&self) -> datazen_ui_api::native_transfer::MigrationEngines {
-            crate::native_transfer_state::engines::TEST_ENGINES
+            crate::native_transfer_state::engines::test_engines()
         }
 
         fn supports_native_schema_deploy(&self) -> bool {

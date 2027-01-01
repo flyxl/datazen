@@ -4,7 +4,7 @@ use datazen::connection::application::ConnectionService;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::migration::data_transfer::model::{TableExecutionOutcome, TransferExecutionResult};
 use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, TableSchema};
-use datazen_driver_bundle::{file as local_db, operations as ops};
+use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::native_transfer::{TransferChoice, TransferColumnType};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -87,7 +87,7 @@ fn transfer_column_types(
         .ensure_type(&source_type)
         .ok()
         .and_then(|_| adapters.get_source(&source_type));
-    let targets: Vec<_> = ops::TRANSFER_TARGETS
+    let targets: Vec<_> = datazen_driver_api::registered_migration_targets()
         .iter()
         .copied()
         .filter_map(|engine| {
