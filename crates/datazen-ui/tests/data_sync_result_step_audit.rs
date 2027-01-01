@@ -27,15 +27,16 @@ fn audit_stats() -> CompareSummaryStats {
     }
 }
 
-fn audit_execution(outcome: DataSyncExecutionOutcome) -> Option<DataSyncExecutionResult> {
-    Some(DataSyncExecutionResult {
-        applied: 1,
-        rolled_back: false,
-        rollback_reason: None,
-        affected_rows: Some(1),
-        skipped: None,
-        outcome: Some(outcome),
-    })
+fn audit_execution(outcome: DataSyncExecutionOutcome) -> DataSyncExecutionResult {
+    DataSyncExecutionResult {
+        outcome,
+        message: None,
+        inserted: 1,
+        updated: 0,
+        deleted: 0,
+        job: None,
+        remaining: None,
+    }
 }
 
 #[derive(Default)]
@@ -44,7 +45,7 @@ struct AuditHost;
 fn audit_view(_host: &AuditHost, _cx: &mut Cx<AuditHost>) -> El {
     col().w_full().h_full().child(
         DataSyncResultStep::<AuditHost>::new(
-            audit_execution(DataSyncExecutionOutcome::Committed),
+            Some(&audit_execution(DataSyncExecutionOutcome::Committed)),
             audit_stats(),
         )
         .on_re_compare(|_s| {})
@@ -98,7 +99,7 @@ fn audit_the_light_theme_path_renders_the_committed_face() {
     let view = |_host: &AuditHost, _cx: &mut Cx<AuditHost>| -> El {
         col().w_full().h_full().child(
             DataSyncResultStep::<AuditHost>::new(
-                audit_execution(DataSyncExecutionOutcome::Committed),
+                Some(&audit_execution(DataSyncExecutionOutcome::Committed)),
                 audit_stats(),
             )
             .build(false),

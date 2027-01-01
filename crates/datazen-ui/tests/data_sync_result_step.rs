@@ -1,6 +1,4 @@
-//! T247: the Data Sync result step — the outcome derivation chain, the
-//! verdict text/color branches, the skipped aside, the re-compare button,
-//! and the embedded compare summary.
+//! Actual Data Sync ApplyResult verdicts, evidence, colors and actions.
 
 use rune::{col, Cx, El, Env, Runtime};
 
@@ -26,19 +24,21 @@ fn stats() -> CompareSummaryStats {
     }
 }
 
-fn execution(
-    outcome: Option<DataSyncExecutionOutcome>,
-    rolled_back: bool,
-    reason: Option<&str>,
-    skipped: Option<usize>,
-) -> DataSyncExecutionResult {
+fn execution(outcome: DataSyncExecutionOutcome, cancelled: bool) -> DataSyncExecutionResult {
     DataSyncExecutionResult {
-        applied: 9,
-        rolled_back: rolled_back,
-        rollback_reason: reason.map(str::to_string),
-        affected_rows: Some(9),
-        skipped,
         outcome,
+        message: cancelled.then(|| "Data Sync Apply cancelled.".into()),
+        inserted: if outcome == DataSyncExecutionOutcome::Committed { 9 } else { 0 },
+        updated: 0,
+        deleted: 0,
+        job: cancelled.then(|| datazen_ui_api::native_data_sync::ApplyJobReceipt {
+            id: "test-job".into(),
+            kind: "apply".into(),
+            state: datazen_ui_api::JobState::Cancelled,
+            committed: 0,
+            cancel_requested: true,
+        }),
+        remaining: None,
     }
 }
 
@@ -54,7 +54,7 @@ fn view(host: &Host, _cx: &mut Cx<Host>) -> El {
     // The host's own execution result rides beside the counters.
     col().w_full().h_full().child(
         DataSyncResultStep::<Host>::new(
-            host.execution.clone(),
+            host.execution.as_ref(),
             stats(),
         )
         .explain_loading(false)
@@ -100,27 +100,22 @@ fn click(rt: &mut Runtime<Host>, key: &str) {
 }
 
 #[test]
-fn the_outcome_derivation_prefers_the_wire_field() {
-    // Present outcome wins over the rollback flag.
-    let result = execution(Some(DataSyncExecutionOutcome::Committed), true, None, None);
-    assert_eq!(result.outcome_or(), DataSyncExecutionOutcome::Committed);
-    // Absent outcome reads the rollback flag.
-    let result = execution(None, true, None, None);
-    assert_eq!(result.outcome_or(), DataSyncExecutionOutcome::RolledBack);
-    let result = execution(None, false, None, None);
-    assert_eq!(result.outcome_or(), DataSyncExecutionOutcome::Committed);
-}
-
-#[test]
-fn no_result_renders_the_committed_face() {
-    // `lastExecutionResult === null` → `outcome ?? ...` on null-null → the
-    // `?.` chain yields undefined → the ?? branch runs with rolledBack
-    // undefined → 'committed'.
-    let rt = mount(Host::default());
-    assert_eq!(
-        text_of(&rt, "data-sync-execute-done-verdict"),
-        datazen_ui::i18n::t("sync.executeDone").to_owned()
-    );
+fn absent_or_not_started_receipt_never_claims_success() {
+    for host in [
+        Host::default(),
+        Host {
+            execution: Some(execution(DataSyncExecutionOutcome::NotStarted, false)),
+            ..Host::default()
+        },
+    ] {
+        let rt = mount(host);
+        let key = "migration.verdict.notExecuted";
+        assert_ne!(datazen_ui::i18n::t(key), key);
+        assert_eq!(
+            text_of(&rt, "data-sync-execute-done-verdict"),
+            datazen_ui::i18n::t(key).to_owned()
+        );
+    }
 }
 
 #[test]
@@ -129,12 +124,12 @@ fn the_verdict_branches_read_their_pack_words() {
         (DataSyncExecutionOutcome::Unknown, "sync.executionUnknown"),
         (DataSyncExecutionOutcome::PartiallyApplied, "migration.verdict.partial"),
         (DataSyncExecutionOutcome::Committed, "sync.executeDone"),
+        (DataSyncExecutionOutcome::RolledBack, "sync.rolledBack"),
     ] {
-        let host = Host {
-            execution: Some(execution(Some(outcome), false, None, None)),
+        let rt = mount(Host {
+            execution: Some(execution(outcome, false)),
             ..Host::default()
-        };
-        let rt = mount(host);
+        });
         assert_eq!(
             text_of(&rt, "data-sync-execute-done-verdict"),
             datazen_ui::i18n::t(word_key).to_owned(),
@@ -144,96 +139,53 @@ fn the_verdict_branches_read_their_pack_words() {
 }
 
 #[test]
-fn a_rolled_back_execution_prefers_its_reason() {
-    let host = Host {
-        execution: Some(execution(
-            Some(DataSyncExecutionOutcome::RolledBack),
-            true,
-            Some("死锁，事务已回滚"),
-            None,
-        )),
+fn a_cancelled_rollback_reads_the_real_job_receipt() {
+    let rt = mount(Host {
+        execution: Some(execution(DataSyncExecutionOutcome::RolledBack, true)),
         ..Host::default()
-    };
-    let rt = mount(host);
-    assert_eq!(text_of(&rt, "data-sync-execute-done-verdict"), "死锁，事务已回滚");
+    });
+    assert_eq!(
+        text_of(&rt, "data-sync-execute-done-verdict"),
+        "Data Sync apply job was cancelled."
+    );
 }
 
 #[test]
-fn a_rolled_back_execution_without_a_reason_reads_the_pack_word() {
-    // And an empty reason string reads as absent.
-    for reason in [None, Some("")] {
-        let host = Host {
-            execution: Some(execution(
-                Some(DataSyncExecutionOutcome::RolledBack),
-                true,
-                reason,
-                None,
-            )),
+fn only_a_confirmed_commit_uses_the_success_color() {
+    let committed = mount(Host {
+        execution: Some(execution(DataSyncExecutionOutcome::Committed, false)),
+        ..Host::default()
+    });
+    let green = color_of(&committed, "data-sync-execute-done-verdict").expect("verdict color");
+    for outcome in [
+        None,
+        Some(DataSyncExecutionOutcome::NotStarted),
+        Some(DataSyncExecutionOutcome::Unknown),
+        Some(DataSyncExecutionOutcome::PartiallyApplied),
+        Some(DataSyncExecutionOutcome::RolledBack),
+    ] {
+        let rt = mount(Host {
+            execution: outcome.map(|outcome| execution(outcome, false)),
             ..Host::default()
-        };
-        let rt = mount(host);
-        assert_eq!(
-            text_of(&rt, "data-sync-execute-done-verdict"),
-            datazen_ui::i18n::t("sync.rolledBack").to_owned()
-        );
+        });
+        let color = color_of(&rt, "data-sync-execute-done-verdict").expect("verdict color");
+        assert_ne!(color, green, "{outcome:?} has no successful authority");
     }
 }
 
 #[test]
-fn the_verdict_color_splits_amber_from_green() {
-    let amber = mount(Host {
-        execution: Some(execution(Some(DataSyncExecutionOutcome::Unknown), false, None, None)),
+fn native_receipt_without_a_skip_count_never_invents_one() {
+    let rt = mount(Host {
+        execution: Some(execution(DataSyncExecutionOutcome::Committed, false)),
         ..Host::default()
     });
-    let green = mount(Host {
-        execution: Some(execution(Some(DataSyncExecutionOutcome::Committed), false, None, None)),
-        ..Host::default()
-    });
-    assert_eq!(
-        color_of(&amber, "data-sync-execute-done-verdict"),
-        color_of(&amber, "data-sync-execute-done-verdict")
-    );
-    assert_ne!(
-        color_of(&amber, "data-sync-execute-done-verdict"),
-        color_of(&green, "data-sync-execute-done-verdict"),
-        "unknown reads amber, committed reads green"
-    );
-}
-
-#[test]
-fn the_skipped_aside_mounts_with_its_count() {
-    let host = Host {
-        execution: Some(execution(
-            Some(DataSyncExecutionOutcome::Committed),
-            false,
-            None,
-            Some(3),
-        )),
-        ..Host::default()
-    };
-    let rt = mount(host);
-    assert_eq!(text_of(&rt, "data-sync-execute-done-skipped"), "已跳过 3 个并发冲突");
-}
-
-#[test]
-fn zero_skipped_mounts_no_aside() {
-    let host = Host {
-        execution: Some(execution(
-            Some(DataSyncExecutionOutcome::Committed),
-            false,
-            None,
-            Some(0),
-        )),
-        ..Host::default()
-    };
-    let rt = mount(host);
     assert!(!has_key(&rt, "data-sync-execute-done-skipped"));
 }
 
 #[test]
 fn the_re_compare_button_fires_and_the_summary_is_embedded() {
     let mut rt = mount(Host {
-        execution: Some(execution(Some(DataSyncExecutionOutcome::Committed), false, None, None)),
+        execution: Some(execution(DataSyncExecutionOutcome::Committed, false)),
         ..Host::default()
     });
     // The compare summary strip is embedded with its own counters.

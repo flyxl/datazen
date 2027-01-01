@@ -379,9 +379,7 @@ pub(super) fn apply_job_status(state: &AppState, dark: bool) -> Option<El> {
 
 pub(super) fn result(state: &AppState, dark: bool) -> El {
     use crate::views::data_sync::{
-        data_sync_result_step::{
-            DataSyncExecutionOutcome as ResultOutcome, DataSyncExecutionResult, DataSyncResultStep,
-        },
+        data_sync_result_step::DataSyncResultStep,
         mapping_view::CompareSummaryStats,
     };
     let result = state.native_transfer.formal_sync.result.as_ref();
@@ -398,39 +396,9 @@ pub(super) fn result(state: &AppState, dark: bool) -> El {
         },
         |result| result_summary_stats(result, initially_incompatible),
     );
-    let execution = result.map(|result| {
-        let outcome = match result.outcome {
-            DataSyncExecutionOutcome::NotStarted => ResultOutcome::NotStarted,
-            DataSyncExecutionOutcome::Committed => ResultOutcome::Committed,
-            DataSyncExecutionOutcome::PartiallyApplied => ResultOutcome::PartiallyApplied,
-            DataSyncExecutionOutcome::RolledBack => ResultOutcome::RolledBack,
-            DataSyncExecutionOutcome::Unknown => ResultOutcome::Unknown,
-        };
-        let applied = usize::try_from(
-            result
-                .inserted
-                .saturating_add(result.updated)
-                .saturating_add(result.deleted),
-        )
-        .unwrap_or(usize::MAX);
-        let rollback_reason = (result.outcome == DataSyncExecutionOutcome::RolledBack
-            && result
-                .job
-                .as_ref()
-                .is_some_and(|job| job.state.as_str() == "cancelled"))
-        .then(|| "Data Sync apply job was cancelled.".to_owned());
-        DataSyncExecutionResult {
-            applied,
-            rolled_back: result.outcome == DataSyncExecutionOutcome::RolledBack,
-            rollback_reason,
-            affected_rows: Some(applied),
-            skipped: None,
-            outcome: Some(outcome),
-        }
-    });
 
     row().w_full().justify_center().child(
-        DataSyncResultStep::<AppState>::new(execution, stats)
+        DataSyncResultStep::<AppState>::new(result, stats)
             .explain_loading(state.native_transfer.sync_explanation.pending())
             .on_copy_report_tx(copy_result)
             .on_explain_diff(explanation::open)

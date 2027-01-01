@@ -11,8 +11,7 @@
 //!
 //! | React | here |
 //! |---|---|
-//! | `DataSyncExecutionResponse` (aliased `DataSyncExecutionResult` in `commands/sync.ts`) | the [`DataSyncExecutionResult`] mirror below |
-//! | `outcome ?? (rolledBack ? … : …)` | [`DataSyncExecutionResult::outcome_or`] |
+//! | Native execution result | the authoritative ApplyResult |
 //! | the amber/green class split | the verdict color: warning fg vs the kit success/accent |
 //!
 //! ## Keys
@@ -22,7 +21,6 @@
 //! | root (React test id) | `data-sync-result` |
 //! | verdict row (React test id) | `data-sync-execute-done` |
 //! | verdict span (internal) | `…-verdict` |
-//! | skipped span (internal) | `…-skipped` |
 //! | re-compare button (React test id) | `data-sync-re-compare` |
 //! | the compare summary | `CompareSummary`'s own keys |
 //!
@@ -36,58 +34,19 @@
 //!   names; Rune rows do not wrap, so the gaps carry the layout (the
 //!   960pt minimum still fits the row).
 
-// The production consumer is the Data Sync window track (T268); until it
-// wires the step in, the component tests are the only callers.
-
 use crate::ui::prelude::*;
 
 use crate::views::data_sync::compare_summary::CompareSummary;
 use crate::views::data_sync::mapping_view::CompareSummaryStats;
 
-/// React `DataSyncExecutionOutcome` (`backend-client/types/dataSync.ts:51`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataSyncExecutionOutcome {
-    NotStarted,
-    Committed,
-    PartiallyApplied,
-    RolledBack,
-    Unknown,
-}
-
-/// React `DataSyncExecutionResponse`, aliased `DataSyncExecutionResult` in
-/// `commands/sync.ts:62` — the evidence-based outcome of one execution.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DataSyncExecutionResult {
-    pub applied: usize,
-    /// A confirmed rollback.
-    pub rolled_back: bool,
-    /// Explains a confirmed rollback; absent means committed or
-    /// unknown-outcome.
-    pub rollback_reason: Option<String>,
-    /// Total database-reported affected rows; optional on older responses.
-    pub affected_rows: Option<usize>,
-    /// Conflicts skipped by the conflict policy.
-    pub skipped: Option<usize>,
-    /// The evidence-based outcome; `None` mirrors the wire's absent field.
-    pub outcome: Option<DataSyncExecutionOutcome>,
-}
-
-impl DataSyncExecutionResult {
-    /// React's derivation: `outcome ?? (rolledBack ? 'rolled_back' :
-    /// 'committed')` — a missing outcome reads the rollback flag instead.
-    pub fn outcome_or(&self) -> DataSyncExecutionOutcome {
-        self.outcome.unwrap_or(if self.rolled_back {
-            DataSyncExecutionOutcome::RolledBack
-        } else {
-            DataSyncExecutionOutcome::Committed
-        })
-    }
-}
+pub use datazen_ui_api::native_data_sync::ApplyResult as DataSyncExecutionResult;
+pub use datazen_ui_api::DataSyncExecutionOutcome;
 
 /// The step builder. `S` is the host state that owns the report and the
 /// explain/re-compare actions.
 pub struct DataSyncResultStep<S: 'static> {
-    last_execution_result: Option<DataSyncExecutionResult>,
+    outcome: DataSyncExecutionOutcome,
+    cancelled_rollback: bool,
     stats: CompareSummaryStats,
     explain_loading: bool,
     callbacks: Callbacks<S>,
@@ -112,11 +71,17 @@ crate::ui::callback_group! {
 
 impl<S: 'static> DataSyncResultStep<S> {
     pub fn new(
-        last_execution_result: Option<DataSyncExecutionResult>,
+        result: Option<&DataSyncExecutionResult>,
         stats: CompareSummaryStats,
     ) -> Self {
+        let outcome = result.map_or(DataSyncExecutionOutcome::NotStarted, |result| result.outcome);
+        let cancelled_rollback = outcome == DataSyncExecutionOutcome::RolledBack
+            && result
+                .and_then(|result| result.job.as_ref())
+                .is_some_and(|job| job.state == datazen_ui_api::JobState::Cancelled);
         Self {
-            last_execution_result,
+            outcome,
+            cancelled_rollback,
             stats,
             explain_loading: false,
             callbacks: Default::default(),
@@ -130,56 +95,29 @@ impl<S: 'static> DataSyncResultStep<S> {
 
     pub fn build(self, dark: bool) -> El {
         let k = kit(dark);
-        let outcome = self
-            .last_execution_result
-            .as_ref()
-            .map(DataSyncExecutionResult::outcome_or)
-            .unwrap_or(DataSyncExecutionOutcome::Committed);
-        let is_unknown = outcome == DataSyncExecutionOutcome::Unknown;
-        let is_partial = outcome == DataSyncExecutionOutcome::PartiallyApplied;
-        let was_rolled_back = outcome == DataSyncExecutionOutcome::RolledBack;
-        // The amber verdict for non-clean outcomes, success color otherwise.
-        let verdict_color = if is_unknown || was_rolled_back || is_partial {
-            k.c.warning.fg
-        } else {
+        // Only a confirmed commit earns the successful verdict colour.
+        let verdict_color = if self.outcome == DataSyncExecutionOutcome::Committed {
             k.c.success.fg
-        };
-
-        let mut verdict =
-            crate::ui::layout::aligned_row("data-sync-execute-done", 12.0).role("status");
-        let verdict_text = if is_unknown {
-            t("sync.executionUnknown").to_owned()
-        } else if is_partial {
-            t("migration.verdict.partial").to_owned()
-        } else if was_rolled_back {
-            self.last_execution_result
-                .as_ref()
-                .and_then(|result| result.rollback_reason.as_deref())
-                .filter(|reason| !reason.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| t("sync.rolledBack").to_owned())
         } else {
-            t("sync.executeDone").to_owned()
+            k.c.warning.fg
         };
-        verdict = verdict
+        let verdict_text = match self.outcome {
+            DataSyncExecutionOutcome::NotStarted => t("migration.verdict.notExecuted"),
+            DataSyncExecutionOutcome::Unknown => t("sync.executionUnknown"),
+            DataSyncExecutionOutcome::PartiallyApplied => t("migration.verdict.partial"),
+            DataSyncExecutionOutcome::RolledBack if self.cancelled_rollback => {
+                "Data Sync apply job was cancelled."
+            }
+            DataSyncExecutionOutcome::RolledBack => t("sync.rolledBack"),
+            DataSyncExecutionOutcome::Committed => t("sync.executeDone"),
+        };
+        let mut verdict = crate::ui::layout::aligned_row("data-sync-execute-done", 12.0)
+            .role("status")
             .child(
                 styled_text(verdict_text, k.ty.text_small, verdict_color)
                     .key("data-sync-execute-done-verdict"),
             )
             .wrap();
-        if let Some(skipped) = self
-            .last_execution_result
-            .as_ref()
-            .and_then(|result| result.skipped)
-            .filter(|skipped| *skipped != 0)
-        {
-            verdict = verdict.child(
-                text(t("sync.conflictsSkipped").replace("{count}", &skipped.to_string()))
-                    .key("data-sync-execute-done-skipped")
-                    .font(k.ty.text_small)
-                    .color(k.c.warning.fg),
-            );
-        }
         if let Some(callback) = self.callbacks.on_re_compare_tx.clone() {
             let label = t("sync.reCompare");
             verdict = verdict.child(
