@@ -43,10 +43,9 @@ impl TargetCommandRunner for SessionRunner<'_> {
             .execute_command(&handle, command, input)
             .await
             .map_err(|error| ApiError::new(ApiErrorCode::ServiceUnavailable, error.to_string()))?;
-        Ok(vec![serde_json::json!({
-            "kind": "commandResult",
-            "data": result.data,
-        })])
+        let mut output = serde_json::json!({ "kind": "commandResult" });
+        output["data"] = result.data;
+        Ok(vec![output])
     }
 }
 
