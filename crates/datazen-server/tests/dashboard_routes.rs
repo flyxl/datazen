@@ -127,6 +127,7 @@ struct WireFixture {
     other_org: Account,
     connection_id: String,
     grants: ServerMonitorGrants,
+    runs: ServerDashboardRuns,
 }
 
 /// 一条最小 workflow 定义（query 一步；`database` 显式——固定目标收集
@@ -491,6 +492,7 @@ async fn wired_fixture() -> WireFixture {
         other_org,
         connection_id,
         grants: monitor_grants,
+        runs: dashboard_runs,
     }
 }
 
@@ -931,6 +933,124 @@ async fn run_widget_green_path_and_run_history() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// Historical rows share a widget ID after a board move. The requested board
+// must constrain the storage query before LIMIT and the returned run detail.
+#[tokio::test]
+async fn same_organization_dashboard_run_scope_is_exact_before_limit() {
+    use datazen::dashboard::{
+        runs::write_run,
+        types::{MonitorSettings, WidgetRun, WidgetRunStatus},
+    };
+    use datazen::shared::{id::OrganizationId, scope::OrganizationScope};
+
+    let fx = wired_fixture().await;
+    put_workflow(
+        &fx.app,
+        &fx.primary,
+        "scope-workflow",
+        query_workflow_json("scope-workflow", &fx.connection_id),
+    )
+    .await;
+    let mut retired_board = dashboard_json("board-a", "scope-workflow");
+    retired_board["widgets"] = serde_json::json!([]);
+    put_dashboard(&fx.app, &fx.primary, retired_board).await;
+    put_dashboard(
+        &fx.app,
+        &fx.primary,
+        dashboard_json("board-b", "scope-workflow"),
+    )
+    .await;
+
+    let scope = OrganizationScope::new(OrganizationId::new("org-1"));
+    let now = chrono::Utc::now();
+    for (id, board, start, marker) in [
+        ("run-a", "board-a", now, "A_RETAINED"),
+        (
+            "run-b",
+            "board-b",
+            now - chrono::Duration::minutes(1),
+            "B_RETAINED",
+        ),
+    ] {
+        // Actual SQLite management run persistence only: no widget job, no SQL
+        // dispatch. A newer A row must not hide B when limit=1.
+        let run = WidgetRun {
+            id: id.into(),
+            dashboard_id: board.into(),
+            widget_id: "w1".into(),
+            workflow_id: "scope-workflow".into(),
+            started_at: start.to_rfc3339(),
+            finished_at: start.to_rfc3339(),
+            status: WidgetRunStatus::Ok,
+            error: None,
+            row_count: 1,
+            columns: vec!["marker".into(), "exact".into()],
+            rows: vec![vec![serde_json::json!(marker), serde_json::json!(i64::MAX)]],
+            alert_fired: None,
+            alert_value: None,
+        };
+        write_run(&scope, &fx.runs, &run, &MonitorSettings::default()).unwrap();
+    }
+    let (status, index) = call(
+        &fx.app,
+        "GET",
+        "/api/v1/dashboards/board-b/widgets/w1/runs?limit=1",
+        &fx.primary.cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(index.as_array().unwrap().len(), 1);
+    assert_eq!(index[0]["id"], "run-b");
+    let (status, index) = call(
+        &fx.app,
+        "GET",
+        "/api/v1/dashboards/board-a/widgets/w1/runs?limit=1",
+        &fx.primary.cookie,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(index[0]["id"], "run-a");
+    for (board, run, marker) in [
+        ("board-a", "run-a", "A_RETAINED"),
+        ("board-b", "run-b", "B_RETAINED"),
+    ] {
+        let (status, result) = call(
+            &fx.app,
+            "GET",
+            &format!("/api/v1/dashboards/{board}/widgets/w1/runs/{run}"),
+            &fx.primary.cookie,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(result["dashboardId"], board);
+        assert_eq!(result["rows"][0][0], marker);
+        assert_eq!(result["rows"][0][1], serde_json::json!(i64::MAX));
+    }
+    for (board, cookie) in [
+        ("board-b", &fx.primary.cookie),
+        ("absent", &fx.primary.cookie),
+        ("board-a", &fx.other_org.cookie),
+    ] {
+        let (status, body) = call(
+            &fx.app,
+            "GET",
+            &format!("/api/v1/dashboards/{board}/widgets/w1/runs/run-a"),
+            cookie,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!body.to_string().contains("A_RETAINED"));
+    }
 }
 
 // ── t4：monitor 授权面（读/撤 + 拒绝腿） ───────────────────────────────────

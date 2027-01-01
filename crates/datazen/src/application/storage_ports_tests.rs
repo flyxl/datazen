@@ -480,6 +480,7 @@ impl crate::dashboard::runs::DashboardRunRepository for EmptyDashboardRuns {
     fn list_run_rows(
         &self,
         _scope: &crate::shared::scope::OrganizationScope,
+        _dashboard_id: &str,
         _widget_id: &str,
         _limit: u32,
     ) -> Result<

@@ -42,10 +42,12 @@ pub trait DashboardRunRepository: Send + Sync {
         retention_days: u32,
     ) -> Result<(), DashboardRunsError>;
 
-    /// The stored run rows of a widget, newest first.
+    /// The stored run rows of this exact dashboard/widget, newest first.
+    /// Filter by both before applying the limit.
     fn list_run_rows(
         &self,
         scope: &OrganizationScope,
+        dashboard_id: &str,
         widget_id: &str,
         limit: u32,
     ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError>;
@@ -144,36 +146,43 @@ pub fn write_run(
 pub fn list_run_index(
     scope: &OrganizationScope,
     store: &dyn DashboardRunRepository,
-    _dashboard_id: &str,
+    dashboard_id: &str,
     widget_id: &str,
     limit: usize,
 ) -> Result<Vec<RunIndexEntry>, DashboardRunsError> {
-    let records = store.list_run_rows(scope, widget_id, limit as u32)?;
-    Ok(records
+    store
+        .list_run_rows(scope, dashboard_id, widget_id, limit as u32)?
         .into_iter()
-        .map(|record| RunIndexEntry {
-            id: record.id,
-            started_at: record.started_at,
-            status: parse_status(&record.status).unwrap_or(WidgetRunStatus::Error),
-            alert_fired: record.alert_fired,
+        .map(|record| {
+            if record.dashboard_id != dashboard_id || record.widget_id != widget_id {
+                return Err(DashboardRunsError::Db(
+                    "dashboard run index scope mismatch".into(),
+                ));
+            }
+            Ok(RunIndexEntry {
+                id: record.id,
+                started_at: record.started_at,
+                status: parse_status(&record.status).unwrap_or(WidgetRunStatus::Error),
+                alert_fired: record.alert_fired,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// One run of a widget.
 ///
-/// A run that belongs to another widget is not found: a widget never sees
-/// the runs of its neighbours. A run of another **organization** is not found
+/// A run that belongs to another dashboard or widget is not found: a widget
+/// never sees the runs of its neighbours or its earlier board. A run of another **organization** is not found
 /// either — the scope is the organization boundary (CM-05).
 pub fn get_run(
     scope: &OrganizationScope,
     store: &dyn DashboardRunRepository,
-    _dashboard_id: &str,
+    dashboard_id: &str,
     widget_id: &str,
     run_id: &str,
 ) -> Result<WidgetRun, DashboardRunsError> {
     let record = store.run_row(scope, run_id)?;
-    if record.widget_id != widget_id {
+    if record.dashboard_id != dashboard_id || record.widget_id != widget_id {
         return Err(DashboardRunsError::NotFound(run_id.to_string()));
     }
     run_from_record(&record)
@@ -220,6 +229,7 @@ mod tests {
         fn list_run_rows(
             &self,
             scope: &OrganizationScope,
+            dashboard_id: &str,
             widget_id: &str,
             limit: u32,
         ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError> {
@@ -229,7 +239,9 @@ mod tests {
                 .unwrap()
                 .iter()
                 .filter(|(owner, row)| {
-                    owner == scope.organization_id() && row.widget_id == widget_id
+                    owner == scope.organization_id()
+                        && row.dashboard_id == dashboard_id
+                        && row.widget_id == widget_id
                 })
                 .take(limit as usize)
                 .map(|(_, row)| row.clone())
@@ -312,6 +324,42 @@ mod tests {
             get_run(&scope, &store, "d1", "w2", "run-1"),
             Err(DashboardRunsError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn a_moved_widgets_history_is_scoped_by_dashboard_before_the_limit() {
+        let store = MemoryRunRepository::new();
+        let scope = scope_of("org-a");
+        let a = sample_run("old-board", "w1");
+        let mut b = sample_run("new-board", "w1");
+        b.dashboard_id = "d2".into();
+        for run in [a, b] {
+            write_run(&scope, &store, &run, &MonitorSettings::default()).unwrap();
+        }
+        let index = list_run_index(&scope, &store, "d2", "w1", 1).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index[0].id, "new-board");
+        assert_eq!(
+            list_run_index(&scope, &store, "d1", "w1", 1).unwrap()[0].id,
+            "old-board"
+        );
+        assert!(list_run_index(&scope, &store, "absent", "w1", 1)
+            .unwrap()
+            .is_empty());
+        assert!(matches!(
+            get_run(&scope, &store, "d2", "w1", "old-board"),
+            Err(DashboardRunsError::NotFound(_))
+        ));
+        assert!(matches!(
+            get_run(&scope, &store, "absent", "w1", "old-board"),
+            Err(DashboardRunsError::NotFound(_))
+        ));
+        assert_eq!(
+            get_run(&scope, &store, "d1", "w1", "old-board")
+                .unwrap()
+                .dashboard_id,
+            "d1"
+        );
     }
 
     #[test]

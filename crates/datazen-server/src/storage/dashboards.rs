@@ -595,6 +595,7 @@ impl DashboardRunRepository for ServerDashboardRuns {
     fn list_run_rows(
         &self,
         scope: &OrganizationScope,
+        dashboard_id: &str,
         widget_id: &str,
         limit: u32,
     ) -> Result<Vec<WidgetRunRecord>, DashboardRunsError> {
@@ -605,14 +606,19 @@ impl DashboardRunRepository for ServerDashboardRuns {
                                 finished_at, status, error, row_count, columns_json,
                                 rows_json, variables_json, alert_fired, alert_value
                          FROM widget_runs
-                         WHERE organization_id = ?1 AND widget_id = ?2
+                         WHERE organization_id = ?1 AND dashboard_id = ?2 AND widget_id = ?3
                          ORDER BY started_at DESC
-                         LIMIT ?3",
+                         LIMIT ?4",
                 )
                 .map_err(runs_backend)?;
             let iter = statement
                 .query_map(
-                    params![scope.organization_id().as_str(), widget_id, limit as i64],
+                    params![
+                        scope.organization_id().as_str(),
+                        dashboard_id,
+                        widget_id,
+                        limit as i64
+                    ],
                     map_run_row,
                 )
                 .map_err(runs_backend)?;
