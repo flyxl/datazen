@@ -794,7 +794,8 @@ class QueryHistoryJourney:
                     self.expect_rendered(tree, key=key)
                 else:
                     self.assertFalse(visible(tree, key=key))
-            self.expect_rendered(tree, text=expected, within="result-cell-0-0")
+            if expected is not None:
+                self.expect_rendered(tree, text=expected, within="result-cell-0-0")
             self.expect_rendered(tree, key="query-library-favorites-toggle")
 
         favorites_snap = (
@@ -906,8 +907,14 @@ class QueryHistoryJourney:
         )
         history = self.replay(
             history_steps, until=22.4, size="1280x900", theme=THEME_MODE, snap=history_snap,
+            checkpoints=(20.8,),
         )
-        check(history, {"history"}, history_expected)
+        before_history = json.loads((self.root / "tree.0.json").read_bytes())
+        check(before_history, set(), history_expected)
+        # Standalone History occupies the bottom result area. It must show the
+        # actual statements, not an independently painted result surface.
+        check(history, {"history"}, None)
+        self.assertFalse(visible(history, key="result-cell-0-0"))
         self.expect_rendered(history, key="query-history-list")
         for sql in ("SELECT 456 AS qh_marker_b", "SELECT 123 AS qh_marker_a",
                     "SELECT 'main' AS current_database"):
@@ -924,9 +931,20 @@ class QueryHistoryJourney:
         ):
             self.expect_rendered(concealed, key=key)
         closed = self.replay([
-            *query_steps(history_sql), tap(10.3, "query-library-history-toggle"),
-            tap(12, "query-library-history-toggle"),
-        ], until=13.2)
+            *history_steps, tap(22.8, "query-library-history-toggle"),
+        ], until=24.1, size="1280x900", theme=THEME_MODE, checkpoints=(20.8, 22.4))
+        before_close, open_history = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(2)
+        ]
+        if self.artifacts:
+            for i, label in enumerate(("result-before-history", "open-history-before-close")):
+                (self.artifacts / f"{self._testMethodName}-{label}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        check(before_close, set(), history_expected)
+        check(open_history, {"history"}, None)
+        for sql in ("SELECT 456 AS qh_marker_b", "SELECT 123 AS qh_marker_a",
+                    "SELECT 'main' AS current_database"):
+            self.expect_rendered(open_history, text=sql, within="query-history-list")
+        check(closed, set(), history_expected)
         self.assertFalse(visible(closed, key="query-sidebar-pane"))
         self.assertFalse(visible(closed, key="query-history-panel"))
-        self.expect_rendered(closed, text=history_expected, within="result-cell-0-0")
