@@ -9,7 +9,7 @@ use rune::{El, TextEdit, Tx};
 
 use super::{begin, receive, WORKER_STOPPED};
 use crate::{
-    hooks::confirm_dialog::{ConfirmDialogState, ConfirmOptionsVm},
+    hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm},
     i18n::t,
     state_def::AppState,
     ui::{
@@ -341,7 +341,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
         return;
     };
     let tab = panel.tab;
-    if let Some(options) = &panel.confirm.pending {
+    if panel.confirm.pending.is_some() {
         let id = panel.confirm.pending_id;
         let return_target = match &panel.reviewed {
             Some(Operation::GrantPrivileges { .. }) => "priv-grant-submit".to_owned(),
@@ -357,26 +357,19 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
             _ => "priv-refresh".into(),
         };
-        ConfirmDialog::new("confirm-dialog", &options.title, &options.message)
-            .kind(options.kind)
-            .desktop_warning_style()
-            .confirm_label(
-                options
-                    .confirm_label
-                    .as_deref()
-                    .unwrap_or_else(|| t("common.confirm")),
-            )
-            .on_cancel_tx(move |state, tx| {
-                resolve(state, tab, id, false);
-                tx.return_focus(return_target.clone(), tx.by_keys() || tx.focus_visible());
-            })
-            .on_confirm_tx(move |state, tx| {
-                let focus = if grant_form_active(state) {
-                    "priv-grant-user"
+        ConfirmDialogHost::new(&panel.confirm)
+            .settings_warning_style()
+            .on_resolved_tx(move |state, result, tx| {
+                let focus = if result {
+                    if grant_form_active(state) {
+                        "priv-grant-user"
+                    } else {
+                        "priv-refresh"
+                    }
                 } else {
-                    "priv-refresh"
+                    &return_target
                 };
-                resolve(state, tab, id, true);
+                resolve(state, tab, id, result);
                 tx.return_focus(focus, tx.by_keys() || tx.focus_visible());
             })
             .build(dark, layer);

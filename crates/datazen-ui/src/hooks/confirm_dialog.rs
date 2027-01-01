@@ -40,7 +40,7 @@
 
 use std::rc::Rc;
 
-use rune::El;
+use rune::{El, Tx};
 
 use crate::ui::confirm_dialog::{ConfirmDialog, ConfirmKind};
 
@@ -109,7 +109,7 @@ impl ConfirmDialogState {
     }
 }
 
-type ResolvedFn<S> = Rc<dyn Fn(&mut S, bool) + 'static>;
+type ResolvedFn<S> = Rc<dyn Fn(&mut S, bool, &mut Tx) + 'static>;
 
 /// The host-side half of the hook: paints the pending request through the
 /// `ui/confirm_dialog.rs` base and forwards the two answers.
@@ -134,10 +134,13 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
         self
     }
 
-    crate::ui::callbacks! {
+    crate::ui::tx_callbacks! {
         /// The host's resolution hook: called with the request's result once
         /// the pending request is answered (the promise continuation).
-        on_resolved(&mut S, bool);
+        on_resolved(result: bool)
+        /// The tx-aware form: also receives the runtime transaction, so the
+        /// resolution can return focus or issue platform calls.
+        pub on_resolved_tx;
     }
 
     /// Paint the dialog into `layer` while a request is pending.
@@ -147,9 +150,9 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
         };
 
         let on_resolved = self.on_resolved.clone();
-        let forward = move |s: &mut S, result: bool| {
+        let forward = move |s: &mut S, result: bool, tx: &mut Tx| {
             if let Some(on_resolved) = &on_resolved {
-                on_resolved(s, result);
+                on_resolved(s, result, tx);
             }
         };
 
@@ -176,9 +179,9 @@ impl<'a, S: 'static> ConfirmDialogHost<'a, S> {
             dialog = dialog.cancel_label(label);
         }
         let confirm_forward = forward.clone();
-        dialog = dialog.on_confirm(move |s: &mut S| confirm_forward(s, true));
+        dialog = dialog.on_confirm_tx(move |s: &mut S, tx| confirm_forward(s, true, tx));
         let cancel_forward = forward;
-        dialog = dialog.on_cancel(move |s: &mut S| cancel_forward(s, false));
+        dialog = dialog.on_cancel_tx(move |s: &mut S, tx| cancel_forward(s, false, tx));
         dialog.build(dark, layer);
     }
 }

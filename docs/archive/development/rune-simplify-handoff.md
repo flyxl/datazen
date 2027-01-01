@@ -1,6 +1,6 @@
-# Rune 精简交接 · 第 270 轮
+# Rune 精简交接 · 第 271 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（270）基线与父提交为 `fff4ef540`。下一轮为 271，第 280 轮做下一次 Tauri 0.3.0 对照（本轮到期，因需 macOS 实机顺延——沙盒为 Linux 无截图能力）。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，本轮（271）基线与父提交为 `a36acb241`。下一轮为 272，第 280 轮做下一次 Tauri 0.3.0 对照。代码减半目标仍在进行。
 
 ## 从干净检出开始
 
@@ -21,17 +21,23 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 ## 生产代码基线
 
-| 范围 | 3ce27c4cf1 | 第 270 轮 | 第 269 轮 | 第 268 轮 |
+| 范围 | 3ce27c4cf1 | 第 271 轮 | 第 270 轮 | 第 269 轮 |
 |---|---:|---:|---:|---:|
-| datazen-ui | 318,427 | 219,152 | 219,167 | 219,187 |
+| datazen-ui | 318,427 | 219,137 | 219,152 | 219,167 |
 | datazen-ui-api | 75,553 | 29,078 | 29,078 | 29,078 |
 | datazen-rune-host | 78,298 | 75,420 | 75,420 | 75,420 |
-| 三项合计 | 472,278 | 323,650 | 323,665 | 323,685 |
-| 加上其他 crate 的净增量 | 472,278 | 326,082 | 326,097 | 326,117 |
+| 三项合计 | 472,278 | 323,635 | 323,650 | 323,665 |
+| 加上其他 crate 的净增量 | 472,278 | 326,067 | 326,082 | 326,097 |
 
-其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,196 行（30.955%），还需减少 **89,944 行**。两个口径都必须不超过 236,138 行。本轮（270）指标净减 15 行（规则查找闭包抽共享 + 覆盖助手转发引擎版 + 双快照字段合一）。
+其他 crate 的变更文件维持 12,521 行（+2,432）。累计减少 146,211 行（30.959%），还需减少 **89,929 行**。两个口径都必须不超过 236,138 行。本轮（271）指标净减 15 行（两个确认对话框挂载迁 ConfirmDialogHost）。
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
+
+## 第 271 轮完成的工作
+
+1. **两个确认对话框挂载迁 `ConfirmDialogHost`**。`hooks/confirm_dialog.rs` 的宿主半边（渲染 `ConfirmOptionsVm` 的 pending 请求）新增 tx 感知的 `on_resolved_tx` 回调（`ResolvedFn` 带 `&mut Tx`，原 `on_resolved` 为忽略 tx 的薄包装，既有消费方零改动）。native_monitor（进程终止确认）与 privileges（授权/撤销/删角色确认）的手写 `ConfirmDialog::new("confirm-dialog", ...)` 挂载——相同的 kind/warning 样式/confirm_label 默认回退管线（回退与基座默认重复）——迁到共享宿主，各自保留焦点返回目标与处理器顺序（privileges 的 confirm 焦点在 resolve 之前计算）。
+2. **content_view_drawers 家族核实的结论（记录，不动）**：`DrawerState` 的 `panes`/`table_columns`/`table_rows` 在唯一生产宿主（content_view.rs 的 T245 预端口）中恒为空默认——整个 `QueryExec`/`StatementResult` 数据模型（hooks 的 ConfirmOptionsVm 同族 VM）是等待面板存储接线的"设计好的端口"。是否裁剪属产品决策（裁掉会改动端口契约与其审计测试），已在此记录供用户裁决。
+3. **环境**：沙盒再次回收（工具链重装 rustc 1.101.0 精确版）；磁盘两次写满（测试产物 + core 文件），按逐二进制纪律清理后全绿。
 
 ## 第 270 轮完成的工作
 
@@ -107,6 +113,7 @@ node scripts/check-platform-crate-boundaries.mjs
 git diff --check
 ```
 
+- 第 271 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（confirm_dialog_hook_audit 14、process_list_view 9、process_list_view_audit 4、privilege_view 12）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 15 行（见上表）。
 - 第 270 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 15 行（见上表）。
 - 第 269 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试逐个全绿（column_presentation_dialog 51、column_presentation_dialog_s2 53、column_presentation_dialog_s2_audit 35、column_overrides 21、detail_panel_audit 17）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 20 行（见上表）。
 - 第 268 轮：UI 单测 932 通过 + 1 个预存 Linux 环境失败（`connection_page_tests::mounted_rail_routes...`，字体度量，非回归）；受影响集成测试全绿（column_presentation_dialog 21、column_presentation_dialog_s2 51、column_presentation_dialog_s2_audit 53、detail_panel_audit 17、column_overrides 35）；DDD 层门禁、平台边界门禁、`git diff --check` 全绿；audit 净减 31 行（见上表）。

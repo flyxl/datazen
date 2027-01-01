@@ -10,7 +10,7 @@ use rune::{El, Tx};
 use serde_json::Value;
 
 use super::native_objects::{begin, receive};
-use crate::hooks::confirm_dialog::{ConfirmDialogState, ConfirmOptionsVm};
+use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::i18n::{t, with_language};
 use crate::state_def::AppState;
 use crate::types::Section;
@@ -548,25 +548,16 @@ pub(crate) fn confirmation_active(state: &AppState) -> bool {
 
 pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let id = state.native_monitor.confirm.pending_id;
-    let Some(options) = state.native_monitor.confirm.pending.as_ref() else {
-        return;
-    };
-    ConfirmDialog::new("confirm-dialog", &options.title, &options.message)
-        .kind(options.kind)
-        .desktop_warning_style()
-        .confirm_label(
-            options
-                .confirm_label
-                .as_deref()
-                .unwrap_or_else(|| t("common.confirm")),
-        )
-        .on_cancel_tx(move |state, tx| {
-            answer_termination(state, id, false);
-            tx.return_focus("process-list-kill", tx.by_keys() || tx.focus_visible());
-        })
-        .on_confirm_tx(move |state, tx| {
-            answer_termination(state, id, true);
-            tx.return_focus("process-list-refresh", tx.by_keys() || tx.focus_visible());
+    ConfirmDialogHost::new(&state.native_monitor.confirm)
+        .settings_warning_style()
+        .on_resolved_tx(move |state, result, tx| {
+            answer_termination(state, id, result);
+            let target = if result {
+                "process-list-refresh"
+            } else {
+                "process-list-kill"
+            };
+            tx.return_focus(target, tx.by_keys() || tx.focus_visible());
         })
         .build(dark, layer);
 }
