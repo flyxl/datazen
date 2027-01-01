@@ -160,7 +160,7 @@ impl<S: 'static> CompareSummary<S> {
                         .on_press(move |s: &mut S, tx: &mut Tx| callback(s, tx))
                         .build_keyed(&k, "data-sync-copy-report")
                         .h(28.0)
-                        .px(9.0),
+                        .px(8.0),
                 );
             } else if let Some(callback) = self.on_copy_report.clone() {
                 let label = if self.copied {
@@ -178,7 +178,7 @@ impl<S: 'static> CompareSummary<S> {
                         .on_press(move |s: &mut S| callback(s))
                         .build_keyed(&k, "data-sync-copy-report")
                         .h(28.0)
-                        .px(9.0),
+                        .px(8.0),
                 );
             }
             if let Some(callback) = self.on_explain_diff.clone() {
@@ -193,7 +193,10 @@ impl<S: 'static> CompareSummary<S> {
                         .disabled(self.explain_loading)
                         .on_press(move |s: &mut S| callback(s))
                         .build_keyed(&k, "data-sync-explain-diff")
-                        .h(28.0),
+                        .h(28.0)
+                        // React secondary small button: 8pt padding plus its
+                        // 1pt border; Rune paints that border inset.
+                        .px(9.0),
                 );
             }
             strip = strip.child(actions);

@@ -84,3 +84,68 @@ fn audit_geometry_both_sizes() {
         assert!(outside.is_empty(), "{w}x{h}: {}", outside.join("; "));
     }
 }
+
+#[test]
+fn audit_small_action_padding_matches_react_button_box_model() {
+    // React sm Button uses px-2, h-7; the secondary outline also occupies
+    // one point of border. The measured label rect must retain these
+    // insets for either action binding and either copy/copy-confirm label.
+    struct GeometryHost {
+        tx_path: bool,
+        copied: bool,
+    }
+    fn view(host: &GeometryHost, _cx: &mut Cx<GeometryHost>) -> El {
+        let summary = CompareSummary::<GeometryHost>::new(audit_stats())
+            .copied(host.copied)
+            .on_explain_diff(|_host| {});
+        let summary = if host.tx_path {
+            summary.on_copy_report_tx(|_host, _tx| {})
+        } else {
+            summary.on_copy_report(|_host| {})
+        };
+        col().w_full().h_full().child(summary.build(false))
+    }
+    for tx_path in [false, true] {
+        for copied in [false, true] {
+            for size in [(960.0, 640.0), (1440.0, 816.0)] {
+                let mut rt = Runtime::new(GeometryHost { tx_path, copied }, view, size, env(false));
+                rt.frame(0.0);
+                let nodes = rt.elements();
+                let action = |key: &str, inset: f32| {
+                    let outer = nodes
+                        .iter()
+                        .find(|node| !node.exiting && node.key.as_deref() == Some(key))
+                        .expect("action");
+                    let prefix = format!("{}/", outer.path);
+                    let label = nodes
+                        .iter()
+                        .find(|node| {
+                            !node.exiting && node.path.starts_with(&prefix) && node.role == "text"
+                        })
+                        .expect("label");
+                    let near = |actual: f32, expected: f32| {
+                        assert!(
+                            (actual - expected).abs() < 0.1,
+                            "{size:?} {key}: actual {actual}, expected {expected}"
+                        );
+                    };
+                    near(label.rect[0] - outer.rect[0], inset);
+                    near(
+                        outer.rect[0] + outer.rect[2] - label.rect[0] - label.rect[2],
+                        inset,
+                    );
+                    near(outer.rect[3], 28.0);
+                    near(
+                        label.rect[1] - outer.rect[1],
+                        outer.rect[1] + outer.rect[3] - label.rect[1] - label.rect[3],
+                    );
+                    assert!(outer.focusable);
+                    outer.rect
+                };
+                let copy = action("data-sync-copy-report", 8.0);
+                let explain = action("data-sync-explain-diff", 9.0);
+                assert!((explain[0] - copy[0] - copy[2] - 8.0).abs() < 0.1);
+            }
+        }
+    }
+}
