@@ -28,6 +28,9 @@ use crate::ui::prelude::*;
 use std::rc::Rc;
 
 use crate::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
+use crate::components::data_table::data_export_dialog_options::{
+    format_availability, ARRAY_EXPORT_FORMATS,
+};
 use crate::ui::bind_action as emit_action;
 use crate::ui::copyable::CopyableError;
 use crate::ui::dialog::{focused_enter, Dialog};
@@ -145,43 +148,19 @@ impl ExportVm {
     /// React `buildExportFormatOptions` in the OBJECT option order. Disabled
     /// options stay visible with their reason (DBR-06).
     pub fn format_options(&self) -> Vec<FormatOption> {
-        let formats = [
-            DataFormat::Csv,
-            DataFormat::Json,
-            DataFormat::Markdown,
-            DataFormat::Xlsx,
-            DataFormat::Parquet,
-            DataFormat::SqlInsert,
-            DataFormat::SqlUpdate,
-        ];
         let streaming = self.effective_scope().is_streaming();
-        formats
+        let has_key_column = self.has_key_column();
+        // React's OBJECT list omits TSV; all other formats keep ARRAY's order.
+        ARRAY_EXPORT_FORMATS
             .into_iter()
+            .filter(|format| *format != DataFormat::Tsv)
             .map(|format| {
-                if format == DataFormat::SqlUpdate && !self.has_key_column() {
-                    FormatOption {
-                        format,
-                        disabled: true,
-                        reason_key: Some("export.formatDisabledNoKey"),
-                    }
-                } else if format == DataFormat::Parquet && (!self.is_desktop || !streaming) {
-                    FormatOption {
-                        format,
-                        disabled: true,
-                        reason_key: Some("export.formatDisabledParquetRustOnly"),
-                    }
-                } else if !self.is_desktop && streaming && format != DataFormat::Csv {
-                    FormatOption {
-                        format,
-                        disabled: true,
-                        reason_key: Some("export.formatDisabledWebSqlScope"),
-                    }
-                } else {
-                    FormatOption {
-                        format,
-                        disabled: false,
-                        reason_key: None,
-                    }
+                let option =
+                    format_availability(format, streaming, self.is_desktop, has_key_column);
+                FormatOption {
+                    format: option.format,
+                    disabled: option.disabled,
+                    reason_key: option.disabled_reason_key,
                 }
             })
             .collect()

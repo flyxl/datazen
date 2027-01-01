@@ -21,11 +21,9 @@
 //!   whole time the range makes them unavailable, which is the DBR-06
 //!   behaviour that matters. What is lost is only the grey-out of the row
 //!   itself inside the listbox.
-//! * `buildExportFormatOptions` takes the caller's option list in React
-//!   (`ARRAY_` or `OBJECT_`); the grid dialog is the only Rune caller, so the
-//!   list is baked in here ([`ARRAY_EXPORT_FORMATS`]) and the signature drops
-//!   the parameter. The connection-level dialog, when it ports, can add its
-//!   own entry point.
+//! * The grid and connection-level dialogs have different format lists but
+//!   the same availability policy. Keep each list in its existing order and
+//!   use one allocation-free policy per format.
 //! * `buildExportScopeOptions` resolves labels eagerly (`t()` plus
 //!   `replace`), so it returns owned `String`s, not React's template
 //!   callbacks.
@@ -88,38 +86,35 @@ pub fn build_format_options(
     is_desktop: bool,
     has_key_column: bool,
 ) -> Vec<ExportFormatOption> {
-    let streaming = scope.is_streaming();
     ARRAY_EXPORT_FORMATS
-        .iter()
-        .map(|&format| {
-            if format == DataFormat::SqlUpdate && !has_key_column {
-                return ExportFormatOption {
-                    format,
-                    disabled: true,
-                    disabled_reason_key: Some("export.formatDisabledNoKey"),
-                };
-            }
-            if format == DataFormat::Parquet && (!is_desktop || !streaming) {
-                return ExportFormatOption {
-                    format,
-                    disabled: true,
-                    disabled_reason_key: Some("export.formatDisabledParquetRustOnly"),
-                };
-            }
-            if !is_desktop && streaming && format != DataFormat::Csv {
-                return ExportFormatOption {
-                    format,
-                    disabled: true,
-                    disabled_reason_key: Some("export.formatDisabledWebSqlScope"),
-                };
-            }
-            ExportFormatOption {
-                format,
-                disabled: false,
-                disabled_reason_key: None,
-            }
-        })
+        .into_iter()
+        .map(|format| format_availability(format, scope.is_streaming(), is_desktop, has_key_column))
         .collect()
+}
+
+/// Shared per-format policy. The caller still owns its scope, selection/key
+/// eligibility and available format list.
+pub(crate) fn format_availability(
+    format: DataFormat,
+    streaming: bool,
+    is_desktop: bool,
+    has_key_column: bool,
+) -> ExportFormatOption {
+    let disabled_reason_key = match format {
+        DataFormat::SqlUpdate if !has_key_column => Some("export.formatDisabledNoKey"),
+        DataFormat::Parquet if !is_desktop || !streaming => {
+            Some("export.formatDisabledParquetRustOnly")
+        }
+        _ if !is_desktop && streaming && format != DataFormat::Csv => {
+            Some("export.formatDisabledWebSqlScope")
+        }
+        _ => None,
+    };
+    ExportFormatOption {
+        format,
+        disabled: disabled_reason_key.is_some(),
+        disabled_reason_key,
+    }
 }
 
 /// The entry a scope/format lookup lands on, if the list has it.

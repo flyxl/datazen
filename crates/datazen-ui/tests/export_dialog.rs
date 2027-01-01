@@ -129,6 +129,43 @@ fn format_options_keep_their_order_and_web_reasons() {
 }
 
 #[test]
+fn object_and_grid_share_availability_but_not_their_format_scope_or_key_selection() {
+    use datazen_ui::components::data_table::data_export_dialog_options::{
+        build_format_options, ExportScope as GridScope,
+    };
+    for (scope, grid_scope) in [
+        (ExportScope::CurrentPage, GridScope::CurrentPage),
+        (ExportScope::Selected, GridScope::Selected),
+        (ExportScope::EntireTable, GridScope::EntireTable),
+    ] {
+        for is_desktop in [false, true] {
+            for key_selected in [false, true] {
+                let mut vm = base_vm();
+                vm.navigator = true;
+                vm.is_desktop = is_desktop;
+                vm.scope = scope;
+                vm.selected_cols = if key_selected { vec!["id".to_owned()] } else { Vec::new() };
+                let object = vm.format_options();
+                let grid = build_format_options(grid_scope, is_desktop, key_selected);
+                assert_eq!(object.len(), 7);
+                assert_eq!(grid.len(), 8);
+                assert!(!object.iter().any(|option| option.format == DataFormat::Tsv));
+                assert!(grid.iter().any(|option| option.format == DataFormat::Tsv));
+                for (left, right) in object.iter().zip(grid.iter().filter(|option| option.format != DataFormat::Tsv)) {
+                    assert_eq!(left.format, right.format);
+                    assert_eq!(left.disabled, right.disabled);
+                    assert_eq!(left.reason_key, right.disabled_reason_key);
+                }
+                let update = object.iter().find(|option| option.format == DataFormat::SqlUpdate).unwrap();
+                if !key_selected {
+                    assert_eq!(update.reason_key, Some("export.formatDisabledNoKey"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn desktop_entire_table_never_disables_xlsx_and_keeps_parquet() {
     let mut vm = base_vm();
     vm.is_desktop = true;
