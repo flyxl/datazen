@@ -87,4 +87,22 @@ class PgErSchemaMenuJourney(run.NativeJourneys):
         self.expect_rendered(closed, key="home-quick-er-diagram")
         self.assertTrue(any(node.get("key") == row and node.get("focused")
                             for node in closed["elements"]))
+        # The separate-schema graph must activate the same exact authority.
+        # Re-run the real journey, open the target from its secondary menu,
+        # and observe the read-only rows rather than a public same-name table.
+        node_open = [
+            *opened,
+            dict(tap(8.8, f"er-title-{customers}"), button="secondary"),
+            tap(9.8, "er-open-table-item0"),
+        ]
+        rows = self.replay(node_open, until=12.4, size="960x640", theme="dark",
+                           checkpoints=(9.4,))
+        popup = json.loads(self.root.joinpath("tree.0.json").read_text())
+        self.expect_rendered(popup, key="er-open-table-item0")
+        self.expect_rendered(rows, text="er-target", within="data-grid")
+        self.expect_rendered(rows, text="actual_marker", within="data-grid")
+        self.assertFalse(visible(rows, text="other-schema"))
+        self.assertFalse(visible(rows, text="public_decoy", within="data-grid"))
+        self.assertFalse(visible(rows, key="commit-staged"))
+        self.assertFalse(visible(rows, key="view-fks"))
         self.assertEqual(snapshot(), before)
