@@ -72,6 +72,7 @@ from tcp_transfer import TcpTransferJourneys, with_sql_transfer_journeys
 from transfer import TransferJourneys
 from transfer_failure import DetachedTransferFailureJourney, with_detached_transfer_failure
 from workflow import WorkflowJourney
+from workflow_compact_chart import WorkflowCompactChartJourney
 from chart_fullscreen import ChartFullscreenJourney
 from ai_code_fullscreen import AiCodeFullscreenJourney
 from column_presentation import ColumnPresentationJourneys
@@ -116,6 +117,7 @@ class NativeJourneys(
     QueryErrorRetryJourney,
     QueryRowLimitJourney,
     WorkflowJourney,
+    WorkflowCompactChartJourney,
     ChartFullscreenJourney,
     AiCodeFullscreenJourney,
     ColumnPresentationJourneys,
