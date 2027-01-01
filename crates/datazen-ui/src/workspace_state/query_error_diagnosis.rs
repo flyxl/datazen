@@ -38,36 +38,41 @@ impl FailedQueryOwner<'_> {
 
 impl AppState {
     pub(crate) fn open_query_error_diagnosis(&mut self, result_id: u32) {
-        let Some(owner) = self.query_error_owner(result_id) else {
+        if self.query_error_owner(result_id).is_none() {
             return;
-        };
-        let editor_tab = owner.editor_tab;
-        let target = owner.target.clone();
+        }
         if self.query_error_diagnosis.visible_for != Some(result_id) {
             self.close_query_error_diagnosis();
-            self.query_error_diagnosis.visible_for = Some(result_id);
-        }
-        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
-        self.query_error_diagnosis.target = Some(target);
-        self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
-        if !self.query_error_diagnosis.panel.is_configured {
-            return;
         }
         self.start_query_error_diagnosis(result_id);
     }
 
     pub(crate) fn start_query_error_diagnosis(&mut self, result_id: u32) {
-        if !self.native_ai_profiles.configured() {
-            self.query_error_diagnosis.panel.is_configured = false;
-            self.query_error_diagnosis.visible_for = Some(result_id);
-            return;
-        }
         let Some(owner) = self.query_error_owner(result_id) else {
             self.close_query_error_diagnosis();
             return;
         };
         let editor_tab = owner.editor_tab;
         let target = owner.target.clone();
+        self.query_error_diagnosis.visible_for = Some(result_id);
+        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
+        self.query_error_diagnosis.target = Some(target);
+        // A saved model can exist before anyone mounts Settings or chat.
+        // Only this explicit action reads the real profile metadata; render
+        // and idle refresh never contact a model or a profile file.
+        self.refresh_native_ai_profile_snapshot();
+        self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
+        if !self.query_error_diagnosis.panel.is_configured {
+            if let Some(id) = self.query_error_diagnosis.request_id.take() {
+                self.desktop.cancel_native_query_diagnosis(&id);
+            }
+            self.clear_query_error_diagnosis();
+            return;
+        }
+        let Some(owner) = self.query_error_owner(result_id) else {
+            self.close_query_error_diagnosis();
+            return;
+        };
         let request = NativeQueryDiagnosisRequest::for_failed_query(
             self.builtin_language(),
             owner.target,
@@ -75,8 +80,6 @@ impl AppState {
             owner.sql,
             owner.error,
         );
-        self.query_error_diagnosis.owner_editor_tab = Some(editor_tab);
-        self.query_error_diagnosis.target = Some(target);
         let Some(request) = request else {
             self.query_error_diagnosis.panel.diagnosis_error =
                 Some(t("ai.nativeChatFailed").to_owned());
@@ -88,8 +91,6 @@ impl AppState {
         self.query_error_diagnosis.panel.is_diagnosing = true;
         self.query_error_diagnosis.panel.diagnosis = None;
         self.query_error_diagnosis.panel.diagnosis_error = None;
-        self.query_error_diagnosis.panel.is_configured = self.native_ai_profiles.configured();
-        self.query_error_diagnosis.visible_for = Some(result_id);
         match self.desktop.begin_native_query_diagnosis(request) {
             Some(id) => {
                 self.query_error_diagnosis.request_id = Some(id);
@@ -206,80 +207,4 @@ impl AppState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use datazen_ui_api::ConnectionProfile;
-
-    fn failed_query() -> (AppState, u32, u32) {
-        let mut state = AppState::default();
-        state.active = Section::Workspace;
-        let editor = state
-            .open_query_tab("Failed query")
-            .unwrap_or_else(|| panic!("query tab opens"));
-        let target = NativeQueryDatabase {
-            connection_id: "fixture-connection".into(),
-            database: "datazen_e2e".into(),
-        };
-        state.desktop_connection = Some(target.connection_id.clone());
-        state.desktop_connections = Some(vec![ConnectionProfile {
-            id: target.connection_id.clone(),
-            name: "Disposable PostgreSQL".into(),
-            engine: "postgresql".into(),
-            host: Some("127.0.0.1".into()),
-        }]);
-        state.query_database_targets.insert(editor, target.clone());
-        let result = state.add_query_result_tab(None);
-        state.results.selected = Some(result);
-        let tab = state
-            .results
-            .tabs
-            .iter_mut()
-            .find(|tab| tab.id == result)
-            .unwrap_or_else(|| panic!("result tab exists"));
-        tab.executed_sql = "SELECT 'password=fixture-secret' FROM missing_table".into();
-        tab.owner_editor_tab = Some(editor);
-        tab.owner_target = Some(target);
-        tab.error_key = Some("query.nativeStatementRejected");
-        (state, editor, result)
-    }
-
-    #[test]
-    fn diagnosis_context_redacts_text_and_is_bound_to_the_selected_target() {
-        let (state, _, result) = failed_query();
-        let owner = state
-            .query_error_owner(result)
-            .expect("current failed query is owned");
-        let request = NativeQueryDiagnosisRequest::for_failed_query(
-            state.builtin_language(),
-            owner.target,
-            owner.database_type,
-            owner.sql,
-            owner.error,
-        )
-        .expect("selected target provides a valid diagnosis request");
-        assert!(request.sql.contains("[REDACTED]"));
-        assert!(!request.sql.contains("fixture-secret"));
-        assert!(
-            owner.sql.contains("fixture-secret"),
-            "original SQL stays available for Retry"
-        );
-        assert_eq!(request.target.connection_id, "fixture-connection");
-        assert_eq!(request.target.database, "datazen_e2e");
-        assert_eq!(owner.database_type, "postgresql");
-    }
-
-    #[test]
-    fn stale_editor_cannot_reuse_a_failed_query_diagnosis_context() {
-        let (mut state, _, result) = failed_query();
-        state.open_query_tab("Different query");
-        assert!(state.query_error_owner(result).is_none());
-    }
-
-    #[test]
-    fn stale_result_cannot_replace_the_active_editor_with_suggested_sql() {
-        let (mut state, _, result) = failed_query();
-        state.open_query_tab("Different query");
-        state.apply_query_error_diagnosis_sql(result, "SELECT 2");
-        assert_ne!(state.sql.doc(), "SELECT 2");
-    }
-}
+mod tests;

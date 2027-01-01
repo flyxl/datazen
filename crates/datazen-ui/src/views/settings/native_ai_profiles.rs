@@ -229,14 +229,22 @@ impl AppState {
         true
     }
 
+    /// Read the current profile summary only. An explicit AI action can use
+    /// this without mounting Settings or fetching memory/tools/context files.
+    pub(crate) fn refresh_native_ai_profile_snapshot(&mut self) -> bool {
+        if !self.desktop.supports_native_ai_profiles() {
+            return false;
+        }
+        self.native_ai_profiles
+            .apply(self.desktop.read_native_ai_profiles())
+    }
+
     pub(crate) fn refresh_native_ai_profiles(&mut self) -> bool {
         if !self.desktop.supports_native_ai_profiles() {
             return false;
         }
         let context_changed = context_settings::refresh(self);
-        let profile_changed = self
-            .native_ai_profiles
-            .apply(self.desktop.read_native_ai_profiles());
+        let profile_changed = self.refresh_native_ai_profile_snapshot();
         let bridge_changed = tool_bridge::refresh(self);
         let memory_changed = memory::refresh(self);
         profile_changed || bridge_changed || memory_changed || context_changed
