@@ -5,10 +5,14 @@ use crate::execution::secret_provider::ServerSecretVault;
 use crate::storage::{AdminStore, ServerConnections, ServerProfiles};
 use datazen::connection::domain::profile::ProfileRepository as _;
 use datazen::connection::dto::ProfileDraft;
+use datazen::execution::application::budget::BudgetCoordinator;
 use datazen::execution::runtime::connection::{
     ConfigRevision, DbSessionId, NamespaceTarget, OwnerRef,
 };
-use datazen::execution::runtime::registry::backend::{OpenResource, SessionBackend as _};
+use datazen::execution::runtime::registry::backend::{
+    CancelHandleSink, CloseResource, CloseResourceOutcome, ExecuteOnResource, OpenResource,
+    SessionBackend as _,
+};
 use datazen::shared::context::RequestContext;
 use datazen::shared::id::{
     ClientInstanceId, ConnectionId as PublicConnectionId, OrganizationId, PrincipalId, RequestId,
@@ -73,6 +77,7 @@ struct Fixture {
     _dir: std::path::PathBuf,
     _store: Arc<AdminStore>,
     backend: Arc<ServerDriverExecBackend>,
+    budget: Arc<ServerBudgetCoordinator>,
     connections: Arc<ServerConnections>,
     registry: Arc<DriverRegistry>,
     _driver: Arc<MockDriver>,
@@ -82,6 +87,10 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
+    fixture_with_options(MockDriverOptions::default()).await
+}
+
+async fn fixture_with_options(options: MockDriverOptions) -> Fixture {
     let dir: std::path::PathBuf =
         std::env::temp_dir().join(format!("dz-live-source-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -98,7 +107,7 @@ async fn fixture() -> Fixture {
     );
 
     let registry = Arc::new(DriverRegistry::new());
-    let driver = MockDriver::new("mockdb", MockDriverOptions::default());
+    let driver = MockDriver::new("mockdb", options);
     registry
         .register_test_driver("mockdb", driver.clone())
         .await;
@@ -162,17 +171,18 @@ async fn fixture() -> Fixture {
         .await
         .expect("connection config saved");
 
+    let budget = Arc::new(ServerBudgetCoordinator::new(
+        8,
+        10_000,
+        OrganizationId::new("org-1"),
+    ));
     let backend = Arc::new(ServerDriverExecBackend::new(
         registry.clone(),
         connections.clone(),
         profiles,
         scope.clone(),
         Arc::new(BudgetPortBridge::new(
-            Arc::new(ServerBudgetCoordinator::new(
-                8,
-                10_000,
-                OrganizationId::new("org-1"),
-            )),
+            budget.clone(),
             OrganizationId::new("org-1"),
         )),
         None,
@@ -189,6 +199,7 @@ async fn fixture() -> Fixture {
         _dir: dir,
         _store: store,
         backend,
+        budget,
         connections,
         registry,
         _driver: driver,
@@ -199,7 +210,7 @@ async fn fixture() -> Fixture {
 }
 
 /// 经 `backend.open` 开一份真物理资源（同帧写入 `by_session` 反向索引）。
-async fn open_resource_for(fx: &Fixture, db_session_id: &str, epoch: u64) {
+async fn open_resource_for(fx: &Fixture, db_session_id: &str, epoch: u64) -> String {
     fx.backend
         .open(OpenResource {
             connection_id: PublicConnectionId::new(fx.connection_id.clone()),
@@ -221,7 +232,8 @@ async fn open_resource_for(fx: &Fixture, db_session_id: &str, epoch: u64) {
             db_session_id: DbSessionId::new(db_session_id),
         })
         .await
-        .expect("resource opens through the real backend");
+        .expect("resource opens through the real backend")
+        .resource_id
 }
 
 fn request(db_session_id: &str, epoch: u64, connection_id: &str) -> LiveConnectionRequest {
@@ -375,4 +387,144 @@ async fn the_registry_hands_out_one_driver_instance_and_the_green_path_lends_it(
         !connection.handle().id.is_empty(),
         "the provider lent its actual routing handle"
     );
+}
+
+fn close_request(id: &str) -> CloseResource {
+    CloseResource {
+        resource_id: id.to_owned(),
+        registered_handles: 0,
+    }
+}
+
+/// Exercise the real backend/legacy provider, whose observed protocol is
+/// unobservable until an actual completed command has drained its output.
+async fn drained_resource(fx: &Fixture, id: &str) {
+    fx.backend
+        .set_publisher(Arc::new(|_, _| Box::pin(async { Ok(()) })))
+        .unwrap();
+    let (sender, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let result = fx
+        .backend
+        .execute(ExecuteOnResource {
+            execution_id: datazen::execution::runtime::connection::ExecutionId::new(
+                "test-execution",
+            ),
+            resource_id: id.to_owned(),
+            command: datazen::execution::runtime::connection::CommandCall {
+                command: "fixture-drain".into(),
+                input: serde_json::json!({}),
+            },
+            expected_context_revision: 0,
+            cancel_handle_sink: CancelHandleSink::new(sender),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        result.state,
+        datazen::execution::runtime::connection::ExecutionState::Succeeded
+    );
+}
+
+fn options_with_drain() -> MockDriverOptions {
+    MockDriverOptions {
+        command_results: [("fixture-drain".to_owned(), serde_json::json!({"ok":true}))].into(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn confirmed_close_unbinds_the_real_resource_and_releases_the_authoritative_budget() {
+    let fx = fixture_with_options(options_with_drain()).await;
+    let id = open_resource_for(&fx, "close-confirmed", 7).await;
+    drained_resource(&fx, &id).await;
+    let before = fx.budget.snapshot().await.unwrap().in_use.get();
+    assert!(before > 0);
+    assert_eq!(
+        fx.backend.close(close_request(&id)).await.unwrap(),
+        CloseResourceOutcome::Closed
+    );
+    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 0);
+    assert_eq!(fx._driver.disconnect_calls(), 1);
+    assert!(fx
+        .source
+        .open_live(request("close-confirmed", 7, &fx.connection_id))
+        .await
+        .is_err());
+    assert!(
+        fx.backend.close(close_request(&id)).await.is_err(),
+        "confirmed resources leave the physical table"
+    );
+}
+
+#[tokio::test]
+async fn unconfirmed_close_retains_the_resource_and_budget_but_never_reborrows_or_disconnects_blindly(
+) {
+    let fx = fixture_with_options(MockDriverOptions {
+        disconnect_error: Some("synthetic unconfirmed transport".into()),
+        ..options_with_drain()
+    })
+    .await;
+    let id = open_resource_for(&fx, "close-unconfirmed", 8).await;
+    drained_resource(&fx, &id).await;
+    let before = fx.budget.snapshot().await.unwrap().in_use.get();
+    assert!(before > 0);
+    let first = fx.backend.close(close_request(&id)).await.unwrap();
+    assert!(matches!(
+        first,
+        CloseResourceOutcome::Undecidable {
+            reason: "driver close unconfirmed"
+        }
+    ));
+    assert_eq!(fx._driver.disconnect_calls(), 1);
+    assert!(fx
+        .source
+        .open_live(request("close-unconfirmed", 8, &fx.connection_id))
+        .await
+        .is_err());
+    // A retained quarantine is a row, not a fake confirmed close or a missing handle.
+    assert!(matches!(
+        fx.backend.close(close_request(&id)).await.unwrap(),
+        CloseResourceOutcome::Undecidable { .. }
+    ));
+    fx.backend
+        .reclaim_resources_due(std::time::Instant::now() + std::time::Duration::from_secs(301))
+        .await;
+    assert_eq!(
+        fx._driver.disconnect_calls(),
+        1,
+        "legacy provider must not blindly retry disconnect"
+    );
+    assert!(matches!(
+        fx.backend.close(close_request(&id)).await.unwrap(),
+        CloseResourceOutcome::Undecidable { .. }
+    ));
+    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), before);
+}
+
+#[tokio::test]
+async fn unresolved_protocol_quarantine_is_not_an_automatic_physical_close() {
+    let fx = fixture().await;
+    let id = open_resource_for(&fx, "close-unsafe", 9).await;
+    let before = fx.budget.snapshot().await.unwrap().in_use.get();
+    let result = fx.backend.close(close_request(&id)).await.unwrap();
+    assert!(matches!(
+        result,
+        CloseResourceOutcome::Undecidable {
+            reason: "protocol not drained or live handles"
+        }
+    ));
+    assert!(fx
+        .source
+        .open_live(request("close-unsafe", 9, &fx.connection_id))
+        .await
+        .is_err());
+    fx.backend
+        .reclaim_resources_due(std::time::Instant::now() + std::time::Duration::from_secs(1000))
+        .await;
+    assert_eq!(fx._driver.disconnect_calls(), 0);
+    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), before);
+    assert!(matches!(
+        fx.backend.close(close_request(&id)).await.unwrap(),
+        CloseResourceOutcome::Undecidable { .. }
+    ));
 }

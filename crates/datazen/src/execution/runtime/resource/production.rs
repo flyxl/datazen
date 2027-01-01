@@ -4,8 +4,8 @@ use super::{
     observability::{
         model_str, pool_key_digest, PoolObservabilityEntry, RuntimeObservabilityReport,
     },
-    DriverCleanVerdict, HostConditionSnapshot, LeasePurpose, LeaseState, PoolKeyGeneration,
-    PoolManager, PoolPolicy, ResourceError,
+    DriverCleanVerdict, HostConditionSnapshot, LeasePurpose, LeaseState, PhysicalLeaseLifecycle,
+    PoolKeyGeneration, PoolManager, PoolPolicy, ResourceError,
 };
 use crate::execution::runtime::budget::{DenialReason, InProcessBudgetCoordinator};
 use crate::execution::runtime::connection::ResourceId;
@@ -51,9 +51,8 @@ struct Row {
     key: PoolKeyGeneration,
     connection: ConnectionId,
     purpose: LeasePurpose,
-    state: LeaseState,
+    lifecycle: PhysicalLeaseLifecycle,
     idle_since: Option<std::time::Instant>,
-    verify_after: Option<std::time::Instant>,
 }
 #[derive(Default)]
 struct State {
@@ -87,9 +86,8 @@ impl ProductionLeaseManager {
                 key,
                 connection,
                 purpose,
-                state: LeaseState::Acquired,
+                lifecycle: PhysicalLeaseLifecycle::default(),
                 idle_since: None,
-                verify_after: None,
             },
         );
         Ok(())
@@ -103,12 +101,7 @@ impl ProductionLeaseManager {
             .rows
             .get_mut(id)
             .ok_or(ResourceError::TransportRefused("lease not registered"))?;
-        match row.state {
-            LeaseState::Acquired => row.state = row.state.transition(LeaseState::InUse)?,
-            LeaseState::InUse => {}
-            _ => return Err(ResourceError::TransportRefused("lease cannot execute")),
-        }
-        Ok(())
+        row.lifecycle.mark_in_use()
     }
     /// Driver Clean is a supplied conclusion, never reconstructed here.
     pub fn returning(
@@ -140,12 +133,15 @@ impl ProductionLeaseManager {
             .get_mut(id)
             .ok_or(ResourceError::TransportRefused("lease not registered"))?;
         if park {
-            if row.state != LeaseState::Acquired {
-                row.state = row.state.transition(LeaseState::Acquired)?;
+            if row.lifecycle.state() != LeaseState::Acquired {
+                row.lifecycle.transition(LeaseState::Acquired)?;
             }
             row.idle_since = Some(std::time::Instant::now());
-        } else if row.state != LeaseState::Closing && row.state != LeaseState::Quarantined {
-            row.state = row.state.transition(LeaseState::Closing)?;
+        } else if !matches!(
+            row.lifecycle.state(),
+            LeaseState::Closing | LeaseState::Quarantined
+        ) {
+            row.lifecycle.transition(LeaseState::Closing)?;
         }
         Ok(park)
     }
@@ -158,18 +154,10 @@ impl ProductionLeaseManager {
             .rows
             .get_mut(id)
             .ok_or(ResourceError::TransportRefused("lease not registered"))?;
-        let next = if confirmed {
-            LeaseState::Closed
-        } else {
-            LeaseState::Quarantined
-        };
-        if row.state != next {
-            row.state = row.state.transition(next)?;
-        }
+        row.lifecycle
+            .record_close(confirmed, std::time::Instant::now())?;
         if !confirmed {
             row.idle_since = None;
-            row.verify_after =
-                Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
         }
         if confirmed {
             let key = row.key.clone();
@@ -190,14 +178,9 @@ impl ProductionLeaseManager {
             .rows
             .iter_mut()
             .filter_map(|(id, row)| {
-                if row.state != LeaseState::Quarantined
-                    || !row.verify_after.is_some_and(|at| at <= now)
-                {
-                    return None;
-                }
-                // Claim under the ledger lock; another reclaimer cannot close concurrently.
-                row.verify_after = Some(now + std::time::Duration::from_secs(300));
-                Some(id.clone())
+                row.lifecycle
+                    .claim_close_verification(now)
+                    .then(|| id.clone())
             })
             .collect()
     }
@@ -211,7 +194,7 @@ impl ProductionLeaseManager {
             .iter()
             .find(|(_, row)| {
                 row.key == *key
-                    && row.state == LeaseState::Acquired
+                    && row.lifecycle.state() == LeaseState::Acquired
                     && row
                         .idle_since
                         .is_some_and(|at| at.elapsed().as_secs() < super::IDLE_POOL_TTL_SECONDS)
@@ -222,7 +205,7 @@ impl ProductionLeaseManager {
                 .rows
                 .get_mut(id)
                 .ok_or(ResourceError::TransportRefused("idle lease disappeared"))?;
-            row.state = row.state.transition(LeaseState::InUse)?;
+            row.lifecycle.transition(LeaseState::InUse)?;
             row.idle_since = None;
         }
         Ok(id)
@@ -251,8 +234,7 @@ impl ProductionLeaseManager {
         // a checkout can race a snapshot and receive a resource being closed.
         for id in &ids {
             if let Some(row) = state.rows.get_mut(id) {
-                if let Ok(next) = row.state.transition(LeaseState::Closing) {
-                    row.state = next;
+                if row.lifecycle.transition(LeaseState::Closing).is_ok() {
                     row.idle_since = None;
                 }
             }
@@ -260,7 +242,12 @@ impl ProductionLeaseManager {
         ids
     }
     pub fn state(&self, id: &ResourceId) -> Option<LeaseState> {
-        self.state.lock().ok()?.rows.get(id).map(|row| row.state)
+        self.state
+            .lock()
+            .ok()?
+            .rows
+            .get(id)
+            .map(|row| row.lifecycle.state())
     }
 
     /// Only-read snapshot of the lease ledger: per pool key in-use / idle /
@@ -279,7 +266,7 @@ impl ProductionLeaseManager {
             let (_, counts) = by_key
                 .entry(pool_key_digest(&row.key))
                 .or_insert_with(|| (row.key.clone(), Counts::default()));
-            counts.add(row.state, row.idle_since.is_some());
+            counts.add(row.lifecycle.state(), row.idle_since.is_some());
         }
         let mut pools = Vec::with_capacity(by_key.len());
         let mut totals = Counts::default();

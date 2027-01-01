@@ -13,12 +13,12 @@
 //!
 //! | SessionBackend 契约 | 本实现 | 缺口（登记） |
 //! | --- | --- | --- |
-//! | `open`：物理资源打开 → `OpenedResource` | ✅ describe → acquire → observe；CAS（configRevision/enabled）沿 ProfileRepository | 池化/空闲回收/隔离区（桌面 `ProductionLeaseManager`）未移植：v1 每次新开物理连接，`close` 即真关 |
+//! | `open`：物理资源打开 → `OpenedResource` | ✅ describe → acquire → observe；CAS（configRevision/enabled）沿 ProfileRepository | v1 每次新开、无池；未确认关闭保留原资源并由共享关闭状态机调度 close-only 验证 |
 //! | `open_for_command` | SQL 目录发现使用短期 `MetadataInspection`；其余同 `open` | 其余命令用途未分流 |
 //! | `execute` | ✅ 事务三命令 + `execute_on_resource` + 上下文版本推进 + cancelHandle 公布 + SQL 守卫（只读位从目录回读） | 执行期 CAS 复核（configRevision 再校验）、结果映射探针/查询历史/结果上限（`execution_settings`）未移植；宿主元数据命令走 provider 通用分发 |
 //! | `cancel` | ✅ cancelHandle 逐字比对 + `request_cancel` | — |
 //! | `finalize_handles` | ✅ commit/rollback 按处置 + `remaining` 计数 | — |
-//! | `close` | ✅ `registered_handles` 守卫 + protocol 排空检查 + 真关 | 归池（`ReturnedToPool`）不可能出现：无池 |
+//! | `close` | ✅ 注册句柄 + protocol/事务检查 + 真关；关闭不确定时隔离原资源 | 无池；未通过关闭前置条件的隔离资源不自动关闭 |
 //! | `observability_snapshot` | 默认 `None` | 池台账随池化切片补 |
 //! | 物理预算 | 构造注入 `Arc<dyn dr::BudgetPort>` | server `budget::ServerBudgetCoordinator` → `dr::BudgetPort` 桥接归主线接线 |
 //! | 出站白名单 | 构造注入 [`EgressGate`] | 主线把它接到 `ServerNetworkProvider` 白名单；**未接线 = 不设防**（桌面同权） |
@@ -41,7 +41,8 @@
 //! 无凭据字段。
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
 use async_trait::async_trait;
 
@@ -55,11 +56,15 @@ use datazen::execution::runtime::registry::backend::{
     FinalizeHandles, HandleDisposition, HandleFinalization, OpenResource, OpenedResource,
     ResourceCancel, ResourceExecution, SessionBackend,
 };
+use datazen::execution::runtime::resource::PhysicalLeaseLifecycle;
 use datazen::shared::context::RequestContext;
 use datazen::shared::id::{ClientInstanceId, OrganizationId, PrincipalId, RequestId};
 use datazen_driver_api::resource as dr;
 use datazen_driver_api::session as ds;
 use datazen_driver_api::{DatabaseDriver, DriverCategory, QueryExecutionId};
+
+mod lifecycle;
+use lifecycle::{read_rows, write_rows, CloseObligation};
 
 /// 执行结果发布钩子（与桌面 `ResultPublisher` 同形状）：块/语句元数据经它
 /// 交给宿主的结果通道。server 形态由主线接到 `RuntimeResultSink`（接线清单
@@ -88,6 +93,7 @@ pub type EgressGate =
 pub(crate) struct Resource {
     provider: Arc<dyn dr::ResourceProvider>,
     handle: dr::ResourceHandle,
+    lifecycle: Mutex<PhysicalLeaseLifecycle>,
     connection_id: String,
     /// Only explicit-target catalog commands get this scoped read binding.
     catalog_scope: Option<(Arc<dyn DatabaseDriver>, rc::NamespaceTarget)>,
@@ -107,6 +113,13 @@ impl Resource {
     pub(crate) fn driver_handle(
         &self,
     ) -> Result<datazen_driver_api::ConnectionHandle, dr::ResourceError> {
+        if !self.available() {
+            return Err(dr::ResourceError::InvalidResourceState {
+                resource_key: self.handle.resource_key().into(),
+                operation: "connection_handle".into(),
+                state: "resource not available for borrowing".into(),
+            });
+        }
         self.provider.connection_handle(&self.handle)
     }
 }
@@ -121,9 +134,11 @@ pub struct ServerDriverExecBackend {
     budget: Arc<dyn dr::BudgetPort>,
     egress: Option<EgressGate>,
     publisher: RwLock<Option<ResultPublisher>>,
-    resources: tokio::sync::RwLock<HashMap<String, Arc<Resource>>>,
+    // Short, synchronous map operations are intentional: after a physical
+    // acquire returns, no await/cancellation window may precede registration.
+    resources: RwLock<HashMap<String, Arc<Resource>>>,
     /// dbSessionId → resource_id（出向端口反向索引，与桌面 `by_session` 同职责）。
-    by_session: tokio::sync::RwLock<HashMap<String, String>>,
+    by_session: RwLock<HashMap<String, String>>,
 }
 
 impl std::fmt::Debug for ServerDriverExecBackend {
@@ -157,8 +172,8 @@ impl ServerDriverExecBackend {
             budget,
             egress,
             publisher: RwLock::new(None),
-            resources: tokio::sync::RwLock::new(HashMap::new()),
-            by_session: tokio::sync::RwLock::new(HashMap::new()),
+            resources: RwLock::new(HashMap::new()),
+            by_session: RwLock::new(HashMap::new()),
         }
     }
 
@@ -170,12 +185,6 @@ impl ServerDriverExecBackend {
         Ok(())
     }
 
-    async fn resource(&self, id: &str) -> Result<Arc<Resource>, rc::ProviderError> {
-        self.resources.read().await.get(id).cloned().ok_or_else(|| {
-            rc::ProviderError::SessionLost("physical resource no longer exists".into())
-        })
-    }
-
     /// 出向端口的查找入口（与桌面 `live_resource_for_session` 同契约）：
     /// 句柄不认识 / 资源已关 / epoch 不匹配都拒绝，**绝不新建连接**。
     /// `pub(crate)`：唯一消费者是活连接出向端口（`live_source.rs`）。
@@ -184,8 +193,8 @@ impl ServerDriverExecBackend {
         db_session_id: &str,
         runtime_epoch: u64,
     ) -> Option<Arc<Resource>> {
-        let resource_id = self.by_session.read().await.get(db_session_id)?.clone();
-        let resource = self.resource(&resource_id).await.ok()?;
+        let resource_id = read_rows(&self.by_session).get(db_session_id)?.clone();
+        let resource = self.resource(&resource_id).ok()?;
         (resource.epoch == runtime_epoch).then_some(resource)
     }
 
@@ -277,22 +286,32 @@ impl ServerDriverExecBackend {
             BudgetMode::Strict,
         )
         .await?;
-        let observation = match provider.observe_session(&handle).await {
+        let resource = Arc::new(Resource {
+            provider,
+            handle,
+            lifecycle: Mutex::new(PhysicalLeaseLifecycle::default()),
+            connection_id: request.connection_id.as_str().to_owned(),
+            catalog_scope,
+            epoch: request.runtime_epoch,
+            revision: tokio::sync::Mutex::new(0),
+            last_context: tokio::sync::Mutex::new(map::context(&ds::SessionContext::unobserved())),
+            cancels: tokio::sync::Mutex::new(HashMap::new()),
+            protocol_drained: std::sync::atomic::AtomicBool::new(false),
+        });
+        let resource_id = self.register_resource(resource.clone());
+        // An unpublished acquire has never executed user SQL. If the observe
+        // or publication future is abandoned, retain its close-only obligation.
+        let opening = CloseObligation::new(&resource, true);
+        let observation = match resource.provider.observe_session(&resource.handle).await {
             Ok(observation) => observation,
             Err(error) => {
-                // 观测失败 = 资源不可用：确认关闭（预算由 provider 在
-                // close_resource 里恰好释放一次），失败如实上抛。
-                let confirmed = matches!(
-                    provider.close_resource(&handle).await,
-                    Ok(ds::CloseDisposition::Closed)
-                );
-                if !confirmed {
-                    tracing::warn!("resource observation failed and close was unconfirmed");
+                if resource.claim_close()? {
+                    let _ = self.close_physical(&resource_id, opening).await;
                 }
                 return Err(map::error(error));
             }
         };
-        let capabilities = provider.capabilities();
+        let capabilities = resource.provider.capabilities();
         let context = map::context(&observation.context);
         let opened = OpenedResource {
             context: context.clone(),
@@ -307,31 +326,25 @@ impl ServerDriverExecBackend {
                 capability_revision: capabilities.snapshot.capability_revision,
                 confirmed: capabilities.snapshot.confirmed.clone(),
             },
-            resource_id: uuid::Uuid::new_v4().to_string(),
+            resource_id,
             driver_supports_cancel: capabilities
                 .capabilities
                 .precise_cancel
                 .accepts_precise_cancel(),
         };
-        self.resources.write().await.insert(
-            opened.resource_id.clone(),
-            Arc::new(Resource {
-                provider,
-                handle,
-                connection_id: request.connection_id.as_str().to_owned(),
-                catalog_scope,
-                epoch: request.runtime_epoch,
-                revision: tokio::sync::Mutex::new(0),
-                last_context: tokio::sync::Mutex::new(context),
-                cancels: tokio::sync::Mutex::new(HashMap::new()),
-                protocol_drained: std::sync::atomic::AtomicBool::new(observation.protocol_drained),
-            }),
+        *resource.last_context.lock().await = context;
+        resource.protocol_drained.store(
+            observation.protocol_drained,
+            std::sync::atomic::Ordering::Release,
         );
-        // 出向端口反向索引：与资源登记同步写入（同帧，桌面同款不变式）。
-        self.by_session.write().await.insert(
+        resource.mark_in_use()?;
+        // Publish only after the actual observation, with no async gap between
+        // establishing the binding and completing the unpublished obligation.
+        write_rows(&self.by_session).insert(
             request.db_session_id.as_str().to_owned(),
             opened.resource_id.clone(),
         );
+        opening.settled();
         Ok(opened)
     }
 
@@ -451,7 +464,7 @@ impl SessionBackend for ServerDriverExecBackend {
         &self,
         request: ExecuteOnResource,
     ) -> Result<ResourceExecution, rc::ProviderError> {
-        let resource = self.resource(&request.resource_id).await?;
+        let resource = self.resource(&request.resource_id)?;
         let mut input = request.command.input.clone();
         let read_only_query = match input
             .as_object_mut()
@@ -671,7 +684,7 @@ impl SessionBackend for ServerDriverExecBackend {
     }
 
     async fn cancel(&self, request: CancelOnResource) -> Result<ResourceCancel, rc::ProviderError> {
-        let resource = self.resource(&request.resource_id).await?;
+        let resource = self.resource(&request.resource_id)?;
         if resource
             .cancels
             .lock()
@@ -714,7 +727,7 @@ impl SessionBackend for ServerDriverExecBackend {
         &self,
         request: FinalizeHandles,
     ) -> Result<HandleFinalization, rc::ProviderError> {
-        let resource = self.resource(&request.resource_id).await?;
+        let resource = self.resource(&request.resource_id)?;
         if request.handles.iter().any(|handle| {
             handle.resource_id.as_str() != request.resource_id
                 || handle.runtime_epoch.get() != resource.epoch
@@ -789,13 +802,19 @@ impl SessionBackend for ServerDriverExecBackend {
         &self,
         request: CloseResource,
     ) -> Result<CloseResourceOutcome, rc::ProviderError> {
-        let resource = self.resource(&request.resource_id).await?;
+        let resource = self.raw_resource(&request.resource_id)?;
         if request.registered_handles != 0 {
-            // 宿主账上还有活句柄：拒绝关闭（「driver 说 Clean」不是放行条件）。
             return Err(rc::ProviderError::CleanupFailed(
                 "registered handles remain".into(),
             ));
         }
+        if !resource.claim_close()? {
+            return Ok(CloseResourceOutcome::Undecidable {
+                reason: "resource close pending or quarantined",
+            });
+        }
+        let obligation = CloseObligation::new(&resource, false);
+        self.unbind_by_resource(&request.resource_id);
         let observation = resource
             .provider
             .observe_session(&resource.handle)
@@ -812,39 +831,18 @@ impl SessionBackend for ServerDriverExecBackend {
                 ds::TransactionState::Active | ds::TransactionState::Aborted
             )
         {
-            // 关不掉/没排空：摘出向端口绑定（资源不再可借出）后如实上报
-            // 不可判定——绝不谎报 Closed。
-            self.unbind_by_resource(&request.resource_id).await;
+            // No physical close was attempted: retain the quarantined row
+            // without automatically closing unresolved protocol or transaction work.
+            resource.quarantine_without_close()?;
+            obligation.settled();
             return Ok(CloseResourceOutcome::Undecidable {
                 reason: "protocol not drained or live handles",
             });
         }
-        let confirmed = matches!(
-            resource.provider.close_resource(&resource.handle).await,
-            Ok(ds::CloseDisposition::Closed)
-        );
-        self.resources
-            .write()
-            .await
-            .remove(request.resource_id.as_str());
-        self.unbind_by_resource(&request.resource_id).await;
-        if confirmed {
-            Ok(CloseResourceOutcome::Closed)
-        } else {
-            Ok(CloseResourceOutcome::Undecidable {
-                reason: "driver close unconfirmed",
-            })
-        }
+        self.close_physical(&request.resource_id, obligation).await
     }
-}
 
-impl ServerDriverExecBackend {
-    /// 按 `resource_id` 摘出向端口绑定。只有 [`SessionBackend::close`] 与
-    /// 不可判定路径调用——「关物理资源」与「摘绑定」必须同帧发生。
-    async fn unbind_by_resource(&self, resource_id: &str) {
-        self.by_session
-            .write()
-            .await
-            .retain(|_, bound| bound != resource_id);
+    async fn reclaim_idle_resources(&self) {
+        self.reclaim_resources_due(Instant::now()).await;
     }
 }
