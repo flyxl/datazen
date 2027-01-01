@@ -74,6 +74,12 @@ impl AppState {
         self.settings_content.close_select();
         crate::views::retire_language_pack_preview(self);
         let section = parse_settings_section(section);
+        if section == "general"
+            && self.active == crate::types::Section::Settings
+            && self.desktop.read_async_language_preference().is_some()
+        {
+            self.desktop.refresh_async_language_preference();
+        }
         self.retire_native_startup_diagnostics();
         crate::views::native_time_display_live::retire(self);
         if section == "editor" {
@@ -265,6 +271,9 @@ impl AppState {
 
     /// A missing or unsupported stored locale keeps the pre-migration UI language.
     pub fn builtin_language(&self) -> datazen_ui_api::BuiltinLanguage {
+        if let Some(status) = self.desktop.read_async_language_preference() {
+            return status.observed.unwrap_or_default();
+        }
         self.desktop
             .read_ui_shell_appearance()
             .map(|appearance| appearance.language)
@@ -273,6 +282,21 @@ impl AppState {
 
     pub(crate) fn save_builtin_language(&mut self, code: &str) {
         self.settings_content.close_select();
+        if let Some(status) = self.desktop.read_async_language_preference() {
+            use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+            if !self.in_settings_section("general") || status.phase != Phase::Ready {
+                return;
+            }
+            let Some(locale) = datazen_ui_api::BuiltinLanguage::from_code(code) else {
+                self.settings_error = Some(format!("unsupported built-in language: {code}"));
+                return;
+            };
+            // The adapter controls admission and its state retains the last
+            // observed locale until the authoritative asynchronous response.
+            self.desktop.begin_async_language_preference(locale);
+            self.settings_error = None;
+            return;
+        }
         let result = datazen_ui_api::BuiltinLanguage::from_code(code)
             .ok_or_else(|| format!("unsupported built-in language: {code}"))
             .and_then(|locale| self.write_ui_setting(Setting::BuiltinLanguage { locale }));

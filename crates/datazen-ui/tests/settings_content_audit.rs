@@ -132,6 +132,9 @@ struct LivePreferences {
     pool_writes: Rc<Cell<usize>>,
     language: Rc<Cell<Option<BuiltinLanguage>>>,
     language_writes: Rc<Cell<usize>>,
+    async_language: Rc<Cell<Option<datazen_ui_api::ports::LanguagePreferenceStatus>>>,
+    async_language_refreshes: Rc<Cell<usize>>,
+    async_language_requests: Rc<RefCell<Vec<BuiltinLanguage>>>,
     // False is the default meaning "not disabled" for each safety preference.
     disabled_behavior: Rc<Cell<[bool; 4]>>,
     behavior_writes: Rc<RefCell<Vec<(usize, bool)>>>,
@@ -203,6 +206,38 @@ impl datazen_ui_api::ports::ApplicationPort for LivePreferences {
 }
 
 impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
+    fn read_async_language_preference(
+        &self,
+    ) -> Option<datazen_ui_api::ports::LanguagePreferenceStatus> {
+        self.async_language.get()
+    }
+
+    fn refresh_async_language_preference(&mut self) {
+        use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+        if let Some(mut status) = self.async_language.get() {
+            if !matches!(status.phase, Phase::Reading | Phase::Saving) {
+                self.async_language_refreshes
+                    .set(self.async_language_refreshes.get() + 1);
+                status.phase = Phase::Reading;
+                self.async_language.set(Some(status));
+            }
+        }
+    }
+
+    fn begin_async_language_preference(&mut self, locale: BuiltinLanguage) -> bool {
+        use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+        let Some(mut status) = self.async_language.get() else {
+            return false;
+        };
+        if status.phase != Phase::Ready || status.observed == Some(locale) {
+            return false;
+        }
+        self.async_language_requests.borrow_mut().push(locale);
+        status.phase = Phase::Saving;
+        self.async_language.set(Some(status));
+        true
+    }
+
     fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
         Ok(vec![Setting::BuiltinLanguage {
             locale: self.language.get().unwrap_or(BuiltinLanguage::English),
@@ -783,6 +818,96 @@ fn general_language_reads_and_writes_the_committed_host_value() {
         rt.state.builtin_language(),
         BuiltinLanguage::SimplifiedChinese
     );
+}
+
+#[test]
+fn mounted_async_language_is_pending_until_receipt_and_failure_requires_refresh() {
+    use datazen_ui_api::ports::{LanguagePreferencePhase as Phase, LanguagePreferenceStatus};
+    let host = LivePreferences::default();
+    let status = |phase, observed| Some(LanguagePreferenceStatus { phase, observed });
+    host.async_language
+        .set(status(Phase::Ready, Some(BuiltinLanguage::English)));
+    let mut rt = live(host.clone(), "general");
+    let trigger = "settings-language-select-trigger";
+    let popup = "settings-language-select-content";
+    assert_eq!(host.async_language_refreshes.get(), 1);
+    assert!(has(&rt, "settings-web-language-status"));
+    assert_eq!(rt.state.builtin_language(), BuiltinLanguage::English);
+    press(&mut rt, trigger);
+    assert!(!has(&rt, popup), "loading cannot open the language picker");
+    assert!(host.async_language_requests.borrow().is_empty());
+
+    // Apply an actual owner-confirmed read through the fixture's one port.
+    host.async_language
+        .set(status(Phase::Ready, Some(BuiltinLanguage::English)));
+    reseed(&mut rt);
+    let choose_chinese = |rt: &mut Runtime<AppState>| {
+        press(rt, trigger);
+        let [x, y, w, h] = rt
+            .elements()
+            .iter()
+            .find(|el| {
+                !el.exiting && el.role == "option" && el.label.as_deref() == Some("简体中文")
+            })
+            .expect("the actual shared language option")
+            .rect;
+        rt.pointer_down(x + w / 2., y + h / 2.);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(x + w / 2., y + h / 2.);
+        settle(rt);
+    };
+    choose_chinese(&mut rt);
+    assert_eq!(
+        host.async_language_requests.borrow().as_slice(),
+        &[BuiltinLanguage::SimplifiedChinese]
+    );
+    assert_eq!(
+        host.language_writes.get(),
+        0,
+        "no synchronous or memory save"
+    );
+    assert_eq!(
+        rt.state.builtin_language(),
+        BuiltinLanguage::English,
+        "queueing does not change locale"
+    );
+    assert!(has(&rt, "settings-web-language-status"));
+    press(&mut rt, trigger);
+    assert!(!has(&rt, popup));
+    assert_eq!(host.async_language_requests.borrow().len(), 1);
+
+    host.async_language
+        .set(status(Phase::WriteFailed, Some(BuiltinLanguage::English)));
+    reseed(&mut rt);
+    assert!(has(&rt, "settings-web-language-refresh"));
+    assert_eq!(rt.state.builtin_language(), BuiltinLanguage::English);
+    press(&mut rt, trigger);
+    assert!(!has(&rt, popup));
+    press(&mut rt, "settings-web-language-refresh");
+    assert_eq!(host.async_language_refreshes.get(), 2);
+    assert_eq!(host.async_language.get().unwrap().phase, Phase::Reading);
+    assert_eq!(
+        host.async_language_requests.borrow().len(),
+        1,
+        "refresh is a read, not a retry write"
+    );
+    host.async_language
+        .set(status(Phase::Ready, Some(BuiltinLanguage::English)));
+    reseed(&mut rt);
+    choose_chinese(&mut rt);
+    assert_eq!(host.async_language_requests.borrow().len(), 2);
+    assert_eq!(rt.state.builtin_language(), BuiltinLanguage::English);
+    host.async_language.set(status(
+        Phase::Ready,
+        Some(BuiltinLanguage::SimplifiedChinese),
+    ));
+    reseed(&mut rt);
+    assert_eq!(
+        rt.state.builtin_language(),
+        BuiltinLanguage::SimplifiedChinese
+    );
+    assert!(!has(&rt, "settings-web-language-refresh"));
+    assert_eq!(host.language_writes.get(), 0);
 }
 
 // ---- the appearance section --------------------------------------------------

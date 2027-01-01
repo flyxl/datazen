@@ -36,7 +36,9 @@ pub use extension::ExtensionPort;
 pub use key_value::KeyValuePort;
 pub use localization::LocalizationPort;
 pub use mcp::McpPort;
-pub use preferences::{PreferencesPort, ShellAppearance};
+pub use preferences::{
+    LanguagePreferencePhase, LanguagePreferenceStatus, PreferencesPort, ShellAppearance,
+};
 pub use query::QueryPort;
 pub use schema::SchemaPort;
 pub use sql_workspace::SqlWorkspacePort;

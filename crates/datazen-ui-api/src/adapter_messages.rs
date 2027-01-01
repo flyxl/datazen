@@ -378,6 +378,9 @@ pub enum AdapterDelivery {
         result: Result<NativeMcpClientSnapshot, String>,
     },
     NativeDashboardScheduleUpdated,
+    /// The asynchronous adapter already applied a current language receipt.
+    /// Wake the shell without a second copy of the committed preference.
+    LanguagePreferenceUpdated,
     NativeDashboardNotification {
         title: String,
         body: String,

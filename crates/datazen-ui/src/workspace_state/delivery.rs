@@ -18,7 +18,8 @@ impl AppState {
             } => {
                 crate::views::settings::mcp_client_live::deliver(self, epoch, action, result);
             }
-            AdapterDelivery::NativeDashboardScheduleUpdated => {}
+            AdapterDelivery::NativeDashboardScheduleUpdated
+            | AdapterDelivery::LanguagePreferenceUpdated => {}
             AdapterDelivery::NativeDashboardNotification { title, body } => {
                 self.shell_feedback.dashboard_notification(title, body)
             }

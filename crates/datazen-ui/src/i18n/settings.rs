@@ -41,6 +41,22 @@ pub(super) fn labels(key: &str) -> Option<super::Labels> {
             "Choose folder to view skill names…",
         ),
         "settings.ai.skills.inspectPending" => ("正在读取技能名称…", "Reading skill names…"),
+        "settings.webLanguageLoading" => ("正在读取语言…", "Reading language…"),
+        "settings.webLanguageSaving" => ("正在保存语言…", "Saving language…"),
+        "settings.webLanguageUnavailable" => ("语言暂不可用", "Language unavailable"),
+        "settings.webLanguageUnsupported" => (
+            "已保存的语言不受当前 Rune 支持。选择内置语言。",
+            "The saved language is not supported by Rune. Choose a built-in language.",
+        ),
+        "settings.webLanguageReadFailed" => (
+            "无法读取语言。请刷新；如果登录已变化，请重新加载页面。",
+            "Could not read language. Refresh, or reload the page if your login changed.",
+        ),
+        "settings.webLanguageWriteFailed" => (
+            "未确认语言已保存。请刷新后重试。",
+            "Language save was not confirmed. Refresh before trying again.",
+        ),
+        "settings.webLanguageRefresh" => ("刷新语言", "Refresh language"),
         "settings.editorSoftWrap" => ("自动换行", "Soft Wrap"),
         "settings.editorSoftWrapHint" => (
             "在 SQL 编辑器中自动换行，不改动 SQL 文本。",

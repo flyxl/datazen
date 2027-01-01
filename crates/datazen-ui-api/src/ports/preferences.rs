@@ -8,7 +8,38 @@ pub struct ShellAppearance {
     pub theme: crate::types::ThemePreferenceMode,
 }
 
+/// State of an adapter-owned asynchronous language preference. Only the
+/// previously confirmed built-in value is exposed while loading/saving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguagePreferencePhase {
+    Reading,
+    Ready,
+    Saving,
+    ReadFailed,
+    WriteFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LanguagePreferenceStatus {
+    pub observed: Option<BuiltinLanguage>,
+    pub phase: LanguagePreferencePhase,
+}
+
 pub trait PreferencesPort {
+    /// None keeps the existing synchronous or explicit demo settings path.
+    /// A supported asynchronous owner never falls back to memory writes.
+    fn read_async_language_preference(&self) -> Option<LanguagePreferenceStatus> {
+        None
+    }
+
+    fn refresh_async_language_preference(&mut self) {}
+
+    /// Admission only. An asynchronous preference is committed only after
+    /// the verified owner receipt, never on successful queueing.
+    fn begin_async_language_preference(&mut self, _locale: BuiltinLanguage) -> bool {
+        false
+    }
+
     /// Project the current authoritative settings without I/O, allocating a
     /// complete setting list or caching a second copy. Adapters unable to
     /// answer preserve the legacy `read_ui_settings` path by returning `None`.

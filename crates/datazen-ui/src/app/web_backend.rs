@@ -16,10 +16,12 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use super::web_inventory::{creation_catalog::CreationCatalog, InventoryRequest};
+use super::web_language_preference::LanguagePreference;
 use super::web_query::{collect_query_chunks, INVALID_RESULT};
 use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
+mod language_preferences;
 mod tables;
 use tables::{accept_opening, display_cell, Read, TableSession, INVALID_CATALOG};
 
@@ -33,6 +35,7 @@ struct Mailbox {
     latest_open: Cell<Option<u32>>,
     running: Cell<Option<u32>>,
     driver_catalog: RefCell<CreationCatalog>,
+    language: RefCell<LanguagePreference>,
 }
 
 struct WebAdapter {
@@ -236,7 +239,7 @@ fn confirmed(reply: JsValue) -> Result<(), String> {
         .ok_or_else(|| "The server did not confirm the connection change.".into())
 }
 
-datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort);
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort, PreferencesPort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
@@ -900,14 +903,15 @@ pub fn start_web(
         Some(_) => return Err(JsError::new("This Rune Web tool link is invalid.")),
     };
     let mailbox = Rc::new(Mailbox::default());
-    let adapter = Box::new(WebAdapter {
+    let mut adapter = WebAdapter {
         dispatch,
         open_tool_tab,
         initial_tool,
         mailbox: mailbox.clone(),
         inventory_request: InventoryRequest::default(),
-    });
-    let app = super::app_with_web_tool(adapter, initial_tool);
+    };
+    datazen_ui_api::ports::PreferencesPort::refresh_async_language_preference(&mut adapter);
+    let app = super::app_with_web_tool(Box::new(adapter), initial_tool);
     let _ = mailbox.app.set(app.handle());
     app.try_run().map_err(|error| JsError::new(&error))
 }

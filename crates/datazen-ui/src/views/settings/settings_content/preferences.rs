@@ -53,24 +53,41 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                         locale.label("settings.language"),
                     )
                 });
-        let current = self.builtin_language.code();
+        use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+        let ready = self
+            .async_language
+            .is_none_or(|status| status.phase == Phase::Ready);
         let mut body = Self::section_stack(k, "general", general_title);
 
-        // The language select.
-        let select = self.field_select(
-            Select::from_pairs(
-                LANGUAGE_SELECT,
-                self.language_options
-                    .iter()
-                    .map(|(code, label)| (code, label)),
-            )
-            .selected(current)
-            .label(language_label),
-            SettingsSelect::Language,
-            |v| Some(SettingsField::Language(v.to_owned())),
+        // The Native field is unchanged. An asynchronous owner may have no
+        // confirmed built-in locale (loading or a custom stored locale).
+        let select = Select::from_pairs(
+            LANGUAGE_SELECT,
+            self.language_options
+                .iter()
+                .map(|(code, label)| (code, label)),
         );
+        let select = match self.async_language {
+            Some(status) if status.observed.is_none() => {
+                select.current(Some(t(if status.phase == Phase::Reading {
+                    "settings.webLanguageLoading"
+                } else if matches!(status.phase, Phase::ReadFailed | Phase::WriteFailed) {
+                    "settings.webLanguageUnavailable"
+                } else {
+                    "settings.webLanguageUnsupported"
+                })))
+            }
+            _ => select.selected(self.builtin_language.code()),
+        };
+        let select = self
+            .field_select(
+                select.label(language_label).disabled(!ready),
+                SettingsSelect::Language,
+                |v| Some(SettingsField::Language(v.to_owned())),
+            )
+            .open(ready && self.state.open_select == Some(SettingsSelect::Language));
         let mut select_el = language_select(select, k, layer);
-        if self.state.open_select.is_none() {
+        if ready && self.state.open_select.is_none() {
             if let Some(toggle) = &self.callbacks.on_select_toggle {
                 let toggle = Rc::clone(toggle);
                 select_el = select_el.on_key(move |state: &mut S, event, tx| {

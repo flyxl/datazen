@@ -187,7 +187,18 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
         installed_language_packs_live::mount_reviews(state, dark, layer);
         shell
             .builtin_language(state.builtin_language())
-            .on_select_toggle(|state, which| state.settings_content.toggle_select(which))
+            .async_language(state.desktop.read_async_language_preference())
+            .on_select_toggle(|state, which| {
+                if state
+                    .desktop
+                    .read_async_language_preference()
+                    .is_none_or(|status| {
+                        status.phase == datazen_ui_api::ports::LanguagePreferencePhase::Ready
+                    })
+                {
+                    state.settings_content.toggle_select(which);
+                }
+            })
             .on_select_close(|state| state.settings_content.close_select())
             .on_update_field(|state, field| {
                 if let SettingsField::Language(code) = field {
@@ -207,7 +218,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                     .map(|_| installed_language_packs_live::view(state, theme, dark, layer)),
             )
             .update_section(Some(native_update_section::view(dark, layer)))
-            .general_footer(settings_error_row(state, theme))
+            .general_footer(general_settings_footer(state, theme, dark))
             .build()
     } else {
         shell
@@ -427,6 +438,45 @@ fn placeholder_section(id: &str, label: &str, theme: tok::Theme) -> El {
                 .w_full()
                 .wrap(),
         )
+}
+
+/// Show only acknowledged/observed state, never the queued choice as saved.
+fn general_settings_footer(state: &AppState, theme: tok::Theme, dark: bool) -> El {
+    use datazen_ui_api::ports::LanguagePreferencePhase as Phase;
+    use rune_kit::Button;
+    let Some(status) = state.desktop.read_async_language_preference() else {
+        return settings_error_row(state, theme);
+    };
+    let label = match status.phase {
+        Phase::Reading => "settings.webLanguageLoading",
+        Phase::Saving => "settings.webLanguageSaving",
+        Phase::ReadFailed => "settings.webLanguageReadFailed",
+        Phase::WriteFailed => "settings.webLanguageWriteFailed",
+        Phase::Ready if status.observed.is_none() => "settings.webLanguageUnsupported",
+        Phase::Ready => return settings_error_row(state, theme),
+    };
+    let mut content = layout::stack("settings-web-language-state", 8.0).child(
+        text(t(label))
+            .key("settings-web-language-status")
+            .role("status")
+            .color(theme.text_secondary)
+            .w_full()
+            .wrap(),
+    );
+    if matches!(status.phase, Phase::ReadFailed | Phase::WriteFailed) {
+        content = content.child(
+            Button::new(t("settings.webLanguageRefresh"))
+                .build(&kit(dark))
+                .key("settings-web-language-refresh")
+                .on_press(|state: &mut AppState| {
+                    if state.in_settings_section("general") {
+                        state.settings_content.close_select();
+                        state.desktop.refresh_async_language_preference();
+                    }
+                }),
+        );
+    }
+    content.child(settings_error_row(state, theme))
 }
 
 fn settings_error_row(state: &AppState, theme: tok::Theme) -> El {

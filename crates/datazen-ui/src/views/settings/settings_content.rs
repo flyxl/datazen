@@ -94,6 +94,7 @@ pub struct SettingsContent<'a, S: 'static> {
     // Every other section supplies its live body.
     host_body: Option<El>,
     builtin_language: datazen_ui_api::BuiltinLanguage,
+    async_language: Option<datazen_ui_api::ports::LanguagePreferenceStatus>,
     #[cfg(any(
         test,
         all(target_os = "linux", feature = "native-settings-locale-render-witness")
@@ -143,6 +144,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             language_options: merge_language_options(&BUILTIN_LOCALE_OPTIONS, &[], &[]),
             host_body: None,
             builtin_language: datazen_ui_api::BuiltinLanguage::English,
+            async_language: None,
             #[cfg(any(
                 test,
                 all(target_os = "linux", feature = "native-settings-locale-render-witness")
@@ -239,6 +241,15 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         /// The language reported by the live host.
         pub builtin_language: datazen_ui_api::BuiltinLanguage;
         pub general_footer: El => Some;
+    }
+
+    /// Present asynchronous readiness without changing the Native field.
+    pub(crate) fn async_language(
+        mut self,
+        status: Option<datazen_ui_api::ports::LanguagePreferenceStatus>,
+    ) -> Self {
+        self.async_language = status;
+        self
     }
 
     // ---- build ----
