@@ -76,14 +76,17 @@ impl Catalog<'_> {
             .or(self.connection.database.as_ref())
             .filter(|s| !s.is_empty())
         {
-            if self.database(rows, name, state.loading && state.tables.is_empty(), false) {
+            let key = format!("{}::{name}", self.session);
+            let loading = self.params.loading_dbs.contains(&key)
+                || (state.loading && state.tables.is_empty());
+            if self.database(rows, name, loading, false) {
                 let items: Vec<_> = state.tables.iter().chain(&state.views).cloned().collect();
                 self.children(
                     rows,
                     name,
                     &items,
                     &state.schema_names,
-                    state.error.as_ref(),
+                    self.params.db_errors.get(&key).or(state.error.as_ref()),
                 );
             }
         }
@@ -100,10 +103,16 @@ impl Catalog<'_> {
     ) -> bool {
         let id = &self.connection.id;
         let key = format!("{id}::{name}");
-        let expanded = effective_expanded(
-            self.params.expanded_dbs.contains(&key),
-            multi && !self.query.is_empty(),
-        );
+        let unloaded = !self.params.unloaded_dbs.is_empty()
+            && self
+                .params
+                .unloaded_dbs
+                .contains(&format!("{}::{name}", self.session));
+        let expanded = !unloaded
+            && effective_expanded(
+                self.params.expanded_dbs.contains(&key),
+                multi && !self.query.is_empty(),
+            );
         rows.push(NavigatorRow::Db {
             depth_pair: self.levels(CONNECTION_CHILD_DEPTH),
             connection_id: id.clone(),

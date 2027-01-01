@@ -75,6 +75,8 @@ pub struct BuildFlatRowsParams {
     pub native_object_databases: Option<HashSet<String>>,
     pub db_objects_map: BTreeMap<String, Vec<DatabaseObject>>,
     pub loading_dbs: HashSet<String>,
+    /// Names visible but whose catalog has not been requested on a lazy port.
+    pub unloaded_dbs: HashSet<String>,
     /// Per-session set of databases with an open backend resource.
     pub open_dbs: HashMap<String, HashSet<String>>,
     pub query: String,

@@ -1,5 +1,14 @@
 use super::*;
 
+/// State of one database in the live catalog. An eager port returns `None`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DatabaseCatalogStatus {
+    Unloaded,
+    Loading,
+    Ready,
+    Failed(String),
+}
+
 pub trait ConnectionPort {
     desktop_fallback! {
         None;
@@ -130,6 +139,24 @@ pub trait ConnectionPort {
 
     /// The connection list from the desktop use case.
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String>;
+
+    fn database_catalog_status(
+        &self,
+        _connection: &str,
+        _generation: u32,
+        _database: &str,
+    ) -> Option<DatabaseCatalogStatus> {
+        None
+    }
+
+    fn begin_database_catalog_view(
+        &mut self,
+        _connection: &str,
+        _generation: u32,
+        _database: &str,
+    ) -> bool {
+        false
+    }
 
     /// Release the current workspace attachment when the shared UI disconnects.
     fn release_workspace_session(&mut self) {}

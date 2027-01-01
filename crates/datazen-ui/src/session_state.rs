@@ -653,21 +653,73 @@ impl AppState {
         // Rebinding replaces the exact session ownership, including of any
         // retained table subtabs used by ER primary activation.
         self.er_open_menu.clear_table_views();
+        let desktop = &self.desktop;
         self.bound_table_tabs.retain(|id, target| {
-            if target.connection == connection && target.is_present_in(catalog) {
-                target.session = session;
+            if target.connection == connection {
+                if target.is_present_in(catalog) {
+                    target.session = session;
+                    return true;
+                }
+                // A published database name is not a published table list.
+                // Keep the tab, but leave its old session unbound until discovery.
+                if matches!(
+                    desktop.database_catalog_status(connection, session, &target.database),
+                    Some(
+                        datazen_ui_api::ports::DatabaseCatalogStatus::Unloaded
+                            | datazen_ui_api::ports::DatabaseCatalogStatus::Loading
+                            | datazen_ui_api::ports::DatabaseCatalogStatus::Failed(_)
+                    )
+                ) {
+                    return true;
+                }
+            }
+            retired.push(*id);
+            false
+        });
+        self.close_retired_catalog_tabs(retired);
+        self.bound_table = None;
+        self.bound_structure = None;
+    }
+
+    pub(crate) fn rebind_deferred_catalog_tabs(
+        &mut self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+    ) {
+        let Some(catalog) = self.desktop_catalog.as_ref() else {
+            return;
+        };
+        let selected = self.tabs.selected_table().map(|tab| tab.id);
+        let mut selected_changed = false;
+        let mut retired = Vec::new();
+        self.bound_table_tabs.retain(|id, target| {
+            if target.connection != connection
+                || target.database != database
+                || target.session == generation
+            {
+                return true;
+            }
+            selected_changed |= Some(*id) == selected;
+            if target.is_present_in(catalog) {
+                target.session = generation;
                 true
             } else {
                 retired.push(*id);
                 false
             }
         });
+        self.close_retired_catalog_tabs(retired);
+        if selected_changed {
+            self.sync_grid_to_selected_tab();
+        }
+    }
+
+    fn close_retired_catalog_tabs(&mut self, retired: Vec<u32>) {
         for id in retired {
             self.tabs.close(id);
             self.bound_value_filters.remove(&id);
         }
-        self.bound_table = None;
-        self.bound_structure = None;
     }
 
     pub fn open_table_tab(&mut self, title: &str) -> Option<u32> {
@@ -733,5 +785,119 @@ impl AppState {
             }
             self.running_close_outcome = Some((request, allowed));
         }
+    }
+}
+
+#[cfg(test)]
+mod lazy_catalog_tests {
+    use super::*;
+    use datazen_ui_api::ports::{ConnectionPort, DatabaseCatalogStatus, TablePort};
+    use datazen_ui_api::{
+        AdapterDelivery, Catalog, ColumnFilter, ColumnSort, DatabaseNode, DesktopAdapter,
+        NativeStructureTarget, SchemaNode, TablePage,
+    };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Default)]
+    struct Port {
+        jobs: Rc<RefCell<Vec<AdapterJob>>>,
+    }
+
+    datazen_ui_api::default_desktop_ports!(Port);
+
+    impl ConnectionPort for Port {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+
+        fn database_catalog_status(
+            &self,
+            _: &str,
+            _: u32,
+            _: &str,
+        ) -> Option<DatabaseCatalogStatus> {
+            Some(DatabaseCatalogStatus::Unloaded)
+        }
+
+        fn begin_database_catalog_view(&mut self, _: &str, _: u32, _: &str) -> bool {
+            true
+        }
+    }
+
+    impl TablePort for Port {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+    }
+
+    impl DesktopAdapter for Port {
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            self.jobs.borrow_mut().push(job);
+            true
+        }
+    }
+
+    #[test]
+    fn retained_tab_waits_for_the_exact_database_in_its_new_generation() {
+        let port = Port::default();
+        let jobs = port.jobs.clone();
+        let mut state = AppState::default();
+        state.desktop = Box::new(port);
+        state.desktop_connection = Some("conn".into());
+        state.navigator_value_search_session_generation = Some(9);
+        let catalog = Catalog {
+            databases: vec![DatabaseNode {
+                name: "b".into(),
+                schemas: Vec::new(),
+            }],
+        };
+        state.desktop_catalog = Some(catalog.clone());
+        let old = NativeStructureTarget {
+            connection: "conn".into(),
+            session: 8,
+            database: "b".into(),
+            schema: "s".into(),
+            table: "orders".into(),
+        };
+        let id = state.tabs.open_bound_table(&old).unwrap();
+        state.bound_table_tabs.insert(id, old.clone());
+        state.rebind_scoped_table_tabs("conn", 9, &catalog);
+        assert_eq!(state.bound_table_tabs.get(&id), Some(&old));
+        state.sync_grid_to_selected_tab();
+        assert!(jobs.borrow().is_empty());
+        let result = DatabaseNode {
+            name: "b".into(),
+            schemas: vec![SchemaNode {
+                name: "s".into(),
+                tables: vec!["orders".into()],
+                views: Vec::new(),
+            }],
+        };
+        let delivery = |generation| AdapterDelivery::DatabaseCatalogLoaded {
+            connection: "conn".into(),
+            generation,
+            database: "b".into(),
+            result: Ok(result.clone()),
+        };
+        state.deliver_host_job(delivery(8));
+        assert_eq!(state.bound_table_tabs.get(&id), Some(&old));
+        assert!(jobs.borrow().is_empty());
+        state.deliver_host_job(delivery(9));
+        let new = NativeStructureTarget { session: 9, ..old };
+        assert_eq!(state.bound_table_tabs.get(&id), Some(&new));
+        assert!(jobs.borrow().iter().any(|job| matches!(job,
+            AdapterJob::ReadBoundTable { target, .. } if *target == new)));
     }
 }

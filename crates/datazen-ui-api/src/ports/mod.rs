@@ -27,7 +27,7 @@ mod workflow;
 pub use ai::AiPort;
 pub use application::ApplicationPort;
 pub use backup::BackupPort;
-pub use connection::ConnectionPort;
+pub use connection::{ConnectionPort, DatabaseCatalogStatus};
 pub use dashboard::DashboardPort;
 pub use dashboard_editor::DashboardEditorPort;
 pub use dashboard_query::DashboardQueryPort;

@@ -516,6 +516,13 @@ pub enum AdapterDelivery {
         id: String,
         catalog: Result<Catalog, String>,
     },
+    /// One deferred database's catalog bound to the open workspace generation.
+    DatabaseCatalogLoaded {
+        connection: String,
+        generation: u32,
+        database: String,
+        result: Result<DatabaseNode, String>,
+    },
     /// Catalog refreshed over the existing SQL handle for the query editor.
     QueryCompletionRefreshed {
         serial: u64,

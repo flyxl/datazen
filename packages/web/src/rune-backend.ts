@@ -78,7 +78,7 @@ async function* readChunks(client: BackendClient, execution: ExecutionView) {
 
 async function readCatalogCommand(
   client: BackendClient,
-  profile: ProfileView,
+  profile: Pick<ProfileView, 'connectionId' | 'configRevision'>,
   database: string | null,
   call: CommandCall,
 ) {
@@ -111,7 +111,7 @@ async function readCatalogCommand(
   throw new Error('The server did not publish a database catalog.');
 }
 
-async function readCatalogs(client: BackendClient, profile: ProfileView) {
+async function readDatabaseNames(client: BackendClient, profile: ProfileView): Promise<string[]> {
   const listing = await readCatalogCommand(client, profile, null, {
     command: 'list_databases',
     input: {},
@@ -124,18 +124,22 @@ async function readCatalogs(client: BackendClient, profile: ProfileView) {
   ) {
     throw new Error('The server returned an invalid database list.');
   }
-  const catalogs: unknown[] = [];
-  for (const database of databases as string[]) {
-    const catalog = await readCatalogCommand(client, profile, database, {
-      command: 'list_catalog',
-      input: { database, schema: null },
-    });
-    if ((catalog as { database?: unknown } | null)?.database !== database) {
-      throw new Error('The server returned a different database catalog.');
-    }
-    catalogs.push(catalog);
+  return databases;
+}
+
+async function readDatabaseCatalog(
+  client: BackendClient,
+  binding: Pick<ProfileView, 'connectionId' | 'configRevision'>,
+  database: string,
+) {
+  const catalog = await readCatalogCommand(client, binding, database, {
+    command: 'list_catalog',
+    input: { database, schema: null },
+  });
+  if ((catalog as { database?: unknown } | null)?.database !== database) {
+    throw new Error('The server returned a different database catalog.');
   }
-  return catalogs;
+  return catalog;
 }
 
 export function createRuneDispatch(
@@ -288,7 +292,7 @@ export function createRuneDispatch(
           namespace: profile.initialNamespace,
           object: null,
         };
-        const catalogs = await readCatalogs(client, profile);
+        const databases = await readDatabaseNames(client, profile);
         const token = await client.issueSubmissionToken('openSession', null, {
           connectionId: profile.connectionId,
           owner,
@@ -310,14 +314,42 @@ export function createRuneDispatch(
             'The connection changed while opening its catalog. Refresh and try again.',
           );
         }
+        const defaultDatabase = databaseOf(session);
+        let catalogs: unknown[] = [];
+        try {
+          if (defaultDatabase !== null && databases.includes(defaultDatabase)) {
+            catalogs = [await readDatabaseCatalog(client, session, defaultDatabase)];
+          }
+        } catch (error) {
+          await close(session);
+          throw error;
+        }
         const previous = active;
         active = session;
         if (previous) await close(previous);
         return JSON.stringify({
           dbSessionId: session.handle.dbSessionId,
-          defaultDatabase: databaseOf(session),
+          defaultDatabase,
+          databases,
           catalogs,
         });
+      }
+      case 'readDatabaseCatalog': {
+        const session = active;
+        if (
+          !session ||
+          !Array.isArray(argument) ||
+          argument.length !== 2 ||
+          argument[0] !== session.handle.dbSessionId ||
+          typeof argument[1] !== 'string' ||
+          !argument[1]
+        ) {
+          throw new Error('The database catalog session changed. Reopen the connection.');
+        }
+        const catalog = await readDatabaseCatalog(client, session, argument[1]);
+        if (active !== session)
+          throw new Error('The database catalog session changed. Reopen the connection.');
+        return JSON.stringify(catalog);
       }
       case 'readTable': {
         if (!active) throw new Error('Open a connection before reading a table.');

@@ -4,6 +4,7 @@ use crate::ui::layout::Flexible;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use datazen_ui_api::ports::DatabaseCatalogStatus;
 use datazen_ui_api::{
     native_connection_folders::NativeNavigatorEntry, ConnectionProfile, WorkspaceApi,
 };
@@ -277,9 +278,35 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
     }) {
         let db_name = &database.name;
         let db_key = format!("{id}::{db_name}");
+        let map_key = format!("{key}::{db_name}");
+        let catalog_status =
+            state
+                .navigator_value_search_session_generation
+                .and_then(|generation| {
+                    state
+                        .desktop
+                        .database_catalog_status(id, generation, db_name)
+                });
         let mut items = Vec::new();
-        if !state.collapsed.contains(&db_key) || !params.query.trim().is_empty() {
-            params.expanded_dbs.insert(db_key.clone());
+        match catalog_status {
+            Some(DatabaseCatalogStatus::Unloaded) => {
+                // A search cannot claim matches in a catalog it did not read.
+                params.unloaded_dbs.insert(map_key.clone());
+            }
+            status => {
+                if !state.collapsed.contains(&db_key) || !params.query.trim().is_empty() {
+                    params.expanded_dbs.insert(db_key.clone());
+                }
+                match status {
+                    Some(DatabaseCatalogStatus::Loading) => {
+                        params.loading_dbs.insert(map_key.clone());
+                    }
+                    Some(DatabaseCatalogStatus::Failed(message)) => {
+                        params.db_errors.insert(map_key.clone(), message);
+                    }
+                    _ => {}
+                }
+            }
         }
         for namespace in database.schemas.iter().filter(|namespace| {
             saved.is_none_or(|prefs| datazen_ui_api::should_show_schema(&namespace.name, prefs))
@@ -340,9 +367,7 @@ fn build_params(state: &AppState, visible: &[ConnectionProfile]) -> BuildFlatRow
             }
         }
         schema.databases.push(db_name.clone());
-        params
-            .db_tables_map
-            .insert(format!("{key}::{db_name}"), items);
+        params.db_tables_map.insert(map_key, items);
     }
     let supported_object_kinds = native_objects::populate(state, id, &catalog, &mut params);
     params.db_registry.insert(
@@ -410,6 +435,32 @@ fn expand_connection(state: &mut AppState, id: &str, section: &str, toggle: bool
     }
 }
 
+fn toggle_database(state: &mut AppState, connection: &str, database: &str) {
+    let key = format!("{connection}::{database}");
+    if state.desktop_connection.as_deref() == Some(connection) {
+        state.set_navigator_search_database(database);
+        if let Some(generation) = state.navigator_value_search_session_generation {
+            let request = match state
+                .desktop
+                .database_catalog_status(connection, generation, database)
+            {
+                Some(DatabaseCatalogStatus::Unloaded) => true,
+                Some(DatabaseCatalogStatus::Failed(_)) => state.collapsed.contains(&key),
+                _ => false,
+            };
+            if request
+                && state
+                    .desktop
+                    .begin_database_catalog_view(connection, generation, database)
+            {
+                state.collapsed.remove(&key);
+                return;
+            }
+        }
+    }
+    state.toggle_expand(&key);
+}
+
 pub(super) fn relation_paths<'a>(
     catalog: &'a datazen_ui_api::Catalog,
     table: &'a str,
@@ -430,16 +481,29 @@ fn open_relation(state: &mut AppState, database: String, schema: &str, table: St
     if native_objects::document::open(state, &database, &table) {
         return;
     }
-    let scoped = state.desktop_catalog.as_ref().is_some_and(|catalog| {
-        relation_paths(catalog, &table).nth(1).is_some()
-            || catalog
-                .databases
-                .iter()
-                .filter(|node| node.name == database)
-                .flat_map(|node| &node.schemas)
-                .filter(|node| node.name == schema)
-                .any(|node| node.views.contains(&table))
-    });
+    // A later database load may add the same name; lazy catalogs preserve the
+    // exact locator of an already-open table instead of rebinding it by label.
+    let lazy_catalog = state
+        .desktop_connection
+        .as_deref()
+        .zip(state.navigator_value_search_session_generation)
+        .is_some_and(|(connection, generation)| {
+            state
+                .desktop
+                .database_catalog_status(connection, generation, &database)
+                .is_some()
+        });
+    let scoped = lazy_catalog
+        || state.desktop_catalog.as_ref().is_some_and(|catalog| {
+            relation_paths(catalog, &table).nth(1).is_some()
+                || catalog
+                    .databases
+                    .iter()
+                    .filter(|node| node.name == database)
+                    .flat_map(|node| &node.schemas)
+                    .filter(|node| node.name == schema)
+                    .any(|node| node.views.contains(&table))
+        });
     // A second press of the same tree item must not create a duplicate
     // editable grid. Explicit new tabs and differently scoped names stay distinct.
     if state.tabs.selected().is_some_and(|tab| {
@@ -691,12 +755,7 @@ pub(crate) fn render(state: &AppState, dark: bool) -> El {
                 RowAction::ToggleDatabase {
                     connection_id,
                     db_name,
-                } => {
-                    if state.desktop_connection.as_deref() == Some(&connection_id) {
-                        state.set_navigator_search_database(&db_name);
-                    }
-                    state.toggle_expand(&format!("{connection_id}::{db_name}"));
-                }
+                } => toggle_database(state, &connection_id, &db_name),
                 RowAction::ToggleCategory { key, .. } => {
                     if let Some((database, kind)) = &object_category {
                         native_objects::toggle(state, &key, database, *kind);

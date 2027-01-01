@@ -1,6 +1,7 @@
 //! Project the existing HTTP catalog and table-data contracts into the shared grid.
 use std::collections::{BTreeMap, BTreeSet};
 
+use datazen_ui_api::ports::DatabaseCatalogStatus;
 use datazen_ui_api::{
     types::CountStrategy, Catalog, ColumnFilter, ColumnSort, DatabaseNode, FilterCondition,
     FilterOperator, NativeCellCopyKind, NativeQueryDatabase, NativeStructureTarget,
@@ -19,6 +20,7 @@ const STALE: &str = "The selected table connection changed. Reopen the table.";
 struct ConnectionReply {
     db_session_id: String,
     default_database: Option<String>,
+    databases: Vec<String>,
     catalogs: Vec<DatabaseReply>,
 }
 
@@ -43,6 +45,7 @@ pub(super) struct TableSession {
     db_session_id: String,
     default_database: Option<String>,
     driver_type: String,
+    databases: BTreeMap<String, DatabaseCatalogStatus>,
     relations: Vec<RelationRef>,
 }
 
@@ -67,71 +70,102 @@ impl TableSession {
             db_session_id: reply.db_session_id,
             default_database: reply.default_database,
             driver_type,
+            databases: BTreeMap::new(),
             relations: Vec::new(),
         };
         let mut catalog = Catalog {
             databases: Vec::new(),
         };
-        let mut database_names = BTreeSet::new();
-        for DatabaseReply {
-            database,
-            schemas,
-            relations,
-        } in reply.catalogs
-        {
-            if database.is_empty() || !database_names.insert(database.clone()) {
+        for name in reply.databases {
+            if name.is_empty()
+                || tables
+                    .databases
+                    .insert(name.clone(), DatabaseCatalogStatus::Unloaded)
+                    .is_some()
+            {
                 return Err(INVALID_CATALOG.into());
             }
-            let mut labels: BTreeMap<String, (Option<String>, usize)> = BTreeMap::new();
-            let mut nodes = Vec::new();
-            for schema in schemas {
-                if schema.is_empty() || labels.contains_key(&schema) {
-                    return Err(INVALID_CATALOG.into());
-                }
-                labels.insert(schema.clone(), (Some(schema.clone()), nodes.len()));
-                nodes.push(empty_schema(schema));
-            }
-            let mut names = BTreeSet::new();
-            for RelationReply { relation, kind } in relations {
-                if relation.database != database
-                    || relation.name.is_empty()
-                    || relation.schema.as_deref() == Some("")
-                    || !names.insert((relation.schema.clone(), relation.name.clone()))
-                {
-                    return Err(INVALID_CATALOG.into());
-                }
-                let label = schema_label(&relation);
-                let (schema, index) = labels.entry(label.into()).or_insert_with(|| {
-                    let index = nodes.len();
-                    nodes.push(empty_schema(label.into()));
-                    (relation.schema.clone(), index)
-                });
-                // An engine can label its schema-less namespace with the DB's
-                // name. If a concrete schema of that name has relations too,
-                // do not silently merge or route against the wrong namespace.
-                let node = &mut nodes[*index];
-                if *schema != relation.schema {
-                    if !node.tables.is_empty() || !node.views.is_empty() {
-                        return Err(INVALID_CATALOG.into());
-                    }
-                    *schema = relation.schema.clone();
-                }
-                match kind {
-                    TableType::Table | TableType::SystemTable => {
-                        node.tables.push(relation.name.clone())
-                    }
-                    TableType::View | TableType::MaterializedView => {
-                        node.views.push(relation.name.clone())
-                    }
-                }
-                tables.relations.push(relation);
-            }
             catalog.databases.push(DatabaseNode {
-                name: database,
-                schemas: nodes,
+                name,
+                schemas: Vec::new(),
             });
         }
+        for source in reply.catalogs {
+            let db = catalog
+                .databases
+                .iter_mut()
+                .find(|db| db.name == source.database)
+                .ok_or(INVALID_CATALOG)?;
+            let status = tables.databases.get_mut(&db.name).ok_or(INVALID_CATALOG)?;
+            if *status != DatabaseCatalogStatus::Unloaded {
+                return Err(INVALID_CATALOG.into());
+            }
+            let (node, relations) = decode_catalog(source)?;
+            *db = node;
+            tables.relations.extend(relations);
+            *status = DatabaseCatalogStatus::Ready;
+        }
         Ok((tables, catalog))
+    }
+
+    pub(super) fn status(
+        &self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+    ) -> Option<DatabaseCatalogStatus> {
+        if self.connection != connection || self.generation != generation {
+            return None;
+        }
+        self.databases.get(database).cloned()
+    }
+
+    pub(super) fn begin_catalog(
+        &mut self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+    ) -> Option<&str> {
+        if !matches!(
+            self.status(connection, generation, database),
+            Some(DatabaseCatalogStatus::Unloaded | DatabaseCatalogStatus::Failed(_))
+        ) {
+            return None;
+        }
+        *self.databases.get_mut(database)? = DatabaseCatalogStatus::Loading;
+        Some(&self.db_session_id)
+    }
+
+    pub(super) fn finish_catalog(
+        &mut self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+        response: Result<String, String>,
+    ) -> Option<Result<DatabaseNode, String>> {
+        if self.status(connection, generation, database) != Some(DatabaseCatalogStatus::Loading) {
+            return None;
+        }
+        let result = response.and_then(|source| {
+            let reply: DatabaseReply =
+                serde_json::from_str(&source).map_err(|_| INVALID_CATALOG)?;
+            if reply.database != database {
+                return Err(INVALID_CATALOG.into());
+            }
+            decode_catalog(reply)
+        });
+        let status = self.databases.get_mut(database)?;
+        match result {
+            Ok((node, relations)) => {
+                self.relations.extend(relations);
+                *status = DatabaseCatalogStatus::Ready;
+                Some(Ok(node))
+            }
+            Err(message) => {
+                *status = DatabaseCatalogStatus::Failed(message.clone());
+                Some(Err(message))
+            }
+        }
     }
 
     pub(super) fn query_target(&self) -> Option<NativeQueryDatabase> {
@@ -203,6 +237,62 @@ impl TableSession {
         })
         .map_err(|_| "The table request could not be encoded.".into())
     }
+}
+
+fn decode_catalog(source: DatabaseReply) -> Result<(DatabaseNode, Vec<RelationRef>), String> {
+    let DatabaseReply {
+        database,
+        schemas,
+        relations,
+    } = source;
+    let mut identities = Vec::new();
+    let mut labels: BTreeMap<String, (Option<String>, usize)> = BTreeMap::new();
+    let mut nodes = Vec::new();
+    for schema in schemas {
+        if schema.is_empty() || labels.contains_key(&schema) {
+            return Err(INVALID_CATALOG.into());
+        }
+        labels.insert(schema.clone(), (Some(schema.clone()), nodes.len()));
+        nodes.push(empty_schema(schema));
+    }
+    let mut names = BTreeSet::new();
+    for RelationReply { relation, kind } in relations {
+        if relation.database != database
+            || relation.name.is_empty()
+            || relation.schema.as_deref() == Some("")
+            || !names.insert((relation.schema.clone(), relation.name.clone()))
+        {
+            return Err(INVALID_CATALOG.into());
+        }
+        let label = schema_label(&relation);
+        let (schema, index) = labels.entry(label.into()).or_insert_with(|| {
+            let index = nodes.len();
+            nodes.push(empty_schema(label.into()));
+            (relation.schema.clone(), index)
+        });
+        // An engine can label its schema-less namespace with the DB's
+        // name. If a concrete schema of that name has relations too,
+        // do not silently merge or route against the wrong namespace.
+        let node = &mut nodes[*index];
+        if *schema != relation.schema {
+            if !node.tables.is_empty() || !node.views.is_empty() {
+                return Err(INVALID_CATALOG.into());
+            }
+            *schema = relation.schema.clone();
+        }
+        match kind {
+            TableType::Table | TableType::SystemTable => node.tables.push(relation.name.clone()),
+            TableType::View | TableType::MaterializedView => node.views.push(relation.name.clone()),
+        }
+        identities.push(relation);
+    }
+    Ok((
+        DatabaseNode {
+            name: database,
+            schemas: nodes,
+        },
+        identities,
+    ))
 }
 
 fn empty_schema(name: String) -> SchemaNode {
@@ -347,6 +437,7 @@ mod tests {
             &json!({
                 "dbSessionId": "session-42",
                 "defaultDatabase": "d",
+                "databases": ["d"],
                 "catalogs": [{"database":"d", "schemas":["a.b", "public"], "relations":[
                     {"ref":{"database":"d","schema":"a.b","name":"t.with.dot"},"kind":"table"},
                     {"ref":{"database":"d","schema":"public","name":"t.with.dot"},"kind":"view"},
@@ -406,6 +497,55 @@ mod tests {
         )
         .expect("valid request");
         assert_eq!(request["context"]["schema"], Value::Null);
+    }
+
+    #[test]
+    fn deferred_catalog_retries_only_on_its_current_session_and_keeps_exact_relation() {
+        let (mut lease, opened) = TableSession::parse(
+            r#"{"dbSessionId":"lease","defaultDatabase":"a","databases":["a","b"],"catalogs":[]}"#,
+            "connection".into(),
+            7,
+            "sql".into(),
+        )
+        .unwrap();
+        assert_eq!(opened.databases[1].name, "b");
+        assert_eq!(
+            lease.status("connection", 7, "b"),
+            Some(DatabaseCatalogStatus::Unloaded)
+        );
+        assert_eq!(lease.begin_catalog("connection", 6, "b"), None);
+        assert_eq!(lease.begin_catalog("connection", 7, "b"), Some("lease"));
+        assert_eq!(lease.begin_catalog("connection", 7, "b"), None);
+        let reply = r#"{"database":"b","schemas":["s"],"relations":[{"ref":{"database":"b","schema":"s","name":"t.with.dot"},"kind":"table"}]}"#;
+        assert!(lease
+            .finish_catalog("connection", 6, "b", Ok(reply.into()))
+            .is_none());
+        assert!(lease
+            .finish_catalog(
+                "connection",
+                7,
+                "b",
+                Ok(reply.replace(r#""database":"b""#, r#""database":"other""#))
+            )
+            .is_some_and(|result| result.is_err()));
+        assert!(matches!(
+            lease.status("connection", 7, "b"),
+            Some(DatabaseCatalogStatus::Failed(_))
+        ));
+        assert_eq!(lease.begin_catalog("connection", 7, "b"), Some("lease"));
+        let b = lease
+            .finish_catalog("connection", 7, "b", Ok(reply.into()))
+            .expect("current load")
+            .expect("valid database b");
+        assert_eq!(b.schemas[0].tables, ["t.with.dot"]);
+        assert_eq!(
+            lease.status("connection", 7, "b"),
+            Some(DatabaseCatalogStatus::Ready)
+        );
+        assert!(lease
+            .relations
+            .iter()
+            .any(|r| r.database == "b" && r.name == "t.with.dot"));
     }
 
     #[test]

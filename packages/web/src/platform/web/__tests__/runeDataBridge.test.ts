@@ -31,7 +31,9 @@ function queryRequest(sql: string, generation = 12, dbSessionId = 'session-a', d
   return [generation, dbSessionId, database, sql];
 }
 
-function setup(failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery') {
+function setup(
+  failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery' | 'deferredCatalog',
+) {
   let cancelled = false;
   let admit = () => {};
   const admission = new Promise<void>((resolve) => {
@@ -65,14 +67,17 @@ function setup(failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery') 
       if (path === '/executions') {
         expect(body.target.connectionId).toBe(profile.connectionId);
         expect(body.expectedConfigRevision).toBe('22');
-        expect(body.target.namespace.database).toBe(command === 'list_databases' ? null : 'main');
+        if (command === 'list_databases') expect(body.target.namespace.database).toBeNull();
+        else expect(body.target.namespace.database).toBe(body.call.input.database);
       } else {
         expect(body.expectedContextRevision).toBe('5');
         expect(body.call.input.readOnly).toBe(true);
         expect(body.call.input.database).toBe('main');
         if (failure === 'delayQuery') await admission;
       }
-      return Response.json({ executionId: command, state: 'queued' }, { status: 202 });
+      const id =
+        command === 'list_catalog' && body.call.input.database === 'archive' ? 'archive' : command;
+      return Response.json({ executionId: id, state: 'queued' }, { status: 202 });
     }
     if (path === '/executions/query/cancel') {
       expect(body.submissionToken.idempotencyKey).toBe('issued-token');
@@ -99,13 +104,14 @@ function setup(failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery') 
     }
     if (path.startsWith('/artifacts/')) {
       const artifactId = path.slice('/artifacts/'.length).split('?')[0];
+      const database = artifactId === 'archive' ? 'archive' : 'main';
       const data =
         artifactId === 'list_databases'
-          ? { databases: ['main'] }
+          ? { databases: failure === 'deferredCatalog' ? ['main', 'archive'] : ['main'] }
           : {
-              database: 'main',
-              schemas: ['main'],
-              relations: [{ ref: { database: 'main', schema: null, name: 't' }, kind: 'table' }],
+              database,
+              schemas: [database],
+              relations: [{ ref: { database, schema: null, name: 't' }, kind: 'table' }],
             };
       const value =
         artifactId === 'query'
@@ -213,5 +219,24 @@ describe('Rune Web data adapter', () => {
       dispatch('runQuery', queryRequest('SELECT 1', 15, 'session-a', 'other')),
     ).rejects.toThrow('session changed');
     expect(fetcher.mock.calls).toHaveLength(before);
+  });
+
+  it('opens the active database only, and reads another catalog on exact lease request', async () => {
+    const { dispatch, commands, fetcher } = setup('deferredCatalog');
+    const reply = JSON.parse(String(await dispatch('openConnection', 'profile-a')));
+    expect(reply.databases).toEqual(['main', 'archive']);
+    expect(reply.catalogs.map((entry: { database: string }) => entry.database)).toEqual(['main']);
+    expect(commands).toEqual(['list_databases', 'list_catalog']);
+    const before = fetcher.mock.calls.length;
+    await expect(dispatch('readDatabaseCatalog', ['stale-session', 'archive'])).rejects.toThrow(
+      'session changed',
+    );
+    expect(fetcher.mock.calls).toHaveLength(before);
+    const archive = JSON.parse(
+      String(await dispatch('readDatabaseCatalog', ['session-a', 'archive'])),
+    );
+    expect(archive.database).toBe('archive');
+    expect(archive.relations[0].ref).toEqual({ database: 'archive', schema: null, name: 't' });
+    expect(commands).toEqual(['list_databases', 'list_catalog', 'list_catalog']);
   });
 });

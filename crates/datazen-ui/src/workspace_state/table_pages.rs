@@ -162,6 +162,9 @@ impl AppState {
 
     pub fn show_table(&mut self, title: &str) -> bool {
         if let Some(owner) = self.selected_bound_table().cloned() {
+            if title == owner.table && self.begin_catalog_for_unbound_tab(&owner) {
+                return true;
+            }
             if title != owner.table || !self.request_bound_table(owner, self.table_page) {
                 self.grid = DataGrid::new();
                 self.grid.set_editable(false);
@@ -366,6 +369,43 @@ impl AppState {
     }
 
     /// Reopen the selected table tab at the current page, sort and filter.
+    /// A retained tab may request its database once, but never its table rows
+    /// before the current catalog verifies that exact relation again.
+    fn begin_catalog_for_unbound_tab(
+        &mut self,
+        owner: &datazen_ui_api::NativeStructureTarget,
+    ) -> bool {
+        use datazen_ui_api::ports::DatabaseCatalogStatus;
+        let Some(generation) =
+            self.navigator_value_search_session_generation
+                .filter(|generation| {
+                    *generation != owner.session
+                        && self.connect_loading.is_none()
+                        && self.desktop_connection.as_deref() == Some(owner.connection.as_str())
+                })
+        else {
+            return false;
+        };
+        let waiting = match self.desktop.database_catalog_status(
+            &owner.connection,
+            generation,
+            &owner.database,
+        ) {
+            Some(DatabaseCatalogStatus::Loading) => true,
+            Some(DatabaseCatalogStatus::Unloaded | DatabaseCatalogStatus::Failed(_)) => self
+                .desktop
+                .begin_database_catalog_view(&owner.connection, generation, &owner.database),
+            _ => false,
+        };
+        if waiting {
+            self.grid = DataGrid::new();
+            self.grid.set_editable(false);
+            self.table_read_error = None;
+            self.table_loading = Some(self.next_read_generation());
+        }
+        waiting
+    }
+
     pub fn reload_table_page(&mut self) {
         if let Some(tab) = self.tabs.selected_table() {
             self.show_table(&tab.title.clone());

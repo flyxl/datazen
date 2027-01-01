@@ -3,6 +3,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
+use datazen_ui_api::ports::DatabaseCatalogStatus;
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
     FilterCondition, NativeQueryDatabase, NativeQueryPage, NativeStructureTarget,
@@ -98,6 +99,10 @@ impl WebAdapter {
 impl Mailbox {
     fn push(&self, delivery: AdapterDelivery) {
         self.deliveries.borrow_mut().push(delivery);
+        self.wake();
+    }
+
+    fn wake(&self) {
         if let Some(app) = self.app.get() {
             app.wake();
         }
@@ -166,6 +171,55 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
                 Some(AdapterDelivery::ConnectionsListed(result))
             });
         }
+        true
+    }
+
+    fn database_catalog_status(
+        &self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+    ) -> Option<DatabaseCatalogStatus> {
+        self.mailbox
+            .tables
+            .borrow()
+            .as_ref()?
+            .status(connection, generation, database)
+    }
+
+    fn begin_database_catalog_view(
+        &mut self,
+        connection: &str,
+        generation: u32,
+        database: &str,
+    ) -> bool {
+        let mut tables = self.mailbox.tables.borrow_mut();
+        let Some(session) = tables
+            .as_mut()
+            .and_then(|tables| tables.begin_catalog(connection, generation, database))
+        else {
+            return false;
+        };
+        let argument = Array::of2(&session.into(), &database.into());
+        let (connection, database) = (connection.to_owned(), database.to_owned());
+        let dispatch = self.dispatch.clone();
+        let mailbox = self.mailbox.clone();
+        spawn_local(async move {
+            let reply = call(&dispatch, "readDatabaseCatalog", &argument)
+                .await
+                .and_then(reply_text);
+            let result = mailbox.tables.borrow_mut().as_mut().and_then(|tables| {
+                tables.finish_catalog(&connection, generation, &database, reply)
+            });
+            if let Some(result) = result {
+                mailbox.push(AdapterDelivery::DatabaseCatalogLoaded {
+                    connection,
+                    generation,
+                    database,
+                    result,
+                });
+            }
+        });
         true
     }
 
