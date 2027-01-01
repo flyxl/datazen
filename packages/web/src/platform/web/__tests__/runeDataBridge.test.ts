@@ -47,6 +47,8 @@ function setup(
     | 'table401'
     | 'delayQuery'
     | 'deferredCatalog'
+    | 'catalogOpaque'
+    | 'catalogArtifactIndex'
     | 'delayOpen'
     | 'wrongDatabase'
     | 'wrongOwner',
@@ -180,7 +182,7 @@ function setup(
       const data =
         artifactId === 'list_databases'
           ? {
-              databases: ['deferredCatalog', 'delayOpen', 'wrongDatabase', 'wrongOwner'].includes(
+              databases: ['deferredCatalog', 'catalogOpaque', 'catalogArtifactIndex', 'delayOpen', 'wrongDatabase', 'wrongOwner'].includes(
                 failure ?? '',
               )
                 ? ['main', 'archive']
@@ -194,11 +196,13 @@ function setup(
       const value =
         artifactId === 'query'
           ? wireQuery
-          : JSON.stringify({ output: { kind: 'commandResult', data } });
+          : artifactId === 'archive' && failure === 'catalogOpaque'
+            ? 'not-json-and-must-reach-the-Rust-decoder'
+            : JSON.stringify({ output: { kind: 'commandResult', data } });
       return new Response(value, {
         headers: {
           'content-type': 'application/octet-stream',
-          'x-dz-total-chunks': artifactId === 'query' && failure === 'artifactIndex' ? '0' : '1',
+          'x-dz-total-chunks': (artifactId === 'query' && failure === 'artifactIndex') || (artifactId === 'archive' && failure === 'catalogArtifactIndex') ? '0' : '1',
           'x-dz-published-chunk-count': '1',
         },
       });
@@ -360,14 +364,32 @@ describe('Rune Web data adapter', () => {
       'session changed',
     );
     expect(fetcher.mock.calls).toHaveLength(before);
-    const main = JSON.parse(String(await dispatch('readDatabaseCatalog', ['session-a', 'main'])));
+    const result = async (db: string) => {
+      const blocks = await dispatch('readDatabaseCatalog', ['session-a', db]) as Uint8Array[];
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0]).toBeInstanceOf(Uint8Array);
+      // Test-only inspection of the exact raw bytes. Production Web must
+      // neither JSON.parse the catalog nor JSON.stringify a wrapper.
+      return JSON.parse(new TextDecoder().decode(blocks[0])).output.data;
+    };
+    const main = await result('main');
     expect(main.database).toBe('main');
-    const archive = JSON.parse(
-      String(await dispatch('readDatabaseCatalog', ['session-a', 'archive'])),
-    );
+    const archive = await result('archive');
     expect(archive.database).toBe('archive');
     expect(archive.relations[0].ref).toEqual({ database: 'archive', schema: null, name: 't' });
     expect(commands).toEqual(['list_databases', 'list_catalog', 'list_catalog']);
+  });
+
+  it('hands opaque lazy catalog bytes to Rust unchanged, but refuses a contradictory artifact index', async () => {
+    const opaque = setup('catalogOpaque');
+    await opaque.dispatch('openConnection', 'profile-a');
+    const blocks = await opaque.dispatch('readDatabaseCatalog', ['session-a', 'archive']) as Uint8Array[];
+    expect(blocks).toHaveLength(1);
+    expect(new TextDecoder().decode(blocks[0])).toBe('not-json-and-must-reach-the-Rust-decoder');
+
+    const wrongIndex = setup('catalogArtifactIndex');
+    await wrongIndex.dispatch('openConnection', 'profile-a');
+    await expect(wrongIndex.dispatch('readDatabaseCatalog', ['session-a', 'archive'])).rejects.toThrow();
   });
 
   it('adopts the default seed once, forks exact editor leases, and retires only the closed tab', async () => {

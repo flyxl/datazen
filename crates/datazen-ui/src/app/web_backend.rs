@@ -20,7 +20,7 @@ use crate::AppState;
 use datazen_ui_api::ports::ConnectionDriverCatalogStatus;
 
 mod tables;
-use tables::{display_cell, Read, TableSession};
+use tables::{display_cell, Read, TableSession, INVALID_CATALOG};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
 
@@ -430,7 +430,16 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         spawn_local(async move {
             let reply = call(&dispatch, "readDatabaseCatalog", &argument)
                 .await
-                .and_then(reply_text);
+                .and_then(|value| value.dyn_into::<Array>().map_err(|_| INVALID_CATALOG.into()))
+                .map(|chunks| {
+                    (0..chunks.length()).map(move |index| {
+                        chunks
+                            .get(index)
+                            .dyn_into::<Uint8Array>()
+                            .map(|bytes| bytes.to_vec())
+                            .map_err(|_| INVALID_CATALOG.into())
+                    })
+                });
             let result = mailbox.tables.borrow_mut().as_mut().and_then(|tables| {
                 tables.finish_catalog(&connection, generation, &database, reply)
             });

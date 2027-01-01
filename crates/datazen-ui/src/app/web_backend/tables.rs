@@ -10,7 +10,7 @@ use datazen_ui_api::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-const INVALID_CATALOG: &str = "The server returned an invalid database catalog.";
+pub(super) const INVALID_CATALOG: &str = "The server returned an invalid database catalog.";
 const INVALID_PAGE: &str = "The server returned an invalid table page.";
 const STALE: &str = "The selected table connection changed. Reopen the table.";
 
@@ -29,6 +29,37 @@ struct DatabaseReply {
     database: String,
     schemas: Vec<String>,
     relations: Vec<RelationReply>,
+}
+
+#[derive(Deserialize)]
+struct CatalogArtifactChunk {
+    output: Option<CatalogArtifactOutput>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum CatalogArtifactOutput {
+    CommandResult {
+        data: DatabaseReply,
+    },
+    #[serde(other)]
+    Other,
+}
+
+fn decode_catalog_artifact(
+    chunks: impl IntoIterator<Item = Result<Vec<u8>, String>>,
+) -> Result<DatabaseReply, String> {
+    let mut result = None;
+    for chunk in chunks {
+        let CatalogArtifactChunk { output } =
+            serde_json::from_slice(&chunk?).map_err(|_| INVALID_CATALOG)?;
+        if let Some(CatalogArtifactOutput::CommandResult { data }) = output {
+            if result.replace(data).is_some() {
+                return Err(INVALID_CATALOG.into());
+            }
+        }
+    }
+    result.ok_or_else(|| INVALID_CATALOG.into())
 }
 
 #[derive(Deserialize)]
@@ -109,12 +140,11 @@ impl TableSession {
         connection: &str,
         generation: u32,
         database: &str,
-        response: Result<String, String>,
+        response: Result<impl IntoIterator<Item = Result<Vec<u8>, String>>, String>,
     ) -> Option<Result<DatabaseNode, String>> {
         self.catalog_lease(connection, generation)?;
-        Some(response.and_then(|source| {
-            let reply: DatabaseReply =
-                serde_json::from_str(&source).map_err(|_| INVALID_CATALOG)?;
+        Some(response.and_then(|chunks| {
+            let reply = decode_catalog_artifact(chunks)?;
             if reply.database != database {
                 return Err(INVALID_CATALOG.into());
             }
@@ -483,20 +513,47 @@ mod tests {
         assert_eq!(lease.catalog_lease("other", 7), None);
         assert_eq!(lease.catalog_lease("connection", 7), Some("lease"));
         let reply = r#"{"database":"b","schemas":["s"],"relations":[{"ref":{"database":"b","schema":"s","name":"t.with.dot"},"kind":"table"}]}"#;
+        let artifact = |catalog: &str| {
+            let bytes = format!(r#"{{"output":{{"kind":"commandResult","data":{catalog}}}}}"#);
+            [Ok(bytes.into_bytes())]
+        };
         assert!(lease
-            .finish_catalog("connection", 6, "b", Ok(reply.into()))
+            .finish_catalog(
+                "connection",
+                6,
+                "b",
+                Ok(std::iter::once_with(|| -> Result<Vec<u8>, String> {
+                    panic!("stale catalog must not decode or copy its bytes")
+                }))
+            )
             .is_none());
         assert!(lease
             .finish_catalog(
                 "connection",
                 7,
                 "b",
-                Ok(reply.replace(r#""database":"b""#, r#""database":"other""#))
+                Ok(artifact(
+                    &reply.replace(r#""database":"b""#, r#""database":"other""#)
+                ))
             )
             .is_some_and(|result| result.is_err()));
         assert!(lease.relations.is_empty());
+        for blocks in [
+            Vec::new(),
+            vec![Ok(b"not JSON".to_vec())],
+            vec![Ok(br#"{"output":{"kind":"diagnostic"}}"#.to_vec())],
+            artifact(reply).into_iter().chain(artifact(reply)).collect(),
+        ] {
+            assert!(lease
+                .finish_catalog("connection", 7, "b", Ok(blocks))
+                .is_some_and(|result| result.is_err()));
+            assert!(
+                lease.relations.is_empty(),
+                "invalid bytes never publish a partial catalog"
+            );
+        }
         let b = lease
-            .finish_catalog("connection", 7, "b", Ok(reply.into()))
+            .finish_catalog("connection", 7, "b", Ok(artifact(reply)))
             .expect("current load")
             .expect("valid database b");
         assert_eq!(b.schemas[0].tables, ["t.with.dot"]);

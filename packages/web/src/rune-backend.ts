@@ -22,6 +22,8 @@ import {
 
 const RESULT_ROWS = 1000;
 const EXECUTION_TIMEOUT_MS = 60_000;
+// Existing Core result-artifact budget (orchestration/results.rs).
+const RESULT_ARTIFACT_BYTES = 256 * 1024 * 1024;
 
 export type RuneDispatch = (operation: string, argument: unknown) => Promise<unknown>;
 
@@ -115,7 +117,7 @@ async function* readChunks(client: BackendClient, execution: ExecutionView) {
   }
 }
 
-async function readCatalogCommand(
+async function* catalogCommandChunks(
   client: BackendClient,
   profile: ConnectionBinding,
   database: string | null,
@@ -141,9 +143,19 @@ async function readCatalogCommand(
   if (execution.state !== 'succeeded') throw new Error('The database catalog could not be read.');
   if (execution.resultCompleteness === 'truncated')
     throw new Error('The database catalog was incomplete.');
+  yield* readChunks(client, execution);
+}
+
+async function readCatalogCommand(
+  client: BackendClient,
+  profile: ConnectionBinding,
+  database: string | null,
+  call: CommandCall,
+) {
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  for await (const bytes of readChunks(client, execution)) {
-    // Only metadata is parsed in JS: SQL/table row payloads go straight to Rust.
+  for await (const bytes of catalogCommandChunks(client, profile, database, call)) {
+    // DB names and the initial connection handoff still need JS validation.
+    // Lazy catalog and SQL/table rows now go directly to their Rust decoder.
     let chunk: { output?: { kind?: string; data?: unknown } };
     try {
       chunk = JSON.parse(decoder.decode(bytes));
@@ -171,15 +183,16 @@ async function readDatabaseNames(client: BackendClient, profile: ProfileView): P
   return databases;
 }
 
+function listCatalog(database: string): CommandCall {
+  return { command: 'list_catalog', input: { database, schema: null } };
+}
+
 async function readDatabaseCatalog(
   client: BackendClient,
   binding: ConnectionBinding,
   database: string,
 ) {
-  const catalog = await readCatalogCommand(client, binding, database, {
-    command: 'list_catalog',
-    input: { database, schema: null },
-  });
+  const catalog = await readCatalogCommand(client, binding, database, listCatalog(database));
   if ((catalog as { database?: unknown } | null)?.database !== database) {
     throw new Error('The server returned a different database catalog.');
   }
@@ -495,10 +508,20 @@ export function createRuneDispatch(
         ) {
           throw new Error('The database catalog session changed. Reopen the connection.');
         }
-        const catalog = await readDatabaseCatalog(client, session, argument[1]);
+        // The execution and chunk identities were already checked by the
+        // authorized transport. Let the existing Rust catalog owner decode
+        // the result once and verify its actual database against this request.
+        const chunks: Uint8Array[] = [];
+        let bytes = 0;
+        for await (const chunk of catalogCommandChunks(client, session, argument[1], listCatalog(argument[1]))) {
+          bytes += chunk.byteLength;
+          if (bytes > RESULT_ARTIFACT_BYTES)
+            throw new Error('The database catalog exceeds the result artifact budget.');
+          chunks.push(chunk);
+        }
         if (active !== session)
           throw new Error('The database catalog session changed. Reopen the connection.');
-        return JSON.stringify(catalog);
+        return chunks;
       }
       case 'readTable': {
         if (!active) throw new Error('Open a connection before reading a table.');
