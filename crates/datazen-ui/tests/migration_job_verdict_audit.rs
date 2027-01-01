@@ -34,7 +34,7 @@ fn env() -> Env {
 
 #[derive(Clone)]
 struct AuditProbe {
-    vm: VerdictPanelVm,
+    vm: VerdictPanelVm<'static>,
     dark: bool,
 }
 
@@ -158,17 +158,19 @@ fn boundary_verdict_tone_and_gap_marker_follow_evidence_presence() {
         commit_boundaries: vec![
             CommitBoundary {
                 stage_id: "verified".into(),
+                batch_id: None,
                 committed_at: "t0".into(),
                 evidence: vec!["EVIDENCE_ROWS".into()],
                 operation_id: None,
             },
             CommitBoundary {
                 stage_id: "unverified".into(),
+                batch_id: None,
                 committed_at: "t1".into(),
                 evidence: Vec::new(),
                 operation_id: None,
             },
-        ],
+        ].into(),
         ..Default::default()
     };
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
@@ -250,23 +252,24 @@ fn long_unbroken_content_stays_inside_window_at_both_sizes_in_both_themes() {
                 }),
                 commit_boundaries: vec![CommitBoundary {
                     stage_id: "stage".into(),
+                    batch_id: None,
                     committed_at: "t0".into(),
                     evidence: vec!["EVIDENCE_ROWS".into()],
                     operation_id: Some("op-1".into()),
-                }],
-                artifact_ids: vec![long_artifact.clone()],
+                }].into(),
+                artifact_ids: vec![long_artifact.clone()].into(),
                 cancel_requested: true,
                 cancel_acknowledged: false,
                 replayed: true,
                 recovery_verdict: Some("notExecuted".into()),
                 recovery_reason: Some(reason.into()),
                 recovery_resume_through: Some(4),
-                error: Some(long_error.clone()),
+                error: Some(long_error.clone().into()),
                 plan: Some(PlanInfo {
                     plan_id: Some("plan-42".into()),
                     ..Default::default()
                 }),
-                test_id_prefix: PREFIX.into(),
+                test_id_prefix: Some(PREFIX.into()),
             };
             let mut rt = Runtime::new(p, view, (w, h), env());
             rt.frame(0.0);

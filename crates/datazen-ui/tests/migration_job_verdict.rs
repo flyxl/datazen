@@ -30,7 +30,7 @@ fn env() -> Env {
 /// callback records `tx.clock() + 1.5` exactly as the future view will.
 #[derive(Clone)]
 struct Probe {
-    vm: VerdictPanelVm,
+    vm: VerdictPanelVm<'static>,
     dark: bool,
     copied_until: Option<f64>,
     now: f64,
@@ -140,7 +140,7 @@ fn assert_in_window<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 }
 
 /// A fully populated VM: every conditional block mounted at once.
-fn loaded_vm() -> VerdictPanelVm {
+fn loaded_vm() -> VerdictPanelVm<'static> {
     VerdictPanelVm {
         verdict: MigrationJobVerdict {
             severity: VerdictSeverity::Uncertain,
@@ -161,24 +161,27 @@ fn loaded_vm() -> VerdictPanelVm {
         commit_boundaries: vec![
             CommitBoundary {
                 stage_id: "write-a".into(),
+                batch_id: None,
                 committed_at: "2026-11-19T00:00:00Z".into(),
                 evidence: vec!["EVIDENCE_ROWS".into()],
                 operation_id: Some("op-1".into()),
             },
             CommitBoundary {
                 stage_id: "write-b".into(),
+                batch_id: None,
                 committed_at: "2026-11-19T00:00:01Z".into(),
                 evidence: vec!["EVIDENCE_CHECKSUM".into()],
                 operation_id: None,
             },
             CommitBoundary {
                 stage_id: "write-c".into(),
+                batch_id: None,
                 committed_at: "2026-11-19T00:00:02Z".into(),
                 evidence: Vec::new(),
                 operation_id: None,
             },
-        ],
-        artifact_ids: vec!["transfer-sql-aaaa".into(), "transfer-sql-bbbb".into()],
+        ].into(),
+        artifact_ids: vec!["transfer-sql-aaaa".into(), "transfer-sql-bbbb".into()].into(),
         cancel_requested: true,
         cancel_acknowledged: false,
         replayed: true,
@@ -191,7 +194,7 @@ fn loaded_vm() -> VerdictPanelVm {
             plan_digest: Some("sha-abc".into()),
             selection_revision: Some(7),
         }),
-        test_id_prefix: PREFIX.into(),
+        test_id_prefix: Some(PREFIX.into()),
     }
 }
 
@@ -582,7 +585,7 @@ fn raw_recovery_strings_and_the_uncertainty_none_path_do_not_fabricate_copy() {
 fn custom_prefix_and_plan_data_attributes_are_observable() {
     let mut p = Probe::default();
     p.vm = loaded_vm();
-    p.vm.test_id_prefix = "sync-diff".into();
+    p.vm.test_id_prefix = Some("sync-diff".into());
     let mut rt = Runtime::new(p, view, (960.0, 640.0), env());
     rt.frame(0.0);
 

@@ -28,12 +28,14 @@ fn a_boundaried_settlement_keeps_the_verified_and_unverified_counts() {
     let boundaries = vec![
         CommitBoundary {
             stage_id: "s1".to_owned(),
+            batch_id: None,
             committed_at: "2026-11-19T00:00:00Z".to_owned(),
             evidence: vec!["EVIDENCE_ROWS".to_owned()],
             operation_id: None,
         },
         CommitBoundary {
             stage_id: "s2".to_owned(),
+            batch_id: None,
             committed_at: "2026-11-19T00:01:00Z".to_owned(),
             evidence: Vec::new(),
             operation_id: None,

@@ -4,6 +4,8 @@
 //! contract. Keep the compact receipt path for legacy and unsupported drivers;
 //! never invent a Job id, recovery verdict, or commit evidence.
 
+use std::borrow::Cow;
+
 use crate::ui::layout;
 use datazen_ui_api::native_database_transfer::{Applied, Outcome};
 use rune::{text, El};
@@ -53,7 +55,7 @@ pub(super) fn view(state: &AppState, dark: bool) -> El {
     layout::full_column("data-transfer-result-root").child(panel)
 }
 
-fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
+fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm<'_> {
     if let Some(job) = &applied.job {
         return job_verdict_panel_vm(job);
     }
@@ -110,6 +112,7 @@ fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
                 } else {
                     format!("{stage}-{}", index + 1)
                 },
+                batch_id: None,
                 committed_at: String::new(),
                 evidence,
                 operation_id: None,
@@ -140,8 +143,8 @@ fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
     VerdictPanelVm {
         verdict,
         progress: Some(JobProgress::from(progress)),
-        commit_boundaries,
-        artifact_ids: Vec::new(),
+        commit_boundaries: Cow::Owned(commit_boundaries),
+        artifact_ids: Default::default(),
         cancel_requested: applied.cancelled,
         cancel_acknowledged: applied.cancelled,
         replayed: false,
@@ -149,33 +152,23 @@ fn verdict_panel_vm(applied: &Applied) -> VerdictPanelVm {
         recovery_reason: None,
         recovery_resume_through: None,
         error: applied.history_run_id.is_none().then(|| {
-            "The transfer finished, but its outcome could not be saved to history.".to_owned()
+            Cow::Borrowed("The transfer finished, but its outcome could not be saved to history.")
         }),
         plan: Some(PlanInfo::default()),
-        test_id_prefix: "data-transfer-job".to_owned(),
+        test_id_prefix: Some("data-transfer-job".into()),
     }
 }
 
 fn job_verdict_panel_vm(
     job: &datazen_ui_api::native_database_transfer::TransferJobDetails,
-) -> VerdictPanelVm {
+) -> VerdictPanelVm<'_> {
     let state = job.state;
-    let commit_boundaries = job
-        .commit_boundaries
-        .iter()
-        .map(|boundary| CommitBoundary {
-            stage_id: boundary.stage_id.clone(),
-            committed_at: boundary.committed_at.clone(),
-            evidence: boundary.evidence.clone(),
-            operation_id: boundary.operation_id.clone(),
-        })
-        .collect::<Vec<_>>();
     let progress = &job.progress;
     let verdict = derive_migration_job_verdict(&MigrationJobVerdictInput {
         state,
         effect_outcome: Some(&job.effect_outcome),
         cancel_requested: job.cancel_requested,
-        commit_boundaries: Some(&commit_boundaries),
+        commit_boundaries: Some(&job.commit_boundaries),
         recovery_verdict: job.recovery_verdict.as_deref(),
         recovery_reason: job.recovery_reason.as_deref(),
         error: job.error.as_deref(),
@@ -185,21 +178,21 @@ fn job_verdict_panel_vm(
     VerdictPanelVm {
         verdict,
         progress: Some(JobProgress::from(progress)),
-        commit_boundaries,
-        artifact_ids: job.artifact_ids.clone(),
+        commit_boundaries: Cow::Borrowed(&job.commit_boundaries),
+        artifact_ids: Cow::Borrowed(&job.artifact_ids),
         cancel_requested: job.cancel_requested,
         cancel_acknowledged: job.cancel_requested && state == JobState::Cancelled,
         replayed: job.replayed,
-        recovery_verdict: job.recovery_verdict.clone(),
-        recovery_reason: job.recovery_reason.clone(),
+        recovery_verdict: job.recovery_verdict.as_deref().map(Cow::Borrowed),
+        recovery_reason: job.recovery_reason.as_deref().map(Cow::Borrowed),
         recovery_resume_through: job.recovery_resume_through,
-        error: job.error.clone(),
+        error: job.error.as_deref().map(Cow::Borrowed),
         plan: Some(PlanInfo {
-            plan_id: job.plan_id.clone(),
-            plan_digest: job.plan_digest.clone(),
+            plan_id: job.plan_id.as_deref().map(Cow::Borrowed),
+            plan_digest: job.plan_digest.as_deref().map(Cow::Borrowed),
             selection_revision: job.selection_revision,
         }),
-        test_id_prefix: "data-transfer-job".to_owned(),
+        test_id_prefix: Some("data-transfer-job".into()),
     }
 }
 

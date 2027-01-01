@@ -8,6 +8,7 @@ use datazen_ui::views::{derive_migration_job_verdict, JobState, MigrationJobVerd
 fn boundary(stage: &str, evidence: Vec<&str>) -> CommitBoundary {
     CommitBoundary {
         stage_id: stage.to_owned(),
+        batch_id: None,
         committed_at: "2026-11-19T00:00:00Z".to_owned(),
         evidence: evidence.into_iter().map(str::to_owned).collect(),
         operation_id: None,

@@ -72,7 +72,7 @@
 //!   `copied_until = tx.clock() + 1.5`.
 //! - All colours come from `kit(dark)`; no `oklch` literal appears here.
 
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 use crate::ui::prelude::*;
 
@@ -180,61 +180,50 @@ pub struct MigrationJobVerdict {
 
 pub type JobProgress = super::progress::Progress;
 
-/// One React `CommitBoundary`. `evidence` is the proof that makes the boundary
-/// "verified"; an empty list is shown as unverified, never as committed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct CommitBoundary {
-    pub stage_id: String,
-    pub committed_at: String,
-    pub evidence: Vec<String>,
-    pub operation_id: Option<String>,
-}
+/// A real native receipt boundary. Empty evidence is unverified.
+pub use datazen_ui_api::native_database_transfer::TransferJobCommitBoundary as CommitBoundary;
 
-/// React `plan` identity. Surfaced as `data-*` (not as copy) so a spec and a
-/// support ticket can name the exact plan this verdict belongs to.
+/// Identity attached to the exact plan this receipt belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PlanInfo {
-    pub plan_id: Option<String>,
-    pub plan_digest: Option<String>,
+pub struct PlanInfo<'a> {
+    pub plan_id: Option<Cow<'a, str>>,
+    pub plan_digest: Option<Cow<'a, str>>,
     pub selection_revision: Option<u64>,
 }
 
-crate::state_macros::state_with_defaults! {
-    /// The whole controlled panel. Fields mirror `MigrationJobVerdictPanelProps`;
-    /// every optional string is passed through unchanged (all UI copy goes through
-    /// `t()` with the exact React keys).
-    #[derive(Clone, Debug)]
-    pub struct VerdictPanelVm {
-        pub verdict: MigrationJobVerdict = MigrationJobVerdict::default(),
-        pub progress: Option<JobProgress>,
-        pub commit_boundaries: Vec<CommitBoundary>,
-        pub artifact_ids: Vec<String>,
-        pub cancel_requested: bool,
-        /// `false` means the backend had no such Job — a cancel that did nothing.
-        pub cancel_acknowledged: bool,
-        pub replayed: bool,
-        pub recovery_verdict: Option<String>,
-        pub recovery_reason: Option<String>,
-        /// `None` means "nothing safe to resume", which is not the same as `0`.
-        pub recovery_resume_through: Option<u64>,
-        pub error: Option<String>,
-        pub plan: Option<PlanInfo>,
-        pub test_id_prefix: String = "migration-job".to_owned(),
-    }
+/// A frame-local view of the receipt. Native jobs borrow their persisted facts;
+/// legacy compact receipts and independent component fixtures may own theirs.
+#[derive(Clone, Debug, Default)]
+pub struct VerdictPanelVm<'a> {
+    pub verdict: MigrationJobVerdict,
+    pub progress: Option<JobProgress>,
+    pub commit_boundaries: Cow<'a, [CommitBoundary]>,
+    pub artifact_ids: Cow<'a, [String]>,
+    pub cancel_requested: bool,
+    /// `false` means the backend had no such Job — a cancel that did nothing.
+    pub cancel_acknowledged: bool,
+    pub replayed: bool,
+    pub recovery_verdict: Option<Cow<'a, str>>,
+    pub recovery_reason: Option<Cow<'a, str>>,
+    /// `None` means "nothing safe to resume", which is not the same as `0`.
+    pub recovery_resume_through: Option<u64>,
+    pub error: Option<Cow<'a, str>>,
+    pub plan: Option<PlanInfo<'a>>,
+    pub test_id_prefix: Option<Cow<'a, str>>,
 }
 
 type CopyCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 /// Builder for the verdict panel. `S` is the host state that owns the copied
 /// feedback deadline (mirroring React's `useCopyFeedback` hook).
-pub struct MigrationJobVerdictPanel<S: 'static> {
-    vm: VerdictPanelVm,
+pub struct MigrationJobVerdictPanel<'a, S: 'static> {
+    vm: VerdictPanelVm<'a>,
     copied: bool,
     on_copy: Option<CopyCallback<S>>,
 }
 
-impl<S: 'static> MigrationJobVerdictPanel<S> {
-    pub fn new(vm: VerdictPanelVm) -> Self {
+impl<'a, S: 'static> MigrationJobVerdictPanel<'a, S> {
+    pub fn new(vm: VerdictPanelVm<'a>) -> Self {
         Self {
             vm,
             copied: false,
@@ -263,7 +252,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             copied,
             on_copy,
         } = self;
-        let prefix = vm.test_id_prefix.clone();
+        let prefix = vm.test_id_prefix.as_deref().unwrap_or("migration-job");
         let verdict = vm.verdict;
 
         let mut root = crate::ui::layout::stack(format!("{prefix}-verdict"), 12.0)
@@ -275,7 +264,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
 
         // data-* mirror: a hidden keyed node carries every root attribute in an
         // a11y label (rune has no arbitrary data attribute API).
-        root = root.child(data_attrs(&prefix, &vm));
+        root = root.child(data_attrs(prefix, &vm));
 
         // Status line: the exact severity key, coloured by the React class map.
         let tone = match verdict.severity {
@@ -346,11 +335,11 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             .wrap()
         });
 
-        root = build_boundaries(root, k, &prefix, &vm);
+        root = build_boundaries(root, k, prefix, &vm);
 
         if !vm.artifact_ids.is_empty() {
             let mut list = col().key(format!("{prefix}-artifacts")).gap(4.0).min_w(0.0);
-            for artifact_id in &vm.artifact_ids {
+            for artifact_id in vm.artifact_ids.iter() {
                 // React uses the same testid on every row; the runtime's #dupN
                 // suffix is the faithful equivalent of React's $$() query.
                 list = list.child(
@@ -362,7 +351,7 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             root = root.child(list);
         }
 
-        root = build_recovery(root, k, &prefix, &vm);
+        root = build_recovery(root, k, prefix, &vm);
 
         root.push_some(verdict.uncertainty.key(), |key| {
             Badge::new(format!("{prefix}-uncertainty"), t(key))
@@ -379,9 +368,9 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
             .wrap()
         });
 
-        if let Some(message) = vm.error.as_ref() {
+        if let Some(message) = vm.error.as_deref() {
             let error_key = format!("{prefix}-error");
-            let mut error = CopyableError::new(error_key, message.clone()).copy_button(true);
+            let mut error = CopyableError::new(error_key, message).copy_button(true);
             error = error.copied(copied);
             if let Some(on_copy) = on_copy.clone() {
                 error = error.on_copy_tx(move |s: &mut S, tx: &mut Tx| on_copy(s, tx));
@@ -395,13 +384,13 @@ impl<S: 'static> MigrationJobVerdictPanel<S> {
 
 /// Build the boundaries list (or the "no boundaries" sentence with its
 /// `data-evidence-gap` marker).
-fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm) -> El {
+fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
     if !vm.commit_boundaries.is_empty() {
         let mut list = col()
             .key(format!("{prefix}-boundaries"))
             .gap(4.0)
             .min_w(0.0);
-        for boundary in &vm.commit_boundaries {
+        for boundary in vm.commit_boundaries.iter() {
             let verified = !boundary.evidence.is_empty();
             let verdict_key = if verified {
                 "migration.boundary.verified"
@@ -494,12 +483,12 @@ fn build_boundaries(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPan
 }
 
 /// Build the recovery verdict / reason / resume-through sentences.
-fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm) -> El {
-    if let Some(recovery_verdict) = vm.recovery_verdict.as_ref() {
+fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
+    if let Some(recovery_verdict) = vm.recovery_verdict.as_deref() {
         let shown = if recovery_verdict == "notExecuted" {
             t("migration.verdict.notExecuted")
         } else {
-            recovery_verdict.as_str()
+            recovery_verdict
         };
         root = root.child(
             k.base_text(
@@ -511,13 +500,13 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
         );
     }
 
-    if let Some(recovery_reason) = vm.recovery_reason.as_ref() {
+    if let Some(recovery_reason) = vm.recovery_reason.as_deref() {
         let restart_before_dispatch = vm.recovery_verdict.as_deref() == Some("notExecuted")
             && recovery_reason == "notDispatchedAfterRestart";
         let shown = if restart_before_dispatch {
             t("migration.verdict.notDispatchedAfterRestart")
         } else {
-            recovery_reason.as_str()
+            recovery_reason
         };
         root = root.child(
             k.muted_text(shown, crate::ui::typography::BODY)
@@ -539,16 +528,16 @@ fn build_recovery<'a>(mut root: El, k: &'static Kit, prefix: &str, vm: &VerdictP
 }
 
 /// Hidden marker carrying all root `data-*` attributes in one a11y label.
-fn data_attrs(prefix: &str, vm: &VerdictPanelVm) -> El {
+fn data_attrs(prefix: &str, vm: &VerdictPanelVm<'_>) -> El {
     let plan_id = vm
         .plan
         .as_ref()
-        .and_then(|p| p.plan_id.clone())
+        .and_then(|p| p.plan_id.as_deref())
         .unwrap_or_default();
     let plan_digest = vm
         .plan
         .as_ref()
-        .and_then(|p| p.plan_digest.clone())
+        .and_then(|p| p.plan_digest.as_deref())
         .unwrap_or_default();
     let revision = vm
         .plan

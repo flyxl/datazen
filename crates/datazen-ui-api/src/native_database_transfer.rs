@@ -109,7 +109,7 @@ pub struct TransferProgress {
 /// The transfer and sync receipts use the same five job states.
 pub use crate::JobState as TransferJobState;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TransferJobCommitBoundary {
     pub stage_id: String,
     pub batch_id: Option<String>,
