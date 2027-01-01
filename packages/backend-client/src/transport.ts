@@ -86,6 +86,8 @@ export type MethodMap = SettingsMethodMap &
  * passing an argument.
  */
 export interface BackendTransport {
+  /** Whether profile PATCH requests require the existing configuration submission token. */
+  readonly requiresProfileSubmissionToken?: boolean;
   call<K extends keyof MethodMap>(
     method: K,
     payload: MethodMap[K]['request'],

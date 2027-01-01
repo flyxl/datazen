@@ -25,11 +25,16 @@ export interface ConnectionMethodMap {
   listConnections: { request: undefined; response: readonly ProfileView[] };
   createConnection: { request: ProfileDraft & SubmitRequest; response: ProfileView };
   updateConnection: {
-    request: { connectionId: string; expectedRevision: number; patch: ProfilePatch };
+    request: {
+      connectionId: string;
+      expectedRevision: number;
+      patch: ProfilePatch;
+      submissionToken?: SubmissionToken;
+    };
     response: ProfileView;
   };
   disableConnection: {
-    request: { connectionId: string; expectedRevision: number };
+    request: { connectionId: string; expectedRevision: number; submissionToken?: SubmissionToken };
     response: ProfileView;
   };
 }
@@ -42,8 +47,13 @@ export interface ConnectionClient {
     connectionId: Id,
     expectedRevision: number,
     patch: ProfilePatch,
+    submissionToken?: SubmissionToken,
   ): Promise<ProfileView>;
-  disableConnection(connectionId: Id, expectedRevision: number): Promise<ProfileView>;
+  disableConnection(
+    connectionId: Id,
+    expectedRevision: number,
+    submissionToken?: SubmissionToken,
+  ): Promise<ProfileView>;
 }
 
 /** Build the Connection domain client over a transport. */
@@ -51,6 +61,16 @@ export function createConnectionMethods(
   transport: BackendTransport,
   guard: BackendGuard,
 ): ConnectionClient {
+  async function configSubmission(
+    token?: SubmissionToken,
+  ): Promise<{ submissionToken?: SubmissionToken }> {
+    if (!token && transport.requiresProfileSubmissionToken) {
+      token = await guard('issueSubmissionToken', () =>
+        transport.call('issueSubmissionToken', { operation: 'createProfile', handle: null }),
+      );
+    }
+    return token === undefined ? {} : { submissionToken: token };
+  }
   return {
     listConnections: () =>
       guard('listConnections', () => transport.call('listConnections', undefined)),
@@ -60,14 +80,23 @@ export function createConnectionMethods(
         transport.call('createConnection', { ...draft, submissionToken }),
       ),
 
-    updateConnection: (connectionId, expectedRevision, patch) =>
-      guard('updateConnection', () =>
-        transport.call('updateConnection', { connectionId, expectedRevision, patch }),
+    updateConnection: (connectionId, expectedRevision, patch, submissionToken) =>
+      guard('updateConnection', async () =>
+        transport.call('updateConnection', {
+          connectionId,
+          expectedRevision,
+          patch,
+          ...(await configSubmission(submissionToken)),
+        }),
       ),
 
-    disableConnection: (connectionId, expectedRevision) =>
-      guard('disableConnection', () =>
-        transport.call('disableConnection', { connectionId, expectedRevision }),
+    disableConnection: (connectionId, expectedRevision, submissionToken) =>
+      guard('disableConnection', async () =>
+        transport.call('disableConnection', {
+          connectionId,
+          expectedRevision,
+          ...(await configSubmission(submissionToken)),
+        }),
       ),
   };
 }

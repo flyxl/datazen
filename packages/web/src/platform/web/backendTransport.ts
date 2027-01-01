@@ -214,6 +214,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
   }
 
   return {
+    requiresProfileSubmissionToken: true,
     unsupportedMethods: buildWebUnsupportedMethods(),
 
     async readTableDataJson(body) {

@@ -152,9 +152,15 @@ const pathSchemaDiffJobId = (payload: unknown): string =>
 /* ------------------------------------------------------------------ */
 
 /** PATCH 双服务的 update 半边：`{ expectedRevision, patch }`（§6.3）。 */
+const configSubmission = (payload: unknown) => {
+  const submissionToken = field(payload, 'submissionToken');
+  return submissionToken === undefined ? {} : { submissionToken };
+};
+
 const updateConnectionBody = (payload: unknown): unknown => ({
   expectedRevision: field(payload, 'expectedRevision'),
   patch: field(payload, 'patch'),
+  ...configSubmission(payload),
 });
 
 /**
@@ -165,6 +171,7 @@ const updateConnectionBody = (payload: unknown): unknown => ({
 const disableConnectionBody = (payload: unknown): unknown => ({
   expectedRevision: field(payload, 'expectedRevision'),
   enabled: false,
+  ...configSubmission(payload),
 });
 
 /** 取消路由：executionId/jobId 进路径，体只留幂等凭据（SubmitRequest 半边）。 */
