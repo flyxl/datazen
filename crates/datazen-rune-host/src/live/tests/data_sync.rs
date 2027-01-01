@@ -36,7 +36,7 @@ fn formal_schema_diff_finds_missing_column_and_reviewed_transfer_copies_exact_ro
 
     fn check_catalog(catalog: &TransferCatalog, id: &str) {
         assert_eq!(catalog.choice.connection_id, id);
-        assert!(catalog.choice.table.is_none());
+        assert_eq!(catalog.choice.table.as_ref(), catalog.tables.first());
         assert!(
             catalog.sql_scope.is_none(),
             "the local file uses its verified identity"
