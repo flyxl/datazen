@@ -628,3 +628,114 @@ fn five_rows_stay_in_window_at_min_size_in_light_theme_structure_mode() {
     assert_eq!(kit_roots(&rt), 1);
     assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
 }
+
+#[test]
+fn closed_target_projection_preserves_unknown_and_blank_labels_and_full_keyboard_choices() {
+    let mut fixture = table();
+    fixture.column_mappings[0].target_column = "old_column".into();
+    let mut rt = runtime(seeded_with(fixture, false, false), DESIGN);
+    let old_trigger = "data-transfer-target-select-id-field-trigger";
+    let blank_trigger = "data-transfer-target-select-name-field-trigger";
+    let text_under = |rt: &Runtime<Probe>, key: &str, expected: &str| {
+        let parent = rt
+            .elements()
+            .into_iter()
+            .find(|el| !el.exiting && el.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing {key}"));
+        assert!(
+            rt.elements().iter().any(|el| !el.exiting
+                && (el.path == parent.path || el.path.starts_with(&format!("{}/", parent.path)))
+                && el.text.as_deref() == Some(expected)),
+            "{key} must show {expected:?}"
+        );
+    };
+    text_under(&rt, old_trigger, "old_column");
+    text_under(&rt, blank_trigger, t("transfer.mapping.pickTargetColumn"));
+    assert!(option_keys(&rt).is_empty());
+    // The public row projection still describes every choice, not a
+    // presentation-only singleton; a closed frame has no listbox.
+    let options = rt.state.editor.row_vm(0).unwrap().target_options;
+    let expected = [
+        t("transfer.mapping.pickTargetColumn"),
+        "old_column",
+        "id",
+        "name",
+        "email",
+        "extra",
+    ];
+    assert_eq!(
+        options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(),
+        expected
+    );
+
+    let focus_tab = |rt: &mut Runtime<Probe>, key| {
+        for _ in 0..64 {
+            if rt
+                .elements()
+                .iter()
+                .any(|el| !el.exiting && el.focused && el.key.as_deref() == Some(key))
+            {
+                return;
+            }
+            press(rt, Key::Tab);
+        }
+        panic!("no keyboard focus for {key}");
+    };
+    focus_tab(&mut rt, old_trigger);
+    press(&mut rt, Key::Down);
+    assert!(rt.state.editor.rows[0].target_select_open);
+    assert!(
+        rt.state.patches.is_empty(),
+        "closed Down is open, not selection"
+    );
+    assert_eq!(option_keys(&rt).len(), expected.len());
+    for (i, text) in expected.iter().enumerate() {
+        text_under(&rt, &format!("option{i}"), text);
+    }
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.editor.rows[0].target_select_open);
+    assert!(option_keys(&rt).is_empty());
+    assert!(rt.state.patches.is_empty());
+    assert!(element(&rt, old_trigger).focused);
+    text_under(&rt, old_trigger, "old_column");
+
+    // Reopen via the real focused trigger; typeahead/Enter must select a
+    // choice that was absent from its closed singleton. It closes exactly
+    // once and leaves every other row's existing target unchanged.
+    press(&mut rt, Key::Text(" ".into()));
+    assert!(rt.state.editor.rows[0].target_select_open);
+    assert_eq!(option_keys(&rt).len(), expected.len());
+    press(&mut rt, Key::Text("n".into()));
+    press(&mut rt, Key::Enter);
+    assert!(!rt.state.editor.rows[0].target_select_open);
+    assert_eq!(rt.state.patches.len(), 1);
+    assert_eq!(
+        rt.state.editor.table.column_mappings[0],
+        mapping("id", "name", false)
+    );
+    assert_eq!(
+        rt.state.editor.table.column_mappings[2],
+        mapping("email", "email", false)
+    );
+    text_under(&rt, old_trigger, "name");
+    assert!(element(&rt, old_trigger).focused);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a select with values needs unique labels")]
+fn a_closed_row_keeps_the_existing_duplicate_catalog_label_debug_guard() {
+    let mut t = table();
+    t.target_columns = Some(vec!["id".into(), "id".into()]);
+    let _ = runtime(seeded_with(t, false, false), DESIGN);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "a select with values needs unique labels")]
+fn a_closed_row_keeps_the_existing_unknown_placeholder_collision_debug_guard() {
+    let mut t = table();
+    t.column_mappings[0].target_column =
+        datazen_ui::i18n::t("transfer.mapping.pickTargetColumn").into();
+    let _ = runtime(seeded_with(t, false, false), DESIGN);
+}

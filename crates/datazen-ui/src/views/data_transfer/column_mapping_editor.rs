@@ -18,7 +18,8 @@ use std::rc::Rc;
 use rune::{ScrollSpec, TextEdit};
 
 use super::column_mapping_row::{
-    target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm, TransferColumnMapping,
+    target_options, ColumnMappingPatch, ColumnMappingRow, ColumnMappingRowVm, TargetOption,
+    TransferColumnMapping,
 };
 use super::transfer_mapping_view::{
     auto_match_column_mappings, clear_unmapped_column_mappings, normalize_column_mappings,
@@ -126,7 +127,13 @@ impl ColumnMappingEditorState {
     /// outside the normalized rows (defensive: the shell skips it).
     pub fn row_vm(&self, index: usize) -> Option<ColumnMappingRowVm> {
         let mappings = self.mappings();
-        Some(self.row_vm_for(index, mappings.get(index)?, true))
+        let mapping = mappings.get(index)?;
+        let options = target_options(
+            self.table.target_columns.as_deref().unwrap_or_default(),
+            &mapping.target_column,
+            t("transfer.mapping.pickTargetColumn"),
+        );
+        Some(self.row_vm_for(index, mapping, options))
     }
 
     /// The frame already owns the normalized list. Project only this row;
@@ -135,7 +142,7 @@ impl ColumnMappingEditorState {
         &self,
         index: usize,
         mapping: &TransferColumnMapping,
-        include_target_options: bool,
+        target_options: Vec<TargetOption>,
     ) -> ColumnMappingRowVm {
         let table = &self.table;
         ColumnMappingRowVm {
@@ -148,15 +155,7 @@ impl ColumnMappingEditorState {
                 .get(&mapping.source_column)
                 .cloned(),
             type_text_updates_live: false,
-            target_options: if include_target_options {
-                target_options(
-                    table.target_columns.as_deref().unwrap_or_default(),
-                    &mapping.target_column,
-                    t("transfer.mapping.pickTargetColumn"),
-                )
-            } else {
-                Vec::new()
-            },
+            target_options,
             target_select_open: self
                 .rows
                 .get(index)
@@ -390,6 +389,16 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
         mappings: &[TransferColumnMapping],
     ) -> El {
         let state = self.state;
+        let columns = state.table.target_columns.as_deref().unwrap_or_default();
+        let pick_label = t("transfer.mapping.pickTargetColumn");
+        let has_empty = columns.iter().any(String::is_empty);
+        // Preserve the Select debug uniqueness diagnostic for malformed
+        // catalogs even while closed; valid rows need only their caption.
+        let malformed_labels = cfg!(debug_assertions) && !state.table.create_new && {
+            let labels: std::collections::BTreeSet<_> =
+                columns.iter().map(String::as_str).collect();
+            labels.len() != columns.len() || (!has_empty && labels.contains(pick_label))
+        };
         let mut list = crate::ui::layout::flexible_column("data-transfer-column-rows")
             .flex_height()
             .scroll(ScrollSpec::default());
@@ -397,8 +406,29 @@ impl<'a, S: 'static> ColumnMappingEditor<'a, S> {
             let Some(host) = state.rows.get(index) else {
                 continue;
             };
-            // A create-new row renders a text input, not a target select.
-            let mut vm = state.row_vm_for(index, mapping, !state.table.create_new);
+            // A closed target select only opens on input; it never steps
+            // through its choices while closed. The opening frame restores
+            // every option in the original order and with the original IDs.
+            let current = mapping.target_column.as_str();
+            let options = if state.table.create_new {
+                Vec::new()
+            } else if host.target_select_open
+                || malformed_labels
+                || (cfg!(debug_assertions)
+                    && !has_empty
+                    && !current.is_empty()
+                    && current == pick_label)
+            {
+                target_options(columns, current, pick_label)
+            } else {
+                let label = if current.is_empty() && !has_empty {
+                    pick_label
+                } else {
+                    current
+                };
+                vec![TargetOption::new(current, label)]
+            };
+            let mut vm = state.row_vm_for(index, mapping, options);
             let row_key = format!("data-transfer-column-row-{}", mapping.source_column);
             let row_source = mapping.source_column.clone();
             vm.type_text_updates_live = true;
