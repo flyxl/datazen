@@ -20,7 +20,13 @@ use crate::types::{BoundSqlStatement, DriverError, PaginationSyntax, SqlLiteralD
 /// and a dialect that needs a different binary literal syntax overrides that
 /// method instead of borrowing this helper.
 fn bytes_to_hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut hex = String::with_capacity(bytes.len().saturating_mul(2));
+    for &byte in bytes {
+        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        hex.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    hex
 }
 
 fn utf16le_to_hex(text: &str) -> String {
@@ -354,6 +360,24 @@ mod tests {
         assert_eq!(
             format_sql_literal_for_dialect(&value, SqlLiteralDialect::SqlServer).unwrap(),
             format!("CONVERT(nvarchar(max), 0x{})", utf16le_to_hex(text))
+        );
+    }
+
+    #[test]
+    fn lowercase_hex_preserves_every_byte_and_utf16_surrogates() {
+        let bytes: Vec<_> = (u8::MIN..=u8::MAX).collect();
+        assert!(bytes_to_hex(&[]).is_empty());
+        assert_eq!(
+            bytes_to_hex(&bytes),
+            bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        );
+        assert_eq!(
+            format_sql_literal_for_dialect(
+                &Some(Value::String("雪\0😀'\\".into())),
+                SqlLiteralDialect::SqlServer,
+            )
+            .expect("SQL Server text literal"),
+            "CONVERT(nvarchar(max), 0xea9600003dd800de27005c00)",
         );
     }
 
