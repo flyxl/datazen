@@ -2,6 +2,8 @@ mod ai_preview;
 mod binary_edits;
 mod cell_text;
 mod column_geometry;
+#[cfg(test)]
+mod commit_batch_tests;
 mod detail_selection;
 mod display;
 pub(super) mod find;
@@ -1165,7 +1167,7 @@ impl DataGrid {
         }
         let mut staged: Vec<_> = self.edits.iter().collect();
         staged.sort_by_key(|(&cell, _)| cell);
-        let mut rows: Vec<_> = self.deleted_rows.values().cloned().collect();
+        let mut rows = self.deleted_rows.clone();
         let mut requires_typed_page = false;
         for (&(row, col), value) in staged {
             if self.deleted_rows.contains_key(&row) {
@@ -1190,48 +1192,42 @@ impl DataGrid {
         if rows.is_empty() {
             return None;
         }
-        rows.sort_by_key(|row| row.index);
         Some(datazen_ui_api::CellEditBatch {
             table,
             page: self.page,
             page_size: self.page_size,
             sort: self.sort_name(),
             filter: None,
-            rows,
+            rows: rows.into_values().collect(),
             requires_typed_page,
         })
     }
 
     fn row_edit_entry<'a>(
         &self,
-        rows: &'a mut Vec<datazen_ui_api::RowEdit>,
+        rows: &'a mut BTreeMap<u32, datazen_ui_api::RowEdit>,
         row: u32,
     ) -> &'a mut datazen_ui_api::RowEdit {
-        let at = match rows.iter().position(|edit| edit.index == row) {
-            Some(at) => at,
-            None => {
-                let identity = self
-                    .pk
-                    .iter()
-                    .map(|name| {
-                        let value = self
-                            .column_index(name)
-                            .map(|index| self.original(row, index))
-                            .unwrap_or_default();
-                        (name.clone(), value)
-                    })
-                    .collect();
-                rows.push(datazen_ui_api::RowEdit {
-                    index: row,
-                    identity,
-                    changes: Vec::new(),
-                    delete_originals: None,
-                    binary_changes: Vec::new(),
-                });
-                rows.len() - 1
+        rows.entry(row).or_insert_with(|| {
+            let identity = self
+                .pk
+                .iter()
+                .map(|name| {
+                    let value = self
+                        .column_index(name)
+                        .map(|index| self.original(row, index))
+                        .unwrap_or_default();
+                    (name.clone(), value)
+                })
+                .collect();
+            datazen_ui_api::RowEdit {
+                index: row,
+                identity,
+                changes: Vec::new(),
+                delete_originals: None,
+                binary_changes: Vec::new(),
             }
-        };
-        &mut rows[at]
+        })
     }
 
     /// Paste TSV with the focus cell as the top-left. Cells outside the grid are dropped.

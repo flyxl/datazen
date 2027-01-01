@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn loaded(size: u32) -> DataGrid {
+pub(super) fn loaded(size: u32) -> DataGrid {
     use NativeCellCopyKind::{BinaryPreview, Null, Text, Unsupported};
     let rows = (0..size)
         .map(|row| {
@@ -64,7 +64,7 @@ fn loaded(size: u32) -> DataGrid {
     grid
 }
 
-fn staged(size: u32) -> DataGrid {
+pub(super) fn staged(size: u32) -> DataGrid {
     let mut grid = loaded(size);
     for row in 0..size {
         let value = match row % 4 {
@@ -103,7 +103,7 @@ fn legacy_dirty(grid: &DataGrid) -> u32 {
 }
 
 fn legacy_display(grid: &DataGrid) -> Option<PendingDisplayCounts> {
-    let batch = grid.commit_batch()?;
+    let batch = grid.legacy_commit_batch()?;
     Some(PendingDisplayCounts {
         delete_rows: batch
             .rows
@@ -180,7 +180,7 @@ fn pending_display_agrees_when_batch_is_empty_or_invalid() {
     assert!(grid.pending_display_counts().is_none());
 }
 
-fn median(mut run: impl FnMut()) -> Duration {
+pub(super) fn median(mut run: impl FnMut()) -> Duration {
     let mut samples = [Duration::ZERO; 7];
     for sample in &mut samples {
         let start = Instant::now();
