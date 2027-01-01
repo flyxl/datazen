@@ -17,6 +17,7 @@ const session = {
   connectionId: profile.connectionId,
   configRevision: '22',
   contextRevision: '5',
+  observedContext: { namespace },
   handle: { dbSessionId: 'session-a', runtimeEpoch: 'epoch-a' },
   owner: { kind: 'editor', clientInstanceId: 'client-a', editorSessionId: 'editor-a' },
 };
@@ -26,7 +27,16 @@ const wireQuery =
 const wireRead =
   '{"context":{"dbSessionId":"session-a","connectionId":"profile-a"},"filters":[{"value":9223372036854775807}]}';
 
-function setup(failure?: 'stale' | 'artifactIndex' | 'table401') {
+function queryRequest(sql: string, generation = 12, dbSessionId = 'session-a', database = 'main') {
+  return [generation, dbSessionId, database, sql];
+}
+
+function setup(failure?: 'stale' | 'artifactIndex' | 'table401' | 'delayQuery') {
+  let cancelled = false;
+  let admit = () => {};
+  const admission = new Promise<void>((resolve) => {
+    admit = resolve;
+  });
   const commands: string[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input).replace('/api/v1', '');
@@ -36,7 +46,10 @@ function setup(failure?: 'stale' | 'artifactIndex' | 'table401') {
     }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
     if (path === '/connections') return Response.json([profile]);
-    if (path === '/submission-tokens') return Response.json({ idempotencyKey: 'issued-token' });
+    if (path === '/submission-tokens') {
+      if (body.operation === 'cancelExecution') expect(body.handle).toEqual(session.handle);
+      return Response.json({ idempotencyKey: 'issued-token' });
+    }
     if (path === '/sessions' && init?.method === 'POST') {
       expect(body.initialTarget).toEqual({ connectionId: 'profile-a', namespace, object: null });
       return Response.json({
@@ -56,14 +69,30 @@ function setup(failure?: 'stale' | 'artifactIndex' | 'table401') {
       } else {
         expect(body.expectedContextRevision).toBe('5');
         expect(body.call.input.readOnly).toBe(true);
+        expect(body.call.input.database).toBe('main');
+        if (failure === 'delayQuery') await admission;
       }
       return Response.json({ executionId: command, state: 'queued' }, { status: 202 });
+    }
+    if (path === '/executions/query/cancel') {
+      expect(body.submissionToken.idempotencyKey).toBe('issued-token');
+      cancelled = true;
+      return Response.json({
+        executionId: 'query',
+        state: 'cancelRequested',
+        disposition: 'requested',
+      });
     }
     if (path.startsWith('/executions/')) {
       const executionId = path.slice('/executions/'.length);
       return Response.json({
         executionId,
-        state: 'succeeded',
+        state:
+          executionId === 'query' && failure === 'delayQuery'
+            ? cancelled
+              ? 'cancelled'
+              : 'running'
+            : 'succeeded',
         artifactIds: [executionId],
         resultCompleteness: 'complete',
       });
@@ -110,6 +139,7 @@ function setup(failure?: 'stale' | 'artifactIndex' | 'table401') {
     dispatch: createRuneDispatch(client, 'client-a', transport.readTableDataJson),
     fetcher,
     commands,
+    admit,
   };
 }
 
@@ -119,7 +149,7 @@ describe('Rune Web data adapter', () => {
     expect(await dispatch('listConnections', '')).toContain('"id":"profile-a"');
     expect(await dispatch('openConnection', 'profile-a')).toContain('"dbSessionId":"session-a"');
     expect(await dispatch('readTable', wireRead)).toBe(wirePage);
-    const result = await dispatch('runQuery', 'SELECT 9223372036854775807');
+    const result = await dispatch('runQuery', queryRequest('SELECT 9223372036854775807'));
     const { chunks } = result as { chunks: Uint8Array[] };
     expect(chunks).toEqual([new TextEncoder().encode(wireQuery)]);
     expect(commands).toEqual(['list_databases', 'list_catalog', 'query']);
@@ -144,9 +174,44 @@ describe('Rune Web data adapter', () => {
   it('refuses a missing finalized chunk index and keeps server errors sanitized', async () => {
     const artifact = setup('artifactIndex').dispatch;
     await artifact('openConnection', 'profile-a');
-    await expect(artifact('runQuery', 'SELECT 1')).rejects.toThrow('complete result index');
+    await expect(artifact('runQuery', queryRequest('SELECT 1'))).resolves.toEqual({
+      state: 'succeeded',
+      artifactUnavailable: true,
+    });
     const table = setup('table401').dispatch;
     await table('openConnection', 'profile-a');
     await expect(table('readTable', wireRead)).rejects.toThrow('Sign in to DataZen Server');
+  });
+
+  it('stops the exact pending generation out of band, without resubmitting SQL', async () => {
+    const { dispatch, fetcher, admit, commands } = setup('delayQuery');
+    await dispatch('openConnection', 'profile-a');
+    const run = dispatch('runQuery', queryRequest('SELECT 1', 14));
+    await vi.waitFor(() => expect(commands).toContain('query'));
+    const before = fetcher.mock.calls.length;
+    await expect(dispatch('stopQuery', 13)).resolves.toBe(false);
+    expect(fetcher.mock.calls).toHaveLength(before);
+    const first = dispatch('stopQuery', 14);
+    const repeated = dispatch('stopQuery', 14);
+    admit();
+    await expect(first).resolves.toBe(true);
+    await expect(repeated).resolves.toBe(true);
+    await expect(run).resolves.toEqual({ state: 'cancelled' });
+    expect(commands.filter((c) => c === 'query')).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/cancel'))).toHaveLength(1);
+    await expect(dispatch('stopQuery', 14)).resolves.toBe(false);
+  });
+
+  it('refuses a command bound to another database or lease before a network request', async () => {
+    const { dispatch, fetcher } = setup();
+    await dispatch('openConnection', 'profile-a');
+    const before = fetcher.mock.calls.length;
+    await expect(dispatch('runQuery', queryRequest('SELECT 1', 15, 'wrong'))).rejects.toThrow(
+      'session changed',
+    );
+    await expect(
+      dispatch('runQuery', queryRequest('SELECT 1', 15, 'session-a', 'other')),
+    ).rejects.toThrow('session changed');
+    expect(fetcher.mock.calls).toHaveLength(before);
   });
 });

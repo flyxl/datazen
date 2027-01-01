@@ -1,11 +1,12 @@
 //! Browser jobs for the shared Rune connection list, workspace and query editor.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
-    FilterCondition, NativeQueryPage, NativeStructureTarget, QueryExecutionStats, TablePage,
+    FilterCondition, NativeQueryDatabase, NativeQueryPage, NativeStructureTarget,
+    QueryExecutionStats, TablePage,
 };
 use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use serde::Deserialize;
@@ -26,6 +27,7 @@ struct Mailbox {
     deliveries: RefCell<Vec<AdapterDelivery>>,
     app: OnceCell<rune::AppHandle<AppState>>,
     tables: RefCell<Option<TableSession>>,
+    running: Cell<Option<u32>>,
 }
 
 struct WebAdapter {
@@ -47,7 +49,7 @@ impl WebAdapter {
         let dispatch = self.dispatch.clone();
         let mailbox = self.mailbox.clone();
         spawn_local(async move {
-            let result = call(&dispatch, operation, &argument).await;
+            let result = call(&dispatch, operation, &argument.into()).await;
             if let Some(delivery) = deliver(result) {
                 mailbox.push(delivery);
             }
@@ -102,9 +104,9 @@ impl Mailbox {
     }
 }
 
-async fn call(dispatch: &Function, operation: &str, argument: &str) -> Result<JsValue, String> {
+async fn call(dispatch: &Function, operation: &str, argument: &JsValue) -> Result<JsValue, String> {
     let promise = dispatch
-        .call2(&JsValue::UNDEFINED, &operation.into(), &argument.into())
+        .call2(&JsValue::UNDEFINED, &operation.into(), argument)
         .map_err(browser_error)?;
     JsFuture::from(Promise::resolve(&promise))
         .await
@@ -124,7 +126,7 @@ fn browser_error(value: JsValue) -> String {
         .unwrap_or_else(|| "The browser request failed.".into())
 }
 
-datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort);
+datazen_ui_api::default_desktop_ports!(WebAdapter, except ApplicationPort, QueryPort);
 
 impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     fn supports_rune_web_tool_tabs(&self) -> bool {
@@ -169,6 +171,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
 
     fn release_workspace_session(&mut self) {
         self.mailbox.tables.borrow_mut().take();
+        self.mailbox.running.set(None);
         self.enqueue("closeSession", String::new(), |_| None);
     }
 }
@@ -187,6 +190,98 @@ impl datazen_ui_api::ports::TablePort for WebAdapter {
 
     fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
         Err(UNAVAILABLE.into())
+    }
+}
+
+impl datazen_ui_api::ports::QueryPort for WebAdapter {
+    fn supports_native_query_stop(&self) -> bool {
+        true
+    }
+
+    fn native_from_catalog_target(&self) -> Option<NativeQueryDatabase> {
+        self.mailbox.tables.borrow().as_ref()?.query_target()
+    }
+
+    fn begin_owned_native_query(
+        &mut self,
+        _tab: u32,
+        generation: u32,
+        sql: String,
+        target: NativeQueryDatabase,
+        attachment: Option<datazen_ui_api::native_navigator_objects::Attachment>,
+        script: bool,
+    ) -> bool {
+        if script || attachment.is_some() || self.mailbox.running.get().is_some() {
+            return false;
+        }
+        let tables = self.mailbox.tables.borrow();
+        let Some(session) = tables
+            .as_ref()
+            .and_then(|tables| tables.query_binding(&target))
+        else {
+            return false;
+        };
+        let argument = Array::of4(
+            &generation.into(),
+            &session.into(),
+            &target.database.into(),
+            &sql.into(),
+        );
+        let dispatch = self.dispatch.clone();
+        let mailbox = self.mailbox.clone();
+        mailbox.running.set(Some(generation));
+        spawn_local(async move {
+            let response = call(&dispatch, "runQuery", &argument).await;
+            if mailbox.running.get() != Some(generation) {
+                return;
+            }
+            mailbox.running.set(None);
+            let result = response.and_then(|reply| {
+                let state = query_field(&reply, "state")?.as_string();
+                if !matches!(state.as_deref(), Some("succeeded" | "failed" | "cancelled")) {
+                    return Err(INVALID_RESULT.into());
+                }
+                mailbox.push(AdapterDelivery::QueryTerminal { generation });
+                match state.as_deref() {
+                    Some("failed") => Err("Query failed on DataZen Server.".into()),
+                    Some("cancelled") => Err("Query cancelled.".into()),
+                    _ if query_field(&reply, "artifactUnavailable")?.as_bool() == Some(true) => {
+                        Err("The server result could not be read.".into())
+                    }
+                    _ => decode_query(reply),
+                }
+            });
+            let (page, execution_stats) = match result {
+                Ok((page, stats)) => (Ok(page), Some(stats)),
+                Err(error) => (Err(error), None),
+            };
+            mailbox.push(AdapterDelivery::QueryPage {
+                generation,
+                page,
+                execution_stats,
+                artifact: None,
+                published: None,
+                native_block_reason: None,
+            });
+        });
+        true
+    }
+
+    fn request_native_query_stop(&mut self, generation: u32) -> bool {
+        if self.mailbox.running.get() != Some(generation) {
+            return false;
+        }
+        let dispatch = self.dispatch.clone();
+        let mailbox = self.mailbox.clone();
+        spawn_local(async move {
+            let accepted = call(&dispatch, "stopQuery", &generation.into()).await;
+            if accepted.ok().and_then(|value| value.as_bool()) != Some(true)
+                && mailbox.running.get() == Some(generation)
+            {
+                mailbox.push(AdapterDelivery::QueryStopRejected { generation });
+            }
+        });
+        true
     }
 }
 
@@ -266,23 +361,6 @@ impl DesktopAdapter for WebAdapter {
                     structured,
                     value_search.is_some(),
                 );
-            }
-            AdapterJob::RunQuery { generation, sql } => {
-                self.enqueue("runQuery", sql, move |result| {
-                    let result = result.and_then(decode_query);
-                    let (page, execution_stats) = match result {
-                        Ok((page, stats)) => (Ok(page), Some(stats)),
-                        Err(error) => (Err(error), None),
-                    };
-                    Some(AdapterDelivery::QueryPage {
-                        generation,
-                        page,
-                        execution_stats,
-                        artifact: None,
-                        published: None,
-                        native_block_reason: None,
-                    })
-                });
             }
             _ => return false,
         }

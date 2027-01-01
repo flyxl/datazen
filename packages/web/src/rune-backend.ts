@@ -4,6 +4,7 @@ import {
   toId,
   type BackendClient,
   type CommandCall,
+  type ExecutionReceipt,
   type ExecutionView,
   type NamespaceTarget,
   type ProfileView,
@@ -13,7 +14,29 @@ import {
 const RESULT_ROWS = 1000;
 const EXECUTION_TIMEOUT_MS = 60_000;
 
-export type RuneDispatch = (operation: string, argument: string) => Promise<unknown>;
+export type RuneDispatch = (operation: string, argument: unknown) => Promise<unknown>;
+
+interface RunningQuery {
+  generation: number;
+  session: SessionView;
+  receipt: Promise<ExecutionReceipt>;
+  stop?: Promise<boolean>;
+}
+
+function isCounter(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 0xffff_ffff
+  );
+}
+
+function stringArgument(value: unknown): string {
+  if (typeof value === 'string') return value;
+  throw new Error('Invalid Rune Web request.');
+}
+
+function databaseOf(session: SessionView): string | null {
+  return session.observedContext.namespace.database;
+}
 
 type RawTableRead = (request: string) => Promise<string>;
 
@@ -22,10 +45,8 @@ async function waitForExecution(client: BackendClient, id: ExecutionView['execut
   do {
     const view = await client.getExecution(id);
     if (view.executionId !== id) throw new Error('Execution identity mismatch.');
-    if (view.state === 'succeeded') return view;
-    if (view.state === 'failed' || view.state === 'cancelled') {
-      throw new Error(`Query ${view.state} (${view.errorCode ?? 'outcome unavailable'}).`);
-    }
+    if (view.state === 'succeeded' || view.state === 'failed' || view.state === 'cancelled')
+      return view;
     await new Promise<void>((resolve) => setTimeout(resolve, 200));
   } while (performance.now() < deadline);
   throw new Error('The server did not confirm a query result within 60 seconds.');
@@ -73,6 +94,7 @@ async function readCatalogCommand(
     token,
   );
   const execution = await waitForExecution(client, receipt.executionId);
+  if (execution.state !== 'succeeded') throw new Error('The database catalog could not be read.');
   if (execution.resultCompleteness === 'truncated')
     throw new Error('The database catalog was incomplete.');
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -123,6 +145,7 @@ export function createRuneDispatch(
 ): RuneDispatch {
   let active: SessionView | undefined;
   let tail: Promise<unknown> = Promise.resolve();
+  let running: RunningQuery | undefined;
 
   async function close(session: SessionView) {
     try {
@@ -132,7 +155,103 @@ export function createRuneDispatch(
     }
   }
 
-  async function dispatch(operation: string, argument: string): Promise<unknown> {
+  async function runQuery(argument: unknown): Promise<unknown> {
+    if (!active) throw new Error('Open a connection before running a query.');
+    if (running) throw new Error('A query is still running.');
+    if (!Array.isArray(argument) || argument.length !== 4)
+      throw new Error('Invalid Rune Web query request.');
+    const [generation, dbSessionId, database, sql] = argument;
+    if (
+      !isCounter(generation) ||
+      typeof database !== 'string' ||
+      !database ||
+      typeof sql !== 'string' ||
+      !sql.trim()
+    )
+      throw new Error('Invalid Rune Web query request.');
+    const opened = active;
+    if (dbSessionId !== opened.handle.dbSessionId || database !== databaseOf(opened))
+      throw new Error('The selected query session changed. Reopen the query.');
+    const started = performance.now();
+    const receipt = (async () => {
+      const current = await client.getSession(opened.handle);
+      if (
+        active !== opened ||
+        current.connectionId !== opened.connectionId ||
+        current.configRevision !== opened.configRevision ||
+        current.handle.dbSessionId !== dbSessionId ||
+        current.handle.runtimeEpoch !== opened.handle.runtimeEpoch ||
+        databaseOf(current) !== database
+      )
+        throw new Error('The selected query session changed. Reopen the query.');
+      const token = await client.issueSubmissionToken('executeInSession', current.handle, {
+        connectionId: current.connectionId,
+        owner: current.owner,
+      });
+      if (active !== opened)
+        throw new Error('The selected query session changed. Reopen the query.');
+      return client.executeInSession(
+        {
+          handle: current.handle,
+          expectedContextRevision: current.contextRevision,
+          call: { command: 'query', input: { sql, database, readOnly: true, limit: RESULT_ROWS } },
+          idempotencyKey: token.idempotencyKey,
+        },
+        token,
+      );
+    })();
+    const query = { generation, session: opened, receipt };
+    running = query;
+    try {
+      const accepted = await receipt;
+      const execution = await waitForExecution(client, accepted.executionId);
+      if (active !== opened)
+        throw new Error('The selected query session changed. Reopen the query.');
+      if (execution.state !== 'succeeded') return { state: execution.state };
+      const chunks: Uint8Array[] = [];
+      try {
+        for await (const bytes of readChunks(client, execution)) chunks.push(bytes);
+      } catch {
+        // SQL was observed terminal even if the artifact could not be read.
+        return { state: 'succeeded', artifactUnavailable: true };
+      }
+      if (active !== opened)
+        throw new Error('The selected query session changed. Reopen the query.');
+      return {
+        state: execution.state,
+        chunks,
+        truncated: execution.resultCompleteness === 'truncated',
+        limit: RESULT_ROWS,
+        elapsedMs: Math.round(performance.now() - started),
+      };
+    } finally {
+      if (running === query) running = undefined;
+    }
+  }
+
+  async function stopQuery(generation: unknown): Promise<boolean> {
+    const query = running;
+    if (!query || query.generation !== generation) return false;
+    if (query.stop) return query.stop;
+    const stopping = (async () => {
+      const { executionId } = await query.receipt;
+      const { handle, owner, connectionId } = query.session;
+      const token = await client.issueSubmissionToken('cancelExecution', handle, {
+        owner,
+        connectionId,
+      });
+      const result = await client.cancelExecution(executionId, token);
+      return result.executionId === executionId && result.disposition !== 'unsupported';
+    })();
+    query.stop = stopping;
+    try {
+      return await stopping;
+    } finally {
+      delete query.stop;
+    }
+  }
+
+  async function dispatch(operation: string, argument: unknown): Promise<unknown> {
     switch (operation) {
       case 'listConnections': {
         const profiles = await client.listConnections();
@@ -149,9 +268,10 @@ export function createRuneDispatch(
         );
       }
       case 'openConnection': {
+        const connectionId = stringArgument(argument);
         const profiles = await client.listConnections();
         const profile = profiles.find(
-          (candidate) => candidate.enabled && candidate.connectionId === argument,
+          (candidate) => candidate.enabled && candidate.connectionId === connectionId,
         );
         if (!profile)
           throw new Error('The selected connection is unavailable. Refresh the connection list.');
@@ -193,11 +313,16 @@ export function createRuneDispatch(
         const previous = active;
         active = session;
         if (previous) await close(previous);
-        return JSON.stringify({ dbSessionId: session.handle.dbSessionId, catalogs });
+        return JSON.stringify({
+          dbSessionId: session.handle.dbSessionId,
+          defaultDatabase: databaseOf(session),
+          catalogs,
+        });
       }
       case 'readTable': {
         if (!active) throw new Error('Open a connection before reading a table.');
-        const request = JSON.parse(argument) as {
+        const body = stringArgument(argument);
+        const request = JSON.parse(body) as {
           context?: { connectionId?: unknown; dbSessionId?: unknown };
         };
         if (
@@ -207,38 +332,7 @@ export function createRuneDispatch(
           throw new Error('The selected table connection changed. Reopen the table.');
         }
         // Use the original JSON bytes, not the JS-parsed copy, for arbitrary i64 filters.
-        return readTableData(argument);
-      }
-      case 'runQuery': {
-        if (!active) throw new Error('Open a connection before running a query.');
-        // Refresh the revision before each execution. A query can update observed context.
-        const session = await client.getSession(active.handle);
-        const token = await client.issueSubmissionToken('executeInSession', session.handle, {
-          connectionId: session.connectionId,
-          owner: session.owner,
-        });
-        const started = performance.now();
-        const receipt = await client.executeInSession(
-          {
-            handle: session.handle,
-            expectedContextRevision: session.contextRevision,
-            call: {
-              command: 'query',
-              input: { sql: argument, readOnly: true, limit: RESULT_ROWS },
-            },
-            idempotencyKey: token.idempotencyKey,
-          },
-          token,
-        );
-        const execution = await waitForExecution(client, receipt.executionId);
-        const chunks: Uint8Array[] = [];
-        for await (const bytes of readChunks(client, execution)) chunks.push(bytes);
-        return {
-          chunks,
-          truncated: execution.resultCompleteness === 'truncated',
-          limit: RESULT_ROWS,
-          elapsedMs: Math.round(performance.now() - started),
-        };
+        return readTableData(body);
       }
       case 'closeSession': {
         const previous = active;
@@ -252,8 +346,14 @@ export function createRuneDispatch(
   }
 
   return (operation, argument) => {
-    const next = tail.then(() => dispatch(operation, argument));
-    tail = next.catch(() => undefined);
+    const next =
+      operation === 'runQuery'
+        ? runQuery(argument)
+        : operation === 'stopQuery'
+          ? stopQuery(argument)
+          : tail.then(() => dispatch(operation, argument));
+    // The workspace queue must not delay an active query's Stop request.
+    if (operation !== 'runQuery' && operation !== 'stopQuery') tail = next.catch(() => undefined);
     return next.catch((error: unknown) => {
       if (error instanceof ApiError) {
         // Use the stable error code. Server/driver diagnostics can contain private details.

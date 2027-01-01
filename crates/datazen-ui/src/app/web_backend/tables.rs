@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
     types::CountStrategy, Catalog, ColumnFilter, ColumnSort, DatabaseNode, FilterCondition,
-    FilterOperator, NativeCellCopyKind, NativeStructureTarget, NativeTablePage,
-    NativeTableRowCount, PagingMode, RelationRef, SchemaNode, SortCondition, TableDataResult,
-    TablePage, TableType,
+    FilterOperator, NativeCellCopyKind, NativeQueryDatabase, NativeStructureTarget,
+    NativeTablePage, NativeTableRowCount, PagingMode, RelationRef, SchemaNode, SortCondition,
+    TableDataResult, TablePage, TableType,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +18,7 @@ const STALE: &str = "The selected table connection changed. Reopen the table.";
 #[serde(rename_all = "camelCase")]
 struct ConnectionReply {
     db_session_id: String,
+    default_database: Option<String>,
     catalogs: Vec<DatabaseReply>,
 }
 
@@ -40,6 +41,7 @@ pub(super) struct TableSession {
     connection: String,
     generation: u32,
     db_session_id: String,
+    default_database: Option<String>,
     driver_type: String,
     relations: Vec<RelationRef>,
 }
@@ -63,6 +65,7 @@ impl TableSession {
             connection,
             generation,
             db_session_id: reply.db_session_id,
+            default_database: reply.default_database,
             driver_type,
             relations: Vec::new(),
         };
@@ -129,6 +132,21 @@ impl TableSession {
             });
         }
         Ok((tables, catalog))
+    }
+
+    pub(super) fn query_target(&self) -> Option<NativeQueryDatabase> {
+        self.default_database
+            .as_ref()
+            .map(|database| NativeQueryDatabase {
+                connection_id: self.connection.clone(),
+                database: database.clone(),
+            })
+    }
+
+    pub(super) fn query_binding(&self, target: &NativeQueryDatabase) -> Option<&str> {
+        (target.connection_id == self.connection
+            && self.default_database.as_ref() == Some(&target.database))
+        .then_some(self.db_session_id.as_str())
     }
 
     pub(super) fn encode_read(
@@ -328,6 +346,7 @@ mod tests {
         let (lease, catalog) = TableSession::parse(
             &json!({
                 "dbSessionId": "session-42",
+                "defaultDatabase": "d",
                 "catalogs": [{"database":"d", "schemas":["a.b", "public"], "relations":[
                     {"ref":{"database":"d","schema":"a.b","name":"t.with.dot"},"kind":"table"},
                     {"ref":{"database":"d","schema":"public","name":"t.with.dot"},"kind":"view"},
@@ -341,6 +360,10 @@ mod tests {
         )
         .expect("valid catalog");
         assert_eq!(catalog.databases[0].schemas[1].views, ["t.with.dot"]);
+        let mut query = lease.query_target().expect("session database");
+        assert_eq!(lease.query_binding(&query), Some("session-42"));
+        query.database = "other".into();
+        assert_eq!(lease.query_binding(&query), None);
         assert!(lease.encode_read(&read(1), None, Vec::new()).is_err());
         let mut target = NativeStructureTarget {
             connection: "connection-17".into(),
