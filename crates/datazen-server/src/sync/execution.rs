@@ -27,10 +27,9 @@ use serde::Deserialize;
 use datazen::execution::EffectOutcome;
 use datazen::history::{MigrationProfileRef, MigrationRunRecord};
 use datazen::jobs::domain::job::{
-    JobDefinition, JobDetails, JobRecoveryRequest, JobRecoveryResult, JobRecoveryTarget,
-    JobRecoveryVerdict, JobRecoveryVerification, JobState, JobView,
+    JobDefinition, JobDetails, JobRecoveryResult, JobRecoveryVerdict, JobState, JobView,
 };
-use datazen::jobs::{EndpointRef, JobHost, JobRecoveryVerifier};
+use datazen::jobs::{EndpointRef, JobHost};
 use datazen::migration::data_sync::artifact_view::comparison_from_artifact;
 use datazen::migration::data_sync::comparison_store::{ComparisonStorage, ComparisonTableMetadata};
 use datazen::migration::data_sync::job::body::{
@@ -42,8 +41,8 @@ use datazen::migration::data_sync::plan_store::{
     self as plans, StoredSyncPlan, SyncPlanIssue, SyncPlanRepository, SyncRunRequest,
 };
 use datazen::migration::data_sync::{
-    api, classify_tables, require_data_sync_family, DataSyncExecutionResponse, Endpoint,
-    ExecutionResult, SyncOptions, SyncSourceFilter, TableMapping, TableResult,
+    api, require_data_sync_family, DataSyncExecutionResponse, Endpoint, ExecutionResult,
+    SyncOptions, SyncSourceFilter, TableMapping, TableResult,
 };
 use datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 use datazen::services::migration_endpoint::EndpointIdentity;
@@ -67,6 +66,8 @@ use super::sessions::{
     scoped_identity,
 };
 
+mod inspection;
+mod recovery;
 mod sql_preview;
 
 /// One worker identity for the whole server form: the accepting request owns
@@ -229,218 +230,6 @@ impl SyncExecution {
             sync_profiles,
             tasks,
         }
-    }
-
-    // ── inspect / revalidate ────────────────────────────────────────────
-
-    /// `inspectDataSync`：一对会话的表映射与硬门闸（无行比较）。桌面
-    /// `inspect::run_inspect` 逐字对齐——分类之后的收尾投影在共享层
-    /// `finalize_inspect_results`。
-    pub async fn inspect(
-        &self,
-        ctx: &RequestContext,
-        request: &SyncInspectRequest,
-    ) -> Result<Vec<TableResult>, SyncExecutionError> {
-        self.inspect_sessions(
-            ctx,
-            &request.source_db_session_id,
-            &request.target_db_session_id,
-            request.source_database.as_deref(),
-            request.target_database.as_deref(),
-            request.source_schema.as_deref(),
-            request.target_schema.as_deref(),
-            request.tables.as_deref().unwrap_or(&[]),
-        )
-        .await
-    }
-
-    /// `revalidateDataSync`：重跑 inspect 门闸，返回过期表投影（结构/主键
-    /// 漂移的表名）。
-    pub async fn revalidate(
-        &self,
-        ctx: &RequestContext,
-        request: &SyncRevalidateRequest,
-    ) -> Result<serde_json::Value, SyncExecutionError> {
-        let inspected = self
-            .inspect_sessions(
-                ctx,
-                &request.source_db_session_id,
-                &request.target_db_session_id,
-                request.source_database.as_deref(),
-                request.target_database.as_deref(),
-                request.source_schema.as_deref(),
-                request.target_schema.as_deref(),
-                &[],
-            )
-            .await?;
-        Ok(api::revalidation_report(
-            request.tables.clone().unwrap_or_default(),
-            inspected,
-        ))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn inspect_sessions(
-        &self,
-        ctx: &RequestContext,
-        source_db_session_id: &str,
-        target_db_session_id: &str,
-        source_database: Option<&str>,
-        target_database: Option<&str>,
-        source_schema: Option<&str>,
-        target_schema: Option<&str>,
-        mappings: &[TableMapping],
-    ) -> Result<Vec<TableResult>, SyncExecutionError> {
-        let source = self
-            .endpoints
-            .resolve(
-                ctx,
-                source_db_session_id,
-                datazen::execution::application::LivePurpose::Inspection,
-            )
-            .await
-            .map_err(endpoint_unavailable)?;
-        let target = self
-            .endpoints
-            .resolve(
-                ctx,
-                target_db_session_id,
-                datazen::execution::application::LivePurpose::Inspection,
-            )
-            .await
-            .map_err(endpoint_unavailable)?;
-        let src_config = source.config.clone();
-        let tgt_config = target.config.clone();
-
-        require_data_sync_family(&src_config.database_type, &tgt_config.database_type)
-            .map_err(|error| SyncExecutionError::Validation(error.to_string()))?;
-
-        let src_db = api::resolve_db_name(source_database, src_config.database.as_deref());
-        let tgt_db = api::resolve_db_name(target_database, tgt_config.database.as_deref());
-
-        let source_schema = metadata_schema(
-            source.driver.as_ref(),
-            source_schema,
-            None,
-            src_config.schema.as_deref(),
-        );
-        let target_schema = metadata_schema(
-            target.driver.as_ref(),
-            target_schema,
-            None,
-            tgt_config.schema.as_deref(),
-        );
-
-        if api::is_self_sync(
-            source_db_session_id,
-            target_db_session_id,
-            &src_db,
-            &tgt_db,
-            source_schema.as_deref(),
-            target_schema.as_deref(),
-        ) {
-            return Err(SyncExecutionError::Validation(
-                "self-sync of the same database is not allowed".into(),
-            ));
-        }
-
-        let src_tables = api::filter_tables_by_schema(
-            source
-                .driver
-                .get_tables(&source.handle, &src_db, source_schema.as_deref())
-                .await
-                .map_err(|error| SyncExecutionError::Validation(error.to_string()))?,
-            source_schema.as_deref(),
-        );
-        let tgt_tables = api::filter_tables_by_schema(
-            target
-                .driver
-                .get_tables(&target.handle, &tgt_db, target_schema.as_deref())
-                .await
-                .map_err(|error| SyncExecutionError::Validation(error.to_string()))?,
-            target_schema.as_deref(),
-        );
-
-        let mut source_schemas = HashMap::new();
-        let mut source_schema_errors = HashMap::new();
-        for table in src_tables
-            .iter()
-            .filter(|t| matches!(t.table_type, datazen_driver_api::TableType::Table))
-        {
-            let table_schema = metadata_schema(
-                source.driver.as_ref(),
-                source_schema.as_deref(),
-                table.schema.as_deref(),
-                None,
-            );
-            match source
-                .driver
-                .get_table_schema(
-                    &source.handle,
-                    &table.name,
-                    &src_db,
-                    table_schema.as_deref(),
-                )
-                .await
-            {
-                Ok(schema) => {
-                    source_schemas.insert(table.name.clone(), schema);
-                }
-                Err(error) if src_config.database_type == "sqlserver" => {
-                    source_schema_errors.insert(table.name.clone(), error.to_string());
-                }
-                Err(_) => {}
-            }
-        }
-        let mut target_schemas = HashMap::new();
-        let mut target_schema_errors = HashMap::new();
-        for table in tgt_tables
-            .iter()
-            .filter(|t| matches!(t.table_type, datazen_driver_api::TableType::Table))
-        {
-            let table_schema = metadata_schema(
-                target.driver.as_ref(),
-                target_schema.as_deref(),
-                table.schema.as_deref(),
-                None,
-            );
-            match target
-                .driver
-                .get_table_schema(
-                    &target.handle,
-                    &table.name,
-                    &tgt_db,
-                    table_schema.as_deref(),
-                )
-                .await
-            {
-                Ok(schema) => {
-                    target_schemas.insert(table.name.clone(), schema);
-                }
-                Err(error) if tgt_config.database_type == "sqlserver" => {
-                    target_schema_errors.insert(table.name.clone(), error.to_string());
-                }
-                Err(_) => {}
-            }
-        }
-
-        let family = require_data_sync_family(&src_config.database_type, &tgt_config.database_type)
-            .map_err(|error| SyncExecutionError::Validation(error.to_string()))?;
-        let results = classify_tables(
-            &family,
-            &src_tables,
-            &tgt_tables,
-            mappings,
-            &source_schemas,
-            &target_schemas,
-        );
-        Ok(api::finalize_inspect_results(
-            results,
-            mappings,
-            &source_schemas,
-            &source_schema_errors,
-            &target_schema_errors,
-        ))
     }
 
     // ── compare / prepare（durable Job 受理面）────────────────────────────
@@ -1158,65 +947,6 @@ impl SyncExecution {
         self.release_task_endpoint(ctx, &source).await;
         self.release_task_endpoint(ctx, &target).await;
         result
-    }
-
-    // ── 恢复核验 ────────────────────────────────────────────────────────
-
-    /// `verifyDataSyncRecovery`：显式只读核验（受理 apply/prepare 类 Job 的
-    /// PendingVerification 态；端点重新授权 + 证据记录，永不续写）。桌面
-    /// `verify_data_sync_recovery` 同链。
-    pub async fn verify_recovery(
-        &self,
-        ctx: &RequestContext,
-        request: &SyncRecoveryRequest,
-    ) -> Result<JobDetails, SyncExecutionError> {
-        let details = self.details(ctx, &request.job_id).await?;
-        if details.job.kind != APPLY_KIND && details.job.kind != PREPARE_KIND {
-            return Err(SyncExecutionError::NotFound(
-                "Data Sync recovery candidate was not found".into(),
-            ));
-        }
-        if !details
-            .recovery
-            .as_ref()
-            .is_some_and(|recovery| recovery.verdict == JobRecoveryVerdict::PendingVerification)
-        {
-            return Err(SyncExecutionError::Validation(
-                "Data Sync job is not awaiting recovery verification".into(),
-            ));
-        }
-        let sessions = own_sessions(
-            &self.endpoints,
-            ctx,
-            &request.source_db_session_id,
-            &request.target_db_session_id,
-            &request.source_database,
-            &request.target_database,
-            request.source_schema.as_deref(),
-            request.target_schema.as_deref(),
-        )
-        .await?;
-        let verifier = Arc::new(ServerSyncRecoveryVerifier {
-            endpoints: self.endpoints.clone(),
-            ctx: ctx.clone(),
-            sessions: sessions.ids(),
-            targets: sessions.recovery_targets(),
-            kind: details.job.kind.clone(),
-        });
-        let result = AssertUnwindSafe(self.host.verify_recovery(
-            ctx,
-            JobId::new(request.job_id.clone()),
-            verifier,
-        ))
-        .catch_unwind()
-        .await;
-        release_sessions(&self.endpoints, ctx, &sessions.ids()).await;
-        match result {
-            Ok(result) => result.map_err(SyncExecutionError::from),
-            Err(_) => Err(SyncExecutionError::Storage(
-                "Data Sync recovery verification failed safely".into(),
-            )),
-        }
     }
 
     // ── 受理 / 读回基础件 ───────────────────────────────────────────────
@@ -2050,65 +1780,6 @@ fn execution_response_and_cancelled(
             DataSyncExecutionResponse::failed_before_start(message),
             false,
         ),
-    }
-}
-
-/// 恢复核验器（桌面 `DataSyncRecoveryVerifier` 同款：端点重授权 + 活会话
-/// 证据；durable 回执不含行值与 SQL，端点匹配证明不了行效果——记录证据
-/// 并要求人工比较，永不续写）。
-struct ServerSyncRecoveryVerifier {
-    endpoints: SessionEndpoints,
-    ctx: RequestContext,
-    sessions: Vec<String>,
-    targets: Vec<JobRecoveryTarget>,
-    kind: String,
-}
-
-#[async_trait::async_trait]
-impl JobRecoveryVerifier for ServerSyncRecoveryVerifier {
-    fn kind(&self) -> &str {
-        &self.kind
-    }
-
-    async fn verify(
-        &self,
-        _context: &RequestContext,
-        request: &JobRecoveryRequest,
-    ) -> Result<JobRecoveryVerification, datazen::PortError> {
-        if request.details.recovery_targets != self.targets || self.sessions.len() != 2 {
-            return Ok(manual_review("reauthorizedEndpointScopeMismatch"));
-        }
-        let runtime = self
-            .endpoints
-            .lease
-            .resolve()
-            .await
-            .map_err(|error| PortError::BackendUnavailable(error))?;
-        let live = futures_util::future::try_join_all(
-            self.sessions
-                .iter()
-                .map(|id| runtime.get_session_by_id(&self.ctx, id)),
-        )
-        .await;
-        if live.is_err() {
-            return Ok(manual_review("reauthorizedSessionUnavailable"));
-        }
-        // The durable Sync receipt intentionally omits row values and SQL, so
-        // an endpoint match cannot prove the row effects. Record the explicit
-        // live-session evidence and require a human compare before any write.
-        Ok(manual_review("syncEffectsRequireFreshComparison"))
-    }
-}
-
-fn manual_review(reason_code: &str) -> JobRecoveryVerification {
-    JobRecoveryVerification {
-        result: JobRecoveryResult {
-            verdict: JobRecoveryVerdict::RequireManualReview,
-            resume_through: None,
-            reason_code: Some(reason_code.to_string()),
-        },
-        confirmed_boundaries: Vec::new(),
-        domain_results: Vec::new(),
     }
 }
 
