@@ -20,6 +20,14 @@ pub(super) fn header_controls(state: &AppState, dark: bool) -> Option<El> {
     let running = state.toolbar_history_clear_running();
     let notice = state.toolbar_history_clear_notice();
     let awaiting_review = state.toolbar_history_clear_awaiting_review();
+    // Like the React sidebar, an established empty connection does not show
+    // a trash button. Do keep the existing target for a real in-flight clear
+    // or its completion/cancel feedback; the header context menu is separate.
+    if !running && notice.is_none() && awaiting_review.is_none()
+        && super::query_history::confirmed_empty(state, state.uses_toolbar_history_search())
+    {
+        return None;
+    }
     if !can_review && !running && notice.is_none() && awaiting_review.is_none() {
         return None;
     }

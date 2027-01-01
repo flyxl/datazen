@@ -39,6 +39,17 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     panel_with_search_mode(state, theme, dark, state.uses_toolbar_history_search())
 }
 
+/// Only a completed authoritative reply can establish the absence of
+/// history on this connection (not a no-match search or pending/error).
+pub(super) fn confirmed_empty(state: &AppState, host_search: bool) -> bool {
+    if host_search {
+        matches!(state.current_toolbar_history_search(), Some(Ok(page)) if page.connection_total == 0)
+    } else {
+        !state.query_history.pending
+            && matches!(&state.query_history.result, Some(Ok(page)) if page.total == 0 && page.entries.is_empty())
+    }
+}
+
 fn panel_with_search_mode(
     state: &AppState,
     theme: tok::Theme,
@@ -51,16 +62,7 @@ fn panel_with_search_mode(
             .key(key)
             .w_full()
     };
-    // In React, search and Current/All exist only when history exists. Hide
-    // them only after the exact connection's live reply establishes zero
-    // entries, not while loading or when a search has no matching rows.
-    let confirmed_empty = if host_search {
-        matches!(state.current_toolbar_history_search(), Some(Ok(page)) if page.connection_total == 0)
-    } else {
-        !state.query_history.pending
-            && matches!(&state.query_history.result, Some(Ok(page)) if page.total == 0 && page.entries.is_empty())
-    };
-    if confirmed_empty {
+    if confirmed_empty(state, host_search) {
         return panel
             .children(super::query_history_clear::feedback(state, dark))
             .child(notice("query-history-empty", t("query.noHistory").to_owned()));

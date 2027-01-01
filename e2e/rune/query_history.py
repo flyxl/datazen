@@ -366,12 +366,28 @@ class QueryHistoryJourney:
         ]
         empty = self.replay(opened, until=6.5, theme=THEME_MODE)
         self.expect_rendered(empty, key="query-history-empty")
-        for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
+        for key_name in ("query-history-search", "history-scope-current", "history-scope-all", "toolbar-history-clear"):
             self.assertFalse(visible(empty, key=key_name), f"confirmed empty connection: {key_name}")
         self.assertFalse(any(
             "foreign never shown" in (node.get("text") or "")
             for node in empty["elements"] if not node.get("exiting")
         ))
+        self.assertEqual(history.read_bytes(), before)
+        self.assertEqual(self.db.read_bytes(), db_before)
+
+        # React still offers the header context command. Opening that menu and
+        # dismissing it must not begin the reviewed clear or delete anything.
+        context = self.replay([*opened, {"t": 6.8, "type": "secondary-click", "key": "query-history-header"},
+                               key(7.7, "Escape")], until=8.5, theme=THEME_MODE, checkpoints=(7.4,))
+        menu = json.loads((self.root / "tree.0.json").read_bytes())
+        if self.artifacts:
+            (self.artifacts / f"{self._testMethodName}-empty-header-context.tree.json").write_bytes(
+                (self.root / "tree.0.json").read_bytes())
+        self.expect_rendered(menu, key="history-header-context-menu-item0")
+        self.expect_rendered(menu, within="history-header-context-menu-item0", text="Clear History")
+        self.assertFalse(visible(menu, key="toolbar-history-clear-dialog"))
+        self.assertFalse(visible(context, key="history-header-context-menu-item0"))
+        self.assertFalse(visible(context, key="toolbar-history-clear-dialog"))
         self.assertEqual(history.read_bytes(), before)
         self.assertEqual(self.db.read_bytes(), db_before)
 
@@ -393,7 +409,7 @@ class QueryHistoryJourney:
         for tree in (before_history, run):
             self.expect_rendered(tree, text="a real first history entry", within="result-workspace")
         self.assertFalse(visible(run, key="query-history-panel"))
-        for key_name in ("query-history-search", "history-scope-current", "history-scope-all"):
+        for key_name in ("query-history-search", "history-scope-current", "history-scope-all", "toolbar-history-clear"):
             self.expect_rendered(with_history, key=key_name)
         self.expect_rendered(with_history, text=query, within="query-history-entry-0")
         self.expect_rendered(with_history, text="Success", within="query-history-entry-0")
