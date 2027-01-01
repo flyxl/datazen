@@ -6,10 +6,9 @@
 pub mod connection_card_list;
 pub mod home_hero;
 pub mod mcp_promo_bar;
-pub mod recent_queries_list;
 pub mod shortcut_footer;
 
-fn link_button(key: &str, inset: f32, ink: rune::Color) -> rune::El {
+pub(in crate::views) fn link_button(key: &str, inset: f32, ink: rune::Color) -> rune::El {
     rune::row()
         .key(key)
         .h(20.0)
