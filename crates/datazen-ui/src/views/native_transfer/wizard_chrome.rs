@@ -49,6 +49,41 @@ pub(super) fn transfer_object_list(
         }))
 }
 
+/// Shared mapping-sidebar frame. The destination mode chooses its width
+/// and title style; row activation and accessibility remain with the caller.
+pub(super) fn mapping_rail(dark: bool, width: f32, title: El) -> El {
+    let c = colors(dark);
+    col()
+        .key("data-transfer-mapping-sidebar")
+        .w(width)
+        .radius(12.0)
+        .border(1.0, c.edge)
+        .border_layout()
+        .child(
+            row()
+                .h(30.0)
+                .w_full()
+                .px(12.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], c.edge)
+                .child(title),
+        )
+}
+
+pub(super) fn mapping_entry(key: &str, active: bool, source: El, target: El, dark: bool) -> El {
+    let c = colors(dark);
+    layout::full_column(key)
+        .px(12.0)
+        .py(9.0)
+        .fill(if active { c.surface_alt } else { c.surface })
+        .child(
+            source
+                .color(if active { c.accent } else { c.fg })
+                .truncate(),
+        )
+        .child(target.truncate())
+}
+
 fn step_name(step: MigrationStep) -> &'static str {
     use MigrationStep::*;
     match step {

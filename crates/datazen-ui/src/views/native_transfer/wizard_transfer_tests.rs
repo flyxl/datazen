@@ -309,6 +309,36 @@ fn a_long_object_list_fits_the_narrow_design_without_horizontal_overflow() {
 }
 
 #[test]
+fn mapping_rail_preserves_file_and_database_focus_and_width() {
+    let rail = "data-transfer-mapping-sidebar";
+    let first = "data-transfer-mapping-table-item-t1";
+    let second = "data-transfer-mapping-table-item-t2";
+    for size in [MINIMUM, DESIGN] {
+        for dark in [false, true] {
+            let mut db = transfer(Mapping);
+            db.native_transfer.database_transfer.active = Some("t1".into());
+            db.native_transfer.database_transfer.editor.table.create_new = false;
+            let db = mount(db, size, dark);
+            let file = mount(sql_file(Mapping), size, dark);
+            let width = node(&db, rail).rect[2];
+            assert_eq!(width, node(&file, rail).rect[2]);
+            assert!(width == 120.0 || width == 224.0);
+            assert!(node(&db, first).focusable);
+            assert!(!node(&file, first).focusable);
+            assert!(node(&db, second).focusable && node(&file, second).focusable);
+            for rt in [&db, &file] {
+                let active = node(rt, first);
+                let other = node(rt, second);
+                assert!(active.rect[1] < other.rect[1]);
+                assert_eq!(active.rect[2], other.rect[2]);
+                assert!(active.fill != other.fill);
+                assert_eq!(other.label.as_deref(), Some("t2"));
+            }
+        }
+    }
+}
+
+#[test]
 fn mapping_step_uses_the_same_gate_for_the_notice_and_next_action() {
     for read_only in [false, true] {
         let mut s = transfer(Mapping);

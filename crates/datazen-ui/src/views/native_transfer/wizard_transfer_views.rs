@@ -185,7 +185,6 @@ pub(super) fn objects(state: &AppState, dark: bool) -> El {
 
 pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
     let draft = &state.native_transfer;
-    let c = colors(dark);
     let Some(source) = draft.source.catalog.as_ref() else {
         return mapping_pending(state, dark);
     };
@@ -210,65 +209,47 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
             database_mapping(state, dark, layer, worker_error),
         )
     };
-    let rail = col()
-        .key("data-transfer-mapping-sidebar")
-        .w(if width >= 608.0 { 224.0 } else { 120.0 })
-        .radius(12.0)
-        .border(1.0, c.edge)
-        .border_layout()
-        .child(
-            row()
-                .h(30.0)
-                .w_full()
-                .px(12.0)
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], c.edge)
-                .child(header(t("transfer.mapping.tables"), dark)),
-        )
-        .children(if draft.sql_file.active {
-            source
-                .tables
-                .iter()
-                .filter(|name| draft.sql_file.table_selected(name))
-                .map(|name| {
-                    let target = draft.sql_file.target_for(Some(source_table), name);
-                    let active = name == source_table;
-                    let table_name = name.clone();
-                    let key = format!("data-transfer-mapping-table-item-{name}");
-                    let entry = layout::full_column(&key)
-                        .px(12.0)
-                        .py(9.0)
-                        .fill(if active { c.surface_alt } else { c.surface })
-                        .child(
-                            mono(name, dark)
-                                .color(if active { c.accent } else { c.fg })
-                                .truncate(),
-                        )
-                        .child(muted(format!("→ {target}"), dark).truncate());
-                    if active {
-                        entry
-                    } else {
-                        let pick = move |state: &mut AppState, _: &mut Tx| {
-                            state.choose_sql_file_mapping_table(&table_name)
-                        };
-                        crate::ui::dialog::on_activate(
-                            entry.focusable(true).role("button").label(name),
-                            key,
-                            pick,
-                        )
-                    }
-                })
-                .collect::<Vec<_>>()
+    let file = draft.sql_file.active;
+    let names = std::iter::once(source_table).filter(|_| !file).chain(
+        source
+            .tables
+            .iter()
+            .filter(|name| file && draft.sql_file.table_selected(name))
+            .map(String::as_str),
+    );
+    let rail = wizard_chrome::mapping_rail(
+        dark,
+        if width >= 608.0 { 224.0 } else { 120.0 },
+        header(t("transfer.mapping.tables"), dark),
+    )
+    .children(names.map(|name| {
+        let target = file.then(|| draft.sql_file.target_for(Some(source_table), name));
+        let active = name == source_table;
+        let key = format!("data-transfer-mapping-table-item-{name}");
+        let entry = wizard_chrome::mapping_entry(
+            &key,
+            active,
+            mono(name, dark),
+            muted(
+                format!("→ {}", target.as_deref().unwrap_or(target_table)),
+                dark,
+            ),
+            dark,
+        );
+        if active {
+            entry
         } else {
-            vec![col()
-                .key(format!("data-transfer-mapping-table-item-{source_table}"))
-                .w_full()
-                .px(12.0)
-                .py(9.0)
-                .fill(c.surface_alt)
-                .child(mono(source_table, dark).color(c.accent).truncate())
-                .child(muted(format!("→ {target_table}"), dark).truncate())]
-        });
+            let table_name = name.to_owned();
+            let pick = move |state: &mut AppState, _: &mut Tx| {
+                state.choose_sql_file_mapping_table(&table_name)
+            };
+            crate::ui::dialog::on_activate(
+                entry.focusable(true).role("button").label(name),
+                key,
+                pick,
+            )
+        }
+    }));
     let editor = col().w(0.0).flex_width().gap(12.0).child(editor).child(
         super::wizard_transfer_source::view(state, source_table, source, dark, layer),
     );

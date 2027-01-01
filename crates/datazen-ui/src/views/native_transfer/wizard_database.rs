@@ -153,7 +153,6 @@ pub(super) fn enter_mapping(state: &mut AppState) {
 pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<El>) -> El {
     let draft = &state.native_transfer;
     let form = &draft.database_transfer;
-    let c = colors(dark);
     let content = layout::flexible_row("data-transfer-mapping-step").gap(16.0);
     let (Some(source), Some(target), Some(active)) = (
         &draft.source.catalog,
@@ -176,67 +175,44 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
         return content.child(status);
     };
     let mode = draft.profiles.transfer_options.mode;
-    let rail = col()
-        .key("data-transfer-mapping-sidebar")
-        .w(
-            if width >= 760.0 || (width >= 608.0 && !form.editor.table.create_new) {
-                224.0
-            } else {
-                120.0
-            },
+    let rail = wizard_chrome::mapping_rail(
+        dark,
+        if width >= 760.0 || (width >= 608.0 && !form.editor.table.create_new) {
+            224.0
+        } else {
+            120.0
+        },
+        muted(t("transfer.mapping.tables").to_uppercase(), dark),
+    )
+    .children(form.selected(source, target, mode).map(|name| {
+        let (target_name, _) = form.target_for(name, target, mode);
+        let target_name = if target_name.is_empty() {
+            "—"
+        } else {
+            &target_name
+        };
+        let selected = name == active;
+        let key = format!("data-transfer-mapping-table-item-{name}");
+        let entry = wizard_chrome::mapping_entry(
+            &key,
+            selected,
+            label(name, dark),
+            muted(format!("→ {target_name}"), dark),
+            dark,
+        );
+        let title = name.clone();
+        let pick =
+            move |s: &mut AppState, tx: &mut Tx| s.pick_database_mapping(&title, tx.by_keys());
+        on_activate(
+            entry
+                .focusable(true)
+                .focus_selected(selected)
+                .role("button")
+                .label(name),
+            key,
+            pick,
         )
-        .radius(12.0)
-        .border(1.0, c.edge)
-        .border_layout()
-        .child(
-            row()
-                .h(30.0)
-                .w_full()
-                .px(12.0)
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], c.edge)
-                .child(muted(t("transfer.mapping.tables").to_uppercase(), dark)),
-        )
-        .children(form.selected(source, target, mode).map(|name| {
-            let (target_name, _) = form.target_for(name, target, mode);
-            let selected = name == active;
-            let key = format!("data-transfer-mapping-table-item-{name}");
-            let entry = layout::full_column(&key)
-                .px(12.0)
-                .py(9.0)
-                .fill(if selected { c.surface_alt } else { c.surface })
-                .child(
-                    label(name, dark)
-                        .color(if selected { c.accent } else { c.fg })
-                        .truncate(),
-                )
-                .child(
-                    muted(
-                        format!(
-                            "→ {}",
-                            if target_name.is_empty() {
-                                "—"
-                            } else {
-                                &target_name
-                            }
-                        ),
-                        dark,
-                    )
-                    .truncate(),
-                );
-            let title = name.clone();
-            let pick =
-                move |s: &mut AppState, tx: &mut Tx| s.pick_database_mapping(&title, tx.by_keys());
-            on_activate(
-                entry
-                    .focusable(true)
-                    .focus_selected(selected)
-                    .role("button")
-                    .label(name),
-                key,
-                pick,
-            )
-        }));
+    }));
     let mut editor = col()
         .key(format!("data-transfer-mapping-editor-{active}"))
         .w(0.0)
