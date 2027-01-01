@@ -392,6 +392,10 @@ fn classify_pins_the_documented_strict_set() {
         RouteClass::Strict
     );
     assert_eq!(
+        RateLimiter::classify(&Method::POST, "/api/v1/connection-probes"),
+        RouteClass::Strict
+    );
+    assert_eq!(
         RateLimiter::classify(&Method::POST, "/api/v1/executions/ex-1/cancel"),
         RouteClass::Strict
     );

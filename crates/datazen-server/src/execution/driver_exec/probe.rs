@@ -18,7 +18,7 @@ fn cleanup_unconfirmed() -> ApiError {
 
 impl ServerDriverExecBackend {
     /// The caller must first pass the actual Core authorize_profile_write
-    /// admission. No HTTP route is wired to this method yet.
+    /// admission. The authenticated connections domain is the wire caller.
     ///
     /// Outer failure is request/admission/cleanup; inner failure is the
     /// provider's *typed* connection/observation error, to be sanitized by its

@@ -58,6 +58,8 @@ use datazen::shared::id::{ConfigRevision, ConnectionId, IdempotencyKey, Timestam
 use crate::http::middleware::authorize::NOT_VISIBLE_MESSAGE;
 use crate::http::router::{api_error_response, invalid_argument, SessionIdentity};
 
+mod probe;
+
 /// 连接域的装配状态（composition root 注入；无隐式单例）。
 #[derive(Clone)]
 pub struct ConnectionsState {
@@ -70,6 +72,8 @@ pub struct ConnectionsState {
     pub registry: Arc<datazen::execution::runtime::driver_registry::DriverRegistry>,
     /// Shared Core policy admission, the same runtime instance as token issuance.
     pub sessions: Arc<dyn datazen::execution::application::use_cases::ConnectionUseCases>,
+    /// Same physical resource owner, budget and egress policy as live sessions.
+    pub probe_backend: Arc<crate::execution::driver_exec::ServerDriverExecBackend>,
 }
 
 /// connections 域 Router 片段。主线把它 merge 进 `build_router_with_auth`
@@ -86,6 +90,7 @@ pub fn connections_router(state: ConnectionsState) -> Router {
             axum::routing::patch(handler_patch_connection),
         )
         .route("/api/v1/connection-drivers", get(handler_list_connection_drivers))
+        .route("/api/v1/connection-probes", post(probe::test_connection))
         .with_state(state)
 }
 

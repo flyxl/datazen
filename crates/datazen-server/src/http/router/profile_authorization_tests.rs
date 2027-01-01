@@ -179,13 +179,16 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
         Arc::new(ServerBudgetCoordinator::new(4, 4, org.clone())),
         org,
     ));
+    let probe_egress_calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counted = probe_egress_calls.clone();
     let backend = Arc::new(ServerDriverExecBackend::new(
         registry.clone(),
         catalog,
         profiles.clone(),
         ConnectionScope::new(ORG),
         budget,
-        Some(Arc::new(|_| {
+        Some(Arc::new(move |_| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err("physical access forbidden during profile authorization test".into())
         })),
     ));
@@ -197,7 +200,7 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     let cases = Arc::new(RuntimeConnectionUseCases::new(
         profiles.clone(),
         policy,
-        backend,
+        backend.clone(),
     ));
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let issuer =
@@ -243,6 +246,7 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
             issuer: issuer.clone(),
             registry,
             sessions: cases,
+            probe_backend: backend,
         })]),
     })
     .unwrap();
@@ -255,6 +259,29 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
     assert!(drivers.get("unknown-fixture-driver").is_none());
     let (status, _) = member.call(&app, "GET", "/api/v1/connection-drivers", serde_json::Value::Null).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // A test is not a saved profile, but still creates a real physical
+    // connection. Require current collection Write before reaching egress.
+    let probe = serde_json::json!({
+        "name": "", "driverId":"postgresql",
+        "initialNamespace":{"database":"fixture","schema":null,"catalog":null,"path":[]},
+        "publicOptions":{"host":"127.0.0.1","port":1},
+        "credentials":{"password":"synthetic-probe-never-echo"},
+    });
+    for login in [&member, &viewer, &auditor, &operator, &foreign] {
+        let (status, reply) = login.call(&app, "POST", "/api/v1/connection-probes", probe.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!reply.to_string().contains("synthetic-probe-never-echo"));
+    }
+    assert_eq!(probe_egress_calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+    let (status, reply) = admin.call(&app, "POST", "/api/v1/connection-probes", probe).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(reply["message"], "Connection endpoint is not allowed.");
+    assert_eq!(probe_egress_calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+    {
+        let conn = store.lock_for_adapter().unwrap();
+        assert_eq!(conn.query_row("SELECT count(*) FROM connection_profile", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+        assert_eq!(conn.query_row("SELECT count(*) FROM stored_secret", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    }
     // Previously signed valid HMAC is not equivalent to current collection permission.
     let prior = issuer
         .issue(

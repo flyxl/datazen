@@ -166,9 +166,9 @@ impl RateLimiter {
     pub fn classify(method: &Method, path: &str) -> RouteClass {
         match (method.as_str(), path) {
             // 幂等令牌签发（契约 §6.2）与开会话（契约 §6.4）。
-            ("POST", "/api/v1/submission-tokens") | ("POST", "/api/v1/sessions") => {
-                RouteClass::Strict
-            }
+            ("POST", "/api/v1/submission-tokens")
+            | ("POST", "/api/v1/sessions")
+            | ("POST", "/api/v1/connection-probes") => RouteClass::Strict,
             // 提交执行（契约 §6.10：/api/v1/executions、
             // /api/v1/sessions/{id}/executions；driver-gateway 过渡域同词尾
             // 同语义）。

@@ -389,7 +389,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         crate::execution::lease::ServerRuntimeLeaseSource::new_with_shared_parts(
             profiles_repo.clone(),
             execution_policy,
-            backend,
+            backend.clone(),
             result_sink,
             std::sync::Arc::new(
                 datazen::execution::runtime::directory::InMemorySessionDirectory::new(),
@@ -710,6 +710,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
                 issuer: issuer.clone(),
                 registry: driver_registry.clone(),
                 sessions: lease_cases.clone(),
+                probe_backend: backend,
             },
         ),
         crate::http::domains::sessions::sessions_router(
