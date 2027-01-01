@@ -1,4 +1,15 @@
-# Rune 精简交接 · 第 294 轮
+# Rune 精简交接 · 第 295 轮
+
+第295轮产品 `7736998f1053279ce796dbe2d019c9ec84124496`（20笔）已fetch20/0、正常push并核验远端。Native默认检查首次E0277/E0509、二次E0308均留真实日志，三笔精准修正后14.51s；WGSL验收构建4m17、WASM37.36s（真实封签 `ae241e149877e6e8c2430190705f52b5669b918b85f1f38bbf4f21d19464d4a2`），额外native-retained-table-time-display真实check1m14、Web225/225与typecheck、最终DDD/platform/naming通过。正式版feature未更改。编译通过的工作已及时推送，功能红项不冒称验收通过。
+
+- 三crate321,146（UI218,611/API27,006/Host75,529）+归属外围3,429（本轮+105）=324,575，较294净增283、缺88,437；真实Table Detail内联编辑补缺、真实连接关闭不确定性、职责拆分等成本照计，Settings旧shadow save退役及实际DTO/ownership/重复映射消重照减。非Rust生产累计838物理行不变，测试及文件搬移不作净减。严格计划继续往236,138推进。
+- 同一Native seal真实：root SQLite浏览/SQL/Dashboard3/3（80.126s）；Dev SQLite手动事务、失败回滚/重试、确认删除、BLOB5/5（188.724s），Filter/Sort跨页CSV1/1（21.310s），loopback PG catalog/query/edit及同名两schema精确Bound2/2（48.977s）；API Settings1/1+Column/Raw7/7（33.846s+116.329s），原规则/未知配置/失败保留/重启/原值copy/CSV；Store Workflow真实1000行/原件/重启、非默认与新Dashboard绑定、精确CSV、Compact不重跑4/4。全部前后SHA一致及独立DB读回。
+- Native新真实Table inline完整方法失败：Escape在有focus的Rune text_input触发blur commit导致本地新增pending（未写库）。原3个真实QuickLook兼容方法均过，共3/4。独立同版剩余诊断4/4：clear/blur真实SQL NULL并显式Commit，原空/NULL区别、Enter真正多行输入后显式写回、无变化不暂存、Safe Mode/实际只读禁用，独立DB证据。定位真实Rune元素on_key在focused_input时不分发，下一修正on_input_key优先取消，保持独立旧pending，不减测试或放宽保护。
+- 真实PG迁移Stock四条均因既存几何1.969375px大于1.25阈红（copy按钮88.36 vs86.390625，与287/288相同），不算整项过；业务及独立真实SQL4/4：成功commit、全部rollback、confirmed earlier UPDATE batch且后续INSERT未写/sequence1、真实trigger后cancelled且原目标不变；真实PG crash恢复原stock1/1（68.155s），真实SQLite composite1000行1/1（6.073s）。下一局部按React实际px8与边框9修（不改原阈），再真验。
+- Server独立冻结cc55241195e40a78f3c556f18de41573e41007fc（e841产品与孤立a0c test-only；最终773差仅Native AI行，不涉Server闭包），stock CLI2m05，Server lib+sync test no-run1m58；同版真实SQLite/PG同tab查询各1/1，真实资源预算和关闭各1/1（PG fixed+control budget2、真实后端1→3→1、SQLite budget1，第二owner ResourceBusy实际拒绝），真实降权Rbac1/1，local targeted17/17 + Arc owner1/1。Server sync原6项服务测试和显式独立PG真实1/1（1.01s），真实compare/分页/preview不写/apply2/旧ticket与replay一次，独立SQL源3原样、目标4精确>2^53行与target-only；无外部IdP全库声明。真实Server test已入主bafcb69，恢复原Column断言74e6f53。四库及4整合目标统一链接进行中，不称过。
+- 每五轮真实Tauri v0.3.0已重新实际启动，同official deb SHA `dc4d39a7e69d591aefea3f0697aa8c1df1f9759e3db952e9620aa473a26b8e5e`，独立配置，GTK init exit101；DISPLAY/WAYLAND缺，AF_UNIX EPERM，未生成真实React截图。按用户许可延期视觉验收，不用结构测试替代。下一轮295实际红项先闭环；下一300复查。
+
+## 第 294 轮
 
 第294轮产品 `75a4c0e1cf98f47535f170966195a103c4e98051`（15笔）已先fetch并核15/0、正常push核验远端。默认Native check1m36s、WGSL验收构建3m42s、WASM48.62s、Web225/225、typecheck/DDD/平台/命名通过，验收binary SHA-256 `214abbf910b8c85afb2e89398175dc193693970a7c80b6fd97e76ecc549362ed`。Core/Server独立暖构建与中心Native并行采用实际资源，无人为保护阈值。
 
