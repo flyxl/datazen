@@ -4,16 +4,19 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use datazen_ui_api::{
-    AdapterDelivery, AdapterJob, Catalog, ColumnFilter, ColumnSort, ConnectionProfile,
-    DesktopAdapter, NativeQueryPage, QueryExecutionStats, TablePage,
+    AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter,
+    FilterCondition, NativeQueryPage, NativeStructureTarget, QueryExecutionStats, TablePage,
 };
-use js_sys::{Function, Promise};
+use js_sys::{Array, Function, Promise, Reflect, Uint8Array};
 use serde::Deserialize;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use crate::AppState;
+
+mod tables;
+use tables::{display_cell, Read, TableSession};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
 const INVALID_RESULT: &str = "The server returned an invalid query result.";
@@ -22,6 +25,7 @@ const INVALID_RESULT: &str = "The server returned an invalid query result.";
 struct Mailbox {
     deliveries: RefCell<Vec<AdapterDelivery>>,
     app: OnceCell<rune::AppHandle<AppState>>,
+    tables: RefCell<Option<TableSession>>,
 }
 
 struct WebAdapter {
@@ -38,29 +42,76 @@ impl WebAdapter {
         &self,
         operation: &'static str,
         argument: String,
-        deliver: impl FnOnce(Result<String, String>) -> Option<AdapterDelivery> + 'static,
+        deliver: impl FnOnce(Result<JsValue, String>) -> Option<AdapterDelivery> + 'static,
     ) {
         let dispatch = self.dispatch.clone();
         let mailbox = self.mailbox.clone();
         spawn_local(async move {
             let result = call(&dispatch, operation, &argument).await;
             if let Some(delivery) = deliver(result) {
-                mailbox.deliveries.borrow_mut().push(delivery);
-                if let Some(app) = mailbox.app.get() {
-                    app.wake();
-                }
+                mailbox.push(delivery);
             }
         });
     }
+
+    fn read_table(
+        &self,
+        generation: u32,
+        read: Read,
+        target: Option<NativeStructureTarget>,
+        filters: Vec<FilterCondition>,
+        unsupported_value_search: bool,
+    ) {
+        let result = if unsupported_value_search {
+            Err(UNAVAILABLE.into())
+        } else {
+            self.mailbox
+                .tables
+                .borrow()
+                .as_ref()
+                .ok_or_else(|| "Open a connection before reading a table.".to_owned())
+                .and_then(|session| session.encode_read(&read, target.as_ref(), filters))
+        };
+        let deliver = move |page| match target {
+            None => AdapterDelivery::NativeTablePage { generation, page },
+            Some(target) => AdapterDelivery::BoundTable {
+                generation,
+                target,
+                result: page,
+            },
+        };
+        match result {
+            Ok(body) => self.enqueue("readTable", body, move |result| {
+                Some(deliver(
+                    result
+                        .and_then(reply_text)
+                        .and_then(|text| read.decode(&text)),
+                ))
+            }),
+            Err(error) => self.mailbox.push(deliver(Err(error))),
+        }
+    }
 }
 
-async fn call(dispatch: &Function, operation: &str, argument: &str) -> Result<String, String> {
+impl Mailbox {
+    fn push(&self, delivery: AdapterDelivery) {
+        self.deliveries.borrow_mut().push(delivery);
+        if let Some(app) = self.app.get() {
+            app.wake();
+        }
+    }
+}
+
+async fn call(dispatch: &Function, operation: &str, argument: &str) -> Result<JsValue, String> {
     let promise = dispatch
         .call2(&JsValue::UNDEFINED, &operation.into(), &argument.into())
         .map_err(browser_error)?;
-    let reply = JsFuture::from(Promise::resolve(&promise))
+    JsFuture::from(Promise::resolve(&promise))
         .await
-        .map_err(browser_error)?;
+        .map_err(browser_error)
+}
+
+fn reply_text(reply: JsValue) -> Result<String, String> {
     reply
         .as_string()
         .ok_or_else(|| "The browser did not return a server response.".into())
@@ -105,7 +156,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         if !self.listing_pending {
             self.listing_pending = true;
             self.enqueue("listConnections", String::new(), |result| {
-                let result = result.and_then(|reply| {
+                let result = result.and_then(reply_text).and_then(|reply| {
                     serde_json::from_str::<Vec<ConnectionReply>>(&reply)
                         .map(|rows| rows.into_iter().map(ConnectionProfile::from).collect())
                         .map_err(|_| "The server returned an invalid connection list.".into())
@@ -117,6 +168,7 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     }
 
     fn release_workspace_session(&mut self) {
+        self.mailbox.tables.borrow_mut().take();
         self.enqueue("closeSession", String::new(), |_| None);
     }
 }
@@ -142,36 +194,82 @@ impl DesktopAdapter for WebAdapter {
     fn begin_job(&mut self, job: AdapterJob) -> bool {
         match job {
             AdapterJob::OpenConnection { generation, id } => {
-                let is_key_value = self
-                    .connections
-                    .iter()
-                    .any(|profile| profile.id == id && profile.uses_kv_workbench());
-                let id_arg = id.clone();
-                if is_key_value {
-                    self.mailbox
-                        .deliveries
-                        .borrow_mut()
-                        .push(AdapterDelivery::ConnectionOpened {
-                            generation,
-                            id,
-                            catalog: Err("Rune Web currently opens SQL connections.".into()),
-                        });
+                let profile = self.connections.iter().find(|profile| profile.id == id);
+                let Some(profile) = profile.filter(|profile| !profile.uses_kv_workbench()) else {
+                    self.mailbox.push(AdapterDelivery::ConnectionOpened {
+                        generation,
+                        id,
+                        catalog: Err("Rune Web currently opens SQL connections.".into()),
+                    });
                     return true;
-                }
-                self.enqueue("openConnection", id_arg, move |result| {
+                };
+                let engine = profile.engine.clone();
+                let mailbox = self.mailbox.clone();
+                self.enqueue("openConnection", id.clone(), move |result| {
+                    let catalog = result.and_then(reply_text).and_then(|reply| {
+                        let (tables, catalog) =
+                            TableSession::parse(&reply, id.clone(), generation, engine)?;
+                        mailbox.tables.replace(Some(tables));
+                        Ok(catalog)
+                    });
                     Some(AdapterDelivery::ConnectionOpened {
                         generation,
                         id,
-                        // The server session is live. Catalog browsing is a separate capability.
-                        catalog: result.map(|_| Catalog {
-                            databases: Vec::new(),
-                        }),
+                        catalog,
                     })
                 });
             }
+            AdapterJob::ReadTable {
+                generation,
+                table,
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+            } => {
+                self.read_table(
+                    generation,
+                    Read {
+                        table,
+                        page,
+                        page_size,
+                        sort,
+                        filter,
+                    },
+                    None,
+                    structured,
+                    false,
+                );
+            }
+            AdapterJob::ReadBoundTable {
+                generation,
+                target,
+                page,
+                page_size,
+                sort,
+                filter,
+                structured,
+                value_search,
+            } => {
+                let read = Read {
+                    table: target.table.clone(),
+                    page,
+                    page_size,
+                    sort,
+                    filter,
+                };
+                self.read_table(
+                    generation,
+                    read,
+                    Some(target),
+                    structured,
+                    value_search.is_some(),
+                );
+            }
             AdapterJob::RunQuery { generation, sql } => {
                 self.enqueue("runQuery", sql, move |result| {
-                    let result = result.and_then(|reply| decode_query(&reply));
+                    let result = result.and_then(decode_query);
                     let (page, execution_stats) = match result {
                         Ok((page, stats)) => (Ok(page), Some(stats)),
                         Err(error) => (Err(error), None),
@@ -225,15 +323,6 @@ impl From<ConnectionReply> for ConnectionProfile {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QueryReply {
-    chunks: Vec<String>,
-    elapsed_ms: u64,
-    limit: u32,
-    truncated: bool,
-}
-
-#[derive(Deserialize)]
 struct Column {
     name: String,
     #[serde(rename = "dataType")]
@@ -257,16 +346,35 @@ struct StatementOutput {
     truncated: bool,
 }
 
-fn decode_query(reply: &str) -> Result<(NativeQueryPage, QueryExecutionStats), String> {
-    let reply: QueryReply = serde_json::from_str(reply).map_err(|_| INVALID_RESULT)?;
-    if reply.chunks.is_empty() {
+fn query_field(reply: &JsValue, field: &str) -> Result<JsValue, String> {
+    Reflect::get(reply, &field.into()).map_err(|_| INVALID_RESULT.into())
+}
+
+fn query_counter(reply: &JsValue, field: &str) -> Result<u32, String> {
+    query_field(reply, field)?
+        .as_f64()
+        .filter(|n| *n >= 0.0 && *n <= f64::from(u32::MAX) && n.fract() == 0.0)
+        .map(|n| n as u32)
+        .ok_or_else(|| INVALID_RESULT.into())
+}
+
+fn decode_query(reply: JsValue) -> Result<(NativeQueryPage, QueryExecutionStats), String> {
+    let chunks = query_field(&reply, "chunks")?
+        .dyn_into::<Array>()
+        .map_err(|_| INVALID_RESULT)?;
+    if chunks.length() == 0 {
         return Err("The server did not publish a query result.".into());
     }
+    let limit = query_counter(&reply, "limit")?;
+    let elapsed_ms = u64::from(query_counter(&reply, "elapsedMs")?);
+    let mut truncated = query_field(&reply, "truncated")?
+        .as_bool()
+        .ok_or(INVALID_RESULT)?;
     let mut columns = Vec::new();
     let mut rows = Vec::new();
-    let mut truncated = reply.truncated;
-    for chunk in reply.chunks {
-        let chunk: Chunk = serde_json::from_str(&chunk).map_err(|_| INVALID_RESULT)?;
+    for chunk in chunks.iter() {
+        let bytes = chunk.dyn_into::<Uint8Array>().map_err(|_| INVALID_RESULT)?;
+        let chunk: Chunk = serde_json::from_slice(&bytes.to_vec()).map_err(|_| INVALID_RESULT)?;
         let output = chunk.output;
         if output.statement_index != 0 {
             return Err("Rune Web displays one SQL statement at a time.".into());
@@ -274,7 +382,7 @@ fn decode_query(reply: &str) -> Result<(NativeQueryPage, QueryExecutionStats), S
         if !output.columns.is_empty() {
             columns = output.columns;
         }
-        let remaining = (reply.limit as usize).saturating_sub(rows.len());
+        let remaining = (limit as usize).saturating_sub(rows.len());
         truncated |= output.truncated || output.rows.len() > remaining;
         rows.extend(output.rows.into_iter().take(remaining));
     }
@@ -290,10 +398,6 @@ fn decode_query(reply: &str) -> Result<(NativeQueryPage, QueryExecutionStats), S
     if rows.iter().any(|row| row.len() != columns.len()) {
         return Err(INVALID_RESULT.into());
     }
-    let null_cells = rows
-        .iter()
-        .map(|row| row.iter().map(Value::is_null).collect())
-        .collect();
     let total_rows = u32::try_from(rows.len()).map_err(|_| INVALID_RESULT)?;
     let rows = rows
         .into_iter()
@@ -310,7 +414,7 @@ fn decode_query(reply: &str) -> Result<(NativeQueryPage, QueryExecutionStats), S
                 columns,
                 rows,
                 page: 0,
-                page_size: reply.limit,
+                page_size: limit,
                 total_rows,
                 sort: None,
                 filter: None,
@@ -318,23 +422,16 @@ fn decode_query(reply: &str) -> Result<(NativeQueryPage, QueryExecutionStats), S
                 read_only: Some("Rune Web query results are read-only.".into()),
             },
             column_types,
-            null_cells,
+            // The untagged HTTP cells do not prove SQL NULL versus JSON null.
+            null_cells: Vec::new(),
         },
         QueryExecutionStats {
             affected_rows: None,
-            elapsed_ms: reply.elapsed_ms,
-            truncated_to: truncated.then_some(reply.limit),
+            elapsed_ms,
+            truncated_to: truncated.then_some(limit),
             native_chart_ready: false,
         },
     ))
-}
-
-fn display_cell(cell: Value) -> String {
-    match cell {
-        Value::String(text) => text,
-        Value::Null => "NULL".into(),
-        other => other.to_string(),
-    }
 }
 
 #[wasm_bindgen]

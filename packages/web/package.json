@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "node ../../scripts/ensure-generated-drivers.mjs && node ../../scripts/generate-builtin-locales.mjs && vite build",
     "build:rune-ui": "bash ../../scripts/build-rune-ui-web.sh",
+    "build:rune-only": "pnpm build:rune-ui && vite build --mode rune",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

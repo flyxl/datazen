@@ -508,6 +508,13 @@ const readArtifactDecode: RouteDecoder = (payload, response, raw) => {
 /* 键受 keyof MethodMap 约束（Partial），错名/多写编译期即失败。          */
 /* ------------------------------------------------------------------ */
 
+// The Rune adapter accepts the same table response bytes without decoding
+// JSON into JavaScript numbers at the browser boundary.
+export const TABLE_DATA_READ_ROUTE = {
+  httpMethod: 'POST',
+  pathTemplate: '/table-data/reads',
+} as const satisfies RouteSpec;
+
 export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
   // ── settings（§6.1）───────────────────────────────────────────────
   getSettings: { httpMethod: 'GET', pathTemplate: '/settings', body: noBody },
@@ -617,7 +624,7 @@ export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
   },
 
   // ── tableData：读与预览（§6.7，POST 读、查询文档体）────────────────
-  getTableData: { httpMethod: 'POST', pathTemplate: '/table-data/reads' },
+  getTableData: TABLE_DATA_READ_ROUTE,
   previewTableReadSql: { httpMethod: 'POST', pathTemplate: '/table-data/read-sql-previews' },
   estimateTableRows: { httpMethod: 'POST', pathTemplate: '/table-data/row-count-estimates' },
   resolveForeignKeyTargets: {

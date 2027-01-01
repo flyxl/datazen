@@ -49,6 +49,9 @@ pub(crate) mod query_favorite;
 mod query_shortcuts;
 #[cfg(target_arch = "wasm32")]
 mod web_backend;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "app/web_backend/tables.rs"]
+mod web_table_wire_tests;
 
 use crate::constants::{APP_FONTS, APP_FONT_FAMILIES};
 use crate::sql_editor;

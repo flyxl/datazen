@@ -1,0 +1,28 @@
+@layer base {
+  .rune-boot-error {
+    box-sizing: border-box;
+    min-block-size: 100dvh;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.75rem;
+    padding: 2rem;
+    text-align: center;
+    font-family: system-ui, sans-serif;
+    color: #e6e9f2;
+    background: #0b0e14;
+  }
+
+  .rune-boot-error h1,
+  .rune-boot-error p {
+    margin: 0;
+  }
+
+  .rune-boot-error p {
+    max-inline-size: 36rem;
+  }
+
+  .rune-boot-error a {
+    color: #acccff;
+  }
+}

@@ -23,7 +23,7 @@ if ! rustup target list --installed | grep -Fxq "$TARGET"; then
 fi
 
 # Resolve the workspace lock before Rune's script checks the matching CLI version.
-cargo check -p datazen-ui --target "$TARGET" --lib
+cargo check --locked -p datazen-ui --target "$TARGET" --lib
 
 # Reuse Rune's own packager: it handles wasm-bindgen output, embedded web fonts,
 # generated helper assets and the lockfile-matched wasm-bindgen CLI.

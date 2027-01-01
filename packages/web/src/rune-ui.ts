@@ -1,3 +1,4 @@
+import './rune-boot.css';
 import { ApiError, createBackendClient } from '@datazen/backend-client';
 import { createWebBackendTransport, WEB_BACKEND_ID } from './platform/web/backendTransport';
 import { createRuneDispatch, type RuneDispatch } from './rune-backend';
@@ -54,7 +55,8 @@ export async function startRuneUi(): Promise<void> {
     if (!('gpu' in navigator)) {
       throw new Error('Rune UI requires WebGPU and HTTPS or localhost.');
     }
-    const client = createBackendClient(WEB_BACKEND_ID, createWebBackendTransport());
+    const transport = createWebBackendTransport();
+    const client = createBackendClient(WEB_BACKEND_ID, transport);
     const { clientInstanceId } = await client.getPlatformIdentity();
     const entrypoint = new URL('rune-ui/app.js', document.baseURI);
     const module = (await import(/* @vite-ignore */ entrypoint.href)) as RuneWasmModule;
@@ -64,7 +66,11 @@ export async function startRuneUi(): Promise<void> {
       return parsed !== null && openRuneWebToolTab(parsed);
     };
     await launchRune(() =>
-      module.start_web(createRuneDispatch(client, clientInstanceId), openToolTab, initialTool),
+      module.start_web(
+        createRuneDispatch(client, clientInstanceId, transport.readTableDataJson),
+        openToolTab,
+        initialTool,
+      ),
     );
     hideSplash();
   } catch (error) {
@@ -74,15 +80,12 @@ export async function startRuneUi(): Promise<void> {
     if (!root) return;
 
     const panel = document.createElement('main');
-    panel.className =
-      'flex h-full min-h-0 flex-col items-center justify-center gap-3 p-8 text-center';
+    panel.className = 'rune-boot-error';
 
     const title = document.createElement('h1');
-    title.className = 'text-xl font-semibold';
     title.textContent = 'Rune UI could not start';
 
     const detail = document.createElement('p');
-    detail.className = 'max-w-xl text-sm text-fg-muted';
     const authRequired = error instanceof ApiError && error.code === 'Unauthenticated';
     detail.textContent =
       error instanceof ApiError
@@ -101,15 +104,15 @@ export async function startRuneUi(): Promise<void> {
       panel.append(login);
     }
 
-    const fallback = document.createElement('a');
-    fallback.className = 'text-sm underline underline-offset-4';
-    const standardUrl = new URL(window.location.href);
-    standardUrl.searchParams.delete('ui');
-    standardUrl.searchParams.delete('tool');
-    fallback.href = standardUrl.toString();
-    fallback.textContent = 'Open the standard DataZen Web UI';
-
-    panel.append(fallback);
+    if (import.meta.env.MODE !== 'rune') {
+      const fallback = document.createElement('a');
+      const standardUrl = new URL(window.location.href);
+      standardUrl.searchParams.delete('ui');
+      standardUrl.searchParams.delete('tool');
+      fallback.href = standardUrl.toString();
+      fallback.textContent = 'Open the standard DataZen Web UI';
+      panel.append(fallback);
+    }
     root.replaceChildren(panel);
   }
 }

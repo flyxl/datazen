@@ -1,6 +1,6 @@
 //! Relation identity and column metadata shared by the table and SQL APIs.
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 pub struct RelationRef {
     pub database: String,
     pub schema: Option<String>,

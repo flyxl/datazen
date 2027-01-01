@@ -52,7 +52,12 @@ import {
   type SubscribeEventsRequest,
 } from '@datazen/backend-client';
 
-import { HTTP_ROUTES, type RouteSpec, type WebHttpMethod } from './httpRoutes';
+import {
+  HTTP_ROUTES,
+  TABLE_DATA_READ_ROUTE,
+  type RouteSpec,
+  type WebHttpMethod,
+} from './httpRoutes';
 import { createEventStreamIterable, type EventSourceFactory } from './eventStreamSource';
 import { buildWebUnsupportedMethods } from './webUnsupportedMethods';
 
@@ -110,7 +115,12 @@ function readCsrfCookie(): string | null {
  * `CapabilityUnsupported`（kind `capability`，与 `unsupportedMethods` 声明
  * 同口径，guard 层先行拦截，此处兜底）。
  */
-export function createWebBackendTransport(options: WebTransportOptions = {}): BackendTransport {
+export interface WebBackendTransport extends BackendTransport {
+  /** Already-encoded table request and raw response; Rust reads each number losslessly. */
+  readTableDataJson(body: string): Promise<string>;
+}
+
+export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
   const fetchImpl =
     options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
@@ -128,7 +138,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): Ba
   async function send(
     httpMethod: WebHttpMethod,
     url: string,
-    body: unknown,
+    body: string | undefined,
     methodLabel: string,
   ): Promise<Response> {
     const headers = new Headers();
@@ -154,7 +164,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): Ba
     init.signal = controller.signal;
     try {
       if (body !== undefined) {
-        init.body = JSON.stringify(body);
+        init.body = body;
       }
       return await fetchImpl(url, init);
     } catch (error) {
@@ -206,6 +216,18 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): Ba
   return {
     unsupportedMethods: buildWebUnsupportedMethods(),
 
+    async readTableDataJson(body) {
+      const route = TABLE_DATA_READ_ROUTE;
+      const response = await send(
+        route.httpMethod,
+        `${baseUrl}${route.pathTemplate}`,
+        body,
+        'getTableData',
+      );
+      if (!response.ok) throw await rejectionOf(response, 'getTableData');
+      return response.text();
+    },
+
     async call<K extends keyof MethodMap>(
       method: K,
       payload: MethodMap[K]['request'],
@@ -234,7 +256,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): Ba
       const response = await send(
         route.httpMethod,
         `${baseUrl}${path}${query}`,
-        body,
+        JSON.stringify(body),
         String(method),
       );
       if (!response.ok) {
