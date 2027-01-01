@@ -301,6 +301,20 @@ impl HostConnectionConfigs for Configs {
     }
 }
 
+/// Borrow the strictly ordered selection from the frozen authoritative blocks.
+pub(super) fn selected_blocks<'a>(
+    artifact: &'a ChangeSetArtifact,
+    indices: &'a [usize],
+) -> Option<impl Iterator<Item = &'a ChangeBlock> + 'a> {
+    // The greatest bound proves every lookup once ordering is established.
+    if indices.windows(2).any(|pair| pair[0] >= pair[1])
+        || indices.last().is_some_and(|&i| i >= artifact.blocks.len())
+    {
+        return None;
+    }
+    Some(indices.iter().map(|&i| &artifact.blocks[i]))
+}
+
 /// Keep the artifact and subset inside this one accepted job's execution.
 struct Artifact {
     full: ChangeSetArtifact,
@@ -327,17 +341,12 @@ impl SyncArtifactStore for Artifact {
         plan: &str,
         revision: u64,
     ) -> Result<Vec<ChangeBlock>, DataSyncError> {
-        // Strictly increasing indices refer to the original immutable blocks.
-        // Checking their greatest index first proves every lookup is in-bounds.
-        let indices = &self.selected_indices;
-        if self.full.plan_id != plan
-            || revision != 1
-            || indices.windows(2).any(|pair| pair[0] >= pair[1])
-            || indices.last().is_some_and(|&i| i >= self.full.blocks.len())
-        {
+        if self.full.plan_id != plan || revision != 1 {
             return Err(DataSyncError::validation("Data Sync review expired."));
         }
-        Ok(indices.iter().map(|&i| self.full.blocks[i].clone()).collect())
+        selected_blocks(&self.full, &self.selected_indices)
+            .map(|blocks| blocks.cloned().collect())
+            .ok_or_else(|| DataSyncError::validation("Data Sync review expired."))
     }
 }
 

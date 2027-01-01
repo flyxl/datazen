@@ -265,30 +265,33 @@ impl Session {
             // represented by the reviewed changes. `ComparedTable.selection`
             // is a source-filter scope, so the reviewed blocks are the source
             // of truth for which tables the user actually selected.
-            let selected_tables: HashSet<_> = reviewed
-                .selection
-                .iter()
-                .map(|block| (block.source_table.clone(), block.relation.table.clone()))
-                .collect();
+            let selected_tables: HashSet<_> =
+                apply::selected_blocks(&reviewed.artifact, &reviewed.selected_indices)
+                    .ok_or(EXPIRED)?
+                    .map(|block| (block.source_table.as_str(), block.relation.table.as_str()))
+                    .collect();
             let mut scopes = std::collections::BTreeMap::new();
             let tables = plan
                 .tables
                 .iter()
                 .filter_map(|table| {
-                    let source_table = table.result.source_table.clone();
-                    let target_table = table.result.target_table.clone();
-                    if !selected_tables.contains(&(source_table.clone(), target_table.clone())) {
+                    if !selected_tables.contains(&(
+                        table.result.source_table.as_str(),
+                        table.result.target_table.as_str(),
+                    )) {
                         return None;
                     }
+                    let source_table = table.result.source_table.clone();
                     if let Some(scope) = table.selection.clone() {
                         scopes.insert(source_table.clone(), scope);
                     }
                     Some(TablePair {
                         source_table,
-                        target_table,
+                        target_table: table.result.target_table.clone(),
                     })
                 })
                 .collect();
+            drop(selected_tables);
             state.plan = None;
             (reviewed, tables, scopes)
         };

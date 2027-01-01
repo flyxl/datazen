@@ -135,3 +135,23 @@ fn selection_preserves_owner_revision_and_rejects_corrupt_indices() {
             .is_empty()
     );
 }
+
+#[test]
+fn post_apply_table_pairs_borrow_only_reviewed_blocks_and_reject_corrupt_indices() {
+    let artifact = fixture(vec![1, 98], 200);
+    let selected = selected_blocks(&artifact.full, &artifact.selected_indices)
+        .unwrap()
+        .collect::<Vec<_>>();
+    assert!(std::ptr::eq(selected[0], &artifact.full.blocks[1]));
+    assert!(std::ptr::eq(selected[1], &artifact.full.blocks[98]));
+    let tables = selected
+        .iter()
+        .map(|block| (block.source_table.as_str(), block.relation.table.as_str()))
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(tables, std::collections::HashSet::from([("source_table", "a")]));
+    assert!(!tables.contains(&("source_table", "b")));
+    for invalid in [&[1, 1][..], &[98, 1], &[200], &[1, 200]] {
+        assert!(selected_blocks(&artifact.full, invalid).is_none());
+    }
+    assert_eq!(selected_blocks(&artifact.full, &[]).unwrap().count(), 0);
+}
