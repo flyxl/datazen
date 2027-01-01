@@ -237,19 +237,21 @@ fs.writeFileSync(path.join(dir, 'memories.enc'), Buffer.concat([nonce, ciphertex
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def seed_builtin_workflows(self):
-        resources = Path(__file__).resolve().parents[2] / "crates/datazen-desktop/resources/builtin-workflows"
+        # Unrelated tool-bridge rows keep the full AI settings layout occupied.
+        # These disposable workflows are never run; make the fixture independent
+        # of the removed Tauri desktop resources.
         records = []
-        for stem in ("ai-summarize", "cross-db-sample", "hello-query"):
-            definition = (resources / f"{stem}.yaml").read_text(encoding="utf-8")
-            metadata = {
-                line.partition(":")[0]: line.partition(":")[2].strip()
-                for line in definition.splitlines()[:3]
-                if ":" in line
-            }
+        for i, name in enumerate(("Fixture AI summary", "Fixture cross-database", "Fixture query"), 1):
+            workflow_id = f"memory-layout-{i}"
+            description = "Synthetic settings layout fixture"
+            definition = (
+                f"id: {workflow_id}\nname: {name}\ndescription: {description}\n"
+                "steps:\n  - type: query\n    id: query\n    sql: SELECT 1\n"
+            )
             records.append({
-                "id": metadata["id"],
-                "name": metadata["name"],
-                "description": metadata["description"],
+                "id": workflow_id,
+                "name": name,
+                "description": description,
                 "visibility": "user",
                 "definitionYaml": definition,
                 "createdAt": "2026-12-21T00:00:00Z",
