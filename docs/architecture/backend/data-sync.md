@@ -2,7 +2,7 @@
 
 > P5 桌面 JobRuntime 接入已完成；迁移三件套独立测试与冒烟测试通过。Source of truth: `crates/datazen/src/migration/data_sync/`、`crates/datazen-desktop/src/commands/sync/` 和 `src/windows/data-sync/`。
 
-共享边界值规范化、比较与端点配对算法位于 `crates/datazen/src/migration/common/`；SQL 名称处理工具位于 `crates/datazen-driver-api/src/sql_identifiers.rs`。Data Sync 与 Data Transfer 直接依赖这些公共实现，Data Transfer 不依赖 Data Sync 领域包。Job 生命周期继续复用 `crates/datazen/src/jobs/`。
+共享 recordset DTO、边界值规范化、比较与端点配对算法位于 `crates/datazen/src/migration/common/`；SQL 名称处理工具位于 `crates/datazen-driver-api/src/sql_identifiers.rs`。Data Sync 与 Data Transfer 直接依赖这些公共实现，Data Transfer 不依赖 Data Sync 领域包。两域原有 Recordset 公共类型名均指向 `common::recordset` 同一组类型，保留 camelCase profile/IPC、精确 JSON 数值、可选字段及默认 inclusive 行为；各领域独立验证与 SQL 生成。Job 生命周期继续复用 `crates/datazen/src/jobs/`。
 
 Data Sync 用于**同族数据库的行级差异同步**。它与 Schema Diff、Data Transfer 是三个独立执行模型。
 

@@ -2,7 +2,7 @@
 
 > 当前实现说明；P5 桌面 JobRuntime 与数据迁移三件套于 2026-10-09 完成并通过独立测试、冒烟测试。Data Transfer 的实现事实见 `crates/datazen/src/migration/data_transfer/`、`crates/datazen-desktop/src/commands/data_transfer/`、`packages/kernel/src/job/` 与 `crates/datazen-desktop/src/store/app_db/jobs/`；后续服务端与跨进程恢复边界见[迁移任务详细设计](../platform/data-migration-jobs.md)。
 
-共享边界值规范化、比较与端点配对算法位于 `crates/datazen/src/migration/common/`；SQL 名称处理工具位于 `crates/datazen-driver-api/src/sql_identifiers.rs`。Data Sync 与 Data Transfer 直接依赖这些公共实现，Data Transfer 不依赖 Data Sync 领域包。Job 生命周期继续复用 `packages/kernel/src/job/`。
+共享 recordset DTO、边界值规范化、比较与端点配对算法位于 `crates/datazen/src/migration/common/`；SQL 名称处理工具位于 `crates/datazen-driver-api/src/sql_identifiers.rs`。Data Sync 与 Data Transfer 直接依赖这些公共实现，Data Transfer 不依赖 Data Sync 领域包。两域原有 Recordset 公共类型名均指向 `common::recordset` 同一组类型，保留 camelCase profile/IPC、精确 JSON 数值、可选字段及默认 inclusive 行为；各领域独立验证与 SQL 生成。Job 生命周期继续复用 `packages/kernel/src/job/`。
 
 ## 1. 职责与执行边界
 

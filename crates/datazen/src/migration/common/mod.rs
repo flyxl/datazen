@@ -5,4 +5,5 @@
 //! typed recordset bounds and endpoint category/family classification.
 
 pub mod pairing;
+pub mod recordset;
 pub mod recordset_bounds;

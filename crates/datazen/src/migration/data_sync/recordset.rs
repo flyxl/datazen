@@ -1,60 +1,12 @@
 //! Data Sync recordset bounds, tuple normalization, and SQL predicate construction.
 
 use super::DataSyncError;
+pub use crate::migration::common::recordset::{
+    Recordset as SyncRecordset, RecordsetBound as SyncRecordsetBound,
+    RecordsetTupleBound as SyncRecordsetTupleBound, RecordsetTupleRange as SyncRecordsetTupleRange,
+};
 use crate::migration::data_sync::sql::quote_ident_sql;
 use datazen_driver_api::{TableSchema, Value};
-use serde::{Deserialize, Serialize};
-
-/// A bounded row range used by Data Sync. Scalar fields retain the original
-/// single-key profile shape; tuple_range selects a complete composite key.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SyncRecordsetBound {
-    pub value: serde_json::Value,
-    #[serde(default = "default_true")]
-    pub inclusive: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SyncRecordsetTupleRange {
-    /// Must match the complete effective primary key in declared order.
-    pub columns: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<SyncRecordsetTupleBound>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<SyncRecordsetTupleBound>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SyncRecordsetTupleBound {
-    pub values: Vec<serde_json::Value>,
-    #[serde(default = "default_true")]
-    pub inclusive: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SyncRecordset {
-    /// Omitted only when the source has one effective primary-key column.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub order_by: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<SyncRecordsetBound>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<SyncRecordsetBound>,
-    /// Complete composite primary-key range. Its absence preserves legacy
-    /// scalar JSON exactly when old profiles are loaded and saved.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tuple_range: Option<SyncRecordsetTupleRange>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub limit: Option<u64>,
-}
-
-fn default_true() -> bool {
-    true
-}
 
 #[derive(Debug, Clone)]
 struct ResolvedSyncBound {

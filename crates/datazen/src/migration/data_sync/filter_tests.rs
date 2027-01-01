@@ -101,6 +101,27 @@ fn builds_parameterized_and_filter_without_interpolating_values() {
 }
 
 #[test]
+fn new_filter_preserves_legacy_payload_shape_and_integer_precision() {
+    let filter = SyncSourceFilter::new(
+        vec![condition(
+            "id",
+            FilterOperator::Eq,
+            Value::Integer(9_007_199_254_740_993),
+        )],
+        SyncFilterLogic::And,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&filter).unwrap(),
+        serde_json::json!({
+            "filters": [{"column": "id", "operator": "eq", "value": 9_007_199_254_740_993_i64}],
+            "logic": "and"
+        })
+    );
+    filter.validate(&schema()).unwrap();
+}
+
+#[test]
 fn rejects_unknown_columns_and_empty_values() {
     let unknown = SyncSourceFilter::new(
         vec![condition("secret", FilterOperator::Eq, Value::Integer(1))],

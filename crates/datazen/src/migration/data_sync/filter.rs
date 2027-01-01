@@ -33,7 +33,7 @@ pub enum SyncFilterLogic {
 #[serde(transparent)]
 pub struct SyncSourceFilter(pub serde_json::Value);
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SyncSyncSourceFilterPayload {
     #[serde(default)]
@@ -68,7 +68,7 @@ impl SyncSourceFilter {
                 })
             })
             .collect::<Result<Vec<_>, DataSyncError>>()?;
-        serde_json::to_value(SyncSyncSourceFilterPayloadOwned {
+        serde_json::to_value(SyncSyncSourceFilterPayload {
             filters,
             logic,
             recordset: None,
@@ -356,15 +356,6 @@ impl SyncSourceFilter {
         self.build_where(quote, 1, |_, _| Ok("?".into()))
             .map(|(sql, _)| sql)
     }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SyncSyncSourceFilterPayloadOwned {
-    filters: Vec<SyncSyncSourceFilterCondition>,
-    logic: SyncFilterLogic,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recordset: Option<SyncRecordset>,
 }
 
 fn validate_condition(condition: &SyncSyncSourceFilterCondition) -> Result<(), DataSyncError> {
