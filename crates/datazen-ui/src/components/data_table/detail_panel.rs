@@ -832,7 +832,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         let mut matched = false;
         for field in fields
             .iter()
-            .filter(|field| field.name.to_lowercase().contains(&needle))
+            .filter(|field| needle.is_empty() || field.name.to_lowercase().contains(&needle))
         {
             matched = true;
             let id = format!("detail-owned-field-{}", field.raw);
@@ -937,7 +937,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
                 .py(FIELD_PAD_Y)
                 .child(labels.child(meta))
                 .child(
-                    styled_text(body.to_owned(), font, ink)
+                    styled_text(body, font, ink)
                         .key(format!("{id}-{kind}"))
                         .max_h(PRE_MAX_H)
                         .wrap()
