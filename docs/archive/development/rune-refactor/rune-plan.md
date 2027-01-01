@@ -54,6 +54,19 @@
 - 优先统一 QueryResultSession 按 editor tab、generation、connection/target、授权回执归属，活动与停放标签共用一份结果并整体移交，保证查找、滚动、编辑草稿、导出、图表、取消、关闭/恢复和迟到回执不串页；与 Web QueryPort 当前接线协调，不抢同一文件。TableTabSession 独立保留已绑定表、提交状态和脏草稿的语义，不强行与 SQL Tab 合并。其后按 Connection/Navigator、Settings、Dashboard、Workflow、AI、迁移和独立 Dialog 等生命期安排互不冲突的切片；每个 store 有清晰读写入口，UI 消费所需状态/派生视图。
 - 验收逐域记录拆分前后顶层字段、镜像字段、直接跨域写入/同步入口和相关生产 LOC，实测标签切换、未提交修改、异步回执隔离、焦点/IME/撤销、重新打开、真实隔离数据库和 Web/WASM；测同交互对无关页面/组件的更新范围、渲染帧或派生计算次数，能度量时测内存/延迟。单纯字段嵌套或文字行数减少不算完成；无可测性能证据不声称全局重绘降低。优先选择与现有 Web/导出/筛选任务不冲突的独立域，结束后立即更新方案与验收台账。
 
+### 专项：Data Sync / Transfer / Schema Diff 组件与模型收口（2027-01-01）
+
+已共用 MigrationEndpointsBar、任务进度/结果/历史、Wizard 外壳与导航、NativeTransferState/EndpointState/ProfileForm/SourceDraft、UI API migration profiles/history、Core common pairing/recordset/bounds 及任务 admission。初步盘点三工具 UI 四目录约20,271物理行（包括内联测试，不等于生产LOC），以下估计只用于排任务，不计成绩：
+
+| 优先 | 待统一、实际源码 | 估计净减 | 兼容与验收 |
+| --- | --- | ---: | --- |
+| P0 | Core `migration/{data_sync,data_transfer}/filter.rs` 与 `data_sync/filter_values.rs`：同形条件、10操作符、scalar/IN/number/bytes、绑定参数SQL；复用共同词汇 | 150–200 | 严格serde和范围/recordset规则、OR分组与AND、旧错误及绑定顺序；真实SQLite及适用PG/MySQL、精确整数/NULL/BLOB/拒绝、门禁 |
+| P1 | `views/{data_sync,data_transfer}/recordset_editor.rs` 和 `changes.rs`：共同低阶输入/草稿/Enter绑定，Sync Host可借用 | 50–100 | 保留复合PK顺序、空白和非法limit、NaN、busy/focus/IME、翻译和键；真实挂载、真实库、WASM |
+| P1 | `wizard_transfer_views::objects`、`wizard_database::objects`、`wizard_sync_objects`、`schema_diff_unified_objects_picker`：同形表行、复选框、映射状态、批量控件 | 45–85 | 不统一不同对象类型、选择政策/行身份、禁用或副作用；共用渲染低阶行、不改布局，真实操作与视觉条件恢复后对照 |
+| P2 | Core Sync/Transfer `model::Endpoint` 同形类型及共用目标身份校验；SchemaDiff 仅复用适合纯身份的部分 | 20–40 | 旧JSON不变；SchemaDiff已解析Driver/Handle/Config不可强并；数据库必填/可选、准确错误、目标scope验证 |
+
+Sync 变更集/DML冲突策略、Transfer 跨族映射/DDL与数据/SQL file/批提交、SchemaDiff 结构DAG与风险/回滚SQL及确认token是不同业务语义，不强合执行器。Job commit/Unknown/NotStarted/取消和撤销证据不能因公用展示统一为成功。根协调与Web/Core及Store轨道互不冲突，按独立小片合流，归属生产行实计后更新预算。
+
 ## 二、第一批，降低数据传递成本
 
 下文路径的内核、Host、UI 分别指 `crates/datazen/src`、`crates/datazen-rune-host/src`、`crates/datazen-ui/src`。每轮输出独立差异和前后数据。轮次可拆成更小的提交，不能把多轮变化混成一次测量。
