@@ -5,7 +5,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
     /// The three permission mode cards.
     pub(super) fn permission_block(&self, k: &Kit, layer: &mut Vec<El>) -> El {
         let state = self.state;
-        let selected_mode = state.settings.mcp_permission_mode.unwrap_or_default();
+        let selected_mode = state.settings.permission_mode;
         let mut list = layout::stack("mcp-permission-list", 8.0);
         for mode in McpPermissionMode::ALL {
             let selected = selected_mode == mode;

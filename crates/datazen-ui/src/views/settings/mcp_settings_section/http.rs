@@ -28,7 +28,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
             .http_status
             .as_ref()
             .map(|s| s.enabled)
-            .unwrap_or_else(|| state.settings.mcp_http_enabled.unwrap_or(false));
+            .unwrap_or_else(|| state.settings.http_enabled);
         let mut switch = Switch::new("mcp-http-toggle", http_checked)
             .label(t("mcp.http.enable"))
             .hide_label();

@@ -230,7 +230,7 @@ impl<'a, S: 'static> McpSettingsSection<'a, S> {
                     key: "mcp-stdio-toggle".to_owned(),
                     label: t("mcp.enabled"),
                     hint: Some(t("mcp.enabledHint")),
-                    checked: state.settings.mcp_server_enabled.unwrap_or(false),
+                    checked: state.stdio_enabled,
                     disabled: state.toggling,
                 },
                 self.callbacks

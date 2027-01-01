@@ -14,15 +14,22 @@ use rune::{col, El, Env, Runtime, TextEdit};
 use datazen_ui::views::mcp_settings_section::McpSettingsSection;
 use datazen_ui::views::mcp_settings_section_state::{
     build_mcp_agent_snippet, format_mcp_cli_command, ApplyPortPlan, HttpTogglePlan, McpAgentTarget,
-    McpAuditDecision, McpAuditRecordVm, McpConnectionVm, McpHttpStatusVm, McpPermissionMode,
-    McpSettingsProjection, McpSettingsSectionState, ReloadIfRunning, StdioTogglePlan,
-    MCP_AUDIT_LIMIT, MCP_COPIED_WINDOW, MCP_POLL_INTERVAL, MCP_SAVED_WINDOW,
+    McpAuditDecision, McpAuditRecordVm, McpConnectionVm, McpPermissionMode,
+    McpSettingsSectionState, ReloadIfRunning, StdioTogglePlan, MCP_AUDIT_LIMIT, MCP_COPIED_WINDOW,
+    MCP_POLL_INTERVAL, MCP_SAVED_WINDOW,
 };
+use datazen_ui_api::{McpHttpStatus, McpHttpTransport, NativeMcpServerSettings};
 
-fn status(running: bool, enabled: bool, port: i64) -> McpHttpStatusVm {
-    McpHttpStatusVm {
+fn status(running: bool, enabled: bool, port: u16) -> McpHttpStatus {
+    McpHttpStatus {
         running,
         enabled,
+        transport: if running {
+            McpHttpTransport::Http
+        } else {
+            McpHttpTransport::None
+        },
+        token: None,
         port: Some(port),
         configured_port: port,
         token_last4: Some("ab12".to_owned()),
@@ -110,7 +117,7 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     .on_toggle_enabled(|s, next| {
         s.stdio_toggles.push(next);
         if let StdioTogglePlan::Apply { enabled, .. } = s.section.begin_toggle_enabled(next) {
-            s.section.settings.mcp_server_enabled = Some(enabled);
+            s.section.stdio_enabled = enabled;
             s.section.note_toggle_done();
         }
     })
@@ -154,15 +161,15 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
     })
     .on_toggle_allowed(|s, id| {
         s.allowed_toggled.push(id.clone());
-        s.section.settings.mcp_allowed_connection_ids = Some(s.section.toggle_allowed(&id));
+        s.section.settings.allowed_connection_ids = s.section.toggle_allowed(&id);
     })
     .on_enable_all(|s| {
         s.enable_alls += 1;
-        s.section.settings.mcp_disabled_tools = Some(s.section.set_all_tools_enabled(true));
+        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(true);
     })
     .on_disable_all(|s| {
         s.disable_alls += 1;
-        s.section.settings.mcp_disabled_tools = Some(s.section.set_all_tools_enabled(false));
+        s.section.settings.disabled_tools = s.section.set_all_tools_enabled(false);
     })
     .on_save_tools(|s| {
         s.tools_saved += 1;
@@ -286,7 +293,7 @@ fn parse_http_port_follows_the_number_rule() {
 #[test]
 fn the_stdio_toggle_reverts_a_failed_enable() {
     let mut state = McpSettingsSectionState::new();
-    state.settings.mcp_server_enabled = Some(false);
+    state.stdio_enabled = false;
     let StdioTogglePlan::Apply { enabled: true, .. } = state.begin_toggle_enabled(true) else {
         panic!("the first toggle applies");
     };
@@ -295,15 +302,11 @@ fn the_stdio_toggle_reverts_a_failed_enable() {
     state.note_toggle_error(true, "spawn failed".to_owned());
     assert_eq!(state.toggle_error.as_deref(), Some("spawn failed"));
     assert!(!state.toggling);
-    assert_eq!(
-        state.settings.mcp_server_enabled,
-        Some(false),
-        "the revert write"
-    );
+    assert_eq!(state.stdio_enabled, false, "the revert write");
     // A disable failure does NOT flip the setting on.
     let _ = state.begin_toggle_enabled(false);
     state.note_toggle_error(false, "stop failed".to_owned());
-    assert_eq!(state.settings.mcp_server_enabled, Some(false));
+    assert_eq!(state.stdio_enabled, false);
     // The in-flight guard.
     state.toggling = true;
     assert!(matches!(
@@ -332,10 +335,9 @@ fn the_http_flows_walk_the_react_paths() {
     // The enable answer: the setting persists the CONFIGURED port and
     // the once-only token shows.
     state.note_http_enabled(status(true, true, 8424), Some("tok".to_owned()));
-    assert_eq!(state.settings.mcp_http_enabled, Some(true));
+    assert_eq!(state.settings.http_enabled, true);
     assert_eq!(
-        state.settings.mcp_http_port,
-        Some(8424),
+        state.settings.http_port, 8424,
         "configuredPort, not the request"
     );
     assert_eq!(state.http_token.as_deref(), Some("tok"));
@@ -348,7 +350,7 @@ fn the_http_flows_walk_the_react_paths() {
     // The disable answer: the token clears, the setting turns off.
     state.note_http_disabled(status(false, false, 0));
     assert_eq!(state.http_token, None);
-    assert_eq!(state.settings.mcp_http_enabled, Some(false));
+    assert_eq!(state.settings.http_enabled, false);
 
     // The apply-port: invalid refused; valid writes the REQUESTED port
     // (the answer's lands only through the re-enable).
@@ -370,8 +372,7 @@ fn the_http_flows_walk_the_react_paths() {
     );
     state.note_http_port_applied(9000, None, None);
     assert_eq!(
-        state.settings.mcp_http_port,
-        Some(9000),
+        state.settings.http_port, 9000,
         "the REQUESTED port persists"
     );
 }
@@ -388,7 +389,7 @@ fn the_reload_predicate_and_the_dirty_rules() {
     assert_eq!(state.reload_if_running(), ReloadIfRunning::Reload);
 
     // scopeDirty: order-insensitive, whitespace/newline-tolerant.
-    state.settings.mcp_allowed_databases = Some(vec!["app".to_owned(), "ops".to_owned()]);
+    state.settings.allowed_databases = vec!["app".to_owned(), "ops".to_owned()];
     state.database_scope = TextEdit::new("ops, app".to_owned());
     assert!(
         !state.scope_dirty(),
@@ -405,7 +406,7 @@ fn the_reload_predicate_and_the_dirty_rules() {
     assert!(!state.tools_dirty());
     state.disabled_tools = vec!["t1".to_owned()];
     assert!(state.tools_dirty());
-    state.settings.mcp_disabled_tools = Some(vec!["t1".to_owned()]);
+    state.settings.disabled_tools = vec!["t1".to_owned()];
     assert!(!state.tools_dirty());
     state.allowed_ids = vec!["c1".to_owned()];
     assert!(state.tools_dirty(), "the allowed side counts too");
@@ -480,15 +481,15 @@ fn the_windows_and_constants() {
 #[test]
 fn resync_seeds_the_drafts() {
     let mut state = McpSettingsSectionState::new();
-    state.settings = McpSettingsProjection {
-        mcp_server_enabled: Some(true),
-        mcp_disabled_tools: Some(vec!["t1".to_owned()]),
-        mcp_allowed_connection_ids: Some(vec!["c1".to_owned()]),
-        mcp_allowed_databases: Some(vec!["app".to_owned(), "ops".to_owned()]),
-        mcp_allowed_namespaces: Some(vec!["public".to_owned()]),
-        mcp_permission_mode: Some(McpPermissionMode::ReadOnly),
-        mcp_http_enabled: Some(true),
-        mcp_http_port: Some(8423),
+    state.stdio_enabled = true;
+    state.settings = NativeMcpServerSettings {
+        disabled_tools: vec!["t1".to_owned()],
+        allowed_connection_ids: vec!["c1".to_owned()],
+        allowed_databases: vec!["app".to_owned(), "ops".to_owned()],
+        allowed_namespaces: vec!["public".to_owned()],
+        permission_mode: McpPermissionMode::ReadOnly,
+        http_enabled: true,
+        http_port: 8423,
     };
     state.resync_from_settings();
     assert_eq!(state.disabled_tools, ["t1"]);
@@ -580,8 +581,8 @@ fn the_permission_and_http_flows_render() {
     press(&mut rt, "mcp-permission-radio-read_only");
     assert_eq!(rt.state.permissions, [McpPermissionMode::ReadOnly]);
     assert_eq!(
-        rt.state.section.settings.mcp_permission_mode,
-        Some(McpPermissionMode::ReadOnly)
+        rt.state.section.settings.permission_mode,
+        McpPermissionMode::ReadOnly
     );
     // The HTTP enable: the flow lands the token + the once line.
     press(&mut rt, "mcp-http-toggle");
@@ -592,7 +593,7 @@ fn the_permission_and_http_flows_render() {
     // The apply port button fires the requested-port write.
     press(&mut rt, "mcp-http-apply-port");
     assert_eq!(rt.state.ports_applied, 1);
-    assert_eq!(rt.state.section.settings.mcp_http_port, Some(8423));
+    assert_eq!(rt.state.section.settings.http_port, 8423);
     // The regenerate replaces the token.
     press(&mut rt, "mcp-http-regenerate");
     assert_eq!(rt.state.regenerated, 1);

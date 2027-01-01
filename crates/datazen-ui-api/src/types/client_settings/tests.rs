@@ -26,6 +26,14 @@ fn the_inline_setting_unions_keep_their_literals() {
         (SettingsMcpPermissionMode::SafeWrite, "safe_write"),
         (SettingsMcpPermissionMode::HighRiskWrite, "high_risk_write"),
     ];
+    assert_eq!(
+        SettingsMcpPermissionMode::default(),
+        SettingsMcpPermissionMode::SafeWrite
+    );
+    assert_eq!(
+        SettingsMcpPermissionMode::ALL.map(SettingsMcpPermissionMode::as_str),
+        ["read_only", "safe_write", "high_risk_write"]
+    );
     for (value, literal) in permissions {
         assert_eq!(value.as_str(), literal);
         let parsed: SettingsMcpPermissionMode = decode(serde_json::json!(literal));

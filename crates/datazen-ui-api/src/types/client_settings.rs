@@ -86,13 +86,19 @@ wire_enum! {
     ///
     /// The aggregate re-exports this under the frontend's alias
     /// `McpPermissionMode` (see `types/mod.rs`).
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
     #[serde(rename_all = "snake_case")]
     pub enum SettingsMcpPermissionMode {
         ReadOnly => "read_only",
+        #[default]
         SafeWrite => "safe_write",
         HighRiskWrite => "high_risk_write",
     }
+}
+
+impl SettingsMcpPermissionMode {
+    /// Stable settings-card order; the SafeWrite default matches the persisted policy.
+    pub const ALL: [Self; 3] = [Self::ReadOnly, Self::SafeWrite, Self::HighRiskWrite];
 }
 
 wire_enum! {

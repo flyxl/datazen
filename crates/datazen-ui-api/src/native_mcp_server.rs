@@ -3,7 +3,7 @@
 use crate::{McpHttpStatus, McpPermissionMode};
 
 /// The persisted policy and loopback listener configuration.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NativeMcpServerSettings {
     pub http_enabled: bool,
     pub http_port: u16,

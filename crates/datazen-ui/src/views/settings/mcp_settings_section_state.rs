@@ -15,6 +15,9 @@
 
 use rune::TextEdit;
 
+pub use datazen_ui_api::McpPermissionMode;
+use datazen_ui_api::{McpHttpStatus, NativeMcpServerSettings};
+
 use crate::commands::ai::mcp::{
     mcp_get_status_request, mcp_http_disable_request, mcp_http_enable_request,
     mcp_http_regenerate_token_request, mcp_http_status_request, mcp_list_all_tools_request,
@@ -25,44 +28,6 @@ use crate::commands::ai::AiRequest;
 // ---------------------------------------------------------------------------
 // The view-models (React types/index.ts shapes the section reads)
 // ---------------------------------------------------------------------------
-
-crate::state_macros::named_enum! {
-    /// `McpPermissionMode` (`SettingsMcpPermissionMode`, backend-client).
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub enum McpPermissionMode {
-        ReadOnly => "read_only",
-        #[default]
-        SafeWrite => "safe_write",
-        HighRiskWrite => "high_risk_write",
-    }
-    /// The React literal (`'read_only' | 'safe_write' | 'high_risk_write'`).
-    pub fn as_str;
-}
-
-impl McpPermissionMode {
-    /// `MCP_PERMISSION_MODES`'s table order.
-    pub const ALL: [McpPermissionMode; 3] = [
-        McpPermissionMode::ReadOnly,
-        McpPermissionMode::SafeWrite,
-        McpPermissionMode::HighRiskWrite,
-    ];
-}
-
-/// `McpHttpStatus` (the settings listener's status — the shape
-/// `aiCommands.mcpHttpStatus()` answers; the enable/regenerate answers
-/// carry the same shape plus the once-only `token`, which lives in the
-/// section's [`McpSettingsSectionState::http_token`] instead).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct McpHttpStatusVm {
-    pub running: bool,
-    pub enabled: bool,
-    pub url: Option<String>,
-    /// Actual bound port (random when configuredPort is 0).
-    pub port: Option<i64>,
-    pub configured_port: i64,
-    pub token_last4: Option<String>,
-    pub token_configured: bool,
-}
 
 crate::state_macros::named_enum! {
     /// `McpAuditRecord['decision']`.
@@ -100,21 +65,6 @@ pub struct McpAuditRecordVm {
 pub struct McpConnectionVm {
     pub id: String,
     pub name: String,
-}
-
-/// The AppSettings fields the section reads (the settings projection,
-/// host-delivered and kept current; the draft-override mode replaces
-/// the store, not the shape).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct McpSettingsProjection {
-    pub mcp_server_enabled: Option<bool>,
-    pub mcp_disabled_tools: Option<Vec<String>>,
-    pub mcp_allowed_connection_ids: Option<Vec<String>>,
-    pub mcp_allowed_databases: Option<Vec<String>>,
-    pub mcp_allowed_namespaces: Option<Vec<String>>,
-    pub mcp_permission_mode: Option<McpPermissionMode>,
-    pub mcp_http_enabled: Option<bool>,
-    pub mcp_http_port: Option<i64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -227,7 +177,7 @@ pub enum HttpTogglePlan {
     /// Enabling with an invalid port: the portInvalid error, no request.
     InvalidPort,
     /// Enabling: `mcpHttpEnable(port)`.
-    Enable { port: i64 },
+    Enable { port: u16 },
     /// Disabling: `mHttpDisable()`.
     Disable,
 }
@@ -239,16 +189,19 @@ pub enum ApplyPortPlan {
     InvalidPort,
     /// Persist the port; enable the listener when it (or the setting)
     /// says the HTTP server runs, else just refresh.
-    Apply { port: i64, reload: ReloadIfRunning },
+    Apply { port: u16, reload: ReloadIfRunning },
 }
 
 /// The section's state: the settings projection (host-delivered) plus
 /// React's `useState` fields.
 #[derive(Clone, Default, PartialEq)]
 pub struct McpSettingsSectionState {
-    /// The settings the section edits (the store's, or the host's
-    /// draft when [`Self::draft_override`] is on).
-    pub settings: McpSettingsProjection,
+    /// The authoritative HTTP listener and policy baseline. Drafts below
+    /// deliberately remain separate until a host receipt is accepted.
+    pub settings: NativeMcpServerSettings,
+    /// The legacy standalone stdio surface retains its own launch flag;
+    /// Native uses its actual launch-permission control instead.
+    pub stdio_enabled: bool,
     /// React's `onSettingsChange` present: writes go to the host's
     /// draft and the two save buttons stay hidden.
     pub draft_override: bool,
@@ -283,7 +236,7 @@ pub struct McpSettingsSectionState {
     /// `toggleError`.
     pub toggle_error: Option<String>,
     /// `httpStatus` (the HTTP poll's latest answer).
-    pub http_status: Option<McpHttpStatusVm>,
+    pub http_status: Option<McpHttpStatus>,
     /// `httpPort` (the port input's text).
     pub http_port: TextEdit,
     /// `httpToggling`.
@@ -322,27 +275,13 @@ impl McpSettingsSectionState {
     /// settings' values replace the local drafts — a typing user keeps
     /// their draft until the HOST delivers a changed projection.
     pub fn resync_from_settings(&mut self) {
-        self.disabled_tools = self.settings.mcp_disabled_tools.clone().unwrap_or_default();
-        self.allowed_ids = self
-            .settings
-            .mcp_allowed_connection_ids
-            .clone()
-            .unwrap_or_default();
-        self.database_scope = TextEdit::new(
-            self.settings
-                .mcp_allowed_databases
-                .clone()
-                .unwrap_or_default()
-                .join(", "),
-        );
-        self.namespace_scope = TextEdit::new(
-            self.settings
-                .mcp_allowed_namespaces
-                .clone()
-                .unwrap_or_default()
-                .join(", "),
-        );
-        self.http_port = TextEdit::new(self.settings.mcp_http_port.unwrap_or(0).to_string());
+        self.disabled_tools
+            .clone_from(&self.settings.disabled_tools);
+        self.allowed_ids
+            .clone_from(&self.settings.allowed_connection_ids);
+        self.database_scope = TextEdit::new(self.settings.allowed_databases.join(", "));
+        self.namespace_scope = TextEdit::new(self.settings.allowed_namespaces.join(", "));
+        self.http_port = TextEdit::new(self.settings.http_port.to_string());
     }
 
     /// `mcpListAllTools`' answer.
@@ -373,7 +312,12 @@ impl McpSettingsSectionState {
     }
 
     /// `refreshHttpStatus`' answer (a failed poll answers `None`).
-    pub fn deliver_http_status(&mut self, status: Option<McpHttpStatusVm>) {
+    pub fn deliver_http_status(&mut self, mut status: Option<McpHttpStatus>) {
+        // Status polls never authorize a one-time token display. The
+        // enable/regenerate receipt moves it to its separate field.
+        if let Some(status) = &mut status {
+            status.token = None;
+        }
         self.http_status = status;
     }
 
@@ -418,7 +362,7 @@ impl McpSettingsSectionState {
         self.toggle_error = Some(message);
         self.toggling = false;
         if enabled {
-            self.settings.mcp_server_enabled = Some(false);
+            self.stdio_enabled = false;
         }
     }
 
@@ -450,12 +394,11 @@ impl McpSettingsSectionState {
         self.http_toggling = true;
         self.http_error = None;
         if enabled {
-            let port = self.parse_http_port();
-            if port < 0 {
+            let Ok(port) = u16::try_from(self.parse_http_port()) else {
                 self.http_error = Some("mcp.http.portInvalid".to_owned());
                 self.http_toggling = false;
                 return HttpTogglePlan::InvalidPort;
-            }
+            };
             HttpTogglePlan::Enable { port }
         } else {
             HttpTogglePlan::Disable
@@ -464,15 +407,14 @@ impl McpSettingsSectionState {
 
     /// `handleApplyHttpPort`.
     pub fn begin_apply_http_port(&mut self) -> ApplyPortPlan {
-        let port = self.parse_http_port();
-        if port < 0 {
+        let Ok(port) = u16::try_from(self.parse_http_port()) else {
             self.http_error = Some("mcp.http.portInvalid".to_owned());
             return ApplyPortPlan::InvalidPort;
-        }
+        };
         self.http_toggling = true;
         self.http_error = None;
-        let http_runs = self.http_status.as_ref().is_some_and(|s| s.running)
-            || self.settings.mcp_http_enabled.unwrap_or(false);
+        let http_runs =
+            self.http_status.as_ref().is_some_and(|s| s.running) || self.settings.http_enabled;
         ApplyPortPlan::Apply {
             port,
             reload: if http_runs {
@@ -494,13 +436,13 @@ impl McpSettingsSectionState {
     /// The ENABLE answer landed: persist `mcpHttpEnabled: true` +
     /// `mcpHttpPort: configuredPort`, show the once-only token when
     /// the answer carried one, replace the status.
-    pub fn note_http_enabled(&mut self, status: McpHttpStatusVm, token: Option<String>) {
-        self.settings.mcp_http_enabled = Some(true);
-        self.settings.mcp_http_port = Some(status.configured_port);
+    pub fn note_http_enabled(&mut self, status: McpHttpStatus, token: Option<String>) {
+        self.settings.http_enabled = true;
+        self.settings.http_port = status.configured_port;
         if let Some(token) = token {
             self.http_token = Some(token);
         }
-        self.http_status = Some(status);
+        self.deliver_http_status(Some(status));
         self.http_toggling = false;
     }
 
@@ -510,13 +452,13 @@ impl McpSettingsSectionState {
     /// refresh-only path answers through `deliver_http_status`).
     pub fn note_http_port_applied(
         &mut self,
-        requested_port: i64,
-        status: Option<McpHttpStatusVm>,
+        requested_port: u16,
+        status: Option<McpHttpStatus>,
         token: Option<String>,
     ) {
-        self.settings.mcp_http_port = Some(requested_port);
+        self.settings.http_port = requested_port;
         if let Some(status) = status {
-            self.http_status = Some(status);
+            self.deliver_http_status(Some(status));
             if let Some(token) = token {
                 self.http_token = Some(token);
             }
@@ -527,20 +469,20 @@ impl McpSettingsSectionState {
     /// The REGENERATE answer landed: no settings write — the status
     /// replaces and the once-only token shows when the answer carried
     /// one (`next.token ?? null`).
-    pub fn note_http_regenerated(&mut self, status: McpHttpStatusVm, token: Option<String>) {
+    pub fn note_http_regenerated(&mut self, status: McpHttpStatus, token: Option<String>) {
         if let Some(token) = token {
             self.http_token = Some(token);
         }
-        self.http_status = Some(status);
+        self.deliver_http_status(Some(status));
         self.http_toggling = false;
     }
 
     /// The disable answer landed: the token clears and the setting
     /// turns off.
-    pub fn note_http_disabled(&mut self, status: McpHttpStatusVm) {
+    pub fn note_http_disabled(&mut self, status: McpHttpStatus) {
         self.http_token = None;
-        self.settings.mcp_http_enabled = Some(false);
-        self.http_status = Some(status);
+        self.settings.http_enabled = false;
+        self.deliver_http_status(Some(status));
         self.http_toggling = false;
     }
 
@@ -556,7 +498,7 @@ impl McpSettingsSectionState {
     /// `handlePermissionChange`: persist the mode, then reload if
     /// something runs.
     pub fn begin_permission_change(&mut self, mode: McpPermissionMode) -> ReloadIfRunning {
-        self.settings.mcp_permission_mode = Some(mode);
+        self.settings.permission_mode = mode;
         self.reload_if_running()
     }
 
@@ -624,16 +566,10 @@ impl McpSettingsSectionState {
         };
         sorted_eq(
             &Self::parse_scope(&self.database_scope.text),
-            self.settings
-                .mcp_allowed_databases
-                .as_deref()
-                .unwrap_or(&[]),
+            &self.settings.allowed_databases,
         ) || sorted_eq(
             &Self::parse_scope(&self.namespace_scope.text),
-            self.settings
-                .mcp_allowed_namespaces
-                .as_deref()
-                .unwrap_or(&[]),
+            &self.settings.allowed_namespaces,
         )
     }
 
@@ -657,16 +593,8 @@ impl McpSettingsSectionState {
             b.sort();
             a != b
         };
-        sorted_eq(
-            &self.disabled_tools,
-            self.settings.mcp_disabled_tools.as_deref().unwrap_or(&[]),
-        ) || sorted_eq(
-            &self.allowed_ids,
-            self.settings
-                .mcp_allowed_connection_ids
-                .as_deref()
-                .unwrap_or(&[]),
-        )
+        sorted_eq(&self.disabled_tools, &self.settings.disabled_tools)
+            || sorted_eq(&self.allowed_ids, &self.settings.allowed_connection_ids)
     }
 
     // ---- the copy feedback and the snippet ----
