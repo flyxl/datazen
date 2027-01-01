@@ -1,10 +1,12 @@
 //! In-memory workspace state, seed data, and settings and query ports.
 use super::*;
 
+mod contract;
 mod operations;
 mod table_draft;
 #[cfg(test)]
 mod tests;
+pub use contract::{QueryApi, WorkspaceApi};
 pub use table_draft::MemoryTableDraft;
 
 /// One job the port runs (export or backup). The memory port advances a job
