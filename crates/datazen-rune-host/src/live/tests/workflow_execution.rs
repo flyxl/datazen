@@ -1,0 +1,365 @@
+use super::*;
+
+#[test]
+fn saved_workflow_session_admission_rejects_the_same_profile_replacement() {
+    let registry = host_registry();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let driver = runtime.block_on(registry.get(&"sqlite".into())).unwrap();
+    // Synthetic handle identifiers; the test never connects to SQLite.
+    let session = |pool: &str| LiveSession {
+        connection: Some("fixture".into()),
+        generation: 9,
+        driver: Some(Arc::clone(&driver)),
+        handle: Some(ConnectionHandle {
+            id: "fixed-id".into(),
+            pool_id: pool.into(),
+        }),
+        ..LiveSession::default()
+    };
+    let live = Mutex::new(session("first"));
+    let baseline =
+        QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&live.lock().unwrap()));
+    assert!(baseline.allows(&live));
+    *live.lock().unwrap() = session("successor");
+    assert!(!baseline.allows(&live));
+    assert!(QueuedSqlAdmission::Legacy.allows(&live));
+    assert!(!QueuedSqlAdmission::ExactSql(None).allows(&live));
+    *live.lock().unwrap() = LiveSession::default();
+    assert!(!baseline.allows(&live));
+    assert!(QueuedSqlAdmission::ExactSql(None).allows(&live));
+}
+
+#[test]
+fn workflow_sidebar_drag_commits_to_file_and_remounts_at_the_saved_width() {
+    fn mount_workflow(dir: &std::path::Path) -> rune::Runtime<datazen_ui::AppState> {
+        let mut rt = datazen_ui::test_support::runtime();
+        let repo = FileConnectionRepository::open(&dir.join("connections.json"))
+            .expect("isolated connection repository");
+        rt.state.desktop = Box::new(LiveAdapter::with_data_dir(Arc::new(repo), dir));
+        rt.frame(0.0);
+        let (x, y) = rt.find("rail-workflows").expect("live Workflow rail route");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+        rt
+    }
+
+    let dir = tempfile::tempdir().expect("isolated native data folder");
+    let settings = dir.path().join("settings.json");
+    let initial_layout = serde_json::json!({
+        "sidebar-rail-width": 112,
+        "navigator-width": 334,
+    });
+    std::fs::write(
+        &settings,
+        serde_json::json!({ "ui": { "layout": initial_layout.clone() } }).to_string(),
+    )
+    .expect("seed unrelated layout settings");
+    let read_layout = || {
+        let raw = std::fs::read_to_string(&settings).expect("real settings file");
+        let doc: serde_json::Value = serde_json::from_str(&raw).expect("valid settings JSON");
+        doc["ui"]["layout"].clone()
+    };
+    let width = |rt: &rune::Runtime<datazen_ui::AppState>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| !e.exiting && e.key.as_deref() == Some("workflow-sidebar"))
+            .expect("real workflow pane")
+            .rect[2]
+    };
+
+    let mut app = mount_workflow(dir.path());
+    assert_eq!(width(&app), 256.0);
+    let (x, y) = app
+        .find("splitter:workflow.sidebar")
+        .expect("unchanged drag handle");
+    app.pointer_down(x, y);
+    app.frame(1.0 / 60.0);
+    app.pointer_move(x + 100.0, y);
+    app.frame(1.0 / 60.0);
+    assert_eq!(width(&app), 356.0, "actual rendered drag preview");
+    assert_eq!(
+        read_layout(),
+        initial_layout,
+        "drag preview is not a durable write"
+    );
+
+    app.pointer_up(x + 100.0, y);
+    app.frame(1.0 / 60.0);
+    app.settle_all();
+    app.frame(1.0 / 60.0);
+    assert_eq!(width(&app), 356.0, "no snap-back on release");
+    assert_eq!(
+        app.state.splitter_preview, None,
+        "no preview is propping up the width"
+    );
+    assert_eq!(
+        read_layout(),
+        serde_json::json!({
+            "sidebar-rail-width": 112,
+            "navigator-width": 334,
+            "workflow-sidebar-width": 356,
+        }),
+        "native disk write changes only the Workflow width",
+    );
+
+    drop(app);
+    // Rebuild both host and UI; neither shares the old settings cache,
+    // pane layout, drag state, or any AppState from the first mount.
+    let reopened = mount_workflow(dir.path());
+    assert_eq!(reopened.state.splitter_preview, None);
+    assert_eq!(
+        width(&reopened),
+        356.0,
+        "new mount reads the committed disk value"
+    );
+    assert_eq!(reopened.state.sidebar_rail_width(), 112);
+    assert_eq!(reopened.state.navigator_width(), 334);
+}
+
+#[test]
+fn the_workflow_engine_runs_every_step_kind_over_the_live_session() {
+    let dir = temp_dir("workflow-engine");
+    let mut adapter = opened_adapter(&dir);
+
+    // A definition with the step kinds the engine owns: a query, a
+    // catalog read command, a condition on the query's answer, and a
+    // foreach over the query's rows. The UI's save path writes
+    // query-only definitions, so the test writes the definition into
+    // the registry directly.
+    let definition = WorkflowDefinition {
+        database: None,
+        id: "engine-test".into(),
+        name: "engine test".into(),
+        description: "written by the test".into(),
+        version: None,
+        author: None,
+        variables: Vec::new(),
+        connection: None,
+        steps: vec![
+            WorkflowStep::Query {
+                id: "count".into(),
+                sql: "SELECT id, name FROM users LIMIT 3".into(),
+                connection: None,
+                database: None,
+                timeout_secs: Some(60),
+                on_error: None,
+            },
+            WorkflowStep::Command {
+                id: "tables".into(),
+                command: "list_tables".into(),
+                connection: None,
+                input: serde_json::json!({}),
+                timeout_secs: Some(60),
+                on_error: None,
+            },
+            WorkflowStep::Condition {
+                id: "has_rows".into(),
+                expr: "steps.count.rows_count > 0".into(),
+                then_steps: vec![WorkflowStep::Query {
+                    id: "first_row".into(),
+                    sql: "SELECT name FROM users LIMIT 1".into(),
+                    connection: None,
+                    database: None,
+                    timeout_secs: Some(60),
+                    on_error: None,
+                }],
+                else_steps: None,
+            },
+            WorkflowStep::ForEach {
+                id: "each_user".into(),
+                items: "{{steps.count.rows}}".into(),
+                as_var: "user".into(),
+                steps: vec![WorkflowStep::Query {
+                    id: "echo".into(),
+                    sql: "SELECT '{{user.name}}' AS name".into(),
+                    connection: None,
+                    database: None,
+                    timeout_secs: Some(60),
+                    on_error: None,
+                }],
+                max_iterations: None,
+            },
+        ],
+        blocks: Vec::new(),
+        output: None,
+        timeout_secs: Some(60),
+        error_handling: None,
+        schedule: None,
+        visibility: WorkflowVisibility::User,
+    };
+    futures_executor::block_on(
+        adapter
+            .workflows
+            .save(&crate::dashboards::host_scope(), &definition),
+    )
+    .unwrap();
+
+    assert!(adapter.begin_job(AdapterJob::RunWorkflow {
+        generation: 1,
+        name: "engine test".into(),
+        variables: Default::default(),
+    }));
+    let results = poll_workflow_run(&mut adapter, 1)
+        .expect("the run answers")
+        .expect("the engine ran the workflow");
+
+    // count, tables, condition, first_row (the then branch), the three
+    // echo iterations, the foreach's own row — in engine order.
+    assert_eq!(results.len(), 8, "{results:?}");
+    assert!(results.iter().all(|result| result.ok), "{results:?}");
+    assert_eq!(results[0].step, "SELECT id, name FROM users LIMIT 3");
+    assert_eq!(
+        results[0].summary, "3 rows",
+        "the query step reports its rows"
+    );
+    assert!(
+        results[1].summary.contains("users"),
+        "the list_tables command answered the real catalog: {}",
+        results[1].summary
+    );
+    assert!(
+        results[2].summary.contains("condition\":true"),
+        "the condition matched: {}",
+        results[2].summary
+    );
+    assert_eq!(
+        results[3].summary, "1 rows",
+        "the condition's then branch ran"
+    );
+    assert!(
+        results[7].summary.contains("iterations_completed"),
+        "the foreach reports its iterations: {}",
+        results[7].summary
+    );
+}
+
+#[test]
+fn an_ai_step_and_a_past_deadline_answer_honestly() {
+    let dir = temp_dir("workflow-honest");
+    let mut adapter = opened_adapter(&dir);
+
+    // An AI step: the honest missing-backend sentence, and the workflow
+    // report carries it as a failed step.
+    let definition = WorkflowDefinition {
+        database: None,
+        id: "ai-test".into(),
+        name: "ai test".into(),
+        description: "written by the test".into(),
+        version: None,
+        author: None,
+        variables: Vec::new(),
+        connection: None,
+        steps: vec![WorkflowStep::Ai {
+            id: "ask".into(),
+            prompt: "explain the users table".into(),
+            timeout_secs: Some(60),
+            on_error: None,
+        }],
+        blocks: Vec::new(),
+        output: None,
+        timeout_secs: Some(60),
+        error_handling: None,
+        schedule: None,
+        visibility: WorkflowVisibility::User,
+    };
+    futures_executor::block_on(
+        adapter
+            .workflows
+            .save(&crate::dashboards::host_scope(), &definition),
+    )
+    .unwrap();
+    assert!(adapter.begin_job(AdapterJob::RunWorkflow {
+        generation: 1,
+        name: "ai test".into(),
+        variables: Default::default(),
+    }));
+    let results = poll_workflow_run(&mut adapter, 1)
+        .expect("the run answers")
+        .expect("the engine ran the workflow");
+    assert_eq!(results.len(), 1);
+    assert!(!results[0].ok, "the AI step failed honestly");
+    assert!(
+        results[0].summary.contains("AI is not configured"),
+        "the sentence names the missing backend: {}",
+        results[0].summary
+    );
+
+    // A deadline already past: the host refuses before running anything.
+    let host = LiveWorkflowHost {
+        session: Arc::clone(&adapter.session),
+        repository: Arc::new(
+            FileConnectionRepository::open(&dir.join("connections.json")).unwrap(),
+        ),
+    };
+    let step = datazen::workflow::domain::command::WorkflowCommandStep {
+        id: "late".into(),
+        command: "query".into(),
+        connection: None,
+        input: serde_json::json!({ "sql": "SELECT 1" }),
+        timeout_secs: None,
+        on_error: None,
+    };
+    let past = tokio::time::Instant::from_std(
+        std::time::Instant::now() - std::time::Duration::from_secs(10),
+    );
+    let error = {
+        use datazen::workflow::application::host::WorkflowHost as _;
+        futures_executor::block_on(host.execute_command(&step, None, None, Some(past)))
+            .expect_err("the past deadline is refused")
+    };
+    assert!(
+        error.to_string().contains("deadline"),
+        "the refusal names the deadline: {error}"
+    );
+}
+
+#[test]
+fn a_workflow_runs_its_steps_through_the_live_session() {
+    let dir = temp_dir("workflow-run");
+    let database = dir.join("live.db");
+    create_sqlite_file(&database);
+    let store_path = dir.join("connections.json");
+    save_connection(
+        &store_path,
+        sqlite_config("live", Some(database.to_string_lossy().into_owned())),
+    );
+    let mut adapter = LiveAdapter::with_data_dir(
+        Arc::new(FileConnectionRepository::open(&store_path).unwrap()),
+        &dir,
+    );
+    adapter.begin_job(AdapterJob::OpenConnection {
+        generation: 1,
+        id: "live".into(),
+    });
+    poll_open(&mut adapter).expect("the session opens");
+
+    adapter
+        .save_workflow(
+            "counts",
+            &[
+                "SELECT count(*) FROM users".into(),
+                "SELECT no_such_column FROM users".into(),
+            ],
+        )
+        .unwrap();
+    let results = adapter.run_workflow("counts").unwrap();
+    assert_eq!(results.len(), 2, "every step reports");
+    assert!(results[0].ok, "the count ran: {}", results[0].summary);
+    assert!(
+        results[0].summary.contains("1 rows"),
+        "count answers one row: {}",
+        results[0].summary
+    );
+    assert!(!results[1].ok, "the broken statement failed");
+    assert!(
+        !results[1].summary.is_empty(),
+        "the failure carries a sentence"
+    );
+
+    // The port's contract: an unknown workflow is an error.
+    assert!(adapter.run_workflow("no-such").is_err());
+}
