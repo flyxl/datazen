@@ -123,17 +123,16 @@ fn rect_of(rt: &Runtime<Scene>, key: &str) -> [f32; 4] {
 }
 
 fn click(rt: &mut Runtime<Scene>, key: &str) {
-    let (x, y) = rt
-        .find(key)
-        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     let rect = rect_of(rt, key);
     assert!(
         rect[2] > 0.0 && rect[3] > 0.0,
         "{key} must have a hit target"
     );
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
+    // The pinned Rune click API settles the drawn geometry, moves the
+    // pointer, and refuses an absent or fully clipped hit target. find()
+    // alone gives a raw drawn-box centre, not the visible click point.
+    rt.try_click(key)
+        .unwrap_or_else(|error| panic!("{key} has no actual hit target at {rect:?}: {error}"));
 }
 
 fn search(rt: &mut Runtime<Scene>, query: &str) {
