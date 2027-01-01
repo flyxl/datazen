@@ -89,6 +89,8 @@ pub(crate) struct Resource {
     provider: Arc<dyn dr::ResourceProvider>,
     handle: dr::ResourceHandle,
     connection_id: String,
+    /// Only explicit-target catalog commands get this scoped read binding.
+    catalog_scope: Option<(datazen_driver_api::DatabaseType, rc::NamespaceTarget)>,
     epoch: u64,
     revision: tokio::sync::Mutex<u64>,
     last_context: tokio::sync::Mutex<rc::SessionContext>,
@@ -206,7 +208,6 @@ impl ServerDriverExecBackend {
         request: OpenResource,
         command: &str,
     ) -> Result<OpenedResource, rc::ProviderError> {
-        let _ = command; // v1：元数据短租约分流未移植（缺口登记），全部按交互查询。
         let ctx = self.request_context(&request.owner);
         let profile = self
             .profiles
@@ -233,6 +234,8 @@ impl ServerDriverExecBackend {
         if let Some(egress) = &self.egress {
             egress(&config).map_err(rc::ProviderError::HostRejected)?;
         }
+        let catalog_scope = (command == "list_catalog")
+            .then(|| (config.database_type.clone(), request.initial_target.clone()));
         let provider = self
             .registry
             .resource_provider(&config.database_type)
@@ -332,6 +335,7 @@ impl ServerDriverExecBackend {
                 provider,
                 handle,
                 connection_id: request.connection_id.as_str().to_owned(),
+                catalog_scope,
                 epoch: request.runtime_epoch,
                 revision: tokio::sync::Mutex::new(0),
                 last_context: tokio::sync::Mutex::new(context),
@@ -345,6 +349,56 @@ impl ServerDriverExecBackend {
             opened.resource_id.clone(),
         );
         Ok(opened)
+    }
+
+    async fn publish_bound_catalog(
+        &self,
+        resource: &Resource,
+        call: &dr::CommandCall,
+        sink: &Sink,
+    ) -> Result<(), dr::ResourceError> {
+        let refuse = || {
+            datazen_driver_api::DriverError::InvalidConfig(
+                "catalog command does not match its target lease".into(),
+            )
+        };
+        let (driver_type, target) = resource.catalog_scope.as_ref().ok_or_else(refuse)?;
+        if target.database.is_empty()
+            || call
+                .input
+                .get("database")
+                .and_then(serde_json::Value::as_str)
+                != Some(target.database.as_str())
+            || call
+                .input
+                .get("schema")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                != target.schema
+        {
+            return Err(refuse().into());
+        }
+        let driver = self
+            .registry
+            .get_sql_driver_by_name(driver_type.as_str())
+            .await
+            .ok_or_else(|| {
+                datazen_driver_api::DriverError::NotSupported("catalog driver unavailable".into())
+            })?;
+        let handle = resource.driver_handle()?;
+        let result = datazen::services::schema_metadata::execute_on_runtime_resource(
+            driver,
+            &handle,
+            &call.command,
+            call.input.clone(),
+        )
+        .await
+        .map_err(|_| datazen_driver_api::DriverError::QueryFailed("catalog read failed".into()))?;
+        dr::ResultSink::write_output(
+            sink,
+            serde_json::json!({"kind":"commandResult","data":result.data}),
+        )
+        .await
     }
 }
 
@@ -493,7 +547,12 @@ impl SessionBackend for ServerDriverExecBackend {
             publisher,
         };
         let call = dr::CommandCall::new(request.command.command.clone(), input);
+        let bound_catalog = call.command == "list_catalog" && resource.catalog_scope.is_some();
         let result = match call.command.as_str() {
+            "list_catalog" if bound_catalog => self
+                .publish_bound_catalog(&resource, &call, &sink)
+                .await
+                .map(|()| (None, None)),
             "platform.beginTransaction" => resource
                 .provider
                 .begin_transaction(
@@ -577,6 +636,7 @@ impl SessionBackend for ServerDriverExecBackend {
             .as_ref()
             .map(|c| c.effect_outcome)
             .or_else(|| transaction.as_ref().and_then(|t| t.effect))
+            .or_else(|| bound_catalog.then_some(ds::EffectOutcome::Completed))
             .unwrap_or(if driver_failed {
                 ds::EffectOutcome::Unknown
             } else {
