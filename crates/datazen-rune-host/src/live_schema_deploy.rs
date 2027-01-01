@@ -31,7 +31,7 @@ pub(super) type ReviewSlot = Arc<Mutex<Option<Prepared>>>;
 
 pub(super) struct Prepared {
     request: PlanRequest,
-    visible: ReviewedPlan,
+    token: String,
     plan: SchemaDiffPlan,
     source_schema: TableSchema,
     target_schema: TableSchema,
@@ -41,22 +41,34 @@ pub(super) struct Prepared {
 impl Prepared {
     pub(super) fn admits(&self, request: &DeployRequest) -> bool {
         self.request == request.plan
-            && self.visible.token == request.token
+            && self.token == request.token
             && self.created.elapsed() < REVIEWED_PLAN_TTL
-            && !self.visible.statements.is_empty()
-            && self.visible.requirements.is_empty()
-            && (request.use_transaction
-                || !self
-                    .visible
-                    .statements
-                    .iter()
-                    .any(|s| s.requires_transaction))
-            && (!request.require_rollback
-                || (request.use_transaction && self.visible.rollback_complete))
-            && (!plan_has_destructive(&self.plan)
-                || (self.request.allow_destructive
-                    && request.confirmation == DESTRUCTIVE_CONFIRM_TOKEN))
+            && admits_execution(
+                &self.plan,
+                request.use_transaction,
+                request.require_rollback,
+                self.request.allow_destructive,
+                &request.confirmation,
+            )
     }
+}
+
+
+// The public review projects each statement and requirement one-for-one;
+// the retained kernel plan is sufficient for all execution admission checks.
+pub(super) fn admits_execution(
+    plan: &SchemaDiffPlan,
+    transaction_will_run: bool,
+    require_rollback: bool,
+    allow_destructive: bool,
+    confirmation: &str,
+) -> bool {
+    !plan.statements.is_empty()
+        && plan.requirements.is_empty()
+        && (transaction_will_run || !plan.statements.iter().any(|s| s.requires_transaction))
+        && (!require_rollback || (transaction_will_run && plan.rollback_completeness.complete))
+        && (!plan_has_destructive(plan)
+            || (allow_destructive && confirmation == DESTRUCTIVE_CONFIRM_TOKEN))
 }
 
 async fn read_profiles(
@@ -132,7 +144,7 @@ pub(super) async fn prepare(
         .lock()
         .map_err(|_| "Could not retain the reviewed plan.")? = Some(Prepared {
         request,
-        visible: visible.clone(),
+        token: visible.token.clone(),
         plan,
         source_schema,
         target_schema,
@@ -367,3 +379,7 @@ pub(super) async fn save_history(
 #[cfg(test)]
 #[path = "live_schema_deploy_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "live_schema_deploy_ownership_tests.rs"]
+mod ownership_tests;

@@ -10,10 +10,7 @@ use datazen::migration::schema_diff::{
         verify_reopened_reviewed_plan, ComparisonSyncAdapters, PlanSyncAdapters,
         PrepareUnifiedPlanRequest, SchemaDiffAdapterHost, SchemaDiffApiError, SchemaDiffEndpoint,
     },
-    deploy::{
-        execute_schema_diff_deploy_with_verification, plan_has_destructive,
-        DESTRUCTIVE_CONFIRM_TOKEN,
-    },
+    deploy::execute_schema_diff_deploy_with_verification,
     reviewed::{identity, InMemoryReviewedPlanRepository, ReviewedPlan, ReviewedPlanRepository},
     DeployOptions,
 };
@@ -45,7 +42,7 @@ pub(super) type ReviewSlot = Arc<Mutex<Option<Prepared>>>;
 
 pub(super) struct Prepared {
     request: UnifiedPlanRequest,
-    visible: VisiblePlan,
+    token: String,
     reviewed: ReviewedPlan,
     transactional: bool,
 }
@@ -53,21 +50,15 @@ pub(super) struct Prepared {
 impl Prepared {
     pub(super) fn admits(&self, request: &UnifiedDeployRequest) -> bool {
         self.request == request.plan
-            && self.visible.token == request.token
+            && self.token == request.token
             && !self.reviewed.is_expired()
-            && !self.visible.statements.is_empty()
-            && self.visible.requirements.is_empty()
-            && ((self.transactional && request.use_transaction)
-                || !self
-                    .visible
-                    .statements
-                    .iter()
-                    .any(|s| s.requires_transaction))
-            && (!request.require_rollback
-                || (request.use_transaction && self.visible.rollback_complete))
-            && (!plan_has_destructive(&self.reviewed.plan)
-                || (self.request.allow_destructive
-                    && request.confirmation == DESTRUCTIVE_CONFIRM_TOKEN))
+            && schema_deploy::admits_execution(
+                &self.reviewed.plan,
+                self.transactional && request.use_transaction,
+                request.require_rollback,
+                self.request.allow_destructive,
+                &request.confirmation,
+            )
     }
 }
 
@@ -503,7 +494,7 @@ pub(super) async fn prepare(
         .lock()
         .map_err(|_| "Could not retain the reviewed plan.")? = Some(Prepared {
         request,
-        visible: visible.clone(),
+        token: visible.token.clone(),
         reviewed,
         transactional,
     });
