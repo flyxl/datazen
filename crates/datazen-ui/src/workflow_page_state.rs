@@ -22,7 +22,7 @@ use crate::views::workflow_yaml;
 use crate::views::HistoryListItem;
 use crate::views::WorkflowConnectionOption;
 
-use datazen_ui_api::{AdapterJob, WorkspaceApi};
+use datazen_ui_api::WorkspaceApi;
 use rune::el::PointerPress;
 use rune::{TextEdit, Tx};
 
@@ -275,7 +275,6 @@ impl AppState {
                 // React's `new Date().toISOString()` at open time.
                 started_at: chrono::Local::now().to_rfc3339(),
                 result: None,
-                is_executing: false,
                 variables: workflow
                     .variables
                     .iter()
@@ -295,7 +294,7 @@ impl AppState {
         self.workflow_active_step = None;
         // React's `clearWorkflowResult()` — the store's slot (the page's other
         // panels keep their own results).
-        self.workflow_run_results.clear();
+        self.workflow_runs.clear_latest();
     }
 
     /// Each run tab keeps its own input state when another tab is selected.
@@ -642,13 +641,7 @@ impl AppState {
         let closed = self.workflow_panels.remove(index);
         self.workflow_saved_panel_ids.remove(panel_id);
         self.workflow_add_dashboard.forget_panel(panel_id);
-        if self
-            .workflow_pending_native_run
-            .as_ref()
-            .is_some_and(|(pending, _)| pending == panel_id)
-        {
-            self.workflow_pending_native_run = None;
-        }
+        self.workflow_runs.retire_panel(panel_id);
         if was_active {
             // React: `next[Math.min(idx, next.length - 1)].id`, else `null`.
             let neighbour = self
@@ -695,7 +688,7 @@ impl AppState {
     /// Empty inputs are left to the engine's default/required handling.
     pub fn execute_active_workflow(&mut self) {
         self.retire_workflow_csv_picker();
-        if self.workflow_loading.is_some() {
+        if self.workflow_run_is_pending() {
             return;
         }
         let Some(run) = self.active_workflow_run_panel() else {
@@ -731,70 +724,7 @@ impl AppState {
             };
             variables.insert(definition.name.clone(), value);
         }
-        self.workflow_operation_error = None;
-        if let Some(panel) = self
-            .workflow_panels
-            .iter_mut()
-            .find(|panel| panel.id() == panel_id)
-        {
-            if let WorkflowPanel::Run(run) = panel {
-                run.is_executing = true;
-            }
-        }
-        self.workflow_active_step = None;
-        // React's `clearWorkflowResult()` before the run.
-        self.workflow_run_results.clear();
-        if let Some(saved_id) = saved_id {
-            self.workflow_add_dashboard.forget_panel(&panel_id);
-            let generation = self.next_workflow_generation();
-            if self.desktop.begin_job(AdapterJob::RunNativeWorkflowById {
-                generation,
-                workflow_id: saved_id.clone(),
-                variables,
-            }) {
-                self.workflow_pending_native_run = Some((panel_id, saved_id));
-                self.workflow_loading = Some(generation);
-            } else {
-                self.clear_workflow_results();
-                self.workflow_operation_error =
-                    Some("Could not start the saved workflow by ID.".into());
-            }
-            return;
-        }
-        self.run_workflow_by_name(&workflow_id, variables);
-    }
-
-    /// The run's engine half (the lite editor's `run_edited_workflow` core,
-    /// renamed): the job path first, the sync fallback under it (the host's
-    /// N13 runner, then the memory port's demo runner). The answer lands
-    /// through `set_workflow_results` (the delivery arm and this fallback
-    /// share it), which also resolves the executing panel.
-    fn run_workflow_by_name(
-        &mut self,
-        name: &str,
-        variables: std::collections::BTreeMap<String, serde_json::Value>,
-    ) {
-        let generation = self.next_workflow_generation();
-        let job = AdapterJob::RunWorkflow {
-            generation,
-            name: name.to_owned(),
-            variables,
-        };
-        if self.desktop.begin_job(job) {
-            self.workflow_loading = Some(generation);
-            return;
-        }
-        let ran = match self.desktop.run_workflow(name) {
-            Ok(results) => Ok(results),
-            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
-                self.workspace.run_workflow(name)
-            }
-            Err(error) => Err(error),
-        };
-        match ran {
-            Ok(results) => self.set_workflow_results(results),
-            Err(_) => self.clear_workflow_results(),
-        }
+        self.start_workflow_run(panel_id, workflow_id, saved_id, variables);
     }
 
     pub fn workflow_variable(&self, name: &str) -> Option<&str> {
@@ -1158,13 +1088,7 @@ impl AppState {
         for id in retired {
             self.workflow_saved_panel_ids.remove(&id);
             self.workflow_add_dashboard.forget_panel(&id);
-            if self
-                .workflow_pending_native_run
-                .as_ref()
-                .is_some_and(|(pending, _)| pending == &id)
-            {
-                self.workflow_pending_native_run = None;
-            }
+            self.workflow_runs.retire_panel(&id);
         }
         if active_id
             .as_deref()

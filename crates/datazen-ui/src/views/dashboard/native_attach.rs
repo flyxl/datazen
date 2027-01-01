@@ -87,7 +87,7 @@ impl AppState {
         }
         let Some(run) = self
             .active_workflow_run_panel()
-            .filter(|run| !run.is_executing)
+            .filter(|run| !self.workflow_panel_is_running(&run.id))
         else {
             return;
         };
@@ -205,7 +205,7 @@ impl AppState {
         let Some(captured) = captured.filter(|captured| {
             self.active_workflow_run_panel().is_some_and(|run| {
                 run.id == captured.panel_id
-                    && !run.is_executing
+                    && !self.workflow_panel_is_running(&run.id)
                     && self.workflow_saved_panel_ids.get(&run.id) == Some(&captured.workflow_id)
                     && self.workflow_add_dashboard.provenance.get(&run.id) == Some(&captured.run_id)
                     && run.result.as_ref().is_some_and(|report| report.success)

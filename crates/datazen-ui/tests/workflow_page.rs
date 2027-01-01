@@ -341,7 +341,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
     // The panel shares the retained answer and clears its executing mark.
     let panel = rt.state.workflow_panels.first().cloned();
     let (is_executing, has_result) = match panel {
-        Some(WorkflowPanel::Run(run)) => (run.is_executing, run.result.is_some()),
+        Some(WorkflowPanel::Run(run)) => (
+            rt.state.workflow_panel_is_running(&run.id),
+            run.result.is_some(),
+        ),
         _ => (true, false),
     };
     assert!(!is_executing && has_result, "the panel took the answer");
@@ -451,7 +454,6 @@ fn the_step_detail_table_and_chart_view_wiring() {
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00+08:00".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -1156,20 +1158,53 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
     );
 
     // The executing panel: the tab's spinner and the button's label + disabled
-    // state (React 884-886, 949-953) — seeded the way the job path's window
-    // would hold it.
+    // state (React 884-886, 949-953), using the actual submission with a held
+    // reply rather than toggling a separately seeded panel flag.
+    use datazen_ui_api::{
+        AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
+        DESKTOP_NOT_IMPLEMENTED,
+    };
+    struct HeldRun;
+    datazen_ui_api::default_desktop_ports!(HeldRun);
+    impl datazen_ui_api::ports::ConnectionPort for HeldRun {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(Vec::new())
+        }
+    }
+    impl datazen_ui_api::ports::TablePort for HeldRun {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        }
+    }
+    impl DesktopAdapter for HeldRun {
+        fn begin_job(&mut self, job: AdapterJob) -> bool {
+            matches!(job, AdapterJob::RunWorkflow { .. })
+        }
+    }
+    rt.state.desktop = Box::new(HeldRun);
     rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
         id: "wf-9".to_owned(),
         workflow_id: "weekly-report".to_owned(),
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: None,
-        is_executing: true,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.settle_all();
     rt.frame(0.0);
+    click(&mut rt, "workflow-execute-button");
+    assert!(rt.state.workflow_run_is_pending());
     assert!(
         rt.find("workflow-tab-wf-9-spinner").is_some(),
         "the executing tab mounts its spinner (React 884-886)"
@@ -1546,7 +1581,6 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -1659,7 +1693,6 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -1827,7 +1860,6 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
         workflow_name: "ghost".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: None,
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -1985,7 +2017,6 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(failed.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -2218,7 +2249,6 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -2322,7 +2352,6 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -2425,7 +2454,6 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
         result: Some(result.into()),
-        is_executing: false,
         variables: Vec::new(),
     })];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
@@ -2902,6 +2930,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     struct Captured {
         jobs: Vec<AdapterJob>,
         answers: Vec<AdapterDelivery>,
+        retired_generation: Option<u32>,
     }
     struct ExportRecorder(Rc<RefCell<Captured>>);
     datazen_ui_api::default_desktop_ports!(ExportRecorder, except WorkflowPort);
@@ -2937,11 +2966,19 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
 
     impl DesktopAdapter for ExportRecorder {
         fn begin_job(&mut self, job: AdapterJob) -> bool {
-            assert!(
-                matches!(&job, AdapterJob::SaveWorkflowCsv { .. }),
-                "no SQL or Query export"
-            );
-            self.0.borrow_mut().jobs.push(job);
+            let mut captured = self.0.borrow_mut();
+            match job {
+                AdapterJob::RunNativeWorkflowById {
+                    generation,
+                    workflow_id,
+                    ..
+                } => {
+                    assert_eq!(workflow_id, "retired-workflow");
+                    assert!(captured.retired_generation.replace(generation).is_none());
+                }
+                save @ AdapterJob::SaveWorkflowCsv { .. } => captured.jobs.push(save),
+                _ => panic!("no SQL or Query export"),
+            }
             true
         }
 
@@ -2955,6 +2992,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     enter_workflows(&mut rt);
     let captured = Rc::new(RefCell::new(Captured::default()));
     rt.state.desktop = Box::new(ExportRecorder(captured.clone()));
+    rt.poll = Some(datazen_ui::app_poll);
     let step = |id: &str, name: &str| StepExecutionResult {
         step_id: id.into(),
         step_type: Some("query".into()),
@@ -2973,7 +3011,6 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         workflow_id: "fixture".into(),
         workflow_name: "Fixture".into(),
         started_at: String::new(),
-        is_executing: false,
         variables: Vec::new(),
         result: Some(
             WorkflowExecutionResult {
@@ -3030,7 +3067,36 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         "same owner IDs cannot export changed payload"
     );
 
+    rt.state.select_workflow_list_item(&WorkflowListItem {
+        id: "retired-workflow".into(),
+        saved_id: Some("retired-workflow".into()),
+        name: "Retired".into(),
+        description: None,
+        variables: Vec::new(),
+        scheduled: false,
+    });
+    rt.state.execute_active_workflow();
+    let retired = rt.state.workflow_active_panel.clone().unwrap();
+    let generation = captured
+        .borrow()
+        .retired_generation
+        .expect("saved run queued");
+    rt.state.close_workflow_panel(&retired);
+    rt.state.select_workflow_panel("wf-export");
+    rt.state.set_workflow_active_step(0);
+    rt.settle_all();
+    rt.frame(0.0);
     pick(&mut rt);
+    captured
+        .borrow_mut()
+        .answers
+        .push(AdapterDelivery::NativeWorkflowRun {
+            generation,
+            results: Err("the retired run failed".into()),
+        });
+    rt.frame(1.0);
+    assert!(!rt.state.workflow_run_is_pending());
+    assert!(rt.state.workflow_operation_error.is_none());
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
     let job = captured
@@ -3063,7 +3129,13 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
             result: Ok(()),
         });
     rt.frame(1.0);
-    assert!(rt.find("workflow-result-export-csv-status").is_some());
+    assert_eq!(
+        element(&rt, "workflow-result-export-csv-status")
+            .text
+            .as_deref(),
+        Some(t("export.success")),
+        "the actual save reply was polled by the mounted runtime"
+    );
     assert!(captured.borrow().jobs.is_empty());
 }
 

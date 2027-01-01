@@ -41,7 +41,7 @@ use rune::{Env, Runtime};
         runtime.pointer_up(x, y);
         runtime.frame(0.0);
         assert!(
-            runtime.state.workflow_loading.is_some(),
+            runtime.state.workflow_run_is_pending(),
             "the engine job is in flight"
         );
         assert!(runtime.state.latest_workflow_summaries().is_empty(), "no results yet");
@@ -49,7 +49,7 @@ use rune::{Env, Runtime};
         runtime.settle_all();
         runtime.frame(0.0);
         runtime.frame(0.0);
-        assert!(runtime.state.workflow_loading.is_none(), "the delivery landed");
+        assert!(!runtime.state.workflow_run_is_pending(), "the delivery landed");
         assert_eq!(runtime.state.latest_workflow_summaries().len(), 1, "the step report is up");
         assert_eq!(runtime.state.latest_workflow_summaries()[0].step, "SELECT 1");
         assert!(runtime.state.latest_workflow_summaries()[0].ok);

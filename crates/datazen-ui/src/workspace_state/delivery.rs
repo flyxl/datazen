@@ -2,6 +2,7 @@
 use super::{paired_fk_actions, query_error_display};
 use datazen_ui_api::{AdapterDelivery, NativeTablePage, NativeTableRowCount};
 
+use crate::schema_workflows_state::WorkflowRunReply;
 use crate::state_def::{AppState, ProbeState};
 
 impl AppState {
@@ -609,40 +610,11 @@ impl AppState {
                     }
                 }
             }
-            AdapterDelivery::NativeWorkflowRun {
-                generation,
-                results,
-            } => {
-                if self.workflow_loading == Some(generation) {
-                    self.workflow_loading = None;
-                }
-                if generation != self.workflow_generation {
-                    return;
-                }
-                match results {
-                    Ok(result) => self.set_native_workflow_report(result),
-                    Err(error) => {
-                        self.clear_workflow_results();
-                        self.workflow_operation_error = Some(error);
-                    }
-                }
+            AdapterDelivery::NativeWorkflowRun { generation, results } => {
+                self.finish_workflow_run(generation, WorkflowRunReply::Saved(results));
             }
-            AdapterDelivery::WorkflowRun {
-                generation,
-                results,
-            } => {
-                if self.workflow_loading == Some(generation) {
-                    self.workflow_loading = None;
-                }
-                if generation != self.workflow_generation {
-                    return;
-                }
-                // T019: the lite report and the execution-result panel's
-                // projection of it land together.
-                match results {
-                    Ok(results) => self.set_workflow_results(results),
-                    Err(_) => self.clear_workflow_results(),
-                }
+            AdapterDelivery::WorkflowRun { generation, results } => {
+                self.finish_workflow_run(generation, WorkflowRunReply::Legacy(results));
             }
         }
     }

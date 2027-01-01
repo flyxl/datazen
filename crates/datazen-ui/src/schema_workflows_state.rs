@@ -9,7 +9,7 @@ use datazen_ui_api::{
 use rune::{TextEdit, Tx};
 
 mod workflow_runs;
-pub(crate) use workflow_runs::WorkflowRunResults;
+pub(crate) use workflow_runs::{WorkflowRunReply, WorkflowRuns};
 
 #[derive(PartialEq, Eq)]
 enum ErTabOwner {
@@ -658,7 +658,7 @@ impl AppState {
             self.close_workflow_panel(&id);
         }
         self.reset_workflow_form_caches();
-        self.workflow_run_results.clear();
+        self.workflow_runs.clear_latest();
         self.workflow_step_expanded.clear();
         self.workflow_step_chart.clear();
     }
@@ -720,11 +720,6 @@ impl AppState {
     /// `workflow_page_state.rs`) is this same path, and the answer lands
     /// through `set_workflow_results`, which also resolves the page's
     /// executing run panel.
-    pub fn next_workflow_generation(&mut self) -> u32 {
-        self.workflow_generation += 1;
-        self.workflow_generation
-    }
-
     /// Explicitly create the first real local board. A stale control cannot
     /// create a board after leaving the Dashboard route.
     pub(crate) fn create_first_dashboard(&mut self, name: &str) {

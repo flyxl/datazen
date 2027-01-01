@@ -424,7 +424,7 @@ impl AppState {
         self.connect_loading.is_none()
             && self.query_loading.is_none()
             && self.native_query.is_none()
-            && self.workflow_loading.is_none()
+            && !self.workflow_run_is_pending()
             && self.commit_loading.is_none()
             && self.table_loading.is_none()
             && !self.grid.is_editing()

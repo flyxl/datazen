@@ -71,7 +71,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
         WorkflowPanel::History(_) => (&ICON_HISTORY, None),
     };
     let status = panel.execution_result().map(|result| result.success);
-    let executing = matches!(panel, WorkflowPanel::Run(run) if run.is_executing);
+    let executing = state.workflow_panel_is_running(panel.id());
 
     let label = panel_tab_label(state, panel);
     let mut tab_button =
@@ -199,7 +199,7 @@ pub(super) fn variables_row(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let executing = run.is_executing;
+    let executing = state.workflow_panel_is_running(&run.id);
     let success = run.result.as_ref().is_some_and(|result| result.success);
 
     let mut body = crate::ui::layout::full_column("workflow-variables")

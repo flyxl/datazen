@@ -39,14 +39,13 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
     }
 }
 
-fn run(id: &str, executing: bool, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel {
+fn run(id: &str, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel {
     WorkflowPanel::Run(WorkflowRunPanel {
         id: id.into(),
         workflow_id: "same fixture title".into(),
         workflow_name: "same fixture title".into(),
         started_at: String::new(),
         result,
-        is_executing: executing,
         variables: Vec::new(),
     })
 }
@@ -57,20 +56,22 @@ fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
     let visible: Arc<_> =
         WorkflowExecutionResult::from_native_report(report("visible-saved", 1).report).into();
     state.workflow_panels = vec![
-        run("owner", true, None),
-        run("visible", false, Some(Arc::clone(&visible))),
+        run("owner", None),
+        run("visible", Some(Arc::clone(&visible))),
     ];
     state.workflow_active_panel = Some("visible".into());
     state.workflow_active_step = Some(0);
-    state.workflow_generation = 42;
-    state.workflow_loading = Some(42);
+    state.workflow_runs.generation = 42;
     state
         .workflow_saved_panel_ids
         .insert("owner".into(), "owner-saved".into());
     state
         .workflow_saved_panel_ids
         .insert("visible".into(), "visible-saved".into());
-    state.workflow_pending_native_run = Some(("owner".into(), "owner-saved".into()));
+    state.workflow_runs.pending = Some(InFlight {
+        panel: Some("owner".into()),
+        saved_id: Some("owner-saved".into()),
+    });
     (state, visible)
 }
 
@@ -86,7 +87,9 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     let (mut state, visible) = two_panels();
     deliver(&mut state, 41, report("owner-saved", 1));
     assert!(state.latest_workflow_report().is_none());
-    assert_eq!(state.workflow_loading, Some(42));
+    assert!(state.workflow_run_is_pending());
+    assert!(state.workflow_panel_is_running("owner"));
+    assert!(!state.workflow_panel_is_running("visible"));
 
     let reply = report("owner-saved", 2);
     let source_rows = reply.report.steps[0].result.as_ref().unwrap()["rows"]
@@ -97,9 +100,9 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
     let WorkflowPanel::Run(owner) = &state.workflow_panels[0] else {
         panic!("the original owner is a live run panel");
     };
-    assert!(!owner.is_executing);
+    assert!(!state.workflow_panel_is_running(&owner.id));
     let accepted = owner.result.as_ref().unwrap();
-    let last = state.workflow_run_results.latest.as_ref().unwrap();
+    let (last, _) = state.workflow_runs.latest.as_ref().unwrap();
     assert!(Arc::ptr_eq(accepted, last));
     assert_eq!(
         accepted.steps[0].result.as_ref().unwrap()["rows"]
@@ -120,12 +123,12 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
             .unwrap(),
         &visible
     ));
-    assert!(state.workflow_loading.is_none());
+    assert!(!state.workflow_run_is_pending());
 
     let kept = Arc::clone(last);
     state.close_workflow_panel("owner");
     assert!(Arc::ptr_eq(
-        state.workflow_run_results.latest.as_ref().unwrap(),
+        &state.workflow_runs.latest.as_ref().unwrap().0,
         &kept
     ));
 }
@@ -145,8 +148,63 @@ fn closed_or_mismatched_run_cannot_adopt_the_visible_panels_result() {
         deliver(&mut state, 42, report(replied_id, 3));
         assert!(state.latest_workflow_report().is_none());
         assert!(state.latest_workflow_summaries().is_empty());
-        assert!(state.workflow_loading.is_none());
+        assert!(!state.workflow_run_is_pending());
         assert_eq!(state.workflow_active_step, Some(0));
+        assert!(Arc::ptr_eq(
+            state
+                .active_workflow_run_panel()
+                .unwrap()
+                .result
+                .as_ref()
+                .unwrap(),
+            &visible
+        ));
+    }
+}
+
+#[test]
+fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
+    for saved in [false, true] {
+        let (mut state, visible) = two_panels();
+        if !saved {
+            state.workflow_runs.pending.as_mut().unwrap().saved_id = None;
+        }
+        state.workflow_operation_error = Some("front warning".into());
+        assert!(!state.sql_disconnect_idle());
+        state.close_workflow_panel("owner");
+        assert!(!state.workflow_panel_is_running("owner"));
+        assert!(
+            !state.sql_disconnect_idle(),
+            "closing retires only the consumer"
+        );
+        let reply = |generation, saved| {
+            let error = String::from("old worker must not replace the current warning");
+            if saved {
+                AdapterDelivery::NativeWorkflowRun {
+                    generation,
+                    results: Err(error),
+                }
+            } else {
+                AdapterDelivery::WorkflowRun {
+                    generation,
+                    results: Err(error),
+                }
+            }
+        };
+        state.deliver_host_job(reply(41, saved));
+        state.deliver_host_job(reply(42, !saved));
+        assert!(
+            state.workflow_run_is_pending(),
+            "wrong generation or reply kind cannot release the guard"
+        );
+        state.deliver_host_job(reply(42, saved));
+        assert!(state.sql_disconnect_idle());
+        assert!(state.latest_workflow_report().is_none());
+        assert_eq!(state.workflow_active_step, Some(0));
+        assert_eq!(
+            state.workflow_operation_error.as_deref(),
+            Some("front warning")
+        );
         assert!(Arc::ptr_eq(
             state
                 .active_workflow_run_panel()

@@ -102,7 +102,7 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
         edited.anchor > edited.focus,
         "keep the real backward selection"
     );
-    assert!(rt.state.workflow_loading.is_none());
+    assert!(!rt.state.workflow_run_is_pending());
     command(&mut rt, 'z');
     let restored = &rt.state.workflow_draft.steps[1].sql;
     assert_eq!(restored.text, same_sql);
@@ -112,7 +112,7 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
     command(&mut rt, '/');
     assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
     assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
-    assert!(rt.state.workflow_loading.is_none());
+    assert!(!rt.state.workflow_run_is_pending());
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     assert_eq!(wire.borrow().requests.len(), 2);
     assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
     assert_eq!(rt.state.workflow_draft.steps[1].sql.text, doc);
-    assert!(rt.state.workflow_loading.is_none());
+    assert!(!rt.state.workflow_run_is_pending());
 }
 
 #[test]

@@ -548,16 +548,12 @@ crate::state_macros::state_with_defaults! {
         /// Dormant editor documents, keyed by the live workflow panel id.
         pub(crate) workflow_edit_snapshots:
             std::collections::BTreeMap<String, crate::workflow_page_state::WorkflowEditSnapshot>,
-        pub(crate) workflow_run_results: crate::schema_workflows_state::WorkflowRunResults,
+        /// Workflow admission and the most recently accepted run.
+        pub(crate) workflow_runs: crate::schema_workflows_state::WorkflowRuns,
         /// T019: the panel's per-step interaction state — step ids whose rows are
         /// expanded, and step ids currently showing the chart view.
         pub workflow_step_expanded: std::collections::BTreeSet<String>,
         pub workflow_step_chart: std::collections::BTreeSet<String>,
-        /// T8: the workflow run's generation and its in-flight marker. The host's
-        /// engine runs as a job; a delivery from a generation the state has moved
-        /// past is dropped.
-        pub workflow_generation: u32,
-        pub workflow_loading: Option<u32>,
         /// T070: the visual workflow form's draft (React `WorkflowForm`'s
         /// `draft` prop), driven by the page mount's edit pane (T145) and the
         /// form's tests through `workflow_form_slots()`.
@@ -597,7 +593,6 @@ crate::state_macros::state_with_defaults! {
         /// ai-create, in open order.
         pub workflow_panels: Vec<WorkflowPanel>,
         pub(crate) workflow_saved_panel_ids: std::collections::BTreeMap<String, String>,
-        pub(crate) workflow_pending_native_run: Option<(String, String)>,
         /// T145: the active panel id (React `activePanelId`).
         pub workflow_active_panel: Option<String>,
         pub(crate) workflow_csv: crate::views::workflow_page::result_csv::WorkflowCsvState,

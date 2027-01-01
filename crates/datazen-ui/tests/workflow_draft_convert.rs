@@ -37,7 +37,6 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         workflow_name: "nightly-etl".to_owned(),
         started_at: "2026-01-02T10:30:00Z".to_owned(),
         result: Some(result().into()),
-        is_executing: false,
         variables: Vec::new(),
     });
     let run_pending = WorkflowPanel::Run(WorkflowRunPanel {
@@ -46,7 +45,6 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         workflow_name: "nightly-etl".to_owned(),
         started_at: "2026-01-02T10:31:00Z".to_owned(),
         result: None,
-        is_executing: true,
         variables: Vec::new(),
     });
     let edit = WorkflowPanel::Edit(WorkflowEditPanel {
@@ -119,7 +117,6 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         workflow_name: "nightly-etl".to_owned(),
         started_at: "2026-01-02T10:30:00Z".to_owned(),
         result: None,
-        is_executing: true,
         variables: Vec::new(),
     });
     let label = panel_tab_label(&run, &labels, "");
@@ -140,7 +137,6 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         workflow_name: "nightly-etl".to_owned(),
         started_at: "not-a-clock".to_owned(),
         result: None,
-        is_executing: false,
         variables: Vec::new(),
     });
     assert_eq!(

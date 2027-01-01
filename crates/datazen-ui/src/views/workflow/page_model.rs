@@ -93,7 +93,6 @@ pub struct WorkflowRunPanel {
     /// `new Date().toISOString()` at open time — the tab label's clock read.
     pub started_at: String,
     pub result: Option<Arc<WorkflowExecutionResult>>,
-    pub is_executing: bool,
     pub variables: Vec<(WorkflowVariableItem, TextEdit)>,
 }
 
