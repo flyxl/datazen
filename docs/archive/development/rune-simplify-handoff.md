@@ -33,6 +33,10 @@ cargo build --locked -p datazen-rune-host --bin datazen-native
 
 [统计入口](../../../scripts/rune-loc/audit.py)需要 Python 3.9+、Git、tar、Cargo 和基线历史。它读取当前工作树，包含未提交的 Rust 源码。独立的 [Rust 计数器](../../../scripts/rune-loc/src/main.rs)用 syn 排除测试项和测试模块，忽略空行和行首双斜杠注释。它不展开宏，块注释和仅有定界符的行可能计入。请沿用同一口径，不靠改格式、挪文件或删测试达标。
 
+## 第 272.5 次修复：误提交的 core dump
+
+`crates/datazen-ui/core`（16.9MB）在第 262 轮提交 `b25ee3252` 中被 `git add -A` 误扫入并推送。根因：core 清理一直是仓库根目录的 `rm -f core`，而测试在子目录崩溃时把 core 落在 `crates/datazen-ui/` 下；提交前 `git status` 检查只看了前几行。**修正后的纪律**：(a) 清理用 `find . -maxdepth 4 -name 'core*' -size +1M -delete`（不限根目录）；(b) 提交前查看**完整** `git status --short`（不许截断）；(c) `git ls-files | grep -E 'core$'` 作为提交前最后一道检查。本提交从索引与工作树删除该文件；历史中该 blob 仍存在（约 11 个已推送提交），是否重写历史由用户决定。
+
 ## 第 272 轮完成的工作
 
 1. **workflow 的 `StatementResult`/`ColumnInfo` 镜像并入 wire 型**：`step_result_utils.rs` 的两个本地镜像（装配列 `ColumnInfo`——React 默认值 `dataType || 'text'`、`nullable: true` 钉死；`StatementResult`——无 provenance 腿）删除，re-export `datazen_ui_api::{ColumnInfo, StatementResult}`（T128 wire 家族，字段逐一兼容）；`step_to_statement_result` 构造时六个可选 provenance 腿全 `None`（步骤转换从不设置，原镜像的文档语义原样保留）。`StatementResult` 三镜像至此去掉一员——剩余 chart_view（闭集 `StatementCell` 语义投影，生产在用，慎动）与 content_view_drawers（生产恒空默认，271 轮记录待裁决）。
