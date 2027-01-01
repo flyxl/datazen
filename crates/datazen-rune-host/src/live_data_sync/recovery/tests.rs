@@ -448,6 +448,7 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
     let port_target = (*destination).clone();
     let port_job_id = ui_id.clone();
     let pending_version = ui_pending.state_version;
+    use datazen_ui_api::native_data_sync::{JobRecoveryVerdict as UiVerdict, RecoveryEvidence};
     let receipt = tokio::task::spawn_blocking(move || {
         let adapter = crate::live::LiveAdapter::with_data_dir(repo, &data_dir);
         let mut sync = adapter.open_native_sync_window_port().unwrap();
@@ -461,7 +462,6 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
             .iter()
             .find(|rec| rec.id == port_job_id.as_str())
             .unwrap();
-        use datazen_ui_api::native_data_sync::{JobRecoveryVerdict as UiVerdict, RecoveryEvidence};
         assert_eq!(receipt.state_version, Some(pending_version.get()));
         assert_eq!(
             receipt.recovery_verdict,
