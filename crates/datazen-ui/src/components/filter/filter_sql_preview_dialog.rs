@@ -37,8 +37,8 @@
 //! All exist in the locale packs; none is invented here.
 
 use crate::ui::prelude::*;
-use std::rc::Rc;
 use std::time::Duration;
+use std::{borrow::Cow, rc::Rc};
 
 use rune::ScrollSpec;
 
@@ -67,10 +67,10 @@ type CopyGuard<S> = Rc<dyn Fn(&S) -> bool>;
 type Copied<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 /// One labelled statement, in the order React pushes them.
-struct Statement {
+struct Statement<'a> {
     key: &'static str,
-    label: String,
-    sql: String,
+    label: Cow<'static, str>,
+    sql: &'a str,
 }
 
 /// Builder for the dialog. `S` is the host state that owns the copied deadline.
@@ -131,41 +131,54 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
 
     /// React's `statements` array: data, count (only when the driver runs one),
     /// then the always-present exact count.
-    fn statements(&self) -> Vec<Statement> {
+    fn statements(&self) -> [Option<Statement<'a>>; 3] {
         let Some(preview) = self.preview else {
-            return Vec::new();
+            return [None, None, None];
         };
-        let mut statements = vec![Statement {
-            key: "filter-sql-preview-data",
-            label: t("filter.previewSqlData").to_owned(),
-            sql: preview.data_sql.clone(),
-        }];
-        // React's `if (preview.countSql)` is falsy for `""` as well as `null`:
-        // an empty string is not a statement and must not render a block.
+        let mut statements = [
+            Some(Statement {
+                key: "filter-sql-preview-data",
+                label: Cow::Borrowed(t("filter.previewSqlData")),
+                sql: &preview.data_sql,
+            }),
+            None,
+            Some(Statement {
+                key: "filter-sql-preview-exact-count",
+                label: Cow::Borrowed(t("filter.previewSqlExactCount")),
+                sql: &preview.exact_count_sql,
+            }),
+        ];
+        // React's `if (preview.countSql)` is falsy for both `""` and `null`.
         if let Some(sql) = preview.count_sql.as_deref().filter(|sql| !sql.is_empty()) {
             let kind_key = format!("filter.previewSqlKind.{}", preview.count_kind.as_str());
             let kind = t(&kind_key);
-            statements.push(Statement {
+            statements[1] = Some(Statement {
                 key: "filter-sql-preview-count",
-                label: format!("{} · {}", t("filter.previewSqlCount"), kind),
-                sql: sql.to_owned(),
+                label: Cow::Owned(format!("{} · {}", t("filter.previewSqlCount"), kind)),
+                sql,
             });
         }
-        statements.push(Statement {
-            key: "filter-sql-preview-exact-count",
-            label: t("filter.previewSqlExactCount").to_owned(),
-            sql: preview.exact_count_sql.clone(),
-        });
         statements
     }
 
     /// React's `copyAll`: `-- <label>\n<sql>` blocks joined by a blank line.
-    fn copy_all_text(&self) -> String {
-        self.statements()
-            .iter()
-            .map(|s| format!("-- {}\n{}", s.label, s.sql))
-            .collect::<Vec<_>>()
-            .join("\n\n")
+    /// Use the exact borrowed statements painted above, without intermediate SQL copies.
+    fn copy_all_text(statements: &[Option<Statement<'_>>; 3]) -> String {
+        use std::fmt::Write as _;
+        let visible = statements.iter().flatten();
+        let bytes = visible
+            .clone()
+            .map(|s| 4 + s.label.len() + s.sql.len())
+            .sum::<usize>()
+            + visible.clone().count().saturating_sub(1) * 2;
+        let mut clipboard = String::with_capacity(bytes);
+        for (index, statement) in visible.enumerate() {
+            if index > 0 {
+                clipboard.push_str("\n\n");
+            }
+            let _ = write!(clipboard, "-- {}\n{}", statement.label, statement.sql);
+        }
+        clipboard
     }
 
     /// Build into the app's layer. A closed dialog mounts nothing (the base's
@@ -200,9 +213,12 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         }
 
         let mut body = layout::stack("filter-sql-preview-statements", 12.0);
-        for statement in &statements {
+        for statement in statements.iter().flatten() {
             let label = k
-                .muted_text(statement.label.clone(), crate::ui::typography::SMALL_MEDIUM)
+                .muted_text(
+                    statement.label.to_string(),
+                    crate::ui::typography::SMALL_MEDIUM,
+                )
                 .key(format!("{}-label", statement.key));
             // `<pre className="max-h-48 overflow-auto ... whitespace-pre-wrap
             // break-words">`: monospace, selectable, wrapping, capped and
@@ -216,7 +232,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
                 .px(13.0)
                 .py(9.0)
                 .child(
-                    k.base_text(statement.sql.clone(), k.ty.mono.lh(16.0))
+                    k.base_text(statement.sql.to_owned(), k.ty.mono.lh(16.0))
                         .key(format!("{}-text", statement.key))
                         .selectable(true)
                         .wrap_anywhere(),
@@ -276,7 +292,7 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
             .gap(8.0);
         let mut copy = copy;
         if has_preview {
-            let composed = self.copy_all_text();
+            let composed = Self::copy_all_text(&statements);
             let handler = self.on_copy.clone();
             let guard = self.copy_guard.clone();
             let activate = move |s: &mut S, tx: &mut Tx| {
@@ -306,3 +322,6 @@ impl<'a, S: 'static> FilterSqlPreviewDialog<'a, S> {
         dialog.build(k, layer);
     }
 }
+
+#[cfg(test)]
+mod tests;
