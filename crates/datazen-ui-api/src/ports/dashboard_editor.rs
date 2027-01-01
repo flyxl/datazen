@@ -117,8 +117,7 @@ pub trait DashboardEditorPort {
 
     /// Save a widget through the host's dashboard use case (N13): a title
     /// and its query text. An empty title is refused at the port. The
-    /// default answers the fixed error; the UI falls back to the memory
-    /// port.
+    /// default answers the fixed error; only an explicit demo uses memory.
     fn save_dashboard_widget(&mut self, _title: &str, _query: &str) -> Result<u64, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }

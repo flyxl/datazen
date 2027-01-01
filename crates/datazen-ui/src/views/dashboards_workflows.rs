@@ -7,9 +7,10 @@ use super::dashboard::{
 use crate::ui::prelude::*;
 
 use crate::icons::{ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
+use crate::schema_workflows_state::LEGACY_DASHBOARD_READ_FAILED;
 use crate::state_def::{AppState, WidgetBarsState};
 use crate::types::Section;
-use datazen_ui_api::{DashboardWidget, WorkspaceApi};
+use datazen_ui_api::{DashboardWidget, DESKTOP_NOT_IMPLEMENTED};
 use rune::tok::{self, type_};
 use rune::Color;
 
@@ -76,7 +77,22 @@ pub fn dashboards_page(
         page = page.children(native_delete::notice(state, k));
         widgets
     } else {
-        state.host_widgets()
+        match state.read_legacy_dashboard_widgets() {
+            Ok(widgets) => widgets,
+            Err(error) => {
+                page.push_if(
+                    [&state.widget_title, &state.widget_query]
+                        .iter()
+                        .any(|draft| !draft.text.is_empty() || draft.preedit().is_some()),
+                    || widget_form(state, k, dark, false, false),
+                );
+                return page.child(dashboard_read_error(
+                    "dashboard-report-read-error",
+                    error,
+                    k,
+                ));
+            }
+        }
     };
     let basic = state.basic_dashboard_sql_draft.is_some();
     let typed = state.dashboard_sql_add.is_some() || basic;
@@ -134,7 +150,7 @@ pub fn dashboards_page(
         .filter(|_| !typed && (!native || state.dashboard_report_open))
     {
         page = page.child(
-            k.error_text(error.clone(), k.ty.text_xsmall)
+            k.error_text(dashboard_backend_error(error), k.ty.text_xsmall)
                 .key("widget-form-error")
                 .w_full()
                 .shrink()
@@ -217,13 +233,22 @@ fn dashboard_column_geometry_uses_the_scroll_content_box() {
     assert_eq!(dashboard_column_geometry(Some(f32::NAN)), (1, 420.0));
 }
 
+fn dashboard_backend_error(error: &str) -> &str {
+    match error {
+        DESKTOP_NOT_IMPLEMENTED => t("dashboard.backendUnavailable"),
+        LEGACY_DASHBOARD_READ_FAILED => t(LEGACY_DASHBOARD_READ_FAILED),
+        _ => error,
+    }
+}
+
 fn dashboard_read_error(key: &str, error: String, k: &rune_kit::Kit) -> El {
-    col()
-        .w_full()
-        .grow(1.0)
-        .center()
-        .padding(16.0)
-        .child(text(error).key(key).color(k.c.danger.fg).wrap())
+    col().w_full().grow(1.0).center().padding(16.0).child(
+        text(dashboard_backend_error(&error))
+            .key(key)
+            .role("alert")
+            .color(k.c.danger.fg)
+            .wrap(),
+    )
 }
 
 fn selected_board_marker(
@@ -479,7 +504,7 @@ fn widget_form(
             cancel_inline_report,
         ))
     } else {
-        form.child(widget_refresh(k))
+        form.children(active_session.then(|| widget_refresh(k)))
     }
 }
 
@@ -722,9 +747,11 @@ fn report_bars(entry: Option<&WidgetBarsState>) -> Result<(u32, &[(String, u32)]
         Some(WidgetBarsState { loading: true, .. }) => Err(t("dashboard.legacyReportBusy")),
         Some(WidgetBarsState {
             error: Some(error), ..
-        }) => Err(legacy_basic_report_error(error)),
+        }) => Err(dashboard_backend_error(legacy_basic_report_error(error))),
         Some(WidgetBarsState {
-            generation, bars: Some(bars), ..
+            generation,
+            bars: Some(bars),
+            ..
         }) => Ok((*generation, bars)),
         _ => Err(t("dashboard.legacyReportNotLoaded")),
     }

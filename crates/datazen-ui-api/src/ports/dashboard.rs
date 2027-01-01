@@ -114,12 +114,10 @@ pub trait DashboardPort {
             _name: &str,
         ) -> Result<NativeDashboardBoard, String>;
         /// The dashboard's widgets from the host's dashboard use case (N13).
-        /// The default answers the fixed error; the UI falls back to the memory
-        /// port.
+        /// A backend without this capability answers the fixed error.
         fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String>;
         /// One widget's chart data from the host (N13): labeled integers from
-        /// the widget's query. The default answers the fixed error; the UI
-        /// falls back to the memory port.
+        /// the widget's query. Unsupported backends return the fixed error.
         fn widget_bars(&self, _id: u64) -> Result<Vec<(String, u32)>, String>;
     }
 

@@ -108,6 +108,8 @@ pub(super) fn labels(key: &str) -> Option<super::Labels> {
             "Report not saved: no retained query is available, or its source changed.",
         ),
         "dashboard.nativeCatalogError" => ("无法读取看板清单。", "Could not read the dashboard list."),
+        "dashboard.backendUnavailable" => ("当前后端不支持看板报表。", "Dashboard reports are unavailable on this backend."),
+        "dashboard.legacyDashboardReadFailed" => ("无法读取看板报表。", "Could not read dashboard reports."),
         "dashboard.nativeChartConfigInvalid" => (
             "图表配置无效。请选择当前结果中的字段。",
             "Invalid chart configuration. Use fields from the current result.",

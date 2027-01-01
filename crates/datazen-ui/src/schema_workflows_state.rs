@@ -36,6 +36,16 @@ fn er_close_neighbor(tabs: &[datazen_ui_api::Tab], id: u32) -> Option<u32> {
         .map(|tab| tab.id)
 }
 
+pub(crate) const LEGACY_DASHBOARD_READ_FAILED: &str = "dashboard.legacyDashboardReadFailed";
+
+fn legacy_dashboard_read_error(error: String) -> String {
+    if error == DESKTOP_NOT_IMPLEMENTED {
+        error
+    } else {
+        LEGACY_DASHBOARD_READ_FAILED.to_owned()
+    }
+}
+
 impl AppState {
     pub fn host_workflows(&self) -> Vec<Workflow> {
         self.desktop
@@ -43,20 +53,30 @@ impl AppState {
             .unwrap_or_else(|_| self.workspace.workflows())
     }
 
-    /// The dashboard's widgets in force (N13): the host's dashboard once it
-    /// persists one, the memory port's while it does not.
-    pub fn host_widgets(&self) -> Vec<DashboardWidget> {
-        self.desktop
-            .dashboard_widgets()
-            .unwrap_or_else(|_| self.workspace.dashboard_widgets())
+    /// A connected backend's read is authoritative. Only the standalone demo
+    /// may use the in-memory inventory when its adapter has no implementation.
+    pub(crate) fn read_legacy_dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
+        match self.desktop.dashboard_widgets() {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
+                Ok(self.workspace.dashboard_widgets())
+            }
+            readback => readback,
+        }
+        .map_err(legacy_dashboard_read_error)
     }
 
-    /// One widget's chart data (N13): the host's when its dashboard answers,
-    /// the memory port's otherwise.
-    pub fn host_widget_bars(&self, id: u64) -> Vec<(String, u32)> {
-        self.desktop
-            .widget_bars(id)
-            .unwrap_or_else(|_| self.workspace.widget_bars(id).unwrap_or_default())
+    pub fn host_widgets(&self) -> Vec<DashboardWidget> {
+        self.read_legacy_dashboard_widgets().unwrap_or_default()
+    }
+
+    pub(crate) fn host_widget_bars(&self, id: u64) -> Result<Vec<(String, u32)>, String> {
+        match self.desktop.widget_bars(id) {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
+                self.workspace.widget_bars(id)
+            }
+            readback => readback,
+        }
+        .map_err(legacy_dashboard_read_error)
     }
 
     /// One structure read with the host first (N10): the live catalog's
@@ -732,19 +752,19 @@ impl AppState {
         self.widget_query = TextEdit::new(String::new());
     }
 
-    /// Save the widget form. An empty title is refused. The host's
-    /// dashboard use case runs first (N13); its fixed not-implemented error
-    /// means the demo process, and the memory port answers instead; any
-    /// other failure is real and the form shows it.
+    /// Save via the actual adapter. An unsupported hosted backend owns no
+    /// fallback data; keep the user's draft intact and report its refusal.
     pub fn save_widget_form(&mut self) {
-        let title = self.widget_title.text.trim().to_owned();
-        let query = self.widget_query.text.trim().to_owned();
-        let saved = match self.desktop.save_dashboard_widget(&title, &query) {
-            Ok(id) => Ok(id),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                self.workspace.save_dashboard_widget(&title, &query)
+        if self.active != Section::Dashboards {
+            return;
+        }
+        let title = self.widget_title.text.trim();
+        let query = self.widget_query.text.trim();
+        let saved = match self.desktop.save_dashboard_widget(title, query) {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
+                self.workspace.save_dashboard_widget(title, query)
             }
-            Err(error) => Err(error),
+            saved => saved,
         };
         self.finish_dashboard_report_save(saved, true);
     }

@@ -274,9 +274,8 @@ impl AppState {
     }
 
     /// E2: ask for one widget's bars as a job — the widget's query runs
-    /// over the live session on the worker's runtime. A host that declines
-    /// the job keeps the synchronous bars read (the demo process's memory
-    /// port) and the same cache fills on the spot.
+    /// over the live session on the worker's runtime. An earlier adapter can
+    /// answer synchronously; a declined/unsupported read remains an error.
     pub fn begin_widget_bars_read(&mut self, id: u64) {
         let generation = self.next_widget_bars_generation();
         let job = AdapterJob::WidgetBars { generation, id };
@@ -292,14 +291,17 @@ impl AppState {
             );
             return;
         }
-        let bars = self.host_widget_bars(id);
+        let (bars, error) = match self.host_widget_bars(id) {
+            Ok(bars) => (Some(bars), None),
+            Err(error) => (None, Some(error)),
+        };
         self.widget_bars.insert(
             id,
             WidgetBarsState {
                 generation,
                 loading: false,
-                error: None,
-                bars: Some(bars),
+                error,
+                bars,
             },
         );
     }
