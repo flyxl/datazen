@@ -159,7 +159,7 @@ impl WorkflowRegistry {
                 return None;
             }
         };
-        match decode_record(&record) {
+        match decode_record(record) {
             Ok(definition) => Some(definition),
             Err(error) => {
                 tracing::warn!("Failed to load workflow {id}: {error}");
@@ -195,7 +195,7 @@ impl WorkflowRegistry {
             }
         };
         records
-            .iter()
+            .into_iter()
             .filter_map(|record| match decode_record(record) {
                 Ok(definition) => Some(definition),
                 Err(error) => {
@@ -252,12 +252,12 @@ impl WorkflowRegistry {
 /// A stored record becomes a definition: the stored columns win over the
 /// document, so a renamed workflow keeps its name even if an old definition
 /// still carries the previous one.
-fn decode_record(record: &WorkflowDefinitionRecord) -> Result<WorkflowDefinition, String> {
+fn decode_record(record: WorkflowDefinitionRecord) -> Result<WorkflowDefinition, String> {
     let mut definition: WorkflowDefinition = serde_yaml::from_str(&record.definition_yaml)
         .map_err(|error| format!("Failed to parse workflow {}: {error}", record.id))?;
-    definition.id = record.id.clone();
-    definition.name = record.name.clone();
-    definition.description = record.description.clone();
+    definition.id = record.id;
+    definition.name = record.name;
+    definition.description = record.description;
     definition.visibility = record.visibility;
     Ok(definition)
 }
@@ -402,6 +402,81 @@ mod tests {
         assert!(listed.iter().any(|item| item.id == "user-1"));
         assert!(listed.iter().all(|item| item.id != "hidden-1"));
         assert!(registry.get(&scope, "hidden-1").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn registry_owns_stored_identity_and_metadata_without_changing_scope_or_decode_errors() {
+        let scope = scope_of("org-a");
+        let other = scope_of("org-b");
+        let store = Arc::new(MemoryRepository::default());
+        let registry = WorkflowRegistry::new(store.clone(), Vec::new());
+        let visible = WorkflowDefinitionRecord {
+            id: "stored-id".into(),
+            name: "Renamed in storage".into(),
+            description: "Description from storage".into(),
+            visibility: WorkflowVisibility::User,
+            definition_yaml: encode_definition(&definition(
+                "stale-id",
+                WorkflowVisibility::DashboardHidden,
+            ))
+            .unwrap(),
+            created_at: "2026-12-01T00:00:00Z".into(),
+            updated_at: "2026-12-02T00:00:00Z".into(),
+        };
+        store.upsert_workflow(&scope, &visible).unwrap();
+        let hidden = WorkflowDefinitionRecord {
+            id: "hidden-elsewhere".into(),
+            visibility: WorkflowVisibility::DashboardHidden,
+            ..visible.clone()
+        };
+        store.upsert_workflow(&scope, &hidden).unwrap();
+        let foreign = WorkflowDefinitionRecord {
+            name: "Same ID in a different organization".into(),
+            ..visible.clone()
+        };
+        store.upsert_workflow(&other, &foreign).unwrap();
+        let broken = WorkflowDefinitionRecord {
+            id: "malformed-record".into(),
+            definition_yaml: "[".into(),
+            ..visible.clone()
+        };
+        store.upsert_workflow(&scope, &broken).unwrap();
+
+        let listed = registry.list_definitions(&scope).await;
+        let [selected] = listed.as_slice() else {
+            panic!("only the valid visible row is listed");
+        };
+        assert_eq!(selected.id, visible.id);
+        assert_eq!(selected.name, visible.name);
+        assert_eq!(selected.description, visible.description);
+        assert_eq!(selected.visibility, WorkflowVisibility::User);
+        assert_eq!(
+            registry.get(&scope, "stored-id").await.unwrap().name,
+            visible.name
+        );
+        assert_eq!(
+            registry.get(&other, "stored-id").await.unwrap().name,
+            foreign.name
+        );
+        assert!(registry.get(&scope, "malformed-record").await.is_none());
+        assert!(decode_record(broken)
+            .unwrap_err()
+            .contains("Failed to parse workflow malformed-record:"));
+
+        let original = [
+            visible.id.as_ptr(),
+            visible.name.as_ptr(),
+            visible.description.as_ptr(),
+        ];
+        let owned = decode_record(visible).unwrap();
+        assert_eq!(
+            original,
+            [
+                owned.id.as_ptr(),
+                owned.name.as_ptr(),
+                owned.description.as_ptr()
+            ]
+        );
     }
 
     #[tokio::test]
