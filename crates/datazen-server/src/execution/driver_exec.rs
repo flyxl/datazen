@@ -14,7 +14,7 @@
 //! | SessionBackend 契约 | 本实现 | 缺口（登记） |
 //! | --- | --- | --- |
 //! | `open`：物理资源打开 → `OpenedResource` | ✅ describe → acquire → observe；CAS（configRevision/enabled）沿 ProfileRepository | 池化/空闲回收/隔离区（桌面 `ProductionLeaseManager`）未移植：v1 每次新开物理连接，`close` 即真关 |
-//! | `open_for_command` | 透传 `open`（与桌面默认形状一致） | 元数据命令专用短租约（`MetadataInspection` purpose）未分流 |
+//! | `open_for_command` | SQL 目录发现使用短期 `MetadataInspection`；其余同 `open` | 其余命令用途未分流 |
 //! | `execute` | ✅ 事务三命令 + `execute_on_resource` + 上下文版本推进 + cancelHandle 公布 + SQL 守卫（只读位从目录回读） | 执行期 CAS 复核（configRevision 再校验）、结果映射探针/查询历史/结果上限（`execution_settings`）未移植；宿主元数据命令走 provider 通用分发 |
 //! | `cancel` | ✅ cancelHandle 逐字比对 + `request_cancel` | — |
 //! | `finalize_handles` | ✅ commit/rollback 按处置 + `remaining` 计数 | — |
@@ -59,7 +59,7 @@ use datazen::shared::context::RequestContext;
 use datazen::shared::id::{ClientInstanceId, OrganizationId, PrincipalId, RequestId};
 use datazen_driver_api::resource as dr;
 use datazen_driver_api::session as ds;
-use datazen_driver_api::QueryExecutionId;
+use datazen_driver_api::{DatabaseDriver, DriverCategory, QueryExecutionId};
 
 /// 执行结果发布钩子（与桌面 `ResultPublisher` 同形状）：块/语句元数据经它
 /// 交给宿主的结果通道。server 形态由主线接到 `RuntimeResultSink`（接线清单
@@ -90,7 +90,7 @@ pub(crate) struct Resource {
     handle: dr::ResourceHandle,
     connection_id: String,
     /// Only explicit-target catalog commands get this scoped read binding.
-    catalog_scope: Option<(datazen_driver_api::DatabaseType, rc::NamespaceTarget)>,
+    catalog_scope: Option<(Arc<dyn DatabaseDriver>, rc::NamespaceTarget)>,
     epoch: u64,
     revision: tokio::sync::Mutex<u64>,
     last_context: tokio::sync::Mutex<rc::SessionContext>,
@@ -234,8 +234,6 @@ impl ServerDriverExecBackend {
         if let Some(egress) = &self.egress {
             egress(&config).map_err(rc::ProviderError::HostRejected)?;
         }
-        let catalog_scope = (command == "list_catalog")
-            .then(|| (config.database_type.clone(), request.initial_target.clone()));
         let provider = self
             .registry
             .resource_provider(&config.database_type)
@@ -245,14 +243,32 @@ impl ServerDriverExecBackend {
                 // 逐字携带 registry 的原因（配置事实，不含机密）。
                 rc::ProviderError::HostRejected(lookup.to_string())
             })?;
+        // Directory discovery is independent of the retained query session. Some
+        // providers deliberately refuse these reads on retained connections.
+        let catalog_driver = if matches!(command, "list_databases" | "list_catalog") {
+            self.registry
+                .get(&config.database_type)
+                .await
+                .filter(|driver| driver.driver_category() == DriverCategory::Sql)
+        } else {
+            None
+        };
+        let purpose = if catalog_driver.is_some() {
+            dr::ResourcePurpose::MetadataInspection
+        } else {
+            dr::ResourcePurpose::InteractiveQuery
+        };
         let target = map::namespace(&request.initial_target);
+        let catalog_scope = catalog_driver
+            .filter(|_| command == "list_catalog")
+            .map(|driver| (driver, request.initial_target));
         let identity_scope = dr::IdentityScope::default();
         let descriptor = provider
             .describe_resource(&dr::DescribeResourceRequest {
                 connection_config: config.clone(),
                 identity_scope: identity_scope.clone(),
                 target: target.clone(),
-                purpose: dr::ResourcePurpose::InteractiveQuery,
+                purpose,
             })
             .await
             .map_err(map::error)?;
@@ -281,7 +297,7 @@ impl ServerDriverExecBackend {
                     connection_config: config,
                     target,
                     scope: dr::ResourceScope {
-                        purpose: dr::ResourcePurpose::InteractiveQuery,
+                        purpose,
                         max_physical_connections: cost,
                         holds_open_transaction: false,
                         pin_for_streaming: false,
@@ -362,7 +378,7 @@ impl ServerDriverExecBackend {
                 "catalog command does not match its target lease".into(),
             )
         };
-        let (driver_type, target) = resource.catalog_scope.as_ref().ok_or_else(refuse)?;
+        let (driver, target) = resource.catalog_scope.as_ref().ok_or_else(refuse)?;
         if target.database.is_empty()
             || call
                 .input
@@ -378,16 +394,9 @@ impl ServerDriverExecBackend {
         {
             return Err(refuse().into());
         }
-        let driver = self
-            .registry
-            .get_sql_driver_by_name(driver_type.as_str())
-            .await
-            .ok_or_else(|| {
-                datazen_driver_api::DriverError::NotSupported("catalog driver unavailable".into())
-            })?;
         let handle = resource.driver_handle()?;
         let result = datazen::services::schema_metadata::execute_on_runtime_resource(
-            driver,
+            driver.clone(),
             &handle,
             &call.command,
             call.input.clone(),
