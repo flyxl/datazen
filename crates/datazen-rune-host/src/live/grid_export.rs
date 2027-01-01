@@ -7,6 +7,7 @@ use std::{
 
 use datazen::export::{self, ExportError, TableDataSource, TableExportInput};
 use datazen::jobs::CancelToken;
+use datazen::table_browsing::api::NativeRowProvenance;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::{
     native_batch_export::{DataFormat, Job, Outcome, Progress},
@@ -33,6 +34,7 @@ pub(super) struct Receipt {
     pub order: NativeTableDefaultOrder,
     pub headers: Vec<String>,
     pub primary_key: Option<String>,
+    pub provenance: NativeRowProvenance,
     pub rows: Vec<Vec<Option<Cell>>>,
 }
 
@@ -271,6 +273,25 @@ fn format_loaded(
     if rows.is_empty() || rows.windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err(invalid("Select at least one loaded row."));
     }
+    let find_row = |index| receipt.rows.get(index).ok_or_else(|| invalid(STALE));
+    if format == DataFormat::Json && receipt.provenance == NativeRowProvenance::DriverTyped {
+        let max_column = columns.iter().max().copied().ok_or_else(|| invalid(STALE))?;
+        let selected = rows
+            .iter()
+            .map(|&index| {
+                let row = find_row(index)?;
+                (row.len() > max_column)
+                    .then_some(row.as_slice())
+                    .ok_or_else(|| invalid(STALE))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let projection = columns
+            .iter()
+            .map(|&index| (receipt.headers[index].as_str(), index))
+            .collect::<Vec<_>>();
+        return export::format_provided_typed_json(&projection, &selected)
+            .map_err(|_| invalid("Could not format the loaded table data."));
+    }
     let provided = columns
         .iter()
         .map(|&index| ProvidedColumn {
@@ -279,8 +300,8 @@ fn format_loaded(
         .collect::<Vec<_>>();
     let values = rows
         .iter()
-        .map(|&row| {
-            let row = receipt.rows.get(row).ok_or_else(|| invalid(STALE))?;
+        .map(|&index| {
+            let row = find_row(index)?;
             columns
                 .iter()
                 .map(|&index| {

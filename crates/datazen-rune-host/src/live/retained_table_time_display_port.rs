@@ -538,6 +538,9 @@ impl Worker {
                 .map(|column| column.name.clone())
                 .collect(),
             primary_key: schema.primary_keys.first().cloned(),
+            // The staged feature has its own receipt validation; this
+            // change only certifies the standard inline table export.
+            provenance: datazen::table_browsing::api::NativeRowProvenance::Unconfirmed,
             rows: stage.result.page.rows,
         };
         seed.generation = ack.owner.read_generation;

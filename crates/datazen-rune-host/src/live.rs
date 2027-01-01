@@ -4688,7 +4688,7 @@ async fn read_table(
     let export_context = request.context.clone();
     let export_filters = request.filters.clone();
     let export_sorts = request.sorts.clone();
-    let (read, applied_plan) = read_native_table_page_with_plan(
+    let (read, applied_plan, provenance) = read_native_table_page_with_plan(
         driver.as_ref(),
         request,
         binding.revision,
@@ -4767,6 +4767,7 @@ async fn read_table(
         order: default_order,
         headers: columns.clone(),
         primary_key: primary_key.first().cloned(),
+        provenance,
         rows: read.rows,
     });
     Ok(NativeTablePage {

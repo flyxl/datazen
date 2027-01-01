@@ -1,4 +1,4 @@
-"""Verify typed browsing and Settings export on a real disposable MySQL."""
+"""Verify typed browsing and Grid/Settings export on a real disposable MySQL."""
 
 import argparse
 import csv
@@ -110,6 +110,66 @@ class TableTransport(harness.NativeJourneys):
         self.assertCountEqual(rows, expected)
         self.assertEqual(stored_rows(), expected)
 
+    def test_mysql_loaded_json_preserves_binary_and_json_origins(self):
+        db = DisposableSql("mysql", self.fixture_config)
+        table = "aaa_rune_loaded_export_" + uuid4().hex[:12]
+        db.query(f"""CREATE TABLE {table} (
+            id INT PRIMARY KEY, doc JSON, payload BLOB, exact_amount DECIMAL(35,6),
+            exact_id BIGINT UNSIGNED, signed_id BIGINT, optional TEXT);
+            INSERT INTO {table} VALUES
+                (1, CAST('[65,67]' AS JSON), X'4143', 123456789012345678901.230000,
+                    18446744073709551615, -9223372036854775808, NULL),
+                (2, CAST('{{"$datazenType":"bytes","encoding":"hex","value":"4143"}}' AS JSON),
+                    X'0022FF', 0.125000, 18446744073709551614, 9223372036854775807, '');""")
+        self.addCleanup(db.query, f"DROP TABLE {table}")
+        query = (f"SELECT id,CAST(doc AS CHAR),HEX(payload),CAST(exact_amount AS CHAR),"
+                 f"CAST(exact_id AS CHAR),CAST(signed_id AS CHAR),IF(optional IS NULL,'SQL-NULL',CONCAT('x',HEX(optional)))"
+                 f" FROM {table} ORDER BY id;")
+        witness = db.query(query)
+        expected = []
+        for line in witness.splitlines():
+            rid, doc, payload, amount, exact, signed, optional = line.split("\t")
+            document = json.loads(doc)
+            if isinstance(document, dict) and document.get("$datazenType") == "bytes":
+                document = {"$datazenType": "json", "value": document}
+            expected.append({
+                "id": int(rid), "doc": document,
+                "payload": {"$datazenType": "bytes", "encoding": "hex", "value": payload.lower()},
+                "exact_amount": amount, "exact_id": exact, "signed_id": signed,
+                "optional": None if optional == "SQL-NULL" else bytes.fromhex(optional[1:]).decode(),
+            })
+
+        db.write_profile(self, read_only=True)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en"},"rowCountMode":"exact"}', encoding="utf-8")
+        opened = [tap(.6, "conn-open-e2e-tcp-sql"), tap(4, f"tree-table-{table}"),
+                  tap(6.3, "table-data-export")]
+        dialog = self.replay([*opened, tap(7.35, "data-export-dialog-range-field-trigger")],
+                             until=8, size="1440x900", theme="light")
+        self.expect_rendered(dialog, text="Current Page (2 rows)", within="option0")
+        self.expect_rendered(dialog, text="Entire Table (2 rows)", within="option3")
+
+        actual = []
+        for scope, choice in (("loaded", []), ("entire", [
+            tap(7.35, "data-export-dialog-range-field-trigger"), tap(8.2, "option3"),
+        ])):
+            destination = self.root / f"{scope}.json"
+            saved = self.replay([*opened, *choice,
+                tap(9.4, "data-export-dialog-format-field-trigger"), tap(10.25, "option2"),
+                tap(11.4, "data-export-dialog-footer-export"),
+                {"t": 12.5, "type": "file-dialog", "path": str(destination)}],
+                until=15, size="1440x900", theme="light")
+            self.expect_rendered(saved, key="data-export-dialog-success")
+            rows = json.loads(destination.read_text(encoding="utf-8"))
+            if scope == "loaded":
+                self.assertEqual(list(rows[0]), list(expected[0]), "keep the display column order")
+            actual.append(sorted(rows, key=lambda row: row["id"]))
+        self.assertEqual(db.query(query), witness)
+        loaded, entire = actual
+        loaded, entire = actual
+        self.assertEqual(entire, expected)
+        self.assertEqual(loaded, expected)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -125,6 +185,7 @@ if __name__ == "__main__":
     suite = unittest.TestSuite([
         TableTransport("test_mysql_inline_table_distinguishes_json_binary_and_zero_date"),
         TableTransport("test_settings_export_streams_exact_mysql_values_without_a_default_database"),
+        TableTransport("test_mysql_loaded_json_preserves_binary_and_json_origins"),
     ])
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(0 if result.wasSuccessful() and not result.skipped else 1)

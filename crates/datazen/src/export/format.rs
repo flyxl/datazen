@@ -1,5 +1,6 @@
 use super::{DataFormat, SQL_INSERT_BATCH_SIZE};
 use datazen_driver_api::{DatabaseDriver, LegacySqlDialect, SqlDialect, Value};
+use serde::{Serialize, Serializer};
 use std::sync::Arc;
 // ---------------------------------------------------------------------------
 // Pure value/identifier escaping (mirrors src/lib/exportData.ts)
@@ -125,25 +126,76 @@ pub fn is_bytes_json_marker(value: &serde_json::Value) -> bool {
         == Some("bytes")
 }
 
-pub fn json_value(value: Option<Value>) -> serde_json::Value {
-    match value {
-        None | Some(Value::Null) => serde_json::Value::Null,
-        Some(Value::Bool(b)) => serde_json::Value::Bool(b),
-        Some(Value::Integer(n)) => serde_json::Value::from(n),
-        Some(Value::Float(n)) => serde_json::Value::from(n),
-        Some(Value::String(s)) => serde_json::Value::String(s),
-        Some(Value::Bytes(b)) => serde_json::json!({
-            "$datazenType": "bytes",
-            "encoding": "hex",
-            "value": bytes_to_hex(&b),
-        }),
-        Some(Value::Timestamp(s)) => serde_json::Value::String(s),
-        Some(Value::Json(j)) if is_bytes_json_marker(&j) => serde_json::json!({
-            "$datazenType": "json",
-            "value": j,
-        }),
-        Some(Value::Json(j)) => j,
+#[derive(Serialize)]
+#[serde(tag = "$datazenType", rename_all = "lowercase")]
+enum JsonTypeTag<'a> {
+    Bytes {
+        encoding: &'static str,
+        value: String,
+    },
+    Json {
+        value: &'a serde_json::Value,
+    },
+}
+
+struct JsonCell<'a>(Option<&'a Value>);
+
+impl Serialize for JsonCell<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Some(Value::Bytes(bytes)) => JsonTypeTag::Bytes {
+                encoding: "hex",
+                value: bytes_to_hex(bytes),
+            }
+            .serialize(serializer),
+            Some(Value::Json(value)) if is_bytes_json_marker(value) => {
+                JsonTypeTag::Json { value }.serialize(serializer)
+            }
+            value => value.serialize(serializer),
+        }
     }
+}
+
+impl JsonCell<'_> {
+    fn tree(&self) -> serde_json::Value {
+        serde_json::to_value(self).unwrap_or_default()
+    }
+}
+
+pub fn json_value(value: Option<Value>) -> serde_json::Value {
+    JsonCell(value.as_ref()).tree()
+}
+
+type JsonColumns<'a> = &'a [(&'a str, usize)];
+type BorrowedRow<'a> = &'a [Option<Value>];
+
+struct JsonRow<'a>(JsonColumns<'a>, BorrowedRow<'a>);
+struct JsonRows<'a>(JsonColumns<'a>, &'a [BorrowedRow<'a>]);
+
+impl Serialize for JsonRow<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            self.0
+                .iter()
+                .map(|&(name, index)| (name, JsonCell(self.1.get(index).and_then(Option::as_ref)))),
+        )
+    }
+}
+
+impl Serialize for JsonRows<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.1.iter().map(|row| JsonRow(self.0, row)))
+    }
+}
+
+/// Encode an already verified selection without changing its column order
+/// or materializing a second matrix of cells. Values must come directly from
+/// a typed source, not from a legacy untagged array decoder.
+pub fn format_provided_typed_json(
+    columns: &[(&str, usize)],
+    rows: &[&[Option<Value>]],
+) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec_pretty(&JsonRows(columns, rows))
 }
 
 /// Build the SELECT SQL for a table export.
@@ -379,7 +431,10 @@ impl StreamFormatter {
                 for row in rows {
                     let mut map = serde_json::Map::new();
                     for (i, col) in columns.iter().enumerate() {
-                        map.insert(col.clone(), json_value(row.get(i).and_then(|v| v.clone())));
+                        map.insert(
+                            col.clone(),
+                            JsonCell(row.get(i).and_then(Option::as_ref)).tree(),
+                        );
                     }
                     let obj = serde_json::to_string(&serde_json::Value::Object(map))
                         .unwrap_or_else(|_| "null".into());
@@ -508,4 +563,33 @@ pub fn emit_insert_batch(
     }
     out.push_str(";\n");
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn provided_typed_json_borrows_the_ordered_selection_and_uses_the_stream_tags() {
+        let marker = json!({ "$datazenType": "bytes", "encoding": "hex", "value": "4143" });
+        let cells = [
+            Some(Value::Bytes(vec![65, 67])),
+            Some(Value::Json(json!([65, 67]))),
+            Some(Value::Json(marker.clone())),
+            Some(Value::Integer(i64::MIN)),
+            Some(Value::Null),
+        ];
+        let ordered = [("z", 1), ("a", 0), ("m", 2), ("signed", 3), ("null", 4)];
+        let encoded = format_provided_typed_json(&ordered, &[&cells]).unwrap();
+        let encoded = std::str::from_utf8(&encoded).unwrap();
+        assert!(encoded.find("\"z\"").unwrap() < encoded.find("\"a\"").unwrap());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(encoded).unwrap(),
+            json!([{
+                "z": [65, 67], "a": marker, "m": { "$datazenType": "json", "value": marker },
+                "signed": i64::MIN, "null": null,
+            }])
+        );
+    }
 }

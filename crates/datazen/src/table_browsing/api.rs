@@ -70,6 +70,13 @@ pub enum NativeTableDefaultOrder {
     Unordered,
 }
 
+/// In-process evidence of how the rows were read, not a wire field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeRowProvenance {
+    DriverTyped,
+    Unconfirmed,
+}
+
 /// A table read request as it arrives over IPC (camelCase on the wire).
 ///
 /// The context is the grid's [`RowChangeTableContext`]: the read and the write
@@ -577,24 +584,28 @@ async fn query_table_rows(
     binding: &TargetBinding,
     sql: &str,
     target: SqlTarget<'_>,
-) -> Result<StatementRows, TableReadError> {
+) -> Result<(StatementRows, NativeRowProvenance), TableReadError> {
     if let Some((_, query, handle)) = inline_table_read(runner, binding) {
         return query
             .query_table_at(handle, sql, target)
             .await
             .map(|result| {
-                result
+                let rows = result
                     .results
                     .into_iter()
                     .enumerate()
                     .map(|(index, statement)| (index as u64, statement.rows))
-                    .collect()
+                    .collect();
+                (rows, NativeRowProvenance::DriverTyped)
             })
             .map_err(inline_table_error);
     }
     let mut input = json!({ "sql": sql });
     inject_sql_target_fields(&mut input, target.database(), target.schema());
-    statement_row_sets(runner.run(context, binding, "query", input).await?)
+    let rows = statement_row_sets(runner.run(context, binding, "query", input).await?)?;
+    // Untagged arrays may have decoded as Bytes, but that does not prove
+    // their original database type.
+    Ok((rows, NativeRowProvenance::Unconfirmed))
 }
 
 /// Decode the common JSON scalars without routing each cell through serde's
@@ -792,7 +803,7 @@ pub async fn read_native_table_page(
         false,
     )
     .await
-    .map(|(result, _)| result)
+    .map(|(result, _, _)| result)
 }
 
 /// Optionally retain the plan assembled for this very native page read.
@@ -805,7 +816,14 @@ pub async fn read_native_table_page_with_plan(
     runner: &dyn TargetCommandRunner,
     native_default_order: NativeTableDefaultOrder,
     retain_plan: bool,
-) -> Result<(TableDataResult, Option<TableReadPreviewSql>), TableReadError> {
+) -> Result<
+    (
+        TableDataResult,
+        Option<TableReadPreviewSql>,
+        NativeRowProvenance,
+    ),
+    TableReadError,
+> {
     validate_read_context(&request.context)?;
     if request.page_size == 0 || request.page_size > 10000 {
         return Err(TableReadError::Validation("Invalid table page size".into()));
@@ -890,8 +908,9 @@ pub async fn read_native_table_page_with_plan(
         }
     };
     let mut estimate_failed = false;
-    let statements = match query_table_rows(&context, runner, &binding, &sql, target).await {
-        Ok(statements) => statements,
+    let executed = query_table_rows(&context, runner, &binding, &sql, target).await;
+    let (statements, provenance) = match executed {
+        Ok(batch) => batch,
         // The estimate shares the batch with the rows, so a failed estimate
         // takes the batch down with it. The rows are then asked for on their
         // own: a missing row count must not cost the user the rows.
@@ -959,7 +978,7 @@ pub async fn read_native_table_page_with_plan(
             target,
         )
         .await;
-        if let Some(count) = counted.ok().and_then(|rows| {
+        if let Some(count) = counted.ok().and_then(|(rows, _)| {
             browsing::target_count_cell(rows.get(&0)?.first()?.first()?.as_ref()?)
         }) {
             total_rows = Some(count);
@@ -978,6 +997,7 @@ pub async fn read_native_table_page_with_plan(
             request.page_size,
         ),
         applied_plan,
+        provenance,
     ))
 }
 
@@ -1222,7 +1242,7 @@ pub async fn estimate_table_rows(
         // failure: nothing ran, so there is no statement outcome to report.
         return Ok(None);
     };
-    let statements =
+    let (statements, _) =
         query_table_rows(&context, runner, binding, &sql, SqlTarget::default()).await?;
     let rows = statements
         .into_values()
@@ -1311,16 +1331,34 @@ mod tests {
         MockDriver::new("postgres", MockDriverOptions::default())
     }
 
-    #[test]
-    fn legacy_artifacts_do_not_supply_sql_null_proof() {
-        let statements = statement_row_sets(vec![json!({
-            "kind": "commandResult", "data": {"results": [{
-                "columns": [{}, {}], "rows": [[null, ""]], "verifiedSqlNulls": [[true, false]]
-            }]}
-        })]).unwrap();
+    #[tokio::test]
+    async fn legacy_artifacts_do_not_supply_sql_null_proof() {
+        let runner = ScriptedRunner {
+            outputs: vec![json!({
+                "kind": "commandResult", "data": {"results": [{
+                    "columns": [{}, {}, {}], "rows": [[null, "", [65, 67]]],
+                    "verifiedSqlNulls": [[true, false, false]]
+                }]}
+            })],
+        };
+        let binding = target_binding(&table_context(), None, Counter::new(1));
+        let (statements, provenance) = query_table_rows(
+            &context(),
+            &runner,
+            &binding,
+            "SELECT 1",
+            SqlTarget::default(),
+        )
+        .await
+        .expect("legacy rows");
+        assert_eq!(provenance, NativeRowProvenance::Unconfirmed);
         assert_eq!(
             statements[&0][0],
-            vec![None, Some(Value::String(String::new()))]
+            vec![
+                None,
+                Some(Value::String(String::new())),
+                Some(Value::Bytes(vec![65, 67]))
+            ]
         );
     }
 
