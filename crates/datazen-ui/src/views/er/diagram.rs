@@ -1,4 +1,5 @@
 //! Resolve the current ER schema once for the screen and export checks.
+use super::frame_timing::{FrameTiming, Phase};
 use crate::graph_canvas::{
     GraphAnchor, GraphColumn, GraphEdge, GraphMetrics, GraphNode, GraphPoint, GraphView,
     GraphViewport,
@@ -37,7 +38,12 @@ pub(super) fn viewport(state: &AppState) -> GraphViewport {
     }
 }
 
-pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> Diagram {
+pub(super) fn er_graph(
+    state: &AppState,
+    database: &str,
+    schema: &str,
+    timing: &mut FrameTiming,
+) -> Diagram {
     let catalog = state.catalog();
     let tables = catalog
         .databases
@@ -225,6 +231,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> Diagra
         nodes.retain(|node| visible.contains(&node.id));
         edges.retain(|edge| visible.contains(&edge.from.node) && visible.contains(&edge.to.node));
     }
+    timing.checkpoint(Phase::CatalogDto);
     // Don't repeatedly solve partially loaded diagrams. Once all catalog
     // reads resolve, use the same exact cache for every presentation repaint.
     let placed = (!loading && !unavailable).then(|| {
@@ -247,6 +254,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> Diagra
         nodes.clear();
         edges.clear();
     }
+    timing.checkpoint(Phase::LayoutRoutes);
     // Label placement uses the final node positions. Keep the first match
     // when a catalog supplies duplicate names.
     let mut positions = std::collections::HashMap::with_capacity(nodes.len());
@@ -302,7 +310,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> Diagra
         armed: None,
         link_preview: None,
     };
-    Diagram {
+    let diagram = Diagram {
         graph,
         table_count: tables.len(),
         relationship_count,
@@ -312,5 +320,7 @@ pub(super) fn er_graph(state: &AppState, database: &str, schema: &str) -> Diagra
             .map(|(id, columns)| (id, columns.join(", ")))
             .collect(),
         routes,
-    }
+    };
+    timing.checkpoint(Phase::Captions);
+    diagram
 }

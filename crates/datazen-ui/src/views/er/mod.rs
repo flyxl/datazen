@@ -3,6 +3,7 @@
 pub mod build_er_graph;
 mod diagram;
 pub mod edge_labels;
+mod frame_timing;
 mod view;
 pub use view::er_view;
 pub mod er_relation_legend;

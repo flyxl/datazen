@@ -83,7 +83,12 @@ impl Snapshot {
             ready,
             routes,
             ..
-        } = super::diagram::er_graph(s, &self.owner.database, &self.owner.schema);
+        } = super::diagram::er_graph(
+            s,
+            &self.owner.database,
+            &self.owner.schema,
+            &mut super::frame_timing::FrameTiming::default(),
+        );
         ready
             && live == self.graph
             && self.decor.edge_routes.as_deref() == Some(&routes)

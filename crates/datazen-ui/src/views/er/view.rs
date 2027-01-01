@@ -1,5 +1,6 @@
 //! Interactive ER diagram with schema-bound actions and viewport controls.
 use super::diagram::{er_columns_collapsed, er_graph, viewport, Diagram, ER_METRICS};
+use super::frame_timing::{FrameTiming, Phase};
 use crate::graph_canvas::{
     render_decorated_graph, GraphAction, GraphAnchor, GraphBadge, GraphCollapseStyle,
     GraphDecorations, GraphMinimapStyle, GraphPalette, GraphPort, GraphSearchTone, GraphViewport,
@@ -84,6 +85,7 @@ pub fn er_view(
                     .child(er_close_button(theme, state.er_graph_epoch))
             }));
     }
+    let mut timing = FrameTiming::begin();
     let Diagram {
         graph,
         table_count,
@@ -91,7 +93,9 @@ pub fn er_view(
         ready,
         relation_caption_help,
         routes,
-    } = er_graph(state, database, schema);
+    } = er_graph(state, database, schema, &mut timing);
+    let nodes = graph.nodes.len();
+    let edges = graph.edges.len();
     // React dims, rather than hides: neighbors and their valid declared
     // relationships remain understandable. Search paint does not own an edge
     // hover, a selection, or a new viewport.
@@ -284,6 +288,7 @@ pub fn er_view(
     let export_status = None::<El>;
     let stats_separator = || styled_text("·", type_::LABEL, theme.separator).a11y_hidden();
     let has_export = export.is_some();
+    timing.checkpoint(Phase::Decoration);
     let canvas = render_decorated_graph(
         &graph,
         palette,
@@ -294,6 +299,7 @@ pub fn er_view(
         &decor,
     )
     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    timing.checkpoint(Phase::CanvasEl);
     let fit_nodes = Rc::new(graph.nodes);
     let fit_on_open = if state.er_auto_fit_pending && ready && !fit_nodes.is_empty() {
         let initial_nodes = fit_nodes.clone();
@@ -354,7 +360,7 @@ pub fn er_view(
     } else {
         relation_label
     };
-    layout::pane("er-page")
+    let page = layout::pane("er-page")
         .child(canvas)
         .children(fit_on_open)
         // Panels are pinned over the graph plot, rather than taking a second row
@@ -482,7 +488,10 @@ pub fn er_view(
                             t("erDiagram.legendDeclared"),
                         ))
                 })),
-        )
+        );
+    timing.checkpoint(Phase::ShellEl);
+    timing.finish(state.er_graph_epoch, table_count, nodes, edges, ready);
+    page
 }
 
 fn er_button(
