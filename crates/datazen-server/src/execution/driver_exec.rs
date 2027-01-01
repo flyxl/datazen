@@ -48,15 +48,15 @@ use async_trait::async_trait;
 
 use datazen::connection::domain::{ConnectionRepository, ConnectionScope, ProfileReader};
 use datazen::execution::runtime::connection as rc;
-use datazen::execution::runtime::driver_mapping as map;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::execution::runtime::registry::audit::CapabilityVersions;
 use datazen::execution::runtime::registry::backend::{
     CancelOnResource, CapabilityProvenance, CloseResource, CloseResourceOutcome, ExecuteOnResource,
-    FinalizeHandles, HandleDisposition, HandleFinalization, OpenResource, OpenedResource,
-    ResourceCancel, ResourceExecution, SessionBackend,
+    FinalizeHandles, HandleFinalization, OpenResource, OpenedResource, ResourceCancel,
+    ResourceExecution, SessionBackend,
 };
 use datazen::execution::runtime::resource::PhysicalLeaseLifecycle;
+use datazen::execution::runtime::{driver_dispatch as dispatch, driver_mapping as map};
 use datazen::shared::context::RequestContext;
 use datazen::shared::id::{ClientInstanceId, OrganizationId, PrincipalId, RequestId};
 use datazen_driver_api::resource as dr;
@@ -573,36 +573,19 @@ impl SessionBackend for ServerDriverExecBackend {
         };
         let call = dr::CommandCall::new(request.command.command.clone(), input);
         let bound_catalog = call.command == "list_catalog" && binding.catalog_scope.is_some();
-        let result = match call.command.as_str() {
-            "list_catalog" if bound_catalog => self
-                .publish_bound_catalog(&resource, &call, &sink)
+        let result = if bound_catalog {
+            self.publish_bound_catalog(&resource, &call, &sink)
                 .await
-                .map(|()| (None, None)),
-            "platform.beginTransaction" => resource
-                .provider
-                .begin_transaction(
-                    &resource.handle,
-                    &serde_json::from_value::<ds::TransactionOptions>(call.input.clone()).map_err(
-                        |_| rc::ProviderError::HostRejected("invalid transaction options".into()),
-                    )?,
-                )
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            "platform.commitTransaction" => resource
-                .provider
-                .commit_transaction(&resource.handle)
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            "platform.rollbackTransaction" => resource
-                .provider
-                .rollback_transaction(&resource.handle)
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            _ => resource
-                .provider
-                .execute_on_resource(&resource.handle, &execution, &call, &sink)
-                .await
-                .map(|completion| (Some(completion), None)),
+                .map(|()| (None, None))
+        } else {
+            dispatch::execute(
+                resource.provider.as_ref(),
+                &resource.handle,
+                &execution,
+                call,
+                &sink,
+            )
+            .await?
         };
         binding
             .cancels
@@ -610,8 +593,8 @@ impl SessionBackend for ServerDriverExecBackend {
             .await
             .remove(request.execution_id.as_str());
         let observation = resource.provider.observe_session(&resource.handle).await;
-        let (completion, transaction, driver_failed) = match result {
-            Ok((completion, transaction)) => (completion, transaction, false),
+        let (completion, transaction) = match result {
+            Ok(pair) => pair,
             Err(error) => {
                 // 失败也要有可读出口：发布执行错误事件（安全词面），再上抛。
                 // 连接 id 只进日志（本端账面），不进 wire 诊断。
@@ -656,28 +639,15 @@ impl SessionBackend for ServerDriverExecBackend {
             completion.as_ref().map(|c| &c.context_after),
             &observation.context,
         );
-        let effect_outcome = completion
-            .as_ref()
-            .map(|c| c.effect_outcome)
-            .or_else(|| transaction.as_ref().and_then(|t| t.effect))
-            .or_else(|| bound_catalog.then_some(ds::EffectOutcome::Completed))
-            .unwrap_or(if driver_failed {
-                ds::EffectOutcome::Unknown
+        let (state, effect_outcome) = dispatch::terminal(
+            completion.as_ref(),
+            transaction.as_ref(),
+            if bound_catalog {
+                ds::EffectOutcome::Completed
             } else {
                 ds::EffectOutcome::NotStarted
-            });
-        let state = completion
-            .as_ref()
-            .map(|c| match c.completion_status {
-                ds::CompletionStatus::Succeeded => rc::ExecutionState::Succeeded,
-                ds::CompletionStatus::Failed { .. } => rc::ExecutionState::Failed,
-                ds::CompletionStatus::Cancelled { .. } => rc::ExecutionState::Cancelled,
-            })
-            .unwrap_or(if effect_outcome == ds::EffectOutcome::Unknown {
-                rc::ExecutionState::Failed
-            } else {
-                rc::ExecutionState::Succeeded
-            });
+            },
+        );
         let driver_handles = completion
             .as_ref()
             .map(|c| c.session_handles.as_slice())
@@ -693,24 +663,19 @@ impl SessionBackend for ServerDriverExecBackend {
                 "driver handle bound to another resource".into(),
             ));
         }
-        let mut revision = binding.revision.lock().await;
-        let mut previous = binding.last_context.lock().await;
         let observed_context = map::context(context_after);
-        *revision = (*revision).max(request.expected_context_revision);
-        if *previous != observed_context {
-            *revision = revision.checked_add(1).ok_or_else(|| {
-                rc::ProviderError::ProtocolError("context revision exhausted".into())
-            })?;
-            *previous = observed_context.clone();
-        }
-        let context_revision = *revision;
-        drop(previous);
-        drop(revision);
+        let context_revision = dispatch::advance_context_revision(
+            &binding.revision,
+            &binding.last_context,
+            request.expected_context_revision,
+            &observed_context,
+        )
+        .await?;
         Ok(ResourceExecution {
             execution_id: request.execution_id.clone(),
             stream_id: rc::StreamId::new(format!("result:{}", request.execution_id.as_str())),
             state,
-            effect_outcome: map::effect(effect_outcome),
+            effect_outcome,
             context_after: observed_context,
             context_revision,
             handles: map::handles(&driver_handles, &request.resource_id, binding.epoch),
@@ -732,31 +697,12 @@ impl SessionBackend for ServerDriverExecBackend {
                 "cancel binding mismatch".into(),
             ));
         }
-        let receipt = resource
-            .provider
-            .request_cancel(
-                &resource.handle,
-                &QueryExecutionId::new(request.execution_id.as_str()),
-            )
-            .await
-            .map_err(map::error)?;
-        let disposition = match receipt.disposition {
-            ds::CancelDisposition::Requested => rc::port::CancelDisposition::Requested,
-            ds::CancelDisposition::NotRegistered => {
-                return Err(rc::ProviderError::HostRejected(
-                    "cancel target not registered".into(),
-                ))
-            }
-            ds::CancelDisposition::AlreadyFinished => rc::port::CancelDisposition::AlreadyFinished,
-            ds::CancelDisposition::Unsupported => rc::port::CancelDisposition::Unsupported,
-        };
-        let state = receipt.state.ok_or_else(|| {
-            rc::ProviderError::ProtocolError("cancel receipt lacks execution state".into())
-        })?;
-        Ok(ResourceCancel {
-            disposition,
-            state: map::state(state),
-        })
+        dispatch::cancel(
+            resource.provider.as_ref(),
+            &resource.handle,
+            &request.execution_id,
+        )
+        .await
     }
 
     async fn finalize_handles(
@@ -765,43 +711,19 @@ impl SessionBackend for ServerDriverExecBackend {
     ) -> Result<HandleFinalization, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
         let binding = resource.session_binding()?;
-        if request.handles.iter().any(|handle| {
-            handle.resource_id.as_str() != request.resource_id
-                || handle.runtime_epoch.get() != binding.epoch
-        }) {
-            return Err(rc::ProviderError::HostRejected(
-                "handle resource binding mismatch".into(),
-            ));
-        }
-        if request
-            .handles
-            .iter()
-            .any(|handle| !handle.closed && handle.kind != rc::HandleKind::Transaction)
-        {
-            return Err(rc::ProviderError::CapabilityUnsupported);
-        }
+        let active = dispatch::active_transaction_handles(&request, binding.epoch)?;
         let before = resource
             .provider
             .observe_session(&resource.handle)
             .await
             .map_err(map::error)?;
-        let active = request
-            .handles
-            .iter()
-            .filter(|handle| !handle.closed)
-            .count();
         let effect = if active > 0 {
-            let transaction = match request.disposition {
-                HandleDisposition::Commit => {
-                    resource.provider.commit_transaction(&resource.handle).await
-                }
-                HandleDisposition::Rollback => {
-                    resource
-                        .provider
-                        .rollback_transaction(&resource.handle)
-                        .await
-                }
-            }
+            let transaction = dispatch::finalize_transaction(
+                resource.provider.as_ref(),
+                &resource.handle,
+                request.disposition,
+            )
+            .await
             .map_err(map::error)?;
             if transaction.state == ds::TransactionState::Idle
                 && matches!(

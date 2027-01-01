@@ -33,10 +33,10 @@ use datazen::execution::application::{
     LiveConnection, LiveConnectionError, LiveConnectionRequest, LiveConnectionSource,
 };
 use datazen::execution::runtime::connection as rc;
-use datazen::execution::runtime::driver_mapping as map;
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::execution::runtime::registry::audit::CapabilityVersions;
 use datazen::execution::runtime::registry::backend::*;
+use datazen::execution::runtime::{driver_dispatch as dispatch, driver_mapping as map};
 use datazen::execution::target::NamespaceTarget as HostNamespaceTarget;
 use datazen::shared::context::{DelegationRef, RequestContext};
 use datazen::shared::error::PortError;
@@ -750,33 +750,14 @@ impl SessionBackend for HostSessionBackend {
         } else {
             None
         };
-        let result = match call.command.as_str() {
-            "platform.beginTransaction" => resource
-                .provider
-                .begin_transaction(
-                    &resource.handle,
-                    &serde_json::from_value::<ds::TransactionOptions>(call.input.clone()).map_err(
-                        |_| rc::ProviderError::HostRejected("invalid transaction options".into()),
-                    )?,
-                )
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            "platform.commitTransaction" => resource
-                .provider
-                .commit_transaction(&resource.handle)
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            "platform.rollbackTransaction" => resource
-                .provider
-                .rollback_transaction(&resource.handle)
-                .await
-                .map(|transaction| (None, Some(transaction))),
-            _ => resource
-                .provider
-                .execute_on_resource(&resource.handle, &execution, &call, &sink_adapter)
-                .await
-                .map(|completion| (Some(completion), None)),
-        };
+        let result = dispatch::execute(
+            resource.provider.as_ref(),
+            &resource.handle,
+            &execution,
+            call,
+            &sink_adapter,
+        )
+        .await?;
         let observation = resource.provider.observe_session(&resource.handle).await;
         let (completion, transaction, failed) = match result {
             Ok((completion, transaction)) => (completion, transaction, false),
@@ -799,27 +780,15 @@ impl SessionBackend for HostSessionBackend {
         if let Some(transaction) = &transaction {
             context_after.transaction_state = transaction.state;
         }
-        let effect_outcome = completion
-            .as_ref()
-            .map(|c| c.effect_outcome)
-            .or_else(|| transaction.as_ref().and_then(|t| t.effect))
-            .unwrap_or(if failed {
+        let (state, effect_outcome) = dispatch::terminal(
+            completion.as_ref(),
+            transaction.as_ref(),
+            if failed {
                 ds::EffectOutcome::Unknown
             } else {
                 ds::EffectOutcome::NotStarted
-            });
-        let state = completion
-            .as_ref()
-            .map(|c| match c.completion_status {
-                ds::CompletionStatus::Succeeded => rc::ExecutionState::Succeeded,
-                ds::CompletionStatus::Failed { .. } => rc::ExecutionState::Failed,
-                ds::CompletionStatus::Cancelled { .. } => rc::ExecutionState::Cancelled,
-            })
-            .unwrap_or(if effect_outcome == ds::EffectOutcome::Unknown {
-                rc::ExecutionState::Failed
-            } else {
-                rc::ExecutionState::Succeeded
-            });
+            },
+        );
         if let Some(completion) = &completion {
             for (index, statement) in completion.statement_results.iter().enumerate() {
                 let mut output = serde_json::json!({
@@ -889,23 +858,18 @@ impl SessionBackend for HostSessionBackend {
             }
         }
         let observed = map::context(&context_after);
-        let mut revision = resource.revision.lock().await;
-        let mut previous = resource.last_context.lock().await;
-        *revision = (*revision).max(request.expected_context_revision);
-        if *previous != observed {
-            *revision = revision.checked_add(1).ok_or_else(|| {
-                rc::ProviderError::ProtocolError("context revision exhausted".into())
-            })?;
-            *previous = observed.clone();
-        }
-        let context_revision = *revision;
-        drop(previous);
-        drop(revision);
+        let context_revision = dispatch::advance_context_revision(
+            &resource.revision,
+            &resource.last_context,
+            request.expected_context_revision,
+            &observed,
+        )
+        .await?;
         Ok(ResourceExecution {
             execution_id: request.execution_id.clone(),
             stream_id: rc::StreamId::new(format!("result:{}", request.execution_id.as_str())),
             state,
-            effect_outcome: map::effect(effect_outcome),
+            effect_outcome,
             context_after: observed,
             context_revision,
             handles: map::handles(&driver_handles, &request.resource_id, resource.epoch),
@@ -915,31 +879,12 @@ impl SessionBackend for HostSessionBackend {
 
     async fn cancel(&self, request: CancelOnResource) -> Result<ResourceCancel, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
-        let receipt = resource
-            .provider
-            .request_cancel(
-                &resource.handle,
-                &datazen_driver_api::QueryExecutionId::new(request.execution_id.as_str()),
-            )
-            .await
-            .map_err(map::error)?;
-        let disposition = match receipt.disposition {
-            ds::CancelDisposition::Requested => rc::port::CancelDisposition::Requested,
-            ds::CancelDisposition::NotRegistered => {
-                return Err(rc::ProviderError::HostRejected(
-                    "cancel target not registered".into(),
-                ));
-            }
-            ds::CancelDisposition::AlreadyFinished => rc::port::CancelDisposition::AlreadyFinished,
-            ds::CancelDisposition::Unsupported => rc::port::CancelDisposition::Unsupported,
-        };
-        let state = receipt.state.ok_or_else(|| {
-            rc::ProviderError::ProtocolError("cancel receipt lacks execution state".into())
-        })?;
-        Ok(ResourceCancel {
-            disposition,
-            state: map::state(state),
-        })
+        dispatch::cancel(
+            resource.provider.as_ref(),
+            &resource.handle,
+            &request.execution_id,
+        )
+        .await
     }
 
     async fn finalize_handles(
@@ -947,38 +892,14 @@ impl SessionBackend for HostSessionBackend {
         request: FinalizeHandles,
     ) -> Result<HandleFinalization, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
-        if request.handles.iter().any(|handle| {
-            handle.resource_id.as_str() != request.resource_id
-                || handle.runtime_epoch.get() != resource.epoch
-        }) {
-            return Err(rc::ProviderError::HostRejected(
-                "handle resource binding mismatch".into(),
-            ));
-        }
-        if request
-            .handles
-            .iter()
-            .any(|handle| !handle.closed && handle.kind != rc::HandleKind::Transaction)
-        {
-            return Err(rc::ProviderError::CapabilityUnsupported);
-        }
-        let active = request
-            .handles
-            .iter()
-            .filter(|handle| !handle.closed)
-            .count();
+        let active = dispatch::active_transaction_handles(&request, resource.epoch)?;
         let effect = if active > 0 {
-            let transaction = match request.disposition {
-                HandleDisposition::Commit => {
-                    resource.provider.commit_transaction(&resource.handle).await
-                }
-                HandleDisposition::Rollback => {
-                    resource
-                        .provider
-                        .rollback_transaction(&resource.handle)
-                        .await
-                }
-            }
+            let transaction = dispatch::finalize_transaction(
+                resource.provider.as_ref(),
+                &resource.handle,
+                request.disposition,
+            )
+            .await
             .map_err(map::error)?;
             transaction.effect.unwrap_or(ds::EffectOutcome::Unknown)
         } else {
