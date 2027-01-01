@@ -102,6 +102,7 @@ pub struct MappingPanelVm {
 pub struct MappingPanel<S: 'static> {
     vm: MappingPanelVm,
     scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
     callbacks: Callbacks<S>,
 }
 
@@ -109,14 +110,7 @@ crate::ui::callback_group! {
     Callbacks<S> for MappingPanel<S> {
         /// `onToggleDisabled(sourceTable)`.
         on_toggle_disabled(&mut S, String);
-        /// `onOpenSchemaDiff()`.
-        on_open_schema_diff(&mut S);
-        /// Tx-aware schema-diff navigation for hosts that open a sibling window.
-        on_open_schema_diff_tx(&mut S, &mut Tx);
-        /// `onOpenDataTransfer()` — optional in React; wiring it enables the
-        /// incompatible rows' transfer button.
-        on_open_data_transfer(&mut S);
-        /// Tx-aware transfer navigation for hosts that open a sibling window.
+        /// Optional `onOpenDataTransfer()` navigation, including sibling windows.
         on_open_data_transfer_tx(&mut S, &mut Tx);
         /// `onUpdateSourceFilter(sourceTable, filter)` — optional in React;
         /// wiring it enables the matched rows' expand buttons and editors.
@@ -132,9 +126,14 @@ crate::ui::callback_group! {
 }
 
 impl<S: 'static> MappingPanel<S> {
-    pub fn new(vm: MappingPanelVm) -> Self {
+    /// React requires the Schema Diff action; do not construct a visible no-op.
+    pub fn new(
+        vm: MappingPanelVm,
+        on_open_schema_diff: impl Fn(&mut S, &mut Tx) + 'static,
+    ) -> Self {
         Self {
             vm,
+            on_open_schema_diff: Rc::new(on_open_schema_diff),
             callbacks: Default::default(),
             scope_editor: None,
         }
@@ -448,8 +447,8 @@ impl<S: 'static> MappingPanel<S> {
         if table_row.status
             == crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus::Incompatible
         {
-            let schema_diff = if let Some(callback) = self.callbacks.on_open_schema_diff_tx.clone()
-            {
+            let callback = self.on_open_schema_diff.clone();
+            actions = actions.child(
                 Self::action_button(
                     t("common.schemaDiff"),
                     SCHEMA_DIFF_WIDTH,
@@ -458,44 +457,20 @@ impl<S: 'static> MappingPanel<S> {
                         callback(s, tx);
                     },
                 )
-            } else {
-                let on_open = self.callbacks.on_open_schema_diff.clone();
-                Self::action_button(
-                    t("common.schemaDiff"),
-                    SCHEMA_DIFF_WIDTH,
-                    k,
-                    move |s, _tx| {
-                        if let Some(callback) = &on_open {
-                            callback(s);
-                        }
-                    },
-                )
-            };
-            actions = actions.child(schema_diff.key(format!("{base}-schema-diff")));
-
-            let transfer_callback = self.callbacks.on_open_data_transfer_tx.clone();
-            let transfer_callback_legacy = self.callbacks.on_open_data_transfer.clone();
-            if transfer_callback.is_some() || transfer_callback_legacy.is_some() {
-                let transfer = if let Some(callback) = transfer_callback {
+                .key(format!("{base}-schema-diff")),
+            );
+            if let Some(callback) = self.callbacks.on_open_data_transfer_tx.clone() {
+                actions = actions.child(
                     Self::action_button(
                         t("common.dataTransfer"),
                         DATA_TRANSFER_WIDTH,
                         k,
-                        move |s, tx| callback(s, tx),
-                    )
-                } else {
-                    Self::action_button(
-                        t("common.dataTransfer"),
-                        DATA_TRANSFER_WIDTH,
-                        k,
-                        move |s, _tx| {
-                            if let Some(callback) = &transfer_callback_legacy {
-                                callback(s);
-                            }
+                        move |s, tx| {
+                            callback(s, tx);
                         },
                     )
-                };
-                actions = actions.child(transfer.key(format!("{base}-data-sync-open-transfer")));
+                    .key(format!("{base}-data-sync-open-transfer")),
+                );
             }
         }
         row()

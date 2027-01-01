@@ -42,10 +42,10 @@ fn view(state: &StepState, _cx: &mut Cx<StepState>) -> El {
             state.sync_state,
             state.rows.clone(),
             state.disabled.clone(),
+            |s, _tx| s.schema_diff_opens += 1,
+            |s, _tx| s.transfer_opens += 1,
         )
         .on_toggle_disabled(|s: &mut StepState, t| s.toggled.push(t))
-        .on_open_schema_diff_tx(|s: &mut StepState, _tx| s.schema_diff_opens += 1)
-        .on_open_data_transfer_tx(|s: &mut StepState, _tx| s.transfer_opens += 1)
         .on_update_source_filter(|_s: &mut StepState, _t, _f| {})
         .on_toggle_filter_editor(|_s: &mut StepState, _t| {})
         .build(true),
@@ -180,7 +180,6 @@ fn pass_through_callbacks_reach_the_step() {
     );
     assert_eq!(rt.state.transfer_opens, 1);
 }
-
 
 /// Reproduce only the eliminated clone stage; this is not a whole-frame
 /// benchmark. Run explicitly with --ignored --nocapture.

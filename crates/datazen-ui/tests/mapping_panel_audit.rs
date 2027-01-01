@@ -36,10 +36,9 @@ struct AuditState {
 
 fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     col().w_full().h_full().child(
-        MappingPanel::<AuditState>::new(state.vm.clone())
+        MappingPanel::<AuditState>::new(state.vm.clone(), |_s, _tx| {})
             .on_toggle_disabled(|_s: &mut AuditState, _t| {})
-            .on_open_schema_diff(|_s: &mut AuditState| {})
-            .on_open_data_transfer(|_s: &mut AuditState| {})
+            .on_open_data_transfer_tx(|_s: &mut AuditState, _tx| {})
             .on_toggle_filter_editor(|_s: &mut AuditState, _t| {})
             .on_update_source_filter(|_s: &mut AuditState, _t, _f| {})
             .build(true),

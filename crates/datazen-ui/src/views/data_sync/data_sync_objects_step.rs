@@ -26,10 +26,6 @@
 //! * **`text-center`** on the empty state: the branch is a full-width
 //!   column with centered children.
 
-// The production consumer is the Data Sync window track (T268); until it
-// wires the step in, the component tests are the only callers.
-#![allow(dead_code)] // reusable component; wired by the Data Sync wizard (T268)
-
 use crate::ui::prelude::*;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -47,6 +43,8 @@ pub struct DataSyncObjectsStep<S: 'static> {
     disabled_tables: HashSet<String>,
     dark: bool,
     scope_editor: Option<Rc<dyn Fn(&str) -> Option<El>>>,
+    on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
+    on_open_data_transfer: Rc<dyn Fn(&mut S, &mut Tx)>,
     callbacks: Callbacks<S>,
 }
 
@@ -54,14 +52,6 @@ crate::ui::callback_group! {
     Callbacks<S> for DataSyncObjectsStep<S> {
         /// `onToggleDisabled` — passed through to the mapping panel.
         on_toggle_disabled(&mut S, String);
-        /// `onOpenSchemaDiff` — passed through.
-        on_open_schema_diff(&mut S);
-        /// Tx-aware navigation used by Native hosts that open a sibling window.
-        on_open_schema_diff_tx(&mut S, &mut Tx);
-        /// `onOpenDataTransfer` — passed through (required in this step).
-        on_open_data_transfer(&mut S);
-        /// Tx-aware navigation used by Native hosts that open a sibling window.
-        on_open_data_transfer_tx(&mut S, &mut Tx);
         /// `onUpdateSourceFilter` — passed through.
         on_update_source_filter(&mut S, String, Option<StructuredSourceFilter>);
         /// The mapping panel's expand toggle — passed through.
@@ -74,12 +64,16 @@ impl<S: 'static> DataSyncObjectsStep<S> {
         sync_state: SyncState,
         rows: Vec<DataSyncTableResult>,
         disabled_tables: HashSet<String>,
+        on_open_schema_diff: impl Fn(&mut S, &mut Tx) + 'static,
+        on_open_data_transfer: impl Fn(&mut S, &mut Tx) + 'static,
     ) -> Self {
         Self {
             sync_state,
             rows,
             disabled_tables,
             dark: true,
+            on_open_schema_diff: Rc::new(on_open_schema_diff),
+            on_open_data_transfer: Rc::new(on_open_data_transfer),
             callbacks: Default::default(),
             scope_editor: None,
         }
@@ -128,26 +122,20 @@ impl<S: 'static> DataSyncObjectsStep<S> {
     /// The mapping panel, `compared=false` (the pre-comparison face), with
     /// every callback wired through.
     fn mapping_branch(self) -> El {
-        let mut panel = MappingPanel::<S>::new(MappingPanelVm {
-            rows: self.rows,
-            disabled_tables: self.disabled_tables,
-            compared: false,
-            filter_table: None,
-        });
+        let schema_diff = self.on_open_schema_diff;
+        let transfer = self.on_open_data_transfer;
+        let mut panel = MappingPanel::<S>::new(
+            MappingPanelVm {
+                rows: self.rows,
+                disabled_tables: self.disabled_tables,
+                compared: false,
+                filter_table: None,
+            },
+            move |s, tx| schema_diff(s, tx),
+        )
+        .on_open_data_transfer_tx(move |s, tx| transfer(s, tx));
         if let Some(callback) = self.callbacks.on_toggle_disabled {
             panel = panel.on_toggle_disabled(move |s, table| callback(s, table));
-        }
-        if let Some(callback) = self.callbacks.on_open_schema_diff {
-            panel = panel.on_open_schema_diff(move |s| callback(s));
-        }
-        if let Some(callback) = self.callbacks.on_open_schema_diff_tx {
-            panel = panel.on_open_schema_diff_tx(move |s, tx| callback(s, tx));
-        }
-        if let Some(callback) = self.callbacks.on_open_data_transfer {
-            panel = panel.on_open_data_transfer(move |s| callback(s));
-        }
-        if let Some(callback) = self.callbacks.on_open_data_transfer_tx {
-            panel = panel.on_open_data_transfer_tx(move |s, tx| callback(s, tx));
         }
         if let Some(callback) = self.callbacks.on_update_source_filter {
             panel =

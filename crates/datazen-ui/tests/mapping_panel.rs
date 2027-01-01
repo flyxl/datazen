@@ -50,11 +50,11 @@ struct PanelState {
 }
 
 fn view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
-    let mut panel = MappingPanel::<PanelState>::new(state.vm.clone())
-        .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
-        .on_open_schema_diff_tx(|s: &mut PanelState, _tx| s.schema_diff_opens += 1)
-        .on_open_data_transfer_tx(|s: &mut PanelState, _tx| s.transfer_opens += 1)
-        .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table));
+    let mut panel =
+        MappingPanel::<PanelState>::new(state.vm.clone(), |s, _tx| s.schema_diff_opens += 1)
+            .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
+            .on_open_data_transfer_tx(|s: &mut PanelState, _tx| s.transfer_opens += 1)
+            .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table));
     panel = panel.on_update_source_filter(|_s: &mut PanelState, _table, _filter| {});
     col().w_full().h_full().child(panel.build(true))
 }
@@ -63,19 +63,19 @@ fn view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
 /// their expand buttons while the incompatible rows' transfer button
 /// stays hidden (`onOpenDataTransfer?`).
 fn view_filter_only(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
-    let panel = MappingPanel::<PanelState>::new(state.vm.clone())
-        .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
-        .on_open_schema_diff(|s: &mut PanelState| s.schema_diff_opens += 1)
-        .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table))
-        .on_update_source_filter(|_s: &mut PanelState, _table, _filter| {});
+    let panel =
+        MappingPanel::<PanelState>::new(state.vm.clone(), |s, _tx| s.schema_diff_opens += 1)
+            .on_toggle_disabled(|s: &mut PanelState, table| s.toggled.push(table))
+            .on_toggle_filter_editor(|s: &mut PanelState, table| s.editor_toggles.push(table))
+            .on_update_source_filter(|_s: &mut PanelState, _table, _filter| {});
     col().w_full().h_full().child(panel.build(true))
 }
 
 fn view_without_callbacks(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .child(MappingPanel::<PanelState>::new(state.vm.clone()).build(true))
+    col().w_full().h_full().child(
+        MappingPanel::<PanelState>::new(state.vm.clone(), |s, _tx| s.schema_diff_opens += 1)
+            .build(true),
+    )
 }
 
 fn mount(vm: MappingPanelVm, callbacks: bool, size: (f32, f32)) -> Runtime<PanelState> {

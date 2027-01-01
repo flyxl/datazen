@@ -42,10 +42,10 @@ fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
             state.sync_state,
             state.rows.clone(),
             state.disabled.clone(),
+            |_s, _tx| {},
+            |_s, _tx| {},
         )
         .on_toggle_disabled(|_s: &mut AuditState, _t| {})
-        .on_open_schema_diff(|_s: &mut AuditState| {})
-        .on_open_data_transfer(|_s: &mut AuditState| {})
         .on_update_source_filter(|_s: &mut AuditState, _t, _f| {})
         .on_toggle_filter_editor(|_s: &mut AuditState, _t| {})
         .build(true),
@@ -140,6 +140,8 @@ fn audit_the_inspecting_branch_renders_in_light_theme_too() {
                 state.sync_state,
                 state.rows.clone(),
                 state.disabled.clone(),
+                |_s, _tx| {},
+                |_s, _tx| {},
             )
             .dark(false)
             .build(false),

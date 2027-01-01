@@ -194,40 +194,30 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     } else {
         SyncState::Idle
     };
-    let mut step =
-        DataSyncObjectsStep::<AppState>::new(phase, rows, draft.sync_excluded_tables.clone())
-            .dark(dark)
-            .on_toggle_disabled(move |state, table| {
-                let Some(anchor) = pair.as_ref() else { return };
-                if state.native_transfer.step != MigrationStep::Objects
-                    || state.native_transfer.busy()
-                    || pair != selected_pair(state)
-                    || !mapping_candidates(state, anchor)
-                        .iter()
-                        .any(|row| row.source_table == table)
-                {
-                    return;
-                }
-                let excluded = &mut state.native_transfer.sync_excluded_tables;
-                if !excluded.remove(&table) {
-                    excluded.insert(table);
-                }
-            });
-    step = step
-        .on_open_schema_diff_tx(|state, tx| {
-            open_migration_tool(
-                state,
-                tx,
-                crate::native_transfer_state::NativeTool::SchemaDiff,
-            )
-        })
-        .on_open_data_transfer_tx(|state, tx| {
-            open_migration_tool(
-                state,
-                tx,
-                crate::native_transfer_state::NativeTool::Transfer,
-            )
-        });
+    let mut step = DataSyncObjectsStep::<AppState>::new(
+        phase,
+        rows,
+        draft.sync_excluded_tables.clone(),
+        |state, tx| open_migration_tool(state, tx, NativeTool::SchemaDiff),
+        |state, tx| open_migration_tool(state, tx, NativeTool::Transfer),
+    )
+    .dark(dark)
+    .on_toggle_disabled(move |state, table| {
+        let Some(anchor) = pair.as_ref() else { return };
+        if state.native_transfer.step != MigrationStep::Objects
+            || state.native_transfer.busy()
+            || pair != selected_pair(state)
+            || !mapping_candidates(state, anchor)
+                .iter()
+                .any(|row| row.source_table == table)
+        {
+            return;
+        }
+        let excluded = &mut state.native_transfer.sync_excluded_tables;
+        if !excluded.remove(&table) {
+            excluded.insert(table);
+        }
+    });
     if state.using_formal_sync() && draft.sync_recovery_scope.is_none() {
         let editor = draft
             .formal_sync
