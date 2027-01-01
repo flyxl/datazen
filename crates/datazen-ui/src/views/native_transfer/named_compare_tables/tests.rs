@@ -1,4 +1,6 @@
-use super::*;
+use crate::{native_transfer_state::NativeTool, state_def::AppState};
+use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
+use rune::El;
 use datazen_ui_api::{
     native_transfer::TransferCatalog, AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile,
     DesktopAdapter, TablePage,
@@ -100,15 +102,17 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
         state.native_transfer.tool = tool;
         let requested = choice("source", "exact.table");
         let source = choice("source", "first");
-        let source_catalog = catalog(source.clone(), "source-file", &["first", "exact.table"]);
+        let source_catalog = catalog(
+            source.clone(), "source-file", &["first", "exact.table", "Exact.Table", "exact.table"],
+        );
         let target = choice("target", "existing");
-        let target_catalog = catalog(target.clone(), "target-file", &["existing"]);
+        let target_catalog = catalog(target.clone(), "target-file", &["existing", "exact.table"]);
 
         state.native_transfer.source.active = Some(source);
         state.native_transfer.source.catalog = Some(source_catalog.clone());
         let old_epoch = state
             .native_transfer
-            .named_sqlite_catalog_lease(tool, Source)
+            .named_file_catalog_lease(tool, Source)
             .unwrap()
             .0;
         state.native_transfer.target.active = Some(target);
@@ -118,39 +122,39 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
         state.set_native_tool(tool);
         let epoch = state
             .native_transfer
-            .named_sqlite_catalog_lease(tool, Source)
+            .named_file_catalog_lease(tool, Source)
             .unwrap()
             .0;
         assert_ne!(old_epoch, epoch);
-        state.choose_named_sqlite_table(
+        state.choose_named_file_table(
             tool,
             Source,
             old_epoch,
             "source-file",
             requested.clone(),
         );
-        state.choose_named_sqlite_table(
+        state.choose_named_file_table(
             tool,
             Source,
             epoch,
             "replaced-file",
             requested.clone(),
         );
-        state.choose_named_sqlite_table(
+        state.choose_named_file_table(
             tool,
             Source,
             epoch,
             "source-file",
             choice("source", "absent"),
         );
-        state.choose_named_sqlite_table(
+        state.choose_named_file_table(
             tool,
             Source,
             epoch,
             "source-file",
             choice("other", "exact.table"),
         );
-        state.choose_named_sqlite_table(
+        state.choose_named_file_table(
             NativeTool::Transfer,
             Source,
             epoch,
@@ -171,6 +175,12 @@ fn mounted_readonly_tools_named_table_preserves_file_lease_and_refuses_stale_cho
         rt.settle_all();
         rt.frame(0.0);
         assert!(jobs.borrow().is_empty(), "mounting the option must not act");
+        let keys: Vec<_> = rt.elements().into_iter().filter_map(|el| el.key)
+            .filter(|key| key.starts_with("native-compare-source-pick-table-")).collect();
+        assert_eq!(keys, ["native-compare-source-pick-table-first", "native-compare-source-pick-table-exact.table", "native-compare-source-pick-table-Exact.Table"],
+            "one exact choice per table in first-seen order; case remains significant");
+        assert!(rt.find("native-compare-target-pick-table-exact.table").is_some(),
+            "same literal in an independent target catalog is a distinct choice");
         let (x, y) = rt
             .find("native-compare-source-pick-table-exact.table")
             .expect("real Source option");

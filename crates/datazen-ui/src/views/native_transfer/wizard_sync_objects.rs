@@ -380,7 +380,7 @@ fn table_choices(state: &AppState, dark: bool) -> Option<El> {
     let native = &state.native_transfer;
     let has_options = |side: TransferSide| {
         native
-            .named_sqlite_catalog_lease(NativeTool::SyncPreview, side)
+            .named_file_catalog_lease(NativeTool::SyncPreview, side)
             .is_some_and(|(_, catalog)| catalog.tables.len() > 1 || catalog.choice.table.is_none())
     };
     let theme = app_theme(dark);

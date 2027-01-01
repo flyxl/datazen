@@ -11,8 +11,11 @@ use rune::ScrollSpec;
 mod endpoint_pair;
 mod history;
 pub(crate) mod limitations;
+#[cfg(test)]
 mod named_compare_tables;
+mod named_table_picker;
 mod schema_diff_endpoints;
+#[cfg(test)]
 mod sqlite_transfer_tables;
 mod sync_history_scope;
 pub(crate) mod wizard;
@@ -172,7 +175,7 @@ fn endpoint_details(
         .unwrap_or_else(|| t("schemaTree.noTables"));
     panel = panel.child(label("native-transfer-selected-table", current, theme));
     if state.native_transfer.tool != NativeTool::Transfer {
-        panel = panel.children(named_compare_tables::mount(state, side, theme));
+        panel = panel.children(named_table_picker::mount(state, side, theme));
     } else if catalog.sql_scope.is_some() {
         let mut list = row().w_full().gap(5.0).flex_wrap();
         for table in &catalog.tables {
@@ -189,7 +192,7 @@ fn endpoint_details(
         }
         panel = panel.child(list);
     } else if !catalog.tables.is_empty() {
-        panel = panel.children(sqlite_transfer_tables::mount(state, side, theme));
+        panel = panel.children(named_table_picker::mount(state, side, theme));
         let next = catalog
             .tables
             .iter()

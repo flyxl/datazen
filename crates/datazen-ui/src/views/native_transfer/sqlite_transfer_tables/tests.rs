@@ -1,4 +1,6 @@
-use super::*;
+use crate::{native_transfer_state::NativeTool, state_def::AppState};
+use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
+use rune::El;
 use datazen_ui_api::native_transfer::TransferCatalog;
 use datazen_ui_api::{
     AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
@@ -80,7 +82,7 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
     state.native_transfer.source.catalog = Some(catalog(
         source,
         "source-file",
-        &["first", "second", "third.table"],
+        &["first", "second", "third.table", "third.table"],
     ));
     state.native_transfer.target.active = Some(target.clone());
     let target_catalog = catalog(target, "target-file", &["unchanged"]);
@@ -88,6 +90,10 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
     let mut rt = Runtime::new(state, view, (1000.0, 850.0), Env::new(false, 1.0));
     rt.frame(0.0);
     rt.settle_all();
+    let keys: Vec<_> = rt.elements().into_iter().filter_map(|el| el.key)
+        .filter(|key| key.starts_with("native-transfer-source-pick-table-")).collect();
+    assert_eq!(keys, ["native-transfer-source-pick-table-first", "native-transfer-source-pick-table-second", "native-transfer-source-pick-table-third.table"],
+        "the duplicate literal does not produce another selectable row");
     let (x, y) = rt
         .find("native-transfer-source-pick-table-third.table")
         .expect("actual named table");
@@ -116,7 +122,8 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         _ => panic!("expected source catalog read"),
     };
     drop(list);
-    rt.state.choose_sqlite_transfer_table(
+    rt.state.choose_named_file_table(
+        NativeTool::Transfer,
         TransferSide::Source,
         epoch.wrapping_sub(1),
         "source-file",
@@ -129,7 +136,7 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         Ok(catalog(
             desired.clone(),
             "source-file",
-            &["first", "second", "third.table"],
+            &["first", "second", "third.table", "third.table"],
         )),
     );
     assert_eq!(
@@ -145,7 +152,8 @@ fn mounted_sqlite_transfer_chooses_nonadjacent_literal_table_without_running_tra
         connection_id: "source".into(),
         table: Some("second".into()),
     };
-    rt.state.choose_sqlite_transfer_table(
+    rt.state.choose_named_file_table(
+        NativeTool::Transfer,
         TransferSide::Source,
         epoch,
         "source-file",

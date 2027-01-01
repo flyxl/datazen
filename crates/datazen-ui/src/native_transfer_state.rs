@@ -186,14 +186,7 @@ impl NativeTransferState {
         }
     }
 
-    pub(crate) fn sqlite_transfer_catalog_lease(
-        &self,
-        side: TransferSide,
-    ) -> Option<(u32, &TransferCatalog)> {
-        self.named_sqlite_catalog_lease(NativeTool::Transfer, side)
-    }
-
-    pub(crate) fn named_sqlite_catalog_lease(
+    pub(crate) fn named_file_catalog_lease(
         &self,
         tool: NativeTool,
         side: TransferSide,
@@ -631,17 +624,7 @@ impl AppState {
         transfer.run_completed(epoch, result);
     }
 
-    pub(crate) fn choose_sqlite_transfer_table(
-        &mut self,
-        side: TransferSide,
-        epoch: u32,
-        identity: &str,
-        choice: TransferChoice,
-    ) {
-        self.choose_named_sqlite_table(NativeTool::Transfer, side, epoch, identity, choice);
-    }
-
-    pub(crate) fn choose_named_sqlite_table(
+    pub(crate) fn choose_named_file_table(
         &mut self,
         tool: NativeTool,
         side: TransferSide,
@@ -649,7 +632,7 @@ impl AppState {
         identity: &str,
         choice: TransferChoice,
     ) {
-        let Some((current, catalog)) = self.native_transfer.named_sqlite_catalog_lease(tool, side)
+        let Some((current, catalog)) = self.native_transfer.named_file_catalog_lease(tool, side)
         else {
             return;
         };
