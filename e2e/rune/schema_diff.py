@@ -756,9 +756,9 @@ class SchemaDiffJourney:
         self.assertEqual([self.db.read_bytes(), target.read_bytes()], originals)
 
 
-    def test_sqlite_regenerated_required_transaction_overrides_old_optional_setting(self):
-        """A reviewed SQLite rebuild forces the actual transaction even if an
-        earlier additive review had allowed turning that option off."""
+    def test_sqlite_single_table_rebuild_refuses_unverified_dependencies_after_optional_off(self):
+        """The single-table file path cannot prove its rebuild dependencies.
+        A forced transaction and correct destructive confirmation do not authorize it."""
         target = self.root / "schema-required-tx.sqlite"
         self.seed_customers_plan(
             target,
@@ -833,21 +833,19 @@ class SchemaDiffJourney:
             self.assertEqual(db.execute("SELECT id,label,orphan_col FROM customers ORDER BY id").fetchall(),
                              [(1, "keep", "old"), (2, "keep2", "old2")])
         if self.artifacts:
-            (self.artifacts / "schema-required-transaction-ready.tree.json").write_text(
+            (self.artifacts / f"{self._testMethodName}-ready.tree.json").write_text(
                 json.dumps(ready, ensure_ascii=False, indent=2), encoding="utf-8")
-        self.assertTrue(element(ready, "schema-diff-execute")["focusable"],
-                        "a reviewed required transaction must override the earlier optional-off setting")
-
-        committed = self.replay([*actions, tap(32.0, "schema-diff-execute")],
-                                until=37.0, timeout=240, fps=15, **window)
-        self.expect_rendered(committed, text="Deploy status: committed", within="schema-diff-deploy-result")
-        self.expect_rendered(committed, text="5/5 executed", within="schema-diff-deploy-result")
-        with closing(sqlite3.connect(f"{target.as_uri()}?mode=ro", uri=True)) as db:
-            self.assertEqual(db.execute("SELECT name FROM pragma_table_info('customers')").fetchall(),
-                             [("id",), ("label",), ("note",)])
-            self.assertEqual(db.execute("SELECT id,label,note FROM customers ORDER BY id").fetchall(),
-                             [(1, "keep", None), (2, "keep2", None)])
+        self.expect_rendered(
+            required,
+            text="This window cannot verify every object that depends on a rebuilt SQLite table.",
+        )
+        self.assertFalse(element(ready, "schema-diff-execute")["focusable"],
+                         "the unsupported dependency gate must still reject a required transaction")
+        refused = self.replay([*actions, tap(32.0, "schema-diff-execute")],
+                              until=37.0, timeout=240, fps=15, **window)
+        self.expect_rendered(refused, key="schema-diff-deploy-panel")
+        self.assertFalse(element(refused, "schema-diff-execute")["focusable"])
         self.assertEqual(self.db.read_bytes(), source_before)
-        history, = self.root.rglob("migration-runs.json")
-        records = json.loads(history.read_bytes())
-        self.assertEqual({(run["outcome"], run["committedCount"]) for run in records}, {("success", 5)})
+        self.assertEqual(target.read_bytes(), target_before)
+        self.assertFalse(list(self.root.rglob("migration-runs.json")),
+                         "refused unverified plan must not execute or record a deployment")
