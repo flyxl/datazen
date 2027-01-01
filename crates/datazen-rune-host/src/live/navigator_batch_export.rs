@@ -57,6 +57,9 @@ impl Work {
             Ok(()) => Outcome::Saved,
             Err(ExportError::Cancelled) => Outcome::Aborted,
             Err(ExportError::Validation(error)) => Outcome::Failed(error),
+            Err(ExportError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                Outcome::Failed("The selected export destination already exists.".into())
+            }
             Err(ExportError::Io(error)) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 Outcome::Failed("Permission was denied for the selected export destination.".into())
             }
@@ -148,7 +151,7 @@ impl Work {
             .filter(|path| !path.as_os_str().is_empty())
             .ok_or_else(|| invalid("The export destination is unavailable."))?;
         let staging = tempfile::tempdir_in(parent)?;
-        let temporary = staging.path().join("table-export");
+        let temporary = tempfile::NamedTempFile::new_in(staging.path())?;
         let events = source.events(Some(self.progress.clone()));
         if zipped {
             export::run_zip_export(
@@ -156,7 +159,7 @@ impl Work {
                 &source,
                 &export_request,
                 &plans,
-                &temporary,
+                temporary.path(),
                 &self.cancel,
             )
             .await?;
@@ -166,7 +169,7 @@ impl Work {
                 &source,
                 &export_request,
                 &plans,
-                &temporary,
+                temporary.path(),
                 &self.cancel,
             )
             .await?;
@@ -177,7 +180,7 @@ impl Work {
             return Err(invalid(STALE));
         }
         self.check_cancel()?;
-        publish(&temporary, path)
+        publish(temporary, path)
     }
 
     fn check_cancel(&self) -> Result<(), ExportError> {
@@ -189,12 +192,19 @@ impl Work {
     }
 }
 
-fn publish(temporary: &Path, path: &Path) -> Result<(), ExportError> {
-    // Publish only a complete file, on the same volume as the destination.
-    std::fs::File::open(temporary)?.sync_all()?;
-    std::fs::rename(temporary, path)?;
+fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> Result<(), ExportError> {
+    // A picker path alone is not authorization to overwrite. Keep publication
+    // atomic on the same volume, even if another writer arrives during export.
+    // The caller still holds the exact attachment lock through publication.
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| ExportError::Io(error.error))?;
     Ok(())
 }
+
+#[cfg(test)]
+mod publish_tests;
 
 fn invalid(message: &str) -> ExportError {
     ExportError::Validation(message.to_owned())
