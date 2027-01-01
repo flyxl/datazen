@@ -4,7 +4,6 @@ pub mod build_flat_rows;
 pub(crate) mod connection_export_live;
 pub mod database_value_search_dialog;
 pub(crate) mod folder_live;
-pub mod global_object_search;
 pub(crate) mod native_batch_export;
 pub(crate) mod native_monitor;
 pub(crate) mod native_object_search;
