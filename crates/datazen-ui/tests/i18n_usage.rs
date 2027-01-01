@@ -34,11 +34,16 @@ fn keys_taken_over_by_the_rune_views_resolve() {
         "newConn.database",
         "newConn.dbType",
         "newConn.password",
+        "newConn.port",
         "newConn.selectDbType",
+        "newConn.sshJumpHost",
+        "newConn.sshJumpPort",
+        "newConn.sshJumpUsername",
         "newConn.sshHost",
         "newConn.sshPort",
         "newConn.sshUsername",
         "newConn.tunnel",
+        "newConn.tunnelKind",
         "newConn.username",
         // Batch 2: settings sections, the rail, and the navigator title.
         "nav.databases",
@@ -100,24 +105,64 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
         include_str!("../src/views/navigator/navigator_toolbar.rs"),
         include_str!("../src/components/connection/connection_share_dialog.rs")
     );
-    let files: [(&str, &str, &[&str]); 2] = [
+    let connection_view = include_str!("../src/views/connections.rs");
+    let saved_advanced = include_str!("../src/views/saved_connection_advanced.rs");
+    let shared_advanced =
+        include_str!("../src/components/connection/connection_advanced_settings.rs");
+    let shared_form = include_str!("../src/components/connection/connection_form_body.rs");
+    let tunnel_editor = include_str!("../src/views/connection_ssh_preset.rs");
+    let shared_ssh = include_str!("../src/components/connection/ssh_tunnel_fields.rs");
+    // The live new form chooses its engine in the translated sidebar, not a
+    // second free-text engine field. Saved edits mount the shared Advanced
+    // control with real draft options, and supported hosts mount real tunnel
+    // fields instead of the removed placeholder controls.
+    assert!(modals.contains(".sidebar(connection_type_sidebar("));
+    assert!(modals.contains("connections::connection_form_fields("));
+    assert!(connection_view.contains("saved_advanced::view("));
+    assert!(connection_view.contains(".chain(saved_advanced)"));
+    assert!(saved_advanced.contains(".build_advanced("));
+    assert!(connection_view.contains(".supports_native_saved_ssh()"));
+    assert!(connection_view.contains("connection_ssh_preset::view("));
+    assert!(tunnel_editor.contains("SshTunnelFields::<AppState>::new("));
+    // Both the target and jump SSH field labels must still be translations.
+    // Their shared carrier selects the key dynamically rather than using a
+    // literal t("...") call in the connection window.
+    let ssh_without_spaces: String = shared_ssh.split_whitespace().collect();
+    for suffix in ["Host", "Port", "Username"] {
+        let call = format!(
+            "t(ifjump{{\"newConn.sshJump{suffix}\"}}else{{\"newConn.ssh{suffix}\"}})"
+        );
+        assert!(ssh_without_spaces.contains(&call), "missing translated SSH {suffix}");
+    }
+    let files: [(&str, &str, &[&str]); 5] = [
         (
             "views/connections.rs",
             connections,
             &[
                 "connShare.changeImportFile",
                 "connShare.browseFile",
-                "newConn.advanced",
                 "newConn.connName",
                 "newConn.database",
-                "newConn.dbType",
+                "newConn.host",
+                "newConn.port",
                 "newConn.password",
-                "newConn.tunnel",
                 "newConn.username",
-                "newConn.sshHost",
-                "newConn.sshPort",
-                "newConn.sshUsername",
             ],
+        ),
+        (
+            "components/connection/connection_advanced_settings.rs",
+            shared_advanced,
+            &["newConn.advanced", "newConn.tunnel"],
+        ),
+        (
+            "components/connection/connection_form_body.rs",
+            shared_form,
+            &["newConn.dbType"],
+        ),
+        (
+            "views/connection_ssh_preset.rs",
+            tunnel_editor,
+            &["newConn.tunnelKind", "newConn.savedTunnel"],
         ),
         (
             "views/modals.rs",
