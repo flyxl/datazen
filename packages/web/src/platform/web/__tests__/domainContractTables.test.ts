@@ -154,6 +154,7 @@ const ROWS: Record<string, Row> = {
 
   // ── connection（§6.3；PATCH 一条路由双服务）────────────────────────
   listConnections: { payload: undefined, path: '/connections', noBody: true, response: [] },
+  listConnectionDrivers: { payload: undefined, path: '/connection-drivers', noBody: true, response: { postgresql: 5432 } },
   createConnection: {
     payload: { name: 'pg-main', engine: 'postgres' },
     path: '/connections',
@@ -796,12 +797,12 @@ const ROWS: Record<string, Row> = {
 /* ------------------------------------------------------------------ */
 
 describe('HTTP_ROUTES 分发表账目（契约 §4 总账）', () => {
-  it('108 条分发条目（W8 web 半边收口 +48：workflow 11 + dashboard 15 + dataSync 22）；PATCH 双服务 + driver-gateway 双查询共用 → 106 个唯一 (method, pathTemplate)', () => {
+  it('109 条分发条目（含实际连接驱动目录）；PATCH 双服务 + driver-gateway 双查询共用 → 107 个唯一 (method, pathTemplate)', () => {
     const entries = Object.entries(HTTP_ROUTES) as [string, RouteSpec][];
-    expect(entries).toHaveLength(108);
+    expect(entries).toHaveLength(109);
     const shapes = entries.map(([, route]) => `${route.httpMethod} ${route.pathTemplate}`);
     const unique = new Set(shapes);
-    expect(unique.size).toBe(106);
+    expect(unique.size).toBe(107);
     // 两条共用路由都有契约出处：PATCH /connections/{id}（§6.3 一路由双服务，
     // 体判别）与 GET /driver-gateway/commands（§6.9，driverType/dbSessionId 查询判别）。
     for (const shared of ['PATCH /connections/{id}', 'GET /driver-gateway/commands']) {
@@ -827,10 +828,10 @@ describe('HTTP_ROUTES 分发表账目（契约 §4 总账）', () => {
     });
   });
 
-  it('open_base64_with_dialog 不上表（§6.9/§8 排除行）；表 + 它 = 109 个域方法（W8 web 半边收口后：61 + workflow 11 + dashboard 15 + dataSync 22）', () => {
+  it('open_base64_with_dialog 不上表（§6.9/§8 排除行）；表 + 它 = 110 个域方法（含实际连接驱动目录）', () => {
     expect(HTTP_ROUTES['open_base64_with_dialog']).toBeUndefined();
     const keys = new Set([...Object.keys(HTTP_ROUTES), 'open_base64_with_dialog']);
-    expect(keys.size).toBe(109);
+    expect(keys.size).toBe(110);
   });
 });
 

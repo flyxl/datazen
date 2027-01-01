@@ -23,6 +23,7 @@ import type {
 /** The Connection slice of `MethodMap`. */
 export interface ConnectionMethodMap {
   listConnections: { request: undefined; response: readonly ProfileView[] };
+  listConnectionDrivers: { request: undefined; response: Readonly<Record<string, number | null>> };
   createConnection: { request: ProfileDraft & SubmitRequest; response: ProfileView };
   updateConnection: {
     request: {
@@ -42,6 +43,8 @@ export interface ConnectionMethodMap {
 /** The Connection domain client surface. */
 export interface ConnectionClient {
   listConnections(): Promise<readonly ProfileView[]>;
+  /** Real directly provisionable driver IDs and optional default ports. */
+  listConnectionDrivers(): Promise<Readonly<Record<string, number | null>>>;
   createConnection(draft: ProfileDraft, submissionToken: SubmissionToken): Promise<ProfileView>;
   updateConnection(
     connectionId: Id,
@@ -75,6 +78,8 @@ export function createConnectionMethods(
   return {
     listConnections: () =>
       guard('listConnections', () => transport.call('listConnections', undefined)),
+    listConnectionDrivers: () =>
+      guard('listConnectionDrivers', () => transport.call('listConnectionDrivers', undefined)),
 
     createConnection: (draft, submissionToken) =>
       guard('createConnection', () =>

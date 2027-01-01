@@ -362,6 +362,35 @@ impl DriverRegistry {
         capabilities.get(db_type).copied()
     }
 
+    /// Only linked, provider-backed, non-file drivers with an explicit
+    /// direct-network default are offered by the shared network profile form.
+    /// This is the same admission rule used for create, never a driver-name list.
+    pub async fn direct_network_profile_driver(
+        &self,
+        db_type: &DatabaseType,
+    ) -> Option<Arc<dyn DatabaseDriver>> {
+        let driver = self.get(db_type).await?;
+        if driver.database_names_location()
+            || (driver.default_host().is_none() && driver.default_port().is_none())
+        {
+            return None;
+        }
+        self.resource_provider(db_type).await.ok()?;
+        Some(driver)
+    }
+
+    /// The map contains only real admitted drivers. A null port means that
+    /// the driver requires an explicit port, not a missing or demo driver.
+    pub async fn direct_network_profile_ports(&self) -> std::collections::BTreeMap<DatabaseType, Option<u16>> {
+        let mut ports = std::collections::BTreeMap::new();
+        for engine in self.available_types() {
+            if let Some(driver) = self.direct_network_profile_driver(&engine).await {
+                ports.insert(engine, driver.default_port());
+            }
+        }
+        ports
+    }
+
     /// Resolve the opaque-resource provider of a registered driver.
     ///
     /// Fail-closed, and never a silent no-op: a driver that has not been

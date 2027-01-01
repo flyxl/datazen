@@ -100,7 +100,7 @@ impl Login {
             )
             .header(crate::csrf::CSRF_HEADER, &self.csrf)
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))
+            .body(if method == "GET" { Body::empty() } else { Body::from(body.to_string()) })
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
         let status = response.status();
@@ -243,6 +243,14 @@ async fn profile_ticket_and_create_recheck_real_rbac_while_target_acl_can_rename
         })]),
     })
     .unwrap();
+    // The same authorized provider admission drives the actual form catalog.
+    let (status, drivers) = admin.call(&app, "GET", "/api/v1/connection-drivers", serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(drivers["postgresql"], 5432);
+    assert!(drivers.get("sqlite").is_none(), "file-backed driver is not direct-network provisioning");
+    assert!(drivers.get("unknown-fixture-driver").is_none());
+    let (status, _) = member.call(&app, "GET", "/api/v1/connection-drivers", serde_json::Value::Null).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
     // Previously signed valid HMAC is not equivalent to current collection permission.
     let prior = issuer
         .issue(

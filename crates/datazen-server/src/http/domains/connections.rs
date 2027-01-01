@@ -85,6 +85,7 @@ pub fn connections_router(state: ConnectionsState) -> Router {
             "/api/v1/connections/{id}",
             axum::routing::patch(handler_patch_connection),
         )
+        .route("/api/v1/connection-drivers", get(handler_list_connection_drivers))
         .with_state(state)
 }
 
@@ -226,6 +227,18 @@ async fn handler_list_connections(
     }
 }
 
+/// Real linked capabilities for the authorized create form. A viewer may
+/// still list/open their existing profiles without collection-write authority.
+async fn handler_list_connection_drivers(
+    State(state): State<ConnectionsState>,
+    identity: SessionIdentity,
+) -> Response {
+    if let Err(error) = state.sessions.authorize_profile_write(&identity.ctx, None).await {
+        return api_error_response(error);
+    }
+    Json(state.registry.direct_network_profile_ports().await).into_response()
+}
+
 /// `createConnection`（§6.3：POST /api/v1/connections，`ProfileDraft &
 /// SubmitRequest`）→ 201 `ProfileView`。`connectionId` 由仓储铸造
 /// （幂等重放同令牌返回既有行——`ServerProfiles::create` 的 creation_key
@@ -256,16 +269,7 @@ async fn handler_create_connection(
     {
         return api_error_response(error);
     }
-    let driver = state.registry.get(&draft.driver_id).await;
-    if !driver.is_some_and(|driver| {
-        !driver.database_names_location()
-            && (driver.default_host().is_some() || driver.default_port().is_some())
-    }) || state
-        .registry
-        .resource_provider(&draft.driver_id)
-        .await
-        .is_err()
-    {
+    if state.registry.direct_network_profile_driver(&draft.driver_id).await.is_none() {
         return api_error_response(ApiError::new(
             ApiErrorCode::CapabilityUnsupported,
             "This deployment does not offer direct network provisioning for this driver.",

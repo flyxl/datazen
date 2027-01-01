@@ -142,6 +142,12 @@ runContractTable('Connection', [
     response: [],
   },
   {
+    call: (c) => c.listConnectionDrivers(),
+    method: 'listConnectionDrivers',
+    payload: undefined,
+    response: { postgresql: 5432 },
+  },
+  {
     call: (c) => c.createConnection({ name: 'pg', driverId: 'postgres' } as never, token),
     method: 'createConnection',
     payload: { name: 'pg', driverId: 'postgres', submissionToken: token },
