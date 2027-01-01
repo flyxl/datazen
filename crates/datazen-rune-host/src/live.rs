@@ -92,8 +92,6 @@ mod query_catalog_refresh;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 #[path = "live/retained_table_time_display.rs"]
 mod retained_table_time_display;
-#[path = "live/value_presentation_settings.rs"]
-mod value_presentation_settings;
 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
 use retained_table_time_display::{
     port as retained_time_display, Refusal as TimeDisplayReadRefusal,

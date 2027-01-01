@@ -633,10 +633,31 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
                 None => Ok(serde_json::json!({ "version": 1, "renderers": {} })),
             };
         }
+        use datazen::settings::value_presentation::{
+            self, ColumnOverrideEdit, TimestampRendererEdit, ValuePresentationEdit,
+        };
+        let edit = ValuePresentationEdit {
+            timestamp_renderer: update.timestamp_renderer.as_ref().map(|renderer| {
+                TimestampRendererEdit {
+                    enabled: renderer.enabled,
+                    options: &renderer.options,
+                }
+            }),
+            rules: update.rules.as_deref(),
+            column_override: update
+                .column_override
+                .as_ref()
+                .map(|column| ColumnOverrideEdit {
+                    connection_id: &column.connection_id,
+                    database: column.database.as_deref(),
+                    namespace: column.namespace.as_deref(),
+                    table: &column.table,
+                    column: &column.column,
+                    override_value: column.override_value.as_ref(),
+                }),
+        };
         let saved = repository
-            .update_strict_if_changed(|document| {
-                value_presentation_settings::apply_update(document, &update)
-            })
+            .update_strict_if_changed(|document| value_presentation::apply_update(document, &edit))
             .map_err(|_| FAILURE.to_owned())?;
         let stored = saved
             .get("valuePresentation")

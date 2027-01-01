@@ -1,12 +1,36 @@
-//! Strict path-scoped writes for Native value-presentation settings.
+//! Path-scoped value-presentation edits on a fresh settings document.
+//! The application owns validation and path merging; a host supplies the
+//! authorized latest document and commits it only after a successful edit.
 
 use serde_json::{json, Map, Value};
 
-use datazen_ui_api::{NativeColumnPresentationOverrideUpdate, NativeValuePresentationUpdate};
+/// Borrow an already-owned host command's fields without copying its payload.
+/// This is an application input view, not another persisted or wire DTO.
+pub struct ValuePresentationEdit<'a> {
+    pub timestamp_renderer: Option<TimestampRendererEdit<'a>>,
+    pub rules: Option<&'a [Value]>,
+    pub column_override: Option<ColumnOverrideEdit<'a>>,
+}
+
+pub struct TimestampRendererEdit<'a> {
+    pub enabled: bool,
+    pub options: &'a Value,
+}
+
+/// Identity and a replacement for precisely one column. Absent value clears
+/// the named override (Inherit); none of the identity fields is normalized.
+pub struct ColumnOverrideEdit<'a> {
+    pub connection_id: &'a str,
+    pub database: Option<&'a str>,
+    pub namespace: Option<&'a str>,
+    pub table: &'a str,
+    pub column: &'a str,
+    pub override_value: Option<&'a Value>,
+}
 
 const MAX_COLUMN_OVERRIDES: usize = 200;
 
-fn is_valid_column_identity(update: &NativeColumnPresentationOverrideUpdate) -> bool {
+fn is_valid_column_identity(update: &ColumnOverrideEdit<'_>) -> bool {
     !update.connection_id.trim().is_empty()
         && !update.table.trim().is_empty()
         && !update.column.trim().is_empty()
@@ -30,9 +54,7 @@ fn is_valid_override(value: &Value) -> bool {
     }
 }
 
-fn column_override_key(
-    update: &NativeColumnPresentationOverrideUpdate,
-) -> Result<String, &'static str> {
+fn column_override_key(update: &ColumnOverrideEdit<'_>) -> Result<String, &'static str> {
     serde_json::to_string(&json!([
         update.connection_id,
         update.database,
@@ -43,11 +65,12 @@ fn column_override_key(
     .map_err(|_| "Column presentation identity is invalid.")
 }
 
-/// Apply the requested paths to one fresh settings document. Returning
-/// `false` leaves the repository free to skip an unchanged write.
-pub(super) fn apply_update(
+/// Apply the requested paths to the repository's fresh working document.
+/// Returning false allows an unchanged write to be skipped. On error the
+/// caller must discard the working copy, never persist a partial mutation.
+pub fn apply_update(
     document: &mut Map<String, Value>,
-    update: &NativeValuePresentationUpdate,
+    update: &ValuePresentationEdit<'_>,
 ) -> Result<bool, &'static str> {
     if let Some(column) = &update.column_override {
         if !is_valid_column_identity(column)
@@ -102,8 +125,8 @@ pub(super) fn apply_update(
             changed = true;
         }
     }
-    if let Some(rules) = &update.rules {
-        let next = Value::Array(rules.clone());
+    if let Some(rules) = update.rules {
+        let next = Value::Array(rules.to_vec());
         if presentation.get("rules") != Some(&next) {
             presentation.insert("rules".to_owned(), next);
             changed = true;
@@ -125,7 +148,7 @@ pub(super) fn apply_update(
                 .as_object_mut()
                 .ok_or("Value-presentation column overrides are invalid.")?,
         };
-        match &column.override_value {
+        match column.override_value {
             Some(value) => {
                 if !overrides.contains_key(&key) && overrides.len() >= MAX_COLUMN_OVERRIDES {
                     return Err("Too many value-presentation column overrides.");
@@ -142,5 +165,4 @@ pub(super) fn apply_update(
 }
 
 #[cfg(test)]
-#[path = "value_presentation_settings/tests.rs"]
 mod tests;

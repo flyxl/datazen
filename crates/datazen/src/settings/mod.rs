@@ -2,6 +2,7 @@
 
 pub mod application;
 pub mod domain;
+pub mod value_presentation;
 
 pub use application::{SettingsError, SettingsService};
 pub use domain::{
