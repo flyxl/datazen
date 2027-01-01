@@ -1,8 +1,10 @@
-"""Confirm a staged table edit from the ordinary Navigator grid."""
+"""Exercise staged edits and actual manual transactions from the Navigator grid."""
 
 from contextlib import closing
 import json
+import os
 import sqlite3
+import unittest
 
 from offline import OPEN, key
 from scenarios import fixture, tap, type_text, visible
@@ -10,6 +12,77 @@ from scenarios import fixture, tap, type_text, visible
 
 class TableCommitJourney:
     table_commit_theme = "light"
+
+    @unittest.skipUnless(os.name == "posix", "stock replay streams markers over a POSIX pipe")
+    def test_native_table_manual_transaction_reads_own_rows_and_rolls_back_or_commits(self):
+        """Refresh through the bound transaction; only committing it publishes the row."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+
+        def stored():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True, timeout=2)) as db:
+                return db.execute("SELECT id, customer_name FROM customers ORDER BY id").fetchall()
+
+        def edit(at, value):
+            return [tap(at, "cell-0-1"), key(at + .35, "Enter"), tap(at + .6, "grid-editor"),
+                    key(at + .95, "a", cmd=True),
+                    {"t": at + 1.3, "type": "paste", "text": value}, key(at + 2.15, "Enter")]
+
+        def mark(at, name, target):
+            return {"t": at, "type": "mark", "name": name, "key": target}
+
+        initial = [(1, "fixture-ada"), (2, "fixture-lin")]
+        discarded, committed = "manual-rollback-only", "manual-committed"
+        self.assertEqual(stored(), initial)
+        begin, commit, rollback = "table-tx-begin", "table-tx-commit", "table-tx-rollback"
+        observations = {}
+
+        def observe(name):
+            observations[name] = stored()
+
+        checkpoints = {"ready": 4.5, "first-live": 14.7, "rolled-back": 18.5, "second-live": 28.2}
+        actions = [*OPEN, tap(5, begin), *edit(7, discarded), tap(10.3, "pending-commit"),
+                   tap(12.5, "table-data-refresh"), mark(15.2, "before-rollback", rollback),
+                   tap(16.4, rollback), mark(18.9, "after-rollback", begin),
+                   tap(20.1, begin), *edit(21.9, committed), tap(25.1, "pending-commit"),
+                   tap(26.7, "table-data-refresh"), mark(28.8, "before-commit", commit),
+                   tap(30, commit), mark(32, "after-commit", begin)]
+        try:
+            final = self.replay(actions, until=33.5, timeout=135, theme="light",
+                                checkpoints=tuple(checkpoints.values()), marker_callbacks={
+                                    name: lambda name=name: observe(name) for name in
+                                    ("before-rollback", "after-rollback", "before-commit", "after-commit")
+                                })
+        finally:
+            if self.artifacts:
+                for index, name in enumerate(checkpoints):
+                    snap = self.root / f"tree.{index}.json"
+                    if snap.is_file():
+                        (self.artifacts / f"sqlite-manual-tx-{name}.tree.json").write_bytes(snap.read_bytes())
+        ready, first, rolled_back, second = (
+            json.loads((self.root / f"tree.{index}.json").read_bytes()) for index in range(len(checkpoints))
+        )
+        for tree, expected in ((first, discarded), (second, committed)):
+            self.expect_rendered(tree, key=commit)
+            self.expect_rendered(tree, key=rollback)
+            self.expect_rendered(tree, key="table-tx-hint")
+            self.expect_rendered(tree, text=expected, within="cell-0-1")
+            self.assertFalse(visible(tree, key=begin))
+        for tree, expected in ((ready, initial[0][1]), (rolled_back, initial[0][1]), (final, committed)):
+            self.expect_rendered(tree, key=begin)
+            self.expect_rendered(tree, text=expected, within="cell-0-1")
+            self.assertFalse(visible(tree, key=commit))
+            self.assertFalse(visible(tree, key=rollback))
+        for tree in (ready, first, rolled_back, second, final):
+            self.expect_rendered(tree, text=initial[1][1], within="cell-1-1")
+            self.assertFalse(visible(tree, key="pending-changes-bar"))
+            self.assertFalse(visible(tree, key="table-transaction-error"))
+            self.assertFalse(visible(tree, key="table-status-error"))
+        expected_commit = [(1, committed), initial[1]]
+        self.assertEqual(observations, {"before-rollback": initial, "after-rollback": initial,
+                                        "before-commit": initial, "after-commit": expected_commit})
+        self.assertEqual(stored(), expected_commit)
 
     def test_table_commit_rejection_reports_error_retry_and_pending_hint(self):
         """A refused commit keeps staged work and shows the copyable error strip."""
