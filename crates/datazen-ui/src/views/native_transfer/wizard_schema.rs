@@ -556,10 +556,7 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
                 ),
             );
         }
-        let required = review
-            .statements
-            .iter()
-            .any(|statement| statement.requires_transaction);
+        let (required, use_transaction) = form.reviewed_transaction(review);
         let label = if required {
             format!(
                 "{} ({})",
@@ -577,17 +574,16 @@ pub(super) fn deploy(state: &AppState, dark: bool, height: f32) -> El {
         };
         panel = panel
             .child(
-                Checkbox::new(
-                    "schema-diff-use-transaction",
-                    review.transactional && (required || !form.without_transaction),
-                )
-                .label(label)
-                .disabled(required || !review.transactional || form.busy() || form.result.is_some())
-                .on_toggle(|s: &mut AppState| {
-                    let form = &mut s.native_transfer.schema_deployment;
-                    form.without_transaction = !form.without_transaction;
-                })
-                .build(kit(dark)),
+                Checkbox::new("schema-diff-use-transaction", use_transaction)
+                    .label(label)
+                    .disabled(
+                        required || !review.transactional || form.busy() || form.result.is_some(),
+                    )
+                    .on_toggle(|s: &mut AppState| {
+                        let form = &mut s.native_transfer.schema_deployment;
+                        form.without_transaction = !form.without_transaction;
+                    })
+                    .build(kit(dark)),
             )
             .child(
                 Checkbox::new(

@@ -52,6 +52,20 @@ impl SchemaDeployForm {
         self.confirmation = TextEdit::default();
     }
 
+    /// A fresh reviewed plan can require a transaction even if the user
+    /// turned the optional setting off for an earlier plan. The review's
+    /// capability still wins: unsupported transactions never run.
+    pub(crate) fn reviewed_transaction(&self, review: &ReviewedPlan) -> (bool, bool) {
+        let required = review
+            .statements
+            .iter()
+            .any(|statement| statement.requires_transaction);
+        (
+            required,
+            review.transactional && (required || !self.without_transaction),
+        )
+    }
+
     pub fn destructive(&self) -> bool {
         self.review.as_ref().is_some_and(|review| {
             review
@@ -236,6 +250,7 @@ impl AppState {
             return false;
         };
         let options = &state.profiles.schema_options;
+        let (transaction_required, use_transaction) = form.reviewed_transaction(review);
         !form.busy()
             && form.result.is_none()
             && state
@@ -246,10 +261,8 @@ impl AppState {
             && self.active_schema_plan_request() == form.reviewed_scope
             && review.requirements.is_empty()
             && !review.statements.is_empty()
-            && ((review.transactional && !form.without_transaction)
-                || !review.statements.iter().any(|s| s.requires_transaction))
-            && (!options.require_rollback
-                || (!form.without_transaction && review.rollback_complete))
+            && (use_transaction || !transaction_required)
+            && (!options.require_rollback || (use_transaction && review.rollback_complete))
             && (!form.destructive()
                 || (options.allow_destructive && form.confirmation.text == "DEPLOY"))
     }
@@ -267,7 +280,7 @@ impl AppState {
         form.error = None;
         let token = review.token.clone();
         let require_rollback = state.profiles.schema_options.require_rollback;
-        let use_transaction = review.transactional && !form.without_transaction;
+        let (_, use_transaction) = form.reviewed_transaction(review);
         let confirmation = form.confirmation.text.clone();
         let job = match plan {
             ActiveRequest::Table(plan) => AdapterJob::DeployNativeSchemaPlan {
@@ -318,3 +331,6 @@ impl AppState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
