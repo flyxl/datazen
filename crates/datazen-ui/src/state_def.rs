@@ -698,4 +698,8 @@ impl AppState {
     pub(crate) fn without_demo_data() -> Self {
         Self::initialize(MemoryWorkspace::empty())
     }
+
+    pub(crate) fn demo_fallback_allowed(&self) -> bool {
+        self.workspace.allows_demo_fallback()
+    }
 }

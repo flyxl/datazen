@@ -44,6 +44,7 @@ struct OpenTable {
 
 #[derive(Clone, Debug)]
 pub struct MemoryWorkspace {
+    demo_fallback: bool,
     connections: Vec<ConnectionProfile>,
     session: Option<Session>,
     tables: Vec<(String, StoredTable)>,
@@ -75,6 +76,7 @@ impl MemoryWorkspace {
     /// profiles, relations, workflows or other business data.
     pub fn empty() -> Self {
         Self {
+            demo_fallback: false,
             connections: Vec::new(),
             session: None,
             tables: Vec::new(),
@@ -91,6 +93,12 @@ impl MemoryWorkspace {
             widgets: Vec::new(),
             workflows: Vec::new(),
         }
+    }
+
+    /// A migration fallback is confined to the explicit demo constructor.
+    /// An empty inventory from a real host never implies demo mode.
+    pub fn allows_demo_fallback(&self) -> bool {
+        self.demo_fallback
     }
 
     fn queue_job(&mut self, format: String, range: String, detail: String) -> u64 {
@@ -181,6 +189,7 @@ impl MemoryWorkspace {
             ),
         ];
         Self {
+            demo_fallback: true,
             connections: vec![
                 ConnectionProfile {
                     id: "local".into(),

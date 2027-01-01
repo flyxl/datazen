@@ -439,25 +439,23 @@ impl AppState {
     }
 
     pub fn save_connection_form(&mut self) {
-        // E5: the engines the host links are the form's whitelist — the
-        // registry's own admission ("linked means offered"). A host that
-        // answers none is the demo process: the memory port's own default
-        // engine applies, and its rules take the save.
+        // The linked engine list is a whitelist, not a mode signal.
         let engines = self.desktop.available_engines();
-        let engine = self.connection_engine.text.trim().to_owned();
-        let engine = if engine.is_empty() {
-            if engines.is_empty() {
-                "postgres".to_owned()
-            } else {
-                self.connection_error = Some(format!(
-                    "an engine is required — the host links {}",
-                    engines.join(", ")
-                ));
+        let demo_fallback = self.demo_fallback_allowed();
+        let engine = self.connection_engine.text.trim();
+        let engine = match engine {
+            "" if demo_fallback && engines.is_empty() => "postgres",
+            "" => {
+                self.connection_error = Some(if engines.is_empty() {
+                    "an engine is required".into()
+                } else {
+                    format!("an engine is required — the host links {}", engines.join(", "))
+                });
                 return;
             }
-        } else {
-            engine
-        };
+            engine => engine,
+        }
+        .to_owned();
         if !engines.is_empty() && !engines.contains(&engine) {
             self.connection_error = Some(format!(
                 "the host links {} — '{engine}' is not among them",
@@ -515,7 +513,11 @@ impl AppState {
         };
         let saved = match result {
             Ok(()) => Ok(true),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.connection_edit.is_none() => {
+            Err(error)
+                if demo_fallback
+                    && error == DESKTOP_NOT_IMPLEMENTED
+                    && self.connection_edit.is_none() =>
+            {
                 self.workspace.save_connection(&draft).map(|()| false)
             }
             Err(error) => Err(error),

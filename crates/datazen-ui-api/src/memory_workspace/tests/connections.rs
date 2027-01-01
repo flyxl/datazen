@@ -129,3 +129,22 @@ fn only_demo_allocates_the_seeded_workspace() {
         demo_rows.0, demo_rows.1, demo_rows.2, demo_rows.3,
     );
 }
+
+#[test]
+fn demo_fallback_uses_construction_not_inventory_contents() {
+    let mut demo = MemoryWorkspace::default();
+    demo.connections.clear();
+    let mut hosted = MemoryWorkspace::empty();
+    hosted
+        .save_connection(&ConnectionDraft {
+            name: "Known fixture".into(),
+            engine: "postgres".into(),
+            address: "127.0.0.1:6543".into(),
+            ..ConnectionDraft::default()
+        })
+        .expect("only change the isolated fixture");
+    assert!(demo.connections().is_empty());
+    assert!(demo.allows_demo_fallback());
+    assert_eq!(hosted.connections().len(), 1);
+    assert!(!hosted.allows_demo_fallback());
+}

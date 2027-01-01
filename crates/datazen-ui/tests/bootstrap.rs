@@ -223,3 +223,59 @@ fn hosted_pending_denial_and_recovery_never_render_demo_profiles() {
     );
     assert!(rt.state.host_workflows().is_empty());
 }
+
+#[test]
+fn mounted_save_cannot_write_a_demo_profile_for_a_real_host() {
+    let attempt = |adapter: Option<Box<dyn DesktopAdapter>>, engine: &str| {
+        let mut state = start_shared_app_state(adapter);
+        state.open_connection_dialog();
+        state.connection_name = rune::TextEdit::new("fixture-profile");
+        state.connection_engine = rune::TextEdit::new(engine);
+        state.connection_address = rune::TextEdit::new("127.0.0.1:6543");
+        let mut rt = Runtime::new(
+            state,
+            view,
+            (1440.0, 900.0),
+            Env {
+                system_dark: false,
+                scale: 1.0,
+            },
+        );
+        rt.frame(0.0);
+        rt.frame(1.0);
+        let (x, y) = rt.find("connection-save").expect("mounted save button");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(2.0);
+        rt
+    };
+
+    let hosted = attempt(Some(Box::new(UnimplementedAdapter)), "postgres");
+    assert!(hosted.state.connection_dialog_open);
+    assert!(hosted.find("connection-form-error").is_some());
+    assert_eq!(
+        hosted.state.connection_error.as_deref(),
+        Some(DESKTOP_NOT_IMPLEMENTED),
+    );
+    assert_eq!(hosted.state.connection_name.text, "fixture-profile");
+    assert!(hosted.state.workspace.connections().is_empty());
+    assert!(hosted.state.visible_connections().is_empty());
+
+    let undiscovered = attempt(Some(Box::new(UnimplementedAdapter)), "");
+    assert!(undiscovered.state.connection_dialog_open);
+    assert_eq!(
+        undiscovered.state.connection_error.as_deref(),
+        Some("an engine is required")
+    );
+    assert!(undiscovered.state.workspace.connections().is_empty());
+
+    let demo = attempt(None, "");
+    assert!(!demo.state.connection_dialog_open);
+    assert_eq!(demo.state.visible_connections().len(), 3);
+    assert!(
+        demo.state
+            .visible_connections()
+            .iter()
+            .any(|profile| profile.name == "fixture-profile")
+    );
+}
