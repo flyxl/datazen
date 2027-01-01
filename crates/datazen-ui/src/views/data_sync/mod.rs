@@ -12,7 +12,7 @@ pub mod use_data_sync_feedback;
 pub mod utils;
 
 pub use data_sync_compare_step::{
-    table_page_key, CompareSummaryStats, DataSyncMappingStatus, DataSyncOperation,
+    CompareSummaryStats, DataSyncMappingStatus, DataSyncOperation,
     DataSyncRowChange, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
     SyncMatchingStrategy, SyncOptions, SyncState, TableDiffFilter,
 };

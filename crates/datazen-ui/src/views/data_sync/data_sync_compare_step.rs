@@ -1,5 +1,4 @@
-//! Comparison types and table keys shared by the native sync wizard and mapping views.
-
+//! The mapping verdict and presentation filters for the native sync wizard.
 
 /// React `SyncState` (`windows/data-sync/utils.ts:18`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -14,25 +13,11 @@ pub enum SyncState {
     Done,
 }
 
+// Preserve one authoritative type for sync options and row changes.
 pub use datazen_ui_api::native_migration_profiles::{
-    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy,
+    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions,
 };
-pub use datazen_ui_api::DataSyncOperation;
-
-/// React `DataSyncRowChange` (`backend-client/types/dataSync.ts:217-224`).
-///
-/// `Value` is `serde_json::Value` (the frontend `Value` is
-/// `string | number | boolean | null | Record<string, unknown> | unknown[]`),
-/// so a `null` cell rides as `Value::Null` inside the row vector.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DataSyncRowChange {
-    pub operation: DataSyncOperation,
-    pub key: Vec<serde_json::Value>,
-    pub source_row: Option<Vec<serde_json::Value>>,
-    pub target_row: Option<Vec<serde_json::Value>>,
-    pub changed_columns: Vec<String>,
-    pub selected: bool,
-}
+pub use datazen_ui_api::{DataSyncOperation, DataSyncRowChange};
 
 /// React `DataSyncMappingStatus` (`backend-client/types/dataSync.ts:36-41`):
 /// the table-pair classification of one inspection.
@@ -49,24 +34,19 @@ pub enum DataSyncMappingStatus {
 /// React `TableResult` (`backend-client/types/dataSync.ts:233-261`),
 /// aliased `DataSyncTableResult` in `commands/sync.ts:59`.
 ///
-/// The mapping verdict and the preview summary share count/paging fields;
-/// the selected table's editor metadata and draft are owned separately.
+/// A lightweight presentation of mapping verdicts and authoritative counts.
+/// Actual row selection, page navigation and source drafts remain in the
+/// native Data Sync contract and its host-owned review.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DataSyncTableResult {
     pub source_table: String,
     pub target_table: String,
     pub status: DataSyncMappingStatus,
     pub incompatible_reason: Option<String>,
-    pub warnings: Vec<String>,
     pub unchanged_count: Option<usize>,
     pub insert_count: Option<usize>,
     pub update_count: Option<usize>,
     pub delete_count: Option<usize>,
-    pub row_count: Option<usize>,
-    pub page_size: Option<usize>,
-    pub first_cursor: Option<String>,
-    pub has_more: Option<bool>,
-    pub rows: Vec<DataSyncRowChange>,
 }
 
 /// React `TableDiffFilter` (`windows/data-sync/mappingView.ts:16`).
@@ -89,42 +69,4 @@ pub struct CompareSummaryStats {
     pub deletes: usize,
     pub unchanged_tables: usize,
     pub incompatible: usize,
-}
-
-/// React `SyncOptions` (`backend-client/types/dataSync.ts:136-144`).
-///
-/// The optional fields are `Option` because the wire leaves them absent
-/// when the caller does not set them; [`SyncOptions::default`] is
-/// `DEFAULT_SYNC_OPTIONS` (`commands/sync.ts:88-96`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SyncOptions {
-    pub insert: bool,
-    pub update: bool,
-    pub delete: bool,
-    pub matching_strategy: Option<SyncMatchingStrategy>,
-    pub batch_size: Option<u32>,
-    pub large_value_mode: Option<SyncLargeValueMode>,
-    pub conflict_policy: Option<SyncConflictPolicy>,
-}
-
-impl Default for SyncOptions {
-    fn default() -> Self {
-        Self {
-            insert: true,
-            update: true,
-            delete: false,
-            matching_strategy: Some(SyncMatchingStrategy::PrimaryKey),
-            batch_size: Some(1000),
-            large_value_mode: Some(SyncLargeValueMode::Full),
-            conflict_policy: Some(SyncConflictPolicy::Abort),
-        }
-    }
-}
-
-/// React `tablePageKey` (`windows/data-sync/mappingView.ts:74-79`):
-/// the composite key of a table pair, used to address the paged
-/// comparison cursors of one table. The separator is NUL, so no table
-/// name can collide with another pair's key.
-pub fn table_page_key(source_table: &str, target_table: &str) -> String {
-    format!("{source_table}\u{0}{target_table}")
 }

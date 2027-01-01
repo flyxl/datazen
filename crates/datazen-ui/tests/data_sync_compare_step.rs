@@ -1,29 +1,10 @@
-//! Shared comparison model, translation keys and table identity.
+//! The native sync wizard shares the real migration-profile options.
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
-    table_page_key, DataSyncMappingStatus, DataSyncOperation, DataSyncRowChange,
-    DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions,
+    DataSyncMappingStatus, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
+    SyncMatchingStrategy, SyncOptions,
 };
-
-fn table(source: &str, target: &str) -> DataSyncTableResult {
-    DataSyncTableResult {
-        source_table: source.to_owned(),
-        target_table: target.to_owned(),
-        ..DataSyncTableResult::default()
-    }
-}
-
-fn row_change(operation: DataSyncOperation) -> DataSyncRowChange {
-    DataSyncRowChange {
-        operation,
-        key: vec![serde_json::Value::from(1)],
-        source_row: None,
-        target_row: None,
-        changed_columns: Vec::new(),
-        selected: false,
-    }
-}
 
 #[test]
 fn the_i18n_keys_the_step_asks_for_resolve() {
@@ -47,38 +28,24 @@ fn sync_options_default_is_the_react_default() {
             insert: true,
             update: true,
             delete: false,
-            matching_strategy: Some(SyncMatchingStrategy::PrimaryKey),
-            batch_size: Some(1000),
-            large_value_mode: Some(SyncLargeValueMode::Full),
-            conflict_policy: Some(SyncConflictPolicy::Abort),
+            matching_strategy: SyncMatchingStrategy::PrimaryKey,
+            batch_size: 1000,
+            large_value_mode: SyncLargeValueMode::Full,
+            conflict_policy: SyncConflictPolicy::Abort,
         }
     );
 }
 
 #[test]
-fn table_page_key_joins_with_nul() {
-    // mappingView.ts:74-79.
-    assert_eq!(table_page_key("orders", "orders"), "orders\u{0}orders");
-    assert_eq!(table_page_key("", ""), "\u{0}");
-    // The NUL separator is what keeps pairs apart: without it, "a"+"bc"
-    // and "ab"+"c" would collide; with it they cannot.
-    assert_ne!(table_page_key("a", "bc"), table_page_key("ab", "c"));
-}
-
-#[test]
-fn table_result_defaults_carry_the_preview_face() {
-    // The frontend TableResult spans the inspect face (rows) and the
-    // preview face (counts/paging); the mirror keeps both optional.
-    let mut result = table("orders", "orders");
-    result.rows = vec![
-        row_change(DataSyncOperation::Insert),
-        row_change(DataSyncOperation::Unchanged),
-    ];
-    result.insert_count = Some(1);
-    result.status = DataSyncMappingStatus::Matched;
-    assert_eq!(result.rows.len(), 2);
+fn native_mapping_verdict_shows_counts_without_page_payload() {
+    let result = DataSyncTableResult {
+        source_table: "orders".into(),
+        target_table: "orders".into(),
+        status: DataSyncMappingStatus::Matched,
+        insert_count: Some(1),
+        ..Default::default()
+    };
     assert_eq!(result.insert_count, Some(1));
-    assert_eq!(result.page_size, None);
-    assert_eq!(result.first_cursor, None);
-    assert_eq!(result.has_more, None);
+    assert_eq!(result.update_count, None);
+    assert_eq!(result.source_table, "orders");
 }
