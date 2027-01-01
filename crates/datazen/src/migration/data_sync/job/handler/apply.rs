@@ -26,37 +26,41 @@ use super::{op_name, stage_failed, DataSyncHandler};
 
 /// 一次冻结批次：同 relation + operation 的块按 options.batch_size 切分；
 /// batchId/payload digest 由 plan 与块集合唯一决定，重复切分不变。
-struct Batch {
-    relation: RelationIdentity,
-    source_table: String,
+struct Batch<'a> {
+    relation: &'a RelationIdentity,
+    source_table: &'a str,
     operation: ChangeOperation,
-    blocks: Vec<ChangeBlock>,
+    blocks: Vec<&'a ChangeBlock>,
     batch_id: String,
     payload_digest: String,
 }
 
-fn build_batches(plan_id: &str, selection: &[ChangeBlock], options: &SyncOptions) -> Vec<Batch> {
-    let mut groups: Vec<(String, ChangeOperation, Vec<ChangeBlock>)> = Vec::new();
+fn build_batches<'a>(
+    plan_id: &str,
+    selection: &'a [ChangeBlock],
+    options: &SyncOptions,
+) -> Vec<Batch<'a>> {
+    let mut groups: Vec<(String, ChangeOperation, Vec<&ChangeBlock>)> = Vec::new();
     for block in selection {
         let key = format!(
             "{}/{}/{}",
             block.relation.database,
-            block.relation.schema.clone().unwrap_or_default(),
+            block.relation.schema.as_deref().unwrap_or_default(),
             block.relation.table
         );
         match groups
             .iter_mut()
             .find(|(k, op, _)| k == &key && *op == block.operation)
         {
-            Some((_, _, blocks)) => blocks.push(block.clone()),
-            None => groups.push((key, block.operation, vec![block.clone()])),
+            Some((_, _, blocks)) => blocks.push(block),
+            None => groups.push((key, block.operation, vec![block])),
         }
     }
     let mut out = Vec::new();
     for (_, operation, blocks) in groups {
         for (i, chunk) in blocks.chunks(options.batch_size as usize).enumerate() {
-            let relation = chunk[0].relation.clone();
-            let source_table = chunk[0].source_table.clone();
+            let relation = &chunk[0].relation;
+            let source_table = chunk[0].source_table.as_str();
             let batch_id = format!(
                 "{}:{}:{}:{}",
                 plan_id,
@@ -357,8 +361,8 @@ impl DataSyncHandler {
                 .collect();
             let statements = host
                 .generate_statements(
-                    &batch.relation,
-                    &batch.source_table,
+                    batch.relation,
+                    batch.source_table,
                     &batch.relation.table,
                     changes,
                     &spec.options,
@@ -641,3 +645,6 @@ async fn cancelled_after_rollback(
         )
     }
 }
+
+#[cfg(test)]
+mod tests;
