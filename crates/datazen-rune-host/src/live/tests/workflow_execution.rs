@@ -319,6 +319,87 @@ fn an_ai_step_and_a_past_deadline_answer_honestly() {
 }
 
 #[test]
+fn named_and_saved_workflow_replies_each_execute_once_on_real_sqlite() {
+    use datazen_ui_api::{native_workflow_edit::CreateInput, StepStatus, WorkflowRunRecord};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = opened_adapter(dir.path());
+    let update = "UPDATE users SET name = name || '!' WHERE id = 1";
+    let select = "SELECT name FROM users WHERE id = 1";
+    let workflow = format!(
+        "id: change-once\nname: Change once\ndescription: ''\nsteps:\n  - type: query\n    id: modify\n    sql: {update}\n  - type: query\n    id: inspect\n    sql: {select}\n"
+    );
+    adapter
+        .create_native_workflow(CreateInput::Yaml(workflow))
+        .unwrap();
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("live.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let observed = || {
+        db.query_row(select, [], |row| row.get::<_, String>(0))
+            .unwrap()
+    };
+    assert_eq!(observed(), "user-01");
+
+    assert!(adapter.begin_job(AdapterJob::RunWorkflow {
+        generation: 12,
+        name: "Change once".into(),
+        variables: Default::default(),
+    }));
+    let legacy = poll_workflow_run(&mut adapter, 12).unwrap().unwrap();
+    assert_eq!(legacy.len(), 2);
+    assert!(legacy.iter().all(|step| step.ok));
+    assert_eq!(legacy[0].step, update);
+    assert_eq!(legacy[1].step, select);
+    assert_eq!(legacy[1].summary, "1 rows");
+    assert_eq!(
+        observed(),
+        "user-01!",
+        "the named request executes its mutation once"
+    );
+
+    assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
+        generation: 13,
+        workflow_id: "change-once".into(),
+        variables: Default::default(),
+    }));
+    let saved = poll_native_workflow_run(&mut adapter, 13).unwrap().unwrap();
+    assert_eq!(saved.workflow_id, "change-once");
+    assert_eq!(saved.report.steps.len(), 2);
+    let inspect = &saved.report.steps[1];
+    assert_eq!(inspect.status, StepStatus::Success);
+    assert_eq!(inspect.sql_executed.as_deref(), Some(select));
+    assert_eq!(
+        inspect.result.as_ref().unwrap()["rows"][0]["name"],
+        "user-01!!"
+    );
+    assert_eq!(
+        observed(),
+        "user-01!!",
+        "the saved-ID request executes its mutation once"
+    );
+
+    let path = dir.path().join("workflow-run-history.json");
+    let history: Vec<WorkflowRunRecord> =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        history.len(),
+        2,
+        "each completed request records exactly one durable original"
+    );
+    let run_id = saved.history_run_id.as_deref().unwrap();
+    let named = history.iter().find(|entry| entry.id != run_id).unwrap();
+    let saved_entry = history.iter().find(|entry| entry.id == run_id).unwrap();
+    assert_eq!(
+        named.result.steps[1].result.as_ref().unwrap()["rows"][0]["name"],
+        "user-01!"
+    );
+    assert_eq!(saved_entry.result, saved.report);
+}
+
+#[test]
 fn a_workflow_runs_its_steps_through_the_live_session() {
     use datazen_ui_api::{native_workflow_edit::CreateInput, StepStatus};
 
@@ -350,12 +431,6 @@ fn a_workflow_runs_its_steps_through_the_live_session() {
         .expect("the workflow job answers")
         .expect("the engine keeps a report even when a step fails");
     assert_eq!(answer.workflow_id, "count-users");
-    assert_eq!(answer.summaries.len(), 2, "every step reports");
-    assert_eq!(answer.summaries[0].step, sql);
-    assert!(answer.summaries[0].ok);
-    assert_eq!(answer.summaries[0].summary, "1 rows");
-    assert!(!answer.summaries[1].ok);
-    assert!(answer.summaries[1].summary.contains("no_such_column"));
 
     assert!(!answer.report.success);
     let [count, failure] = answer.report.steps.as_slice() else {
@@ -363,6 +438,11 @@ fn a_workflow_runs_its_steps_through_the_live_session() {
     };
     assert_eq!(count.step_id, "count");
     assert_eq!(count.status, StepStatus::Success);
+    assert_eq!(count.sql_executed.as_deref(), Some(sql));
+    assert_eq!(
+        count.result.as_ref().unwrap()["rows_count"],
+        serde_json::json!(1)
+    );
     assert_eq!(
         count.result.as_ref().unwrap()["rows"][0]["observed"],
         serde_json::json!(60)

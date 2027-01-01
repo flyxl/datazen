@@ -907,11 +907,9 @@ pub struct WorkflowStepResult {
     pub summary: String,
 }
 
-/// Native asynchronous delivery: retain the compact summaries for callers that
-/// use them, and preserve the engine's typed result for the workflow workspace.
+/// A native saved-ID run carries the typed report, not a second display summary.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativeWorkflowRun {
-    pub summaries: Vec<WorkflowStepResult>,
     pub report: WorkflowExecutionResult,
     pub workflow_id: String,
     /// The immutable original result, if workflow history persisted it.

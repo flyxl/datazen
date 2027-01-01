@@ -7,11 +7,6 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
     NativeWorkflowRun {
         workflow_id: saved_id.into(),
         history_run_id: Some("history-owner".into()),
-        summaries: vec![WorkflowStepResult {
-            step: "select".into(),
-            ok: true,
-            summary: "fixture row".into(),
-        }],
         report: WorkflowExecutionResult {
             success: true,
             final_output: "complete".into(),
@@ -110,7 +105,7 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
         source_rows,
         "the run tab must not deep-copy the host result rows"
     );
-    assert_eq!(state.latest_workflow_summaries()[0].summary, "fixture row");
+    assert!(state.latest_workflow_summaries().is_empty(), "saved reports have no legacy projection");
     assert_eq!(state.workflow_active_step, Some(0));
     assert!(Arc::ptr_eq(
         state
@@ -226,6 +221,8 @@ fn accepted_legacy_summary_remains_a_report_without_inventing_step_data() {
             WorkflowStepResult { step: "apply plan".into(), ok: false, summary: "refused".into() },
         ]),
     });
+    assert_eq!(state.latest_workflow_summaries()[0].summary, "ok");
+    assert_eq!(state.latest_workflow_summaries()[1].summary, "refused");
     let report = state.latest_workflow_report().expect("legacy reply is mounted");
     assert!(!report.success);
     assert_eq!(report.steps.len(), 2);

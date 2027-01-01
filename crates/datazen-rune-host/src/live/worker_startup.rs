@@ -380,14 +380,10 @@ fn reject_pending(
                     )),
                 })
             }
-            HostJob::RunWorkflow { generation, .. } => {
-                Deliver(AdapterDelivery::NativeWorkflowRun {
-                    generation,
-                    results: Err(format!(
-                        "the job runtime did not start: {error}"
-                    )),
-                })
-            }
+            HostJob::RunWorkflow { generation, target, .. } => Deliver(target.into_delivery(
+                generation,
+                Err(format!("the job runtime did not start: {error}")),
+            )),
         };
         if answer_tx.send(answer).is_err() {
             break;

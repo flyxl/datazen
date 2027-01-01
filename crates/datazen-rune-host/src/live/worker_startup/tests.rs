@@ -53,6 +53,50 @@ fn failure_replies_keep_fifo_owner_and_settle_the_direct_sql_channel() {
 }
 
 #[test]
+fn workflow_startup_rejections_settle_each_reply_kind_and_generation() {
+    use super::super::{QueuedSqlAdmission, WorkflowRunTarget};
+
+    let (job_tx, mut jobs) = tokio::sync::mpsc::unbounded_channel();
+    let (answer_tx, answers) = std::sync::mpsc::channel();
+    for (generation, target) in [
+        (8, WorkflowRunTarget::LegacyName("named".into())),
+        (12, WorkflowRunTarget::SavedId("exact-id".into())),
+    ] {
+        assert!(job_tx
+            .send(HostJob::RunWorkflow {
+                generation,
+                target,
+                session: QueuedSqlAdmission::Unavailable,
+                variables: Default::default(),
+            })
+            .is_ok());
+    }
+    drop(job_tx);
+    #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+    let retained =
+        retained_time_display::Port::new(std::sync::Arc::new(std::sync::Mutex::new(None)));
+    reject_pending(
+        &mut jobs,
+        &answer_tx,
+        &std::io::Error::other("startup fixture"),
+        #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
+        &retained,
+    );
+    let notice = "the job runtime did not start: startup fixture";
+    assert!(
+        matches!(answers.try_recv(), Ok(Deliver(AdapterDelivery::WorkflowRun {
+        generation: 8, results: Err(error),
+    })) if error == notice)
+    );
+    assert!(
+        matches!(answers.try_recv(), Ok(Deliver(AdapterDelivery::NativeWorkflowRun {
+        generation: 12, results: Err(error),
+    })) if error == notice)
+    );
+    assert!(answers.try_recv().is_err());
+}
+
+#[test]
 fn successful_start_keeps_the_queued_request_for_the_live_worker() {
     let (job_tx, mut jobs) = tokio::sync::mpsc::unbounded_channel();
     let (answers, rx) = std::sync::mpsc::channel();

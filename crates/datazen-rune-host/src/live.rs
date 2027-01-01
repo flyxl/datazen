@@ -44,7 +44,7 @@ use datazen_ui_api::{
     KeymapAction, KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
     NativeQueryScriptPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
     QueryExecutionStats, Snippet, TablePage, TableStructure, ValueSearchHit,
-    WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
+    DESKTOP_NOT_IMPLEMENTED,
 };
 use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
 use std::path::{Path, PathBuf};
@@ -60,7 +60,8 @@ pub(crate) fn host_registry() -> DriverRegistry {
 #[path = "live/binary_cell_file.rs"]
 mod binary_cell_file;
 mod workflow_host;
-use workflow_host::LiveWorkflowHost;
+mod workflow_run;
+use workflow_run::{run_workflow_engine, WorkflowRunTarget};
 #[path = "live/grid_export.rs"]
 mod grid_export;
 #[path = "live_table_targets.rs"]
@@ -213,11 +214,6 @@ use datazen_ui_api::native_query_tool_metadata::{
 use datazen_ui_api::native_transfer::{
     FileReadComparison, NativeTransferRequest, TransferChoice, TransferSide,
 };
-
-enum WorkflowRunTarget {
-    LegacyName(String),
-    SavedId(String),
-}
 
 #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
 use datazen_ui_api::native_dashboard_workflow_widget as workflow_widget_ui;
@@ -2322,7 +2318,7 @@ impl LiveAdapter {
                             } else {
                                 Err("The SQL connection changed before the workflow started. Run it again from the intended connection.".into())
                             };
-                            Deliver(AdapterDelivery::NativeWorkflowRun { generation, results })
+                            Deliver(target.into_delivery(generation, results))
                         }
                         HostJob::PreviewTableRead { epoch, session, table, page, page_size,
                             default_order, count_strategy, sort, filter, structured, raw_preview } => {
@@ -4352,154 +4348,6 @@ async fn commit_edits(
     .await
     .map_err(|error| error.to_string())?;
     Ok(response.affected_rows as u32)
-}
-
-/// Run one workflow through the shared engine over the live session (T8):
-/// the definitions the registry holds, the four-method host above, and the
-/// step report mapped into the UI's vocabulary.
-async fn run_workflow_engine(
-    workflows: &Arc<WorkflowRegistry>,
-    repository: &Arc<dyn ConnectionRepository>,
-    session: &Arc<Mutex<LiveSession>>,
-    history: &crate::workflow_run_history::FileWorkflowRunHistory,
-    target: &WorkflowRunTarget,
-    mut variables: std::collections::BTreeMap<String, serde_json::Value>,
-) -> Result<datazen_ui_api::NativeWorkflowRun, String> {
-    use datazen::workflow::domain::model::StepStatus;
-    use datazen::workflow::engine::executor::WorkflowExecutor;
-    use datazen_ui_api::{StepStatus as UiStatus, WorkflowExecutionResult};
-
-    let scope = crate::dashboards::host_scope();
-    let definition = match target {
-        WorkflowRunTarget::LegacyName(name) => workflows
-            .list_definitions(&scope)
-            .await
-            .into_iter()
-            .find(|definition| definition.name == *name)
-            .ok_or_else(|| format!("no workflow {name}"))?,
-        WorkflowRunTarget::SavedId(id) => {
-            // Resolve only a unique visible record by stable ID. A hidden or
-            // duplicate ID is not a second meaning for the selected workflow.
-            use datazen::workflow::domain::model::WorkflowVisibility;
-            let store = workflows.store();
-            let mut records = store
-                .list_workflows(&scope, WorkflowVisibility::User)?
-                .into_iter()
-                .filter(|record| record.id == *id);
-            records
-                .next()
-                .ok_or("The selected workflow is no longer available.")?;
-            if records.next().is_some()
-                || store
-                    .list_workflows(&scope, WorkflowVisibility::DashboardHidden)?
-                    .iter()
-                    .any(|other| other.id == *id)
-            {
-                return Err("Several workflow records have that ID; no workflow was run.".into());
-            }
-            workflows
-                .get(&scope, id)
-                .await
-                .filter(|definition| definition.id == *id)
-                .ok_or("The selected workflow is no longer available.")?
-        }
-    };
-    let connection = {
-        let session = session.lock().expect("the live session lock");
-        if !session.is_open() {
-            return Err("the live session is not open".into());
-        }
-        session.connection.clone()
-    };
-    let host = LiveWorkflowHost {
-        session: Arc::clone(session),
-        repository: Arc::clone(repository),
-    };
-    // Only currently declared parameters can bind into the production context.
-    let bindings = definition
-        .variables
-        .iter()
-        .filter_map(|definition| {
-            variables
-                .remove(&definition.name)
-                .map(|value| (definition.name.clone(), value))
-        })
-        .collect();
-    let result = WorkflowExecutor::execute(
-        &definition,
-        &host,
-        connection.as_deref(),
-        &serde_json::Value::Object(bindings),
-    )
-    .await
-    .map_err(|error| error)?;
-    // A failed step still has a real engine report. This port preserves it
-    // alongside the previous compact summaries; neither triggers a second run.
-    let summaries = result
-        .steps
-        .iter()
-        .map(|step| WorkflowStepResult {
-            step: step
-                .sql_executed
-                .clone()
-                .unwrap_or_else(|| step.step_id.clone()),
-            ok: step.status == StepStatus::Success,
-            summary: match (&step.error, &step.result) {
-                (Some(error), _) => error.clone(),
-                (None, Some(value)) => {
-                    if let Some(rows) = value.get("rows_count").and_then(|rows| rows.as_u64()) {
-                        format!("{rows} rows")
-                    } else {
-                        value.to_string()
-                    }
-                }
-                (None, None) => format!("{:?}", step.status),
-            },
-        })
-        .collect();
-    let steps = result
-        .steps
-        .into_iter()
-        .map(|step| datazen_ui_api::StepExecutionResult {
-            step_id: step.step_id,
-            step_type: step.step_type,
-            status: match step.status {
-                StepStatus::Success => UiStatus::Success,
-                StepStatus::Failed => UiStatus::Failed,
-                StepStatus::Skipped => UiStatus::Skipped,
-                StepStatus::TimedOut => UiStatus::TimedOut,
-            },
-            result: step.result,
-            execution_time_ms: step.execution_time_ms,
-            error: step.error,
-            connection_name: step.connection_name,
-            sql_executed: step.sql_executed,
-        })
-        .collect();
-    let report = WorkflowExecutionResult {
-        success: result.success,
-        final_output: result.final_output,
-        steps,
-        total_time_ms: result.total_time_ms,
-        error: result.error,
-    };
-    // The SQL may already have committed. Don't turn a history write failure
-    // into a retryable operation failure or run the workflow twice.
-    let workflow_id = definition.id;
-    let history_run_id = match history.record(workflow_id.clone(), definition.name, report.clone())
-    {
-        Ok(id) => Some(id),
-        Err(error) => {
-            eprintln!("Could not record native workflow history: {error}");
-            None
-        }
-    };
-    Ok(datazen_ui_api::NativeWorkflowRun {
-        summaries,
-        report,
-        workflow_id,
-        history_run_id,
-    })
 }
 
 async fn value_search_scan(

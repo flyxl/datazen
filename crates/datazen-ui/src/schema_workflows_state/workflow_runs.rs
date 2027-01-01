@@ -175,7 +175,7 @@ impl AppState {
                 if saved_id.as_ref() == Some(&answer.workflow_id)
                     && self.workflow_saved_panel_ids.get(&id) == saved_id.as_ref() =>
             {
-                Some((answer.report, answer.summaries, answer.history_run_id))
+                Some((answer.report, Vec::new(), answer.history_run_id))
             }
             WorkflowRunReply::Saved(Ok(_)) => {
                 self.workflow_operation_error =

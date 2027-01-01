@@ -1,6 +1,6 @@
 //! Shared live adapter fixtures for the domain unit suites below.
 
-use super::*;
+use super::{workflow_host::LiveWorkflowHost, *};
 use crate::store::test_support::sqlite_config;
 use crate::store::FileConnectionRepository;
 use datazen_ui_api::ports::{
@@ -8,7 +8,7 @@ use datazen_ui_api::ports::{
     DashboardQueryPort, ExportPort, LocalizationPort, PreferencesPort, QueryPort, SchemaPort,
     SqlWorkspacePort, WorkflowPort,
 };
-use datazen_ui_api::DesktopAdapter;
+use datazen_ui_api::{DesktopAdapter, WorkflowStepResult};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -385,8 +385,16 @@ fn poll_workflow_run(
     adapter: &mut LiveAdapter,
     generation: u32,
 ) -> Option<Result<Vec<WorkflowStepResult>, String>> {
-    poll_native_workflow_run(adapter, generation)
-        .map(|result| result.map(|answer| answer.summaries))
+    for _ in 0..300 {
+        for delivery in adapter.poll_jobs() {
+            if let AdapterDelivery::WorkflowRun { generation: observed, results } = delivery {
+                assert_eq!(observed, generation);
+                return Some(results);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    None
 }
 
 fn poll_native_workflow_run(
