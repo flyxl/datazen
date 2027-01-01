@@ -647,7 +647,7 @@ fn visible_page(stage: &StagedRead) -> Result<NativeTablePage, Refusal> {
             rows: read
                 .rows
                 .iter()
-                .map(|row| row.iter().cloned().map(live::cell_to_text).collect())
+                .map(|row| row.iter().map(|cell| live::cell_text(cell.as_ref())).collect())
                 .collect(),
             page: read.page,
             page_size: read.page_size,

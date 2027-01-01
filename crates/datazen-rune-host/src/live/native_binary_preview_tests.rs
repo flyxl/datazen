@@ -88,3 +88,43 @@ fn bounded_page_preserves_only_exact_whole_operating_bytes() {
     );
     assert_eq!(kinds[0].last(), Some(&Unsupported));
 }
+
+#[test]
+fn retained_cell_text_borrows_without_changing_the_legacy_projection() {
+    use serde_json::json;
+    let timestamp = "2025-02-03T04:05:06.123456789+02:00";
+    let raw = [
+        None,
+        Some(Cell::Null),
+        Some(Cell::String(String::new())),
+        Some(Cell::Json(json!(null))),
+        Some(Cell::Json(json!("literal雪"))),
+        Some(Cell::Json(json!([65, 67]))),
+        Some(Cell::Bytes(vec![65, 67])),
+        Some(Cell::Bytes(vec![0, 255])),
+        Some(Cell::Integer(i64::MIN)),
+        Some(Cell::Json(json!(u64::MAX))),
+        Some(Cell::Float(-0.0)),
+        Some(Cell::Float(0.125)),
+        Some(Cell::Bool(false)),
+        Some(Cell::Timestamp(timestamp.into())),
+        Some(Cell::Json(
+            json!({"date":timestamp, "nested":[1, null, "雪"]}),
+        )),
+    ];
+    let snapshot = raw.clone();
+    let previous: Vec<_> = raw.iter().cloned().map(cell_to_text).collect();
+    let borrowed: Vec<_> = raw
+        .iter()
+        .map(|cell| super::cell_text(cell.as_ref()))
+        .collect();
+    assert_eq!(borrowed, previous);
+    assert_eq!(
+        &borrowed[..8],
+        ["", "", "", "null", "\"literal雪\"", "[65,67]", "AC", "\0�"]
+    );
+    assert_eq!(borrowed[8], i64::MIN.to_string());
+    assert_eq!(borrowed[9], u64::MAX.to_string());
+    assert_eq!(borrowed[13], timestamp);
+    assert_eq!(raw, snapshot);
+}
