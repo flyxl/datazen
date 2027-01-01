@@ -19,8 +19,30 @@ const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
+struct ViewFixture {
+    caps: Option<StructureCapabilities>,
+    column_names: Vec<String>,
+    table_name: String,
+    indexes: Vec<StructureIndexDraft>,
+    sort: Option<(usize, rune_kit::SortDir)>,
+}
+
+impl ViewFixture {
+    fn borrow(&self) -> StructureIndexTableVm<'_> {
+        StructureIndexTableVm {
+            caps: self.caps.as_ref(),
+            column_names: self.column_names.iter().map(String::as_str).collect(),
+            table_name: &self.table_name,
+            indexes: &self.indexes,
+            sort: self.sort,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Scene {
-    vm: StructureIndexTableVm,
+    vm: ViewFixture,
     actions: Rc<RefCell<Vec<StructureIndexAction>>>,
     dark: bool,
 }
@@ -30,6 +52,7 @@ fn caps(create_index: bool, drop_index: bool, index_type: bool) -> StructureCapa
         create_index,
         drop_index,
         index_type,
+        index_methods: vec!["btree".to_owned(), "hash".to_owned()],
         ..Default::default()
     }
 }
@@ -48,22 +71,21 @@ fn draft() -> StructureIndexDraft {
     }
 }
 
-fn vm(all_caps: bool) -> StructureIndexTableVm {
-    StructureIndexTableVm {
+fn vm(all_caps: bool) -> ViewFixture {
+    ViewFixture {
         caps: Some(if all_caps {
             caps(true, true, true)
         } else {
             caps(true, true, false)
         }),
-        index_methods: vec!["btree".to_owned(), "hash".to_owned()],
         column_names: vec!["id".to_owned(), "email".to_owned(), "name".to_owned()],
         table_name: "users".to_owned(),
         indexes: vec![draft()],
-        ..Default::default()
+        sort: None,
     }
 }
 
-fn scene(vm: StructureIndexTableVm, dark: bool) -> Scene {
+fn scene(vm: ViewFixture, dark: bool) -> Scene {
     Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark }
 }
 
@@ -71,7 +93,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let actions = s.actions.clone();
     let on_action: Option<StructureIndexActionFn<Scene>> =
         Some(Rc::new(move |_st, action| actions.borrow_mut().push(action)));
-    build(&s.vm, &on_action, s.dark)
+    build(&s.vm.borrow(), &on_action, s.dark)
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {

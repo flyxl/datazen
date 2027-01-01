@@ -12,7 +12,7 @@ use rune_kit::SortDir;
 use datazen_ui::i18n::t;
 use datazen_ui::structure_editor::{PlanStatement, StatementRisk, StructureCapabilities, StructureChangePlan, StructureIndexDraft};
 use datazen_ui::views::structure_index_table::{
-    build, suggested_index_name, IndexPatch, StructureIndexAction, StructureIndexActionFn,
+    build, suggested_index_name, update_index_columns, StructureIndexAction, StructureIndexActionFn,
     StructureIndexTableVm,
 };
 use datazen_ui::views::structure_plan_preview::StructurePlanPreviewVm;
@@ -21,14 +21,37 @@ const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
 #[derive(Clone)]
+struct ViewFixture {
+    caps: Option<StructureCapabilities>,
+    column_names: Vec<String>,
+    table_name: String,
+    indexes: Vec<StructureIndexDraft>,
+    sort: Option<(usize, rune_kit::SortDir)>,
+}
+
+impl ViewFixture {
+    fn borrow(&self) -> StructureIndexTableVm<'_> {
+        StructureIndexTableVm {
+            caps: self.caps.as_ref(),
+            column_names: self.column_names.iter().map(String::as_str).collect(),
+            table_name: &self.table_name,
+            indexes: &self.indexes,
+            sort: self.sort,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Scene {
-    vm: StructureIndexTableVm,
+    vm: ViewFixture,
     actions: Rc<RefCell<Vec<StructureIndexAction>>>,
     dark: bool,
 }
 
 fn caps(create: bool, drop: bool, index_type: bool) -> StructureCapabilities {
-    StructureCapabilities { create_index: create, drop_index: drop, index_type, ..Default::default() }
+    StructureCapabilities { create_index: create, drop_index: drop, index_type,
+        index_methods: vec!["btree".to_owned(), "hash".to_owned()], ..Default::default() }
 }
 
 fn draft(id: &str, name: &str, columns: &[&str], index_type: Option<&str>) -> StructureIndexDraft {
@@ -45,17 +68,16 @@ fn draft(id: &str, name: &str, columns: &[&str], index_type: Option<&str>) -> St
     }
 }
 
-fn vm() -> StructureIndexTableVm {
-    StructureIndexTableVm {
+fn vm() -> ViewFixture {
+    ViewFixture {
         caps: Some(caps(true, true, true)),
-        index_methods: vec!["btree".to_owned(), "hash".to_owned()],
         column_names: vec!["id".to_owned(), "email".to_owned()],
         table_name: "users".to_owned(),
         indexes: vec![
             draft("a", "z_name", &["email"], None),
             draft("b", "a_name", &["id"], Some("hash")),
         ],
-        ..Default::default()
+        sort: None,
     }
 }
 
@@ -63,10 +85,10 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let actions = s.actions.clone();
     let on_action: Option<StructureIndexActionFn<Scene>> =
         Some(Rc::new(move |_st, action| actions.borrow_mut().push(action)));
-    build(&s.vm, &on_action, s.dark)
+    build(&s.vm.borrow(), &on_action, s.dark)
 }
 
-fn runtime(vm: StructureIndexTableVm, dark: bool, size: (f32, f32)) -> Runtime<Scene> {
+fn runtime(vm: ViewFixture, dark: bool, size: (f32, f32)) -> Runtime<Scene> {
     let mut rt = Runtime::new(
         Scene { vm, actions: Rc::new(RefCell::new(Vec::new())), dark },
         view,
@@ -102,15 +124,15 @@ fn suggested_name_trims_whitespace_table_name() {
 fn row_order_sorts_every_column_in_both_directions() {
     let mut s = vm();
     s.sort = Some((0, SortDir::Ascending));
-    assert_eq!(s.row_order(), vec![1, 0], "audit: name ascending");
+    assert_eq!(s.borrow().row_order(), vec![1, 0], "audit: name ascending");
     s.sort = Some((0, SortDir::Descending));
-    assert_eq!(s.row_order(), vec![0, 1], "audit: name descending");
+    assert_eq!(s.borrow().row_order(), vec![0, 1], "audit: name descending");
     s.sort = Some((1, SortDir::Ascending));
-    assert_eq!(s.row_order(), vec![0, 1], "audit: columns ascending");
+    assert_eq!(s.borrow().row_order(), vec![0, 1], "audit: columns ascending");
     s.sort = Some((1, SortDir::Descending));
-    assert_eq!(s.row_order(), vec![1, 0], "audit: columns descending");
+    assert_eq!(s.borrow().row_order(), vec![1, 0], "audit: columns descending");
     s.sort = Some((2, SortDir::Ascending));
-    assert_eq!(s.row_order(), vec![0, 1], "audit: index type ascending");
+    assert_eq!(s.borrow().row_order(), vec![0, 1], "audit: index type ascending");
 }
 
 #[test]
@@ -118,19 +140,23 @@ fn column_patch_keeps_only_an_auto_generated_name() {
     let s = vm();
     let mut auto = s.indexes[0].clone();
     auto.name = suggested_index_name(&s.table_name, &auto.columns); // auto-generated name
-    let patches = s.column_patch(&auto, vec!["id".to_owned()]);
-    assert_eq!(patches[0], IndexPatch::Columns(vec!["id".to_owned()]));
-    assert_eq!(patches[1], IndexPatch::Name("idx_users_id".to_owned()), "audit: an unchanged auto name is refreshed");
-
     let mut custom = auto.clone();
     custom.name = "my_custom".to_owned();
-    let patches = s.column_patch(&custom, vec!["id".to_owned()]);
-    assert_eq!(patches, vec![IndexPatch::Columns(vec!["id".to_owned()])], "audit: a custom name is preserved");
-
     let mut blank = auto.clone();
     blank.name.clear();
-    let patches = s.column_patch(&blank, vec!["id".to_owned()]);
-    assert_eq!(patches[1], IndexPatch::Name("idx_users_id".to_owned()), "audit: a blank name is refreshed");
+
+    assert!(update_index_columns(&s.table_name, &mut auto, vec!["id".into()]));
+    assert_eq!(auto.columns, vec!["id".to_owned()]);
+    assert_eq!(auto.name, "idx_users_id", "audit: an unchanged auto name is refreshed");
+    assert!(!update_index_columns(&s.table_name, &mut custom, vec!["id".into()]));
+    assert_eq!(custom.columns, vec!["id".to_owned()]);
+    assert_eq!(custom.name, "my_custom", "audit: a custom name is preserved");
+    assert!(update_index_columns(&s.table_name, &mut blank, vec!["id".into()]));
+    assert_eq!(blank.columns, vec!["id".to_owned()]);
+    assert_eq!(blank.name, "idx_users_id", "audit: a blank name is refreshed");
+    assert!(update_index_columns(&s.table_name, &mut blank, Vec::new()));
+    assert!(blank.columns.is_empty());
+    assert_eq!(blank.name, "idx_users", "audit: clearing columns retains the auto-name rule");
 }
 
 #[test]

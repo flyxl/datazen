@@ -11,40 +11,21 @@ pub(super) fn build<S: 'static>(
     edit: Option<StructureEditorAccess<S>>,
     dark: bool,
 ) -> El {
-    let mut caps = vm.caps.clone();
     let editable = edit.is_some() && !vm.executing && !vm.previewing;
-    if let Some(caps) = &mut caps {
-        caps.create_index &= editable;
-        // Removing a draft does not drop an existing database index.
-        caps.drop_index = caps.create_index;
-    }
     let snapshot = StructureIndexTableVm {
-        caps,
-        index_methods: vm
-            .caps
-            .as_ref()
-            .map(|caps| caps.index_methods.clone())
-            .unwrap_or_default(),
+        caps: vm.caps.as_ref(),
+        draft_editable: Some(editable),
         column_names: vm
-            .valid_columns()
+            .columns
             .iter()
-            .map(|column| column.name.trim().to_owned())
+            .map(|column| column.name.trim())
+            .filter(|name| !name.is_empty())
             .collect(),
-        table_name: vm.table_name.clone(),
-        indexes: vm.indexes.clone(),
-        name_edits: vm
-            .indexes
-            .iter()
-            .map(|index| {
-                vm.index_name_edits
-                    .get(&index.id)
-                    .cloned()
-                    .unwrap_or_else(|| TextEdit::new(index.name.clone()))
-            })
-            .collect(),
+        table_name: &vm.table_name,
+        indexes: &vm.indexes,
+        name_edits: Some(&vm.index_name_edits),
         sort: vm.index_sort,
-        selected: None,
-        open_method_for: vm.index_method_picker.clone(),
+        open_method_for: vm.index_method_picker.as_deref(),
     };
     let edits = edit.clone().map(|edit| {
         let lens: table::NameEdit<S> = Rc::new(move |state, id| {
@@ -124,10 +105,7 @@ fn rename_suggested_index(vm: &mut StructureEditorVm, id: &str, columns: Vec<Str
     let Some(index) = vm.indexes.iter_mut().find(|index| index.id == id) else {
         return;
     };
-    let previous = table::suggested_index_name(&vm.table_name, &index.columns);
-    if index.name.trim().is_empty() || index.name == previous {
-        index.name = table::suggested_index_name(&vm.table_name, &columns);
+    if table::update_index_columns(&vm.table_name, index, columns) {
         vm.index_name_edits.remove(id);
     }
-    index.columns = columns;
 }

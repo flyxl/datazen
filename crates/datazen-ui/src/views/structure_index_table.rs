@@ -15,14 +15,12 @@
 //! (`structure-index-head-{i}`, `structure-index-row-{id}`, ...). The pure
 //! `suggested_index_name` helper is ported verbatim.
 //!
-//! ## Local stand-ins (removal stage)
-//!
-//! No production host mounts this table yet; the structure editor owns the
-//! drafts. Every reusable item carries a per-item `#[allow(dead_code)]` with
-//! removal stage "drop when the structure editor host wires this table".
+//! The connection-bound editor owns the drafts and text-edit states; the
+//! table borrows that state while mounting controls.
 
 use crate::ui::bind_action as emit;
 use crate::ui::prelude::*;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use rune::TextEdit;
@@ -58,24 +56,41 @@ pub enum IndexPatch {
     IndexType(String),
 }
 
-/// Host-owned projection of the component props plus `sort` / `selected`.
+/// Borrow the editor's authoritative drafts and controls while painting.
 #[derive(Clone, Debug, Default)]
-pub struct StructureIndexTableVm {
-    pub caps: Option<StructureCapabilities>,
-    pub index_methods: Vec<String>,
-    pub column_names: Vec<String>,
-    pub table_name: String,
-    pub indexes: Vec<StructureIndexDraft>,
-    pub name_edits: Vec<TextEdit>,
+pub struct StructureIndexTableVm<'a> {
+    pub caps: Option<&'a StructureCapabilities>,
+    /// Some for local create-table drafts: removal edits the draft, not a
+    /// database index. None retains the ordinary drop-index capability gate.
+    pub draft_editable: Option<bool>,
+    pub column_names: Vec<&'a str>,
+    pub table_name: &'a str,
+    pub indexes: &'a [StructureIndexDraft],
+    pub name_edits: Option<&'a BTreeMap<String, TextEdit>>,
     pub sort: Option<(usize, SortDir)>,
-    pub selected: Option<String>,
-    pub open_method_for: Option<String>,
+    pub open_method_for: Option<&'a str>,
 }
 
-impl StructureIndexTableVm {
+impl StructureIndexTableVm<'_> {
+    fn index_methods(&self) -> &[String] {
+        self.caps.map_or(&[], |caps| caps.index_methods.as_slice())
+    }
+
+    fn can_edit(&self) -> bool {
+        cap_enabled(self.caps, StructureCapabilityFlag::CreateIndex)
+            && self.draft_editable.unwrap_or(true)
+    }
+
+    fn can_drop(&self) -> bool {
+        match self.draft_editable {
+            Some(_) => self.can_edit(),
+            None => cap_enabled(self.caps, StructureCapabilityFlag::DropIndex),
+        }
+    }
+
     /// React's `indexType` capability gate.
     pub fn show_index_type(&self) -> bool {
-        cap_enabled(self.caps.as_ref(), StructureCapabilityFlag::IndexType)
+        cap_enabled(self.caps, StructureCapabilityFlag::IndexType)
     }
 
     /// React's `row_order` after the host-owned sort by name / columns / type.
@@ -90,7 +105,7 @@ impl StructureIndexTableVm {
                     match column {
                         0 => draft.name.to_lowercase(),
                         1 => draft.columns.join("_").to_lowercase(),
-                        _ => draft.index_type.clone().unwrap_or_default().to_lowercase(),
+                        _ => draft.index_type.as_deref().unwrap_or_default().to_lowercase(),
                     }
                 };
                 dir.apply(value(a).cmp(&value(b)))
@@ -98,22 +113,22 @@ impl StructureIndexTableVm {
         }
         order
     }
+}
 
-    /// React's auto-name update rule: rename only while the current name is
-    /// empty or still equals the previous suggestion.
-    pub fn column_patch(
-        &self,
-        index: &StructureIndexDraft,
-        columns: Vec<String>,
-    ) -> Vec<IndexPatch> {
-        let previous = suggested_index_name(&self.table_name, &index.columns);
-        let next = suggested_index_name(&self.table_name, &columns);
-        let mut patches = vec![IndexPatch::Columns(columns)];
-        if index.name.trim().is_empty() || index.name == previous {
-            patches.push(IndexPatch::Name(next));
-        }
-        patches
+/// Update the edited draft's selected columns and preserve a custom name.
+/// Return whether the name edit buffer must be refreshed.
+pub fn update_index_columns(
+    table_name: &str,
+    index: &mut StructureIndexDraft,
+    columns: Vec<String>,
+) -> bool {
+    let rename = index.name.trim().is_empty()
+        || index.name == suggested_index_name(table_name, &index.columns);
+    if rename {
+        index.name = suggested_index_name(table_name, &columns);
     }
+    index.columns = columns;
+    rename
 }
 
 /// Every intent the table emits.
@@ -142,7 +157,7 @@ fn disabled_title(
 
 /// Build the table into a single element.
 pub fn build<S: 'static>(
-    vm: &StructureIndexTableVm,
+    vm: &StructureIndexTableVm<'_>,
     on_action: &Option<StructureIndexActionFn<S>>,
     dark: bool,
 ) -> El {
@@ -152,7 +167,7 @@ pub fn build<S: 'static>(
 pub(super) type NameEdit<S> = Rc<dyn for<'a> Fn(&'a mut S, &str) -> &'a mut TextEdit>;
 
 pub(super) fn build_with_name_edits<S: 'static>(
-    vm: &StructureIndexTableVm,
+    vm: &StructureIndexTableVm<'_>,
     on_action: &Option<StructureIndexActionFn<S>>,
     edits: Option<NameEdit<S>>,
     dark: bool,
@@ -211,7 +226,7 @@ pub(super) fn build_with_name_edits<S: 'static>(
 }
 
 fn index_row<S: 'static>(
-    vm: &StructureIndexTableVm,
+    vm: &StructureIndexTableVm<'_>,
     index: usize,
     on_action: &Option<StructureIndexActionFn<S>>,
     edits: &Option<NameEdit<S>>,
@@ -221,18 +236,20 @@ fn index_row<S: 'static>(
     let Some(draft) = vm.indexes.get(index) else {
         return row().key(format!("structure-index-row-missing-{index}"));
     };
-    let can_edit = cap_enabled(vm.caps.as_ref(), StructureCapabilityFlag::CreateIndex);
-    let can_drop = cap_enabled(vm.caps.as_ref(), StructureCapabilityFlag::DropIndex);
-    let edit_title = disabled_title(vm.caps.as_ref(), StructureCapabilityFlag::CreateIndex);
-    let suggested = suggested_index_name(&vm.table_name, &draft.columns);
-    let name_edit = vm
-        .name_edits
-        .get(index)
-        .cloned()
-        .unwrap_or_else(|| TextEdit::new(draft.name.clone()));
+    let can_edit = vm.can_edit();
+    let can_drop = vm.can_drop();
+    let edit_title = (!can_edit).then(|| t(CONTROL_DISABLED_KEY));
+    let suggested = suggested_index_name(vm.table_name, &draft.columns);
+    let fallback;
+    let name_edit = if let Some(edit) = vm.name_edits.and_then(|edits| edits.get(&draft.id)) {
+        edit
+    } else {
+        fallback = TextEdit::new(draft.name.clone());
+        &fallback
+    };
 
     let mut name_field =
-        TextField::standard(format!("structure-index-name-{}", draft.id), &name_edit)
+        TextField::standard(format!("structure-index-name-{}", draft.id), name_edit)
             .grow()
             .min_width(120.0)
             .text_style(k.ty.text_small)
@@ -317,15 +334,14 @@ fn index_row<S: 'static>(
         chips = chips.child(chip);
     }
     if can_edit {
-        let available: Vec<String> = vm
+        for column in vm
             .column_names
             .iter()
-            .filter(|name| !draft.columns.contains(name))
-            .cloned()
-            .collect();
-        for column in available {
+            .copied()
+            .filter(|name| !draft.columns.iter().any(|column| column == name))
+        {
             chips = chips.child(
-                text(column.clone())
+                text(column)
                     .key(format!("structure-index-add-{}-{}", draft.id, column))
                     .role("button")
                     .focusable(true)
@@ -336,7 +352,7 @@ fn index_row<S: 'static>(
                         on_action,
                         StructureIndexAction::AddColumn {
                             id: draft.id.clone(),
-                            column: column.clone(),
+                            column: column.to_owned(),
                         },
                     )),
             );
@@ -379,11 +395,8 @@ fn index_row<S: 'static>(
         .child(unique.build(k));
 
     if vm.show_index_type() {
-        let selected = draft.index_type.clone().unwrap_or_else(|| {
-            vm.index_methods
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "btree".to_owned())
+        let selected = draft.index_type.as_deref().unwrap_or_else(|| {
+            vm.index_methods().first().map_or("btree", String::as_str)
         });
         let mut method = row()
             .key(format!("structure-index-method-{}", draft.id))
@@ -393,7 +406,7 @@ fn index_row<S: 'static>(
             .center_y()
             .radius(crate::ui::BUTTON_RADIUS)
             .fill(k.c.surface_raised)
-            .child(typography::body(k, selected.clone()));
+            .child(typography::body(k, selected));
         // React renders <Select disabled={!canEdit}>: without the createIndex
         // capability the control stays visible but emits no change.
         if can_edit {
@@ -404,7 +417,7 @@ fn index_row<S: 'static>(
         } else {
             method = method.disabled(true);
         }
-        if let Some(title) = disabled_title(vm.caps.as_ref(), StructureCapabilityFlag::IndexType) {
+        if let Some(title) = disabled_title(vm.caps, StructureCapabilityFlag::IndexType) {
             method = method.help(title);
         } else if !can_edit {
             method = method.help(t(CONTROL_DISABLED_KEY));
@@ -429,11 +442,11 @@ fn index_row<S: 'static>(
         ));
     }
     let cells = cells.child(delete);
-    if can_edit && vm.open_method_for.as_ref() == Some(&draft.id) {
+    if can_edit && vm.open_method_for == Some(draft.id.as_str()) {
         let choices = row()
             .gap(4.0)
             .flex_wrap()
-            .children(vm.index_methods.iter().map(|method| {
+            .children(vm.index_methods().iter().map(|method| {
                 rune_kit::Button::new(method.clone())
                     .control_size(rune_kit::ControlSize::Small)
                     .on_press(emit(

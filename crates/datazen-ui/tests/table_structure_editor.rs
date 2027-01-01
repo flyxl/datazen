@@ -298,6 +298,43 @@ fn unsupported_loading_error_and_plan_preview_states() {
 }
 
 #[test]
+fn native_index_draft_uses_its_owner_and_local_remove_gate() {
+    use datazen_ui::structure_editor::StructureIndexDraft;
+    let mut state = vm(EditorMode::Create);
+    state.caps = Some(StructureCapabilities {
+        create_table: true, create_index: true, drop_index: false, index_type: true,
+        index_methods: vec!["btree".into(), "hash".into()],
+        ..Default::default()
+    });
+    state.columns.push(column("  email  "));
+    state.indexes.push(StructureIndexDraft {
+        id: "draft-1".into(), name: "idx_users".into(), columns: Vec::new(),
+        is_unique: false, is_primary: false, index_type: None,
+        include_columns: None, filter: None, comment: None,
+    });
+    state.index_name_edits.insert("draft-1".into(), TextEdit::new("idx_users"));
+    let mut rt = runtime(scene(state, false), DESIGN);
+    assert!(element(&rt, "structure-index-remove-draft-1").focusable,
+        "removing a local draft does not require permission to drop a database index");
+    click(&mut rt, "structure-index-add-draft-1-email");
+    assert_eq!(rt.state.vm.indexes[0].columns, vec!["email"]);
+    assert_eq!(rt.state.vm.indexes[0].name, "idx_users_email");
+    assert!(!rt.state.vm.index_name_edits.contains_key("draft-1"));
+    click(&mut rt, "structure-index-method-draft-1");
+    assert!(has_key(&rt, "structure-index-method-draft-1-hash"));
+    click(&mut rt, "structure-index-method-draft-1-hash");
+    assert_eq!(rt.state.vm.indexes[0].index_type.as_deref(), Some("hash"));
+    rt.state.vm.previewing = true;
+    rt.frame(0.0);
+    assert!(!element(&rt, "structure-index-remove-draft-1").focusable);
+    assert!(has_key(&rt, "structure-index-head-3"));
+    rt.state.vm.previewing = false;
+    rt.frame(0.0);
+    click(&mut rt, "structure-index-remove-draft-1");
+    assert!(rt.state.vm.indexes.is_empty());
+}
+
+#[test]
 fn native_create_preview_keeps_driver_plan_but_paints_localized_create_label() {
     use datazen_ui::structure_editor::{PlanStatement, StatementRisk};
     let plan = StructureChangePlan {

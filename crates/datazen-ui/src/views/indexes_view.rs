@@ -158,16 +158,7 @@ fn emit<S: 'static>(
     }))
 }
 
-/// React `suggestedIndexName` from `structure/StructureIndexTable.tsx`.
-pub fn suggested_index_name(table_name: &str, columns: &[String]) -> String {
-    let trimmed = table_name.trim();
-    let base = if trimmed.is_empty() { "table" } else { trimmed };
-    if columns.is_empty() {
-        format!("idx_{base}")
-    } else {
-        format!("idx_{}_{}", base, columns.join("_"))
-    }
-}
+pub use super::structure_index_table::suggested_index_name;
 
 /// `DB_REGISTRY[dbType]?.quoteChar || '"'`, reduced to the quote chars the
 /// supported built-in dialects use.
