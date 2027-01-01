@@ -61,10 +61,8 @@
 //! * **`space-y-2` / `space-y-1`** become `gap(8.0)` / `gap(4.0)`
 //!   columns; `!h-7` selects and inputs are 28pt.
 
-// The production consumers are the ColumnMappingEditor shell (the
-// transfer window) and the Data Sync MappingPanel (T336); until they wire
-// it, the component tests are the only callers, so the dead-code lint is
-// silenced here rather than crate-wide.
+// The live Transfer and Sync scope owners bind the same editor to their
+// selected table's SourceDraft.
 
 use crate::ui::prelude::*;
 use std::rc::Rc;

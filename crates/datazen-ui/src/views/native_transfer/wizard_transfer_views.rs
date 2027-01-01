@@ -335,7 +335,6 @@ fn database_mapping(state: &AppState, dark: bool, layer: &mut Vec<El>, error_is_
                 .h(86.0 + 49.0 * editor.rows.len().min(10) as f32)
                 .child(
                     ColumnMappingEditor::new(editor)
-                        .existing_table_only()
                         .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
                         .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
                         .build(dark, layer)

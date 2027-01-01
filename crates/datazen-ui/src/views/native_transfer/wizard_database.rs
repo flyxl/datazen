@@ -224,7 +224,6 @@ pub(super) fn mapping(state: &AppState, dark: bool, width: f32, layer: &mut Vec<
                 .h(80.0 + 49.0 * form.editor.rows.len().min(10) as f32)
                 .child(
                     ColumnMappingEditor::new(&form.editor)
-                        .columns_only()
                         .editor_mut(|s: &mut AppState| {
                             &mut s.native_transfer.database_transfer.editor
                         })

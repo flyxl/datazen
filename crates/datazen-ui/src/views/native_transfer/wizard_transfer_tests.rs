@@ -545,32 +545,157 @@ fn actual_mapping_parent_owns_the_target_draft_and_existing_target_picker() {
     assert!(has(&rt, "data-transfer-create-new"));
     click(&mut rt, "data-transfer-create-new");
     assert!(has(&rt, "data-transfer-new-target-table"));
-    assert!(rt.state.database_transfer_request().is_err(), "empty new table cannot clear mapping gate");
+    assert!(
+        rt.state.database_transfer_request().is_err(),
+        "empty new table cannot clear mapping gate"
+    );
     click(&mut rt, "data-transfer-new-target-table");
     rt.key(KeyEvent::from(Key::Text("t1_copy".into())));
     for _ in 0..20 {
         rt.frame(1.0 / 60.0);
     }
-    let request = rt.state.database_transfer_request().expect("actual named target");
-    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    let request = rt
+        .state
+        .database_transfer_request()
+        .expect("actual named target");
+    let row = request
+        .tables
+        .iter()
+        .find(|row| row.source_table == "t1")
+        .unwrap();
     assert!(row.create_new);
     assert_eq!(row.target_table, "t1_copy");
+    // The real controlled target draft commits during edits; leaving the
+    // input by keyboard must not reintroduce the obsolete Enter-only owner.
+    rt.key(KeyEvent::from(Key::Tab));
+    for _ in 0..20 {
+        rt.frame(1.0 / 60.0);
+    }
+    let after_tab = rt.state.database_transfer_request().unwrap();
+    assert_eq!(
+        after_tab
+            .tables
+            .iter()
+            .find(|row| row.source_table == "t1")
+            .unwrap()
+            .target_table,
+        "t1_copy"
+    );
     click(&mut rt, "data-transfer-auto-match");
-    let request = rt.state.database_transfer_request().expect("column edits keep the parent-owned target");
-    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    let request = rt
+        .state
+        .database_transfer_request()
+        .expect("column edits keep the parent-owned target");
+    let row = request
+        .tables
+        .iter()
+        .find(|row| row.source_table == "t1")
+        .unwrap();
     assert!(row.create_new);
     assert_eq!(row.target_table, "t1_copy");
-    assert_eq!(row.columns.as_deref().unwrap(), &[("id".to_owned(), "id".to_owned())]);
-    assert!(!request.tables.iter().find(|row| row.source_table == "t2").unwrap().create_new);
+    assert_eq!(
+        row.columns.as_deref().unwrap(),
+        &[("id".to_owned(), "id".to_owned())]
+    );
+    assert!(
+        !request
+            .tables
+            .iter()
+            .find(|row| row.source_table == "t2")
+            .unwrap()
+            .create_new
+    );
 
     click(&mut rt, "data-transfer-create-new");
     assert!(has(&rt, "data-transfer-target-table-trigger"));
-    assert!(rt.state.database_transfer_request().is_err(), "existing target must be selected");
+    assert!(
+        rt.state.database_transfer_request().is_err(),
+        "existing target must be selected"
+    );
     click(&mut rt, "data-transfer-target-table-trigger");
     click(&mut rt, "option0");
-    let request = rt.state.database_transfer_request().expect("existing target restored");
-    let row = request.tables.iter().find(|row| row.source_table == "t1").unwrap();
+    let request = rt
+        .state
+        .database_transfer_request()
+        .expect("existing target restored");
+    let row = request
+        .tables
+        .iter()
+        .find(|row| row.source_table == "t1")
+        .unwrap();
     assert_eq!(row.target_table, "t1");
     assert!(!row.create_new);
     assert!(!has(&rt, "data-transfer-new-target-table"));
+}
+
+#[test]
+fn actual_mapping_mounts_only_parent_owned_scope_and_keeps_it_during_column_changes() {
+    use crate::views::{TransferRecordset, TransferRecordsetBound};
+    for (size, dark) in [(MINIMUM, false), (DESIGN, true)] {
+        let mut s = transfer(Mapping);
+        s.native_transfer.profiles.transfer_options.mode = NativeSqlFileMode::StructureAndData;
+        s.select_database_mapping("t1");
+        let source = s
+            .native_transfer
+            .source_selections
+            .entry("t1".into())
+            .or_default();
+        source.set_recordset(
+            Some(TransferRecordset {
+                order_by: Some("id".into()),
+                start: Some(TransferRecordsetBound {
+                    value: "100".into(),
+                    inclusive: true,
+                }),
+                limit: Some(250.0),
+                ..Default::default()
+            }),
+            &["id".into()],
+        );
+        let selection = source.request().unwrap();
+        let mut rt = mount(s, size, dark);
+        let recordset_key = "data-transfer-recordset";
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|element| !element.exiting && element.key.as_deref() == Some(recordset_key))
+                .count(),
+            1
+        );
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|element| !element.exiting && element.key.as_deref() == Some("kit-root"))
+                .count(),
+            1
+        );
+        let editor = node(&rt, "data-transfer-column-editor").rect;
+        let scope = node(&rt, "data-transfer-source-scope-t1").rect;
+        let recordset = node(&rt, recordset_key).rect;
+        assert!(
+            editor[1] + editor[3] <= scope[1] + 0.5,
+            "source scope follows the column table"
+        );
+        assert!(recordset[0] >= -0.5 && recordset[0] + recordset[2] <= size.0 + 0.5,
+            "recordset must remain horizontally within the wizard even when its vertical content scrolls");
+        for old in [
+            "data-transfer-target-table-input",
+            "data-transfer-create-new-toggle",
+            "data-transfer-column-top",
+        ] {
+            assert!(!has(&rt, old), "no retired duplicate control {old}");
+        }
+        click(&mut rt, "data-transfer-auto-match");
+        let source = &rt.state.native_transfer.source_selections["t1"];
+        assert_eq!(source.request().unwrap(), selection);
+        assert_eq!(source.range.start_edit.text, "100");
+        assert_eq!(source.range.limit_edit.text, "250");
+        let request = rt.state.database_transfer_request().unwrap();
+        let selected = request
+            .tables
+            .iter()
+            .find(|row| row.source_table == "t1")
+            .unwrap();
+        assert_eq!(selected.source_selection, selection);
+    }
 }

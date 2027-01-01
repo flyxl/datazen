@@ -12,10 +12,9 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
-    auto_match_column_mappings, clear_unmapped_column_mappings,
-    normalize_column_mappings, unmapped_target_columns, ColumnMappingEditor,
-    ColumnMappingEditorState, ColumnMappingTablePatch, TransferColumnMapping,
-    TransferTableVm,
+    auto_match_column_mappings, clear_unmapped_column_mappings, normalize_column_mappings,
+    unmapped_target_columns, ColumnMappingEditor, ColumnMappingEditorState,
+    ColumnMappingTablePatch, TransferColumnMapping, TransferTableVm,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -37,12 +36,7 @@ fn mapping(source: &str, target: &str, skip: bool) -> TransferColumnMapping {
     }
 }
 
-fn typed_mapping(
-    source: &str,
-    target: &str,
-    skip: bool,
-    native: &str,
-) -> TransferColumnMapping {
+fn typed_mapping(source: &str, target: &str, skip: bool, native: &str) -> TransferColumnMapping {
     TransferColumnMapping {
         source_column: source.to_owned(),
         target_column: target.to_owned(),
@@ -63,11 +57,7 @@ fn table() -> TransferTableVm {
             mapping("name", "", true),
             mapping("email", "email", false),
         ],
-        source_columns: Some(vec![
-            "id".to_owned(),
-            "name".to_owned(),
-            "email".to_owned(),
-        ]),
+        source_columns: Some(vec!["id".to_owned(), "name".to_owned(), "email".to_owned()]),
         target_columns: Some(vec![
             "id".to_owned(),
             "name".to_owned(),
@@ -109,7 +99,6 @@ struct Probe {
     editor: ColumnMappingEditorState,
     dark: bool,
     patches: Vec<ColumnMappingTablePatch>,
-    blurs: usize,
 }
 
 fn seeded() -> Probe {
@@ -117,7 +106,6 @@ fn seeded() -> Probe {
         editor: ColumnMappingEditorState::new(table(), false, false),
         dark: true,
         patches: Vec::new(),
-        blurs: 0,
     }
 }
 
@@ -126,7 +114,6 @@ fn seeded_with(t: TransferTableVm, structure_mode: bool, disabled: bool) -> Prob
         editor: ColumnMappingEditorState::new(t, structure_mode, disabled),
         dark: true,
         patches: Vec::new(),
-        blurs: 0,
     }
 }
 
@@ -137,9 +124,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .on_change(|st: &mut Probe, patch| {
             st.editor.apply_table_patch(&patch);
             st.patches.push(patch);
-        })
-        .on_target_table_blur(|st: &mut Probe| {
-            st.blurs += 1;
         })
         .build(s.dark, &mut layer);
     rune_kit::root(el, layer)
@@ -183,13 +167,6 @@ fn option_keys<S>(rt: &Runtime<S>) -> Vec<String> {
     keys.sort();
     keys.dedup();
     keys
-}
-
-fn focused_key<S>(rt: &Runtime<S>) -> Option<String> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.focused)
-        .and_then(|e| e.key)
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
@@ -255,8 +232,7 @@ fn normalize_drops_stored_rows_outside_the_source_list() {
     // A stored mapping for a source the source list does not name is
     // not rendered: TS maps over sourceColumns, never over the stored rows.
     let mut t = table();
-    t.column_mappings
-        .push(mapping("ghost", "ghost", false));
+    t.column_mappings.push(mapping("ghost", "ghost", false));
     assert_eq!(
         normalize_column_mappings(&t),
         vec![
@@ -382,68 +358,8 @@ fn table_patch_apply_only_carries_its_fields() {
     assert_eq!(t.source_columns, before.source_columns);
 }
 
-// ---------------------------------------------------------------------------
-// Target-table input: Enter commits, Tab does not, drafts survive patches
-// ---------------------------------------------------------------------------
-
-#[test]
-fn tabbing_away_from_the_target_table_commits_nothing() {
-    let mut rt = runtime(seeded(), DESIGN);
-    click(&mut rt, "data-transfer-target-table-input");
-    rt.paste("users_copy");
-    rt.settle_all();
-    rt.frame(0.0);
-    let typed = rt.state.editor.target_table_edit.display().0.clone();
-    assert!(typed.contains("users_copy"), "paste reached the buffer");
-    press(&mut rt, Key::Tab);
-    assert!(
-        rt.state.patches.is_empty(),
-        "Tab is not a submit: {:?}",
-        rt.state.patches
-    );
-    assert_eq!(rt.state.blurs, 0, "Tab does not fire the blur callback");
-    assert_eq!(rt.state.editor.table.target_table, "users");
-    assert_ne!(
-        focused_key(&rt).as_deref(),
-        Some("data-transfer-target-table-input"),
-        "focus left the input on Tab"
-    );
-
-    // The draft is still there: clicking back in and pressing Enter
-    // commits exactly what was typed.
-    click(&mut rt, "data-transfer-target-table-input");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.patches.len(), 1);
-    assert_eq!(
-        rt.state.patches[0].target_table.as_deref(),
-        Some(typed.as_str())
-    );
-    assert_eq!(rt.state.blurs, 1);
-}
-
-#[test]
-fn an_unrelated_patch_leaves_a_target_table_draft_intact() {
-    let mut rt = runtime(seeded(), DESIGN);
-    click(&mut rt, "data-transfer-target-table-input");
-    rt.paste("draft_name");
-    rt.settle_all();
-    rt.frame(0.0);
-    let typed = rt.state.editor.target_table_edit.display().0.clone();
-    assert!(typed.contains("draft_name"));
-    click(&mut rt, "data-transfer-auto-match");
-    assert_eq!(rt.state.patches.len(), 1);
-    assert!(
-        rt.state.patches[0].target_table.is_none(),
-        "auto-match carries no target-table value"
-    );
-    assert_eq!(rt.state.editor.table.target_table, "users");
-    assert_eq!(
-        rt.state.editor.target_table_edit.display().0,
-        typed,
-        "apply_table_patch only re-seeds the buffer when the patch carries a target table"
-    );
-}
-
+// The destination-name input is exercised through the actual wizard table
+// draft (wizard_transfer_tests::actual_mapping_parent_owns_the_target_draft_and_existing_target_picker).
 // ---------------------------------------------------------------------------
 // Buttons: create-new pool, clear no-op, warning conditions
 // ---------------------------------------------------------------------------
@@ -505,11 +421,7 @@ fn the_warning_is_absent_when_creating_a_new_table() {
 #[test]
 fn the_warning_is_absent_when_every_target_is_used() {
     let mut t = table();
-    t.target_columns = Some(vec![
-        "id".to_owned(),
-        "name".to_owned(),
-        "email".to_owned(),
-    ]);
+    t.target_columns = Some(vec!["id".to_owned(), "name".to_owned(), "email".to_owned()]);
     t.column_mappings = vec![
         mapping("id", "id", false),
         mapping("name", "name", false),
@@ -530,8 +442,7 @@ fn an_empty_table_renders_header_and_warning_without_rows() {
     assert!(!has_key(&rt, "data-transfer-column-row-id"));
     assert_eq!(kit_roots(&rt), 1);
     let warning = element(&rt, "data-transfer-unmapped-target-warning");
-    let expected =
-        t("transfer.mapping.unmappedTargetWarning").replace("{columns}", "orphan");
+    let expected = t("transfer.mapping.unmappedTargetWarning").replace("{columns}", "orphan");
     assert_eq!(warning.text.as_deref(), Some(expected.as_str()));
     assert_in_window(&rt, DESIGN.0, DESIGN.1, "empty shell");
 }
@@ -677,9 +588,9 @@ fn every_key_is_unique_among_siblings_with_three_rows_closed() {
 }
 
 #[test]
-fn structure_mode_without_create_new_shows_the_toggle_but_no_type_cells() {
+fn structure_mode_without_create_new_shows_no_type_cells() {
     let rt = runtime(seeded_with(table(), true, false), DESIGN);
-    assert!(has_key(&rt, "data-transfer-create-new-toggle"));
+    assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
     assert!(!has_key(&rt, "data-transfer-column-row-id-source-type"));
     assert!(!has_key(&rt, "data-transfer-column-row-id-target-type"));
 }
@@ -694,7 +605,10 @@ fn a_disabled_editor_never_opens_a_row_select() {
     assert!(has_key(&rt, "data-transfer-target-select-id-field-trigger"));
     click(&mut rt, "data-transfer-target-select-id-field-trigger");
     assert!(!rt.state.editor.rows[0].target_select_open);
-    assert!(option_keys(&rt).is_empty(), "no listbox from a disabled row");
+    assert!(
+        option_keys(&rt).is_empty(),
+        "no listbox from a disabled row"
+    );
     assert!(rt.state.patches.is_empty());
 }
 
@@ -705,7 +619,12 @@ fn five_rows_stay_in_window_at_min_size_in_light_theme_structure_mode() {
     probe.editor.table.create_new = true;
     probe.editor.resync_rows();
     let rt = runtime(probe, MIN);
-    assert_in_window(&rt, MIN.0, MIN.1, "five rows, light, min, structure create-new");
+    assert_in_window(
+        &rt,
+        MIN.0,
+        MIN.1,
+        "five rows, light, min, structure create-new",
+    );
     assert_eq!(kit_roots(&rt), 1);
-    assert!(has_key(&rt, "data-transfer-create-new-toggle"));
+    assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
 }

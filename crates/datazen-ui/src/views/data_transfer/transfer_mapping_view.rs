@@ -7,7 +7,7 @@
 //! TypeScript source line for line (see the doc on each function for
 //! the TS reference), over the table model ([`TransferTableVm`],
 //! [`ColumnMappingTablePatch`], [`TransferMappingStatus`],
-//! [`show_create_new_toggle`], [`show_target_type`]) this module owns.
+//! [`show_target_type`]) this module owns.
 //! The shell (T023-S2) and the Data Transfer window (T147) route every
 //! mapping-logic decision through this module and no other mapping
 //! logic exists in them — the one-definition rule the gate pair's own
@@ -24,9 +24,7 @@ use super::recordset_editor::TransferRecordset;
 crate::state_macros::named_enum! {
     /// React `TransferMappingStatus` (`commands/transfer.ts:8-14`).
     ///
-    /// Only the `CREATE_NEW` arm matters in this slice (it shows the
-    /// create-new toggle); the rest are carried so the model stays the
-    /// React union and T307 / the transfer view can match on it.
+    /// Retain the React status vocabulary for existing table projections.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum TransferMappingStatus {
         #[default]
@@ -120,12 +118,6 @@ impl ColumnMappingTablePatch {
             table.recordset = recordset.clone();
         }
     }
-}
-
-/// React `showCreateNewToggle` (lines 39):
-/// `structureMode || table.status === 'CREATE_NEW' || table.createNew`.
-pub fn show_create_new_toggle(structure_mode: bool, table: &TransferTableVm) -> bool {
-    structure_mode || table.status == TransferMappingStatus::CreateNew || table.create_new
 }
 
 /// React `showTargetType` (line 40): `structureMode && table.createNew`.

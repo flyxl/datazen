@@ -20,7 +20,7 @@ pub use source_filter_editor::{
 };
 pub use transfer_mapping_view::{
     auto_match_column_mappings, clear_unmapped_column_mappings, mapping_gate_allows_advance,
-    mapping_gate_block_reason, normalize_column_mappings, show_create_new_toggle, show_target_type,
+    mapping_gate_block_reason, normalize_column_mappings, show_target_type,
     unmapped_target_columns, ColumnMappingTablePatch, TransferMappingStatus, TransferTableVm,
 };
 

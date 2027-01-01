@@ -405,7 +405,6 @@ fn transfer_content(
                 .shrink()
                 .child(
                     ColumnMappingEditor::new(&transfer.mapping.editor)
-                        .existing_table_only()
                         .editor_mut(|s: &mut AppState| &mut s.native_transfer.mapping.editor)
                         .on_change(|s, patch| s.native_transfer.change_editor_mappings(patch))
                         .build(dark, &mut layer),

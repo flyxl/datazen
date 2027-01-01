@@ -6,8 +6,8 @@
 //! geometry), drives the real kit controls through pointer/keyboard
 //! journeys (enable toggle, order select, bound/limit inputs via paste
 //! + Enter, inclusive checkboxes), checks the pure update logic
-//! against the React source, and checks the editor mounted inside the
-//! S2 shell. Every assertion observes the runtime tree or the probe's
+//! against the React source. The production wizard owner is tested in
+//! wizard_transfer_source/tests.rs. Every assertion observes the runtime tree or the probe's
 //! recorded patches, not the component's own report.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
@@ -15,11 +15,9 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
     apply_bound_update, apply_tuple_bound_update, default_order, effective_order, enable_recordset,
-    format_limit, order_options, parse_limit, BoundName, ColumnMappingEditor,
-    ColumnMappingEditorState, ColumnMappingTablePatch, RecordsetBoundPatch, RecordsetEditor,
-    RecordsetEditorVm, RecordsetHost, RecordsetPatch, RecordsetTupleBoundPatch,
-    TransferColumnMapping, TransferRecordset, TransferRecordsetBound, TransferRecordsetTupleBound,
-    TransferRecordsetTupleRange, TransferTableVm,
+    format_limit, order_options, parse_limit, BoundName, RecordsetBoundPatch, RecordsetEditor,
+    RecordsetEditorVm, RecordsetHost, RecordsetPatch, RecordsetTupleBoundPatch, TransferRecordset,
+    TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -909,154 +907,6 @@ fn the_editor_stays_inside_both_window_sizes_in_both_themes() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Mounted inside the S2 shell
-// ---------------------------------------------------------------------------
-
-fn mapping(source: &str, target: &str, skip: bool) -> TransferColumnMapping {
-    TransferColumnMapping {
-        source_column: source.to_owned(),
-        target_column: target.to_owned(),
-        skip,
-        target_native_type: None,
-    }
-}
-
-fn shell_table() -> TransferTableVm {
-    TransferTableVm {
-        source_table: "users".to_owned(),
-        target_table: "users".to_owned(),
-        status: datazen_ui::views::TransferMappingStatus::Matched,
-        create_new: false,
-        enabled: true,
-        column_mappings: vec![mapping("id", "id", false), mapping("name", "name", false)],
-        source_columns: Some(vec!["id".to_owned(), "name".to_owned(), "email".to_owned()]),
-        target_columns: Some(vec!["id".to_owned(), "name".to_owned()]),
-        source_column_types: vec![
-            ("id".to_owned(), "INTEGER".to_owned()),
-            ("name".to_owned(), "TEXT".to_owned()),
-            ("email".to_owned(), "TEXT".to_owned()),
-        ],
-        source_primary_keys: Some(vec!["id".to_owned()]),
-        recordset: Some(single_recordset(Some("id"))),
-    }
-}
-
-#[derive(Clone)]
-struct ShellProbe {
-    editor: ColumnMappingEditorState,
-    dark: bool,
-    patches: Vec<ColumnMappingTablePatch>,
-}
-
-fn shell_seeded() -> ShellProbe {
-    ShellProbe {
-        editor: ColumnMappingEditorState::new(shell_table(), false, false),
-        dark: true,
-        patches: Vec::new(),
-    }
-}
-
-fn shell_view(s: &ShellProbe, _cx: &mut Cx<ShellProbe>) -> El {
-    let mut layer = Vec::new();
-    let el = ColumnMappingEditor::<ShellProbe>::new(&s.editor)
-        .editor_mut(|st: &mut ShellProbe| &mut st.editor)
-        .on_change(|st: &mut ShellProbe, patch| {
-            st.editor.apply_table_patch(&patch);
-            st.patches.push(patch);
-        })
-        .build(s.dark, &mut layer);
-    rune_kit::root(el, layer)
-}
-
-fn shell_runtime(probe: ShellProbe, size: (f32, f32)) -> Runtime<ShellProbe> {
-    let dark = probe.dark;
-    let mut rt = Runtime::new(probe, shell_view, size, env(dark));
-    rt.frame(0.0);
-    rt
-}
-
-#[test]
-fn the_shell_mounts_the_recordset_editor_once() {
-    let rt = shell_runtime(shell_seeded(), DESIGN);
-    for key in [
-        "data-transfer-column-editor",
-        "data-transfer-recordset",
-        "data-transfer-recordset-enable",
-        "data-transfer-recordset-editor",
-        "data-transfer-recordset-order-trigger",
-        "data-transfer-recordset-start",
-        "data-transfer-recordset-limit",
-    ] {
-        assert!(has_key(&rt, key), "{key} is laid out");
-    }
-    assert_eq!(kit_roots(&rt), 1, "one root for the whole editor");
-}
-
-#[test]
-fn the_shell_enable_toggle_commits_a_table_patch() {
-    let mut probe = shell_seeded();
-    probe.editor.table.recordset = None;
-    probe.editor.resync_recordset();
-    let mut rt = shell_runtime(probe, DESIGN);
-    assert!(has_key(&rt, "data-transfer-recordset-empty"));
-    click(&mut rt, "data-transfer-recordset-enable");
-    assert_eq!(rt.state.patches.len(), 1);
-    assert_eq!(
-        rt.state.patches[0].recordset,
-        Some(Some(single_recordset(Some("id")))),
-        "the toggle commits {{ recordset }} as a table patch"
-    );
-    assert_eq!(
-        rt.state.editor.table.recordset,
-        Some(single_recordset(Some("id")))
-    );
-    assert!(has_key(&rt, "data-transfer-recordset-editor"));
-}
-
-#[test]
-fn a_shell_bound_commit_flows_up_as_a_table_patch() {
-    let mut rt = shell_runtime(shell_seeded(), DESIGN);
-    type_into(&mut rt, "data-transfer-recordset-start", "100");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.patches.len(), 1);
-    let next = rt.state.patches[0]
-        .recordset
-        .clone()
-        .expect("bound commit carries a recordset patch")
-        .expect("the recordset is Some");
-    assert_eq!(next.start.as_ref(), Some(&bound("100")));
-    assert_eq!(
-        rt.state
-            .editor
-            .table
-            .recordset
-            .as_ref()
-            .and_then(|r| r.start.clone()),
-        Some(bound("100")),
-        "the patch landed in the table"
-    );
-    assert_eq!(
-        rt.state
-            .editor
-            .recordset_host
-            .start_edit
-            .display()
-            .0
-            .as_str(),
-        "100",
-        "the shell re-seeded the recordset buffer"
-    );
-}
-
-#[test]
-fn the_shell_with_an_enabled_recordset_stays_inside_both_windows() {
-    for dark in [true, false] {
-        for size in [MIN, DESIGN] {
-            let mut probe = shell_seeded();
-            probe.dark = dark;
-            let rt = shell_runtime(probe, size);
-            assert_in_window(&rt, size.0, size.1, "shell with recordset");
-        }
-    }
-}
+// The real mounted integration is now the wizard's per-table SourceDraft
+// (wizard_transfer_source/tests.rs and wizard_transfer_tests.rs), not a
+// second recordset model inside the column editor.

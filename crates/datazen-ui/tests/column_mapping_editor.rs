@@ -1,25 +1,14 @@
-//! T023-S2: `ColumnMappingEditor` shell — the target-table input +
-//! create-new toggle, auto-match / clear-unmapped, unmapped-target
-//! warning, table header, and row-list assembly over the S1 row
-//! (`ColumnMappingEditor.tsx:35-193`).
-//!
-//! Probes the rendered element tree (keys, single `kit-root` mount,
-//! header geometry, row order), drives the real kit controls through
-//! pointer/keyboard journeys (toggle, buttons, row skip/select, target
-//! input via paste + Enter), and checks the T307-placeholder pure
-//! helpers against `transferMappingView.ts`. Every assertion observes
-//! the runtime tree or the probe's recorded patches, not the
-//! component's own report.
+//! The actual shared column mapping component: ordering, geometry, type
+//! columns, Auto Match/Clear, row controls and one root/overlay.
+//! Target-table and recordset behavior is tested in the real wizard owners.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
-    auto_match_column_mappings, clear_unmapped_column_mappings,
-    normalize_column_mappings, show_create_new_toggle, show_target_type,
-    unmapped_target_columns, ColumnMappingEditor, ColumnMappingEditorState,
-    ColumnMappingTablePatch, TransferColumnMapping, TransferMappingStatus,
-    TransferTableVm,
+    auto_match_column_mappings, clear_unmapped_column_mappings, normalize_column_mappings,
+    show_target_type, unmapped_target_columns, ColumnMappingEditor, ColumnMappingEditorState,
+    ColumnMappingTablePatch, TransferColumnMapping, TransferMappingStatus, TransferTableVm,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -53,11 +42,7 @@ fn table() -> TransferTableVm {
             mapping("name", "", true),
             mapping("email", "email", false),
         ],
-        source_columns: Some(vec![
-            "id".to_owned(),
-            "name".to_owned(),
-            "email".to_owned(),
-        ]),
+        source_columns: Some(vec!["id".to_owned(), "name".to_owned(), "email".to_owned()]),
         target_columns: Some(vec![
             "id".to_owned(),
             "name".to_owned(),
@@ -79,7 +64,6 @@ struct Probe {
     editor: ColumnMappingEditorState,
     dark: bool,
     patches: Vec<ColumnMappingTablePatch>,
-    blurs: usize,
 }
 
 fn seeded() -> Probe {
@@ -87,7 +71,6 @@ fn seeded() -> Probe {
         editor: ColumnMappingEditorState::new(table(), false, false),
         dark: true,
         patches: Vec::new(),
-        blurs: 0,
     }
 }
 
@@ -98,9 +81,6 @@ fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
         .on_change(|st: &mut Probe, patch| {
             st.editor.apply_table_patch(&patch);
             st.patches.push(patch);
-        })
-        .on_target_table_blur(|st: &mut Probe| {
-            st.blurs += 1;
         })
         .build(s.dark, &mut layer);
     rune_kit::root(el, layer)
@@ -256,11 +236,7 @@ fn auto_match_matches_by_name_and_keeps_native_types() {
 
     // The pool decides, not the stored value: a stored target outside
     // the pool does not rescue the row.
-    let next = auto_match_column_mappings(
-        &["id".to_owned()],
-        &[],
-        &[mapping("id", "id", false)],
-    );
+    let next = auto_match_column_mappings(&["id".to_owned()], &[], &[mapping("id", "id", false)]);
     assert_eq!(next[0].target_column, "");
     assert!(next[0].skip);
 }
@@ -312,29 +288,21 @@ fn unmapped_target_columns_follows_the_react_rules() {
     t.column_mappings = vec![mapping("id", "extra", true)];
     assert_eq!(
         unmapped_target_columns(&t),
-        vec!["id".to_owned(), "name".to_owned(), "email".to_owned(), "extra".to_owned()]
+        vec![
+            "id".to_owned(),
+            "name".to_owned(),
+            "email".to_owned(),
+            "extra".to_owned()
+        ]
     );
 }
 
 #[test]
-fn the_toggle_and_type_visibility_rules() {
-    let t = table();
-    assert!(!show_create_new_toggle(false, &t));
+fn the_type_visibility_rules() {
+    let mut t = table();
     assert!(!show_target_type(false, &t));
-
-    // Structure mode alone shows the toggle, but not the type columns.
-    assert!(show_create_new_toggle(true, &t));
     assert!(!show_target_type(true, &t));
-
-    // Status CREATE_NEW shows the toggle even outside structure mode.
-    let mut t = table();
-    t.status = TransferMappingStatus::CreateNew;
-    assert!(show_create_new_toggle(false, &t));
-
-    // The type columns need structure mode AND create-new together.
-    let mut t = table();
     t.create_new = true;
-    assert!(show_create_new_toggle(false, &t));
     assert!(!show_target_type(false, &t));
     assert!(show_target_type(true, &t));
 }
@@ -344,26 +312,28 @@ fn the_shell_renders_the_react_keys_and_mounts_once() {
     let rt = runtime(seeded(), DESIGN);
     for key in [
         "data-transfer-column-editor",
-        "data-transfer-target-table-input",
         "data-transfer-auto-match",
         "data-transfer-clear-unmapped",
         "data-transfer-column-header",
         "data-transfer-column-row-id",
         "data-transfer-column-row-name",
         "data-transfer-column-row-email",
-        "data-transfer-recordset",
-        "data-transfer-source-filter",
     ] {
         assert!(has_key(&rt, key), "{key} is laid out");
     }
-    // No create-new toggle: not structure mode, status is MATCHED,
-    // createNew is false.
-    assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
+    // The parent, not this column editor, owns destination and source scope.
+    for key in [
+        "data-transfer-create-new-toggle",
+        "data-transfer-target-table-input",
+        "data-transfer-recordset",
+        "data-transfer-source-filter",
+    ] {
+        assert!(!has_key(&rt, key), "no duplicate {key}");
+    }
     // The unmapped warning names the one unreferenced target.
     assert!(has_key(&rt, "data-transfer-unmapped-target-warning"));
     let warning = element(&rt, "data-transfer-unmapped-target-warning");
-    let expected =
-        t("transfer.mapping.unmappedTargetWarning").replace("{columns}", "name, extra");
+    let expected = t("transfer.mapping.unmappedTargetWarning").replace("{columns}", "name, extra");
     assert_eq!(
         warning.text.as_deref(),
         Some(expected.as_str()),
@@ -420,69 +390,10 @@ fn the_header_shows_the_type_columns_only_in_structure_create_new() {
     probe.editor.resync_rows();
     let rt = runtime(probe, DESIGN);
     // The rows carry the type cells — assert through them, where the
-    // widths are pinned by the S1 geometry tests — and the toggle shows.
+    // widths are pinned by the row geometry tests.
     assert!(has_key(&rt, "data-transfer-column-row-id-source-type"));
     assert!(has_key(&rt, "data-transfer-column-row-id-target-type"));
-    assert!(has_key(&rt, "data-transfer-create-new-toggle"));
-}
-
-#[test]
-fn enabling_create_new_clears_the_target_name() {
-    let mut probe = seeded();
-    probe.editor.structure_mode = true;
-    let mut rt = runtime(probe, DESIGN);
-    click(&mut rt, "data-transfer-create-new-toggle");
-    assert_eq!(rt.state.patches.len(), 1);
-    assert_eq!(
-        rt.state.patches[0].create_new,
-        Some(true),
-        "the toggle commits createNew"
-    );
-    assert_eq!(
-        rt.state.patches[0].target_table.as_deref(),
-        Some(""),
-        "enabling create-new clears the name (React 118-119)"
-    );
-    assert_eq!(rt.state.editor.table.target_table, "");
-    assert_eq!(
-        rt.state.editor.target_table_edit.display().0,
-        "",
-        "the cleared model re-seeds the buffer"
-    );
-
-    // Toggling back off keeps the (now empty) name — React only clears
-    // on the way in.
-    click(&mut rt, "data-transfer-create-new-toggle");
-    assert_eq!(rt.state.patches.len(), 2);
-    assert_eq!(rt.state.patches[1].create_new, Some(false));
-    assert_eq!(rt.state.patches[1].target_table.as_deref(), Some(""));
-}
-
-#[test]
-fn typing_a_target_table_and_pressing_enter_commits_and_blurs() {
-    let mut rt = runtime(seeded(), DESIGN);
-    click(&mut rt, "data-transfer-target-table-input");
-    rt.paste("users_copy");
-    rt.settle_all();
-    rt.frame(0.0);
-    // The caret lands where the click put it, so read the buffer rather
-    // than assuming the paste appended.
-    let typed = rt.state.editor.target_table_edit.display().0.clone();
-    assert!(
-        typed.contains("users_copy"),
-        "the paste reached the buffer: {typed:?}"
-    );
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.patches.len(), 1);
-    assert_eq!(
-        rt.state.patches[0].target_table.as_deref(),
-        Some(typed.as_str())
-    );
-    assert_eq!(rt.state.editor.table.target_table, typed);
-    assert_eq!(
-        rt.state.blurs, 1,
-        "the blur callback fires on submit (no Rune on_blur hook)"
-    );
+    assert!(!has_key(&rt, "data-transfer-create-new-toggle"));
 }
 
 #[test]
@@ -600,7 +511,7 @@ fn a_disabled_editor_commits_nothing() {
     click(&mut rt, "data-transfer-auto-match");
     click(&mut rt, "data-transfer-clear-unmapped");
     click(&mut rt, "data-transfer-skip-id");
-    click(&mut rt, "data-transfer-target-table-input");
+    click(&mut rt, "data-transfer-target-select-id-field-trigger");
     rt.paste("should-not-commit");
     rt.settle_all();
     rt.frame(0.0);
@@ -610,21 +521,23 @@ fn a_disabled_editor_commits_nothing() {
         "disabled commits nothing: {:?}",
         rt.state.patches
     );
-    assert_eq!(rt.state.blurs, 0);
     assert_eq!(rt.state.editor.table.target_table, "users");
     assert!(!rt.state.editor.table.column_mappings[0].skip);
 }
 
 #[test]
 fn the_unwired_shell_renders_read_only() {
-    let rt = runtime_unwired(seeded(), DESIGN);
-    // The model value is there as plain text under the input's key.
-    assert_eq!(
-        element(&rt, "data-transfer-target-table-input").text.as_deref(),
-        Some("users")
-    );
+    let mut rt = runtime_unwired(seeded(), DESIGN);
     assert!(has_key(&rt, "data-transfer-column-row-id"));
     assert_eq!(kit_roots(&rt), 1);
+    click(&mut rt, "data-transfer-target-select-id-field-trigger");
+    click(&mut rt, "data-transfer-auto-match");
+    assert!(rt.state.patches.is_empty());
+    assert!(!rt.state.editor.rows[0].target_select_open);
+    assert_eq!(
+        rt.state.editor.table.column_mappings,
+        table().column_mappings
+    );
 }
 
 #[test]
@@ -657,9 +570,15 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
         enabled: true,
         source_columns: Some(columns.clone()),
         target_columns: Some(columns.clone()),
-        column_mappings: columns.iter().take(100)
-            .map(|column| mapping(column, column, false)).collect(),
-        source_column_types: columns.iter().map(|column| (column.clone(), "TEXT".into())).collect(),
+        column_mappings: columns
+            .iter()
+            .take(100)
+            .map(|column| mapping(column, column, false))
+            .collect(),
+        source_column_types: columns
+            .iter()
+            .map(|column| (column.clone(), "TEXT".into()))
+            .collect(),
         ..Default::default()
     };
     // Preserve the React last-wins duplicate and the live blank target.
@@ -674,7 +593,10 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
     // actual create-new frame needs text inputs, not a target-select menu.
     let public = probe.editor.row_vm(0).expect("first normalized column");
     assert_eq!(public.row.target_column, "legacy");
-    assert!(public.target_options.iter().any(|option| option.value == "legacy"));
+    assert!(public
+        .target_options
+        .iter()
+        .any(|option| option.value == "legacy"));
     let mut rt = runtime(probe, DESIGN);
     assert_eq!(kit_roots(&rt), 1);
     assert!(has_key(&rt, "data-transfer-column-row-c199"));
@@ -683,7 +605,10 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
     let cleared = rt.state.patches[0].column_mappings.as_ref().unwrap();
     assert_eq!(cleared.len(), columns.len());
     assert_eq!(cleared[17], mapping(&columns[17], "", true));
-    assert_eq!(cleared[0].target_native_type.as_deref(), Some("VARCHAR(42)"));
+    assert_eq!(
+        cleared[0].target_native_type.as_deref(),
+        Some("VARCHAR(42)")
+    );
     click(&mut rt, "data-transfer-auto-match");
     assert_eq!(rt.state.patches.len(), 2);
     let matched = rt.state.patches[1].column_mappings.as_ref().unwrap();
@@ -693,6 +618,9 @@ fn large_create_new_editor_shares_one_snapshot_without_stale_actions() {
         assert_eq!(&row.target_column, name);
         assert!(!row.skip);
     }
-    assert_eq!(matched[0].target_native_type.as_deref(), Some("VARCHAR(42)"));
+    assert_eq!(
+        matched[0].target_native_type.as_deref(),
+        Some("VARCHAR(42)")
+    );
     assert_eq!(rt.state.editor.table.column_mappings, *matched);
 }

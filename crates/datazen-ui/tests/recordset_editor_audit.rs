@@ -6,8 +6,8 @@
 //! standalone journeys (enable/disable round trip, order clearing with
 //! 1 vs 0 vs 2+ primary keys, disabled controls, 3-key tuples,
 //! uncommitted-draft loss, whitespace handling, the exiting-node
-//! lookup question), and shell wiring (disable flowing up as
-//! `Some(None)`, tuple mounting in the shell, patch re-seeding).
+//! lookup question). The actual per-table SourceDraft owner is tested
+//! in wizard_transfer_source/tests.rs.
 //! Every assertion observes the runtime tree or the probe's recorded
 //! patches, not the component's own report.
 
@@ -16,11 +16,9 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
     apply_bound_update, apply_tuple_bound_update, default_order, effective_order, enable_recordset,
-    format_limit, order_options, parse_limit, BoundName, ColumnMappingEditor,
-    ColumnMappingEditorState, ColumnMappingTablePatch, RecordsetBoundPatch, RecordsetEditor,
-    RecordsetEditorVm, RecordsetHost, RecordsetPatch, RecordsetTupleBoundPatch,
-    TransferColumnMapping, TransferRecordset, TransferRecordsetBound, TransferRecordsetTupleBound,
-    TransferRecordsetTupleRange, TransferTableVm,
+    format_limit, order_options, parse_limit, BoundName, RecordsetBoundPatch, RecordsetEditor,
+    RecordsetEditorVm, RecordsetHost, RecordsetPatch, RecordsetTupleBoundPatch, TransferRecordset,
+    TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
 };
 
 const MIN: (f32, f32) = (960.0, 640.0);
@@ -168,9 +166,7 @@ fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
 /// Unfiltered lookup, exactly as the S2 helpers do it: an exiting node
 /// still answers. Used only to demonstrate the S2-helper misread risk.
 fn raw_has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements()
-        .iter()
-        .any(|e| e.key.as_deref() == Some(key))
+    rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
 fn raw_is_exiting<S>(rt: &Runtime<S>, key: &str) -> bool {
@@ -260,7 +256,10 @@ fn enabling_with_three_keys_starts_tuple_mode_with_all_three() {
             ..TransferRecordset::default()
         }
     );
-    assert_eq!(default_order(&["id".to_owned(), "a".to_owned(), "b".to_owned()]), None);
+    assert_eq!(
+        default_order(&["id".to_owned(), "a".to_owned(), "b".to_owned()]),
+        None
+    );
 }
 
 #[test]
@@ -454,10 +453,7 @@ fn an_inclusive_only_tuple_patch_on_an_absent_bound_creates_nothing() {
             inclusive: Some(false),
         },
     );
-    assert_eq!(
-        next.tuple_range.as_ref().and_then(|r| r.end.clone()),
-        None
-    );
+    assert_eq!(next.tuple_range.as_ref().and_then(|r| r.end.clone()), None);
     assert_eq!(
         next.tuple_range.as_ref().map(|r| r.columns.clone()),
         Some(pks)
@@ -614,7 +610,9 @@ fn clearing_the_order_with_two_keys_shows_the_order_error() {
     click(&mut rt, "option0");
     assert_eq!(rt.state.patches.len(), 1);
     assert_eq!(
-        rt.state.patches[0].as_ref().and_then(|r| r.order_by.clone()),
+        rt.state.patches[0]
+            .as_ref()
+            .and_then(|r| r.order_by.clone()),
         None
     );
     assert!(has_key(&rt, "data-transfer-recordset-order-error"));
@@ -927,177 +925,6 @@ fn the_three_key_tuple_editor_fits_the_small_window_in_both_themes() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Mounted inside the S2 shell
-// ---------------------------------------------------------------------------
-
-fn mapping(source: &str, target: &str, skip: bool) -> TransferColumnMapping {
-    TransferColumnMapping {
-        source_column: source.to_owned(),
-        target_column: target.to_owned(),
-        skip,
-        target_native_type: None,
-    }
-}
-
-fn shell_table() -> TransferTableVm {
-    TransferTableVm {
-        source_table: "users".to_owned(),
-        target_table: "users".to_owned(),
-        status: datazen_ui::views::TransferMappingStatus::Matched,
-        create_new: false,
-        enabled: true,
-        column_mappings: vec![mapping("id", "id", false), mapping("name", "name", false)],
-        source_columns: Some(vec!["id".to_owned(), "name".to_owned(), "email".to_owned()]),
-        target_columns: Some(vec!["id".to_owned(), "name".to_owned()]),
-        source_column_types: vec![
-            ("id".to_owned(), "INTEGER".to_owned()),
-            ("name".to_owned(), "TEXT".to_owned()),
-            ("email".to_owned(), "TEXT".to_owned()),
-        ],
-        source_primary_keys: Some(vec!["id".to_owned()]),
-        recordset: Some(single_recordset(Some("id"))),
-    }
-}
-
-#[derive(Clone)]
-struct ShellProbe {
-    editor: ColumnMappingEditorState,
-    dark: bool,
-    patches: Vec<ColumnMappingTablePatch>,
-}
-
-fn shell_seeded() -> ShellProbe {
-    ShellProbe {
-        editor: ColumnMappingEditorState::new(shell_table(), false, false),
-        dark: true,
-        patches: Vec::new(),
-    }
-}
-
-fn shell_view(s: &ShellProbe, _cx: &mut Cx<ShellProbe>) -> El {
-    let mut layer = Vec::new();
-    let el = ColumnMappingEditor::<ShellProbe>::new(&s.editor)
-        .editor_mut(|st: &mut ShellProbe| &mut st.editor)
-        .on_change(|st: &mut ShellProbe, patch| {
-            st.editor.apply_table_patch(&patch);
-            st.patches.push(patch);
-        })
-        .build(s.dark, &mut layer);
-    rune_kit::root(el, layer)
-}
-
-fn shell_runtime(probe: ShellProbe, size: (f32, f32)) -> Runtime<ShellProbe> {
-    let dark = probe.dark;
-    let mut rt = Runtime::new(probe, shell_view, size, env(dark));
-    rt.frame(0.0);
-    rt
-}
-
-#[test]
-fn the_shell_disable_toggle_clears_the_recordset_as_none() {
-    let mut rt = shell_runtime(shell_seeded(), DESIGN);
-    assert!(has_key(&rt, "data-transfer-recordset-editor"));
-    click(&mut rt, "data-transfer-recordset-enable");
-    assert_eq!(rt.state.patches.len(), 1);
-    assert_eq!(
-        rt.state.patches[0].recordset,
-        Some(None),
-        "disabling commits {{ recordset: undefined }} as a table patch"
-    );
-    assert_eq!(rt.state.editor.table.recordset, None);
-    assert!(has_key(&rt, "data-transfer-recordset-empty"));
-    assert_eq!(
-        rt.state.editor.recordset_host.start_edit.display().0.as_str(),
-        "",
-        "the shell re-seeded the cleared buffers"
-    );
-    assert_eq!(
-        rt.state.editor.recordset_host.limit_edit.display().0.as_str(),
-        ""
-    );
-}
-
-#[test]
-fn the_shell_mounts_the_tuple_editor_for_a_multi_key_table() {
-    let mut probe = shell_seeded();
-    probe.editor.table.source_primary_keys = Some(vec!["id".to_owned(), "created_at".to_owned()]);
-    probe.editor.table.recordset = Some(enable_recordset(&[
-        "id".to_owned(),
-        "created_at".to_owned(),
-    ]));
-    probe.editor.resync_recordset();
-    let mut rt = shell_runtime(probe, DESIGN);
-    for key in [
-        "data-transfer-recordset-tuple-editor",
-        "data-transfer-recordset-tuple-start-0",
-        "data-transfer-recordset-tuple-start-1",
-        "data-transfer-recordset-tuple-end-0",
-        "data-transfer-recordset-tuple-end-1",
-    ] {
-        assert!(has_key(&rt, key), "{key} is laid out in the shell");
-    }
-    assert!(!has_key(&rt, "data-transfer-recordset-order-trigger"));
-    type_into(&mut rt, "data-transfer-recordset-tuple-start-0", "7");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.patches.len(), 1);
-    let next = rt.state.patches[0]
-        .recordset
-        .clone()
-        .expect("tuple commit carries a recordset patch")
-        .expect("the recordset is Some");
-    assert_eq!(
-        next.tuple_range
-            .and_then(|r| r.start)
-            .map(|b| b.values),
-        Some(vec!["7".to_owned(), String::new()])
-    );
-}
-
-#[test]
-fn a_table_patch_with_a_cleared_recordset_reseeds_the_shell_host() {
-    let mut probe = shell_seeded();
-    let mut rs = single_recordset(Some("id"));
-    rs.start = Some(bound("100"));
-    rs.limit = Some(250.0);
-    probe.editor.table.recordset = Some(rs);
-    probe.editor.resync_recordset();
-    assert_eq!(
-        probe.editor.recordset_host.start_edit.display().0.as_str(),
-        "100"
-    );
-    assert_eq!(
-        probe.editor.recordset_host.limit_edit.display().0.as_str(),
-        "250"
-    );
-    probe.editor.apply_table_patch(&ColumnMappingTablePatch {
-        recordset: Some(None),
-        ..ColumnMappingTablePatch::default()
-    });
-    assert_eq!(probe.editor.table.recordset, None);
-    assert_eq!(
-        probe.editor.recordset_host.start_edit.display().0.as_str(),
-        "",
-        "clearing re-seeds the start buffer to empty"
-    );
-    assert_eq!(
-        probe.editor.recordset_host.limit_edit.display().0.as_str(),
-        ""
-    );
-    // A patch without a recordset field leaves the model and the
-    // buffers alone.
-    let mut probe = shell_seeded();
-    probe.editor.apply_table_patch(&ColumnMappingTablePatch {
-        target_table: Some("other".to_owned()),
-        ..ColumnMappingTablePatch::default()
-    });
-    assert_eq!(
-        probe.editor.table.recordset,
-        Some(single_recordset(Some("id")))
-    );
-    assert_eq!(
-        probe.editor.recordset_host.limit_edit.display().0.as_str(),
-        "",
-        "no limit was stored, so the buffer stays empty"
-    );
-}
+// The real mounted integration is now the wizard's per-table SourceDraft
+// (wizard_transfer_source/tests.rs and wizard_transfer_tests.rs), not a
+// second recordset model inside the column editor.
