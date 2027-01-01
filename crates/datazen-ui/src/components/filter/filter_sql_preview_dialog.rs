@@ -58,29 +58,9 @@ const BODY_MAX_HEIGHT: f32 = 360.0;
 /// React’s pending region adds 2rem on each side vertically (`py-8`).
 const LOADING_PAD_Y: f32 = 32.0;
 
-crate::state_macros::named_enum! {
-    /// `CountStrategy` from `packages/backend-client` (`datazen_driver_api` owns the
-    /// Rust kernel form, which `datazen-ui` does not depend on).
-    // mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum CountStrategy {
-        Exact => "exact",
-        Estimated => "estimated",
-        Unsupported => "unsupported",
-    }
-    /// The wire value (`#[serde(rename_all = "camelCase")]`) and the i18n suffix.
-    pub fn as_str;
-}
-
-/// `TableReadPreviewSql` from `packages/backend-client`, mirrored minimally.
-// mirror; consumer: the filter panel dialog. Delete when it wires the preview and imports the DTO from datazen-ui-api.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableReadPreviewSql {
-    pub data_sql: String,
-    pub count_sql: Option<String>,
-    pub exact_count_sql: String,
-    pub count_kind: CountStrategy,
-}
+pub use datazen_ui_api::{
+    NativeAppliedTablePlan as TableReadPreviewSql, NativeTablePlanCount as CountStrategy,
+};
 
 type Close<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 type CopyGuard<S> = Rc<dyn Fn(&S) -> bool>;

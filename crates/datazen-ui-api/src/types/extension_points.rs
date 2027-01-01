@@ -1,40 +1,6 @@
-//! The `CountStrategy` half of the aggregate's extension-points re-exports —
-//! ported from React `packages/frontend/src/types/index.ts` (tasklist T211,
-//! task T128's dependency inventory).
-//!
-//! React's `types/index.ts` re-exports three names from
-//! `@datazen/extension-points`: `SslMode`, `DatabaseObjectKind` and
-//! [`CountStrategy`]. The first two are already owned by this crate's
-//! `connection_types` (T128's thin mirrors of the same extension-points
-//! unions — the aggregate re-exports them from there, it does not redefine
-//! them); `CountStrategy` had no Rust home, so this module is it.
-//!
-//! Source of truth: `packages/extension-points/src/sql-editor/databaseTypes.ts`
-//! declares `CountStrategy = 'exact' | 'estimated' | 'unsupported'` — what a
-//! driver answered when asked for a row count. There is no native Rust twin
-//! to mirror yet (driver-api carries no closed count-strategy enum; the
-//! kernel answers strategies per call), so this is the canonical mirror.
-//! Like every types-family module it is pure contract — no IO, no state —
-//! and compiles for wasm32 exactly like its `chart_types` sibling.
+//! The shared row-count strategy used by the extension-point and table DTOs.
 
-use serde::{Deserialize, Serialize};
-
-wire_enum! {
-    /// React `CountStrategy = 'exact' | 'estimated' | 'unsupported'` — how a
-    /// row count was obtained.
-    ///
-    /// Declared by `@datazen/extension-points` and re-exported by the aggregate
-    /// (`types/index.ts`); the [`crate::types::table_data::TableDataResult`]
-    /// `totalRowsKind` field is its consumer.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    pub enum CountStrategy {
-        #[default]
-        Exact => "exact",
-        Estimated => "estimated",
-        Unsupported => "unsupported",
-    }
-}
+pub use datazen_sql::table_read::CountStrategy;
 
 #[cfg(test)]
 mod tests;

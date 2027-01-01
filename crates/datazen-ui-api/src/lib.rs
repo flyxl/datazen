@@ -845,21 +845,9 @@ pub const NATIVE_BINARY_PREVIEW_CELL_BYTES: usize = 4 * 1024;
 pub const NATIVE_BINARY_PREVIEW_PAGE_BYTES: usize = 64 * 1024;
 pub const NATIVE_BINARY_PREVIEW_PAGE_CELLS: usize = 64;
 
-/// Statement presentation for an accepted, scoped native filtered page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeAppliedTablePlan {
-    pub data_sql: String,
-    pub count_sql: Option<String>,
-    pub exact_count_sql: String,
-    pub count_kind: NativeTablePlanCount,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeTablePlanCount {
-    Exact,
-    Estimated,
-    Unsupported,
-}
+pub use datazen_sql::table_read::{
+    CountStrategy as NativeTablePlanCount, TableReadPreviewSql as NativeAppliedTablePlan,
+};
 
 /// An interactive desktop table page; legacy and query/result pages do not
 /// need a count-quality or offset-continuation channel.

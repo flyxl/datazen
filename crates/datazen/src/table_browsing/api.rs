@@ -192,29 +192,7 @@ pub struct TableReadPreviewRequest {
     pub unbounded: Option<bool>,
 }
 
-/// The answer of a DB-15 preview: the statements a read would send.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableReadPreviewSql {
-    /// The statement that reads the rows.
-    ///
-    /// Paged by default; the whole filtered table when the request asked for
-    /// `unbounded`.
-    pub data_sql: String,
-    /// The statement that counts the rows, when one runs with the read.
-    ///
-    /// `None` when no count runs (the strategy is unsupported, or the caller
-    /// of a real read would reuse a total it already holds — a preview never
-    /// says "reuse": it shows the count statement the database would answer).
-    pub count_sql: Option<String>,
-    /// The exact `COUNT(*)` of the filtered table, always present.
-    ///
-    /// A preview that asked for an estimate still shows this: the estimate is
-    /// what would run, the count is what the estimate falls back to.
-    pub exact_count_sql: String,
-    /// How the count would be read: `exact`, `estimated` or `unsupported`.
-    pub count_kind: CountStrategy,
-}
+pub use datazen_sql::table_read::TableReadPreviewSql;
 
 /// The error surface of the table-read use cases.
 ///

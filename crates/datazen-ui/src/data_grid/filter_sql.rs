@@ -1,13 +1,11 @@
 //! Preview a fresh SQLite read using the accepted table shape, never an editable draft.
 use super::freeze::{header_lease, HeaderLease};
 use crate::{
-    components::filter::filter_sql_preview_dialog::{
-        CountStrategy, FilterSqlPreviewDialog, TableReadPreviewSql,
-    },
+    components::filter::filter_sql_preview_dialog::FilterSqlPreviewDialog,
     components::filter_editor::preview_sql_button,
     state_def::AppState,
 };
-use datazen_ui_api::{AdapterJob, NativeAppliedTablePlan, NativeTablePlanCount};
+use datazen_ui_api::{AdapterJob, NativeAppliedTablePlan};
 use rune::El;
 use std::rc::Rc;
 
@@ -688,23 +686,12 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     }
     let result = state.grid.filter_sql_result.as_ref();
     let error = result.and_then(|r| r.as_ref().err()).map(String::as_str);
-    let preview = result
-        .and_then(|r| r.as_ref().ok())
-        .map(|plan| TableReadPreviewSql {
-            data_sql: plan.data_sql.clone(),
-            count_sql: plan.count_sql.clone(),
-            exact_count_sql: plan.exact_count_sql.clone(),
-            count_kind: match plan.count_kind {
-                NativeTablePlanCount::Exact => CountStrategy::Exact,
-                NativeTablePlanCount::Estimated => CountStrategy::Estimated,
-                NativeTablePlanCount::Unsupported => CountStrategy::Unsupported,
-            },
-        });
+    let preview = result.and_then(|result| result.as_ref().ok());
     let opener = state.grid.filter_sql_preview_opener.key();
     FilterSqlPreviewDialog::<AppState>::new()
         .open(true)
         .open_epoch(epoch)
-        .preview(preview.as_ref())
+        .preview(preview)
         .error(error)
         .copied(state.grid.filter_sql_copied_until.is_some())
         .on_copy_tx(move |s, tx| {

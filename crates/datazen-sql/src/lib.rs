@@ -7,5 +7,7 @@ pub mod recordset;
 #[cfg(feature = "schema")]
 pub mod schema;
 #[cfg(feature = "schema")]
+pub mod table_read;
+#[cfg(feature = "schema")]
 pub mod transfer;
 pub mod sql_split;

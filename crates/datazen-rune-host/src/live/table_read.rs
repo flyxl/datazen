@@ -95,7 +95,7 @@ pub(super) async fn preview_live_table(
         cursor_depth: None,
         unbounded: None,
     };
-    let plan = datazen::table_browsing::api::preview_table_read_with_order(
+    let mut plan = datazen::table_browsing::api::preview_table_read_with_order(
         driver.as_ref(),
         request,
         Counter::new(1),
@@ -110,20 +110,10 @@ pub(super) async fn preview_live_table(
         target.schema.as_deref(),
     );
     let qualified = |sql: &str| driver.qualified_sql(sql, sql_target);
-    Ok(datazen_ui_api::NativeAppliedTablePlan {
-        data_sql: qualified(&plan.data_sql),
-        count_sql: plan.count_sql.as_deref().map(qualified),
-        exact_count_sql: qualified(&plan.exact_count_sql),
-        count_kind: match plan.count_kind {
-            datazen_driver_api::CountStrategy::Exact => datazen_ui_api::NativeTablePlanCount::Exact,
-            datazen_driver_api::CountStrategy::Estimated => {
-                datazen_ui_api::NativeTablePlanCount::Estimated
-            }
-            datazen_driver_api::CountStrategy::Unsupported => {
-                datazen_ui_api::NativeTablePlanCount::Unsupported
-            }
-        },
-    })
+    plan.data_sql = qualified(&plan.data_sql);
+    plan.count_sql = plan.count_sql.as_deref().map(&qualified);
+    plan.exact_count_sql = qualified(&plan.exact_count_sql);
+    Ok(plan)
 }
 
 /// One page of a table through the existing read use case, over the live
@@ -347,22 +337,7 @@ pub(super) async fn read_table(
         rows: read.rows,
     });
     Ok(NativeTablePage {
-        applied_plan: read.applied_plan.map(|plan| datazen_ui_api::NativeAppliedTablePlan {
-            data_sql: plan.data_sql,
-            count_sql: plan.count_sql,
-            exact_count_sql: plan.exact_count_sql,
-            count_kind: match plan.count_kind {
-                datazen_driver_api::CountStrategy::Exact => {
-                    datazen_ui_api::NativeTablePlanCount::Exact
-                }
-                datazen_driver_api::CountStrategy::Estimated => {
-                    datazen_ui_api::NativeTablePlanCount::Estimated
-                }
-                datazen_driver_api::CountStrategy::Unsupported => {
-                    datazen_ui_api::NativeTablePlanCount::Unsupported
-                }
-            },
-        }),
+        applied_plan: read.applied_plan,
         cell_copy_kinds,
         column_types,
         page: TablePage {

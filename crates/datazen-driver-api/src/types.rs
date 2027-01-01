@@ -811,24 +811,7 @@ pub struct ExplainResult {
     pub estimated_rows: Option<i64>,
 }
 
-/// How trustworthy the row count of a table read is.
-///
-/// The count used to be a boolean ("the host asked for it" / "the host did
-/// not"), which cannot say *how* the number was obtained. A driver that can
-/// only offer a catalog estimate and a driver that cannot count at all are
-/// both "no exact count", and the UI has to render them differently: one
-/// shows "≈ 1.2M rows", the other shows "row count unavailable".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CountStrategy {
-    /// `SELECT COUNT(*)` is trustworthy and cheap enough.
-    Exact,
-    /// Only an estimate is available (a catalog statistic, say); the UI has
-    /// to present it as "about N rows".
-    Estimated,
-    /// No row count at all.
-    Unsupported,
-}
+pub use datazen_sql::table_read::CountStrategy;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
