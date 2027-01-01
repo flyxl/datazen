@@ -26,7 +26,7 @@ const session = {
 };
 const wirePage = '{"rows":[[9223372036854775807],[null]]}';
 const wireQuery =
-  '{"output":{"kind":"rows","statementIndex":0,"rows":[[9223372036854775807],[null]]}}';
+  '{"output":{"kind":"rows","statementIndex":0,"columns":[{"name":"value","dataType":"BIGINT","nullable":true}],"rows":[[9223372036854775807],[null]]}}';
 const wireRead =
   '{"context":{"dbSessionId":"session-a","connectionId":"profile-a"},"filters":[{"value":9223372036854775807}]}';
 

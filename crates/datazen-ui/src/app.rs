@@ -51,6 +51,8 @@ mod query_shortcuts;
 mod web_backend;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_inventory;
+#[cfg(any(target_arch = "wasm32", test))]
+mod web_query;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "app/web_backend/tables.rs"]
 mod web_table_wire_tests;

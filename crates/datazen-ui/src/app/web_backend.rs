@@ -10,19 +10,17 @@ use datazen_ui_api::{
     NativeQueryDatabase, NativeQueryPage, NativeStructureTarget, QueryExecutionStats, TablePage,
 };
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
-use serde::Deserialize;
-use serde_json::Value;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::AppState;
 use super::web_inventory::InventoryRequest;
+use super::web_query::{collect_query_chunks, INVALID_RESULT};
 
 mod tables;
 use tables::{Read, TableSession, display_cell};
 
 const UNAVAILABLE: &str = "This operation is unavailable in Rune Web.";
-const INVALID_RESULT: &str = "The server returned an invalid query result.";
 
 #[derive(Default)]
 struct Mailbox {
@@ -642,30 +640,6 @@ fn connection_profiles(reply: JsValue) -> Result<Vec<ConnectionProfile>, String>
         .collect()
 }
 
-#[derive(Deserialize)]
-struct Column {
-    name: String,
-    #[serde(rename = "dataType")]
-    data_type: String,
-}
-
-#[derive(Deserialize)]
-struct Chunk {
-    output: StatementOutput,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StatementOutput {
-    statement_index: u32,
-    #[serde(default)]
-    columns: Vec<Column>,
-    #[serde(default)]
-    rows: Vec<Vec<Value>>,
-    #[serde(default)]
-    truncated: bool,
-}
-
 fn query_field(reply: &JsValue, field: &str) -> Result<JsValue, String> {
     Reflect::get(reply, &field.into()).map_err(|_| INVALID_RESULT.into())
 }
@@ -687,37 +661,19 @@ fn decode_query(reply: JsValue) -> Result<(NativeQueryPage, QueryExecutionStats)
     }
     let limit = query_counter(&reply, "limit")?;
     let elapsed_ms = u64::from(query_counter(&reply, "elapsedMs")?);
-    let mut truncated = query_field(&reply, "truncated")?
+    let truncated = query_field(&reply, "truncated")?
         .as_bool()
         .ok_or(INVALID_RESULT)?;
-    let mut columns = Vec::new();
-    let mut rows = Vec::new();
-    for chunk in chunks.iter() {
-        let bytes = chunk.dyn_into::<Uint8Array>().map_err(|_| INVALID_RESULT)?;
-        let chunk: Chunk = serde_json::from_slice(&bytes.to_vec()).map_err(|_| INVALID_RESULT)?;
-        let output = chunk.output;
-        if output.statement_index != 0 {
-            return Err("Rune Web displays one SQL statement at a time.".into());
-        }
-        if !output.columns.is_empty() {
-            columns = output.columns;
-        }
-        let remaining = (limit as usize).saturating_sub(rows.len());
-        truncated |= output.truncated || output.rows.len() > remaining;
-        rows.extend(output.rows.into_iter().take(remaining));
-    }
-    if columns.is_empty() {
-        // Legacy providers can publish rows without a typed result header.
-        columns = (0..rows.first().map_or(0, Vec::len))
-            .map(|index| Column {
-                name: format!("Column {}", index + 1),
-                data_type: String::new(),
-            })
-            .collect();
-    }
-    if rows.iter().any(|row| row.len() != columns.len()) {
-        return Err(INVALID_RESULT.into());
-    }
+    let (columns, rows, truncated) = collect_query_chunks(
+        chunks.iter().map(|chunk| {
+            chunk
+                .dyn_into::<Uint8Array>()
+                .map(|bytes| bytes.to_vec())
+                .map_err(|_| INVALID_RESULT.to_owned())
+        }),
+        limit,
+        truncated,
+    )?;
     let total_rows = u32::try_from(rows.len()).map_err(|_| INVALID_RESULT)?;
     let rows = rows
         .into_iter()
