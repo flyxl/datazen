@@ -137,7 +137,7 @@ fn async_create_finishes_only_on_matching_real_receipt_and_blocks_duplicate_save
         request_id,
         result: Err("Delayed".into()),
     });
-    assert_eq!(state.connection_save_pending, Some(retry));
+    assert_eq!(state.connection_save, ConnectionSaveState::Pending(retry));
     state.deliver_host_job(AdapterDelivery::ConnectionSaved {
         request_id: retry,
         result: Ok(()),
@@ -165,7 +165,7 @@ fn late_create_does_not_clear_reopened_draft_or_create_demo_profile() {
     });
     assert!(state.connection_dialog_open);
     assert_eq!(state.connection_name.text, "Current");
-    assert_eq!(state.connection_save_pending, Some(current));
+    assert_eq!(state.connection_save, ConnectionSaveState::Pending(current));
     assert_eq!(port.0.borrow().refresh, 1);
     assert!(state.workspace.connections().is_empty());
 }
@@ -238,4 +238,33 @@ fn late_driver_catalog_respects_a_user_entered_port_and_uses_separate_default_fi
     assert_eq!(state.connection_engine.text, DEFAULT_ENGINE);
     assert_eq!(state.connection_address.text, LOOPBACK);
     assert_eq!(state.connection_port.text, "5432");
+}
+
+#[test]
+fn unknown_create_response_refreshes_but_never_submits_again_from_that_dialog() {
+    let (mut state, port) = state();
+    fill_form(&mut state, "Maybe saved");
+    state.save_connection_form();
+    let request_id = port.0.borrow().save[0];
+    state.deliver_host_job(AdapterDelivery::ConnectionSaveUnconfirmed { request_id });
+    assert_eq!(state.connection_save, ConnectionSaveState::Unconfirmed);
+    assert!(state.connection_error.is_some());
+    assert!(state.connection_password.text.is_empty());
+    assert!(state.connection_dialog_open);
+    assert_eq!(port.0.borrow().refresh, 1);
+    state.save_connection_form();
+    state.save_connection_form();
+    assert_eq!(&port.0.borrow().save[..], &[request_id]);
+    assert!(state.workspace.connections().is_empty());
+
+    // Closing and deliberately opening another draft releases the old modal;
+    // a late unknown receipt can refresh inventory but cannot block the new one.
+    state.close_connection_dialog();
+    fill_form(&mut state, "Different draft");
+    state.save_connection_form();
+    let next = port.0.borrow().save[1];
+    state.deliver_host_job(AdapterDelivery::ConnectionSaveUnconfirmed { request_id });
+    assert_eq!(state.connection_save, ConnectionSaveState::Pending(next));
+    assert_eq!(state.connection_name.text, "Different draft");
+    assert_eq!(port.0.borrow().refresh, 2);
 }

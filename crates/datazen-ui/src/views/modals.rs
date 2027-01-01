@@ -8,6 +8,7 @@ use crate::components::connection::{
 };
 use crate::ui::prelude::*;
 
+use crate::connections_io_state::ConnectionSaveState;
 use crate::state_def::AppState;
 use crate::ui::dialog::Dialog;
 use rune::tok::{self, type_};
@@ -431,25 +432,34 @@ fn connection_dialog(
         .footer_pad((24.0, 12.0))
         .footer_height(62.0)
         .sidebar(connection_type_sidebar(state, theme, dark))
-        .child(if state.connection_save_pending.is_some() {
-            text(t("common.loading")).key("connection-save-pending")
-        } else {
-            connections::connection_form_fields(state, theme, dark, overlays)
+        .child(match state.connection_save {
+            ConnectionSaveState::Pending(_) => text(t("common.loading")).key("connection-save-pending"),
+            ConnectionSaveState::Unconfirmed => text(t("newConn.saveUnconfirmed"))
+                .key("connection-save-unconfirmed")
+                .wrap(),
+            ConnectionSaveState::Idle => connections::connection_form_fields(state, theme, dark, overlays),
         })
         .footer(
             button::extra_large(t("newConn.testConnection"), ButtonVariant::Neutral)
-                .disabled(state.connection_save_pending.is_some())
+                .disabled(!state.connection_save.can_submit())
                 .on_press(AppState::test_connection_form)
                 .build_keyed(kit(dark), "connection-test"),
         )
         .footer(
-            button::extra_large(t("common.cancel"), ButtonVariant::Neutral)
+            button::extra_large(
+                t(if state.connection_save == ConnectionSaveState::Unconfirmed {
+                    "common.close"
+                } else {
+                    "common.cancel"
+                }),
+                ButtonVariant::Neutral,
+            )
                 .on_press(AppState::close_connection_dialog_tx)
                 .build_keyed(kit(dark), "dialog-cancel"),
         )
         .footer(
             button::extra_large(t("common.save"), ButtonVariant::Contrast)
-                .disabled(state.connection_save_pending.is_some())
+                .disabled(!state.connection_save.can_submit())
                 .on_press(AppState::save_connection_form_tx)
                 .build_keyed(kit(dark), "connection-save"),
         )

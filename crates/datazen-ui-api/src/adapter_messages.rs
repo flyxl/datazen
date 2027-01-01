@@ -501,6 +501,7 @@ pub enum AdapterDelivery {
         request_id: u64,
         result: Result<(), String>,
     },
+    ConnectionSaveUnconfirmed { request_id: u64 },
     ConnectionRenameLoaded {
         request_id: u64,
         id: String,

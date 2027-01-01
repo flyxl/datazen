@@ -296,7 +296,7 @@ crate::state_macros::state_with_defaults! {
         /// at the top instead of at the offset it had before it closed.
         pub connection_dialog_epoch: u64,
         pub(crate) connection_mutation_id: u64,
-        pub(crate) connection_save_pending: Option<u64>,
+        pub(crate) connection_save: crate::connections_io_state::ConnectionSaveState,
         /// The import dialog (the React share dialog's import mode) is open.
         pub import_dialog_open: bool,
         pub(crate) navigator_connection_export: crate::views::navigator::connection_export_live::Slot,

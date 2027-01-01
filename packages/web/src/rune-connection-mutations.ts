@@ -22,7 +22,7 @@ export async function listConnectionDrivers(client: BackendClient) {
   }
 }
 
-export async function createConnection(client: BackendClient, argument: unknown): Promise<boolean> {
+export async function createConnection(client: BackendClient, argument: unknown): Promise<true | null> {
   if (!Array.isArray(argument) || argument.length !== 7) throw invalid();
   const [name, driverId, host, port, username, password, database] = argument;
   if (
@@ -42,9 +42,21 @@ export async function createConnection(client: BackendClient, argument: unknown)
     publicOptions: { host, ...(port === null ? {} : { port }), ...(username ? { username } : {}) },
     ...(password ? { credentials: { password } } : {}),
   };
+  // A failed ticket request cannot have submitted the profile. Only the
+  // actual create call has an outcome that may require reconciliation.
   const token = await client.issueSubmissionToken('createProfile', null);
-  const created = await client.createConnection(draft, token);
-  return created.enabled && created.driverId === driverId && created.name === name;
+  try {
+    const created = await client.createConnection(draft, token);
+    return created.enabled && created.driverId === driverId && created.name === name ? true : null;
+  } catch (error) {
+    if (
+      !(error instanceof ApiError) ||
+      ['ServiceUnavailable', 'OutcomeUnknown', 'IdempotencyExpired', 'RollbackFailed', 'CleanupFailed'].includes(error.code)
+    )
+      return null;
+    // Explicit authorization, argument, revision, etc. refusals remain errors.
+    throw error;
+  }
 }
 
 export async function loadConnectionRename(client: BackendClient, argument: unknown) {

@@ -180,6 +180,9 @@ impl AppState {
             AdapterDelivery::ConnectionSaved { request_id, result } => {
                 self.complete_connection_save(request_id, result);
             }
+            AdapterDelivery::ConnectionSaveUnconfirmed { request_id } => {
+                self.complete_connection_save_unconfirmed(request_id);
+            }
             AdapterDelivery::ConnectionRenameLoaded {
                 request_id,
                 id,

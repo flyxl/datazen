@@ -38,6 +38,22 @@ pub(crate) struct ConnectionEdit {
     ring: bool,
 }
 
+/// One dialog owns its create request. An unknown response is deliberately
+/// distinct from a rejected write: the same modal cannot blindly submit again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ConnectionSaveState {
+    #[default]
+    Idle,
+    Pending(u64),
+    Unconfirmed,
+}
+
+impl ConnectionSaveState {
+    pub(crate) fn can_submit(self) -> bool {
+        self == Self::Idle
+    }
+}
+
 pub(crate) struct ConnectionRename {
     id: String,
     request_id: u64,
@@ -291,7 +307,7 @@ impl AppState {
             return;
         }
         self.connection_dialog_open = true;
-        self.connection_save_pending = None;
+        self.connection_save = ConnectionSaveState::Idle;
         if self.desktop.supports_native_saved_ssh() {
             if let Ok(rows) = self.desktop.native_saved_tunnel_summaries() {
                 self.connection_ssh_preset.load_presets(rows);
@@ -321,7 +337,7 @@ impl AppState {
 
     pub fn close_connection_dialog(&mut self) {
         self.connection_dialog_open = false;
-        self.connection_save_pending = None;
+        self.connection_save = ConnectionSaveState::Idle;
         self.kv_draft = KvDraft::default();
         self.connection_ssh_preset = Default::default();
         if let Some(edit) = self.connection_edit.take() {
@@ -355,7 +371,7 @@ impl AppState {
     }
 
     pub(crate) fn select_connection_form_engine(&mut self, engine: &str) {
-        if self.connection_save_pending.is_some() || self.connection_engine.text == engine {
+        if !self.connection_save.can_submit() || self.connection_engine.text == engine {
             return;
         }
         self.invalidate_connection_probe();
@@ -479,7 +495,7 @@ impl AppState {
     }
 
     pub(crate) fn test_connection_form(&mut self) {
-        if !self.connection_dialog_open || self.connection_save_pending.is_some() {
+        if !self.connection_dialog_open || !self.connection_save.can_submit() {
             return;
         }
         let engine = self.connection_engine.text.trim().to_owned();
@@ -562,7 +578,7 @@ impl AppState {
     }
 
     pub fn save_connection_form(&mut self) {
-        if self.connection_save_pending.is_some() {
+        if !self.connection_save.can_submit() {
             return;
         }
         // The linked engine list is a whitelist, not a mode signal.
@@ -642,7 +658,7 @@ impl AppState {
             match self.desktop.start_connection_save(request_id, &draft) {
                 ConnectionMutationStart::Complete(result) => result,
                 ConnectionMutationStart::Pending => {
-                    self.connection_save_pending = Some(request_id);
+                    self.connection_save = ConnectionSaveState::Pending(request_id);
                     return;
                 }
             }
@@ -668,18 +684,34 @@ impl AppState {
 
     pub(crate) fn complete_connection_save(&mut self, request_id: u64, result: Result<(), String>) {
         if !self.connection_dialog_open
-            || self.connection_save_pending != Some(request_id)
+            || self.connection_save != ConnectionSaveState::Pending(request_id)
         {
             if result.is_ok() {
                 self.refresh_connections_after_mutation();
             }
             return;
         }
-        self.connection_save_pending = None;
+        self.connection_save = ConnectionSaveState::Idle;
         match result {
             Ok(()) => self.finish_connection_save(true, None, false),
             Err(error) => self.connection_error = Some(error),
         }
+    }
+
+    pub(crate) fn complete_connection_save_unconfirmed(&mut self, request_id: u64) {
+        if self.connection_dialog_open
+            && self.connection_save == ConnectionSaveState::Pending(request_id)
+        {
+            self.connection_save = ConnectionSaveState::Unconfirmed;
+            self.connection_password = TextEdit::new("");
+            self.connection_error = Some(crate::i18n::with_language(
+                self.builtin_language(),
+                || crate::i18n::t("newConn.saveUnconfirmed").to_owned(),
+            ));
+        }
+        // A write may already have landed. Refresh actual profiles rather than
+        // creating a second token, or deducing identity from a display name.
+        self.refresh_connections_after_mutation();
     }
 
     fn finish_connection_save(

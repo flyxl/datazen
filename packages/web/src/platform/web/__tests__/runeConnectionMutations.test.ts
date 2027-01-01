@@ -14,7 +14,7 @@ const profile = {
   publicOptions: { host: 'fixture.local', port: 5432, username: 'fixture' },
 };
 
-function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision') {
+function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision' | 'lost-create-response' | 'lost-mint-response' | 'contradictory') {
   const calls: { method?: string; path: string; body: unknown }[] = [];
   const fail = (code: string, status: number) =>
     Response.json({ code, message: 'private diagnosis' }, { status });
@@ -28,12 +28,16 @@ function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision') {
     }
     if (path === '/connection-drivers')
       return failure === 'viewer' ? fail('PermissionDenied', 403) : Response.json({ postgresql: 5432 });
-    if (path === '/submission-tokens')
+    if (path === '/submission-tokens') {
+      if (failure === 'lost-mint-response') throw new Error('transport interrupted before create');
       return Response.json({ idempotencyKey: 'real-ticket' });
-    if (path === '/connections' && init?.method === 'POST')
+    }
+    if (path === '/connections' && init?.method === 'POST') {
+      if (failure === 'lost-create-response') throw new Error('transport interrupted after create');
       return failure === 'create'
         ? fail('PermissionDenied', 403)
-        : Response.json({ ...profile, name: 'New' }, { status: 201 });
+        : Response.json({ ...profile, name: 'New', enabled: failure !== 'contradictory' }, { status: 201 });
+    }
     if (path === '/connections')
       return Response.json([{ ...profile, configRevision: failure === 'revision' ? '9007199254740993' : '22' }]);
     if (path === '/connections/profile-a')
@@ -85,6 +89,20 @@ describe('Rune Web real profile mutations', () => {
     await expect(dispatch('createConnection', ['New', 'postgresql', 'fixture.local', null, '', '', ''])).rejects.toThrow('PermissionDenied');
     expect(calls).toHaveLength(2);
     expect(calls[1].body).not.toHaveProperty('credentials');
+  });
+
+  it('distinguishes unknown submitted outcomes from a failure to obtain a ticket', async () => {
+    const draft = ['New', 'postgresql', 'fixture.local', 5432, '', '', ''];
+    for (const failure of ['lost-create-response', 'contradictory'] as const) {
+      const { dispatch, calls } = setup(failure);
+      expect(await dispatch('createConnection', draft)).toBeNull();
+      expect(calls.filter(call => call.path === '/connections' && call.method === 'POST')).toHaveLength(1);
+      expect(calls).toHaveLength(2);
+    }
+    const beforeSubmit = setup('lost-mint-response');
+    await expect(beforeSubmit.dispatch('createConnection', draft)).rejects.toThrow('ServiceUnavailable');
+    expect(beforeSubmit.calls).toHaveLength(1);
+    expect(beforeSubmit.calls[0].path).toBe('/submission-tokens');
   });
 
   it('loads only the redacted name/revision and uses a target-specific rename ticket and CAS', async () => {

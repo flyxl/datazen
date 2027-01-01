@@ -285,9 +285,13 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
             argument.push(&value);
         }
         self.enqueue_value("createConnection", argument.into(), move |result| {
-            Some(AdapterDelivery::ConnectionSaved {
-                request_id,
-                result: result.and_then(confirmed),
+            Some(match result {
+                Ok(reply) if reply.as_bool() == Some(true) => AdapterDelivery::ConnectionSaved {
+                    request_id,
+                    result: Ok(()),
+                },
+                Ok(_) => AdapterDelivery::ConnectionSaveUnconfirmed { request_id },
+                Err(error) => AdapterDelivery::ConnectionSaved { request_id, result: Err(error) },
             })
         });
         ConnectionMutationStart::Pending

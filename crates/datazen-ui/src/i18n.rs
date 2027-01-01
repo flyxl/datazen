@@ -142,6 +142,10 @@ fn local_labels(key: &str) -> Option<Labels> {
             "无法通过隧道加载数据库目录。",
             "The database catalog could not be loaded through the tunnel.",
         ),
+        "newConn.saveUnconfirmed" => (
+            "无法确认连接是否已保存。请关闭此对话框并核对已刷新的连接列表后，再决定是否新建。",
+            "Could not confirm whether the connection was saved. Close this dialog and check the refreshed connection list before creating another.",
+        ),
         "detail.binaryByteCount" => ("{count} 字节", "{count} bytes"),
         "detail.binaryFileDurabilityUnknown" => (
             "无法确认保存结果。重试前请检查所选位置。",
