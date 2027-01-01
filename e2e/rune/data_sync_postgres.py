@@ -118,6 +118,10 @@ class PostgresDataSyncJourneys(native.NativeJourneys):
             snap=snap,
         )
 
+    def test_postgres_schema_diff_explicit_namespace_review_then_deploy(self):
+        from schema_diff_postgres import verify_explicit_schema_plan_and_deploy
+        verify_explicit_schema_plan_and_deploy(self, POSTGRES_CONFIG, THEME)
+
     def test_postgres_objects_reports_scoped_unmapped_and_disabled_without_writes(self):
         source, target, table = self.fixture_pair()
         tag = uuid.uuid4().hex[:10]
