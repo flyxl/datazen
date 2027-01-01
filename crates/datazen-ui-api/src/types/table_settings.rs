@@ -160,5 +160,32 @@ pub const DEFAULT_GRID_ROW_NUMBERS: bool = true;
 /// pre-setting behaviour. On, they appear only while the grid is hovered.
 pub const DEFAULT_GRID_AUTO_HIDE_SCROLLBAR: bool = false;
 
+/// A single authoritative read of table-read and grid-display preferences.
+/// It is a process-local projection, not a second persisted settings document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableDataPreferences {
+    pub row_count_mode: RowCountMode,
+    pub row_count_estimate_threshold: u64,
+    pub default_table_sort: DefaultTableSort,
+    pub grid_density: GridDensity,
+    pub grid_alternating_rows: bool,
+    pub grid_row_numbers: bool,
+    pub grid_auto_hide_scrollbar: bool,
+}
+
+impl Default for TableDataPreferences {
+    fn default() -> Self {
+        Self {
+            row_count_mode: DEFAULT_ROW_COUNT_MODE,
+            row_count_estimate_threshold: DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
+            default_table_sort: DEFAULT_TABLE_SORT,
+            grid_density: DEFAULT_GRID_DENSITY,
+            grid_alternating_rows: DEFAULT_GRID_ALTERNATING_ROWS,
+            grid_row_numbers: DEFAULT_GRID_ROW_NUMBERS,
+            grid_auto_hide_scrollbar: DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

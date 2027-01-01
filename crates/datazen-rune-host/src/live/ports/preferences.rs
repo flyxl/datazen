@@ -417,6 +417,17 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         self.reset_owned_shortcuts()
     }
 
+    fn read_native_table_data_preferences(
+        &self,
+    ) -> Option<Result<datazen_ui_api::types::TableDataPreferences, String>> {
+        Some(
+            self.settings_document
+                .lock()
+                .map(|cache| crate::live::preferences::table_data_snapshot(&cache))
+                .map_err(|_| "Could not read the row count mode.".to_owned()),
+        )
+    }
+
     fn read_native_default_table_sort(&self) -> Result<datazen_ui_api::DefaultTableSort, String> {
         let settings = self
             .settings_document
@@ -479,13 +490,13 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         read_native_auto_chart_on_query, write_native_auto_chart_on_query: bool, as_bool,
             "autoChartOnQuery", false, "the automatic chart setting";
         read_native_grid_alternating_rows, write_native_grid_alternating_rows: bool, as_bool,
-            "gridAlternatingRows", true, "alternating row backgrounds";
+            crate::live::preferences::GRID_ALTERNATING_ROWS, datazen_ui_api::types::DEFAULT_GRID_ALTERNATING_ROWS, "alternating row backgrounds";
         read_native_grid_row_numbers, write_native_grid_row_numbers: bool, as_bool,
-            "gridRowNumbers", datazen_ui_api::types::DEFAULT_GRID_ROW_NUMBERS, "the grid row numbers setting";
+            crate::live::preferences::GRID_ROW_NUMBERS, datazen_ui_api::types::DEFAULT_GRID_ROW_NUMBERS, "the grid row numbers setting";
         read_native_grid_auto_hide_scrollbar, write_native_grid_auto_hide_scrollbar: bool, as_bool,
-            "gridAutoHideScrollbar", datazen_ui_api::types::DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, "the grid scrollbar setting";
+            crate::live::preferences::GRID_AUTO_HIDE_SCROLLBAR, datazen_ui_api::types::DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, "the grid scrollbar setting";
         read_native_row_count_estimate_threshold, write_native_row_count_estimate_threshold: u64, as_u64,
-            "rowCountEstimateThreshold", datazen_ui_api::types::DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, "the row count estimate threshold";
+            crate::live::preferences::ROW_COUNT_ESTIMATE_THRESHOLD, datazen_ui_api::types::DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, "the row count estimate threshold";
     }
 
     fn native_fk_prediction(&self) -> Option<datazen_ui_api::NativeFkPrediction> {
@@ -526,11 +537,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
             .settings_document
             .lock()
             .map_err(|_| "Could not read the grid density setting.".to_owned())?;
-        Ok(cache
-            .get("gridDensity")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::types::GridDensity::from_wire)
-            .unwrap_or(datazen_ui_api::types::DEFAULT_GRID_DENSITY))
+        Ok(crate::live::preferences::effective_grid_density(&cache))
     }
 
     fn write_native_grid_density(
@@ -538,7 +545,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         density: datazen_ui_api::types::GridDensity,
     ) -> Result<(), String> {
         self.save_preference(
-            "gridDensity",
+            crate::live::preferences::GRID_DENSITY,
             serde_json::json!(density.as_str()),
             "Could not save the grid density setting.",
         )

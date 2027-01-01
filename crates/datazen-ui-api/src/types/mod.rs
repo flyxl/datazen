@@ -213,7 +213,7 @@ pub use crate::types::client_settings::{
 // ── Re-export group: frontend `types/settings.ts` (the table-read trio) ─────
 
 pub use crate::types::table_settings::{
-    DefaultTableSort, GridDensity, RowCountMode, DEFAULT_GRID_ALTERNATING_ROWS,
+    DefaultTableSort, GridDensity, RowCountMode, TableDataPreferences, DEFAULT_GRID_ALTERNATING_ROWS,
     DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS,
     DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD, DEFAULT_ROW_COUNT_MODE, DEFAULT_TABLE_SORT,
 };

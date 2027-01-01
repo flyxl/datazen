@@ -55,11 +55,9 @@ use crate::i18n::t;
 
 use crate::ui::select::Select;
 use crate::views::settings::settings_ui::{setting_row, toggle_row, ToggleRow as ToggleRowSpec};
-pub use datazen_ui_api::types::{DefaultTableSort, GridDensity};
-use datazen_ui_api::types::{
-    RowCountMode, DEFAULT_GRID_ALTERNATING_ROWS, DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
-    DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS, DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
-    DEFAULT_ROW_COUNT_MODE, DEFAULT_TABLE_SORT,
+use datazen_ui_api::types::RowCountMode;
+pub use datazen_ui_api::types::{
+    DefaultTableSort, GridDensity, TableDataPreferences as TableDataSettings,
 };
 
 /// `isRowCountMode` (the count-strategy enum's own vocabulary).
@@ -90,20 +88,6 @@ crate::ui::select::select_slot! {
         GridDensity,
     }
     on TableDataSettingsState;
-}
-
-crate::state_macros::state_with_defaults! {
-    /// The section's settings mirror (the store fields it renders).
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct TableDataSettings {
-        pub row_count_mode: RowCountMode = DEFAULT_ROW_COUNT_MODE,
-        pub row_count_estimate_threshold: u64 = DEFAULT_ROW_COUNT_ESTIMATE_THRESHOLD,
-        pub default_table_sort: DefaultTableSort = DEFAULT_TABLE_SORT,
-        pub grid_density: GridDensity = DEFAULT_GRID_DENSITY,
-        pub grid_alternating_rows: bool = DEFAULT_GRID_ALTERNATING_ROWS,
-        pub grid_row_numbers: bool = DEFAULT_GRID_ROW_NUMBERS,
-        pub grid_auto_hide_scrollbar: bool = DEFAULT_GRID_AUTO_HIDE_SCROLLBAR,
-    }
 }
 
 /// The `updateSettings` payloads (the T390 `SettingsField` shape).
@@ -155,7 +139,7 @@ impl std::fmt::Debug for TableDataSettingsState {
 impl TableDataSettingsState {
     pub fn new(settings: &TableDataSettings) -> Self {
         Self {
-            settings: settings.clone(),
+            settings: *settings,
             threshold_edit: TextEdit::new(settings.row_count_estimate_threshold.to_string()),
             open_select: None,
         }
@@ -163,7 +147,7 @@ impl TableDataSettingsState {
 
     /// The store's next read (the settings prop's flow-back).
     pub fn resync(&mut self, settings: &TableDataSettings) {
-        self.settings = settings.clone();
+        self.settings = *settings;
         self.threshold_edit = TextEdit::new(settings.row_count_estimate_threshold.to_string());
     }
 
@@ -172,7 +156,7 @@ impl TableDataSettingsState {
     /// full resync after each digit would replace `"26"` with the persisted
     /// `"2"` before the next digit lands.
     pub fn resync_settings_preserving_threshold_draft(&mut self, settings: &TableDataSettings) {
-        self.settings = settings.clone();
+        self.settings = *settings;
     }
 
     /// Whether the threshold row renders (the `auto`-only rule: the

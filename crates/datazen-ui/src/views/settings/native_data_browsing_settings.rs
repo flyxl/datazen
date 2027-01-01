@@ -20,6 +20,9 @@ use crate::views::settings::value_presentation_settings_section::{
 };
 
 fn read_table_data(state: &AppState) -> Result<TableDataSettings, String> {
+    if let Some(snapshot) = state.desktop.read_native_table_data_preferences() {
+        return snapshot;
+    }
     let row_count_mode = state.desktop.read_native_row_count_mode()?;
     let default_table_sort = state.desktop.read_native_default_table_sort()?;
     let grid_density = state.desktop.read_native_grid_density()?;

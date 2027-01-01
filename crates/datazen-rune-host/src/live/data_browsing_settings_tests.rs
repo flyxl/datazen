@@ -334,3 +334,91 @@ fn scalar_preferences_keep_their_keys_defaults_and_last_committed_values() {
         false
     );
 }
+
+#[test]
+fn table_data_projection_matches_every_scalar_read_and_does_not_write() {
+    use datazen_ui_api::types::{
+        DefaultTableSort, GridDensity, RowCountMode, TableDataPreferences,
+    };
+
+    fn scalars(host: &LiveAdapter) -> TableDataPreferences {
+        TableDataPreferences {
+            row_count_mode: host.read_native_row_count_mode().unwrap(),
+            row_count_estimate_threshold: host.read_native_row_count_estimate_threshold().unwrap(),
+            default_table_sort: host.read_native_default_table_sort().unwrap(),
+            grid_density: host.read_native_grid_density().unwrap(),
+            grid_alternating_rows: host.read_native_grid_alternating_rows().unwrap(),
+            grid_row_numbers: host.read_native_grid_row_numbers().unwrap(),
+            grid_auto_hide_scrollbar: host.read_native_grid_auto_hide_scrollbar().unwrap(),
+        }
+    }
+
+    let nondefault = TableDataPreferences {
+        row_count_mode: RowCountMode::None,
+        row_count_estimate_threshold: 0,
+        default_table_sort: DefaultTableSort::PrimaryKeyDesc,
+        grid_density: GridDensity::Compact,
+        grid_alternating_rows: false,
+        grid_row_numbers: false,
+        grid_auto_hide_scrollbar: true,
+    };
+    let fixtures = [
+        (
+            serde_json::json!({"future": 17}),
+            TableDataPreferences::default(),
+        ),
+        (
+            serde_json::json!({
+                "rowCountMode": "future-mode",
+                "rowCountEstimateThreshold": -42,
+                "defaultTableSort": [], "gridDensity": "future-density",
+                "gridAlternatingRows": "false", "gridRowNumbers": 0,
+                "gridAutoHideScrollbar": null, "future": {"keep": true}
+            }),
+            TableDataPreferences::default(),
+        ),
+        (
+            serde_json::json!({
+                "rowCountMode": "none", "rowCountEstimateThreshold": 0,
+                "defaultTableSort": "primaryKeyDesc", "gridDensity": "compact",
+                "gridAlternatingRows": false, "gridRowNumbers": false,
+                "gridAutoHideScrollbar": true, "future": {"keep": true}
+            }),
+            nondefault,
+        ),
+    ];
+    for (document, expected) in fixtures {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write_settings(dir.path(), &document);
+        let before = std::fs::read(&path).unwrap();
+        let mut host = adapter(dir.path());
+        assert_eq!(
+            host.read_native_table_data_preferences(),
+            Some(Ok(expected))
+        );
+        assert_eq!(scalars(&host), expected);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        host.write_native_grid_density(GridDensity::Relaxed)
+            .unwrap();
+        host.write_native_grid_row_numbers(!expected.grid_row_numbers)
+            .unwrap();
+        let updated = TableDataPreferences {
+            grid_density: GridDensity::Relaxed,
+            grid_row_numbers: !expected.grid_row_numbers,
+            ..expected
+        };
+        assert_eq!(host.read_native_table_data_preferences(), Some(Ok(updated)));
+        assert_eq!(scalars(&host), updated);
+        let saved = std::fs::read(&path).unwrap();
+        let stored: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(stored["future"], document["future"]);
+        drop(host);
+        let reopened = adapter(dir.path());
+        assert_eq!(
+            reopened.read_native_table_data_preferences(),
+            Some(Ok(updated))
+        );
+        assert_eq!(scalars(&reopened), updated);
+        assert_eq!(std::fs::read(&path).unwrap(), saved);
+    }
+}

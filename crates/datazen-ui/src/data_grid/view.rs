@@ -3,7 +3,10 @@ use std::borrow::Cow;
 
 use datazen_ui_api::{
     row_height_for_density,
-    types::{DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, DEFAULT_GRID_DENSITY, DEFAULT_GRID_ROW_NUMBERS},
+    types::{
+        DEFAULT_GRID_ALTERNATING_ROWS, DEFAULT_GRID_AUTO_HIDE_SCROLLBAR, DEFAULT_GRID_DENSITY,
+        DEFAULT_GRID_ROW_NUMBERS,
+    },
     NativeTableRowCount,
 };
 use rune::{el, GrowthSpec, LiveRegion, ScrollPos};
@@ -14,6 +17,8 @@ use crate::ui::toolbar::compact_button;
 
 use super::{field_filter, freeze, DataGrid, GUTTER_W, ROW_H};
 use crate::ui::scrollbars;
+#[cfg(test)]
+mod appearance_preferences_tests;
 mod cells;
 mod feedback;
 mod filters;
@@ -90,10 +95,37 @@ impl CellPaint {
         } else {
             ROW_H as i64
         };
-        let density = state
-            .desktop
-            .read_native_grid_density()
-            .unwrap_or(DEFAULT_GRID_DENSITY);
+        let (density, alternating_rows, show_row_numbers, auto_hide_scrollbars) =
+            match state
+                .desktop
+                .read_native_table_data_preferences()
+                .and_then(Result::ok)
+            {
+                Some(snapshot) => (
+                    snapshot.grid_density,
+                    snapshot.grid_alternating_rows,
+                    snapshot.grid_row_numbers,
+                    snapshot.grid_auto_hide_scrollbar,
+                ),
+                None => (
+                    state
+                        .desktop
+                        .read_native_grid_density()
+                        .unwrap_or(DEFAULT_GRID_DENSITY),
+                    state
+                        .desktop
+                        .read_native_grid_alternating_rows()
+                        .unwrap_or(DEFAULT_GRID_ALTERNATING_ROWS),
+                    state
+                        .desktop
+                        .read_native_grid_row_numbers()
+                        .unwrap_or(DEFAULT_GRID_ROW_NUMBERS),
+                    state
+                        .desktop
+                        .read_native_grid_auto_hide_scrollbar()
+                        .unwrap_or(DEFAULT_GRID_AUTO_HIDE_SCROLLBAR),
+                ),
+            };
         let row_height = row_height_for_density(base, density) as f32;
         // The host's currently opened profile, not a name from a row or
         // the fallback demo connection. Other drivers have their own type hints.
@@ -131,18 +163,9 @@ impl CellPaint {
             },
             table_viewport_width: None,
             time_display_current: slot == GridSlot::Table && state.time_display_paint_is_current(),
-            alternating_rows: state
-                .desktop
-                .read_native_grid_alternating_rows()
-                .unwrap_or(true),
-            show_row_numbers: state
-                .desktop
-                .read_native_grid_row_numbers()
-                .unwrap_or(DEFAULT_GRID_ROW_NUMBERS),
-            auto_hide_scrollbars: state
-                .desktop
-                .read_native_grid_auto_hide_scrollbar()
-                .unwrap_or(DEFAULT_GRID_AUTO_HIDE_SCROLLBAR),
+            alternating_rows,
+            show_row_numbers,
+            auto_hide_scrollbars,
             last_column_extra: 0.0,
             row_height,
         }

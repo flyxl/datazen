@@ -16,6 +16,15 @@ pub trait PreferencesPort {
         None
     }
 
+    /// Read all seven table-data preferences from one authoritative snapshot.
+    /// `None` keeps the existing individual port capabilities; an error must
+    /// not be interpreted as a successful settings read.
+    fn read_native_table_data_preferences(
+        &self,
+    ) -> Option<Result<types::TableDataPreferences, String>> {
+        None
+    }
+
     desktop_fallback! {
         None;
         /// Advertise only when the qualified read and paint path is implemented.
