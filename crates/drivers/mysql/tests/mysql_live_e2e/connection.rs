@@ -363,7 +363,7 @@ async fn mysql_native_connection_test_and_schema_listing_honor_account_and_catal
         out
     };
     assert!(matches!(driver.test_connection(&bad(&config)).await,
-       Err(DriverError::ConnectionFailed(detail)) if detail.contains("Access denied")));
+       Err(DriverError::AuthenticationFailed(detail)) if detail == "MySQL rejected the credentials."));
     let mut foreign = config.clone();
     foreign.database = Some(b.clone());
     assert!(matches!(driver.connect(&foreign).await,

@@ -729,7 +729,11 @@ fn apply_mysql_select_limit_plus_one_and_existing_limit() {
     );
     assert_eq!(
         apply_mysql_select_limit("SELECT * FROM t", Some(8)),
-        ("SELECT * FROM t LIMIT 9".into(), Some(8))
+        ("SELECT * FROM t\nLIMIT 9".into(), Some(8))
+    );
+    assert_eq!(
+        apply_mysql_select_limit("SELECT * FROM t -- keep this comment", Some(8)),
+        ("SELECT * FROM t -- keep this comment\nLIMIT 9".into(), Some(8))
     );
     assert_eq!(
         apply_mysql_select_limit("SELECT * FROM t LIMIT 2", Some(8)),
