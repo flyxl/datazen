@@ -93,6 +93,41 @@ class ObjectBrowserJourneys:
         ]
         self.assertTrue(any(database in label for label in labels), (database, labels))
 
+    def measured_object_browser_nav(self, steps, target, wheel_at, click_at):
+        """Reveal the same exact PG target by measuring its actual tree rect."""
+        view = "960x640"
+        def rectangles(snapshot):
+            def one(key):
+                matches = [node["rect"] for node in snapshot["elements"]
+                           if node.get("key") == key and not node.get("exiting")
+                           and min(node["rect"][2:]) > 0 and node.get("opacity", 0) > .95]
+                self.assertEqual(len(matches), 1, key)
+                return matches[0]
+            row = one(target)
+            clip = one("navigator-connections")
+            return row, clip
+
+        def revealed(row, clip):
+            return row[1] >= clip[1] and row[1] + row[3] <= clip[1] + clip[3]
+
+        # Fresh projection of the actual fixture; no fabricated node position
+        # and no SQL execution. The final journey still taps the same key.
+        observed = self.replay(steps, until=wheel_at - .1, theme=THEME,
+                               size=view, timeout=120)
+        row, clip = rectangles(observed)
+        if revealed(row, clip):
+            return [*steps, tap(click_at, target)]
+        delta = 0
+        for _ in range(3):
+            delta += round(clip[1] + clip[3] / 2 - row[1] - row[3] / 2)
+            wheel = {"t": wheel_at, "type": "wheel", "key": "navigator-connections", "dy": delta}
+            observed = self.replay([*steps, wheel], until=click_at - .05, theme=THEME,
+                                   size=view, timeout=120)
+            row, clip = rectangles(observed)
+            if revealed(row, clip):
+                return [*steps, wheel, tap(click_at, target)]
+        self.fail(f"The exact PG Navigator target {target} stayed outside the scroll viewport: {row} / {clip}")
+
     def run_postgres_object_browser(self, config):
         self.write_ui_settings()
         pg = DisposableSql("postgresql", config)
@@ -116,11 +151,11 @@ class ObjectBrowserJourneys:
             CREATE SEQUENCE {schema}.fixture_sequence START 34444;
             CREATE TYPE {schema}.fixture_enum AS ENUM ('fixture_enum_label');
         """)
-        steps = [tap(.5, "conn-open-e2e-tcp-sql"),
-                 {"t": 2.8, "type": "wheel", "key": "navigator-connections", "dy": -2500},
-                 tap(3.2, f"tree-table-{schema}_anchor"),
-                 tap(5.7, "content-toolbar-objects"), tap(6.8, "object-browser-item-0"),
-                 tap(8.3, "object-browser-item-1")]
+        steps = self.measured_object_browser_nav(
+            [tap(.5, "conn-open-e2e-tcp-sql")], f"tree-table-{schema}_anchor", 2.8, 3.2)
+        steps.extend([tap(5.7, "content-toolbar-objects"), tap(6.8, "object-browser-item-0"),
+                      tap(8.3, "object-browser-item-1")])
+        overload_steps = list(steps)
         checks = [(7.6, "function", "a_lookup", "34111"),
                   (9.1, "function", "a_lookup", "34222")]
         sequence_probe = self.replay(
@@ -187,7 +222,7 @@ class ObjectBrowserJourneys:
                 self.artifacts / f"native-postgres-objects-{THEME}-{size}.png"
                 if self.artifacts else None
             )
-            layout = self.replay(steps[:6], until=9.1, theme=THEME, size=size, snap=snapshot)
+            layout = self.replay(overload_steps, until=9.1, theme=THEME, size=size, snap=snapshot)
             viewport = tuple(int(part) for part in size.split("x"))
             self.assert_object_browser_layout(layout, viewport)
             if self.artifacts:
@@ -231,14 +266,11 @@ class ObjectBrowserJourneys:
         values = (f"SELECT {schema}.aaa_fixture_edit(1), "
                   f"{schema}.aaa_fixture_edit('other'::text);")
         self.write_ui_settings()
-        steps = [tap(.5, "conn-open-e2e-tcp-sql"),
-                 {"t": 2.7, "type": "wheel", "key": "navigator-connections", "dy": -2500},
-                 tap(3.1, f"tree-table-{schema}_anchor")]
+        steps = self.measured_object_browser_nav(
+            [tap(.5, "conn-open-e2e-tcp-sql")], f"tree-table-{schema}_anchor", 2.7, 3.1)
         if alternate:
-            steps.extend([
-                {"t": 3.6, "type": "wheel", "key": "navigator-connections", "dy": -230},
-                tap(4.1, f"tree-db-{target.database}"),
-            ])
+            steps = self.measured_object_browser_nav(
+                steps, f"tree-db-{target.database}", 3.6, 4.1)
         steps.extend([
             tap(4.6, "content-toolbar-objects"),
             tap(5.5, "object-browser-item-0"),
