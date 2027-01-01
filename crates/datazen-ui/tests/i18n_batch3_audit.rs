@@ -58,10 +58,6 @@ const VIEWS: &[(&str, &str)] = &[
         include_str!("../src/views/settings.rs"),
     ),
     (
-        "../views/query_favorites.rs",
-        include_str!("../src/views/query_favorites.rs"),
-    ),
-    (
         "../views/transfer_forms.rs",
         include_str!("../src/views/transfer_forms.rs"),
     ),
@@ -221,7 +217,6 @@ const PINNED: &[(&str, &str, usize)] = &[
     ("../views/transfer_forms.rs", "common.back", 1),
     ("../views/transfer_forms.rs", "common.stop", 1),
     ("../views/transfer_forms.rs", "export.export", 2),
-    ("../views/query_favorites.rs", "filter.view.rename", 1),
     ("../views/transfer_forms.rs", "import.import", 1),
     ("../views/transfer_forms.rs", "onboarding.common.finish", 1),
     ("../views/transfer_forms.rs", "sync.next", 1),

@@ -634,104 +634,105 @@ fn the_referenced_by_list_opens_the_referencing_table_filtered() {
     );
 }
 
-/// A host adapter that owns the favorites store (T6).
-
 #[test]
-fn the_favorites_panel_saves_opens_renames_and_deletes() {
+fn the_mounted_query_library_saves_opens_and_deletes() {
     use datazen_ui_api::WorkspaceApi;
 
-    // Mount the legacy panel directly. Settings now uses the shared section router.
-    fn panel(state: &AppState, cx: &mut rune::Cx<AppState>) -> rune::El {
-        if state.active == Section::Settings {
-            return datazen_ui::test_support::favorites_section(
-                state,
-                rune::tok::theme(true),
-                true,
-            );
-        }
-        view(state, cx)
+    fn tap(rt: &mut Runtime<AppState>, key: &str) {
+        rt.settle_all();
+        rt.frame(0.0);
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is mounted"));
+        rt.pointer_move(x, y);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.settle_all();
+        rt.frame(0.0);
     }
-    let mut runtime = Runtime::new(
-        AppState::default(),
-        panel,
-        (1440.0, 900.0),
-        Env {
-            system_dark: true,
-            scale: 1.0,
-        },
-    );
-    runtime.frame(0.0);
-    let (x, y) = runtime.find("rail-settings").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    assert!(runtime.find("settings-favorites").is_some());
-    assert!(runtime.find("favorite-empty").is_some(), "no favorites yet");
-    runtime.state.favorite_title = rune::TextEdit::new("top");
-    let (x, y) = runtime.find("favorite-save").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
+    fn save(rt: &mut Runtime<AppState>, title: &str) {
+        tap(rt, "editor-favorite-button");
+        assert!(rt.find("query-favorite-dialog").is_some());
+        tap(rt, "query-favorite-title-input");
+        rt.paste(title);
+        rt.frame(0.0);
+        tap(rt, "query-favorite-save");
+    }
+    let mut rt = runtime();
+    rt.on_key = Some(datazen_ui::app_key);
+    rt.poll = Some(datazen_ui::app_poll);
+    rt.state.workspace.connect("local").unwrap();
+    let first = rt.state.open_query_tab("Draft").unwrap();
+    let sql = "SELECT * FROM users";
+    rt.state.sql = sql_editor::SqlEditor::from_doc(sql);
+    rt.frame(0.0);
+    tap(&mut rt, "query-library-favorites-toggle");
+    assert!(rt.find("query-favorites-empty").is_some());
     assert!(
-        runtime.find("favorite-error").is_some(),
-        "the demo world refuses honestly"
+        rt.find("editor-favorite-button").is_none(),
+        "demo has no real favorites writer"
     );
 
-    // The host's store answers: the current query saves under the title.
-    runtime.state.desktop = Box::new(FavoritesHostAdapter {
+    // A connected adapter may decline the port. The real Star's review
+    // reports that refusal and must never manufacture an in-memory favorite.
+    rt.state.desktop_connection = Some("local".into());
+    rt.state.desktop_catalog = Some(rt.state.workspace.catalog());
+    rt.state.navigator_value_search_session_generation = Some(7);
+    rt.invalidate();
+    rt.frame(0.0);
+    save(&mut rt, "unavailable");
+    assert!(rt.find("query-favorite-save-error").is_some());
+    assert!(rt.state.host_favorites().is_empty());
+    tap(&mut rt, "query-favorite-cancel");
+    assert!(rt.find("query-favorite-dialog").is_none());
+
+    // Exercise the real toolbar and Query Library against an existing
+    // synchronous port (not the scoped Linux file read-only menu).
+    rt.state.desktop = Box::new(FavoritesHostAdapter {
         favorites: Vec::new(),
     });
-    runtime.state.sql = sql_editor::SqlEditor::from_doc("SELECT * FROM users");
-    runtime.settle_all();
-    runtime.frame(0.0);
-    runtime.state.favorite_title = rune::TextEdit::new("top spenders");
-    let (x, y) = runtime.find("favorite-save").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    assert!(
-        runtime.find("favorite-row-0").is_some(),
-        "the saved favorite is listed"
-    );
-    assert!(runtime.find("favorite-error").is_none());
-    runtime.frame(1.0);
-
-    // Open: a query tab with the title carries the statement.
-    let (x, y) = runtime.find("favorite-open-0").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    assert_eq!(
-        runtime.state.active,
-        Section::Workspace,
-        "open leaves the settings page"
-    );
-    let selected = runtime.state.tabs.selected().map(|tab| tab.title.clone());
-    assert_eq!(selected, Some("top spenders".into()));
-    assert_eq!(runtime.state.sql.doc(), "SELECT * FROM users");
-
-    // Rename: the form's title moves the row's title.
-    let (x, y) = runtime.find("rail-settings").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(1.0);
-    runtime.state.favorite_title = rune::TextEdit::new("renamed");
-    let (x, y) = runtime.find("favorite-rename-0").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    let listed = runtime.state.host_favorites();
+    rt.invalidate();
+    rt.frame(0.0);
+    save(&mut rt, "top spenders");
+    assert!(rt.find("query-favorite-dialog").is_none());
+    let favorites = rt.state.host_favorites();
+    assert_eq!(favorites.len(), 1);
+    assert_eq!(favorites[0].connection, "local");
+    assert_eq!(favorites[0].title, "top spenders");
+    assert_eq!(favorites[0].sql, sql);
+    assert!(rt.find("query-favorite-id-1").is_some());
+    assert!(rt.state.results.tabs.is_empty());
+    tap(&mut rt, "favorite-row-0");
+    assert_eq!(rt.state.active, Section::Workspace);
+    assert_ne!(rt.state.tabs.selected().unwrap().id, first);
+    assert_eq!(rt.state.tabs.selected().unwrap().title, "top spenders");
+    assert_eq!(rt.state.sql.doc(), sql);
+    assert!(rt.state.results.tabs.is_empty());
+    if rt.find("query-favorites-panel").is_none() {
+        tap(&mut rt, "query-library-favorites-toggle");
+    }
+    // The synchronous port still exposes Rename. It is not an action on
+    // this mounted row, so exercise its contract directly and prove that
+    // the real row shows the changed title with the same identity and SQL.
+    rt.state
+        .desktop
+        .rename_favorite(&favorites[0].id, "renamed")
+        .unwrap();
+    rt.invalidate();
+    rt.frame(0.0);
+    let listed = rt.state.host_favorites();
+    assert_eq!(listed[0].id, favorites[0].id);
     assert_eq!(listed[0].title, "renamed");
-
-    // Delete: the row leaves.
-    let (x, y) = runtime.find("favorite-delete-0").unwrap();
-    runtime.pointer_down(x, y);
-    runtime.pointer_up(x, y);
-    runtime.frame(0.0);
-    assert!(
-        runtime.state.host_favorites().is_empty(),
-        "the favorite is gone"
-    );
+    assert_eq!(listed[0].sql, sql);
+    assert!(rt.elements().iter().any(|node| !node.exiting
+        && node.key.as_deref() == Some("favorite-title-0")
+        && node.text.as_deref() == Some("renamed")));
+    tap(&mut rt, "favorite-delete-0");
+    assert!(rt.state.host_favorites().is_empty());
+    assert!(rt.find("query-favorites-empty").is_some());
+    assert_eq!(rt.state.sql.doc(), sql);
+    assert!(rt.state.results.tabs.is_empty());
+    // Rename's actual retained contract is FileFavorites's round-trip test;
+    // neither the mounted scoped menu nor this legacy row has a Rename action.
 }
 
 #[test]

@@ -207,7 +207,6 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
     // there and the two calls that resolve them.
     let settings = concat!(
         include_str!("../src/views/settings.rs"),
-        include_str!("../src/views/query_favorites.rs"),
         include_str!("../src/views/transfer_forms.rs"),
         include_str!("../src/views/settings/settings_content.rs"),
         include_str!("../src/views/settings/data_browsing_live.rs"),
@@ -215,7 +214,12 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
     );
     let types = include_str!("../src/types.rs");
     let navigation = include_str!("../src/views/navigator/navigator_toolbar.rs");
-    let files: [(&str, &str, &[&str]); 3] = [
+    let favorites = concat!(
+        include_str!("../src/views/workspace.rs"),
+        include_str!("../src/views/workspace/query_library.rs"),
+        include_str!("../src/views/query/query_sidebar_section/favorites.rs"),
+    );
+    let files: [(&str, &str, &[&str]); 4] = [
         (
             "views/settings.rs",
             settings,
@@ -223,11 +227,18 @@ fn the_settings_and_navigation_views_still_ask_for_their_keys() {
                 "t(group_label)",
                 "t(section.label_key)",
                 "t(\"settings.title\")",
-                "t(\"query.favorites\")",
-                "t(\"query.noFavorites\")",
                 "t(\"common.save\")",
-                "t(\"common.delete\")",
                 "t(\"backup.startBackup\")",
+            ],
+        ),
+        (
+            "views/workspace/query_library.rs and live Favorites row",
+            favorites,
+            &[
+                "Favorites => \"query.favorites\"",
+                "t(label_key(panel))",
+                "t(\"query.noFavorites\")",
+                "t(\"common.delete\")",
             ],
         ),
         (

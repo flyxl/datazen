@@ -363,10 +363,14 @@ fn empty_extension_apps_has_one_action_that_reaches_management() {
 fn navigator_inserts_favorites_and_snippets_without_replacing_the_draft() {
     let mut rt = connected();
     let id = rt.state.open_query_tab("Draft").unwrap();
-    rt.state.desktop = Box::new(common::FavoritesHostAdapter { favorites: vec![] });
-    rt.state.sql.insert("42");
-    rt.state.favorite_title = TextEdit::new("answer");
-    rt.state.save_favorite_form();
+    rt.state.desktop = Box::new(common::FavoritesHostAdapter {
+        favorites: vec![datazen_ui_api::FavoriteSpec {
+            id: "answer-id".into(),
+            connection: "local".into(),
+            title: "answer".into(),
+            sql: "42".into(),
+        }],
+    });
     rt.state.sql = sql_editor::SqlEditor::from_doc("SELECT ");
     rt.state.sql.set_main_caret(7);
     click(&mut rt, "sql-favorites");

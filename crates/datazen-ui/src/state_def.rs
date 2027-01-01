@@ -392,9 +392,7 @@ crate::state_macros::state_with_defaults! {
         pub snippet_error: Option<String>,
         pub(crate) native_snippet_add: crate::snippets_state::NativeSnippetAdd = crate::snippets_state::NativeSnippetAdd::default(),
         pub(crate) native_snippet_delete: crate::snippets_state::NativeSnippetDelete = crate::snippets_state::NativeSnippetDelete::default(),
-        /// T6: the favorites form's title input and its last rejected write. The
-        /// statement comes from the current query editor — "save current SQL".
-        pub favorite_title: TextEdit = TextEdit::new(String::new()),
+        /// Last attempted legacy Query Library row deletion outcome.
         pub favorite_error: Option<String>,
         pub(crate) native_query_favorite: crate::app::query_favorite::NativeQueryFavorite,
         /// T7: the parsed connection import waiting on its confirm, and the

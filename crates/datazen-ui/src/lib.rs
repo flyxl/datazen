@@ -117,7 +117,6 @@ pub use views::query_selected;
 pub mod test_support {
     pub use crate::app::view;
     pub use crate::constants::*;
-    pub use crate::views::favorites_section;
     pub use crate::{
         components, constants, data_grid, i18n, icons, relation_metadata, splitter, sql_editor,
         state_def, structure_editor, support, types, ui, views,

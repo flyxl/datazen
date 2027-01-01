@@ -1,7 +1,6 @@
 //! AppState method implementations.
 
 use crate::state_def::AppState;
-use crate::types::Section;
 use datazen_ui_api::{WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{El, TextEdit};
 use std::sync::Arc;
@@ -523,81 +522,6 @@ impl AppState {
     /// the demo process has none and the panel says so.
     pub fn host_favorites(&self) -> Vec<datazen_ui_api::FavoriteSpec> {
         self.desktop.favorites().unwrap_or_default()
-    }
-
-    /// Save the current query as a favorite (T6): the title from the form,
-    /// the statement from the editor, the connection the live session holds.
-    pub fn save_favorite_form(&mut self) {
-        let title = self.favorite_title.text.trim().to_owned();
-        let sql = self.sql.doc().to_owned();
-        let connection = self.desktop_connection.clone().unwrap_or_default();
-        let saved = match self.desktop.save_favorite(&connection, &title, &sql) {
-            Ok(_) => Ok(()),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                Err("favorites need the live host".into())
-            }
-            Err(error) => Err(error),
-        };
-        match saved {
-            Ok(()) => {
-                self.favorite_error = None;
-                self.favorite_title = TextEdit::new(String::new());
-            }
-            Err(error) => self.favorite_error = Some(error),
-        }
-    }
-
-    /// Open a favorite into a query tab (T6).
-    pub fn open_favorite(&mut self, index: usize) {
-        let Some(favorite) = self.host_favorites().get(index).cloned() else {
-            return;
-        };
-        self.active = Section::Workspace;
-        if self.open_query_tab(&favorite.title).is_some() {
-            self.sql = crate::sql_editor::SqlEditor::from_doc(&favorite.sql);
-            self.remember_saved_query(&favorite.sql);
-        }
-    }
-
-    /// Rename a favorite to the form's title (T6): the title moves, the file
-    /// does not — that is the host store's own semantics.
-    pub fn rename_favorite_row(&mut self, index: usize) {
-        let Some(favorite) = self.host_favorites().get(index).cloned() else {
-            return;
-        };
-        let title = self.favorite_title.text.trim().to_owned();
-        if title.is_empty() {
-            self.favorite_error = Some("a favorite needs a title".into());
-            return;
-        }
-        let renamed = match self.desktop.rename_favorite(&favorite.id, &title) {
-            Ok(()) => Ok(()),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                Err("favorites need the live host".into())
-            }
-            Err(error) => Err(error),
-        };
-        match renamed {
-            Ok(()) => self.favorite_error = None,
-            Err(error) => self.favorite_error = Some(error),
-        }
-    }
-
-    /// Delete a favorite (T6).
-    pub fn delete_favorite_row(&mut self, index: usize) {
-        let Some(favorite) = self.host_favorites().get(index).cloned() else {
-            return;
-        };
-        let deleted = match self.desktop.delete_favorite(&favorite.id) {
-            Ok(()) => Ok(()),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                Err("favorites need the live host".into())
-            }
-            Err(error) => Err(error),
-        };
-        if let Err(error) = deleted {
-            self.favorite_error = Some(error);
-        }
     }
 }
 
