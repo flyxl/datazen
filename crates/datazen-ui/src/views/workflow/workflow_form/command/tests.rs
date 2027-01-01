@@ -4,10 +4,11 @@ use serde_json::json;
 
 #[test]
 fn command_schema_keeps_driver_property_and_nested_value_identity_in_map_order() {
-    let def: WorkflowCommandDefinition = serde_json::from_value(json!({
-        "id": "borrow-proof",
-        "name": "Borrow proof",
-        "inputSchema": {
+    let def = WorkflowCommandDefinition {
+        id: "borrow-proof".into(),
+        name: "Borrow proof".into(),
+        description: None,
+        input_schema: json!({
             "properties": {
                 "sql": {"type": "string", "title": "SQL"},
                 "enabled": {"type": "boolean"},
@@ -15,8 +16,20 @@ fn command_schema_keeps_driver_property_and_nested_value_identity_in_map_order()
                 "targets": {"type": "array"}
             },
             "required": ["sql", "sql", "targets", 17, "not-in-the-schema"]
-        }
-    })).unwrap();
+        }),
+        output_schema: None,
+        permissions: Vec::new(),
+        metadata: WorkflowCommandMetadata {
+            category: datazen_ui_api::CommandCategory::Query,
+            risk: Some(datazen_ui_api::CommandAccessLevel::Read),
+            workflow: true,
+            ui: true,
+            deprecated: false,
+            replaced_by: None,
+            requires_connection: true,
+            save_dialog: None,
+        },
+    };
     let source = def.input_schema["properties"].as_object().unwrap();
     let fields: Vec<_> = schema_properties(&def).collect();
     assert_eq!(fields.len(), source.len());
