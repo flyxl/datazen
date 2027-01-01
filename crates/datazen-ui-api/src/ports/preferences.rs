@@ -114,6 +114,13 @@ pub trait PreferencesPort {
         None
     }
 
+    /// Read a single persisted layout key without materializing any other
+    /// setting. Outer None preserves the legacy path; Some(None) is an
+    /// authoritative absent key and must not revive a local fallback.
+    fn read_ui_layout_size(&self, _key: &str) -> Option<Option<u32>> {
+        None
+    }
+
     /// Read all seven table-data preferences from one authoritative snapshot.
     /// `None` keeps the existing individual port capabilities; an error must
     /// not be interpreted as a successful settings read.

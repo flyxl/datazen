@@ -49,6 +49,16 @@ fn editor_setting_entries(document: &serde_json::Value) -> [Option<Setting>; 5] 
     ]
 }
 
+/// The original full list is authoritative without an explicit ui object
+/// if at least one root application preference was present.
+fn has_root_preferences(document: &serde_json::Value, editor: &[Option<Setting>; 5]) -> bool {
+    document
+        .get("contextDir")
+        .and_then(serde_json::Value::as_str)
+        .is_some()
+        || editor.iter().any(Option::is_some)
+}
+
 impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     fn read_native_time_display_settings(&self) -> Option<time_display_dto::SettingsView> {
@@ -175,15 +185,28 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
             .get("ui")
             .and_then(serde_json::Value::as_object)
             .is_none()
-            && document
-                .get("contextDir")
-                .and_then(serde_json::Value::as_str)
-                .is_none()
-            && entries.iter().all(Option::is_none)
+            && !has_root_preferences(&document, &entries)
         {
             return None;
         }
         Some(EditorPreferences::from_settings(entries.iter().flatten()))
+    }
+
+    fn read_ui_layout_size(&self, key: &str) -> Option<Option<u32>> {
+        let document = self.settings_document.lock().expect("the settings lock");
+        if let Some(ui) = document.get("ui").and_then(serde_json::Value::as_object) {
+            // Keep the exact legacy read semantics: an integer is narrowed
+            // to points, including old out-of-range values, and callers own
+            // their normal layout defaults/clamps.
+            return Some(
+                ui.get("layout")
+                    .and_then(serde_json::Value::as_object)
+                    .and_then(|layout| layout.get(key))
+                    .and_then(serde_json::Value::as_u64)
+                    .map(|points| points as u32),
+            );
+        }
+        has_root_preferences(&document, &editor_setting_entries(&document)).then_some(None)
     }
 
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {

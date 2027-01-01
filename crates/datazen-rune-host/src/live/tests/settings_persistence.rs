@@ -167,6 +167,75 @@ fn editor_preferences_project_same_entries_and_never_write() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
 
+#[test]
+fn layout_key_projection_matches_legacy_authority_and_exact_stored_points() {
+    use datazen_ui_api::Setting;
+    use serde_json::json;
+
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let initial = br#"{"ui":{"layout":{"sidebar":240,"navigator-width":280,"editor-height":312,"old":4294967297}},"unrelated":7}"#;
+    std::fs::write(&path, initial).unwrap();
+    let repository =
+        Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+    let mut live = LiveAdapter::with_data_dir(repository.clone(), profile.path());
+    assert_eq!(live.read_ui_layout_size("sidebar"), Some(Some(240)));
+    assert_eq!(live.read_ui_layout_size("old"), Some(Some(1)));
+    assert_eq!(live.read_ui_layout_size("absent"), Some(None));
+    assert_eq!(std::fs::read(&path).unwrap(), initial);
+    live.write_ui_setting(Setting::Layout {
+        key: "navigator-width".into(),
+        value: 320,
+    })
+    .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    assert_eq!(live.read_ui_layout_size("navigator-width"), Some(Some(320)));
+    let restored = LiveAdapter::with_data_dir(repository, profile.path());
+    assert_eq!(
+        restored.read_ui_layout_size("navigator-width"),
+        Some(Some(320))
+    );
+    assert_eq!(
+        restored.read_ui_layout_size("editor-height"),
+        Some(Some(312))
+    );
+    let stored: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(stored["unrelated"], 7);
+    assert_eq!(stored["ui"]["layout"]["old"], 4294967297u64);
+
+    for (document, expected) in [
+        (json!({}), None),
+        (json!({"ui": 12}), None),
+        (json!({"editorFontSize": 0}), None),
+        (json!({"editorFontSize": 24}), Some(None)),
+        (json!({"contextDir": "", "ui": false}), Some(None)),
+        (json!({"ui": {}}), Some(None)),
+        (json!({"ui": {"layout":7}}), Some(None)),
+        (json!({"ui": {"layout":{"sidebar":"240"}}}), Some(None)),
+        (json!({"ui": {"layout":{"sidebar":240.0}}}), Some(None)),
+        (json!({"ui": {"layout":{"sidebar":-1}}}), Some(None)),
+        (json!({"ui": {"layout":{"sidebar":0}}}), Some(Some(0))),
+        (
+            json!({"ui": {"layout":{"sidebar":4294967297u64}}}),
+            Some(Some(1)),
+        ),
+        (json!({"ui": {"layout":{"sidebar":240}}}), Some(Some(240))),
+    ] {
+        *live.settings_document.lock().unwrap() = document;
+        assert_eq!(live.read_ui_layout_size("sidebar"), expected);
+        assert_eq!(
+            live.read_ui_settings().ok().map(|entries| {
+                entries.into_iter().find_map(|entry| match entry {
+                    Setting::Layout { key, value } if key == "sidebar" => Some(value),
+                    _ => None,
+                })
+            }),
+            expected,
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_custom_locale_restores_verified_install_without_replacing_builtin() {

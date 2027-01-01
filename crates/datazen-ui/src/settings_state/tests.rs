@@ -200,3 +200,100 @@ fn live_editor_builds_from_one_typed_projection_or_one_legacy_read() {
         datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE
     );
 }
+
+#[test]
+fn actual_column_width_application_uses_one_key_read_per_column_and_distinct_fallback() {
+    use datazen_ui_api::{ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage};
+    use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+    struct Adapter {
+        widths: Option<HashMap<String, u32>>,
+        reads: Rc<Cell<(usize, usize)>>,
+    }
+    datazen_ui_api::default_desktop_ports!(Adapter, except PreferencesPort);
+    impl datazen_ui_api::ports::ConnectionPort for Adapter {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+    }
+    impl datazen_ui_api::ports::TablePort for Adapter {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("width application does not read the table")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("width application does not write the table")
+        }
+    }
+    impl datazen_ui_api::ports::PreferencesPort for Adapter {
+        fn read_ui_layout_size(&self, key: &str) -> Option<Option<u32>> {
+            let (direct, legacy) = self.reads.get();
+            self.reads.set((direct + 1, legacy));
+            self.widths.as_ref().map(|widths| widths.get(key).copied())
+        }
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            let (direct, legacy) = self.reads.get();
+            self.reads.set((direct, legacy + 1));
+            Err("legacy setting unavailable".into())
+        }
+    }
+    impl DesktopAdapter for Adapter {}
+    let reads = Rc::new(Cell::new((0, 0)));
+    let mut state = AppState::default();
+    let labels = (0..200).map(|i| format!("c{i}")).collect::<Vec<_>>();
+    state.grid.load_page(&TablePage {
+        table: "wide_fixture".into(),
+        columns: labels.clone(),
+        rows: vec![vec!["value".into(); labels.len()]],
+        page: 0,
+        page_size: 25,
+        total_rows: 1,
+        sort: None,
+        filter: None,
+        primary_key: Vec::new(),
+        read_only: None,
+    });
+    let widths = labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| (state.colw_key("wide_fixture", label), 100 + i as u32))
+        .collect();
+    state
+        .workspace
+        .write_setting(Setting::Layout {
+            key: "navigator-width".into(),
+            value: 280,
+        })
+        .unwrap();
+    state.desktop = Box::new(Adapter {
+        widths: Some(widths),
+        reads: Rc::clone(&reads),
+    });
+    state.apply_table_column_widths();
+    assert_eq!(reads.replace((0, 0)), (200, 0));
+    for i in 0..200 {
+        assert_eq!(state.grid.col_w(i), (100 + i) as f32);
+    }
+    assert_eq!(
+        state.layout_size("navigator-width"),
+        None,
+        "authoritative missing key does not revive local width"
+    );
+    assert_eq!(reads.replace((0, 0)), (1, 0));
+    state.desktop = Box::new(Adapter {
+        widths: None,
+        reads: Rc::clone(&reads),
+    });
+    assert_eq!(
+        state.layout_size("navigator-width"),
+        Some(280),
+        "unsupported narrow read preserves old fallback"
+    );
+    assert_eq!(reads.get(), (1, 1));
+}

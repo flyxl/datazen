@@ -520,12 +520,14 @@ impl AppState {
     /// force. `None` means the region has never been resized: the caller
     /// applies its default.
     pub fn layout_size(&self, key: &str) -> Option<u32> {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::Layout { key: region, value } if region == key => Some(value),
-                _ => None,
-            })
+        self.desktop.read_ui_layout_size(key).unwrap_or_else(|| {
+            self.ui_settings()
+                .into_iter()
+                .find_map(|setting| match setting {
+                    Setting::Layout { key: region, value } if region == key => Some(value),
+                    _ => None,
+                })
+        })
     }
 
     /// Persist one layout size in points (L1): the splitter stores it once
