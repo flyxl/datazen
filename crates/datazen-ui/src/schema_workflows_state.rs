@@ -595,19 +595,18 @@ impl AppState {
         self.draft_name = TextEdit::new(String::new());
         self.draft_type = TextEdit::new(String::new());
     }
-    /// The legacy editor's save. On an explicit unsupported response, the
-    /// memory workspace supplies the demo registry.
+    /// A real adapter may own the legacy save. Only explicit demo sessions
+    /// can use the memory registry when an adapter declines it.
     pub fn save_workflow_through_host(
         &mut self,
         name: &str,
         steps: &[String],
     ) -> Result<(), String> {
         match self.desktop.save_workflow(name, steps) {
-            Ok(()) => Ok(()),
-            Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
+            Err(error) if error == DESKTOP_NOT_IMPLEMENTED && self.demo_fallback_allowed() => {
                 self.workspace.save_workflow(name, steps)
             }
-            Err(error) => Err(error),
+            outcome => outcome,
         }
     }
 

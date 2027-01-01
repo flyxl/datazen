@@ -420,6 +420,9 @@ impl AppState {
                 self.workflow_feedback = t("workflows.saved").to_owned();
                 self.fetch_workflow_list();
             }
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
+                self.set_saved_edit_feedback(Some(Err(Error::Unavailable)));
+            }
             Err(error) => self.workflow_feedback = error,
         }
     }

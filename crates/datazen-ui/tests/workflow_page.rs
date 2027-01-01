@@ -178,6 +178,54 @@ fn the_edit_pane_mounts_the_form_the_mode_tabs_and_the_shared_bar() {
 }
 
 #[test]
+fn a_hosted_unsupported_workflow_save_reports_failure_and_keeps_the_full_draft() {
+    use datazen_ui_api::{UnimplementedAdapter, WorkspaceApi};
+    // The Web adapter's WorkflowPort uses these unsupported responses.
+    // Bootstrap with an adapter even though this port is absent: an actual
+    // hosted session, not the demo registry used by runtime().
+    let state = datazen_ui::start_shared_app_state(Some(Box::new(UnimplementedAdapter)));
+    assert!(state.workspace.workflows().is_empty());
+    let mut rt = rune::Runtime::new(
+        state,
+        datazen_ui::view,
+        (1440.0, 900.0),
+        rune::Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    enter_workflows(&mut rt);
+    click(&mut rt, "workflow-create");
+    let owner = rt.state.workflow_active_panel.clone().expect("new workflow");
+    let draft = rt.state.workflow_draft_mut();
+    draft.id = rune::TextEdit::new("retain-draft");
+    draft.name = rune::TextEdit::new("Keep this workflow");
+    draft.description = rune::TextEdit::new("Unsaved details");
+    draft.steps[0].sql = rune::TextEdit::new("SELECT 1 AS preserve_this_step");
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(element(&rt, "workflow-yaml-save").focusable);
+    click(&mut rt, "workflow-yaml-save");
+
+    assert_eq!(
+        rt.state.workflow_active_panel.as_deref(),
+        Some(owner.as_str())
+    );
+    assert!(rt.find("workflow-edit-panel").is_some());
+    let draft = rt.state.workflow_draft();
+    assert_eq!(draft.id.text, "retain-draft");
+    assert_eq!(draft.name.text, "Keep this workflow");
+    assert_eq!(draft.description.text, "Unsaved details");
+    assert_eq!(draft.steps[0].sql.text, "SELECT 1 AS preserve_this_step");
+    assert!(rt.state.workspace.workflows().is_empty(), "no fake save");
+    assert_eq!(
+        element(&rt, "workflow-feedback").text.as_deref(),
+        Some(t("workflows.nativeEdit.unavailable"))
+    );
+}
+
+#[test]
 fn the_shared_cancel_retires_form_inputs_but_keeps_the_previous_run() {
     use datazen_ui::views::WorkflowFormSelect;
 
