@@ -20,6 +20,24 @@ pub fn namespace(target: &rc::NamespaceTarget) -> dn::NamespaceTarget {
         },
     }
 }
+/// A provider may leave its completion context explicitly unobserved and
+/// rely on the real post-execution readback. Do not erase that actual
+/// observation with the completion's Unknown placeholder. Retain known
+/// completion facts and keep two Unknown observations fail-closed; never
+/// synthesize a namespace from the requested target or the prior session.
+pub fn context_after_execution<'a>(
+    completion: Option<&'a ds::SessionContext>,
+    observed: &'a ds::SessionContext,
+) -> &'a ds::SessionContext {
+    let unknown = ds::ObservationConfidence::Unknown;
+    match completion {
+        Some(completed) if completed.confidence != unknown || observed.confidence == unknown => {
+            completed
+        }
+        _ => observed,
+    }
+}
+
 pub fn context(context: &ds::SessionContext) -> rc::SessionContext {
     rc::SessionContext {
         namespace: rc::NamespaceTarget {
@@ -247,6 +265,37 @@ mod tests {
             autocommit: Some(false),
             confidence: ds::ObservationConfidence::Confirmed,
         }
+    }
+
+    #[test]
+    fn actual_post_execution_observation_only_replaces_unknown_completion() {
+        let mut completion = ds::SessionContext::unobserved();
+        completion.transaction_state = ds::TransactionState::Active;
+        completion.autocommit = Some(false);
+        let mut actual = observed();
+        actual.namespace = dn::NamespaceTarget::empty().with_database("observed-db");
+        actual.confidence = ds::ObservationConfidence::Partial;
+        let selected = context_after_execution(Some(&completion), &actual);
+        assert!(std::ptr::eq(selected, &actual));
+        let view = context(selected);
+        assert_eq!(view.namespace.database, "observed-db");
+        assert_eq!(view.confidence, rc::ContextConfidence::Partial);
+        assert_eq!(view.transaction_state, rc::session::TransactionState::Active);
+
+        // Known completion remains authoritative, even if a subsequent
+        // observation differs. No context fields are merged or invented.
+        let mut known = observed();
+        known.namespace = dn::NamespaceTarget::empty().with_database("completion-db");
+        assert!(std::ptr::eq(context_after_execution(Some(&known), &actual), &known));
+        // An unknown result cannot be filled from the initial requested target.
+        let unavailable = ds::SessionContext::unobserved();
+        let selected = context_after_execution(Some(&completion), &unavailable);
+        assert!(std::ptr::eq(selected, &completion));
+        assert!(selected.namespace.database.is_none());
+        assert_eq!(selected.confidence, ds::ObservationConfidence::Unknown);
+        assert_eq!(selected.transaction_state, ds::TransactionState::Active);
+        assert!(std::ptr::eq(context_after_execution(Some(&known), &unavailable), &known));
+        assert!(std::ptr::eq(context_after_execution(None, &actual), &actual));
     }
 
     /// The kernel projection is known to be lossy; this is the fact that makes

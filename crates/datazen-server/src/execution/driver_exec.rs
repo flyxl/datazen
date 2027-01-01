@@ -636,11 +636,10 @@ impl SessionBackend for ServerDriverExecBackend {
             .protocol_drained
             .store(drained, std::sync::atomic::Ordering::Release);
         let observation = observation.map_err(map::error)?;
-        let context_after = completion
-            .as_ref()
-            .map(|c| &c.context_after)
-            .unwrap_or(&observation.context)
-            .clone();
+        let context_after = map::context_after_execution(
+            completion.as_ref().map(|c| &c.context_after),
+            &observation.context,
+        );
         let effect_outcome = completion
             .as_ref()
             .map(|c| c.effect_outcome)
@@ -680,7 +679,7 @@ impl SessionBackend for ServerDriverExecBackend {
         }
         let mut revision = resource.revision.lock().await;
         let mut previous = resource.last_context.lock().await;
-        let observed_context = map::context(&context_after);
+        let observed_context = map::context(context_after);
         *revision = (*revision).max(request.expected_context_revision);
         if *previous != observed_context {
             *revision = revision.checked_add(1).ok_or_else(|| {

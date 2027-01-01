@@ -815,10 +815,11 @@ impl SessionBackend for HostSessionBackend {
             }
         };
         let observation = observation.map_err(map::error)?;
-        let mut context_after = completion
-            .as_ref()
-            .map(|c| c.context_after.clone())
-            .unwrap_or(observation.context.clone());
+        let mut context_after = map::context_after_execution(
+            completion.as_ref().map(|c| &c.context_after),
+            &observation.context,
+        )
+        .clone();
         if let Some(transaction) = &transaction {
             context_after.transaction_state = transaction.state;
         }
