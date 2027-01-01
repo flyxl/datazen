@@ -11,7 +11,10 @@ use datazen_ui_api::{
     NativeDashboardWidgetIdentity, NativeDashboardWidgetSource, TablePage,
 };
 use rune::{Env, Runtime, TextEdit};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 const LEGACY_QUERY: &str = "SELECT 'fixture' AS label, 1 AS value";
 const GUARDED_QUERY: &str = "SELECT \"id\" FROM main.\"customers\" ORDER BY \"id\" ASC LIMIT 2";
@@ -28,7 +31,34 @@ enum Event {
     UnexpectedIdleJob,
 }
 
+#[derive(Clone, Copy, Default)]
+enum ReadbackMode {
+    #[default]
+    Typed,
+    Unsupported,
+    Invalid,
+}
+
+#[derive(Default)]
+struct SnapshotProbe {
+    mode: Cell<ReadbackMode>,
+    mixed: Cell<bool>,
+    readbacks: Cell<usize>,
+    flat_reads: Cell<usize>,
+}
+
+impl SnapshotProbe {
+    fn failure(&self) -> Option<NativeDashboardCatalogError> {
+        match self.mode.get() {
+            ReadbackMode::Typed => None,
+            ReadbackMode::Unsupported => Some(NativeDashboardCatalogError::Unsupported),
+            ReadbackMode::Invalid => Some(NativeDashboardCatalogError::InvalidCatalog),
+        }
+    }
+}
+
 struct Host {
+    snapshots: Option<Rc<SnapshotProbe>>,
     guarded: bool,
     stock: Option<bool>,
     fail_prepare: bool,
@@ -60,6 +90,9 @@ impl datazen_ui_api::ports::DashboardPort for Host {
     fn list_native_dashboard_boards(
         &self,
     ) -> Result<Vec<NativeDashboardBoard>, NativeDashboardCatalogError> {
+        if let Some(error) = self.snapshots.as_deref().and_then(SnapshotProbe::failure) {
+            return Err(error);
+        }
         Ok(vec![Self::board()])
     }
 
@@ -68,6 +101,12 @@ impl datazen_ui_api::ports::DashboardPort for Host {
         id: &str,
     ) -> Result<Option<NativeDashboardReadback>, NativeDashboardCatalogError> {
         assert_eq!(id, "default");
+        if let Some(probe) = &self.snapshots {
+            probe.readbacks.set(probe.readbacks.get() + 1);
+            if let Some(error) = probe.failure() {
+                return Err(error);
+            }
+        }
         let mut widgets = self
             .ids
             .iter()
@@ -84,7 +123,7 @@ impl datazen_ui_api::ports::DashboardPort for Host {
                 layout: Default::default(),
             })
             .collect::<Vec<_>>();
-        if self.guarded {
+        if self.guarded || self.snapshots.as_ref().is_some_and(|probe| probe.mixed.get()) {
             widgets.push(NativeDashboardWidgetIdentity {
                 id: "guarded".into(),
                 title: "Guarded".into(),
@@ -105,6 +144,9 @@ impl datazen_ui_api::ports::DashboardPort for Host {
     }
 
     fn dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
+        if let Some(probe) = &self.snapshots {
+            probe.flat_reads.set(probe.flat_reads.get() + 1);
+        }
         Ok(self
             .ids
             .iter()
@@ -322,6 +364,7 @@ fn app_with(
     );
     let events = Rc::new(RefCell::new(Vec::new()));
     rt.state.desktop = Box::new(Host {
+        snapshots: None,
         guarded,
         typed,
         stock: None,
@@ -555,6 +598,7 @@ fn stock_drawer_save_uses_selected_owner_and_never_falls_back_after_typed_failur
     for ok in [true, false] {
         let (mut rt, events) = application(false);
         rt.state.desktop = Box::new(Host {
+            snapshots: None,
             guarded: false,
             typed: false,
             stock: Some(ok),
@@ -610,6 +654,7 @@ fn leaving_a_board_releases_its_stock_editor_before_return() {
     for destination in [Section::Workflows, Section::Settings] {
         let (mut rt, events) = application(false);
         rt.state.desktop = Box::new(Host {
+            snapshots: None,
             guarded: false,
             typed: true,
             stock: Some(true),
@@ -645,6 +690,7 @@ fn leaving_a_failed_drawer_prepare_allows_a_fresh_add_on_return() {
     for destination in [Section::Workflows, Section::Settings] {
         let (mut rt, events) = application(false);
         rt.state.desktop = Box::new(Host {
+            snapshots: None,
             guarded: false,
             typed: true,
             stock: Some(true),
@@ -688,6 +734,7 @@ fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
             },
         );
         rt.state.desktop = Box::new(Host {
+            snapshots: None,
             guarded: false,
             typed: true,
             stock: Some(true),
@@ -703,4 +750,110 @@ fn stock_sql_table_card_is_idle_without_a_capture_or_dispatch() {
         assert!(rt.find("dashboard-legacy-run-44").is_none());
         assert!(events.borrow().is_empty());
     }
+}
+
+thread_local! {
+    static DASHBOARD_RENDERS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn counted_dashboard(state: &AppState, cx: &mut rune::Cx<AppState>) -> rune::El {
+    DASHBOARD_RENDERS.with(|count| count.set(count.get() + 1));
+    view(state, cx)
+}
+
+fn readback_fixture(
+    mode: ReadbackMode,
+) -> (
+    Runtime<AppState>,
+    Rc<SnapshotProbe>,
+    Rc<RefCell<Vec<Event>>>,
+) {
+    DASHBOARD_RENDERS.with(|count| count.set(0));
+    let snapshots = Rc::new(SnapshotProbe::default());
+    snapshots.mode.set(mode);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let mut state = AppState::default();
+    state.active = datazen_ui::Section::Dashboards;
+    state.desktop = Box::new(Host {
+        snapshots: Some(Rc::clone(&snapshots)),
+        guarded: false,
+        stock: None,
+        fail_prepare: false,
+        typed: true,
+        ids: vec![11, 22],
+        events: Rc::clone(&events),
+    });
+    let mut rt = Runtime::new(
+        state,
+        counted_dashboard,
+        (1440.0, 900.0),
+        Env {
+            system_dark: false,
+            scale: 1.0,
+        },
+    );
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+    (rt, snapshots, events)
+}
+
+#[test]
+fn typed_legacy_grid_and_its_mixed_successor_use_one_dashboard_snapshot_per_render() {
+    let (mut rt, snapshots, events) = readback_fixture(ReadbackMode::Typed);
+    assert!(rt.find("dashboard-report-grid").is_some());
+    assert!(rt.find("dashboard-exact-grid").is_none());
+    assert!(rt.find("dashboard-add-widget").is_some());
+    let grid = rt.elements();
+    for key in ["widget-11", "widget-22", "dashboard-add-widget"] {
+        let tile = grid
+            .iter()
+            .find(|node| !node.exiting && node.key.as_deref() == Some(key))
+            .expect("confirmed legacy grid tile");
+        assert!(tile.rect[3] >= 319.5, "{key} lost the default report floor");
+    }
+    let renders = DASHBOARD_RENDERS.with(Cell::get);
+    assert!(renders > 0);
+    assert_eq!(snapshots.readbacks.get(), renders);
+    assert_eq!(snapshots.flat_reads.get(), 0);
+    assert!(events.borrow().is_empty());
+
+    snapshots.mixed.set(true);
+    rt.invalidate();
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find("dashboard-exact-grid").is_some());
+    assert!(rt.find("dashboard-report-grid").is_none());
+    let mixed_renders = DASHBOARD_RENDERS.with(Cell::get);
+    assert!(mixed_renders > renders);
+    assert_eq!(
+        snapshots.readbacks.get(),
+        mixed_renders,
+        "routing's exact snapshot is not fetched again"
+    );
+    assert_eq!(snapshots.flat_reads.get(), 0);
+    assert!(
+        events.borrow().is_empty(),
+        "neither route runs reports simply to render"
+    );
+}
+
+#[test]
+fn only_the_unsupported_old_provider_can_use_the_flat_widget_list() {
+    let (old, snapshots, events) = readback_fixture(ReadbackMode::Unsupported);
+    assert!(old.find("dashboard-report-grid").is_some());
+    assert!(old.find("widget-11").is_some());
+    assert!(snapshots.flat_reads.get() > 0);
+    assert!(events.borrow().is_empty());
+
+    let (failed, snapshots, events) = readback_fixture(ReadbackMode::Invalid);
+    assert!(failed.find("dashboard-board-error").is_some());
+    assert!(failed.find("widget-11").is_none());
+    assert_eq!(
+        snapshots.flat_reads.get(),
+        0,
+        "a failed typed read must not be relabelled as an old provider"
+    );
+    assert!(events.borrow().is_empty());
 }

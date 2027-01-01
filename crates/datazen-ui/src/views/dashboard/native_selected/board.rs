@@ -1,7 +1,15 @@
 //! Selection is a preference. Commands requiring a unique catalog entry
 //! must check it before consulting the underlying report or workflow.
-use super::{AppState, NativeDashboardBoard, NativeDashboardWidgetIdentity, Selection};
-use datazen_ui_api::NativeDashboardReadback;
+use super::{t, AppState, NativeDashboardBoard, NativeDashboardWidgetIdentity, Selection};
+use datazen_ui_api::{NativeDashboardCatalogError, NativeDashboardReadback, NativeDashboardWidgetSource};
+
+pub(in crate::views) enum DashboardRoute {
+    Exact(Option<NativeDashboardReadback>),
+    FirstBoard,
+    DefaultReport(NativeDashboardReadback),
+    EarlierAdapter(Option<NativeDashboardBoard>),
+    Error(String),
+}
 
 impl Selection {
     /// Only a missing preference defaults to the first listed board. An
@@ -36,6 +44,43 @@ impl Selection {
 }
 
 impl AppState {
+    pub(crate) fn uses_exact_dashboard_route(&self) -> bool {
+        matches!(self.dashboard_route(), DashboardRoute::Exact(_))
+    }
+
+    pub(in crate::views) fn dashboard_route(&self) -> DashboardRoute {
+        use DashboardRoute::*;
+        if self.native_dashboard_selection.board.is_some() {
+            return Exact(None);
+        }
+        let board = match self.desktop.native_dashboard_board() {
+            Ok(Some(board)) => board,
+            Ok(None) => return FirstBoard,
+            Err(_) if self.desktop.list_native_dashboard_boards().is_ok() => return Exact(None),
+            Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => {
+                return EarlierAdapter(None)
+            }
+            Err(error) => return Error(error),
+        };
+        // Keep the singleton layout for the default's old SQL charts, but
+        // draw it from the very snapshot that qualifies this route.
+        match self.desktop.read_native_dashboard(&board.id) {
+            Ok(Some(readback)) if readback.board.id == board.id => {
+                if readback.widgets.iter().all(|widget| {
+                    matches!(widget.source, NativeDashboardWidgetSource::LegacyDefaultChart { .. })
+                }) {
+                    DefaultReport(readback)
+                } else {
+                    Exact(Some(readback))
+                }
+            }
+            Ok(_) => Exact(None),
+            Err(_) if self.desktop.list_native_dashboard_boards().is_ok() => Exact(None),
+            Err(NativeDashboardCatalogError::Unsupported) => EarlierAdapter(Some(board)),
+            Err(_) => Error(t("dashboard.nativeCatalogError").to_owned()),
+        }
+    }
+
     /// A saved preference can be shown without reloading the catalog. It
     /// never grants authority to edit a widget or reuse its saved result.
     pub(in crate::views::dashboard) fn preferred_dashboard_id(&self) -> Option<String> {

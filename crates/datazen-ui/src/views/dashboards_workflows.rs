@@ -1,6 +1,9 @@
 //! View functions for the DataZen Rune UI.
 
-use super::dashboard::native_delete;
+use super::dashboard::{
+    native_delete,
+    native_selected::{self, DashboardRoute},
+};
 use crate::ui::prelude::*;
 
 use crate::icons::{ICON_DASHBOARDS, ICON_PLUS, ICON_REFRESH};
@@ -29,17 +32,18 @@ pub fn dashboards_page(
     dark: bool,
     body_overlays: &mut Vec<El>,
 ) -> El {
-    if state.uses_exact_dashboard_route() {
-        return super::dashboard::native_selected::page(state, theme, dark, body_overlays);
-    }
     let k = kit(dark);
     let mut page = crate::ui::layout::pane("dashboards-page").fill(k.c.page);
-    let board = match state.desktop.native_dashboard_board() {
-        Ok(None) => return page.child(first_board_view(state, k)),
-        Ok(Some(board)) => Some(board),
-        // The demo/older adapter keeps its already supported report UI.
-        Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => None,
-        Err(error) => return page.child(dashboard_read_error("dashboard-board-error", error, k)),
+    let (board, snapshot) = match state.dashboard_route() {
+        DashboardRoute::Exact(readback) => {
+            return native_selected::page(state, readback, theme, dark, body_overlays)
+        }
+        DashboardRoute::FirstBoard => return page.child(first_board_view(state, k)),
+        DashboardRoute::DefaultReport(readback) => (Some(readback.board), Some(readback.widgets)),
+        DashboardRoute::EarlierAdapter(board) => (board, None),
+        DashboardRoute::Error(error) => {
+            return page.child(dashboard_read_error("dashboard-board-error", error, k))
+        }
     };
     let native = board.is_some();
     let widgets = if let Some(board) = &board {
@@ -51,20 +55,21 @@ pub fn dashboards_page(
                 super::dashboard::native_selected::new_board_action(state, k, &boards)
             });
         page = page.child(selected_board_marker(board.clone(), k, new_panel));
-        // Count actual report rows, not the demo fallback or a fabricated zero.
-        let widgets = match state.desktop.dashboard_widgets() {
-            Ok(widgets) => widgets,
-            Err(error) => {
-                return page.child(dashboard_read_error(
-                    "dashboard-report-read-error",
-                    error,
-                    k,
-                ))
+        // Only a genuinely unsupported older adapter needs its flat list.
+        let widgets = if snapshot.is_some() {
+            Vec::new()
+        } else {
+            match state.desktop.dashboard_widgets() {
+                Ok(widgets) => widgets,
+                Err(error) => {
+                    return page.child(dashboard_read_error("dashboard-report-read-error", error, k))
+                }
             }
         };
+        let count = snapshot.as_ref().map_or(widgets.len(), Vec::len);
         page = page
             .child(
-                native_report_toolbar(state, board, widgets.len(), k, dark)
+                native_report_toolbar(state, board, count, k, dark)
                     .children(native_delete::action(state, k, board, None)),
             )
             .children(super::dashboard::native_rename::notice(state, board, k));
@@ -149,22 +154,11 @@ pub fn dashboards_page(
             body_overlays.extend(edit);
             page = page.children(native_widget_edit::notice(state, &board.id, k));
         }
-        let history = state
-            .desktop
-            .read_native_dashboard(&board.id)
-            .ok()
-            .flatten()
-            .and_then(|readback| {
-                super::dashboard::native_query_history::overlay(
-                    state,
-                    &board.id,
-                    &readback.widgets,
-                    dark,
-                    k,
-                )
-            });
+        let history = snapshot.as_deref().and_then(|identities| {
+            super::dashboard::native_query_history::overlay(state, &board.id, identities, dark, k)
+        });
         return page
-            .child(layout::native_report_grid(state, board, &widgets, theme, k))
+            .child(layout::native_report_grid(state, board, &widgets, snapshot.as_deref(), theme, k))
             .children(history);
     }
     if widgets.is_empty() {
@@ -192,8 +186,9 @@ pub fn dashboards_page(
         .padding(16.0)
         .scroll(ScrollSpec::default());
     for widget in &widgets {
+        let caption = format!("#{} · {} · {}", widget.id, widget.title, widget.kind);
         list = list.child(layout::report_tile(
-            state, widget, theme, k, false, None, None,
+            state, (widget.id, caption), theme, k, false, None, None,
         ));
     }
     page.child(list)

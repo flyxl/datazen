@@ -15,7 +15,8 @@ use datazen_ui_api::{
     NativeDashboardQueryChart, NativeDashboardQueryChartConfigOutcome,
     NativeDashboardQueryChartConfigRevision, NativeDashboardQueryChartConfigUpdate,
     NativeDashboardQueryChartConfigUpdateError, NativeDashboardQueryRunScope,
-    NativeDashboardQueryViewUpdate, NativeDashboardWidgetIdentity, NativeDashboardWidgetSource,
+    NativeDashboardQueryViewUpdate, NativeDashboardReadback, NativeDashboardWidgetIdentity,
+    NativeDashboardWidgetSource,
 };
 use rune::{tok, Mods, ScrollPos, ScrollSpec};
 
@@ -38,6 +39,7 @@ pub(crate) struct Selection {
 }
 
 mod board;
+pub(in crate::views) use board::DashboardRoute;
 mod tile;
 use tile::tile;
 
@@ -220,29 +222,6 @@ fn ready_generation(state: &AppState, id: u64) -> Option<u32> {
 }
 
 impl AppState {
-    pub(crate) fn uses_exact_dashboard_route(&self) -> bool {
-        if self.native_dashboard_selection.board.is_some() {
-            return true;
-        }
-        let Ok(board) = self.desktop.native_dashboard_board() else {
-            return self.desktop.list_native_dashboard_boards().is_ok();
-        };
-        let Some(board) = board else { return false };
-        // Keep the established singleton route exactly as it was for the
-        // old SQL chart/default and empty-board paths. A visible workflow
-        // must never reach the old first-SQL-step auto-refresh pipeline.
-        match self.desktop.read_native_dashboard(&board.id) {
-            Ok(Some(readback)) => readback.widgets.iter().any(|widget| {
-                !matches!(
-                    widget.source,
-                    NativeDashboardWidgetSource::LegacyDefaultChart { .. }
-                )
-            }),
-            Ok(None) => true,
-            Err(_) => self.desktop.list_native_dashboard_boards().is_ok(),
-        }
-    }
-
     pub(super) fn selected_basic_report_owner_is_current(&self, board: &str) -> bool {
         if !self.uses_exact_dashboard_route() {
             return false;
@@ -749,6 +728,7 @@ pub(super) fn basic_report_add_available(state: &AppState, board: &str) -> bool 
 
 pub(in crate::views) fn page(
     state: &AppState,
+    readback: Option<NativeDashboardReadback>,
     theme: tok::Theme,
     dark: bool,
     body_overlays: &mut Vec<El>,
@@ -872,7 +852,10 @@ pub(in crate::views) fn page(
             false,
         ));
     };
-    let readback = match state.desktop.read_native_dashboard(id) {
+    let selected = readback
+        .filter(|readback| readback.board.id == id)
+        .map_or_else(|| state.desktop.read_native_dashboard(id), |readback| Ok(Some(readback)));
+    let readback = match selected {
         Ok(Some(readback)) if readback.board.id == id => readback,
         Ok(_) => {
             return page.child(notice(
