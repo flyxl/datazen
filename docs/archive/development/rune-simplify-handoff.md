@@ -9,6 +9,13 @@
 - Server独立冻结cc55241195e40a78f3c556f18de41573e41007fc（e841产品与孤立a0c test-only；最终773差仅Native AI行，不涉Server闭包），stock CLI2m05，Server lib+sync test no-run1m58；同版真实SQLite/PG同tab查询各1/1，真实资源预算和关闭各1/1（PG fixed+control budget2、真实后端1→3→1、SQLite budget1，第二owner ResourceBusy实际拒绝），真实降权Rbac1/1，local targeted17/17 + Arc owner1/1。Server sync原6项服务测试和显式独立PG真实1/1（1.01s），真实compare/分页/preview不写/apply2/旧ticket与replay一次，独立SQL源3原样、目标4精确>2^53行与target-only；无外部IdP全库声明。真实Server test已入主bafcb69，恢复原Column断言74e6f53。四库及4整合目标统一链接进行中，不称过。
 - 每五轮真实Tauri v0.3.0已重新实际启动，同official deb SHA `dc4d39a7e69d591aefea3f0697aa8c1df1f9759e3db952e9620aa473a26b8e5e`，独立配置，GTK init exit101；DISPLAY/WAYLAND缺，AF_UNIX EPERM，未生成真实React截图。按用户许可延期视觉验收，不用结构测试替代。下一轮295实际红项先闭环；下一300复查。
 
+### 第295轮纠偏终态
+
+- 纠偏源码 `218691be0d16e935debaa90e38b0a438fabebfc9`（含Escape真实输入事件、DataSync实际按钮padding、原presentation cache仅测试before）已freshfetch3/0普通push并核远端。默认Native43.94s、WGSL1m56、WASM27.24s通过。封签 `1990c50972852ce2f73294ce591bc45f1059872f19ccb6d95fd5032c5139fb69`。两生产文件规范337→335，295最终三321,144（UI218,609/API27,006/Host75,529）+外围3,429=324,573，较294净增281，距236,138缺88,435；未把纠偏测试算减量。
+- 真实Table Detail原红完整旅程及真实已有其他草稿的Escape2/2，原QuickLook3/3，统一5/5（232.254s、同封签SHA前后、无skip），真实NULL/空/多行、显式提交、Escape保焦点及原未提交字段、SafeMode/readOnly不写；旧实际红证据保留。真实PG四条原stock成功/回滚/确认earlier批3/3（124.663s）及触发器取消1/1（131.450s），同封签前后，原几何阈值不改；实际Copy宽88.36→86.36（React86.390625，误差0.030625），x579.27→583.27；Explain87.38→85.38（React84.25，误差1.13），x675.63→677.63；原独立SQL/trigger/recovery/rollback全绿，旧四几何红保留。compare_summary_audit实际3/3（0.75s）含新mounted 960/1440动态Copy/Copied、实padding8/9、垂直居中28高与gap8原语义，未弱化旧测试。
+- 295最初四库及4整合目标实际链接7m33；完整UI1057通过（114.22s）、API953（1.13s）、Host638（84.20s，10专用fixture忽略），Core实际定向21（Settings7/driver acquisition2/batch1/repo10/index1，不称全Core），4整合90/90（Settings37/Column14/Workflow page37/draft2）。纠偏统一链接4m09，UI完整1057/1057（108.98s）、Host完整638通过/0失败/10忽略（86.43s），Core/API与前一组已实际通过的ELF逐字节SHA相同未重复运行；Column15/15含新原JSON key before测量（200列生产key构建+等值比较，局部22,859 alloc/realloc和516,880 requested bytes，不含输入构造、整App/帧/数据库，不宣称后续优化已通过）。原单列保存局部37/3,104B。所有实际SHA/list/exit/负收据保留。
+- 纠偏版真实Workflow原外层工具栏before补验2/2（107.529s），双草稿、取消不改注册文件、精确目标保存、重启并真正执行SQLite SQL；下一旧重复内层Page footer清理仍待正式候选实测。295 Tauri真实启动仍失败，用户已同意延期；下一300再实测。不称全部视觉/Port功能交付，严格减半目标未达，继续后续批次。
+
 ## 第 294 轮
 
 第294轮产品 `75a4c0e1cf98f47535f170966195a103c4e98051`（15笔）已先fetch并核15/0、正常push核验远端。默认Native check1m36s、WGSL验收构建3m42s、WASM48.62s、Web225/225、typecheck/DDD/平台/命名通过，验收binary SHA-256 `214abbf910b8c85afb2e89398175dc193693970a7c80b6fd97e76ecc549362ed`。Core/Server独立暖构建与中心Native并行采用实际资源，无人为保护阈值。
