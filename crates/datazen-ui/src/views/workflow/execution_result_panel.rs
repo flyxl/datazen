@@ -16,22 +16,11 @@
 //! (present only when the result is chartable) and either the chart frame or
 //! a table preview (column names, the first 20 rows, a `... N more` row).
 //!
-//! # Immediate-mode state
-//!
-//! React keeps three `useState`s per row (expanded, viewMode, chartConfig).
-//! Rune stores the two boolean ones in the host's state `S` as sets keyed by
-//! step id ([`StepUiSlots`]); the chart config belongs to `ChartView` and
-//! waits for T104 with it.
+//! Each report owns its step views, including the chart configuration.
+//! History and the workflow page use the same chart data and renderer.
 //!
 //! # Deliberate boundaries
 //!
-//! - **Chart mode**: React embeds `ChartView` (T104, not ported). The ported
-//!   facilities (T008's `ChartCanvas`) cannot faithfully replicate it —
-//!   `ChartView`'s field inference and default chart config are exactly the
-//!   unported part — so the chart frame keeps React's geometry (260pt tall,
-//!   bordered, with the >1000-row sampling warning) and says the chart view
-//!   is not ported instead of drawing a phantom chart. T104 落地后接通（届时
-//!   以 `step_rows` 的产物喂 `ChartView`）.
 //! - **⏭ / ⏱ status marks**: React draws them as text glyphs; the app font
 //!   pool (Inter, Noto Sans SC, IBM Plex Mono) has no cmap entry for either,
 //!   so they render as their lucide counterparts (`skip-forward`, `clock`)
@@ -58,12 +47,12 @@
 //! | step error | `<prefix>-step-<i>-error` |
 //! | data / row count | `<prefix>-step-<i>-data`, `-rows-count`, `-data-body` |
 //! | view toggle | `<prefix>-step-<i>-view-toggle`, `-view-table`, `-view-chart` |
-//! | chart frame | `<prefix>-step-<i>-chart`, `-sampled-warning`, `-chart-pending` |
+//! | chart frame | `<prefix>-step-<i>-chart`, `-sampled-warning` and the shared chart controls |
 //! | table preview | `<prefix>-step-<i>-table`, `-table-head`, `-table-col-<j>`, `-table-row-<r>`, `-table-cell-<r>-<j>` (on the cell's text — a keyed container never carries text), `-table-more` |
 //! | AI result | `<prefix>-step-<i>-ai-result` |
 
 use crate::ui::prelude::*;
-use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use rune::{el, ScrollSpec, Transition};
 
@@ -72,26 +61,22 @@ use super::step_result_utils::{
     WorkflowStepStatus,
 };
 use crate::icons::{
-    ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
+    ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
     ICON_SKIP_FORWARD, ICON_TABLE,
 };
 
-/// The chart frame's fixed height (React `style={{ height: 260 }}`).
-const CHART_HEIGHT: f32 = 260.0;
-/// The chart's sampling threshold (React `rows.length > 1000`).
-const SAMPLE_LIMIT: usize = 1000;
+mod chart;
+pub use chart::{StepUi, StepUiChange};
+
 /// How many preview rows the table shows (React `rows.slice(0, 20)`).
 const PREVIEW_ROWS: usize = 20;
 
-/// Where the panel's per-step interaction state lives in `S`: the step ids
-/// whose rows are expanded, and the step ids currently showing the chart
-/// view (React's `viewMode === 'chart'`). Function pointers, so the host
-/// keeps the state and the panel stays stateless.
+type StepUiWrite<S> = Rc<dyn Fn(&mut S, usize, StepUiChange)>;
+
+/// The report owner supplies state for positions in that immutable report.
 pub struct StepUiSlots<S: 'static> {
-    pub expanded: fn(&S) -> &BTreeSet<String>,
-    pub toggle: fn(&mut S, String),
-    pub chart: fn(&S) -> &BTreeSet<String>,
-    pub set_chart: fn(&mut S, String, bool),
+    pub read: fn(&S, usize) -> Option<&StepUi>,
+    pub change: StepUiWrite<S>,
 }
 
 /// The execution-result panel. `result` is the run to show; `slots` locates
@@ -112,10 +97,11 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
     }
 
     /// Builds the panel for one appearance.
-    pub fn build(self, s: &S, dark: bool) -> El {
+    pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let k = kit(dark);
         let ctx = RenderCtx {
             k,
+            dark,
             prefix: &self.key,
             f10: TextStyle {
                 size: 10.0,
@@ -139,9 +125,7 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
         // only orders WorkflowPage's step *tabs*, not this result panel. Keep
         // that order: `steps[0]` is the first reported step, and per-step keys
         // (`-step-<i>-*`) follow it.
-        let ordered: Vec<&super::step_result_utils::StepExecutionResult> =
-            result.steps.iter().collect();
-        let last = ordered.len().saturating_sub(1);
+        let last = result.steps.len().saturating_sub(1);
         let mut panel = layout::full_column(self.key.clone())
             .shrink()
             .framed(k, k.radius.md, k.c.bg_base)
@@ -152,8 +136,8 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
             .instant_changes()
             .clip_soft(0.0)
             .child(head(result, &ctx));
-        for (index, step) in ordered.into_iter().enumerate() {
-            panel = panel.child(step_row(step, index, index == last, s, &self.slots, &ctx));
+        for (index, step) in result.steps.iter().enumerate() {
+            panel = panel.child(step_row(step, index, index == last, s, &self.slots, &ctx, layer));
         }
         panel.push_some(result.error.as_ref(), |error| workflow_error(error, &ctx));
         // React's `result.finalOutput && …`: an empty final output renders
@@ -168,6 +152,7 @@ impl<'a, S: 'static> WorkflowExecutionResultPanel<'a, S> {
 /// Immutable render inputs shared by the row builders.
 struct RenderCtx<'a> {
     k: &'a Kit,
+    dark: bool,
     prefix: &'a str,
     f10: TextStyle,
     f11: TextStyle,
@@ -274,9 +259,11 @@ fn step_row<S: 'static>(
     s: &S,
     slots: &StepUiSlots<S>,
     ctx: &RenderCtx,
+    layer: &mut Vec<El>,
 ) -> El {
     let k = ctx.k;
-    let expanded = (slots.expanded)(s).contains(&step.step_id);
+    let step_ui = (slots.read)(s, index);
+    let expanded = step_ui.is_some_and(|ui| ui.expanded);
     let (glyph, glyph_key) = if expanded {
         (&ICON_CHEVRON_DOWN, ctx.step(index, "-glyph-down"))
     } else {
@@ -346,8 +333,7 @@ fn step_row<S: 'static>(
             .shrink()
     });
     // `ml-auto shrink-0`: a growing spacer pushes the time to the edge.
-    let step_id = step.step_id.clone();
-    let toggle = slots.toggle;
+    let change = Rc::clone(&slots.change);
     row_el = row_el
         .child(el().key(ctx.step(index, "-spacer")).grow(1.0))
         .child(
@@ -355,7 +341,7 @@ fn step_row<S: 'static>(
                 .key(ctx.step(index, "-time"))
                 .shrink(),
         )
-        .on_press(move |s: &mut S| toggle(s, step_id.clone()));
+        .on_press(move |s: &mut S| change(s, index, StepUiChange::ToggleStep));
 
     let mut wrapper = layout::full_column(ctx.step(index, ""))
         .shrink()
@@ -368,7 +354,9 @@ fn step_row<S: 'static>(
             k.c.border_base,
         )
         .child(row_el);
-    wrapper.push_if(expanded, || step_body(step, index, s, slots, ctx));
+    wrapper.push_some(step_ui.filter(|ui| ui.expanded), |ui| {
+        step_body(step, index, ui, slots, ctx, layer)
+    });
     wrapper
 }
 
@@ -376,9 +364,10 @@ fn step_row<S: 'static>(
 fn step_body<S: 'static>(
     step: &StepExecutionResult,
     index: usize,
-    s: &S,
+    ui: &StepUi,
     slots: &StepUiSlots<S>,
     ctx: &RenderCtx,
+    layer: &mut Vec<El>,
 ) -> El {
     let k = ctx.k;
     let mut body = layout::full_column(ctx.step(index, "-body"))
@@ -430,7 +419,7 @@ fn step_body<S: 'static>(
     });
 
     if let Some(preview) = step_rows(step).filter(|preview| !preview.is_empty()) {
-        body = body.child(data_section(step, index, &preview, s, slots, ctx));
+        body = body.child(data_section(index, &preview, ui, slots, ctx, layer));
     }
 
     // React: `step.stepType === 'ai' && step.result?.result != null`.
@@ -460,16 +449,16 @@ fn step_body<S: 'static>(
 /// The data preview: row count, the table/chart toggle (chartable only) and
 /// the active view.
 fn data_section<S: 'static>(
-    step: &StepExecutionResult,
     index: usize,
     preview: &StepRows<'_>,
-    s: &S,
+    ui: &StepUi,
     slots: &StepUiSlots<S>,
     ctx: &RenderCtx,
+    layer: &mut Vec<El>,
 ) -> El {
     let k = ctx.k;
     let chartable = preview.is_chartable();
-    let chart_mode = (slots.chart)(s).contains(&step.step_id);
+    let chart_mode = chartable && ui.chart_mode;
 
     let mut head = layout::full_row(ctx.step(index, "-data"))
         .shrink()
@@ -486,10 +475,10 @@ fn data_section<S: 'static>(
     if chartable {
         head = head
             .child(el().key(ctx.step(index, "-data-spacer")).grow(1.0))
-            .child(view_toggle(step, index, !chart_mode, slots, ctx));
+            .child(view_toggle(index, !chart_mode, slots, ctx));
     }
     let view = if chart_mode {
-        chart_frame(index, preview, ctx)
+        chart::frame(index, preview, ui, slots, ctx, layer)
     } else {
         table_preview(index, preview, ctx)
     };
@@ -506,14 +495,12 @@ fn data_section<S: 'static>(
 /// React source either (see the module docs). The pressed entry sets the
 /// chart flag through the host's slot.
 fn view_toggle<S: 'static>(
-    step: &StepExecutionResult,
     index: usize,
     table_active: bool,
     slots: &StepUiSlots<S>,
     ctx: &RenderCtx,
 ) -> El {
     let k = ctx.k;
-    let set_chart = slots.set_chart;
     let entry =
         |key: String, label: &str, glyph: &'static rune::Icon, active: bool, chart: bool| -> El {
             let ink = if active {
@@ -542,8 +529,8 @@ fn view_toggle<S: 'static>(
             } else {
                 entry = entry.hover(k.c.hover);
             }
-            let step_id = step.step_id.clone();
-            entry.on_press(move |s: &mut S| set_chart(s, step_id.clone(), chart))
+            let change = Rc::clone(&slots.change);
+            entry.on_press(move |s: &mut S| change(s, index, StepUiChange::ShowChart(chart)))
         };
     row()
         .key(ctx.step(index, "-view-toggle"))
@@ -568,62 +555,6 @@ fn view_toggle<S: 'static>(
             !table_active,
             true,
         ))
-}
-
-/// The chart frame: React's fixed 260pt bordered box with the sampling
-/// warning over `ChartView`. T104 落地后接通（the placeholder says so until
-/// the real chart view exists）.
-fn chart_frame(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
-    let k = ctx.k;
-    let mut frame = layout::full_column(ctx.step(index, "-chart"))
-        .shrink()
-        .mt(4.0)
-        .outlined(k, k.radius.sm)
-        .h(CHART_HEIGHT)
-        .transition(Transition::none())
-        .clip_soft(0.0);
-    if preview.len() > SAMPLE_LIMIT {
-        let warning = t("workflows.sampledWarning").replace("{limit}", "1000");
-        frame = frame.child(
-            layout::full_row(ctx.step(index, "-sampled-warning"))
-                .shrink()
-                .px(8.0)
-                .py(2.0)
-                .gap(4.0)
-                .items_center()
-                .fill(k.c.layer_01)
-                .child(
-                    icon(&ICON_ALERT_TRIANGLE, 10.0)
-                        .key(ctx.step(index, "-sampled-warning-icon"))
-                        .color(k.c.warning.fg),
-                )
-                .child(
-                    text(warning)
-                        .key(ctx.step(index, "-sampled-warning-text"))
-                        .font(ctx.f10)
-                        .color(k.c.warning.fg)
-                        .wrap()
-                        .min_w(0.0)
-                        .shrink(),
-                ),
-        );
-    }
-    // ChartView (T104) is not ported and T008's canvas cannot stand in for
-    // it (see the module docs): the frame says what is missing.
-    frame.child(
-        layout::pane(ctx.step(index, "-chart-pending"))
-            .center()
-            .child(
-                text(
-                    "chart view is not ported yet — T104 will render the statement result here"
-                        .to_owned(),
-                )
-                .key(ctx.step(index, "-chart-pending-text"))
-                .font(ctx.f10)
-                .color(k.c.text_faint)
-                .wrap(),
-            ),
-    )
 }
 
 /// The table preview: header row, the first 20 rows and the `... N more`

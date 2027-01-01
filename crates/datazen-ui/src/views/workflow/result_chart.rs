@@ -8,7 +8,9 @@ use rune::{col, El, Tx};
 use crate::{
     components::chart::{
         axis_configurator::AxisConfigurator,
+        chart_canvas::{ChartConfig, ChartField},
         chart_toolbar::ExportFormat,
+        chart_view::{sync_config, ChartPipeline, ChartRecommendation, ChartView, StatementResult},
         native_export::{save_destination, settle, snapshot, ChartExportStatus},
         native_pipeline::NativeChartPipeline,
     },
@@ -73,45 +75,10 @@ pub(super) fn mount(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    use crate::components::chart::chart_view::{
-        sync_config, ChartPipeline, ChartView, ColumnInfo, StatementCell,
-        StatementResult as ChartStatementResult, MAX_CHART_ROWS,
-    };
-    use serde_json::Value;
-
-    // The chart mirror of the step's statement result (the columns and rows
-    // the pipeline reads; non-scalar cells ride as the chart value space's
-    // null arm).
-    let chart_result = Rc::new(ChartStatementResult {
-        columns: rows
-            .headers()
-            .map(|(name, data_type)| ColumnInfo {
-                name: name.to_owned(),
-                data_type: data_type.to_owned(),
-            })
-            .collect(),
-        rows: (0..rows.len().min(MAX_CHART_ROWS))
-            .map(|index| {
-                rows.row(index)
-                    .map(|cell| match cell {
-                        Some(Value::Number(number)) => {
-                            StatementCell::Number(number.as_f64().unwrap_or_default())
-                        }
-                        Some(Value::String(text)) => StatementCell::Text(text.clone()),
-                        Some(Value::Bool(flag)) => StatementCell::Bool(*flag),
-                        Some(Value::Null) | None => StatementCell::Null,
-                        _ => StatementCell::NonScalar,
-                    })
-                    .collect()
-            })
-            .collect(),
-    });
-
-    let pipeline = NativeChartPipeline::new(&chart_result);
-    let fields = pipeline.infer_fields(&chart_result);
-    let recommendation = pipeline.recommend(&fields, rows.len());
+    let plot = StepChartData::new(rows);
     let saved = state.workflow_chart_configs.get(&step.step_id);
-    let config = sync_config(saved, recommendation.as_ref(), &fields).config;
+    let config = plot.config(saved);
+    let recommendation = plot.recommendation.clone();
 
     let step_id = step.step_id.clone();
     let chart_key = (state.workflow_active_panel.clone(), step_id.clone());
@@ -133,13 +100,13 @@ pub(super) fn mount(
     let status = export
         .filter(|export| export.owner == owner)
         .map(|export| &export.status);
-    let image = snapshot(&engines, &chart_result, &config, split, expanded, dark);
+    let image = snapshot(&engines, &plot.result, &config, split, expanded, dark);
     let axes = Rc::new(RefCell::new(Vec::new()));
     let axis_layers = Rc::clone(&axes);
     let collapsed = state.workflow_chart_axes_collapsed;
     let open_axes = state.workflow_chart_axis_open.clone();
 
-    let mut view = ChartView::<AppState>::new(&chart_result, &pipeline, &config)
+    let mut view = ChartView::<AppState>::new(&plot.result, &plot.pipeline, &config)
         .renderer_factory(move |kind| engines.renderer(kind))
         .modal_expansion(true)
         .expanded(expanded)
@@ -228,4 +195,58 @@ pub(super) fn mount(
                 .and_then(|status| status.view(dark)),
         )
         .child(chart)
+}
+
+pub(super) struct StepChartData {
+    pub(super) result: Rc<StatementResult>,
+    pub(super) pipeline: NativeChartPipeline,
+    pub(super) recommendation: Option<ChartRecommendation>,
+    fields: Vec<ChartField>,
+}
+
+impl StepChartData {
+    pub(super) fn new(rows: &StepRows<'_>) -> Self {
+        let result = Rc::new(step_chart_result(rows));
+        let pipeline = NativeChartPipeline::new(&result);
+        let fields = pipeline.infer_fields(&result);
+        let recommendation = pipeline.recommend(&fields, rows.len());
+        Self { result, pipeline, recommendation, fields }
+    }
+
+    pub(super) fn config(&self, saved: Option<&ChartConfig>) -> ChartConfig {
+        sync_config(saved, self.recommendation.as_ref(), &self.fields).config
+    }
+}
+
+/// Project only the sampled statement rows used by both Workflow chart mounts.
+fn step_chart_result(rows: &StepRows<'_>) -> StatementResult {
+    use crate::components::chart::chart_view::{
+        ColumnInfo, StatementCell, StatementResult as ChartStatementResult, MAX_CHART_ROWS,
+    };
+    use serde_json::Value;
+
+    ChartStatementResult {
+        columns: rows
+            .headers()
+            .map(|(name, data_type)| ColumnInfo {
+                name: name.to_owned(),
+                data_type: data_type.to_owned(),
+            })
+            .collect(),
+        rows: (0..rows.len().min(MAX_CHART_ROWS))
+            .map(|index| {
+                rows.row(index)
+                    .map(|cell| match cell {
+                        Some(Value::Number(number)) => {
+                            StatementCell::Number(number.as_f64().unwrap_or_default())
+                        }
+                        Some(Value::String(text)) => StatementCell::Text(text.clone()),
+                        Some(Value::Bool(flag)) => StatementCell::Bool(*flag),
+                        Some(Value::Null) | None => StatementCell::Null,
+                        _ => StatementCell::NonScalar,
+                    })
+                    .collect()
+            })
+            .collect(),
+    }
 }

@@ -139,9 +139,6 @@ pub struct HistoryTabSlots<S: 'static> {
     pub clear: fn(&mut S),
     /// React's `onCloseDetail`: drop the detail and show the list again.
     pub close_detail: fn(&mut S),
-    /// The detail branch embeds `WorkflowExecutionResultPanel`; its per-step
-    /// expansion/chart state rides along ([`StepUiSlots`]).
-    pub panel: StepUiSlots<S>,
 }
 
 /// The sidebar history list (React `WorkflowHistoryList`). `items` are the
@@ -180,7 +177,7 @@ impl<'a, S: 'static> WorkflowHistoryList<'a, S> {
 /// state) in the app's `S`.
 pub struct WorkflowHistoryTab<'a, S: 'static> {
     items: &'a [HistoryListItem],
-    detail: Option<&'a WorkflowExecutionResult>,
+    detail: Option<(&'a WorkflowExecutionResult, StepUiSlots<S>)>,
     slots: HistoryTabSlots<S>,
     show_clear: bool,
 }
@@ -188,7 +185,7 @@ pub struct WorkflowHistoryTab<'a, S: 'static> {
 impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
     pub fn new(
         items: &'a [HistoryListItem],
-        detail: Option<&'a WorkflowExecutionResult>,
+        detail: Option<(&'a WorkflowExecutionResult, StepUiSlots<S>)>,
         slots: HistoryTabSlots<S>,
     ) -> Self {
         Self {
@@ -205,14 +202,14 @@ impl<'a, S: 'static> WorkflowHistoryTab<'a, S> {
 
     /// Builds the tab for one appearance: the detail branch (back link over
     /// the result panel) or the list branch (clear link, rows / empty).
-    pub fn build(self, s: &S, dark: bool) -> El {
+    pub fn build(self, s: &S, dark: bool, layer: &mut Vec<El>) -> El {
         let ctx = RenderCtx::new(kit(dark));
-        if let Some(detail) = self.detail {
+        if let Some((report, slots)) = self.detail {
             return layout::full_column("workflow-history-tab")
                 .shrink()
                 .child(back_link(&self.slots, &ctx))
                 .child(
-                    WorkflowExecutionResultPanel::<S>::new(detail, self.slots.panel).build(s, dark),
+                    WorkflowExecutionResultPanel::<S>::new(report, slots).build(s, dark, layer),
                 );
         }
         // React's `space-y-2` root.

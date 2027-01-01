@@ -3,7 +3,7 @@
 //! final output), the 20-row preview cap with its `... N more` line, and the
 //! chartable-only table/chart toggle.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeMap, rc::Rc};
 
 use rune::{col, Cx, El, Env, Runtime};
 use serde_json::json;
@@ -12,36 +12,25 @@ use datazen_ui::test_support::runtime;
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
     extract_step_column_names, js_string, step_rows,
-    StepColumn, StepExecutionResult, StepUiSlots, WorkflowExecutionResult,
+    StepColumn, StepExecutionResult, StepUi, StepUiChange, StepUiSlots, WorkflowExecutionResult,
     WorkflowExecutionResultPanel, WorkflowStepStatus,
 };
 
 const PREFIX: &str = "workflow-execution-result";
 
-/// The probe's own state: the run to show plus the two interaction sets.
+/// The probe's own state: the run to show and its per-step views.
 #[derive(Default)]
 struct PanelState {
     result: Option<WorkflowExecutionResult>,
-    expanded: BTreeSet<String>,
-    chart: BTreeSet<String>,
+    steps: BTreeMap<usize, StepUi>,
 }
 
 fn slots() -> StepUiSlots<PanelState> {
     StepUiSlots {
-        expanded: |s: &PanelState| &s.expanded,
-        toggle: |s: &mut PanelState, id| {
-            if !s.expanded.remove(&id) {
-                s.expanded.insert(id);
-            }
-        },
-        chart: |s: &PanelState| &s.chart,
-        set_chart: |s: &mut PanelState, id, chart| {
-            if chart {
-                s.chart.insert(id);
-            } else {
-                s.chart.remove(&id);
-            }
-        },
+        read: |state, index| state.steps.get(&index),
+        change: Rc::new(|state, index, action| {
+            state.steps.entry(index).or_default().apply(action);
+        }),
     }
 }
 
@@ -49,13 +38,10 @@ fn panel_view(state: &PanelState, _cx: &mut Cx<PanelState>) -> El {
     let Some(result) = &state.result else {
         return col().w_full().h_full().padding(16.0);
     };
-    col()
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .child(
-            WorkflowExecutionResultPanel::<PanelState>::new(result, slots()).build(state, true),
-        )
+    let mut layer = Vec::new();
+    let panel = WorkflowExecutionResultPanel::<PanelState>::new(result, slots())
+        .build(state, true, &mut layer);
+    col().w_full().h_full().padding(16.0).child(panel).children(layer)
 }
 
 fn probe(result: WorkflowExecutionResult) -> Runtime<PanelState> {
@@ -256,7 +242,7 @@ fn step_rows_show_id_type_connection_and_time_and_toggle_their_bodies() {
         Some("SQL")
     );
     assert!(
-        rt.state.expanded.contains("s1"),
+        rt.state.steps[&0].expanded,
         "the toggle slot wrote the expansion into the host's state"
     );
 
@@ -545,31 +531,8 @@ fn the_view_toggle_exists_only_for_chartable_results() {
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart")));
 
-    // Pressing the chart entry flips to the chart frame (T104's honest
-    // placeholder inside React's 260pt geometry).
-    let (dbg_x, dbg_y) = rt.find(&format!("{PREFIX}-step-0-view-chart")).unwrap();
-    eprintln!("DBG chart entry at ({dbg_x},{dbg_y})");
-    for e in rt.elements() {
-        if e.opacity < 0.9 {
-            eprintln!("DBG dim: key={:?} opacity={} rect={:?}", e.key, e.opacity, e.rect);
-        }
-    }
-    rt.frame(0.5);
-    eprintln!("DBG after settle: entry opacity={}", rt.elements().into_iter().find(|e| e.key.as_deref() == Some(&format!("{PREFIX}-step-0-view-chart"))).unwrap().opacity);
-    for probe in [dbg_x - 10.0, dbg_x, dbg_x + 10.0] {
-        if let Some(picked) = rt.element_at(probe, dbg_y) {
-            eprintln!("DBG element_at({probe:.0},{dbg_y}) picks path={:?} key={:?}", picked.path(), picked.key());
-        } else {
-            eprintln!("DBG element_at({probe:.0},{dbg_y}) picks nothing");
-        }
-    }
+    // The old placeholder is replaced by the real renderer in the 260pt frame.
     click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
-    eprintln!("DBG chart set: {:?}", rt.state.chart);
-    for e in rt.elements() {
-        if e.key.as_deref().is_some_and(|k| k.contains("chart") || k.contains("table")) {
-            eprintln!("DBG key={:?} exiting={}", e.key, e.exiting);
-        }
-    }
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-chart")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-table")));
     let chart = element(&rt, &format!("{PREFIX}-step-0-chart"));
@@ -578,9 +541,10 @@ fn the_view_toggle_exists_only_for_chartable_results() {
         "the chart frame is 260pt tall: {:?}",
         chart.rect
     );
-    assert!(has_key(&rt, &format!("{PREFIX}-step-0-chart-pending")));
+    assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart-pending")));
+    assert!(has_key(&rt, "chart-view"));
     assert!(
-        rt.state.chart.contains("data"),
+        rt.state.steps[&0].chart_mode,
         "the chart slot wrote the view mode into the host's state"
     );
 
@@ -588,7 +552,7 @@ fn the_view_toggle_exists_only_for_chartable_results() {
     click(&mut rt, &format!("{PREFIX}-step-0-view-table"));
     assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
     assert!(!has_key(&rt, &format!("{PREFIX}-step-0-chart")));
-    assert!(!rt.state.chart.contains("data"));
+    assert!(!rt.state.steps[&0].chart_mode);
 
     // A purely categorical result is not chartable: no toggle at all —
     // exactly React's reachable behaviour (the control renders only when
@@ -608,6 +572,39 @@ fn the_view_toggle_exists_only_for_chartable_results() {
     let mut none = probe(run(vec![empty]));
     click(&mut none, &format!("{PREFIX}-step-0-row"));
     assert!(!has_key(&none, &format!("{PREFIX}-step-0-data")));
+}
+
+#[test]
+fn chart_controls_and_data_point_use_each_historical_steps_own_view() {
+    let first = data_step(json!([
+        {"category": "A", "amount": 10},
+        {"category": "B", "amount": 20},
+    ]), None);
+    let second = data_step(json!([
+        {"category": "C", "amount": 30},
+        {"category": "D", "amount": 40},
+    ]), None);
+    assert_eq!(first.step_id, second.step_id);
+    let mut rt = probe(run(vec![first, second]));
+    click(&mut rt, &format!("{PREFIX}-step-0-row"));
+    click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
+    click(&mut rt, "chart-type-line");
+    assert!(has_key(&rt, "line-chart-hit-0"));
+    click(&mut rt, "line-chart-hit-0");
+    assert!(has_key(&rt, &format!("{PREFIX}-step-0-table")));
+    click(&mut rt, &format!("{PREFIX}-step-0-view-chart"));
+    assert!(has_key(&rt, "line-chart-hit-0"), "chosen chart is retained when returning");
+    click(&mut rt, &format!("{PREFIX}-step-0-row"));
+
+    click(&mut rt, &format!("{PREFIX}-step-1-row"));
+    assert!(has_key(&rt, &format!("{PREFIX}-step-1-table")));
+    click(&mut rt, &format!("{PREFIX}-step-1-view-chart"));
+    click(&mut rt, "chart-type-bar");
+    assert!(has_key(&rt, "bar-chart-hit-0"));
+    click(&mut rt, "bar-chart-hit-0");
+    assert!(has_key(&rt, &format!("{PREFIX}-step-1-table")));
+    assert!(rt.state.steps[&0].chart_mode, "step one's chosen chart mode stays parked");
+    assert!(!rt.state.steps[&1].chart_mode);
 }
 
 #[test]
@@ -655,10 +652,10 @@ fn the_panel_fits_both_window_sizes_with_no_horizontal_overflow() {
         );
         // Expand every step so the bodies are part of the layout, and put
         // the data step into chart mode for its widest frame.
-        rt.state.expanded.insert("data".to_owned());
-        rt.state.expanded.insert("fail".to_owned());
-        rt.state.expanded.insert("skip".to_owned());
-        rt.state.chart.insert("data".to_owned());
+        for step in 0..3 {
+            rt.state.steps.entry(step).or_default().apply(StepUiChange::ToggleStep);
+        }
+        rt.state.steps.get_mut(&0).expect("expanded data step").apply(StepUiChange::ShowChart(true));
         rt.frame(0.0);
         let mut outside = Vec::new();
         for e in rt.elements() {

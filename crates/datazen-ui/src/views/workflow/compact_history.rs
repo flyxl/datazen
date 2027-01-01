@@ -1,14 +1,14 @@
 //! Workflow history in the mounted AI sidebar shares the host's local run
 //! history while keeping its navigation and detail separate from the page.
 use crate::ui::prelude::*;
-use std::collections::BTreeSet;
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::components::ai::AiChatTab;
 use crate::icons::{ICON_HISTORY, ICON_TRASH, ICON_WAND_SPARKLES};
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::{AppState, Section};
 
-use super::execution_result_panel::StepUiSlots;
+use super::execution_result_panel::{StepUi, StepUiSlots};
 use super::history_section::{HistoryListItem, HistoryTabSlots, WorkflowHistoryTab};
 use super::page_model::{HistorySurface, WorkflowConfirmKind, WorkflowSideTab};
 use super::WorkflowExecutionResult;
@@ -67,11 +67,31 @@ pub(crate) struct CompactHistory {
     workflows: Vec<CompactWorkflow>,
     show_history: bool,
     items: Vec<HistoryListItem>,
-    detail: Option<WorkflowExecutionResult>,
+    detail: Option<HistoryDetail>,
     error: Option<String>,
-    expanded: BTreeSet<String>,
-    charts: BTreeSet<String>,
 }
+
+struct HistoryDetail {
+    report: WorkflowExecutionResult,
+    steps: BTreeMap<usize, StepUi>,
+    lease: Rc<()>,
+}
+
+impl HistoryDetail {
+    fn new(report: WorkflowExecutionResult) -> Self {
+        Self { report, steps: BTreeMap::new(), lease: Rc::new(()) }
+    }
+
+    fn change(&mut self, lease: &Rc<()>, index: usize, action: super::StepUiChange) {
+        if Rc::ptr_eq(&self.lease, lease) && index < self.report.steps.len() {
+            self.steps.entry(index).or_default().apply(action);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "compact_history/tests.rs"]
+mod tests;
 
 struct CompactWorkflow {
     id: Option<String>,
@@ -87,8 +107,6 @@ impl CompactHistory {
 
     fn close_detail(&mut self) {
         self.detail = None;
-        self.expanded.clear();
-        self.charts.clear();
     }
 }
 
@@ -257,17 +275,19 @@ impl AppState {
             .and_then(|connection| self.desktop.check_native_ai_workflow_history(connection))
             .and_then(|()| self.desktop.get_native_workflow_history(&id));
         match record {
-            Ok(Some(run)) => {
+            Ok(Some(run)) if run.id == id => {
                 panel.error = None;
-                panel.detail = Some(WorkflowExecutionResult::from_native_report(run.result));
+                panel.detail = Some(HistoryDetail::new(
+                    WorkflowExecutionResult::from_native_report(run.result),
+                ));
             }
-            Ok(None) => panel.error = Some(t("workflows.history.empty").to_owned()),
+            Ok(_) => panel.error = Some(t("workflows.history.empty").to_owned()),
             Err(error) => panel.error = Some(error),
         }
     }
 }
 
-pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
+pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option<El> {
     if !is_mounted(state) {
         return None;
     }
@@ -371,37 +391,33 @@ pub(crate) fn mount(state: &AppState, dark: bool) -> Option<El> {
             ),
         );
     }
-    Some(
-        surface.child(
-            WorkflowHistoryTab::new(
-                &panel.items,
-                panel.detail.as_ref(),
-                HistoryTabSlots {
-                    view: AppState::open_compact_workflow_history_detail,
-                    clear: AppState::ask_compact_workflow_history_clear,
-                    close_detail: |state| state.ai_workflow_history.close_detail(),
-                    panel: StepUiSlots {
-                        expanded: |state| &state.ai_workflow_history.expanded,
-                        toggle: |state, key| {
-                            let expanded = &mut state.ai_workflow_history.expanded;
-                            if !expanded.remove(&key) {
-                                expanded.insert(key);
-                            }
-                        },
-                        chart: |state| &state.ai_workflow_history.charts,
-                        set_chart: |state, key, chart| {
-                            let charts = &mut state.ai_workflow_history.charts;
-                            if chart {
-                                charts.insert(key);
-                            } else {
-                                charts.remove(&key);
-                            }
-                        },
-                    },
-                },
-            )
-            .show_clear(state.desktop.supports_native_workflow_history_clear())
-            .build(state, dark),
-        ),
-    )
+    let detail = panel.detail.as_ref().map(|detail| {
+        let lease = Rc::clone(&detail.lease);
+        let slots = StepUiSlots {
+            read: |state: &AppState, index| state.ai_workflow_history.detail.as_ref()?.steps.get(&index),
+            change: Rc::new(move |state: &mut AppState, index, action| {
+                let panel = &state.ai_workflow_history;
+                if !is_mounted(state) || !panel.show_history || panel.connection != state.desktop_connection {
+                    return;
+                }
+                if let Some(detail) = state.ai_workflow_history.detail.as_mut() {
+                    detail.change(&lease, index, action);
+                }
+            }),
+        };
+        (&detail.report, slots)
+    });
+    Some(surface.child(
+        WorkflowHistoryTab::new(
+            &panel.items,
+            detail,
+            HistoryTabSlots {
+                view: AppState::open_compact_workflow_history_detail,
+                clear: AppState::ask_compact_workflow_history_clear,
+                close_detail: |state| state.ai_workflow_history.close_detail(),
+            },
+        )
+        .show_clear(state.desktop.supports_native_workflow_history_clear())
+        .build(state, dark, layer),
+    ))
 }

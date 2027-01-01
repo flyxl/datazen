@@ -8,14 +8,14 @@
 //! panel, with the panel's per-step state riding the tab's slots), and the
 //! `toLocaleString` formatter's clock math and refusal branches.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeMap, rc::Rc};
 
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
     locale_string, locale_string_with_offset, HistoryListItem, HistoryListSlots,
-    HistoryTabSlots, StepExecutionResult, StepUiSlots, WorkflowExecutionResult,
+    HistoryTabSlots, StepExecutionResult, StepUi, StepUiSlots, WorkflowExecutionResult,
     WorkflowHistoryList, WorkflowHistoryTab, WorkflowStepStatus,
 };
 
@@ -31,8 +31,7 @@ struct HistoryState {
     viewed_tab: Vec<String>,
     cleared: u32,
     closed_detail: u32,
-    expanded: BTreeSet<String>,
-    chart: BTreeSet<String>,
+    steps: BTreeMap<usize, StepUi>,
 }
 
 fn list_view(state: &HistoryState, _cx: &mut Cx<HistoryState>) -> El {
@@ -44,14 +43,18 @@ fn list_view(state: &HistoryState, _cx: &mut Cx<HistoryState>) -> El {
 }
 
 fn tab_view(state: &HistoryState, _cx: &mut Cx<HistoryState>) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .padding(16.0)
-        .child(
-            WorkflowHistoryTab::new(&state.items, state.detail.as_ref(), tab_slots())
-                .build(state, state.dark),
-        )
+    let mut layer = Vec::new();
+    let detail = state.detail.as_ref().map(|report| {
+        (report, StepUiSlots {
+            read: |state: &HistoryState, index| state.steps.get(&index),
+            change: Rc::new(|state: &mut HistoryState, index, action| {
+                state.steps.entry(index).or_default().apply(action);
+            }),
+        })
+    });
+    let tab = WorkflowHistoryTab::new(&state.items, detail, tab_slots())
+        .build(state, state.dark, &mut layer);
+    col().w_full().h_full().padding(16.0).child(tab).children(layer)
 }
 
 /// The list at the sidebar width the workflows page gives it.
@@ -170,22 +173,6 @@ fn tab_slots() -> HistoryTabSlots<HistoryState> {
         close_detail: |s| {
             s.closed_detail += 1;
             s.detail = None;
-        },
-        panel: StepUiSlots {
-            expanded: |s| &s.expanded,
-            toggle: |s, id| {
-                if !s.expanded.remove(&id) {
-                    s.expanded.insert(id);
-                }
-            },
-            chart: |s| &s.chart,
-            set_chart: |s, id, chart| {
-                if chart {
-                    s.chart.insert(id);
-                } else {
-                    s.chart.remove(&id);
-                }
-            },
         },
     }
 }
@@ -505,7 +492,7 @@ fn the_detail_branch_keeps_the_panels_step_state_in_the_host() {
     assert!(!has_key(&rt, "workflow-execution-result-step-0-body"));
     click(&mut rt, "workflow-execution-result-step-0-row");
     assert!(
-        rt.state.expanded.contains("s1"),
+        rt.state.steps[&0].expanded,
         "the panel's toggle slot wrote the expansion into the host's state"
     );
     assert!(has_key(&rt, "workflow-execution-result-step-0-body"));
