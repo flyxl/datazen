@@ -37,8 +37,8 @@ use datazen::jobs::domain::job::{JobDefinition, JobState};
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, ApiErrorCode};
 use datazen::shared::id::{
-    ClientInstanceId, ConnectionId, Counter, ExecutionId, IdempotencyKey, JobId, OrganizationId,
-    PrincipalId, RequestId, Timestamp,
+    AuthenticationSessionId, ClientInstanceId, ConnectionId, Counter, ExecutionId, IdempotencyKey,
+    JobId, OrganizationId, PrincipalId, RequestId, Timestamp,
 };
 
 use crate::http::middleware;
@@ -308,17 +308,31 @@ impl<S: Send + Sync> FromRequestParts<S> for SessionIdentity {
     type Rejection = Response;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let request_id = parts.extensions.get::<RequestId>().cloned();
-        let Some(session) = parts
-            .extensions
-            .get::<crate::http::middleware::auth::AuthenticatedSession>()
-        else {
-            return Err(unauthorized());
-        };
-        Ok(Self {
-            ctx: http_request_context(session, request_id),
-        })
+        verified_request_context(parts, false).map(|ctx| Self { ctx })
     }
+}
+
+/// Commands that require the actual login binding, unlike the legacy HTTP
+/// session context. This is the same middleware authority and context type.
+pub(crate) struct LoginIdentity(pub RequestContext);
+
+impl<S: Send + Sync> FromRequestParts<S> for LoginIdentity {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        verified_request_context(parts, true).map(Self)
+    }
+}
+
+fn verified_request_context(parts: &Parts, bind_login: bool) -> Result<RequestContext, Response> {
+    let session = parts.extensions
+        .get::<crate::http::middleware::auth::AuthenticatedSession>()
+        .ok_or_else(unauthorized)?;
+    let mut ctx = http_request_context(session, parts.extensions.get::<RequestId>().cloned());
+    if bind_login {
+        ctx.authentication_session_id = Some(AuthenticationSessionId::new(session.session_id.clone()));
+    }
+    Ok(ctx)
 }
 
 /// Both ordinary HTTP commands and execution-stream attachment use this scope.

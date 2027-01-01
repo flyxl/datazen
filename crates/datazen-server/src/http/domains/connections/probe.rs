@@ -2,6 +2,7 @@
 //! resource owner can observe and confirm physical close; this adapter never
 //! creates a saved profile or hands a resource/session identity to the client.
 use super::*;
+use crate::http::router::LoginIdentity;
 use datazen_driver_api::{resource::ResourceError, DriverError};
 
 fn outcome(result: Result<(), ResourceError>) -> &'static str {
@@ -16,14 +17,10 @@ fn outcome(result: Result<(), ResourceError>) -> &'static str {
 
 pub(super) async fn test_connection(
     State(state): State<ConnectionsState>,
-    identity: SessionIdentity,
+    LoginIdentity(ctx): LoginIdentity,
     Json(body): Json<Value>,
 ) -> Response {
-    if let Err(error) = state
-        .sessions
-        .authorize_profile_write(&identity.ctx, None)
-        .await
-    {
+    if let Err(error) = state.sessions.authorize_profile_write(&ctx, None).await {
         return api_error_response(error);
     }
     let draft: ProfileDraft = match serde_json::from_value(body) {
@@ -35,7 +32,7 @@ pub(super) async fn test_connection(
     // never cross HTTP or enter a log.
     match state
         .probe_backend
-        .probe_authorized_profile(&identity.ctx, draft)
+        .probe_authorized_profile(&ctx, draft)
         .await
     {
         Ok(result) => Json(serde_json::json!({ "outcome": outcome(result) })).into_response(),
