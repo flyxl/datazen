@@ -1,6 +1,14 @@
-# Rune 精简交接 · 第 275 轮
+# Rune 精简交接 · 第 276 轮
 
-交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 275 轮基线为 `89cb2d6a`；统一 DTO 和 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。本轮 Tauri 0.3.0 同场景视觉验收经用户明确同意延期，视觉仍待补验，功能与后续开发继续。下一轮为 276；后续每五轮截图对照仍保留。代码减半目标仍在进行。
+交接日期为 2027-01-01。分支为 `refactor/rune-simplify`，第 276 轮基线为 `a19a1be1`；统一 DTO、Web Rune-only 与 JSON 边界见[实施方案](rune-refactor/rune-plan.md)。第 275 轮 Tauri 0.3.0 对照经用户明确同意延期，仍待补验，未标通过；每五轮节点保留。下一轮依已验收切片编号，代码减半目标仍在进行。
+
+## 第 276 轮：PG 普通表读强类型执行
+
+- PostgreSQL 的池连接和手动会话共用批次执行循环，保留两种连接所有权与各自解析目标；普通 Native 使用 PG 声明的 `InlineTableQuery`，仍以原始 `TableSchema`、`MultiQueryResult` 和 typed cell 交付；不是根据引擎名分支。动态命令、Server 原执行产物和 Web HTTP/SSE 暂保持旧路径。真实 PG 基线证明原 JSON 数字数组 `[65,67]` 与 BYTEA 同形并在原网格均显示 `AC`；候选区分真实 JSON 数组与二进制，保留精确数值及 SQL NULL/JSON null/解码失败语义。
+- 候选 `57588df2` 与测试提交合流至 `a2eb4d72d6b2459967ce0f23188ea6f638c7b4dc`，已推送并核对远端。真实隔离 PostgreSQL 17.12 驱动定向测试 5/5，另执行器词法回归 1/1。合流 Native 构建 46.14 秒，SHA-256 `6a7aeb13daf164ddab66a7d4ca503fa122b966d9be0c8432e1121cac52045bd9`；真实 PG JSON/BLOB 区分、catalog/query/edit 两条 E2E 2/2（独立数据库回读），真实 SQLite browse 回归 1/1；DDD 与平台边界通过，agent 独立 Server 依赖闭包通过。不推断全量套件或浏览器验收通过。
+- 生产 LOC 三 crate `323,692 → 323,705`（UI 219,172、API 29,127、Host 75,393→75,406），归属驱动外围净减 26 行；合计本轮净减 **13 行**。归属外围累计 2,420，调整总量 `326,125`，距严格上限 236,138 尚差 **89,987** 行。原始 audit 280,036 含无关历史 Tauri 删除，不计入减半收益。已更新[测算](rune-refactor/rune-budget.html)。
+- 实际 PG 17.12 同批次局部转换 p50 7.135326→0.000801 ms，10k×8 分配/重分配 80,132→2（7,413,023→464 请求字节）；含 SQL 的 1k×8 p50 8.813457→8.305653 ms、128×4KiB BLOB 44.364596→2.020200 ms。同候选查询执行器，旧解包固定 `89cb2d6a`，不含 UI、完整应用延迟或 RSS。复现程序和实验说明见[PG 基准](../../../crates/drivers/postgres/e2e/TABLE_TRANSPORT_BENCH.md)（`8fe5711`），保留 SQLite 模式。
+- 下一步独立 MySQL 审计：SQLx 对零日期 `is_null()` 的行为与真实 SQL NULL 不同，禁止简单照搬 PG 处理。必须真实 Oracle MySQL 隔离验证，再启用能力。Retained 导出候选定向 Host 6/6 + Dashboard 2/2，但局部延迟未证实下降、净增 55 生产行；优先拆出使用既有 0-cap 验据的净减部分，其他部分继续精简、测投影空间，不先合流。新增 Web Rune-only 轨道先补齐目录、表浏览、登录与连接、查询编辑和其他适用功能，再移除 React 生产入口，保留对照和 HTTP/SSE 安全契约；不得将不可用页面标为完成。
 
 ## 第 275 轮：Workflow 结果共享单份投影
 
