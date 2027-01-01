@@ -263,7 +263,7 @@ pub(super) async fn read_table(
     // the read as part of the stock seed, not merely a warm UI cache.
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
     let reuse_schema = reuse_schema && observed_schema.is_none();
-    let row_count = native_table_row_count(read.total_rows, read.total_rows_kind);
+    let row_count = NativeTableRowCount::from_reported(read.total_rows, read.total_rows_kind);
     // Native never sends a cursor. The core labels a seek-capable first
     // page "Keyset", but that initial query has no predicate and offset 0.
     // Its next request is still an offset request with the same page size.
@@ -364,18 +364,4 @@ pub(super) async fn read_table(
         row_count,
         bounded_offset,
     })
-}
-
-pub(super) fn native_table_row_count(
-    value: Option<i64>,
-    kind: Option<datazen_driver_api::CountStrategy>,
-) -> NativeTableRowCount {
-    use datazen_driver_api::CountStrategy;
-    match (kind, value.and_then(|total| u64::try_from(total).ok())) {
-        (Some(CountStrategy::Exact), Some(total)) => NativeTableRowCount::Exact(total),
-        (Some(CountStrategy::Estimated), Some(total)) => NativeTableRowCount::Estimated(total),
-        // Native reads don't request reuse and have no cached count. Missing
-        // or contradictory metadata is not evidence of an exact total.
-        _ => NativeTableRowCount::Unknown,
-    }
 }

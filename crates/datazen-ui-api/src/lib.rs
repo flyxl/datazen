@@ -215,7 +215,7 @@ pub use language_pack_runtime::{
     unload_language_pack, EnsureOutcome, LanguagePackDeps, LanguagePackMessages,
     LanguagePackRuntime, BUILTIN_LOCALES,
 };
-pub use row_count_strategy::{resolve_count_strategy, CountStrategyInput};
+pub use row_count_strategy::{resolve_count_strategy, CountStrategyInput, NativeTableRowCount};
 // T251: the React lib/aiProviders.ts surface — the lookup, the two ordered
 // lists, the const aliases and the three pure helpers.
 pub use ai_providers::{
@@ -796,14 +796,6 @@ impl TablePage {
             read_only: Some("query result".into()),
         }
     }
-}
-
-/// The evidence behind the row count of an interactive native table read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeTableRowCount {
-    Exact(u64),
-    Estimated(u64),
-    Unknown,
 }
 
 /// A native query result plus the reporting driver's type names in exact

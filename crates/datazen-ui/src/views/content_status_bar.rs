@@ -12,14 +12,7 @@
 use crate::ui::prelude::*;
 use rune::tok::type_;
 
-/// React `CountStrategy` — the footer never turns "unknown" into a zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CountStrategy {
-    #[default]
-    Exact,
-    Estimated,
-    Unsupported,
-}
+pub use datazen_ui_api::types::CountStrategy;
 
 /// React `formatRowCount`: grouping below a million, then one decimal with an
 /// `M`/`B` suffix. The tilde belongs to the i18n text, never to this number.

@@ -620,7 +620,7 @@ fn error_message(error: Refusal) -> &'static str {
 fn visible_page(stage: &StagedRead) -> Result<NativeTablePage, Refusal> {
     let read = &stage.result.page;
     let preview = &stage.result.preview;
-    let row_count = live::native_table_row_count(read.total_rows, read.total_rows_kind);
+    let row_count = NativeTableRowCount::from_reported(read.total_rows, read.total_rows_kind);
     let NativeTableRowCount::Exact(total) = row_count else {
         return Err(Refusal::Unsupported);
     };

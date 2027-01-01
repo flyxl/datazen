@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use datazen_ui_api::{
-    types::CountStrategy, Catalog, ColumnFilter, ColumnSort, DatabaseNode, FilterCondition,
+    Catalog, ColumnFilter, ColumnSort, DatabaseNode, FilterCondition,
     FilterOperator, NativeCellCopyKind, NativeQueryDatabase, NativeStructureTarget,
     NativeTablePage, NativeTableRowCount, PagingMode, RelationRef, SchemaNode, SortCondition,
     TableDataResult, TablePage, TableType,
@@ -306,11 +306,7 @@ impl Read {
             return Err(INVALID_PAGE.into());
         }
         let total = result.total_rows.and_then(|n| u64::try_from(n).ok());
-        let row_count = match (result.total_rows_kind, total) {
-            (Some(CountStrategy::Exact), Some(n)) => NativeTableRowCount::Exact(n),
-            (Some(CountStrategy::Estimated), Some(n)) => NativeTableRowCount::Estimated(n),
-            _ => NativeTableRowCount::Unknown,
-        };
+        let row_count = NativeTableRowCount::from_reported(result.total_rows, result.total_rows_kind);
         let mut columns = Vec::new();
         let mut column_types = Vec::new();
         let mut primary_key = Vec::new();
@@ -508,6 +504,30 @@ mod tests {
             .relations
             .iter()
             .any(|r| r.database == "b" && r.name == "t.with.dot"));
+    }
+
+    #[test]
+    fn page_distinguishes_fresh_counts_from_the_legacy_total() {
+        use NativeTableRowCount::{Estimated, Exact, Unknown};
+        for (total, kind, reported, legacy) in [
+            (Some(0_i64), Some("exact"), Exact(0), 0),
+            (Some(i64::MAX), Some("estimated"), Estimated(i64::MAX as u64), u32::MAX),
+            (Some(i64::MIN), Some("exact"), Unknown, 0),
+            (Some(8), Some("unsupported"), Unknown, 8),
+            (Some(8), None, Unknown, 8),
+            (None, Some("exact"), Unknown, 0),
+        ] {
+            let mut payload = json!({
+                "columns": [], "rows": [], "page": 1, "pageSize": 2,
+                "totalRows": total, "totalRowsKind": kind,
+            });
+            if kind.is_none() {
+                payload.as_object_mut().expect("page object").remove("totalRowsKind");
+            }
+            let page = read(1).decode(&payload.to_string()).expect("valid page");
+            assert_eq!(page.row_count, reported);
+            assert_eq!(page.page.total_rows, legacy);
+        }
     }
 
     #[test]

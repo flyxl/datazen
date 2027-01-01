@@ -1,5 +1,25 @@
 use crate::types::{CountStrategy, RowCountMode};
 
+/// The evidence behind the row count of an interactive table read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeTableRowCount {
+    Exact(u64),
+    Estimated(u64),
+    Unknown,
+}
+
+impl NativeTableRowCount {
+    /// Interpret fresh count metadata for the common grid. A missing kind can
+    /// be a legacy response or mean “reuse”; it does not prove a fresh count.
+    pub fn from_reported(total: Option<i64>, kind: Option<CountStrategy>) -> Self {
+        match (kind, total.and_then(|total| u64::try_from(total).ok())) {
+            (Some(CountStrategy::Exact), Some(total)) => Self::Exact(total),
+            (Some(CountStrategy::Estimated), Some(total)) => Self::Estimated(total),
+            _ => Self::Unknown,
+        }
+    }
+}
+
 pub struct CountStrategyInput {
     pub mode: RowCountMode,
     pub threshold: f64,

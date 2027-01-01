@@ -3,18 +3,18 @@ use super::*;
 #[test]
 fn native_table_count_uses_only_valid_fresh_driver_evidence() {
     use datazen_driver_api::CountStrategy::{Estimated, Exact, Unsupported};
-    use NativeTableRowCount as Count;
+    use datazen_ui_api::NativeTableRowCount as Count;
 
     assert_eq!(
-        native_table_row_count(Some(0), Some(Exact)),
+        Count::from_reported(Some(0), Some(Exact)),
         Count::Exact(0)
     );
     assert_eq!(
-        native_table_row_count(Some(5_000_000_001), Some(Exact)),
+        Count::from_reported(Some(5_000_000_001), Some(Exact)),
         Count::Exact(5_000_000_001),
     );
     assert_eq!(
-        native_table_row_count(Some(7), Some(Estimated)),
+        Count::from_reported(Some(7), Some(Estimated)),
         Count::Estimated(7),
     );
     for (value, kind) in [
@@ -24,7 +24,7 @@ fn native_table_count_uses_only_valid_fresh_driver_evidence() {
         (Some(8), None),
         (None, None),
     ] {
-        assert_eq!(native_table_row_count(value, kind), Count::Unknown);
+        assert_eq!(Count::from_reported(value, kind), Count::Unknown);
     }
 }
 

@@ -43,7 +43,7 @@ use datazen_ui_api::{
 };
 use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};
 #[cfg(test)]
-use datazen_ui_api::{NativeTablePage, NativeTableRowCount};
+use datazen_ui_api::NativeTablePage;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -131,8 +131,6 @@ mod toolbar_clear;
 mod worker_startup;
 use live_table_targets::LiveTableTargets;
 use sql_admission::{QueuedSqlAdmission, QueuedSqlOwner};
-#[cfg(any(test, all(target_os = "linux", feature = "native-retained-table-time-display")))]
-use table_read::native_table_row_count;
 use table_read::{preview_live_table, read_table};
 #[cfg(test)]
 #[path = "live/data_browsing_settings_tests.rs"]
