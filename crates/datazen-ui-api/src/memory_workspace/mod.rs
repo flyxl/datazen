@@ -3,6 +3,8 @@ use super::*;
 
 mod operations;
 mod table_draft;
+#[cfg(test)]
+mod tests;
 pub use table_draft::MemoryTableDraft;
 
 /// One job the port runs (export or backup). The memory port advances a job
