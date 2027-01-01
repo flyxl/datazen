@@ -1056,44 +1056,10 @@ pub enum DriverError {
     QueryCancelled,
 }
 
-/// Table structure editor capability flags returned by drivers.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct StructureCapabilities {
-    pub create_table: bool,
-    pub add_column: bool,
-    pub drop_column: bool,
-    pub rename_column: bool,
-    pub alter_type: bool,
-    pub alter_nullability: bool,
-    pub alter_default: bool,
-    pub alter_primary_key: bool,
-    pub reorder_column: bool,
-    pub comment: bool,
-    pub create_index: bool,
-    pub drop_index: bool,
-    pub rebuild_index: bool,
-    pub index_type: bool,
-    pub index_include: bool,
-    pub index_filter: bool,
-    pub index_comment: bool,
-    pub alter_strategy: AlterStrategy,
-    pub dialect_id: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub index_methods: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum AlterStrategy {
-    #[default]
-    None,
-    Direct,
-    SqliteRebuild,
-}
-
+/// Shared structure contracts used by drivers and clients.
 pub use datazen_sql::schema::{
-    PlanStatement, StatementRisk, StructureChangeMode, StructureChangePlan, StructureChangeRequest,
+    AlterStrategy, PlanStatement, StatementRisk, StructureCapabilities, StructureChangeMode,
+    StructureChangePlan, StructureChangeRequest,
     StructureColumnDraft, StructureIndexDraft,
 };
 

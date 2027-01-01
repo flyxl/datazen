@@ -38,6 +38,24 @@ fn alter_strategy_round_trips_all_react_string_values() {
 }
 
 #[test]
+fn structure_capabilities_are_one_driver_contract_across_real_editor_and_column_controls() {
+    let caps = StructureCapabilities {
+        alter_strategy: AlterStrategy::Direct,
+        create_index: true,
+        index_methods: vec!["btree".into(), "driver-custom".into()],
+        ..Default::default()
+    };
+    let canonical: &datazen_sql::schema::StructureCapabilities = &caps;
+    let column: &datazen_ui::views::structure_column_table::StructureCapabilities = canonical;
+    assert!(std::ptr::eq(column, &caps));
+    let flag = datazen_ui::views::structure_column_table::Capability::CreateIndex;
+    assert_eq!(flag, StructureCapabilityFlag::CreateIndex);
+    assert!(datazen_ui::views::structure_column_table::cap_enabled(Some(column), flag));
+    assert!(!datazen_ui::views::structure_column_table::cap_enabled(None, flag));
+    assert_eq!(column.index_methods, ["btree", "driver-custom"]);
+}
+
+#[test]
 fn structure_change_mode_round_trips_both_react_values() {
     assert_eq!(StructureChangeMode::ALL.len(), 2);
     for (index, (variant, literal)) in [

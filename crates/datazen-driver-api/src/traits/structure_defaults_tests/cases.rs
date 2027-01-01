@@ -200,6 +200,46 @@ async fn default_structure_capabilities_are_disabled() {
     assert!(caps.index_methods.is_empty());
 }
 
+#[test]
+fn shared_structure_capabilities_keep_driver_path_and_exact_wire() {
+    let caps = crate::StructureCapabilities {
+        create_table: true,
+        create_index: true,
+        index_type: true,
+        alter_strategy: crate::AlterStrategy::SqliteRebuild,
+        dialect_id: "fixture".into(),
+        index_methods: vec!["btree".into(), "future-method".into()],
+        ..Default::default()
+    };
+    let canonical: &datazen_sql::schema::StructureCapabilities = &caps;
+    let legacy: &crate::types::StructureCapabilities = canonical;
+    assert!(std::ptr::eq(legacy, &caps));
+    let wire = serde_json::json!({
+        "createTable": true, "addColumn": false, "dropColumn": false,
+        "renameColumn": false, "alterType": false, "alterNullability": false,
+        "alterDefault": false, "alterPrimaryKey": false, "reorderColumn": false,
+        "comment": false, "createIndex": true, "dropIndex": false,
+        "rebuildIndex": false, "indexType": true, "indexInclude": false,
+        "indexFilter": false, "indexComment": false,
+        "alterStrategy": "sqliteRebuild", "dialectId": "fixture",
+        "indexMethods": ["btree", "future-method"],
+    });
+    assert_eq!(serde_json::to_value(&caps).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<crate::StructureCapabilities>(wire.clone()).unwrap(), caps);
+    let mut missing = wire;
+    missing.as_object_mut().unwrap().remove("indexMethods");
+    let decoded: crate::StructureCapabilities = serde_json::from_value(missing.clone()).unwrap();
+    assert!(decoded.index_methods.is_empty());
+    assert_eq!(serde_json::to_value(decoded).unwrap(), missing);
+    missing.as_object_mut().unwrap().remove("createTable");
+    assert!(serde_json::from_value::<crate::StructureCapabilities>(missing).is_err());
+    for strategy in crate::AlterStrategy::ALL {
+        assert_eq!(serde_json::to_value(strategy).unwrap(), serde_json::json!(strategy.as_str()));
+        assert_eq!(crate::AlterStrategy::from_str(strategy.as_str()), Some(strategy));
+    }
+    assert!(serde_json::from_value::<crate::AlterStrategy>(serde_json::json!("SQLITEREBUILD")).is_err());
+}
+
 #[tokio::test]
 async fn default_plan_structure_changes_is_unsupported() {
     let driver = StubDriver;

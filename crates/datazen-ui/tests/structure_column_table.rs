@@ -37,6 +37,7 @@ fn all_caps() -> StructureCapabilities {
         comment: true,
         drop_column: true,
         reorder_column: true,
+        ..Default::default()
     }
 }
 
@@ -45,7 +46,6 @@ fn vm() -> StructureColumnTableVm {
     original.insert("c1".to_owned());
     StructureColumnTableVm {
         mode: EditorMode::Create,
-        caps: Some(all_caps()),
         ui_config: UiConfig {
             show_comment: true,
             column_types: vec!["integer".to_owned(), "text".to_owned()],
@@ -61,13 +61,19 @@ fn vm() -> StructureColumnTableVm {
 #[derive(Clone)]
 struct Scene {
     vm: StructureColumnTableVm,
+    caps: Option<StructureCapabilities>,
     actions: Rc<RefCell<Vec<StructureColumnAction>>>,
     dark: bool,
 }
 
 fn scene(vm: StructureColumnTableVm, dark: bool) -> Scene {
+    scene_with_caps(vm, Some(all_caps()), dark)
+}
+
+fn scene_with_caps(vm: StructureColumnTableVm, caps: Option<StructureCapabilities>, dark: bool) -> Scene {
     Scene {
         vm,
+        caps,
         actions: Rc::new(RefCell::new(Vec::new())),
         dark,
     }
@@ -128,7 +134,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
                 ColumnField::Comment => &mut column.comment,
             }
         });
-    build(&s.vm, Some(edits), Some(callback), s.dark)
+    build(&s.vm, s.caps.as_ref(), Some(edits), Some(callback), s.dark)
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
@@ -280,12 +286,11 @@ fn remove_row_select_and_sort_emit_host_intents() {
 
 #[test]
 fn capability_denied_controls_are_disabled() {
-    let mut state = vm();
+    let state = vm();
     let mut caps = all_caps();
     caps.drop_column = false;
     caps.alter_nullability = false;
-    state.caps = Some(caps);
-    let rt = runtime(scene(state, true), (1440.0, 816.0));
+    let rt = runtime(scene_with_caps(state, Some(caps), true), (1440.0, 816.0));
     // c1 is an original row, so denied caps disable its remove/nullable controls.
     let remove = rt
         .elements()
@@ -372,11 +377,10 @@ fn every_capability_flag_maps_exactly() {
 
 #[test]
 fn new_row_is_always_removable_even_when_drop_is_denied() {
-    let mut state = vm();
+    let state = vm();
     let mut caps = all_caps();
     caps.drop_column = false;
-    state.caps = Some(caps);
-    let mut rt = runtime(scene(state, true), (1440.0, 816.0));
+    let mut rt = runtime(scene_with_caps(state, Some(caps), true), (1440.0, 816.0));
     click(&mut rt, "structure-column-remove-c2");
     assert!(
         rt.state
@@ -405,11 +409,10 @@ fn sort_reverses_and_orders_by_name() {
 
 #[test]
 fn capability_denied_name_input_does_not_mutate_the_draft() {
-    let mut state = vm();
+    let state = vm();
     let mut caps = all_caps();
     caps.rename_column = false;
-    state.caps = Some(caps);
-    let mut rt = runtime(scene(state, true), (1440.0, 816.0));
+    let mut rt = runtime(scene_with_caps(state, Some(caps), true), (1440.0, 816.0));
     let (x, y) = rt
         .find("structure-column-name-c1")
         .unwrap_or_else(|| panic!("name field is laid out"));
@@ -441,14 +444,13 @@ fn capability_denied_name_input_does_not_mutate_the_draft() {
 // Independent lane-C repro probe (original D2), retained as a regression guard.
 #[test]
 fn probe_capability_denied_text_fields_are_disabled() {
-    let mut state = vm();
+    let state = vm();
     let mut caps = all_caps();
     caps.rename_column = false;
     caps.alter_type = false;
     caps.alter_default = false;
     caps.comment = false;
-    state.caps = Some(caps);
-    let mut rt = runtime(scene(state, true), (1440.0, 816.0));
+    let mut rt = runtime(scene_with_caps(state, Some(caps), true), (1440.0, 816.0));
     let (x, y) = rt
         .find("structure-column-name-c1")
         .unwrap_or_else(|| panic!("name field laid out"));

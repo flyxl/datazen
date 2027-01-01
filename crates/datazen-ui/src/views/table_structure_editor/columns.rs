@@ -33,19 +33,7 @@ pub(super) fn build<S: 'static>(
     on_action: Option<StructureEditorActionFn<S>>,
     dark: bool,
 ) -> El {
-    let caps = vm.caps.as_ref().map(|caps| table::StructureCapabilities {
-        create_table: caps.create_table,
-        add_column: caps.add_column,
-        rename_column: caps.rename_column,
-        alter_type: caps.alter_type,
-        alter_nullability: caps.alter_nullability,
-        alter_default: caps.alter_default,
-        alter_primary_key: caps.alter_primary_key,
-        create_index: caps.create_index,
-        comment: caps.comment,
-        drop_column: caps.drop_column,
-        reorder_column: caps.reorder_column,
-    });
+    let caps = vm.caps.as_ref();
     let columns = vm
         .columns
         .iter()
@@ -70,10 +58,9 @@ pub(super) fn build<S: 'static>(
     let snapshot = table::StructureColumnTableVm {
         mode: vm.mode,
         ui_config: table::UiConfig {
-            show_comment: caps.as_ref().is_some_and(|caps| caps.comment),
+            show_comment: caps.is_some_and(|caps| caps.comment),
             ..Default::default()
         },
-        caps,
         columns,
         original_ids: vm.original_column_ids.clone(),
         sort: vm.column_sort,
@@ -136,5 +123,5 @@ pub(super) fn build<S: 'static>(
             }
         }) as table::ActionFn<S>
     });
-    table::build(&snapshot, lens, actions, dark)
+    table::build(&snapshot, caps, lens, actions, dark)
 }

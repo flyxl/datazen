@@ -11,6 +11,61 @@ pub struct RelationRef {
     pub name: String,
 }
 
+/// Structure operations the attached driver actually supports. The same
+/// contract feeds driver planning and clients' control availability.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StructureCapabilities {
+    pub create_table: bool,
+    pub add_column: bool,
+    pub drop_column: bool,
+    pub rename_column: bool,
+    pub alter_type: bool,
+    pub alter_nullability: bool,
+    pub alter_default: bool,
+    pub alter_primary_key: bool,
+    pub reorder_column: bool,
+    pub comment: bool,
+    pub create_index: bool,
+    pub drop_index: bool,
+    pub rebuild_index: bool,
+    pub index_type: bool,
+    pub index_include: bool,
+    pub index_filter: bool,
+    pub index_comment: bool,
+    pub alter_strategy: AlterStrategy,
+    pub dialect_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub index_methods: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AlterStrategy {
+    #[default]
+    None,
+    Direct,
+    SqliteRebuild,
+}
+
+impl AlterStrategy {
+    pub const ALL: [Self; 3] = [Self::None, Self::Direct, Self::SqliteRebuild];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Direct => "direct",
+            Self::SqliteRebuild => "sqliteRebuild",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|strategy| strategy.as_str() == value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum StructureChangeMode {

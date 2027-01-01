@@ -141,20 +141,5 @@ pub struct DatabaseTypeMeta {
     pub supports_sql: bool,
 }
 
-crate::state_macros::named_enum! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub enum AlterStrategy {
-        #[default]
-        None => "none",
-        Direct => "direct",
-        SqliteRebuild => "sqliteRebuild",
-    }
-    pub fn as_str;
-    pub fn from_str;
-}
-
-impl AlterStrategy {
-    pub const ALL: [Self; 3] = [Self::None, Self::Direct, Self::SqliteRebuild];
-}
-
+pub use datazen_sql::schema::AlterStrategy;
 pub use is_control_enabled::{StructureCapabilities, StructureCapabilityFlag};

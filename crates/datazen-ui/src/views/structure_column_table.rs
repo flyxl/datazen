@@ -34,55 +34,9 @@ use crate::structure_editor::control_hints::CONTROL_DISABLED_KEY as DISABLED_KEY
 
 pub use crate::structure_editor::StructureChangeMode as EditorMode;
 
-/// One `StructureCapabilityFlag` the table gates on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Capability {
-    CreateTable,
-    AddColumn,
-    RenameColumn,
-    AlterType,
-    AlterNullability,
-    AlterDefault,
-    AlterPrimaryKey,
-    CreateIndex,
-    Comment,
-    DropColumn,
-    ReorderColumn,
-}
-
-/// React `StructureCapabilities` reduced to the flags this table reads.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StructureCapabilities {
-    pub create_table: bool,
-    pub add_column: bool,
-    pub rename_column: bool,
-    pub alter_type: bool,
-    pub alter_nullability: bool,
-    pub alter_default: bool,
-    pub alter_primary_key: bool,
-    pub create_index: bool,
-    pub comment: bool,
-    pub drop_column: bool,
-    pub reorder_column: bool,
-}
-
-/// React `capEnabled(caps, control)`.
-pub fn cap_enabled(caps: Option<&StructureCapabilities>, control: Capability) -> bool {
-    let Some(caps) = caps else { return false };
-    match control {
-        Capability::CreateTable => caps.create_table,
-        Capability::AddColumn => caps.add_column,
-        Capability::RenameColumn => caps.rename_column,
-        Capability::AlterType => caps.alter_type,
-        Capability::AlterNullability => caps.alter_nullability,
-        Capability::AlterDefault => caps.alter_default,
-        Capability::AlterPrimaryKey => caps.alter_primary_key,
-        Capability::CreateIndex => caps.create_index,
-        Capability::Comment => caps.comment,
-        Capability::DropColumn => caps.drop_column,
-        Capability::ReorderColumn => caps.reorder_column,
-    }
-}
+// The same driver-declared capability and control mapping as the parent.
+pub use crate::structure_editor::control_hints::cap_enabled;
+pub use crate::structure_editor::{StructureCapabilities, StructureCapabilityFlag as Capability};
 
 /// React `controlDisabledKey` (always `structEditor.capDisabled`).
 pub fn control_disabled_key() -> &'static str {
@@ -135,7 +89,6 @@ pub struct UiConfig {
 #[derive(Clone, Debug, Default)]
 pub struct StructureColumnTableVm {
     pub mode: EditorMode,
-    pub caps: Option<StructureCapabilities>,
     pub ui_config: UiConfig,
     pub columns: Vec<ColumnDraft>,
     pub original_ids: BTreeSet<String>,
@@ -149,8 +102,12 @@ impl StructureColumnTableVm {
         !self.original_ids.contains(&column.id)
     }
 
-    fn can(&self, column: &ColumnDraft, control: Capability) -> bool {
-        let caps = self.caps.as_ref();
+    fn can(
+        &self,
+        caps: Option<&StructureCapabilities>,
+        column: &ColumnDraft,
+        control: Capability,
+    ) -> bool {
         if self.is_new(column) {
             if control == Capability::RenameColumn {
                 return true;
@@ -211,6 +168,7 @@ pub(super) type EditFn<S> = Rc<dyn for<'b> Fn(&'b mut S, &str, ColumnField) -> &
 /// Build the table into one column.
 pub fn build<S: 'static>(
     vm: &StructureColumnTableVm,
+    caps: Option<&StructureCapabilities>,
     edits: Option<EditFn<S>>,
     on_action: Option<ActionFn<S>>,
     dark: bool,
@@ -280,6 +238,7 @@ pub fn build<S: 'static>(
         };
         body = body.child(column_row::<S>(
             vm,
+            caps,
             column,
             original,
             show_unique,
@@ -304,6 +263,7 @@ pub fn build<S: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn column_row<S: 'static>(
     vm: &StructureColumnTableVm,
+    caps: Option<&StructureCapabilities>,
     column: &ColumnDraft,
     index: usize,
     show_unique: bool,
@@ -335,7 +295,7 @@ fn column_row<S: 'static>(
         ColumnField::Name,
         &column.name,
         &column.id,
-        vm.can(column, Capability::RenameColumn),
+        vm.can(caps, column, Capability::RenameColumn),
         field_extra,
         edits,
         on_action,
@@ -345,7 +305,7 @@ fn column_row<S: 'static>(
         ColumnField::DataType,
         &column.data_type,
         &column.id,
-        vm.can(column, Capability::AlterType),
+        vm.can(caps, column, Capability::AlterType),
         field_extra,
         edits,
         on_action,
@@ -356,9 +316,9 @@ fn column_row<S: 'static>(
         format!("structure-column-nullable-{}", column.id),
         column.nullable,
     )
-    .disabled(!vm.can(column, Capability::AlterNullability));
+    .disabled(!vm.can(caps, column, Capability::AlterNullability));
     let nullable = match on_action.clone() {
-        Some(callback) if vm.can(column, Capability::AlterNullability) => {
+        Some(callback) if vm.can(caps, column, Capability::AlterNullability) => {
             let id = id.clone();
             let checked = !column.nullable;
             nullable.on_toggle(move |s: &mut S| {
@@ -384,9 +344,9 @@ fn column_row<S: 'static>(
         format!("structure-column-pk-{}", column.id),
         column.is_primary_key,
     )
-    .disabled(!vm.can(column, Capability::AlterPrimaryKey));
+    .disabled(!vm.can(caps, column, Capability::AlterPrimaryKey));
     let pk = match on_action.clone() {
-        Some(callback) if vm.can(column, Capability::AlterPrimaryKey) => {
+        Some(callback) if vm.can(caps, column, Capability::AlterPrimaryKey) => {
             let id = id.clone();
             let was_nullable = column.nullable;
             let checked = !column.is_primary_key;
@@ -423,9 +383,9 @@ fn column_row<S: 'static>(
             format!("structure-column-unique-{}", column.id),
             column.is_unique,
         )
-        .disabled(!vm.can(column, Capability::CreateIndex));
+        .disabled(!vm.can(caps, column, Capability::CreateIndex));
         let unique = match on_action.clone() {
-            Some(callback) if vm.can(column, Capability::CreateIndex) => {
+            Some(callback) if vm.can(caps, column, Capability::CreateIndex) => {
                 let id = id.clone();
                 let checked = !column.is_unique;
                 unique.on_toggle(move |s: &mut S| {
@@ -452,7 +412,7 @@ fn column_row<S: 'static>(
         ColumnField::DefaultValue,
         &column.default_value,
         &column.id,
-        vm.can(column, Capability::AlterDefault),
+        vm.can(caps, column, Capability::AlterDefault),
         field_extra,
         edits,
         on_action,
@@ -463,7 +423,7 @@ fn column_row<S: 'static>(
             ColumnField::Comment,
             &column.comment,
             &column.id,
-            vm.can(column, Capability::Comment),
+            vm.can(caps, column, Capability::Comment),
             field_extra,
             edits,
             on_action,
@@ -471,7 +431,7 @@ fn column_row<S: 'static>(
         )
     });
 
-    let can_drop = vm.can(column, Capability::DropColumn) || vm.is_new(column);
+    let can_drop = vm.can(caps, column, Capability::DropColumn) || vm.is_new(column);
     let mut remove = rune_kit::IconButton::new(&ICON_TRASH)
         .variant(rune_kit::IconButtonVariant::Ghost)
         .control_size(rune_kit::ControlSize::Mini)
