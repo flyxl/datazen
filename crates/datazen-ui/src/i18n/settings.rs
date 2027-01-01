@@ -44,6 +44,7 @@ pub(super) fn labels(key: &str) -> Option<super::Labels> {
         "settings.webLanguageLoading" => ("正在读取语言…", "Reading language…"),
         "settings.webLanguageSaving" => ("正在保存语言…", "Saving language…"),
         "settings.webLanguageUnavailable" => ("语言暂不可用", "Language unavailable"),
+        "settings.webLanguageUnsupportedChoice" => ("不支持的语言", "Unsupported language"),
         "settings.webLanguageUnsupported" => (
             "已保存的语言不受当前 Rune 支持。选择内置语言。",
             "The saved language is not supported by Rune. Choose a built-in language.",

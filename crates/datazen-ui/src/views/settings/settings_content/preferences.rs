@@ -74,7 +74,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 } else if matches!(status.phase, Phase::ReadFailed | Phase::WriteFailed) {
                     "settings.webLanguageUnavailable"
                 } else {
-                    "settings.webLanguageUnsupported"
+                    "settings.webLanguageUnsupportedChoice"
                 })))
             }
             _ => select.selected(self.builtin_language.code()),

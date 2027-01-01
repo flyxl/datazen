@@ -908,6 +908,33 @@ fn mounted_async_language_is_pending_until_receipt_and_failure_requires_refresh(
     );
     assert!(!has(&rt, "settings-web-language-refresh"));
     assert_eq!(host.language_writes.get(), 0);
+
+    // An actual stored custom locale is not mislabeled as the fallback.
+    host.async_language.set(status(Phase::Ready, None));
+    reseed(&mut rt);
+    assert!(has(&rt, "settings-web-language-status"));
+    let elements = rt.elements();
+    let trigger_path = elements
+        .iter()
+        .find(|el| !el.exiting && el.key.as_deref() == Some(trigger))
+        .expect("actual language trigger")
+        .path
+        .clone()
+        + "/";
+    assert!(
+        elements.iter().any(|el| {
+            !el.exiting
+                && el.path.starts_with(&trigger_path)
+                && el.text.as_deref() == Some("不支持的语言")
+        }),
+        "a custom saved language is described instead of claiming the fallback is stored"
+    );
+    press(&mut rt, trigger);
+    assert!(
+        has(&rt, popup),
+        "unsupported stored language allows a deliberate replacement"
+    );
+    assert_eq!(host.async_language_requests.borrow().len(), 2);
 }
 
 // ---- the appearance section --------------------------------------------------
