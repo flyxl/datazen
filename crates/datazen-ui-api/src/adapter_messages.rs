@@ -243,6 +243,7 @@ pub enum AdapterJob {
     /// Read-only preview of existing-row edits using live catalog metadata.
     PreviewCells {
         nonce: u32,
+        generation: u32,
         batch: CellEditBatch,
     },
     /// Explicit confirmation: the host rebuilds and rechecks the reviewed plan.

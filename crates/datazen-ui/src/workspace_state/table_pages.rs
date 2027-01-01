@@ -604,6 +604,10 @@ impl AppState {
                 return;
             }
         }
+        if self.grid.has_typed_page_edits() {
+            self.table_commit_error = Some("The copied changes require the current typed table page. Could not start that commit.".into());
+            return;
+        }
         // The synchronous port gets one real batch. A missing port may
         // use staged memory edits only in demo; any hosted failure stays dirty.
         if self.grid.has_nullable_edits() || self.grid.has_binary_edits() {

@@ -49,18 +49,24 @@ pub(super) fn bounded_detail_text(value: &str) -> bool {
     value.len() <= 16 * 1024 && !value.contains('\0')
 }
 
+struct CellDraft {
+    value: Option<String>,
+    requires_typed_page: bool,
+}
+
 pub struct DataGrid {
     pub(super) close_focus: Option<super::close_tab::Lease>,
     pub(crate) view_read_only_tip_until: Option<f64>,
     pub rows: u32,
     pub cols: u32,
     deleted_rows: BTreeMap<u32, datazen_ui_api::RowEdit>,
-    edits: HashMap<(u32, u32), Option<String>>,
+    edits: HashMap<(u32, u32), CellDraft>,
     binary_edits: std::collections::BTreeMap<(u32, u32), datazen_ui_api::BinaryCellEdit>,
     source: Option<Vec<Vec<String>>>,
     /// All cells in the loaded snapshot have an actual source value. A
     /// malformed row must never turn a missing cell/PK into a writable value.
     source_complete: bool,
+    primitive_identity_proven: bool,
     result_rows: Option<Vec<usize>>,
     result_nulls: Vec<Vec<bool>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
@@ -167,6 +173,7 @@ impl DataGrid {
             deleted_rows: BTreeMap::new(),
             source: None,
             source_complete: false,
+            primitive_identity_proven: false,
             result_rows: None,
             result_nulls: Vec::new(),
             cell_copy_kinds: Vec::new(),
@@ -385,7 +392,7 @@ impl DataGrid {
                     .column_type(col)
                     .is_some_and(|ty| ty.eq_ignore_ascii_case("TEXT"))
             {
-                return match draft {
+                return match &draft.value {
                     Some(draft) if bounded_detail_text(draft) => OwnedValue::StagedText(draft),
                     None => OwnedValue::StagedNull,
                     _ => OwnedValue::Unavailable,
@@ -582,6 +589,7 @@ impl DataGrid {
             page,
             applied_plan,
             cell_copy_kinds,
+            primitive_identity_proven,
             column_types,
             row_count,
             bounded_offset,
@@ -600,6 +608,10 @@ impl DataGrid {
         let filter = self.load_page_with_count_owned(page, row_count, bounded_offset);
         self.applied_plan = applied_plan.map(|plan| (filter, plan));
         self.cell_copy_kinds = copy_kinds;
+        self.primitive_identity_proven = primitive_identity_proven
+            && valid_copy_kinds
+            && column_types.is_some()
+            && self.source_complete;
         if let Some(column_types) = column_types {
             use crate::support::cell_types::{resolve_cell_type, CellType};
             self.column_types = column_types;
@@ -638,6 +650,7 @@ impl DataGrid {
         self.cols = columns.len() as u32;
         self.source_complete = rows.iter().all(|row| row.len() == columns.len());
         self.source = Some(rows);
+        self.primitive_identity_proven = false;
         self.result_rows = None;
         self.result_nulls.clear();
         self.cell_copy_kinds.clear();
@@ -886,8 +899,21 @@ impl DataGrid {
 
     fn stage_local_value(&mut self, cell: (u32, u32), value: Option<String>) {
         if self.source_complete && !self.binary_edits.contains_key(&cell) {
-            self.edits.insert(cell, value);
+            self.store_draft(cell, value, false);
         }
+    }
+
+    fn store_draft(&mut self, cell: (u32, u32), value: Option<String>, requires_typed_page: bool) {
+        let requires_typed_page = requires_typed_page
+            || self
+                .edits
+                .get(&cell)
+                .is_some_and(|draft| draft.requires_typed_page);
+        self.edits.insert(cell, CellDraft { value, requires_typed_page });
+    }
+
+    pub(crate) fn has_typed_page_edits(&self) -> bool {
+        self.edits.values().any(|draft| draft.requires_typed_page)
     }
 
     pub(super) fn commit_temporal_edit(&mut self, text: &str) {
@@ -899,8 +925,7 @@ impl DataGrid {
 
     pub(super) fn stage_temporal_edit(&mut self, cell: (u32, u32), text: &str) {
         if self.source_complete {
-            self.edits
-                .insert(cell, (!text.is_empty()).then(|| text.to_owned()));
+            self.store_draft(cell, (!text.is_empty()).then(|| text.to_owned()), false);
         }
     }
 
@@ -921,7 +946,7 @@ impl DataGrid {
             return false;
         }
         match self.edits.get(&(row, col)) {
-            Some(value) => value.is_none(),
+            Some(draft) => draft.value.is_none(),
             None => matches!(
                 self.cell_copy_kinds
                     .get(self.original_row(row))
@@ -933,7 +958,7 @@ impl DataGrid {
 
     pub(crate) fn has_nullable_edits(&self) -> bool {
         self.edits.iter().any(|(&(row, col), value)| {
-            value.is_none() || self.original_edit_value(row, col).is_none()
+            value.value.is_none() || self.original_edit_value(row, col).is_none()
         })
     }
 
@@ -1043,7 +1068,7 @@ impl DataGrid {
     /// its cell drafts in this count until its deletion is undone.
     pub fn dirty_cells(&self) -> u32 {
         let edits = self.edits.iter().filter(|((row, col), value)| {
-            !self.deleted_rows.contains_key(row) && self.original_edit_value(*row, *col) != **value
+            !self.deleted_rows.contains_key(row) && self.original_edit_value(*row, *col) != value.value
         });
         let binary = self
             .binary_edits
@@ -1063,7 +1088,7 @@ impl DataGrid {
             .iter()
             .filter_map(|((row, col), value)| {
                 self.column_name(*col)
-                    .zip(value.as_ref())
+                    .zip(value.value.as_ref())
                     .map(|(column, value)| (*row, column.to_owned(), value.clone()))
             })
             .collect();
@@ -1073,9 +1098,8 @@ impl DataGrid {
 
     /// The staged edits as one commit batch (N6): each edited row addressed
     /// by the primary-key values the page showed, each change carrying the
-    /// original the page loaded — the model the commit use case validates
-    /// against, so a row that changed underneath fails as a stale original
-    /// instead of being silently overwritten.
+    /// original the page loaded, to preserve the exact reviewed snapshot.
+    /// A live non-key compare-and-swap is a separate Core write contract.
     pub fn commit_batch(&self) -> Option<datazen_ui_api::CellEditBatch> {
         let table = self.table_label().to_owned();
         if table.is_empty() || !self.source_complete {
@@ -1084,17 +1108,19 @@ impl DataGrid {
         let mut staged: Vec<_> = self.edits.iter().collect();
         staged.sort_by_key(|(&cell, _)| cell);
         let mut rows: Vec<_> = self.deleted_rows.values().cloned().collect();
+        let mut requires_typed_page = false;
         for (&(row, col), value) in staged {
             if self.deleted_rows.contains_key(&row) {
                 continue;
             }
             let column = self.column_name(col)?.to_owned();
             let original = self.original_edit_value(row, col);
-            if original == *value {
+            if original == value.value {
                 continue;
             }
             let entry = self.row_edit_entry(&mut rows, row);
-            entry.changes.push((column, original, value.clone()));
+            requires_typed_page |= value.requires_typed_page;
+            entry.changes.push((column, original, value.value.clone()));
         }
         for (&(row, _), edit) in &self.binary_edits {
             if !self.deleted_rows.contains_key(&row) {
@@ -1114,6 +1140,7 @@ impl DataGrid {
             sort: self.sort_name(),
             filter: None,
             rows,
+            requires_typed_page,
         })
     }
 

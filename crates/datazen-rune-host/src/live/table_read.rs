@@ -14,9 +14,10 @@ use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::{ColumnFilter, ColumnSort, NativeTablePage, NativeTableRowCount, TablePage};
 
 use super::{
-    bound_structure, grid_export, live_table_transaction, native_cell_presentation,
+    bound_structure, live_table_transaction, native_cell_presentation,
     navigator_values, table_cell_text, table_command_runner::SessionRunner,
-    table_filters::structured_conditions, table_schema_receipt, LiveSession, QueuedSqlAdmission,
+    table_filters::structured_conditions, table_page_receipt, table_schema_receipt, LiveSession,
+    QueuedSqlAdmission,
 };
 
 /// Fresh metadata-only preview for the current exact relation.
@@ -140,7 +141,7 @@ pub(super) async fn read_table(
     runtime: &Arc<RuntimeConnectionUseCases>,
     session: &Arc<Mutex<LiveSession>>,
     schemas: &Arc<Mutex<std::collections::HashMap<String, datazen_driver_api::TableSchema>>>,
-    export_receipt: &mut Option<grid_export::Receipt>,
+    latest_page: &mut Option<table_page_receipt::Receipt>,
     generation: u32,
     admission: QueuedSqlAdmission,
     table: &str,
@@ -338,7 +339,7 @@ pub(super) async fn read_table(
     let rows = read.rows.iter()
         .map(|row| row.iter().map(|cell| table_cell_text(cell.as_ref())).collect())
         .collect();
-    *export_receipt = Some(grid_export::Receipt {
+    let receipt = table_page_receipt::Receipt {
         owner,
         admission,
         context: request.context,
@@ -346,13 +347,20 @@ pub(super) async fn read_table(
         sorts: request.sorts,
         order: default_order,
         headers: columns.clone(),
-        primary_key: primary_key.first().cloned(),
+        declarations: column_types.clone(),
+        primary_keys: primary_key.clone(),
         provenance: read.provenance,
+        schema_matches_page: read.schema_matches_page,
+        page: read.page,
+        page_size: read.page_size,
         rows: read.rows,
-    });
+    };
+    let primitive_identity_proven = !read_only && receipt.primitive_identity().is_some();
+    *latest_page = Some(receipt);
     Ok(NativeTablePage {
         applied_plan: read.applied_plan,
         cell_copy_kinds,
+        primitive_identity_proven,
         column_types,
         page: TablePage {
             table: table.to_owned(),

@@ -60,6 +60,7 @@ fn customer_table_with_copy_data(typed: bool) -> AppState {
             applied_plan: None,
             page,
             column_types: vec![],
+            primitive_identity_proven: false,
             bounded_offset: false,
             row_count: NativeTableRowCount::Exact(2),
             cell_copy_kinds: vec![

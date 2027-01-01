@@ -231,6 +231,7 @@ impl AppState {
         self.edit_preview.refocus = None;
         if self.desktop.begin_job(AdapterJob::PreviewCells {
             nonce: request.nonce,
+            generation: request.generation,
             batch: request.batch.clone(),
         }) {
             self.edit_preview.pending = Some(request);

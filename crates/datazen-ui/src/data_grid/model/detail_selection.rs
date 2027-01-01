@@ -3,8 +3,6 @@
 //! deliberately separate from this Table-only representative.
 use super::{bounded_detail_text, DataGrid};
 use crate::components::data_table::detail_panel::OwnedValue;
-use datazen_ui_api::NativeCellCopyKind;
-use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
 pub(in crate::data_grid) struct TableDetailRow {
@@ -44,10 +42,10 @@ impl DataGrid {
         })
     }
 
-    /// An exact set of real, non-NULL original primary keys is necessary for
-    /// a bulk copy. Verify the complete loaded page so a selected key does
-    /// not silently address an identical unselected row. Borrow the values;
-    /// this proof does not create a second row/identity store.
+    /// The actual typed page receipt proved all primitive keys once at read.
+    /// Refuse ambiguous local selection or a newly staged key/deletion now.
+    /// A true bit only enables staging; the Host must independently match the
+    /// same physical attachment and revalidate the original typed rows.
     pub(in crate::data_grid) fn detail_inline_keys_valid(&self, row: u32, revision: u64) -> bool {
         let Some(owner) = self
             .table_detail_row()
@@ -60,59 +58,28 @@ impl DataGrid {
         }
         if !owner.anchored
             || !self.source_complete
+            || !self.primitive_identity_proven
             || self.result_rows.is_some()
             || self.pk.is_empty()
         {
             return false;
         }
-        let Some(source) = self.source.as_ref() else {
-            return false;
-        };
         let Some(keys) = self
             .pk
             .iter()
-            .map(|name| {
-                let index = self.column_index(name)?;
-                (self.columns.iter().filter(|column| *column == name).count() == 1).then_some(index)
-            })
+            .map(|name| self.column_index(name))
             .collect::<Option<Vec<_>>>()
         else {
             return false;
         };
-        if keys.iter().copied().collect::<HashSet<_>>().len() != keys.len() {
-            return false;
-        }
-        // A staged PK edit or row deletion is not fresh source authority.
-        if self.row_selection.rows.iter().any(|&row| {
-            row as usize >= source.len()
-                || self.has_staged_row_deletion(row)
-                || keys.iter().any(|&column| {
-                    self.edits.contains_key(&(row, column))
-                        || self.binary_edits.contains_key(&(row, column))
+        self.row_selection.rows.iter().all(|&row| {
+            row < self.rows
+                && !self.has_staged_row_deletion(row)
+                && keys.iter().all(|&column| {
+                    !self.edits.contains_key(&(row, column))
+                        && !self.binary_edits.contains_key(&(row, column))
                 })
-        }) {
-            return false;
-        }
-        let mut identities = HashSet::with_capacity(source.len());
-        for (row, values) in source.iter().enumerate() {
-            let Some(identity) = keys
-                .iter()
-                .map(|&column| {
-                    let kind = self.cell_copy_kinds.get(row)?.get(column as usize)?;
-                    if !matches!(kind, NativeCellCopyKind::Text | NativeCellCopyKind::Scalar) {
-                        return None;
-                    }
-                    values.get(column as usize).map(String::as_str)
-                })
-                .collect::<Option<Vec<_>>>()
-            else {
-                return false;
-            };
-            if !identities.insert(identity) {
-                return false;
-            }
-        }
-        true
+        })
     }
 
     fn inline_row_source(&self, row: u32, raw: u32) -> Option<Option<&str>> {
@@ -202,9 +169,9 @@ impl DataGrid {
                 .collect();
             if let Some(last) = changes.pop() {
                 for member in changes {
-                    self.stage_local_value((member, raw), value.clone());
+                    self.store_draft((member, raw), value.clone(), true);
                 }
-                self.stage_local_value((last, raw), value);
+                self.store_draft((last, raw), value, true);
             }
         } else {
             self.stage_local_value((row, raw), value);

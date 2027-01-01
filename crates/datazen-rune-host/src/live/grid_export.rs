@@ -2,7 +2,7 @@
 use std::{
     collections::HashSet,
     path::Path,
-    sync::{mpsc, Arc, Mutex, MutexGuard},
+    sync::{mpsc, Arc, Mutex},
 };
 
 use datazen::export::{self, ExportError, TableDataSource, TableExportInput};
@@ -12,57 +12,18 @@ use datazen_driver_api::filters::SortCondition;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::{
     native_batch_export::{DataFormat, Job, Outcome, Progress},
-    native_grid_export::{Page, Request, Scope},
+    native_grid_export::{Request, Scope},
 };
 
 use super::{
-    bound_structure, table_command_runner::SessionRunner,
+    table_command_runner::SessionRunner,
+    table_page_receipt::{Receipt, STALE},
     live_table_targets::TableTarget,
     table_export::{core_format, Source},
-    Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
-    RowChangeTableContext,
+    Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, RowChangeTableContext,
 };
 
-const STALE: &str = "The displayed table page is no longer available.";
 pub(super) const UNAVAILABLE: &str = "The table data export worker is unavailable.";
-
-pub(super) struct Receipt {
-    pub owner: Page,
-    pub admission: QueuedSqlAdmission,
-    pub context: RowChangeTableContext,
-    pub filters: Option<Vec<FilterCondition>>,
-    pub sorts: Option<Vec<SortCondition>>,
-    pub order: NativeTableDefaultOrder,
-    pub headers: Vec<String>,
-    pub primary_key: Option<String>,
-    pub provenance: NativeRowProvenance,
-    pub rows: Vec<Vec<Option<Cell>>>,
-}
-
-impl Receipt {
-    fn current<'a>(
-        &self,
-        live: &'a Mutex<LiveSession>,
-    ) -> Result<(MutexGuard<'a, LiveSession>, TableTarget), ExportError> {
-        let session = live.lock().map_err(|_| invalid(UNAVAILABLE))?;
-        let target = match &self.owner.bound {
-            Some(bound) => bound_structure::resolve(bound, &session).ok_or_else(|| invalid(STALE))?,
-            None => session
-                .table_targets
-                .resolve(&self.owner.table)
-                .map_err(|_| invalid(STALE))?,
-        };
-        if session.connection.as_deref() != Some(self.owner.connection.as_str())
-            || session.generation != self.owner.session
-            || self.context.database.as_deref() != Some(target.database.as_str())
-            || self.context.schema != target.schema
-            || !self.admission.matches_session(&session)
-        {
-            return Err(invalid(STALE));
-        }
-        Ok((session, target))
-    }
-}
 
 pub(super) struct Work {
     request: Request,
@@ -123,7 +84,7 @@ impl Work {
             .filter(|read| read.owner == request.page)
             .ok_or_else(|| invalid(STALE))?;
         let (target, driver, handle) = {
-            let (session, target) = receipt.current(live)?;
+            let (session, target) = receipt.current(live).map_err(invalid)?;
             (
                 target,
                 session.driver.clone().ok_or_else(|| invalid(STALE))?,
@@ -133,7 +94,7 @@ impl Work {
         let selected = column_indexes(&receipt.headers, &request.columns)?;
         let path = &request.path;
         validate_path(path, request.format)?;
-        let key = receipt.primary_key.as_ref();
+        let key = receipt.primary_keys.first();
         if request.format == DataFormat::SqlUpdate
             && key.is_none_or(|pk| !request.columns.contains(pk))
         {
@@ -210,7 +171,7 @@ impl Work {
                     .await?;
                 // Recheck the exact table and attachment while holding the
                 // session lock across no-clobber publication.
-                let (_attachment, _) = receipt.current(live)?;
+                let (_attachment, _) = receipt.current(live).map_err(invalid)?;
                 self.check_cancel()?;
                 staged.file
                     .persist_noclobber(path)
@@ -322,7 +283,7 @@ fn format_loaded(
         &values,
         format,
         Some(receipt.context.driver_type.as_str()),
-        receipt.primary_key.as_deref(),
+        receipt.primary_keys.first().map(String::as_str),
     )
     .map_err(|_| invalid("Could not format the loaded table data."))
 }

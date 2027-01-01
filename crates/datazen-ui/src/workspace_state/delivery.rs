@@ -248,6 +248,7 @@ impl AppState {
                     column_types: Vec::new(),
                     row_count: NativeTableRowCount::Exact(u64::from(page.total_rows)),
                     page,
+                    primitive_identity_proven: false,
                     bounded_offset: false,
                 });
                 if self.reject_untyped_time_display(generation) {

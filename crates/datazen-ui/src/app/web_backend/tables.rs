@@ -448,6 +448,7 @@ impl Read {
             cell_copy_kinds,
             column_types,
             row_count,
+            primitive_identity_proven: false,
             bounded_offset: result
                 .paging
                 .is_none_or(|paging| paging.mode == PagingMode::Offset),

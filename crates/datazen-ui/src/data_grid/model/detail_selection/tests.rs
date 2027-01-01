@@ -1,6 +1,6 @@
 use super::*;
 use datazen_ui_api::{
-    NativeCellCopyKind::{Null, Text, Unsupported},
+    NativeCellCopyKind::{Null, Text},
     NativeTablePage, NativeTableRowCount, TablePage,
 };
 
@@ -26,6 +26,7 @@ fn grid() -> DataGrid {
             read_only: None,
         },
         column_types: vec!["TEXT".to_owned(); 3],
+        primitive_identity_proven: true,
         bounded_offset: false,
         applied_plan: None,
         row_count: NativeTableRowCount::Exact(3),
@@ -65,6 +66,7 @@ fn bulk_text_stages_exact_noncontiguous_original_identities() {
     assert!(grid.stage_owned_inline_text(2, owner.revision, 1, "note", None, "bulk".to_owned()));
     let batch = grid.commit_batch().unwrap();
     assert_eq!(batch.rows.len(), 2);
+    assert!(batch.requires_typed_page);
     assert_eq!(batch.rows[0].index, 0);
     assert_eq!(
         batch.rows[0].identity,
@@ -170,10 +172,11 @@ fn selection_membership_and_removed_anchor_invalidate_bulk_input() {
 }
 
 #[test]
-fn bulk_rejects_duplicate_identity_missing_proof_and_pending_key() {
+fn bulk_rejects_unproven_page_and_pending_key() {
     let mut duplicate = grid();
-    // The duplicate need not be a selected row.
-    duplicate.source.as_mut().unwrap()[1][0] = "key-1".to_owned();
+    // Duplicate/NULL/unknown typed keys are refused by Core before the
+    // actual read sets its proof bit (including unselected duplicate rows).
+    duplicate.primitive_identity_proven = false;
     let owner = select_pair(&mut duplicate, 0, 2);
     assert!(!duplicate.detail_inline_keys_valid(owner.row, owner.revision));
     assert!(!duplicate.stage_owned_inline_text(
@@ -185,14 +188,6 @@ fn bulk_rejects_duplicate_identity_missing_proof_and_pending_key() {
         "bad".to_owned()
     ));
     assert!(duplicate.commit_batch().is_none());
-
-    let mut unproven = grid();
-    unproven.cell_copy_kinds[0][0] = Unsupported;
-    let owner = select_pair(&mut unproven, 0, 2);
-    assert!(!unproven.detail_inline_keys_valid(owner.row, owner.revision));
-    assert!(unproven.commit_batch().is_none());
-    unproven.cell_copy_kinds[0][0] = Null;
-    assert!(!unproven.detail_inline_keys_valid(owner.row, owner.revision));
 
     let mut pending = grid();
     pending.stage_local_value((0, 0), Some("other-key".to_owned()));
@@ -235,4 +230,17 @@ fn invalid_selected_member_cannot_partially_stage_and_sibling_draft_survives() {
     assert!(grid
         .owned_inline_text_source(2, owner.revision, 1)
         .is_none());
+}
+
+#[test]
+fn copied_draft_keeps_exact_page_requirement_after_ordinary_local_overwrite() {
+    let mut grid = grid();
+    let owner = select_pair(&mut grid, 0, 2);
+    assert!(grid.stage_owned_inline_text(2, owner.revision, 1, "note", None, "copied".to_owned()));
+    assert!(grid.has_typed_page_edits());
+    grid.stage_local_value((2, 1), Some("new".to_owned()));
+    grid.clear_selection();
+    let batch = grid.commit_batch().unwrap();
+    assert!(batch.requires_typed_page);
+    assert_eq!(batch.rows[1].changes[0].2.as_deref(), Some("new"));
 }

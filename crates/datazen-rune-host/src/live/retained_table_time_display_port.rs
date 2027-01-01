@@ -2,7 +2,7 @@
 //! successful SQL read or of polling: the mounted UI must accept one offer.
 use super::{run, source, AcceptedRawPage, OpenedProfile, ReadScope, Refusal, StagedRead};
 use crate::live::{
-    self, grid_export, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
+    self, table_page_receipt, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
     RowChangeTableContext,
 };
 use crate::settings::time_display::authority::{
@@ -237,7 +237,7 @@ pub(in crate::live) struct Worker {
 
 struct RawOverlay {
     seed: AcceptedRawPage,
-    receipt: grid_export::Receipt,
+    receipt: table_page_receipt::Receipt,
 }
 
 struct Pending {
@@ -283,7 +283,7 @@ impl Worker {
     pub(in crate::live) fn receipt(
         &self,
         owner: &datazen_ui_api::native_grid_export::Page,
-    ) -> Option<&grid_export::Receipt> {
+    ) -> Option<&table_page_receipt::Receipt> {
         [self.committed.as_ref(), self.predecessor.as_ref()]
             .into_iter()
             .flatten()
@@ -519,7 +519,7 @@ impl Worker {
             schema: None,
             table: table.clone(),
         };
-        let receipt = grid_export::Receipt {
+        let receipt = table_page_receipt::Receipt {
             owner: datazen_ui_api::native_grid_export::Page {
                 connection: context.connection_id.clone(),
                 session: ack.owner.context.attachment.generation,
@@ -537,7 +537,11 @@ impl Worker {
                 .iter()
                 .map(|column| column.name.clone())
                 .collect(),
-            primary_key: schema.primary_keys.first().cloned(),
+            declarations: schema.columns.iter().map(|column| column.data_type.clone()).collect(),
+            primary_keys: schema.primary_keys.clone(),
+            schema_matches_page: false,
+            page: stage.result.page.page,
+            page_size: stage.result.page.page_size,
             // The staged feature has its own receipt validation; this
             // change only certifies the standard inline table export.
             provenance: datazen::table_browsing::api::NativeRowProvenance::Unconfirmed,
@@ -658,6 +662,7 @@ fn visible_page(stage: &StagedRead) -> Result<NativeTablePage, Refusal> {
             read_only: Some("Connection is read only.".to_owned()),
         },
         row_count,
+        primitive_identity_proven: false,
         bounded_offset: true, // Core candidate already qualified the bounded first page.
     })
 }

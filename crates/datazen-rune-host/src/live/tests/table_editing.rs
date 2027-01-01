@@ -26,6 +26,7 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
     // One edited row, as the grid's commit batch would build it: the PK
     // value the page showed, the original the page loaded, the new value.
     let batch = datazen_ui_api::CellEditBatch {
+        requires_typed_page: false,
         table: "users".into(),
         page: 0,
         page_size: 25,
@@ -67,6 +68,7 @@ fn commit_jobs_write_through_the_use_case_and_read_back() {
     // A change to a column the table does not have is a failure sentence,
     // not a silent no-op.
     let bad = datazen_ui_api::CellEditBatch {
+        requires_typed_page: false,
         table: "users".into(),
         page: 0,
         page_size: 25,
@@ -97,6 +99,7 @@ fn reviewed_edit_cannot_follow_a_reopened_same_id_sqlite_pool() {
     let dir = temp_dir("review-owner-reopened");
     let mut adapter = opened_adapter(&dir);
     let batch = datazen_ui_api::CellEditBatch {
+        requires_typed_page: false,
         table: "users".into(),
         page: 0,
         page_size: 25,
@@ -117,6 +120,7 @@ fn reviewed_edit_cannot_follow_a_reopened_same_id_sqlite_pool() {
     let preview = |adapter: &mut LiveAdapter, nonce| {
         assert!(adapter.begin_job(AdapterJob::PreviewCells {
             nonce,
+            generation: 0,
             batch: batch.clone()
         }));
         for _ in 0..300 {
@@ -170,6 +174,7 @@ fn edit_fifo_refuses_superseded_pool_before_preview_or_either_commit_route() {
     let dir = temp_dir("edit-admission-stale-pool");
     let mut adapter = opened_adapter(&dir);
     let batch = datazen_ui_api::CellEditBatch {
+        requires_typed_page: false,
         table: "users".into(),
         page: 0,
         page_size: 25,
@@ -195,6 +200,7 @@ fn edit_fifo_refuses_superseded_pool_before_preview_or_either_commit_route() {
     for job in [
         HostJob::PreviewCells {
             nonce: 20,
+            generation: 0,
             session: stale(),
             batch: batch.clone(),
         },
@@ -259,6 +265,7 @@ fn a_commit_without_identity_is_refused() {
     // The PK column missing from the identity: the use case's own gate
     // refuses it (grid.cell.noRowIdentity), not a host re-implementation.
     let batch = datazen_ui_api::CellEditBatch {
+        requires_typed_page: false,
         table: "users".into(),
         page: 0,
         page_size: 25,
@@ -282,3 +289,6 @@ fn a_commit_without_identity_is_refused() {
         "the refusal names the missing identity: {error}"
     );
 }
+
+#[path = "table_editing/strict_page.rs"]
+mod strict_page;

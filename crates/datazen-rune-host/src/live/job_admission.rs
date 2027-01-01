@@ -94,7 +94,7 @@ impl LiveAdapter {
                 ReadBoundStructure { generation, target }
                 ReadStructure { generation, table }
                 InboundRefs { generation, table }
-                PreviewCells { nonce, batch }
+                PreviewCells { nonce, generation, batch }
                 ValueSearch { generation, value, mode }
             }
             AdapterJob::RunNativeLegacyDashboardReport(request) => {

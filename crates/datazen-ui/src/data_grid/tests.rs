@@ -98,6 +98,7 @@ fn an_incomplete_loaded_snapshot_has_no_fabricated_or_writable_cells() {
         cell_copy_kinds: vec![vec![Kind::Text, Kind::Null], vec![Kind::Text, Kind::Text]],
         column_types: vec!["TEXT".into(), "TEXT".into()],
         row_count: NativeTableRowCount::Exact(2),
+        primitive_identity_proven: false,
         bounded_offset: true,
     });
     grid.set_editable(true);
@@ -419,6 +420,7 @@ fn native_table_pager_distinguishes_exact_estimated_and_unknown_counts() {
             read_only: Some("read only fixture".into()),
         },
         row_count: Count::Estimated(1),
+        primitive_identity_proven: false,
         bounded_offset: true,
     };
     grid.load_native_table_page(&read);
@@ -515,6 +517,7 @@ fn native_table_column_types_cannot_outlive_their_page() {
         },
         column_types: vec!["INTEGER".into(), "".into()],
         row_count: NativeTableRowCount::Exact(0),
+        primitive_identity_proven: false,
         bounded_offset: true,
     };
     grid.load_native_table_page(&read);
@@ -675,6 +678,7 @@ fn quick_look_plain_staging_cannot_cross_row_or_projection_and_only_updates_loca
             read_only: None,
         },
         column_types: vec!["INTEGER".into(), "TEXT".into()],
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         row_count: NativeTableRowCount::Exact(2),

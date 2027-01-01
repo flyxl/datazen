@@ -57,6 +57,7 @@ mod tests {
             },
             column_types: vec!["TEXT".into()],
             row_count: NativeTableRowCount::Exact(2),
+            primitive_identity_proven: false,
             bounded_offset: true,
             applied_plan: None,
             cell_copy_kinds: Vec::new(),

@@ -114,6 +114,7 @@ fn binary_detail_keeps_exact_bytes_and_retires_on_real_poll_projection() {
         },
         column_types: vec!["INTEGER".into(), "BLOB".into(), "TEXT".into()],
         row_count: NativeTableRowCount::Exact(1),
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         cell_copy_kinds: vec![vec![
@@ -235,6 +236,7 @@ fn physical_middle_uses_off_selection_blob_and_json_without_moving_owner() {
         },
         column_types: vec!["INTEGER".into(), "BLOB".into(), "TEXT".into()],
         row_count: NativeTableRowCount::Exact(2),
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         cell_copy_kinds: vec![
@@ -387,6 +389,7 @@ fn editable_quick_look_cancel_escape_and_save_only_touch_modal_or_local_draft() 
         },
         column_types: vec!["INTEGER".into(), "TEXT".into()],
         row_count: NativeTableRowCount::Exact(2),
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         cell_copy_kinds: vec![vec![Unsupported, Text], vec![Unsupported, Text]],

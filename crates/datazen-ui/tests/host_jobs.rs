@@ -1118,6 +1118,7 @@ fn nonexact_native_table_delivery_keeps_offset_stride_and_generation() {
                 read_only: Some("read-only fixture".into()),
             },
             row_count,
+            primitive_identity_proven: false,
             bounded_offset: true,
         }),
     };

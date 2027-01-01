@@ -50,6 +50,7 @@ fn space_hint_needs_live_detail_owner_and_one_selected_row_not_focus_memory() {
         ],
         column_types: vec![],
         row_count: NativeTableRowCount::Exact(2),
+        primitive_identity_proven: false,
         bounded_offset: false,
     });
 

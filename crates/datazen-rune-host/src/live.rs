@@ -62,6 +62,7 @@ pub(crate) use workflow_run::share_native_workflow_report;
 use workflow_run::{run_workflow_engine, WorkflowRunTarget};
 #[path = "live/grid_export.rs"]
 mod grid_export;
+mod table_page_receipt;
 #[path = "live_table_targets.rs"]
 mod live_table_targets;
 #[path = "live_table_transaction.rs"]
@@ -538,6 +539,7 @@ enum HostJob {
     },
     PreviewCells {
         nonce: u32,
+        generation: u32,
         session: QueuedSqlAdmission,
         batch: datazen_ui_api::CellEditBatch,
     },
@@ -1738,7 +1740,7 @@ impl LiveAdapter {
                 let mut toolbar_history_clear = toolbar_clear::Controller::default();
                 #[cfg(target_os = "linux")]
                 let mut combined_retention = crate::history::combined_retention_worker::Controller::default();
-                let mut grid_export_receipt = None;
+                let mut latest_table_page = None;
                 #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                 let mut retained_time_read = retained_time_display::Worker::default();
                 let mut migration_jobs_lock = live_data_sync::jobs_lock(&worker_data_dir);
@@ -2033,7 +2035,7 @@ impl LiveAdapter {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             owner,
                         } => {
-                            let receipt = grid_export_receipt.as_ref();
+                            let receipt = latest_table_page.as_ref();
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                             let receipt = retained_time_read.receipt(&owner).or(receipt);
                             runtime.block_on(work.run(&worker_session, receipt));
@@ -2343,7 +2345,7 @@ impl LiveAdapter {
                                     &worker_runtime,
                                     &worker_session,
                                     &worker_schemas,
-                                    &mut grid_export_receipt, generation, session,
+                                    &mut latest_table_page, generation, session,
                                     &table,
                                     None,
                                     page,
@@ -2403,7 +2405,7 @@ impl LiveAdapter {
                             retained_time_read.clear();
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(read_table(&worker_runtime, &worker_session, &worker_schemas,
-                                    &mut grid_export_receipt, generation, session, &target.table,
+                                    &mut latest_table_page, generation, session, &target.table,
                                     Some(&target), page, page_size, NativeTableDefaultOrder::default(), None, sort, filter, structured, value_search,
                                     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
                                     None,
@@ -2486,7 +2488,7 @@ impl LiveAdapter {
                                 }
                             }
                             if result.is_ok() {
-                                grid_export_receipt = None;
+                                latest_table_page = None;
                             }
                             let _ = reply.send(result);
                             continue;
@@ -2570,17 +2572,17 @@ impl LiveAdapter {
                         HostJob::CommitCells { generation, session, batch, review } => {
                             let count = if session.allows(&worker_session) {
                                 runtime.block_on(commit_edits(
-                                    &worker_runtime, &worker_profiles, &worker_session, &session, batch, review,
+                                    &worker_runtime, &worker_profiles, &worker_session, &session, generation, batch, review, latest_table_page.as_ref(),
                                 ))
                             } else {
                                 Err("The SQL connection changed before the changes could be saved.".into())
                             };
                             Deliver(AdapterDelivery::CommitCount { generation, count })
                         }
-                        HostJob::PreviewCells { nonce, session, batch } => {
+                        HostJob::PreviewCells { nonce, generation, session, batch } => {
                             let result = if session.allows(&worker_session) {
                                 runtime.block_on(preview_edit_batch(
-                                    &worker_profiles, &worker_session, &session, batch,
+                                    &worker_profiles, &worker_session, &session, generation, batch, latest_table_page.as_ref(),
                                 ))
                             } else {
                                 Err("The SQL connection changed before the changes could be previewed.".into())
@@ -3677,8 +3679,10 @@ type NativeEditPlan = datazen::table_editing::change_set::RowChangePlan;
 async fn build_edit_plan(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
-    table: &str,
-    rows: Vec<datazen_ui_api::RowEdit>,
+    admission: &QueuedSqlAdmission,
+    generation: u32,
+    batch: datazen_ui_api::CellEditBatch,
+    latest: Option<&table_page_receipt::Receipt>,
 ) -> Result<
     (
         Arc<dyn DatabaseDriver>,
@@ -3688,16 +3692,28 @@ async fn build_edit_plan(
     ),
     String,
 > {
-    let (driver, connection, target, read_only) = {
+    let table = batch.table.as_str();
+    let (driver, connection, target, read_only, proved_changes) = {
         let session = session.lock().expect("the live session lock");
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
+        let target = session.table_targets.resolve(table)?;
+        let proved_changes = if batch.requires_typed_page {
+            Some(
+                latest
+                    .ok_or(table_page_receipt::STALE)?
+                    .exact_text_changes(&session, &target, admission, generation, &batch)?,
+            )
+        } else {
+            None
+        };
         (
             session.driver.clone().expect("checked"),
             session.connection.clone().unwrap_or_default(),
-            session.table_targets.resolve(table)?,
+            target,
             session.read_only,
+            proved_changes,
         )
     };
     let driver_type = driver.driver_type();
@@ -3719,7 +3735,10 @@ async fn build_edit_plan(
     let columns = SessionColumns {
         session: Arc::clone(session),
     };
-    let changes = table_edit_projection::pending_changes(rows)?;
+    let changes = match proved_changes {
+        Some(changes) => changes,
+        None => table_edit_projection::pending_changes(batch.rows)?,
+    };
     let plan = preview_changes(
         driver.as_ref(),
         context,
@@ -3732,15 +3751,32 @@ async fn build_edit_plan(
     Ok((driver, facts, columns, plan))
 }
 
+// New strict reviews bind the read generation as well as the existing
+// physical connection fingerprint. A re-read cannot inherit an earlier approval.
+fn cell_edit_review_prefix(
+    owner: &QueuedSqlAdmission,
+    generation: u32,
+    requires_typed_page: bool,
+) -> Result<String, String> {
+    let prefix = owner.edit_review_prefix()?;
+    Ok(if requires_typed_page {
+        format!("{prefix}page-{generation}:")
+    } else {
+        prefix
+    })
+}
+
 async fn preview_edit_batch(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     owner: &QueuedSqlAdmission,
+    generation: u32,
     batch: datazen_ui_api::CellEditBatch,
+    latest: Option<&table_page_receipt::Receipt>,
 ) -> Result<datazen_ui_api::CellEditPreview, String> {
-    let prefix = owner.edit_review_prefix()?;
+    let prefix = cell_edit_review_prefix(owner, generation, batch.requires_typed_page)?;
     let (_, facts, _, plan) =
-        build_edit_plan(profiles, session, &batch.table, batch.rows).await?;
+        build_edit_plan(profiles, session, owner, generation, batch, latest).await?;
     Ok(datazen_ui_api::CellEditPreview {
         review: datazen_ui_api::CellEditReview {
             fingerprint: format!("{prefix}{}", plan.fingerprint),
@@ -3770,8 +3806,10 @@ async fn commit_edits(
     profiles: &Arc<crate::backend::HostProfiles>,
     session: &Arc<Mutex<LiveSession>>,
     owner: &QueuedSqlAdmission,
+    generation: u32,
     batch: datazen_ui_api::CellEditBatch,
     review: Option<datazen_ui_api::CellEditReview>,
+    latest: Option<&table_page_receipt::Receipt>,
 ) -> Result<u32, String> {
     if review.is_none() && batch.rows.iter().any(|row| row.delete_originals.is_some()) {
         return Err("Review the staged deletion before committing.".into());
@@ -3780,7 +3818,7 @@ async fn commit_edits(
     // owner before resolving either. A new plan is not an old approval.
     let checked = match review.as_ref() {
         Some(review) => {
-            let prefix = owner.edit_review_prefix()?;
+            let prefix = cell_edit_review_prefix(owner, generation, batch.requires_typed_page)?;
             let plan_fingerprint = review
                 .fingerprint
                 .strip_prefix(prefix.as_str())
@@ -3789,15 +3827,21 @@ async fn commit_edits(
         }
         None => None,
     };
+    let requires_typed_page = batch.requires_typed_page;
     let (driver, facts, columns, plan) =
-        build_edit_plan(profiles, session, &batch.table, batch.rows).await?;
+        build_edit_plan(profiles, session, owner, generation, batch, latest).await?;
     if checked.is_some_and(|(fingerprint, revision)| {
         fingerprint != plan.fingerprint.as_str() || revision != facts.config_revision
     }) {
         return Err("The reviewed changes or connection changed. Preview again.".into());
     }
     let manual_handle =
-        live_table_transaction::manual_for_commit(runtime, session, &batch.table).await?;
+        live_table_transaction::manual_for_commit(runtime, session, &plan.table.table).await?;
+    if requires_typed_page && manual_handle.is_some() {
+        return Err(
+            "Copied edits require the original typed page, not a different manual transaction. Reload after the transaction.".into()
+        );
+    }
     let request = CommitPendingChangesRequest {
         db_session_id: "datazen-native".into(),
         fingerprint: plan.fingerprint.clone(),

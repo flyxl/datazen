@@ -1,5 +1,5 @@
 use super::*;
-use datazen_ui_api::ports::ExportPort;
+use datazen_ui_api::{native_grid_export::Page, ports::ExportPort};
 
 #[test]
 fn export_projects_unique_columns_in_picked_display_order() {

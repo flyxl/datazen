@@ -849,6 +849,9 @@ pub struct NativeTablePage {
     pub applied_plan: Option<NativeAppliedTablePlan>,
     /// Exact row/column shape of the same driver page, or empty if unknown.
     pub cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
+    /// The actual typed page has complete, unique primitive primary keys.
+    /// UI affordance only; the host rechecks its own current read receipt.
+    pub primitive_identity_proven: bool,
     /// Driver-declared SQL types from the same scoped table read, in the exact
     /// order of `page.columns`. Empty means the adapter has no metadata;
     /// a blank entry means the driver did not declare a type for that column.
@@ -1454,8 +1457,8 @@ pub struct ValueSearchHit {
 
 /// The grid's staged edits as one commit batch (N6): the rows the page
 /// showed, addressed by the table's primary key, with the original values
-/// the page loaded — the same model the React grid commits through, so a
-/// row that changed underneath is a stale original, not a silent overwrite.
+/// the page loaded. The original contributes to the plan's snapshot; a live
+/// non-key compare-and-swap is a separate Core write contract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellEditBatch {
     pub table: String,
@@ -1466,6 +1469,9 @@ pub struct CellEditBatch {
     pub sort: Option<ColumnSort>,
     pub filter: Option<ColumnFilter>,
     pub rows: Vec<RowEdit>,
+    /// At least one actual Detail bulk draft requires the exact typed page.
+    /// The host never accepts the UI's proof bit as write authority.
+    pub requires_typed_page: bool,
 }
 
 /// Identity of the exact plan confirmed by the user.

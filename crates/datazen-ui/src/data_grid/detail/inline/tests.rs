@@ -26,6 +26,7 @@ fn grid() -> DataGrid {
             read_only: None,
         },
         column_types: vec!["TEXT".into(); 3],
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         row_count: NativeTableRowCount::Exact(3),

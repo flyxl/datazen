@@ -10,6 +10,7 @@
 
 pub mod change_set;
 pub mod insert_plan;
+pub mod primitive_page;
 pub mod row_identity;
 pub mod write_exec;
 

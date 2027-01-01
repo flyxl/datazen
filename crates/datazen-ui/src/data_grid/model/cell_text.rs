@@ -16,7 +16,7 @@ impl DataGrid {
             );
         }
         if let Some(value) = self.edits.get(&(row, col)) {
-            return Cow::Borrowed(value.as_deref().unwrap_or_default());
+            return Cow::Borrowed(value.value.as_deref().unwrap_or_default());
         }
         self.source_text(self.original_row(row), col)
     }

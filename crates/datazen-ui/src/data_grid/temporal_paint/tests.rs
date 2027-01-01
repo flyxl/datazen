@@ -89,6 +89,7 @@ fn page(page_size: u32) -> NativeTablePage {
             "TEXT".into(),
             "DATE".into(),
         ],
+        primitive_identity_proven: false,
         bounded_offset: false,
         applied_plan: None,
         // Even a TIMESTAMP declaration does not prove the raw storage

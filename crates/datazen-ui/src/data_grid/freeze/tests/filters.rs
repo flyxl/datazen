@@ -117,6 +117,7 @@ fn assert_raw_preview(submit: impl FnOnce(&mut rune::Runtime<AppState>)) {
                 read_only: None,
             },
             row_count: NativeTableRowCount::Exact(1),
+            primitive_identity_proven: false,
             bounded_offset: false,
             applied_plan: Some(NativeAppliedTablePlan {
                 data_sql: "SELECT id FROM customers".into(),
@@ -293,6 +294,7 @@ fn filter_sql_uses_only_an_accepted_owned_read_through_the_mounted_table() {
                     read_only: None,
                 },
                 row_count: NativeTableRowCount::Exact(1),
+                primitive_identity_proven: false,
                 bounded_offset: false,
                 applied_plan: Some(NativeAppliedTablePlan {
                     data_sql: data_sql.into(),
