@@ -15,6 +15,7 @@ import { waitForRuneExecution } from './rune-execution-events';
 import {
   createConnection,
   loadConnectionRename,
+  probeConnection,
   renameConnection,
 } from './rune-connection-mutations';
 
@@ -533,6 +534,11 @@ export function createRuneDispatch(
   return (operation, argument) => {
     let next: Promise<unknown>;
     switch (operation) {
+      // Unsaved probes have their own server-owned lifetime and no workspace
+      // session. They cannot serialize Stop or other workspace operations.
+      case 'probeConnection':
+        next = probeConnection(client, argument);
+        break;
       case 'runQuery':
         next = runQuery(argument);
         break;

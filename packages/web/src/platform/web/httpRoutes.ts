@@ -534,6 +534,7 @@ export const HTTP_ROUTES: Partial<Record<keyof MethodMap, RouteSpec>> = {
   // ── connection（§6.3；PATCH 一条路由双服务）────────────────────────
   listConnections: { httpMethod: 'GET', pathTemplate: '/connections', body: noBody },
   listConnectionDrivers: { httpMethod: 'GET', pathTemplate: '/connection-drivers', body: noBody },
+  probeConnection: { httpMethod: 'POST', pathTemplate: '/connection-probes' },
   createConnection: { httpMethod: 'POST', pathTemplate: '/connections' },
   updateConnection: {
     httpMethod: 'PATCH',

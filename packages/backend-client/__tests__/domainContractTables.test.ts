@@ -148,6 +148,12 @@ runContractTable('Connection', [
     response: { postgresql: 5432 },
   },
   {
+    call: (c) => c.probeConnection({ name: '', driverId: 'postgres' } as never),
+    method: 'probeConnection',
+    payload: { name: '', driverId: 'postgres' },
+    response: { outcome: 'succeeded' },
+  },
+  {
     call: (c) => c.createConnection({ name: 'pg', driverId: 'postgres' } as never, token),
     method: 'createConnection',
     payload: { name: 'pg', driverId: 'postgres', submissionToken: token },

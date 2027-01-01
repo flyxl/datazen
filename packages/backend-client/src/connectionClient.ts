@@ -24,6 +24,11 @@ import type {
 export interface ConnectionMethodMap {
   listConnections: { request: undefined; response: readonly ProfileView[] };
   listConnectionDrivers: { request: undefined; response: Readonly<Record<string, number | null>> };
+  /** Completed physical observation, never a session or saved profile. */
+  probeConnection: {
+    request: ProfileDraft;
+    response: { outcome: 'succeeded' | 'authenticationFailed' | 'timedOut' | 'unavailable' | 'cannotConnect' };
+  };
   createConnection: { request: ProfileDraft & SubmitRequest; response: ProfileView };
   updateConnection: {
     request: {
@@ -45,6 +50,7 @@ export interface ConnectionClient {
   listConnections(): Promise<readonly ProfileView[]>;
   /** Real directly provisionable driver IDs and optional default ports. */
   listConnectionDrivers(): Promise<Readonly<Record<string, number | null>>>;
+  probeConnection(draft: ProfileDraft): Promise<ConnectionMethodMap['probeConnection']['response']>;
   createConnection(draft: ProfileDraft, submissionToken: SubmissionToken): Promise<ProfileView>;
   updateConnection(
     connectionId: Id,
@@ -81,6 +87,8 @@ export function createConnectionMethods(
     listConnectionDrivers: () =>
       guard('listConnectionDrivers', () => transport.call('listConnectionDrivers', undefined)),
 
+    probeConnection: (draft) =>
+      guard('probeConnection', () => transport.call('probeConnection', draft)),
     createConnection: (draft, submissionToken) =>
       guard('createConnection', () =>
         transport.call('createConnection', { ...draft, submissionToken }),

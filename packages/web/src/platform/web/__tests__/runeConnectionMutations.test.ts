@@ -14,7 +14,7 @@ const profile = {
   publicOptions: { host: 'fixture.local', port: 5432, username: 'fixture' },
 };
 
-function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision' | 'lost-create-response' | 'lost-mint-response' | 'contradictory') {
+function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision' | 'lost-create-response' | 'lost-mint-response' | 'contradictory' | 'bad-password' | 'lost-probe' | 'malformed-probe') {
   const calls: { method?: string; path: string; body: unknown }[] = [];
   const fail = (code: string, status: number) =>
     Response.json({ code, message: 'private diagnosis' }, { status });
@@ -28,6 +28,12 @@ function setup(failure?: 'viewer' | 'stale' | 'create' | 'revision' | 'lost-crea
     }
     if (path === '/connection-drivers')
       return failure === 'viewer' ? fail('PermissionDenied', 403) : Response.json({ postgresql: 5432 });
+    if (path === '/connection-probes') {
+      if (failure === 'viewer') return fail('PermissionDenied', 403);
+      if (failure === 'lost-probe') throw new Error('transport interrupted after probe');
+      if (failure === 'malformed-probe') return Response.json({ outcome: true });
+      return Response.json({ outcome: failure === 'bad-password' ? 'authenticationFailed' : 'succeeded' });
+    }
     if (path === '/submission-tokens') {
       if (failure === 'lost-mint-response') throw new Error('transport interrupted before create');
       return Response.json({ idempotencyKey: 'real-ticket' });
@@ -65,6 +71,45 @@ describe('Rune Web real profile mutations', () => {
     expect(viewer.calls.map(call => call.path)).toEqual(['/connections']);
     await expect(viewer.dispatch('listConnectionDrivers', undefined)).rejects.toThrow('The server rejected the request (PermissionDenied).');
     expect(viewer.calls.map(call => call.path)).toEqual(['/connections', '/connection-drivers']);
+  });
+
+  it('tests the same unsaved network draft once, without a saved-profile ticket or session', async () => {
+    const draft = ['', 'postgresql', 'fixture.local', 5432, 'fixture', 'synthetic-password', 'test_db'];
+    const expectedBody = {
+      name: '', driverId: 'postgresql', initialNamespace: namespace,
+      publicOptions: { host: 'fixture.local', port: 5432, username: 'fixture' },
+      credentials: { password: 'synthetic-password' },
+    };
+    const { dispatch, calls } = setup();
+    expect(await dispatch('probeConnection', draft)).toBe('succeeded');
+    expect(calls).toEqual([{ method: 'POST', path: '/connection-probes', body: expectedBody }]);
+    const bad = setup('bad-password');
+    expect(await bad.dispatch('probeConnection', draft)).toBe('authenticationFailed');
+    expect(bad.calls).toHaveLength(1);
+    for (const failure of ['viewer', 'lost-probe', 'malformed-probe'] as const) {
+      const rejected = setup(failure);
+      await expect(rejected.dispatch('probeConnection', draft)).rejects.toThrow();
+      expect(rejected.calls).toHaveLength(1);
+      expect(rejected.calls[0].path).toBe('/connection-probes');
+    }
+    const invalid = setup();
+    await expect(invalid.dispatch('probeConnection', ['', 'postgresql', 'fixture.local', 0, '', '', ''])).rejects.toThrow('Invalid Rune Web');
+    expect(invalid.calls).toHaveLength(0);
+  });
+
+  it('does not serialize independent inventory work behind an unsaved probe', async () => {
+    let finishProbe!: (reply: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishProbe = resolve; });
+    const fetcher: typeof fetch = async (input) => {
+      return String(input).endsWith('/connection-probes') ? pending : Response.json([profile]);
+    };
+    const transport = createWebBackendTransport({ fetchImpl: fetcher, csrfTokenProvider: () => 'synthetic-csrf' });
+    const client = createBackendClient(WEB_BACKEND_ID, transport);
+    const dispatch = createRuneDispatch(client, 'client-a', transport.readTableDataJson);
+    const probe = dispatch('probeConnection', ['', 'postgresql', 'fixture.local', 5432, '', '', '']);
+    expect(await dispatch('listConnections', undefined)).toHaveLength(1);
+    finishProbe(Response.json({ outcome: 'succeeded' }));
+    expect(await probe).toBe('succeeded');
   });
 
   it('creates through an authorized write-only draft, without opening a session', async () => {

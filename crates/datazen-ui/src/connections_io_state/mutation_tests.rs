@@ -8,6 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Default)]
 struct Calls {
     save: Vec<u64>,
+    probe: Vec<u64>,
     load: Vec<u64>,
     rename: Vec<u64>,
     refresh: usize,
@@ -27,7 +28,10 @@ impl datazen_ui_api::ports::ConnectionPort for PendingPort {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         let mut calls = self.0.borrow_mut();
         calls.sync_reads += 1;
-        calls.sync.take().expect("Async list must not be replaced with a synchronous fallback")
+        calls
+            .sync
+            .take()
+            .expect("Async list must not be replaced with a synchronous fallback")
     }
 
     fn begin_connection_list(&mut self) -> bool {
@@ -65,6 +69,16 @@ impl datazen_ui_api::ports::ConnectionPort for PendingPort {
 
     fn supports_connection_rename(&self) -> bool {
         true
+    }
+
+    fn begin_connection_probe(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+    ) -> Result<(), datazen_ui_api::ConnectionProbeError> {
+        assert_eq!(draft.network_endpoint(), Ok(("fixture", Some(5432))));
+        self.0.borrow_mut().probe.push(request_id);
+        Ok(())
     }
 
     fn start_connection_save(
@@ -168,18 +182,30 @@ fn workflow_form_reuses_real_async_inventory_and_keeps_last_success_on_failure()
         engine: "postgresql".into(),
         host: Some("fixture".into()),
     };
-    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile("Updated")])));
-    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Updated");
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile(
+        "Updated",
+    )])));
+    assert_eq!(
+        state.desktop_connections.as_ref().unwrap()[0].name,
+        "Updated"
+    );
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
     assert_eq!(state.workflow_form_connections[0].id, "profile");
-    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Err("Unavailable".into())));
-    assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Updated");
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(
+        Err("Unavailable".into()),
+    ));
+    assert_eq!(
+        state.desktop_connections.as_ref().unwrap()[0].name,
+        "Updated"
+    );
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
 
     // A delivery outside the form refreshes the authoritative inventory, not
     // a retired workflow form. Re-entering derives from that latest snapshot.
     state.active = Section::Connections;
-    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile("Later")])));
+    state.deliver_host_job(AdapterDelivery::ConnectionsListed(Ok(vec![profile(
+        "Later",
+    )])));
     assert_eq!(state.desktop_connections.as_ref().unwrap()[0].name, "Later");
     assert_eq!(state.workflow_form_connections[0].name, "Updated");
     state.select(Section::Workflows);
@@ -205,7 +231,10 @@ fn workflow_sync_port_uses_fresh_native_options_and_only_explicit_demo_can_fallb
     port.0.borrow_mut().sync = Some(Ok(vec![live]));
     state.reload_workflow_connections();
     assert_eq!(state.workflow_form_connections[0].name, "Live");
-    assert_eq!(state.workflow_form_connections[0].database_type, "adapter-defined");
+    assert_eq!(
+        state.workflow_form_connections[0].database_type,
+        "adapter-defined"
+    );
     port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
     state.reload_workflow_connections();
     assert_eq!(state.workflow_form_connections[0].name, "Live");
@@ -213,12 +242,23 @@ fn workflow_sync_port_uses_fresh_native_options_and_only_explicit_demo_can_fallb
     assert_eq!(port.0.borrow().sync_reads, 2);
 
     let mut demo = AppState::default();
-    let expected: Vec<_> = demo.workspace.connections().iter().map(|p| p.id.clone()).collect();
+    let expected: Vec<_> = demo
+        .workspace
+        .connections()
+        .iter()
+        .map(|p| p.id.clone())
+        .collect();
     assert!(!expected.is_empty());
     demo.desktop = Box::new(port.clone());
     port.0.borrow_mut().sync = Some(Err(datazen_ui_api::DESKTOP_NOT_IMPLEMENTED.into()));
     demo.reload_workflow_connections();
-    assert_eq!(demo.workflow_form_connections.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), expected);
+    assert_eq!(
+        demo.workflow_form_connections
+            .iter()
+            .map(|p| p.id.clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
 }
 
 #[test]
@@ -426,4 +466,46 @@ fn unknown_create_response_refreshes_but_never_submits_again_from_that_dialog() 
     assert_eq!(state.connection_save, ConnectionSaveState::Pending(next));
     assert_eq!(state.connection_name.text, "Different draft");
     assert_eq!(port.0.borrow().refresh, 2);
+}
+
+#[test]
+fn shared_unsaved_probe_ignores_old_draft_and_closed_dialog_deliveries() {
+    use datazen_ui_api::ConnectionProbeError;
+    let (mut state, port) = state();
+    fill_form(&mut state, "");
+    state.test_connection_form();
+    let old = port.0.borrow().probe[0];
+    assert_eq!(state.connection_probe, ProbeState::Pending);
+    state.test_connection_form();
+    assert_eq!(port.0.borrow().probe.len(), 1);
+
+    state.invalidate_connection_probe();
+    state.test_connection_form();
+    let current = port.0.borrow().probe[1];
+    assert_ne!(old, current);
+    state.deliver_host_job(AdapterDelivery::ConnectionProbed {
+        request_id: old,
+        result: Ok(()),
+    });
+    assert_eq!(state.connection_probe, ProbeState::Pending);
+    state.deliver_host_job(AdapterDelivery::ConnectionProbed {
+        request_id: current,
+        result: Err(ConnectionProbeError::AuthenticationFailed),
+    });
+    assert_eq!(
+        state.connection_probe,
+        ProbeState::Finished(Err(ConnectionProbeError::AuthenticationFailed))
+    );
+
+    state.test_connection_form();
+    let closing = port.0.borrow().probe[2];
+    state.close_connection_dialog();
+    fill_form(&mut state, "New draft");
+    state.deliver_host_job(AdapterDelivery::ConnectionProbed {
+        request_id: closing,
+        result: Ok(()),
+    });
+    assert_eq!(state.connection_probe, ProbeState::Idle);
+    assert!(port.0.borrow().save.is_empty());
+    assert!(state.workspace.connections().is_empty());
 }

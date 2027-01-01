@@ -12,7 +12,7 @@ function invalid(): Error {
   return new Error('Invalid Rune Web connection request.');
 }
 
-export async function createConnection(client: BackendClient, argument: unknown): Promise<true | null> {
+function profileDraft(argument: unknown): ProfileDraft {
   if (!Array.isArray(argument) || argument.length !== 7) throw invalid();
   const [name, driverId, host, port, username, password, database] = argument;
   if (
@@ -25,19 +25,37 @@ export async function createConnection(client: BackendClient, argument: unknown)
     typeof database !== 'string'
   )
     throw invalid();
-  const draft: ProfileDraft = {
+  return {
     name,
     driverId,
     initialNamespace: { database: database || null, schema: null, catalog: null, path: [] },
     publicOptions: { host, ...(port === null ? {} : { port }), ...(username ? { username } : {}) },
     ...(password ? { credentials: { password } } : {}),
   };
+}
+
+export async function probeConnection(client: BackendClient, argument: unknown): Promise<string> {
+  const response = await client.probeConnection(profileDraft(argument));
+  switch (response?.outcome) {
+    case 'succeeded':
+    case 'authenticationFailed':
+    case 'timedOut':
+    case 'unavailable':
+    case 'cannotConnect':
+      return response.outcome;
+    default:
+      throw new Error('The server returned an invalid connection test outcome.');
+  }
+}
+
+export async function createConnection(client: BackendClient, argument: unknown): Promise<true | null> {
+  const draft = profileDraft(argument);
   // A failed ticket request cannot have submitted the profile. Only the
   // actual create call has an outcome that may require reconciliation.
   const token = await client.issueSubmissionToken('createProfile', null);
   try {
     const created = await client.createConnection(draft, token);
-    return created.enabled && created.driverId === driverId && created.name === name ? true : null;
+    return created.enabled && created.driverId === draft.driverId && created.name === draft.name ? true : null;
   } catch (error) {
     if (
       !(error instanceof ApiError) ||

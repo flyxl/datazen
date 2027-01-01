@@ -6,8 +6,9 @@ use std::rc::Rc;
 
 use datazen_ui_api::{
     AdapterDelivery, AdapterJob, ColumnFilter, ColumnSort, ConnectionDraft,
-    ConnectionMutationStart, ConnectionProfile, DesktopAdapter, FilterCondition,
-    NativeQueryDatabase, NativeQueryPage, NativeStructureTarget, QueryExecutionStats, TablePage,
+    ConnectionMutationStart, ConnectionProbeError, ConnectionProfile, DesktopAdapter,
+    FilterCondition, NativeQueryDatabase, NativeQueryPage, NativeStructureTarget,
+    QueryExecutionStats, TablePage,
 };
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -223,6 +224,22 @@ impl datazen_ui_api::ports::ApplicationPort for WebAdapter {
     }
 }
 
+fn profile_argument(draft: &ConnectionDraft, host: &str, port: Option<u16>) -> JsValue {
+    let argument = Array::new();
+    for value in [
+        draft.display_name().into(),
+        draft.engine.as_str().into(),
+        host.into(),
+        port.map_or(JsValue::NULL, |value| JsValue::from_f64(value.into())),
+        draft.username.trim().into(),
+        draft.password.as_str().into(),
+        draft.database.trim().into(),
+    ] {
+        argument.push(&value);
+    }
+    argument.into()
+}
+
 impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
         // This port has asynchronous I/O; AppState owns the delivered list.
@@ -269,6 +286,46 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
         true
     }
 
+    fn begin_connection_probe(
+        &mut self,
+        request_id: u64,
+        draft: &ConnectionDraft,
+    ) -> Result<(), ConnectionProbeError> {
+        if !self
+            .mailbox
+            .driver_catalog
+            .borrow()
+            .ports()
+            .is_some_and(|ports| ports.contains_key(&draft.engine))
+        {
+            return Err(ConnectionProbeError::Unavailable);
+        }
+        if draft.address.trim().is_empty() {
+            return Err(ConnectionProbeError::MissingAddress);
+        }
+        let (host, port) = draft
+            .network_endpoint()
+            .map_err(|_| ConnectionProbeError::InvalidAddress)?;
+        if host.is_empty() || port == Some(0) {
+            return Err(ConnectionProbeError::InvalidAddress);
+        }
+        let argument = profile_argument(draft, host, port);
+        self.enqueue_value("probeConnection", argument, move |reply| {
+            let outcome = reply.ok().and_then(|value| value.as_string());
+            let result = match outcome.as_deref() {
+                Some("succeeded") => Ok(()),
+                Some("authenticationFailed") => Err(ConnectionProbeError::AuthenticationFailed),
+                Some("timedOut") => Err(ConnectionProbeError::TimedOut),
+                Some("cannotConnect") => Err(ConnectionProbeError::CannotConnect),
+                // Refused, unknown cleanup, transport failure, or old wire:
+                // never announce success without the completed observation.
+                _ => Err(ConnectionProbeError::Unavailable),
+            };
+            Some(AdapterDelivery::ConnectionProbed { request_id, result })
+        });
+        Ok(())
+    }
+
     fn start_connection_save(
         &mut self,
         request_id: u64,
@@ -289,26 +346,18 @@ impl datazen_ui_api::ports::ConnectionPort for WebAdapter {
             Ok(endpoint) => endpoint,
             Err(error) => return ConnectionMutationStart::Complete(Err(error.into())),
         };
-        let argument = Array::new();
-        for value in [
-            draft.display_name().into(),
-            draft.engine.as_str().into(),
-            host.into(),
-            port.map_or(JsValue::NULL, |value| JsValue::from_f64(value.into())),
-            draft.username.trim().into(),
-            draft.password.as_str().into(),
-            draft.database.trim().into(),
-        ] {
-            argument.push(&value);
-        }
-        self.enqueue_value("createConnection", argument.into(), move |result| {
+        let argument = profile_argument(draft, host, port);
+        self.enqueue_value("createConnection", argument, move |result| {
             Some(match result {
                 Ok(reply) if reply.as_bool() == Some(true) => AdapterDelivery::ConnectionSaved {
                     request_id,
                     result: Ok(()),
                 },
                 Ok(_) => AdapterDelivery::ConnectionSaveUnconfirmed { request_id },
-                Err(error) => AdapterDelivery::ConnectionSaved { request_id, result: Err(error) },
+                Err(error) => AdapterDelivery::ConnectionSaved {
+                    request_id,
+                    result: Err(error),
+                },
             })
         });
         ConnectionMutationStart::Pending
@@ -541,9 +590,9 @@ impl DesktopAdapter for WebAdapter {
                     if mailbox.latest_open.get() != Some(generation) {
                         return None;
                     }
-                    let catalog = result.and_then(reply_text).and_then(|reply| {
-                        TableSession::parse(&reply, id.clone(), generation)
-                    });
+                    let catalog = result
+                        .and_then(reply_text)
+                        .and_then(|reply| TableSession::parse(&reply, id.clone(), generation));
                     Some(match catalog {
                         Ok((tables, catalog, unloaded_databases)) => {
                             mailbox.tables.replace(Some(tables));
@@ -624,7 +673,8 @@ impl DesktopAdapter for WebAdapter {
         {
             // A later explicit refresh supersedes this snapshot. Keep the
             // AppState's last successful inventory and all unrelated receipts.
-            deliveries.retain(|delivery| !matches!(delivery, AdapterDelivery::ConnectionsListed(_)));
+            deliveries
+                .retain(|delivery| !matches!(delivery, AdapterDelivery::ConnectionsListed(_)));
             self.request_connection_inventory(false);
         }
         deliveries
