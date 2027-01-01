@@ -788,6 +788,129 @@ class QueryHistoryJourney:
         self.assertEqual(len({r["id"] for r in stored}), 3)
 
 
+    def test_current_bottom_history_responsive_scroll_and_search_preserve_archive(self):
+        """Exercise the actual full-width bottom History owner, not the legacy side dock."""
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
+        # Opening the writable fixture may initialize WAL, so seal its bytes
+        # after that expected local setup instead of mistaking setup for SQL.
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        database_before = self.db.read_bytes()
+        history = self.root / "query-history.json"
+        now = datetime.now(timezone.utc)
+        def row(index, connection, sql):
+            return {
+                "id": f"bottom-history-{index}", "connectionId": connection,
+                "database": "main", "schema": None, "sql": sql,
+                "executedAt": (now - timedelta(seconds=39 - index)).isoformat(
+                    timespec="seconds").replace("+00:00", "Z"),
+                "executionTimeMs": 1, "rowsAffected": 1, "success": True, "errorMessage": None,
+            }
+        history.write_text(json.dumps([
+            *(row(i, "e2e-sqlite", f"SELECT {i} AS qh_bottom_marker;") for i in range(40)),
+            row(40, "foreign-connection", "SELECT 'foreign history must stay absent';"),
+        ]), encoding="utf-8")
+        bytes_before = history.read_bytes()
+        opened = [
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+            {"t": 4.3, "type": "wheel", "key": "query-toolbar-scroll", "dx": -1200},
+            tap(4.5, "query-library-history-toggle"),
+        ]
+
+        def element(tree, key_name):
+            nodes = [e for e in tree["elements"] if e.get("key") == key_name
+                     and not e.get("exiting") and e.get("opacity", 0) > .95]
+            self.assertEqual(len(nodes), 1, key_name)
+            return nodes[0]
+
+        def rect(tree, key_name):
+            return element(tree, key_name)["rect"]
+
+        def row_count(tree, count):
+            entries = [e for e in tree["elements"]
+                       if (e.get("key") or "").startswith("query-history-entry-")
+                       and not e.get("exiting")]
+            self.assertEqual(len(entries), count)
+            self.assertEqual(len({e["key"] for e in entries}), count)
+            self.assertFalse(any("foreign history must stay absent" in (e.get("text") or "")
+                                 for e in tree["elements"] if not e.get("exiting")))
+
+        def sql_at(tree, index, expected):
+            root = element(tree, f"query-history-entry-{index}")
+            descendants = [e.get("text") for e in tree["elements"]
+                           if e.get("path", "").startswith(root["path"] + "/")
+                           and not e.get("exiting") and (e.get("key") or "").startswith("history-sql-")]
+            self.assertEqual(descendants, [expected])
+
+        widths = []
+        for width in (960, 760):
+            size = f"{width}x640"
+            with self.subTest(size=size):
+                top = self.replay(opened, until=6.2, size=size, theme=THEME_MODE,
+                                  snap=(self.artifacts / f"bottom-history-top-{size}.png")
+                                  if self.artifacts else None)
+                row_count(top, 40)
+                sql_at(top, 0, "SELECT 39 AS qh_bottom_marker;")
+                sql_at(top, 39, "SELECT 0 AS qh_bottom_marker;")
+                dock, editor, listing = [rect(top, k) for k in
+                                        ("query-sidebar", "sql-editor-scroll", "query-history-list")]
+                search, scope = [rect(top, k) for k in
+                                 ("query-history-search-row", "query-history-scope-row")]
+                newest, oldest = [rect(top, f"query-history-entry-{i}") for i in (0, 39)]
+                # Full-width bottom dock fits the actual window and follows the
+                # editor; its one scroll gutter accounts for the measured 10pt.
+                self.assertGreaterEqual(dock[0], 0)
+                self.assertLessEqual(dock[0] + dock[2], width + .5)
+                self.assertLessEqual(dock[1] + dock[3], 640.5)
+                self.assertGreaterEqual(dock[1], editor[1] + editor[3] - .5)
+                self.assertAlmostEqual(listing[0], dock[0], delta=1)
+                self.assertAlmostEqual(listing[2], dock[2] - 10, delta=1)
+                self.assertAlmostEqual(search[2], listing[2], delta=1)
+                self.assertAlmostEqual(scope[2], listing[2], delta=1)
+                self.assertAlmostEqual(scope[1], search[1] + search[3], delta=1)
+                self.assertGreaterEqual(newest[1], scope[1] + scope[3])
+                self.assertLessEqual(newest[1] + newest[3], dock[1] + dock[3])
+                self.assertGreater(oldest[1], dock[1] + dock[3])
+                widths.append(listing[2])
+
+                bottom = self.replay([*opened, {"t": 6.4, "type": "wheel",
+                                      "key": "query-sidebar", "dy": -4000}],
+                                     until=8.0, size=size, theme=THEME_MODE,
+                                     snap=(self.artifacts / f"bottom-history-bottom-{size}.png")
+                                     if self.artifacts else None)
+                row_count(bottom, 40)
+                sql_at(bottom, 39, "SELECT 0 AS qh_bottom_marker;")
+                bottom_dock = rect(bottom, "query-sidebar")
+                first_after, last_after = [rect(bottom, f"query-history-entry-{i}") for i in (0, 39)]
+                self.assertEqual(bottom_dock, dock)
+                self.assertLess(first_after[1], dock[1])
+                self.assertGreaterEqual(last_after[1], dock[1])
+                self.assertLessEqual(last_after[1] + last_after[3], dock[1] + dock[3] + 1)
+                self.assertLess(rect(bottom, "query-history-search-row")[1], search[1])
+                self.assertLess(rect(bottom, "query-history-scope-row")[1], scope[1])
+                self.assertEqual(history.read_bytes(), bytes_before)
+                self.assertEqual(self.db.read_bytes(), database_before)
+        self.assertEqual(len(widths), 2)
+        self.assertAlmostEqual(widths[0] - widths[1], 200, delta=1)
+
+        # Query the actual native scoped history from the current bottom dock,
+        # then clear the search. Casefold, whitespace and exact membership
+        # must remain correct after borrowing the original typed rows.
+        matched = [*opened, *fill(6.5, "query-history-search", "  SELECT 17 AS QH_BOTTOM_MARKER  ")]
+        one = self.replay(matched, until=9, size="960x640", theme=THEME_MODE)
+        row_count(one, 1)
+        self.expect_rendered(one, text="SELECT 17 AS qh_bottom_marker;", within="query-history-list")
+        restored = self.replay([*matched, tap(9.2, "query-history-search"),
+                                key(9.5, "a", cmd=True), key(9.8, "Backspace")],
+                               until=11.5, size="960x640", theme=THEME_MODE)
+        row_count(restored, 40)
+        sql_at(restored, 0, "SELECT 39 AS qh_bottom_marker;")
+        sql_at(restored, 39, "SELECT 0 AS qh_bottom_marker;")
+        self.assertEqual(history.read_bytes(), bytes_before)
+        self.assertEqual(self.db.read_bytes(), database_before)
+
     def test_legacy_query_library_switches_panels_without_losing_result(self):
         """Exercise SQ-005 and SQ-015/017/018 with Rune's query-library tabs."""
         fixture(self.store, self.db)
