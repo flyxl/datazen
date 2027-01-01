@@ -165,3 +165,56 @@ class FavoritesJourney:
         self.assertEqual(other.read_bytes(), foreign_bytes)
         self.assertEqual(self.db.read_bytes(), db_before)
         self.assertEqual(database_snapshot(), db_rows_before)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "scoped Native Favorites are available on Linux")
+    def test_scoped_hub_favorites_search_selects_the_actual_owned_sql_without_execution(self):
+        """Navigator's real SQL library consumes the same scoped snapshot as the dock."""
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}), encoding="utf-8")
+        directory = self.root / "favorites"
+        directory.mkdir()
+        wanted = "SELECT 'needle.one';\n"
+        originals = {}
+        for name, title, owner, sql in (
+            ("a.sql", "Owned alpha", "e2e-sqlite", "SELECT 'unrelated';\n"),
+            ("b.sql", "Owned beta", "e2e-sqlite", wanted),
+            ("foreign.sql", "Foreign Hub sentinel", "other", wanted),
+        ):
+            path = directory / name
+            payload = (f"-- title: {title}\n-- connectionId: {owner}\n" + sql).encode()
+            path.write_bytes(payload)
+            originals[path] = payload
+        db_before = self.db.read_bytes()
+        prefix = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+                  tap(4, "sql-editor-scroll"), {"t": 4.25, "type": "key", "name": "a", "cmd": True},
+                  {"t": 4.5, "type": "key", "name": "Backspace"}, tap(5.2, "sql-favorites")]
+        actions = [*prefix, *fill(7.2, "hub-search", "  NEEDLE.ONE  "),
+                   *fill(9.6, "hub-search", "absent"),
+                   *fill(12.2, "hub-search", "needle.one"), tap(14.8, "hub-favorite-0")]
+        final = self.replay(actions, until=16.4, timeout=120, theme=THEME_MODE,
+                            checkpoints=(6.8, 9.2, 11.8, 14.4))
+        initial, hit, absent, repeated = [json.loads((self.root / f"tree.{i}.json").read_bytes())
+                                          for i in range(4)]
+        if self.artifacts:
+            for i in range(4):
+                (self.artifacts / f"{self._testMethodName}-{i:02d}-checkpoint.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        self.expect_rendered(initial, text="Owned alpha", within="navigator-sql-search")
+        self.expect_rendered(initial, text="Owned beta", within="navigator-sql-search")
+        for tree in (hit, repeated):
+            self.expect_rendered(tree, text="Owned beta", within="hub-favorite-0")
+            self.assertFalse(visible(tree, text="Owned alpha", within="navigator-sql-search"))
+            self.assertFalse(visible(tree, key="hub-favorite-1"))
+        self.assertFalse(visible(absent, key="hub-favorite-0"))
+        self.expect_rendered(absent, key="hub-search")
+        for tree in (initial, hit, absent, repeated, final):
+            self.assertFalse(visible(tree, text="Foreign Hub sentinel", within="navigator-sql-search"))
+        self.assertFalse(visible(final, key="navigator-sql-search"))
+        self.assertEqual(sql_document(final), wanted)
+        self.assertFalse(visible(final, key="tab-2"), "the selected editor keeps its owner")
+        self.assertFalse((self.root / "query-history.json").exists())
+        self.assertEqual({path: path.read_bytes() for path in originals}, originals)
+        self.assertEqual(self.db.read_bytes(), db_before)
