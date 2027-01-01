@@ -69,6 +69,8 @@ export interface EventStreamRequest {
    * 给它同一个值。
    */
   logicalStreamId: string;
+  /** Named execution tickets must deliver the Core stream, not a relabelled legacy stream. */
+  matchWireStream?: boolean;
   /** 续传游标：十进制字符串上 wire（§8.2「不得 Number()」，本层只 stringify）。 */
   afterSequence: number | null;
 }
@@ -81,6 +83,7 @@ function toEnvelope(
   data: string,
   frameKind: string,
   logicalStreamId: string,
+  matchWireStream: boolean,
 ): EventEnvelope<ConnectionEvent> | null {
   let parsed: unknown;
   try {
@@ -108,7 +111,8 @@ function toEnvelope(
     } as unknown as EventEnvelope<ConnectionEvent>;
   }
 
-  // 完整信封与桌面 IPC 同形；streamId 回写为调用方逻辑流 id（见 request 注释）。
+  // Only the legacy, wire-ticket stream needs relabelling.
+  if (matchWireStream && record['streamId'] !== logicalStreamId) return null;
   record['streamId'] = logicalStreamId;
   return record as unknown as EventEnvelope<ConnectionEvent>;
 }
@@ -163,7 +167,12 @@ export function createEventStreamIterable(
           );
           return;
         }
-        const envelope = toEnvelope(event.data, event.type, request.logicalStreamId);
+        const envelope = toEnvelope(
+          event.data,
+          event.type,
+          request.logicalStreamId,
+          request.matchWireStream ?? false,
+        );
         if (envelope === null) return;
         queue.push(envelope);
         signal();

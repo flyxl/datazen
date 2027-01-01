@@ -322,4 +322,6 @@ export interface EventEnvelope<T> {
 export interface SubscribeEventsRequest {
   streamId: Id;
   afterSequence: Counter | null;
+  /** Request a Web ticket for the real, already accepted execution receipt. */
+  executionId?: Id;
 }

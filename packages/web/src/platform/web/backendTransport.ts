@@ -281,7 +281,9 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
             const response = await send(
               'POST',
               `${baseUrl}/events/subscriptions`,
-              undefined,
+              payload.executionId === undefined
+                ? undefined
+                : JSON.stringify({ executionId: payload.executionId, streamId: payload.streamId }),
               'subscribeEvents',
             );
             if (!response.ok) throw await rejectionOf(response, 'subscribeEvents');
@@ -295,6 +297,18 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
                 'ServiceUnavailable',
                 'subscribeEvents: the subscription response carries no streamId.',
               );
+            }
+            if (payload.executionId !== undefined) {
+              const bound = parsed as { executionId?: unknown; executionStreamId?: unknown };
+              if (
+                bound.executionId !== payload.executionId ||
+                bound.executionStreamId !== payload.streamId
+              ) {
+                throw new ApiError(
+                  'CapabilityUnsupported',
+                  'The server did not bind the event ticket to the accepted execution.',
+                );
+              }
             }
             return streamId;
           },
@@ -311,6 +325,7 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
           // wire 上由注册表铸造一次性 id，信封回写逻辑 id（见 eventStreamSource）。
           logicalStreamId: payload.streamId,
           afterSequence: payload.afterSequence,
+          matchWireStream: payload.executionId !== undefined,
         },
       );
     },

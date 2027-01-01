@@ -10,6 +10,7 @@ import {
   type ProfileView,
   type SessionView,
 } from '@datazen/backend-client';
+import { waitForRuneQuery } from './rune-execution-events';
 
 const RESULT_ROWS = 1000;
 const EXECUTION_TIMEOUT_MS = 60_000;
@@ -19,7 +20,7 @@ export type RuneDispatch = (operation: string, argument: unknown) => Promise<unk
 interface RunningQuery {
   generation: number;
   session: SessionView;
-  receipt: Promise<ExecutionReceipt>;
+  receipt: Promise<{ receipt: ExecutionReceipt; scope: SessionView }>;
   stop?: Promise<boolean>;
 }
 
@@ -185,6 +186,10 @@ export function createRuneDispatch(
         current.configRevision !== opened.configRevision ||
         current.handle.dbSessionId !== dbSessionId ||
         current.handle.runtimeEpoch !== opened.handle.runtimeEpoch ||
+        current.owner.kind !== 'editor' ||
+        opened.owner.kind !== 'editor' ||
+        current.owner.clientInstanceId !== opened.owner.clientInstanceId ||
+        current.owner.editorSessionId !== opened.owner.editorSessionId ||
         databaseOf(current) !== database
       )
         throw new Error('The selected query session changed. Reopen the query.');
@@ -194,7 +199,7 @@ export function createRuneDispatch(
       });
       if (active !== opened)
         throw new Error('The selected query session changed. Reopen the query.');
-      return client.executeInSession(
+      const receipt = await client.executeInSession(
         {
           handle: current.handle,
           expectedContextRevision: current.contextRevision,
@@ -203,12 +208,15 @@ export function createRuneDispatch(
         },
         token,
       );
+      return { receipt, scope: current };
     })();
     const query = { generation, session: opened, receipt };
     running = query;
     try {
-      const accepted = await receipt;
-      const execution = await waitForExecution(client, accepted.executionId);
+      const { receipt: accepted, scope } = await receipt;
+      if (active !== opened)
+        throw new Error('The selected query session changed. Reopen the query.');
+      const execution = await waitForRuneQuery(client, accepted, scope, EXECUTION_TIMEOUT_MS);
       if (active !== opened)
         throw new Error('The selected query session changed. Reopen the query.');
       if (execution.state !== 'succeeded') return { state: execution.state };
@@ -238,7 +246,9 @@ export function createRuneDispatch(
     if (!query || query.generation !== generation) return false;
     if (query.stop) return query.stop;
     const stopping = (async () => {
-      const { executionId } = await query.receipt;
+      const {
+        receipt: { executionId },
+      } = await query.receipt;
       const { handle, owner, connectionId } = query.session;
       const token = await client.issueSubmissionToken('cancelExecution', handle, {
         owner,
