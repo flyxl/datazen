@@ -246,6 +246,12 @@ pub fn init_state() -> AppState {
 // Shared with the status hint; table import still has its own key-specific
 // first refusal in app_key, before this state-only modal/overlay fence.
 pub(crate) fn workspace_fallback_keys_blocked(state: &AppState) -> bool {
+    state.toolbar_history_clear_header_menu().is_some()
+        || workspace_fallback_keys_blocked_except_history_header(state)
+}
+
+/// The history Clear menu checks this same gate without rejecting itself.
+pub(crate) fn workspace_fallback_keys_blocked_except_history_header(state: &AppState) -> bool {
     crate::data_grid::detail::blocks_grid_keys(state)
         || state.table_commit_confirmation_active()
         || state.native_row_deletion_active()

@@ -389,6 +389,51 @@ class QueryHistoryJourney:
         )
         self.assertEqual(self.db.read_bytes(), db_before)
 
+    def test_history_header_context_clear_requires_existing_review_and_cancel_preserves_store(self):
+        fixture(self.store, self.db)
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
+        history = self.root / "query-history.json"
+        statement = "SELECT 731 AS header_clear_fixture;"
+        seeded = self.replay(query_steps(statement), until=10.0, theme=THEME_MODE)
+        self.expect_rendered(seeded, text="731", within="result-cell-0-0")
+        original = history.read_bytes()
+        self.assertEqual(len(json.loads(original)), 1)
+        db_before = self.db.read_bytes()
+        opened = [
+            tap(.5, "conn-open-e2e-sqlite"),
+            tap(3, "home-quick-new-query"),
+            tap(4.3, "query-library-history-toggle"),
+            tap(5.0, "history-scope-all"),
+            {"t": 6.0, "type": "secondary-click", "key": "query-history-header"},
+        ]
+        menu = self.replay(opened, until=6.7, size="1280x900", theme=THEME_MODE)
+        self.expect_rendered(menu, key="history-header-context-menu-item0")
+        self.expect_rendered(menu, within="history-header-context-menu-item0", text="Clear History")
+        self.assertFalse(visible(menu, key="toolbar-history-clear-dialog"))
+        self.assertEqual(history.read_bytes(), original)
+        dismissed = self.replay([*opened, key(6.8, "Escape")], until=7.5,
+                                size="1280x900", theme=THEME_MODE)
+        self.assertFalse(visible(dismissed, key="history-header-context-menu-item0"))
+        self.assertFalse(visible(dismissed, key="toolbar-history-clear-dialog"))
+        self.assertEqual(history.read_bytes(), original)
+
+        select = [*opened, tap(6.8, "history-header-context-menu-item0")]
+        reviewed = self.replay(select, until=8.0, size="1280x900", theme=THEME_MODE)
+        self.expect_rendered(reviewed, key="toolbar-history-clear-dialog")
+        self.expect_rendered(reviewed,
+            text="Delete 1 history entries across all databases on this connection?",
+            within="toolbar-history-clear-dialog")
+        self.assertEqual(history.read_bytes(), original)
+        cancelled = self.replay([*select, tap(8.2, "toolbar-history-clear-cancel")], until=9.5,
+                                size="1280x900", theme=THEME_MODE)
+        self.assertFalse(visible(cancelled, key="toolbar-history-clear-dialog"))
+        self.assertFalse(visible(cancelled, key="history-header-context-menu-item0"))
+        self.assertEqual(history.read_bytes(), original)
+        self.assertEqual(self.db.read_bytes(), db_before)
+
     def test_native_toolbar_history_clear_is_scoped_confirmed_and_returns_focus(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

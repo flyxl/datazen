@@ -108,7 +108,7 @@ pub(super) fn header(
         }
         tx.focus(trigger, true);
     };
-    row()
+    let header = row()
         .w_full()
         .center_y()
         .gap(6.0)
@@ -134,7 +134,14 @@ pub(super) fn header(
                 ),
             close_key.to_owned(),
             close,
-        ))
+        ));
+    if panel == History {
+        header.key("query-history-header").on_secondary_press(
+            |s: &mut AppState, point, _| s.open_toolbar_history_clear_header_menu(point),
+        )
+    } else {
+        header
+    }
 }
 
 pub(super) fn controls(state: &AppState, theme: tok::Theme, _dark: bool) -> El {

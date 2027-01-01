@@ -24,6 +24,11 @@ struct Origin {
     selected_db: Option<String>,
 }
 
+struct HeaderMenu {
+    origin: Origin,
+    point: rune::PointerPress,
+}
+
 enum Phase {
     Reviewing,
     Ready {
@@ -62,6 +67,7 @@ pub(crate) enum Notice {
 pub(crate) struct ToolbarHistoryClearState {
     epoch: u64,
     pending: Option<Pending>,
+    header_menu: Option<HeaderMenu>,
     notice: Option<(Origin, Notice)>,
     focus: Option<(Origin, &'static str)>,
 }
@@ -88,7 +94,7 @@ impl AppState {
             || !self.query_history.search.text.is_empty()
             || self.query_history.search.is_composing()
             || self.sql.composition().is_some()
-            || crate::app::workspace_fallback_keys_blocked(self)
+            || crate::app::workspace_fallback_keys_blocked_except_history_header(self)
             || self.connection_dialog_open
             || self.import_dialog_open
             || self.running_close_request.is_some()
@@ -155,6 +161,49 @@ impl AppState {
                         && live.scope == saved.scope
                         && live.selected_db == saved.selected_db
                 })
+    }
+
+    /// Opening a menu is not a clear review. Capture the same exact live
+    /// origin that authorizes a review, but submit no worker request yet.
+    pub(crate) fn open_toolbar_history_clear_header_menu(&mut self, point: rune::PointerPress) {
+        if self.toolbar_history_clear.pending.is_some() {
+            return;
+        }
+        let Some(epoch) = self.toolbar_history_clear.epoch.checked_add(1) else {
+            return;
+        };
+        let Some(origin) = self.toolbar_history_clear_origin(epoch) else {
+            return;
+        };
+        self.dismiss_query_point_menus();
+        self.toolbar_history_clear.epoch = epoch;
+        self.toolbar_history_clear.header_menu = Some(HeaderMenu { origin, point });
+    }
+
+    pub(crate) fn toolbar_history_clear_header_menu(&self) -> Option<(u64, rune::PointerPress)> {
+        let menu = self.toolbar_history_clear.header_menu.as_ref()?;
+        (self.toolbar_history_clear.pending.is_none()
+            && self.toolbar_history_clear_is_current(&menu.origin))
+                .then_some((menu.origin.owner.epoch, menu.point))
+    }
+
+    pub(crate) fn retire_toolbar_history_clear_header_menu(&mut self) {
+        self.toolbar_history_clear.header_menu = None;
+    }
+
+    pub(crate) fn dismiss_toolbar_history_clear_header_menu(&mut self, epoch: u64) {
+        let _ = self.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch);
+    }
+
+    pub(crate) fn select_toolbar_history_clear_header_menu(&mut self, epoch: u64) {
+        let Some(menu) = self.toolbar_history_clear.header_menu.take_if(|menu| menu.origin.owner.epoch == epoch) else {
+            return;
+        };
+        if self.toolbar_history_clear_is_current(&menu.origin) {
+            // The existing one-use reviewed flow mints its own fresh job
+            // epoch and independently checks the exact owner again.
+            self.review_toolbar_history_clear();
+        }
     }
 
     pub(crate) fn can_review_toolbar_history_clear(&self) -> bool {
@@ -235,6 +284,7 @@ impl AppState {
     // Retire pre-confirm work at the dock boundary, even when the same
     // editor can immediately reopen History before the next poll.
     pub(crate) fn retire_toolbar_history_clear(&mut self) {
+        self.retire_toolbar_history_clear_header_menu();
         if let Some(epoch) = self
             .toolbar_history_clear
             .pending
@@ -397,7 +447,12 @@ impl AppState {
         if let Some(epoch) = stale {
             self.dismiss_toolbar_history_clear(epoch, false);
         }
-        let mut changed = stale.is_some();
+        let stale_menu = self.toolbar_history_clear.header_menu.is_some()
+            && self.toolbar_history_clear_header_menu().is_none();
+        if stale_menu {
+            self.retire_toolbar_history_clear_header_menu();
+        }
+        let mut changed = stale.is_some() || stale_menu;
         let expired = self
             .toolbar_history_clear
             .pending

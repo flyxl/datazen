@@ -78,6 +78,19 @@ pub(super) fn feedback(state: &AppState, dark: bool) -> Option<El> {
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
+    if let Some((epoch, point)) = state.toolbar_history_clear_header_menu() {
+        use crate::ui::menu::{context_menu, Item};
+        let _ = context_menu::<AppState>(
+            "history-header-context-menu",
+            rune::el().size(0.0, 0.0).a11y_hidden(),
+            Some(point),
+        )
+        .min_width(180.0)
+        .item(Item::new(t("query.clearHistory"))
+            .on_select(move |s| s.select_toolbar_history_clear_header_menu(epoch)))
+        .on_close(move |s| s.dismiss_toolbar_history_clear_header_menu(epoch))
+        .build(kit(dark), layer);
+    }
     let Some((epoch, scope, count)) = state.toolbar_history_clear_dialog() else {
         return;
     };

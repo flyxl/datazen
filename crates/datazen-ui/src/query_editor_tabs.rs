@@ -286,6 +286,7 @@ impl AppState {
     pub(crate) fn dismiss_query_point_menus(&mut self) {
         self.close_query_document_context();
         self.query_history.row_menu = None;
+        self.retire_toolbar_history_clear_header_menu();
         self.query_editor_tabs.tab_close_menu = None;
         self.query_favorite_menu.clear();
     }
