@@ -3958,14 +3958,15 @@ class OfflineJourneys:
                         "connection-test", "dialog-cancel", "connection-save"):
             self.expect_rendered(default, key=control, within="connection-dialog")
 
+        # Allow all typed host characters to land before focusing Port.
         mysql = [create, *fill(1.9, name, "PG draft"),
-                 *fill(3.1, host, "pg.example.test"), *fill(3.9, port, "5440"),
+                 *fill(3.1, host, "pg.example.test"), *fill(4.05, port, "5440"),
                  tap(4.7, "connection-engine-option-mysql")]
         mysql_tree = self.replay(mysql, until=5.9)
         self.assertEqual(endpoint(mysql_tree), ("127.0.0.1", "3306"))
 
         back_to_pg = [*mysql, *fill(6.0, name, "MySQL draft"),
-                      *fill(7.3, host, "my.example.test"), *fill(8.1, port, "3307"),
+                      *fill(7.3, host, "my.example.test"), *fill(8.26, port, "3307"),
                       tap(9.0, "connection-engine-option-postgresql")]
         pg = self.replay(back_to_pg, until=10.0)
         self.assertEqual(field_value(pg, name), "PG draft")
