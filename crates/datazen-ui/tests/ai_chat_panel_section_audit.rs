@@ -736,8 +736,8 @@ fn audit_empty_grid_contributes_no_preview() {
     audit_open(&mut rt, true);
     assert!(rt.state.open_query_tab("Query").is_some());
     rt.state.sql = SqlEditor::from_doc("SELECT 1");
-    // `DataGrid::new()` is a demo-sized grid, not an empty one: load a
-    // genuinely empty page (0 columns, 0 rows) for the 0x0 branch.
+    // Load a genuinely empty page (0 columns, 0 rows), distinct from an
+    // unloaded grid, for the 0x0 branch.
     let mut grid = DataGrid::new();
     grid.load_page(&datazen_ui_api::TablePage {
         table: "t".into(),

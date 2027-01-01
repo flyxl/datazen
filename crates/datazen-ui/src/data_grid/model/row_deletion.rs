@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 impl DataGrid {
     fn can_stage_row_deletions(&self) -> bool {
-        self.editable
+        self.is_editable()
             && !self.editing
             && self.read_only.is_none()
             && !self.pk.is_empty()

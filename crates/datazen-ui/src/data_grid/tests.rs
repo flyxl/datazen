@@ -3,8 +3,122 @@ use super::{DataGrid, COL_W, COL_WINDOW};
 use rune::TextEdit;
 
 #[test]
+fn unloaded_grid_owns_no_generated_cells_or_writable_selection() {
+    for mut grid in [DataGrid::new(), DataGrid::default()] {
+        assert_eq!((grid.rows, grid.cols), (0, 0));
+        assert!(!grid.has_page());
+        assert!(!grid.has_selection());
+        assert!(!grid.is_editable());
+        assert!(grid.built_columns().is_empty());
+        assert_eq!(grid.cell(0, 0), "");
+        assert_eq!(grid.original(99, 99), "");
+        grid.set_editable(true);
+        grid.select(0, 0);
+        grid.begin_edit();
+        grid.paste_tsv("not a loaded row");
+        assert!(!grid.is_editing());
+        assert!(!grid.has_selection());
+        assert!(grid.copy_tsv().is_empty());
+        assert!(grid.staged_edits().is_empty());
+        assert!(grid.commit_batch().is_none());
+    }
+}
+
+#[test]
+fn real_in_memory_demo_rows_use_the_same_loaded_page_as_the_product() {
+    use datazen_ui_api::{ports::TablePort, DemoAdapter};
+    let mut demo = DemoAdapter::default();
+    let page = demo.read_table_page("customers", 0, 25, None, None).unwrap();
+    let expected_rows = page.rows.clone();
+    let expected_columns = page.columns.clone();
+    assert!(!expected_rows.is_empty());
+    let mut grid = DataGrid::new();
+    grid.load_page_owned(page);
+    assert!(grid.has_page());
+    assert_eq!(grid.rows as usize, expected_rows.len());
+    assert_eq!(grid.cols as usize, expected_columns.len());
+    for (row, values) in expected_rows.iter().enumerate() {
+        assert_eq!(values.len(), expected_columns.len());
+        for (col, value) in values.iter().enumerate() {
+            assert_eq!(grid.cell(row as u32, col as u32), *value);
+        }
+    }
+    assert_eq!(grid.cell(grid.rows, 0), "");
+}
+
+#[test]
+fn an_incomplete_loaded_snapshot_has_no_fabricated_or_writable_cells() {
+    use datazen_ui_api::{NativeCellCopyKind as Kind, NativeTablePage, NativeTableRowCount, TablePage};
+    let mut grid = DataGrid::new();
+    let page = |rows| TablePage {
+        table: "guarded".into(),
+        columns: vec!["id".into(), "memo".into()],
+        rows,
+        page: 0,
+        page_size: 25,
+        total_rows: 2,
+        sort: None,
+        filter: None,
+        primary_key: vec!["id".into()],
+        read_only: None,
+    };
+    grid.load_page_owned(page(vec![vec!["1".into(), "actual".into()], vec!["2".into()]]));
+    grid.set_editable(true); // even an admitted writable route cannot repair a missing cell.
+    assert!(grid.has_page());
+    assert_eq!(grid.cell(0, 1), "actual");
+    assert_eq!(grid.cell(1, 0), "2");
+    assert_eq!(grid.cell(1, 1), "");
+    assert_eq!(grid.original(1, 1), "");
+    assert_eq!(grid.cell(2, 0), "");
+    assert!(!grid.is_editable());
+    grid.select(0, 0);
+    grid.click_cell(1, 1, true);
+    assert_eq!(grid.copy_tsv(), "1\tactual\n2\t");
+    grid.set_find_needle("r1c1");
+    assert_eq!(grid.find_hit_count(), 0);
+    grid.clear_find();
+    grid.select(1, 1);
+    grid.begin_edit();
+    grid.paste_tsv("pretend");
+    grid.stage_temporal_edit((1, 1), "pretend");
+    assert!(!grid.is_editing());
+    assert_eq!(grid.dirty_cells(), 0);
+    assert!(grid.staged_edits().is_empty());
+    assert!(grid.commit_batch().is_none());
+    grid.select_row(1);
+    assert!(!grid.can_delete_selection());
+    assert!(grid.deletion_candidates().is_none());
+
+    // A complete later page with an actual empty string PK and an actual
+    // SQL NULL is distinguishable from an absent value. Normal commits
+    // retain their original identity and typed-null semantics.
+    grid.load_native_table_page_owned(NativeTablePage {
+        page: page(vec![vec!["".into(), "".into()], vec!["2".into(), "actual".into()]]),
+        applied_plan: None,
+        cell_copy_kinds: vec![vec![Kind::Text, Kind::Null], vec![Kind::Text, Kind::Text]],
+        column_types: vec!["TEXT".into(), "TEXT".into()],
+        row_count: NativeTableRowCount::Exact(2),
+        bounded_offset: true,
+    });
+    grid.set_editable(true);
+    assert!(grid.is_editable());
+    grid.select(0, 1);
+    assert!(grid.is_table_null(0, 1));
+    grid.begin_edit();
+    assert!(grid.is_editing());
+    grid.editor = TextEdit::new("set");
+    grid.commit_edit();
+    let batch = grid.commit_batch().expect("complete loaded row may be committed");
+    assert_eq!(batch.rows[0].identity, [("id".to_owned(), String::new())]);
+    assert_eq!(
+        batch.rows[0].changes,
+        [("memo".to_owned(), None, Some("set".to_owned()))]
+    );
+}
+
+#[test]
 fn a_mounted_row_builds_a_window_not_every_column() {
-    let grid = DataGrid::new();
+    let grid = DataGrid::synthetic_fixture();
     let cols = grid.built_columns();
     assert_eq!(cols.len(), COL_WINDOW as usize);
     assert!(cols.contains(&0));
@@ -13,7 +127,7 @@ fn a_mounted_row_builds_a_window_not_every_column() {
 
 #[test]
 fn scroll_offset_moves_the_column_window_and_keeps_the_frozen_column() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     grid.scroll_x().set(COL_W * 50.0 + 4.0);
     assert!(grid.sync_scroll());
     assert_eq!(grid.origin_col(), 50);
@@ -26,7 +140,7 @@ fn scroll_offset_moves_the_column_window_and_keeps_the_frozen_column() {
 
 #[test]
 fn paste_writes_the_rectangle_and_copy_reads_it_back() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     grid.select(2, 3);
     grid.paste_tsv("A\tB\nC\tD");
     assert_eq!(grid.cell(2, 3), "A");
@@ -41,7 +155,7 @@ fn paste_writes_the_rectangle_and_copy_reads_it_back() {
 
 #[test]
 fn a_cell_edited_back_to_its_original_value_is_not_dirty() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     assert_eq!(grid.dirty_cells(), 0);
     grid.select(2, 2);
     grid.begin_edit();
@@ -60,7 +174,7 @@ fn a_cell_edited_back_to_its_original_value_is_not_dirty() {
 
 #[test]
 fn the_status_line_counts_dirty_cells_not_edits() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     grid.select(1, 1);
     grid.begin_edit();
     grid.editor.insert("z");
@@ -125,7 +239,7 @@ fn loading_the_next_page_keeps_the_column_window_and_the_frozen_column() {
 
 #[test]
 fn editing_commits_into_the_cell_and_survives_as_data() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     grid.select(4, 6);
     grid.begin_edit();
     grid.editor.insert("雪");
@@ -437,7 +551,7 @@ fn native_table_column_types_cannot_outlive_their_page() {
 
 #[test]
 fn a_measured_live_table_window_covers_narrow_columns_and_keeps_raw_pin_order() {
-    let mut grid = DataGrid::new();
+    let mut grid = DataGrid::synthetic_fixture();
     grid.set_column_widths(vec![40; grid.cols as usize]);
     grid.scroll_x().set(804.0);
     assert!(grid.sync_scroll());

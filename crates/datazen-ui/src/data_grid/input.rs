@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn command_c_copies_only_the_selected_grid_range_to_the_memory_clipboard() {
-        let mut grid = DataGrid::new();
+        let mut grid = DataGrid::synthetic_fixture();
         grid.select(0, 0);
         let clipboard = rune::clipboard::memory();
         let mut runtime = Runtime::new(grid, empty_view, (200.0, 120.0), Env::new(false, 1.0));

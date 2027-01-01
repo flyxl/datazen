@@ -16,6 +16,7 @@ pub const COL_W: f32 = 120.0;
 const MIN_COL_W: u32 = 40;
 /// Default width of the row-number gutter (A4).
 pub const GUTTER_W: f32 = 40.0;
+/// Retained dimensions of the explicit synthetic model-test workload.
 pub const ROW_COUNT: u32 = 20_000;
 pub const COL_COUNT: u32 = 200;
 /// Minimum window built for one mounted row, besides the pinned prefix.
@@ -50,6 +51,9 @@ pub struct DataGrid {
     edits: HashMap<(u32, u32), Option<String>>,
     binary_edits: std::collections::BTreeMap<(u32, u32), datazen_ui_api::BinaryCellEdit>,
     source: Option<Vec<Vec<String>>>,
+    /// All cells in the loaded snapshot have an actual source value. A
+    /// malformed row must never turn a missing cell/PK into a writable value.
+    source_complete: bool,
     result_rows: Option<Vec<usize>>,
     result_nulls: Vec<Vec<bool>>,
     cell_copy_kinds: Vec<Vec<NativeCellCopyKind>>,
@@ -149,12 +153,13 @@ impl Default for DataGrid {
 impl DataGrid {
     pub fn new() -> Self {
         Self {
-            rows: ROW_COUNT,
-            cols: COL_COUNT,
+            rows: 0,
+            cols: 0,
             edits: HashMap::new(),
             binary_edits: BTreeMap::new(),
             deleted_rows: BTreeMap::new(),
             source: None,
+            source_complete: false,
             result_rows: None,
             result_nulls: Vec::new(),
             cell_copy_kinds: Vec::new(),
@@ -193,7 +198,7 @@ impl DataGrid {
             col_widths: Vec::new(),
             anchor: (0, 0),
             focus: (0, 0),
-            selection: Selection::Cells,
+            selection: Selection::None,
             row_selection: Default::default(),
             detail_row_revision: 0,
             drag_selection: None,
@@ -215,6 +220,19 @@ impl DataGrid {
             find_needle: String::new(),
             find_hits: Vec::new(),
             find_index: None,
+        }
+    }
+
+    /// Virtual grid workload for layout/edit model tests only. Product grids
+    /// start empty and obtain every row from an actual loaded TablePage.
+    #[cfg(test)]
+    pub(crate) fn synthetic_fixture() -> Self {
+        Self {
+            rows: ROW_COUNT,
+            cols: COL_COUNT,
+            source_complete: true,
+            selection: Selection::Cells,
+            ..Self::new()
         }
     }
 
@@ -284,8 +302,8 @@ impl DataGrid {
         self.origin_col
     }
 
-    /// True once a table page has been loaded. The fresh grid is only the POC
-    /// demo surface and is not a product page.
+    /// True once an actual table page has been loaded. A fresh grid owns no
+    /// rows while its read is pending.
     pub fn has_page(&self) -> bool {
         self.source.is_some()
     }
@@ -296,14 +314,14 @@ impl DataGrid {
 
     pub fn set_editable(&mut self, editable: bool) {
         self.editable = editable;
-        if !editable {
+        if !self.is_editable() {
             self.editing = false;
             self.editor.focused = false;
         }
     }
 
     pub fn is_editable(&self) -> bool {
-        self.editable
+        self.editable && self.source_complete
     }
 
     pub fn is_editing(&self) -> bool {
@@ -429,7 +447,7 @@ impl DataGrid {
             return if self
                 .detail_row_owner()
                 .is_some_and(|(current, _)| current == row)
-                && self.editable
+                && self.is_editable()
                 && self.read_only.is_none()
                 && value.is_some()
                 && matches!(kind, Some(NativeCellCopyKind::Text))
@@ -658,6 +676,7 @@ impl DataGrid {
         } = page;
         self.rows = rows.len() as u32;
         self.cols = columns.len() as u32;
+        self.source_complete = rows.iter().all(|row| row.len() == columns.len());
         self.source = Some(rows);
         self.result_rows = None;
         self.result_nulls.clear();
@@ -853,7 +872,7 @@ impl DataGrid {
     }
 
     pub fn begin_edit(&mut self) {
-        if !self.editable
+        if !self.is_editable()
             || self.rows == 0
             || self.displayed_index(self.focus.1).is_none()
             || self.is_row_selection()
@@ -897,21 +916,23 @@ impl DataGrid {
     }
 
     fn stage_local_text(&mut self, cell: (u32, u32), value: String) {
-        if !self.binary_edits.contains_key(&cell) {
+        if self.source_complete && !self.binary_edits.contains_key(&cell) {
             self.edits.insert(cell, Some(value));
         }
     }
 
     pub(super) fn commit_temporal_edit(&mut self, text: &str) {
-        if self.editing && self.editable {
+        if self.editing && self.is_editable() {
             self.stage_temporal_edit(self.focus, text);
             self.cancel_edit();
         }
     }
 
     pub(super) fn stage_temporal_edit(&mut self, cell: (u32, u32), text: &str) {
-        self.edits
-            .insert(cell, (!text.is_empty()).then(|| text.to_owned()));
+        if self.source_complete {
+            self.edits
+                .insert(cell, (!text.is_empty()).then(|| text.to_owned()));
+        }
     }
 
     fn original_edit_value(&self, row: u32, col: u32) -> Option<String> {
@@ -970,7 +991,7 @@ impl DataGrid {
             QuickLookWrite::Clicked => self.has_loaded_cell(row, raw),
         };
         live_origin
-            && self.editable
+            && self.is_editable()
             && self.read_only.is_none()
             && !self.editing
             && self.displayed_index(raw).is_some()
@@ -1065,6 +1086,9 @@ impl DataGrid {
     /// The staged edits as one batch for the commit use case: (row, column
     /// name, value), rows numbered as the loaded page numbers them.
     pub fn staged_edits(&self) -> Vec<(u32, String, String)> {
+        if !self.source_complete {
+            return Vec::new();
+        }
         let mut edits: Vec<(u32, String, String)> = self
             .edits
             .iter()
@@ -1085,7 +1109,7 @@ impl DataGrid {
     /// instead of being silently overwritten.
     pub fn commit_batch(&self) -> Option<datazen_ui_api::CellEditBatch> {
         let table = self.table_label().to_owned();
-        if table.is_empty() {
+        if table.is_empty() || !self.source_complete {
             return None;
         }
         let mut staged: Vec<_> = self.edits.iter().collect();
@@ -1158,7 +1182,7 @@ impl DataGrid {
 
     /// Paste TSV with the focus cell as the top-left. Cells outside the grid are dropped.
     pub fn paste_tsv(&mut self, text: &str) {
-        if self.is_row_selection() {
+        if !self.source_complete || self.is_row_selection() {
             return;
         }
         if self.editing {

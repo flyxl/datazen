@@ -1,5 +1,5 @@
-//! Cell text for display, search and copying. Only generated values need
-//! owned storage while scanning a page.
+//! Cell text for display, search and copying. Real source values are borrowed;
+//! an absent cell is not a generated data value.
 use super::DataGrid;
 use std::{borrow::Cow, ops::Range};
 
@@ -21,7 +21,7 @@ impl DataGrid {
         self.source_text(self.original_row(row), col)
     }
 
-    /// The loaded page's value at a cell, or the demo fallback.
+    /// The loaded page's value at a cell, or blank when no cell exists.
     pub fn original(&self, row: u32, col: u32) -> String {
         self.unfiltered_cell(self.original_row(row), col)
     }
@@ -31,15 +31,17 @@ impl DataGrid {
     }
 
     fn source_text(&self, row: usize, col: u32) -> Cow<'_, str> {
-        match self
-            .source
-            .as_ref()
-            .and_then(|rows| rows.get(row))
-            .and_then(|record| record.get(col as usize))
-        {
-            Some(cell) => Cow::Borrowed(cell),
-            None => Cow::Owned(format!("r{row}c{col}")),
+        #[cfg(test)]
+        if self.source.is_none() && self.source_complete {
+            return Cow::Owned(format!("r{row}c{col}"));
         }
+        Cow::Borrowed(
+            self.source
+                .as_ref()
+                .and_then(|rows| rows.get(row))
+                .and_then(|record| record.get(col as usize))
+                .map_or("", String::as_str),
+        )
     }
 
     pub fn copy_tsv(&self) -> String {
