@@ -67,22 +67,6 @@ impl datazen_ui_api::ports::ExportPort for LiveAdapter {
         range: &str,
         path: Option<&str>,
     ) -> Result<u64, String> {
-        let connection = {
-            let session = self.session.lock().expect("the live session lock");
-            if !session.is_open() {
-                return Err("the live session is not open".into());
-            }
-            session.connection.clone().unwrap_or_default()
-        };
-        let config = self.plain_config(&connection)?;
-        Ok(self.host_jobs.spawn_export(
-            Arc::clone(&self.registry),
-            config,
-            table.to_owned(),
-            format.to_owned(),
-            range.to_owned(),
-            self.data_dir.join("exports"),
-            path.map(std::path::PathBuf::from),
-        ))
+        self.start_settings_table_export(table, format, range, path)
     }
 }

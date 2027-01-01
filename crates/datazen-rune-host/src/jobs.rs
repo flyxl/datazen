@@ -1,12 +1,9 @@
-//! The host's export and backup jobs (N11): real work behind the UI's
-//! job-and-progress vocabulary. Each job runs on its own thread with its own
-//! runtime and connection (a dump or a full-table read is not the frame
-//! loop's to wait for), publishing `ProgressSnapshot`s into a shared table
-//! the adapter reads.
+//! Desktop file-job progress and atomic publication. Backups run on private
+//! workers; Settings exports use the live SQL worker and its open connection.
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
 use datazen::jobs::CancelToken;
-use datazen_driver_api::{ConnectionConfig, ConnectionHandle, DatabaseDriver, Value};
+use datazen_driver_api::ConnectionConfig;
 use datazen_driver_bundle::file::backup;
 use datazen_ui_api::ProgressSnapshot;
 
@@ -19,14 +16,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tempfile::NamedTempFile;
 
-struct FileJob(Mutex<ProgressSnapshot>, CancelToken);
+pub(crate) struct FileJob(Mutex<ProgressSnapshot>, CancelToken);
 
-struct JobOutput {
-    path: PathBuf,
-    body: String,
-    compress: bool,
-    backup_source: Option<String>,
-}
+pub(crate) const DESTINATION_EXISTS: &str =
+    "The selected destination already exists. Choose a new file.";
 
 struct StagedOutput {
     destination: PathBuf,
@@ -41,7 +34,7 @@ impl FileJob {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn progress(&self, percent: u32, message: String) -> Result<(), String> {
+    pub(crate) fn progress(&self, percent: u32, message: String) -> Result<(), String> {
         let mut snapshot = self.snapshot();
         if snapshot.status != "running" {
             return Err("stopped".into());
@@ -51,7 +44,7 @@ impl FileJob {
         Ok(())
     }
 
-    fn fail(&self, error: String) {
+    pub(crate) fn fail(&self, error: String) {
         let mut snapshot = self.snapshot();
         if snapshot.status == "running" {
             snapshot.status = "failed".into();
@@ -68,14 +61,23 @@ impl FileJob {
         }
     }
 
-    fn write(&self, output: JobOutput) -> Result<(), String> {
-        if self.snapshot().status != "running" {
-            return Ok(());
-        }
-        let source = output.backup_source.as_deref();
-        let staged = stage_output(&output.path, &output.body, source, output.compress)
-            .map_err(|e| e.to_string())?;
-        self.publish(staged, source)
+    pub(crate) fn cancel_token(&self) -> &CancelToken {
+        &self.1
+    }
+
+    pub(crate) fn publish_export(
+        &self,
+        destination: &Path,
+        file: NamedTempFile,
+    ) -> Result<(), String> {
+        self.publish(
+            StagedOutput {
+                destination: destination.to_owned(),
+                file,
+                create_only: true,
+            },
+            None,
+        )
     }
 
     fn publish(&self, staged: StagedOutput, backup_source: Option<&str>) -> Result<(), String> {
@@ -89,8 +91,12 @@ impl FileJob {
                 create_only,
             } = staged;
             if create_only {
-                file.persist_noclobber(&destination)
-                    .map_err(|e| e.error.to_string())?;
+                file.persist_noclobber(&destination).map_err(|e| {
+                    match (e.error.kind(), backup_source) {
+                        (io::ErrorKind::AlreadyExists, None) => DESTINATION_EXISTS.to_owned(),
+                        _ => e.error.to_string(),
+                    }
+                })?;
             } else {
                 // Existing-output backup keeps the normal overwrite semantics
                 // for a distinct file. Recheck the actual resolved destination
@@ -112,7 +118,7 @@ impl FileJob {
     }
 }
 
-fn stage_output(
+fn stage_backup(
     path: &Path,
     body: &str,
     backup_source: Option<&str>,
@@ -133,7 +139,7 @@ fn stage_output(
     } else {
         file.write_all(body.as_bytes())?;
     }
-    let create_only = backup_source.is_some() && permissions.is_none();
+    let create_only = permissions.is_none();
     if let Some(permissions) = permissions {
         file.as_file().set_permissions(permissions)?;
     }
@@ -244,47 +250,28 @@ impl HostJobs {
         Ok(())
     }
 
-    fn spawn(
-        &self,
-        registry: Arc<DriverRegistry>,
-        config: ConnectionConfig,
-        name: &'static str,
-        first_log: String,
-        read: impl AsyncFnOnce(
-                &dyn DatabaseDriver,
-                &ConnectionHandle,
-                &FileJob,
-            ) -> Result<JobOutput, String>
-            + Send
-            + 'static,
-    ) -> u64 {
-        self.spawn_file_job(name, first_log, move |worker| {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .map_err(|error| format!("the {name} runtime did not start: {error}"))?;
-            let output = runtime.block_on(async {
-                let driver = registry
-                    .get(&config.database_type)
-                    .await
-                    .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
-                let handle = driver.connect(&config).await.map_err(|e| e.to_string())?;
-                let result = read(driver.as_ref(), &handle, &worker).await;
-                let closed = driver.disconnect(handle).await;
-                let output = result?;
-                closed.map_err(|e| e.to_string())?;
-                Ok::<_, String>(output)
-            })?;
-            worker.write(output)
-        })
-    }
-
     fn spawn_file_job(
         &self,
         name: &'static str,
         first_log: String,
         run: impl FnOnce(&Arc<FileJob>) -> Result<(), String> + Send + 'static,
     ) -> u64 {
+        let (id, job) = self.begin_file_job(first_log);
+        let worker = Arc::clone(&job);
+        let thread = std::thread::Builder::new()
+            .name(format!("datazen-{name}"))
+            .spawn(move || {
+                if let Err(error) = run(&worker) {
+                    worker.fail(error);
+                }
+            });
+        if let Err(error) = thread {
+            job.fail(format!("the {name} thread did not start: {error}"));
+        }
+        id
+    }
+
+    pub(crate) fn begin_file_job(&self, first_log: String) -> (u64, Arc<FileJob>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let job = Arc::new(FileJob(
             Mutex::new(ProgressSnapshot {
@@ -300,61 +287,7 @@ impl HostJobs {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id, Arc::clone(&job));
-        let worker = Arc::clone(&job);
-        let thread = std::thread::Builder::new()
-            .name(format!("datazen-{name}"))
-            .spawn(move || {
-                if let Err(error) = run(&worker) {
-                    worker.fail(error);
-                }
-            });
-        if let Err(error) = thread {
-            job.fail(format!("the {name} thread did not start: {error}"));
-        }
-        id
-    }
-
-    pub fn spawn_export(
-        &self,
-        registry: Arc<DriverRegistry>,
-        config: ConnectionConfig,
-        table: String,
-        format: String,
-        range: String,
-        dir: PathBuf,
-        picked: Option<PathBuf>,
-    ) -> u64 {
-        let first_log = format!("export {table} as {format}");
-        self.spawn(
-            registry,
-            config,
-            "export",
-            first_log,
-            async move |driver, handle, job| {
-                job.progress(10, "connected".into())?;
-                if !range.trim().is_empty() && range.trim() != "all" {
-                    return Err(format!(
-                        "the native host exports the whole table; '{range}' is not a range it can serve"
-                    ));
-                }
-                if !matches!(format.as_str(), "csv" | "json") {
-                    return Err(format!("the native host exports csv and json; '{format}' is not wired"));
-                }
-                let sql = format!("SELECT * FROM {}", driver.quote_ident(&table));
-                let result = driver.query(handle, &sql).await.map_err(|e| e.to_string())?;
-                job.progress(50, format!("{} rows read", result.rows.len()))?;
-                let body = if format == "csv" {
-                    rows_to_csv(&result.columns, &result.rows)
-                } else {
-                    rows_to_json(&result.columns, &result.rows)
-                };
-                let path = picked.unwrap_or_else(|| {
-                    let table = table.replace(['/', '\\'], "-");
-                    dir.join(format!("export-{table}-{}.{format}", chrono::Utc::now().format("%Y%m%d-%H%M%S")))
-                });
-                Ok(JobOutput { path, body, compress: false, backup_source: None })
-            },
-        )
+        (id, job)
     }
 
     pub fn spawn_backup(
@@ -371,98 +304,49 @@ impl HostJobs {
         // leave the database and its journal mode untouched during a dump.
         config.read_only = true;
         let first_log = format!("backup {}", config.name);
-        self.spawn(
-            registry,
-            config,
-            "backup",
-            first_log,
-            async move |driver, handle, job| {
-                job.progress(30, "connected".into())?;
-                let identity = backup::source_identity(driver, handle, &database).await?;
-                if identity != expected_identity {
-                    return Err(backup::SOURCE_CHANGED.into());
-                }
-                let dump = driver
-                    .dump_database_with_progress(handle, &database, &options, &mut |progress| {
-                        job.report_backup_progress(progress);
-                    })
+        self.spawn_file_job("backup", first_log, move |job| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| format!("the backup runtime did not start: {error}"))?;
+            let dump = runtime.block_on(async {
+                let driver = registry
+                    .get(&config.database_type)
                     .await
-                    .map_err(|error| error.to_string())?;
-                Ok(JobOutput {
-                    path,
-                    body: dump,
-                    compress,
-                    backup_source: Some(identity),
-                })
-            },
-        )
-    }
-}
-
-/// One cell as CSV text, quoted when it must be.
-fn csv_cell(cell: &Option<Value>) -> String {
-    let text = match cell {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::Bool(value)) => value.to_string(),
-        Some(Value::Integer(value)) => value.to_string(),
-        Some(Value::Float(value)) => value.to_string(),
-        Some(Value::String(value)) => value.clone(),
-        Some(Value::Bytes(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
-        Some(Value::Timestamp(value)) => value.clone(),
-        Some(Value::Json(value)) => value.to_string(),
-    };
-    if text.contains(',') || text.contains('"') || text.contains('\n') {
-        format!("\"{}\"", text.replace('"', "\"\""))
-    } else {
-        text
-    }
-}
-
-fn rows_to_csv(columns: &[datazen_driver_api::ColumnInfo], rows: &[Vec<Option<Value>>]) -> String {
-    let mut out = String::new();
-    out.push_str(
-        &columns
-            .iter()
-            .map(|column| csv_cell(&Some(Value::String(column.name.clone()))))
-            .collect::<Vec<_>>()
-            .join(","),
-    );
-    out.push('\n');
-    for row in rows {
-        out.push_str(&row.iter().map(csv_cell).collect::<Vec<_>>().join(","));
-        out.push('\n');
-    }
-    out
-}
-
-fn rows_to_json(columns: &[datazen_driver_api::ColumnInfo], rows: &[Vec<Option<Value>>]) -> String {
-    let entries: Vec<serde_json::Value> = rows
-        .iter()
-        .map(|row| {
-            serde_json::Map::from_iter(
-                columns
-                    .iter()
-                    .zip(row.iter())
-                    .map(|(column, cell)| (column.name.clone(), cell_json(cell))),
-            )
-            .into()
+                    .ok_or_else(|| format!("no driver for '{}'", config.database_type))?;
+                let handle = driver.connect(&config).await.map_err(|e| e.to_string())?;
+                let result = async {
+                    job.progress(30, "connected".into())?;
+                    let identity =
+                        backup::source_identity(driver.as_ref(), &handle, &database).await?;
+                    if identity != expected_identity {
+                        return Err(backup::SOURCE_CHANGED.into());
+                    }
+                    driver
+                        .dump_database_with_progress(
+                            &handle,
+                            &database,
+                            &options,
+                            &mut |progress| {
+                                job.report_backup_progress(progress);
+                            },
+                        )
+                        .await
+                        .map_err(|error| error.to_string())
+                }
+                .await;
+                let closed = driver.disconnect(handle).await;
+                let dump = result?;
+                closed.map_err(|e| e.to_string())?;
+                Ok::<_, String>(dump)
+            })?;
+            if job.cancel_token().is_cancelled() {
+                return Ok(());
+            }
+            let source = Some(expected_identity.as_str());
+            let staged = stage_backup(&path, &dump, source, compress).map_err(|e| e.to_string())?;
+            job.publish(staged, source)
         })
-        .collect();
-    serde_json::to_string_pretty(&entries).unwrap_or_else(|_| "[]".into())
-}
-
-fn cell_json(cell: &Option<Value>) -> serde_json::Value {
-    match cell {
-        None | Some(Value::Null) => serde_json::Value::Null,
-        Some(Value::Bool(value)) => (*value).into(),
-        Some(Value::Integer(value)) => (*value).into(),
-        Some(Value::Float(value)) => (*value).into(),
-        Some(Value::String(value)) => value.clone().into(),
-        Some(Value::Bytes(bytes)) => {
-            serde_json::Value::String(String::from_utf8_lossy(bytes).into_owned())
-        }
-        Some(Value::Timestamp(value)) => value.clone().into(),
-        Some(Value::Json(value)) => value.clone(),
     }
 }
 
@@ -483,13 +367,10 @@ mod tests {
         )
     }
 
-    fn ordinary_output(path: &Path, body: &str) -> JobOutput {
-        JobOutput {
-            path: path.to_owned(),
-            body: body.to_owned(),
-            compress: false,
-            backup_source: None,
-        }
+    fn export_stage(dir: &Path, body: &str) -> NamedTempFile {
+        let mut staged = NamedTempFile::new_in(dir).unwrap();
+        staged.write_all(body.as_bytes()).unwrap();
+        staged
     }
 
     #[cfg(unix)]
@@ -497,16 +378,22 @@ mod tests {
     fn overwriting_a_picked_link_respects_its_destination_and_permissions() {
         use std::os::unix::fs::{symlink, PermissionsExt};
         let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        std::fs::write(&source, "source identity fixture").unwrap();
+        let backup_source = datazen_driver_bundle::file::identity(&source).unwrap();
         let target = dir.path().join("target");
         let link = dir.path().join("picked");
         std::fs::write(&target, "original").unwrap();
         symlink(&target, &link).unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o400)).unwrap();
-        assert!(running().write(ordinary_output(&link, "rejected")).is_err());
+        let backup = || stage_backup(&link, "saved", Some(&backup_source), false);
+        assert!(backup().is_err());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
 
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
-        running().write(ordinary_output(&link, "saved")).unwrap();
+        running()
+            .publish(backup().unwrap(), Some(&backup_source))
+            .unwrap();
         assert!(link.is_symlink());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "saved");
         assert_eq!(
@@ -522,7 +409,7 @@ mod tests {
         let chosen = dir.path().join("new.sql");
         std::fs::write(&source, "source file identity fixture").unwrap();
         let identity = datazen_driver_bundle::file::identity(&source).unwrap();
-        let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
+        let staged = stage_backup(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::write(&chosen, "an intervening file").unwrap();
 
         assert!(running().publish(staged, Some(&identity)).is_err());
@@ -540,7 +427,7 @@ mod tests {
         std::fs::write(&source, "source file identity fixture").unwrap();
         std::fs::write(&chosen, "a previous dump").unwrap();
         let identity = datazen_driver_bundle::file::identity(&source).unwrap();
-        let staged = stage_output(&chosen, "dump", Some(&identity), false).unwrap();
+        let staged = stage_backup(&chosen, "dump", Some(&identity), false).unwrap();
         std::fs::remove_file(&chosen).unwrap();
         std::fs::hard_link(&source, &chosen).unwrap();
 
@@ -563,20 +450,39 @@ mod tests {
         std::fs::write(&file, "original").unwrap();
 
         let stopped = running();
-        let staged = stage_output(&file, "discarded", None, false).unwrap();
+        let staged = export_stage(dir.path(), "discarded");
         stopped.stop();
-        stopped.publish(staged, None).unwrap();
+        stopped.publish_export(&file, staged).unwrap();
         stopped.fail("late failure".into());
         assert_eq!(stopped.snapshot().status, "stopped");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "original");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 
         let completed = running();
+        let new_output = dir.path().join("new.csv");
         completed
-            .write(ordinary_output(&file, "published"))
+            .publish_export(&new_output, export_stage(dir.path(), "published"))
             .unwrap();
         completed.stop();
         assert_eq!(completed.snapshot().status, "completed");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "published");
+        assert_eq!(std::fs::read_to_string(new_output).unwrap(), "published");
+    }
+
+    #[test]
+    fn settings_export_never_replaces_or_leaks_staging_after_a_late_collision() {
+        let dir = tempfile::tempdir().unwrap();
+        let chosen = dir.path().join("picked.csv");
+        let staged = export_stage(dir.path(), "the new content");
+        std::fs::write(&chosen, "the existing content").unwrap();
+
+        assert_eq!(
+            running().publish_export(&chosen, staged),
+            Err(DESTINATION_EXISTS.into())
+        );
+        assert_eq!(
+            std::fs::read_to_string(chosen).unwrap(),
+            "the existing content"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

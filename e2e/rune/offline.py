@@ -1312,6 +1312,17 @@ class OfflineJourneys:
 
     def test_csv_export_matches_sqlite_and_cancel_writes_nothing(self):
         fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("ALTER TABLE customers ADD COLUMN payload BLOB")
+            db.execute("ALTER TABLE customers ADD COLUMN optional TEXT")
+            db.execute("UPDATE customers SET customer_name=?, payload=? WHERE id=1",
+                       ("line one\rline two", bytes.fromhex("4143ff")))
+            db.execute("UPDATE customers SET customer_name=?, payload=?, optional='' WHERE id=2",
+                       ("+fixture-label", bytes.fromhex("00220d")))
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        source_before = self.db.read_bytes()
         destination = self.root / "customers.csv"
         actions = [*OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
                    scroll_settings(5.8), tap(6.4, "export-start")]
@@ -1321,12 +1332,26 @@ class OfflineJourneys:
         self.assertFalse(destination.exists())
         self.assertFalse(list(self.root.rglob("*.csv")))
         self.replay([*actions, {"t": 7.2, "type": "file-dialog", "path": str(destination)}], until=10)
-        with sqlite3.connect(self.db) as db:
-            expected = db.execute("SELECT CAST(id AS TEXT), customer_name FROM customers").fetchall()
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            expected = db.execute("SELECT CAST(id AS TEXT), customer_name, payload, optional FROM customers").fetchall()
         with destination.open(newline="", encoding="utf-8") as stream:
             rows = list(csv.reader(stream))
-        self.assertEqual(rows[0], ["id", "customer_name"])
-        self.assertCountEqual([tuple(row) for row in rows[1:]], expected)
+        self.assertEqual(rows[0], ["id", "customer_name", "payload", "optional"])
+        self.assertTrue(all(row[2].startswith("datazen:bytes:hex:") for row in rows[1:]))
+        self.assertCountEqual([(i, text, bytes.fromhex(payload.removeprefix("datazen:bytes:hex:")), option)
+                               for i, text, payload, option in rows[1:]],
+                              [(i, text, payload, "" if option is None else option)
+                               for i, text, payload, option in expected])
+        self.assertIn(b'"+fixture-label"', destination.read_bytes())
+
+        occupied = self.root / "existing.csv"
+        occupied.write_bytes(b"ordinary preexisting content\n")
+        tree = self.replay([*actions, {"t": 7.2, "type": "file-dialog", "path": str(occupied)},
+                            tap(9.3, "export-refresh"), scroll_settings(9.7)], until=10.8)
+        self.expect_rendered(tree, text="failed · 10%", within="export-status")
+        self.assertEqual(occupied.read_bytes(), b"ordinary preexisting content\n")
+        self.assertCountEqual(self.root.glob("*.csv"), [destination, occupied])
+        self.assertEqual(self.db.read_bytes(), source_before)
 
     def test_export_picker_does_not_redirect_to_another_open_connection(self):
         fixture(self.store, self.db)
@@ -1375,17 +1400,26 @@ class OfflineJourneys:
 
     def test_json_export_preserves_sqlite_types_and_escaped_text(self):
         fixture(self.store, self.db)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("INSERT INTO customers VALUES (?, ?)", (3, 'line 1\nline 2, "quoted"'))
-            expected = [dict(zip(("id", "customer_name"), row))
-                        for row in db.execute("SELECT id, customer_name FROM customers")]
+            db.execute("ALTER TABLE customers ADD COLUMN payload BLOB")
+            db.execute("ALTER TABLE customers ADD COLUMN optional TEXT")
+            db.execute("UPDATE customers SET payload=X'4143FF', optional='' WHERE id=3")
+            expected = [dict(zip(("id", "customer_name", "payload", "optional"), row))
+                        for row in db.execute("SELECT id, customer_name, payload, optional FROM customers")]
         destination = self.root / "customers.json"
         self.replay([
             *OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
             scroll_settings(5.8), tap(6.4, "export-format"), tap(7.1, "export-start"),
             {"t": 7.8, "type": "file-dialog", "path": str(destination)},
         ], until=10.5)
-        self.assertCountEqual(json.loads(destination.read_text(encoding="utf-8")), expected)
+        actual = json.loads(destination.read_text(encoding="utf-8"))
+        for row in actual:
+            if row["payload"] is not None:
+                payload = row["payload"]
+                self.assertEqual(payload, {"$datazenType": "bytes", "encoding": "hex", "value": "4143ff"})
+                row["payload"] = bytes.fromhex(payload["value"])
+        self.assertCountEqual(actual, expected)
 
     def test_sqlite_backup_restores_in_an_independent_database(self):
         fixture(self.store, self.db)
