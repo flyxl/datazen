@@ -1,6 +1,19 @@
-# Rune 精简交接 · 第 281 轮
+# Rune 精简交接 · 第 283 轮
 
-交接日期 2027-01-01。分支 `refactor/rune-simplify`，第281轮产品代码 `0ca839853915d915470201fce61dfebafd380474` 已推送并核远端；280收尾 `aa9a8db`。用户明确要求 Web/Native 共用 Rune UI、Core 和统一 DTO；另要求6.2 Sol Max 专职 Store agent，当前4条独立开发轨道；方案见[rune-plan.md](rune-refactor/rune-plan.md)。275及280 Tauri视觉延期，非通过；功能开发继续。
+交接日期 2027-01-01，`refactor/rune-simplify`；第282/283轮产品源码 `b3a26fbc348adaac8b7d091aafcb1e906a9dc23b` 已推送核实。Web 功能新增 Rust 成本单列；持续按用户要求统一公共 UI、Core、DTO 与按生命周期拆 Store，三件套候选已写[方案](rune-refactor/rune-plan.md)。
+
+## 第 282 轮：Backup 借用渲染与 Settings 整表导出
+
+- `f3b2021` 合流 `0106451`：BackupWindow 借用现有 VM/实时搜索输入，移除两次全量 VM clone；保留 VM 接口、分组、焦点、选择、取消和端口。独立125组件 +5子窗=130/130、WASM/架构过。局部样本200连接/500DB/10k日志、旧两次选定collection capacity 1,966,162→0B（不是进程RSS或整帧），25次旧构造释放median1,041,146ns、候选借用setup291ns，不能外推完整UI。规范净减6。
+- `fdd3fc5/6920850/f455277` 合流 `9b465bd/bfbae30/2419d2b`：Settings 整表导出从已开实际SQL目标lease、验证owner/catalog/generation，复用Core流式formatter+原worker并禁止未授权覆盖，删除原手写CSV/JSON和重连路径；Core保留首次写错误、防半文件发布、零列零行JSON有效 `[]`。源端只读。旧真SQLite/MySQL CSV裸CR破坏行宽、BLOB损失及已存在文件未获授权被替换；旧无默认MySQL库的UI导出失败。现有Core oracle双驱动可逆BLOB、正确CR、JSON类型/NULL与空串独立、Decimal精确。CSV的NULL/空串同为空字段延续Core规范；无列元数据时CSV空表0字节、JSON[]，不凭空造表头。Core69/69（含I/O故障与空表）。合流同版真实SQLite Settings 4/4、MySQL2/2（包括原未选默认库失败已修、独立SQL目标/数据核实、取消、旧文件保留、迟到picker拒绝、空表），0跳过。Host定向补测排队，尚不报全集通过；规范净增83（Host+57，Core+26）作为授权/编码可靠性修复成本，下一切片统一现有Grid与Settings stream/receipt生命周期，保留scope/选择/Bound/空表差异。
+- 合批首次多路rustc实际SIGKILL9，协调错峰，单job热重试成功 2m18s；同版Native SHA256 `2b5486398bbc15855340324a6b7f997781590acab67dadbfc41a373089e5a0de`。root真实SQLite browse和实际backup picker/源不改2/2；另外两条 E2E **失败**：detached backup同旧WGSL/SPV错误；sqlite restore独立库旅程在idle菜单assert停下尚未到恢复业务（期望Restore Database不显示，实际显示）。二者均在旧274二进制SHA090398516eaf74177b34f83890262e7c150066178d74c7f5084694576bd638ce用相同原测试实际重现，不能称全量通过或新候选回归。备份真实文件读写/复原含失败仍待独立验收；专职Store后续实际ChildState单例/取消、restore执行中阻止关窗须分别验证。
+
+## 第 283 轮：Web 按需目录与 PG 字面关系名
+
+- `70dba5f` 合流 `e39bfc1`：共用Rune导航/Catalog和既有图标/状态，Web通过能力驱动按需发现数据库，未加载≠已删除、禁止旧session读表，新scope/generation确证后再回绑。真实PG默认严格限流，冷开当前库后立即SQL/Stop成功、不提前发现B；B展开才读取、A/B同名表各自读到正确数据，错session不出HTTP；SQLite transport5/5，Web203/203/typecheck、Rust codec3/3、Native AppState旧tab回绑1/1、WASM/架构通过。增加完整Web功能 Rust +350（UI+321/API+29）、TS物理+32；不算减量。下一步收口同一Catalog状态所有权，Native eager与Web lazy共享Ready/Unloaded/Loading/Failed，删除重复全量clone，不先破坏依赖完整目录的其他功能。
+- `79cd45a` 合流 `b3a26fb`：统一Core传递明确关系定位、PG typed读/估算尊重字面schema/table；原拼接command保留兼容。真Server PostgreSQL17.12 两库同名带点表及decoy的列/行、精确resolvedTarget/估算、旧命令、错库及只读DELETE阻断；实际DROP点号表后拒绝且decoy/B库未变；真SQLite5/5。真PG driver新增永久1/1、限定名7/7；同版原生Navigator `literal.dot`与`dot`真实读1/1，独立PG读回原数据，只读不进编辑状态。归属外围+13，正确性成本。未称真实Browser GUI/Tauri通过。
+- 合流Web203/203、typecheck、WASM与两架构门禁通过。正式三crate 324,102→324,503（UI219,938、API29,092、Host75,473）；归属外围2,408→2,447，调整326,510→326,950，严格缺 **90,812**。合批净增440（Backup -6、Export+83、lazy+350、PG+13），不作为减半收益；Web非Rust物理累计356行另列；原始audit280,861含无关历史删除不采用。按已计数UI路径分类更新[预算](rune-refactor/rune-budget.html)。
+- 四条轨道：Core迁移filter独立 `f015c7a` 已真库558+PG1+MySQL1、净减159，另实证旧Transfer OR+范围泄漏（审阅选择3行而正确2）正在独立修复和实际target E2E。Store `7652aafd` 399→384，后台回执交换30→0，净减3、精确WASM通过，最终测试待错峰重链。Web共用RelationRef donor92678b7（净减4）与目录状态收口进行中。整表导出Host定向在主暖 target 单job跑，完成后Store最终重链；不因实际SIGKILL停工，不重复大Native。按顺序交付已验证片后继续。
 
 ## 第 281 轮：迁移向导 Binder 与 Web 功能补齐（新增功能单列）
 
