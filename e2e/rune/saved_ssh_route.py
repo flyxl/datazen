@@ -135,7 +135,8 @@ class SavedSshRoute(native.NativeJourneys):
             self.assertEqual(changed.returncode, 0, "Could not seal the disposable SSH key")
             actions = [
                 tap(.5, "connections-create-first"), *paste(1.3, "connection-name-input", "Inline SSH"),
-                *paste(2.2, "connection-address-input", f"127.0.0.1:{database.port}"),
+                *paste(2.2, "connection-address-input", "127.0.0.1"),
+                *paste(2.65, "connection-port-input", str(database.port)),
                 *paste(3.1, "connection-database-input", database.database),
                 *paste(4.0, "connection-username-input", database.user),
                 *paste(4.9, "connection-password-input", database.password),
@@ -168,6 +169,7 @@ class SavedSshRoute(native.NativeJourneys):
             self.replay([*actions, tap(12.9, "connection-save")], until=14.2, theme="dark")
             raw = self.store.read_bytes()
             [profile] = json.loads(raw)["connections"]
+            self.assertEqual((profile["host"], profile["port"]), ("127.0.0.1", database.port))
             self.assertFalse(profile.get("tunnelId"))
             self.assertEqual(profile["tunnelKind"], "ssh")
             self.assertEqual(profile["nativeInlineTunnelSecretFormat"], "aes-256-gcm-v1")

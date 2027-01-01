@@ -2124,18 +2124,21 @@ class OfflineJourneys:
         """Migrate TC-CONN-005: validation is visible before any connection attempt."""
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")
         create = tap(.5, "connections-create-first")
-        field = "connection-address-input"
-        blank = [create, tap(1.3, field), key(1.6, "a", cmd=True), key(1.85, "Backspace"),
+        host = "connection-address-input"
+        port = "connection-port-input"
+        # The required host can be empty while the independent port still
+        # holds its driver default. The probe must report a missing host.
+        blank = [create, tap(1.3, host), key(1.6, "a", cmd=True), key(1.85, "Backspace"),
                  tap(2.4, "connection-test")]
         tree = self.replay(blank, until=3.3)
         self.expect_rendered(tree, text="Host or address is required.",
                              within="connection-probe-status")
         self.expect_rendered(tree, key="connection-dialog")
         self.expect_rendered(tree, key="connection-test")
-        invalid = [*blank, *fill(3.6, field, "127.0.0.1:no-port")]
-        tree = self.replay(invalid, until=4.9)
+        invalid = [*blank, *fill(3.6, host, "127.0.0.1"), *fill(4.4, port, "no-port")]
+        tree = self.replay(invalid, until=5.2)
         self.assertFalse(visible(tree, key="connection-probe-status"))
-        tree = self.replay([*invalid, tap(5, "connection-test")], until=6)
+        tree = self.replay([*invalid, tap(5.5, "connection-test")], until=6.5)
         self.expect_rendered(tree, text="Use host or host:port with a numeric port.",
                              within="connection-probe-status")
         self.assertFalse(self.store.exists())
@@ -2149,7 +2152,8 @@ class OfflineJourneys:
             unused_endpoint.bind(("127.0.0.1", 0))
             port = unused_endpoint.getsockname()[1]
             actions = [tap(.5, "connections-create-first"),
-                       *fill(1.4, "connection-address-input", f"127.0.0.1:{port}"),
+                       *fill(1.4, "connection-address-input", "127.0.0.1"),
+                       *fill(2.2, "connection-port-input", str(port)),
                        tap(3, "connection-test")]
             tree = self.replay(actions, until=10.5)
         # The closed loopback port reaches the host's connection timeout; the
@@ -2203,7 +2207,7 @@ class OfflineJourneys:
         self.expect_rendered(tree, key="connection-name-input", within="connection-section-basic")
         self.expect_rendered(tree, key="connection-database-input", within="connection-section-file")
         self.assertFalse(visible(tree, key="connection-engine-input"))
-        for network_field in ("address", "username", "password"):
+        for network_field in ("address", "port", "username", "password"):
             self.assertFalse(visible(tree, key=f"connection-{network_field}-input"))
 
         tree = self.replay([*opened, tap(2.6, "connection-save")], until=4)
@@ -3922,10 +3926,10 @@ class OfflineJourneys:
         """Migrate default ports and driver-specific drafts from new-connection.ts."""
         create = tap(.5, "connections-create-first")
 
-        def field_value(tree, key_name):
+        def control_node(tree, key_name, role):
             def find(node, inside=False):
                 inside = inside or node.get("key") == key_name
-                if inside and node.get("role") == "text-input":
+                if inside and node.get("role") == role:
                     return node
                 for child in node.get("children", ()):
                     match = find(child, inside)
@@ -3935,47 +3939,52 @@ class OfflineJourneys:
             self.expect_rendered(tree, key=key_name, within="connection-dialog")
             result = find(tree["accessibility"])
             self.assertIsNotNone(result, key_name)
-            return result.get("value", "")
+            return result
 
-        address, name, engine = ("connection-address-input", "connection-name-input",
-                                 "connection-engine-input")
+        def field_value(tree, name):
+            return control_node(tree, name, "text-input").get("value", "")
+
+        def endpoint(tree):
+            self.assertFalse(visible(tree, key="connection-engine-input"))
+            return field_value(tree, host), field_value(tree, port)
+
+        host, port, name = ("connection-address-input", "connection-port-input",
+                            "connection-name-input")
         default = self.replay([create], until=1.85)
-        self.assertEqual(field_value(default, engine), "postgresql")
-        self.assertEqual(field_value(default, address), "127.0.0.1:5432")
+        for engine in ("postgresql", "mysql", "mariadb"):
+            control_node(default, f"connection-engine-option-{engine}", "button")
+        self.assertEqual(endpoint(default), ("127.0.0.1", "5432"))
         for control in ("connection-database-input", "connection-username-input",
                         "connection-test", "dialog-cancel", "connection-save"):
             self.expect_rendered(default, key=control, within="connection-dialog")
 
         mysql = [create, *fill(1.9, name, "PG draft"),
-                 *fill(3.1, address, "pg.example.test:5440"),
-                 tap(4.5, "connection-engine-option-mysql")]
+                 *fill(3.1, host, "pg.example.test"), *fill(3.9, port, "5440"),
+                 tap(4.7, "connection-engine-option-mysql")]
         mysql_tree = self.replay(mysql, until=5.9)
-        self.assertEqual(field_value(mysql_tree, engine), "mysql")
-        self.assertEqual(field_value(mysql_tree, address), "127.0.0.1:3306")
+        self.assertEqual(endpoint(mysql_tree), ("127.0.0.1", "3306"))
 
         back_to_pg = [*mysql, *fill(6.0, name, "MySQL draft"),
-                      *fill(7.3, address, "my.example.test:3307"),
-                      tap(8.7, "connection-engine-option-postgresql")]
+                      *fill(7.3, host, "my.example.test"), *fill(8.1, port, "3307"),
+                      tap(9.0, "connection-engine-option-postgresql")]
         pg = self.replay(back_to_pg, until=10.0)
         self.assertEqual(field_value(pg, name), "PG draft")
-        self.assertEqual(field_value(pg, address), "pg.example.test:5440")
+        self.assertEqual(endpoint(pg), ("pg.example.test", "5440"))
 
         back_to_mysql = [*back_to_pg, tap(10.2, "connection-engine-option-mysql")]
         restored = self.replay(back_to_mysql, until=11.4)
         self.assertEqual(field_value(restored, name), "MySQL draft")
-        self.assertEqual(field_value(restored, address), "my.example.test:3307")
+        self.assertEqual(endpoint(restored), ("my.example.test", "3307"))
 
         maria = [*back_to_mysql, tap(11.6, "connection-engine-option-mariadb")]
         mariadb = self.replay(maria, until=12.9)
-        self.assertEqual(field_value(mariadb, engine), "mariadb")
-        self.assertEqual(field_value(mariadb, address), "127.0.0.1:3306")
+        self.assertEqual(endpoint(mariadb), ("127.0.0.1", "3306"))
 
         reopened = self.replay([
             *maria, tap(13.1, "dialog-cancel"), tap(14, "connections-create-first"),
         ], until=15.4)
-        self.assertEqual(field_value(reopened, engine), "postgresql")
         self.assertEqual(field_value(reopened, name), "")
-        self.assertEqual(field_value(reopened, address), "127.0.0.1:5432")
+        self.assertEqual(endpoint(reopened), ("127.0.0.1", "5432"))
         self.assertFalse(self.store.exists(), "switching and cancelling a draft must never save it")
 
     def test_navigator_secondary_opens_exact_readonly_table_structure(self):

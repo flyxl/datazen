@@ -122,7 +122,8 @@ class SavedHttpProxyRoute(native.NativeJourneys):
             prepared = [
                 tap(.5, "connections-create-first"),
                 *paste(1.3, "connection-name-input", "Disposable SQL through authenticated proxy"),
-                *paste(2.2, "connection-address-input", f"127.0.0.1:{database.port}"),
+                *paste(2.2, "connection-address-input", "127.0.0.1"),
+                *paste(2.65, "connection-port-input", str(database.port)),
                 *paste(3.1, "connection-database-input", database.database),
                 *paste(4.0, "connection-username-input", database.user),
                 *paste(4.9, "connection-password-input", database.password),
@@ -140,6 +141,7 @@ class SavedHttpProxyRoute(native.NativeJourneys):
             self.assertFalse(visible(saved, key="connection-dialog"))
             original_profiles = self.store.read_bytes()
             [profile] = json.loads(original_profiles)["connections"]
+            self.assertEqual((profile["host"], profile["port"]), ("127.0.0.1", database.port))
             self.assertEqual(profile["tunnelId"], preset["id"])
             self.assertEqual(profile["tunnelKind"], "httpProxy")
             connection_id = profile["id"]
@@ -191,7 +193,8 @@ class SavedHttpProxyRoute(native.NativeJourneys):
             draft = [
                 tap(.5, "connections-create-first"),
                 *paste(1.3, "connection-name-input", "Inline proxy"),
-                *paste(2.2, "connection-address-input", f"127.0.0.1:{database.port}"),
+                *paste(2.2, "connection-address-input", "127.0.0.1"),
+                *paste(2.65, "connection-port-input", str(database.port)),
                 *paste(3.1, "connection-database-input", database.database),
                 *paste(4.0, "connection-username-input", database.user),
                 *paste(4.9, "connection-password-input", database.password),
@@ -214,6 +217,7 @@ class SavedHttpProxyRoute(native.NativeJourneys):
             self.assertFalse(visible(saved, key="connection-dialog"))
             raw = self.store.read_bytes()
             [profile] = json.loads(raw)["connections"]
+            self.assertEqual((profile["host"], profile["port"]), ("127.0.0.1", database.port))
             self.assertFalse(profile.get("tunnelId"))
             self.assertEqual(profile["tunnelKind"], "httpProxy")
             self.assertEqual(profile["nativeInlineTunnelSecretFormat"], "aes-256-gcm-v1")

@@ -96,7 +96,8 @@ class SavedWebSocketRoute(native.NativeJourneys):
 
         prepare = [
             tap(.5, "connections-create-first"), *paste(1.3, "connection-name-input", "Via relay"),
-            *paste(2.2, "connection-address-input", f"127.0.0.1:{database.port}"),
+            *paste(2.2, "connection-address-input", "127.0.0.1"),
+            *paste(2.65, "connection-port-input", str(database.port)),
             *paste(3.1, "connection-database-input", database.database),
             *paste(4.0, "connection-username-input", database.user),
             *paste(4.9, "connection-password-input", database.password),
@@ -110,6 +111,7 @@ class SavedWebSocketRoute(native.NativeJourneys):
         self.assertEqual(json.loads(self.store.read_bytes())["connections"], [])
         self.replay([*prepare, tap(8, "connection-save")], until=9.5, theme="light")
         [profile] = json.loads(self.store.read_bytes())["connections"]
+        self.assertEqual((profile["host"], profile["port"]), ("127.0.0.1", database.port))
         self.assertEqual(profile["tunnelId"], preset["id"])
         self.assertEqual(profile["tunnelKind"], "websocket")
         query = "SELECT marker FROM rune_e2e_fixture;"
@@ -161,7 +163,8 @@ class SavedWebSocketRoute(native.NativeJourneys):
         relay_url, state = self.start_relay(database, token)
         actions = [
             tap(.5, "connections-create-first"), *paste(1.3, "connection-name-input", "Inline relay"),
-            *paste(2.2, "connection-address-input", f"127.0.0.1:{database.port}"),
+            *paste(2.2, "connection-address-input", "127.0.0.1"),
+            *paste(2.65, "connection-port-input", str(database.port)),
             *paste(3.1, "connection-database-input", database.database),
             *paste(4.0, "connection-username-input", database.user),
             *paste(4.9, "connection-password-input", database.password),
@@ -179,6 +182,7 @@ class SavedWebSocketRoute(native.NativeJourneys):
         self.replay([*actions, tap(10.2, "connection-save")], until=11.5, theme="light")
         raw = self.store.read_bytes()
         [saved] = json.loads(raw)["connections"]
+        self.assertEqual((saved["host"], saved["port"]), ("127.0.0.1", database.port))
         self.assertFalse(saved.get("tunnelId"))
         self.assertEqual(saved["tunnelKind"], "websocket")
         self.assertEqual(saved["nativeInlineTunnelSecretFormat"], "aes-256-gcm-v1")

@@ -145,7 +145,8 @@ class TcpSqlJourneys:
         invalid = "incorrect-rune-probe-" + uuid.uuid4().hex
         base = [
             tap(.5, "connections-create-first"), tap(1.4, "connection-engine-option-mysql"),
-            *fill(2.1, "connection-address-input", f"127.0.0.1:{database.port}"),
+            *fill(2.1, "connection-address-input", "127.0.0.1"),
+            *fill(2.75, "connection-port-input", str(database.port)),
             *fill(3.4, "connection-database-input", database.database),
             *fill(4.8, "connection-username-input", database.user),
         ]
