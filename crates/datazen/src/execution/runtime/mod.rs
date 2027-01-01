@@ -14,6 +14,7 @@ pub mod artifact;
 pub mod budget;
 pub mod connection;
 pub mod directory;
+pub mod driver_acquisition;
 pub mod driver_mapping;
 pub mod driver_registry;
 pub mod gateway;

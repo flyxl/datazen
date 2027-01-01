@@ -602,46 +602,22 @@ impl SessionBackend for HostSessionBackend {
         let config = config.into_owned();
         let database_type = config.database_type.clone();
         let provider = self.provider(&database_type).await?;
-        let descriptor = provider
-            .describe_resource(&dr::DescribeResourceRequest {
-                connection_config: config.clone(),
+        use datazen::execution::runtime::driver_acquisition::{
+            acquire_described_resource, BudgetMode,
+        };
+        let budget: Arc<dyn dr::BudgetPort> = Arc::new(UnlimitedBudget);
+        let handle = acquire_described_resource(
+            provider.as_ref(),
+            &budget,
+            dr::DescribeResourceRequest {
+                connection_config: config,
                 identity_scope: dr::IdentityScope::default(),
                 target: map::namespace(&request.initial_target),
                 purpose: dr::ResourcePurpose::InteractiveQuery,
-            })
-            .await
-            .map_err(map::error)?;
-        let cost = match descriptor.connection_cost_policy {
-            dr::ConnectionCostPolicy::PoolBounded {
-                max_physical_connections,
-            } => max_physical_connections.max(1),
-            dr::ConnectionCostPolicy::DeclaredConservative { declared_cost, .. } => {
-                declared_cost.max(1)
-            }
-            // The strict-budget refusal is a fact about the driver, not this
-            // host's budget (which is unlimited): one connection is the
-            // honest cost to ask for.
-            dr::ConnectionCostPolicy::RefusedUnderStrictBudget => 1,
-        };
-        let budget: Arc<dyn dr::BudgetPort> = Arc::new(UnlimitedBudget);
-        let handle = provider
-            .acquire_resource(
-                &dr::AcquireResourceRequest {
-                    connection_config: config,
-                    target: map::namespace(&request.initial_target),
-                    scope: dr::ResourceScope {
-                        purpose: dr::ResourcePurpose::InteractiveQuery,
-                        max_physical_connections: cost,
-                        holds_open_transaction: false,
-                        pin_for_streaming: false,
-                    },
-                    identity_scope: dr::IdentityScope::default(),
-                    baseline: dr::Baseline::new(descriptor.initialization_requirements),
-                },
-                &budget,
-            )
-            .await
-            .map_err(map::error)?;
+            },
+            BudgetMode::Unlimited,
+        )
+        .await?;
         let observation = match provider.observe_session(&handle).await {
             Ok(observation) => observation,
             Err(error) => {

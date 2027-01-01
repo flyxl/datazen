@@ -262,53 +262,21 @@ impl ServerDriverExecBackend {
         let catalog_scope = catalog_driver
             .filter(|_| command == "list_catalog")
             .map(|driver| (driver, request.initial_target));
-        let identity_scope = dr::IdentityScope::default();
-        let descriptor = provider
-            .describe_resource(&dr::DescribeResourceRequest {
-                connection_config: config.clone(),
-                identity_scope: identity_scope.clone(),
-                target: target.clone(),
-                purpose,
-            })
-            .await
-            .map_err(map::error)?;
-        // v1 从简：成本策略只接受「一次物理连接」的可执行答案，其余拒绝
-        // （不静默按 1 计——预算账必须是驱动的自报，不是宿主的猜测）。
-        let cost = match descriptor.connection_cost_policy {
-            dr::ConnectionCostPolicy::PoolBounded {
-                max_physical_connections,
-            } if max_physical_connections > 0 => max_physical_connections,
-            dr::ConnectionCostPolicy::DeclaredConservative {
-                declared_cost,
-                hard_cap,
-            } if declared_cost > 0 && hard_cap.is_none_or(|cap| cap >= declared_cost) => {
-                declared_cost
-            }
-            _ => {
-                return Err(rc::ProviderError::ResourceBusy(
-                    "driver connection cost refused under strict budget",
-                ))
-            }
+        use datazen::execution::runtime::driver_acquisition::{
+            acquire_described_resource, BudgetMode,
         };
-        let baseline = dr::Baseline::new(descriptor.initialization_requirements);
-        let handle = provider
-            .acquire_resource(
-                &dr::AcquireResourceRequest {
-                    connection_config: config,
-                    target,
-                    scope: dr::ResourceScope {
-                        purpose,
-                        max_physical_connections: cost,
-                        holds_open_transaction: false,
-                        pin_for_streaming: false,
-                    },
-                    identity_scope,
-                    baseline,
-                },
-                &self.budget,
-            )
-            .await
-            .map_err(map::error)?;
+        let handle = acquire_described_resource(
+            provider.as_ref(),
+            &self.budget,
+            dr::DescribeResourceRequest {
+                connection_config: config,
+                identity_scope: dr::IdentityScope::default(),
+                target,
+                purpose,
+            },
+            BudgetMode::Strict,
+        )
+        .await?;
         let observation = match provider.observe_session(&handle).await {
             Ok(observation) => observation,
             Err(error) => {
