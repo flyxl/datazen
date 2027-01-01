@@ -243,6 +243,9 @@ fn schema_deploy_mounted_uses_reviewed_authority_and_consumes_exact_capability()
     plan.statements[0].risk = Risk::Rewrite;
     plan.statements[0].requires_transaction = true;
     let (mut s, requests) = prepared(plan, true);
+    // This is the earlier optional-off preference retained on regeneration.
+    // The freshly reviewed required plan must override it for the request.
+    s.native_transfer.schema_deployment.without_transaction = true;
     s.native_transfer.profiles.schema_options.require_rollback = true;
     let mut rt = mount(s, DESIGN, false);
     node(&rt, "schema-diff-deploy-panel");
@@ -428,7 +431,7 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
     plan.transactional = false;
     let (mut s, _) = prepared(plan, false);
     s.native_transfer.profiles.schema_options.require_rollback = false;
-    let rt = mount(s, DESIGN, false);
+    let mut rt = mount(s, DESIGN, false);
     assert!(!node(&rt, "schema-diff-use-transaction").focusable);
     assert!(has_text(
         &rt,
@@ -439,4 +442,16 @@ fn schema_deploy_mounted_transaction_and_rollback_toggles_change_real_gate() {
         )
     ));
     assert!(node(&rt, "schema-diff-execute").focusable);
+    click(&mut rt, "schema-diff-require-rollback");
+    assert!(
+        rt.state
+            .native_transfer
+            .profiles
+            .schema_options
+            .require_rollback
+    );
+    assert!(
+        !node(&rt, "schema-diff-execute").focusable,
+        "rollback cannot be promised when the review lacks transaction capability"
+    );
 }
