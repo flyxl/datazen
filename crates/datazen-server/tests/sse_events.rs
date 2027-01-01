@@ -111,6 +111,7 @@ fn state(config: SseConfig, recheck: Arc<dyn SseAccessRecheck>) -> SseState {
     SseState {
         registry: Arc::new(EventStreamRegistry::new(&config)),
         sink: Arc::new(MemoryEventSink::new()),
+        execution_cases: None,
         recheck,
         config: Arc::new(config),
         now_unix: Arc::new(|| {
@@ -448,6 +449,7 @@ async fn last_event_id_header_has_priority_over_after_sequence() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: sink.clone(),
+        execution_cases: None,
         recheck: Arc::new(AllowRecheck),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),
@@ -478,6 +480,7 @@ async fn after_sequence_param_replays_from_the_next_sequence() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: sink.clone(),
+        execution_cases: None,
         recheck: Arc::new(AllowRecheck),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),
@@ -528,6 +531,7 @@ async fn subscription_gap_emits_stream_reset_required_then_closes() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: sink.clone(),
+        execution_cases: None,
         recheck: Arc::new(AllowRecheck),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),
@@ -558,6 +562,7 @@ async fn first_wave_backlog_overflow_resets_and_closes() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: sink.clone(),
+        execution_cases: None,
         recheck: Arc::new(AllowRecheck),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),
@@ -585,6 +590,7 @@ async fn keepalive_comments_flow_and_recheck_failures_emit_terminal_events() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: Arc::new(MemoryEventSink::new()),
+        execution_cases: None,
         recheck: Arc::new(DenyRecheck("auth_required")),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),
@@ -607,6 +613,7 @@ async fn live_events_flow_after_the_handshake() {
     let st = SseState {
         registry: Arc::new(EventStreamRegistry::new(&cfg)),
         sink: sink.clone() as Arc<dyn EventSink>,
+        execution_cases: None,
         recheck: Arc::new(AllowRecheck),
         config: Arc::new(cfg),
         now_unix: Arc::new(|| 0),

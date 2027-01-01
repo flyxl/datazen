@@ -14,6 +14,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use datazen::connection::ProfileView;
+use datazen::execution::application::orchestration::RuntimeConnectionUseCases;
 use datazen::execution::application::requests::{
     AttachmentRequest, CloseSessionRequest, ExecuteAtTargetRequest, ExecuteInSessionRequest,
     OpenSessionRequest, SetSessionContextRequest,
@@ -41,14 +42,13 @@ impl LeaseConnectionUseCases {
         Self { lease_source }
     }
 
-    async fn resolve(&self) -> Result<Arc<dyn ConnectionUseCases>, ApiError> {
-        let cases = self.lease_source.resolve().await.map_err(|message| {
+    pub(crate) async fn resolve(&self) -> Result<Arc<RuntimeConnectionUseCases>, ApiError> {
+        self.lease_source.resolve().await.map_err(|message| {
             ApiError::new(
                 datazen::shared::error::ApiErrorCode::ServiceUnavailable,
                 message,
             )
-        })?;
-        Ok(cases as Arc<dyn ConnectionUseCases>)
+        })
     }
 }
 

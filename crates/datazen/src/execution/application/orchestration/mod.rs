@@ -467,6 +467,25 @@ impl RuntimeConnectionUseCases {
             })
     }
 
+    /// Prove that this caller owns both halves of an accepted execution receipt.
+    /// HTTP uses this before issuing or redeeming an ephemeral subscription ticket.
+    pub async fn verify_execution_event_stream(
+        &self,
+        ctx: &RequestContext,
+        id: &crate::shared::id::ExecutionId,
+        stream: &StreamId,
+    ) -> Result<(), ApiError> {
+        self.authorize(ctx, AuthorizationAction::Query).await?;
+        if self.inner.sink.owns_execution_stream(ctx, id, stream) {
+            Ok(())
+        } else {
+            Err(ApiError::new(
+                ApiErrorCode::NotFound,
+                "execution stream unavailable",
+            ))
+        }
+    }
+
     pub async fn subscribe_events_cancellable(
         &self,
         ctx: &RequestContext,

@@ -136,6 +136,10 @@ Web 形态只服务 `WEB_SETTINGS_SECTIONS`（general / appearance / dataBrowsin
 
 `SubscribeEventsRequest` 的 `streamId` 进路径、`afterSequence` 进查询参数（与 `Last-Event-ID` 头二选一，优先头）。握手鉴权不用 CSRF 头（EventSource 无法设置），用 cookie + Origin/Fetch-Metadata 证明（web-server-host §8.1 的既有裁决）。**v1.1（2026-11-02，WR-D5 落地登记）**：`streamId` 的分配走 `POST /api/v1/events/subscriptions`（认证链内，CSPRNG 铸造 + 归属盖章，注册表 TTL 内一次性消费——重连先 POST 再 GET，旧 id 不重放）；回放缺口与慢消费者在流内以 `streamResetRequired` 事件（无 `id` 行）落地，登录/权限复核失败以 `auth_required` / `permission_revoked` 终态事件收流（web-server-host §8.2–§8.4）；不另开传输。
 
+Rune 的普通 SQL 使用同一路由的可选执行绑定：POST JSON `{ executionId, streamId }`，两项来自同一份已受理回执。服务端先经原执行用例核对归属及配对，再返回 `{ streamId, executionId, executionStreamId }`。响应的 `streamId` 仍是一次性 HTTP 票据，`executionStreamId` 是被核验的 Core 执行流。GET 兑换绑定原登录会话、token epoch 与权限版本，并重新检查执行归属；不匹配的票据、源或执行不接流。旧空 POST 及 driverGateway 路径不变。
+
+执行事件只唤醒查询端：按流、执行、会话和序号接收；收到终态后以同一执行的 GET 确认，再按现有 artifact 路径读结果。断流时先用 GET 恢复快照，必要时重领一次性票据；旧服务没有绑定回执时只做有界 GET。解除订阅不取消 SQL，不自动重提；Stop 仍走原授权取消端点。
+
 ### 6.7 tableData：读与预览（查询文档体，POST）
 
 | 方法 | 路由 | 令牌 | 成功 | 请求 → 响应 |

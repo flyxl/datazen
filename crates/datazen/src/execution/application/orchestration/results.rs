@@ -492,6 +492,16 @@ impl RuntimeResultSink {
             });
         }
     }
+    pub(super) fn owns_execution_stream(
+        &self,
+        ctx: &RequestContext,
+        id: &ExecutionId,
+        stream: &StreamId,
+    ) -> bool {
+        lock(&self.0)
+            .get(id)
+            .is_some_and(|entry| &entry.stream == stream && entry.visible_to(ctx))
+    }
     pub(super) fn view(
         &self,
         ctx: &RequestContext,

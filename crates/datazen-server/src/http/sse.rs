@@ -46,9 +46,11 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::body::to_bytes;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, Sse};
@@ -63,11 +65,13 @@ use datazen::execution::application::event_sink::EventSink;
 use datazen::execution::application::{ConnectionEvent, ConnectionEventEnvelope};
 use datazen::shared::context::RequestContext;
 use datazen::shared::error::{ApiError, PortError};
-use datazen::shared::id::{Counter, OrganizationId, PrincipalId, RequestId, StreamId};
+use datazen::shared::id::{Counter, ExecutionId, OrganizationId, PrincipalId, RequestId, StreamId};
 use datazen_driver_api::QueryStreamEvent;
 
+use crate::execution::lease_use_cases::LeaseConnectionUseCases;
 use crate::http::middleware::auth::AuthenticatedSession;
 use crate::http::response::{status_for, ApiErrorResponse};
+use crate::http::router::{api_error_response, http_request_context, invalid_argument};
 use crate::policy::PolicyService;
 use crate::storage::login_sessions::LoginSessions;
 
@@ -111,11 +115,46 @@ impl Default for SseConfig {
 }
 
 /// 订阅登记项（streamId → 归属事实；握手时与 L2 的会话身份比对）。
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SubscriptionEntry {
     organization_id: String,
     principal_id: String,
     created_at_unix: u64,
+    execution: Option<ExecutionStreamBinding>,
+}
+
+impl std::fmt::Debug for SubscriptionEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubscriptionEntry")
+            .field("organization_id", &self.organization_id)
+            .field("principal_id", &self.principal_id)
+            .field("created_at_unix", &self.created_at_unix)
+            .field("execution_bound", &self.execution.is_some())
+            .finish()
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExecutionStreamRequest {
+    execution_id: ExecutionId,
+    stream_id: StreamId,
+}
+
+#[derive(Clone)]
+struct ExecutionStreamBinding {
+    request: ExecutionStreamRequest,
+    login_session_id: String,
+    permission_version: i64,
+    token_epoch: i64,
+}
+
+impl ExecutionStreamBinding {
+    fn matches(&self, session: &AuthenticatedSession) -> bool {
+        self.login_session_id == session.session_id
+            && self.permission_version == session.permission_version
+            && self.token_epoch == session.token_epoch
+    }
 }
 
 #[derive(Default)]
@@ -164,6 +203,16 @@ impl EventStreamRegistry {
         principal_id: &str,
         now_unix: u64,
     ) -> Result<StreamId, PortError> {
+        self.create_bound(organization_id, principal_id, now_unix, None)
+    }
+
+    fn create_bound(
+        &self,
+        organization_id: &str,
+        principal_id: &str,
+        now_unix: u64,
+        execution: Option<ExecutionStreamBinding>,
+    ) -> Result<StreamId, PortError> {
         let mut inner = self.inner.lock().expect("registry lock");
         Self::prune(&mut inner, now_unix, self.ttl_secs);
         if inner.entries.len() >= self.capacity {
@@ -178,6 +227,7 @@ impl EventStreamRegistry {
                 organization_id: organization_id.to_string(),
                 principal_id: principal_id.to_string(),
                 created_at_unix: now_unix,
+                execution,
             },
         );
         Ok(stream_id)
@@ -189,6 +239,26 @@ impl EventStreamRegistry {
         let mut inner = self.inner.lock().expect("registry lock");
         Self::prune(&mut inner, now_unix, self.ttl_secs);
         inner.entries.remove(stream_id)
+    }
+
+    fn take_for_handshake(
+        &self,
+        stream_id: &str,
+        now_unix: u64,
+        session: &AuthenticatedSession,
+    ) -> Result<Option<SubscriptionEntry>, ()> {
+        let mut inner = self.inner.lock().expect("registry lock");
+        Self::prune(&mut inner, now_unix, self.ttl_secs);
+        if inner.entries.get(stream_id).is_some_and(|entry| {
+            entry.execution.as_ref().is_some_and(|binding| {
+                entry.organization_id != session.organization_id
+                    || entry.principal_id != session.principal_id
+                    || !binding.matches(session)
+            })
+        }) {
+            return Err(());
+        }
+        Ok(inner.entries.remove(stream_id))
     }
 
     /// CSPRNG 铸造（仿 csrf.rs 的 random 分量；128 位熵）。
@@ -282,6 +352,7 @@ impl SseAccessRecheck for StandardRecheck {
 pub struct SseState {
     pub registry: Arc<EventStreamRegistry>,
     pub sink: Arc<dyn EventSink>,
+    pub execution_cases: Option<Arc<LeaseConnectionUseCases>>,
     pub recheck: Arc<dyn SseAccessRecheck>,
     pub config: Arc<SseConfig>,
     /// unix 秒时钟（注册表 TTL 用；可注入）。
@@ -412,6 +483,32 @@ fn replay_position(headers: &HeaderMap, query: &ReplayQuery) -> Result<Option<u6
         .map_err(|_| "last-event-id / afterSequence is not a decimal counter")
 }
 
+/// Resolve the same current lease as the ordinary Execution HTTP API, and
+/// check the accepted receipt before a ticket can expose that stream.
+async fn execution_runtime(
+    state: &SseState,
+    session: &AuthenticatedSession,
+    request_id: Option<RequestId>,
+    request: &ExecutionStreamRequest,
+) -> Result<
+    (
+        Arc<datazen::execution::application::orchestration::RuntimeConnectionUseCases>,
+        RequestContext,
+    ),
+    Response,
+> {
+    let Some(cases) = state.execution_cases.as_ref() else {
+        return Err(not_found(request_id));
+    };
+    let ctx = http_request_context(session, request_id);
+    let runtime = cases.resolve().await.map_err(api_error_response)?;
+    runtime
+        .verify_execution_event_stream(&ctx, &request.execution_id, &request.stream_id)
+        .await
+        .map_err(api_error_response)?;
+    Ok((runtime, ctx))
+}
+
 /// `POST /api/v1/events/subscriptions`：登记订阅 → `{streamId}`。
 /// 认证链内挂载（L2 会话身份即归属事实来源）；写方法 → L4 CSRF 适用。
 pub async fn create_subscription(State(state): State<SseState>, req: Request) -> Response {
@@ -419,12 +516,44 @@ pub async fn create_subscription(State(state): State<SseState>, req: Request) ->
     let Some(session) = req.extensions().get::<AuthenticatedSession>().cloned() else {
         return unauthenticated(request_id);
     };
-    let now_unix = (state.now_unix)();
-    match state
-        .registry
-        .create(&session.organization_id, &session.principal_id, now_unix)
-    {
-        Ok(stream_id) => Json(json!({ "streamId": stream_id.as_str() })).into_response(),
+    let body = match to_bytes(req.into_body(), 1024).await {
+        Ok(body) => body,
+        Err(_) => return invalid_argument("The event subscription request is too large."),
+    };
+    let execution = if body.is_empty() {
+        None
+    } else {
+        let request: ExecutionStreamRequest = match serde_json::from_slice(&body) {
+            Ok(request) => request,
+            Err(_) => return invalid_argument("Invalid execution stream subscription."),
+        };
+        if let Err(error) = execution_runtime(&state, &session, request_id.clone(), &request).await
+        {
+            return error;
+        }
+        Some(ExecutionStreamBinding {
+            request,
+            login_session_id: session.session_id.clone(),
+            permission_version: session.permission_version,
+            token_epoch: session.token_epoch,
+        })
+    };
+    let target = execution.as_ref().map(|binding| binding.request.clone());
+    match state.registry.create_bound(
+        &session.organization_id,
+        &session.principal_id,
+        (state.now_unix)(),
+        execution,
+    ) {
+        Ok(ticket) => match target {
+            Some(target) => Json(json!({
+                "streamId": ticket.as_str(),
+                "executionId": target.execution_id,
+                "executionStreamId": target.stream_id,
+            }))
+            .into_response(),
+            None => Json(json!({ "streamId": ticket.as_str() })).into_response(),
+        },
         Err(PortError::QuotaExceeded(_)) => {
             let mut response = ApiErrorResponse::new(
                 ApiError::new(
@@ -464,14 +593,18 @@ pub async fn events(
     if origin_proof(req.headers(), &state.config.allowed_origins).is_err() {
         return forbidden(request_id);
     }
-    // streamId 登记：未知/过期 = 404（不是回放缺口——那是流内
-    // streamResetRequired，见下）。
-    let Some(entry) = state.registry.take(&stream_id, (state.now_unix)()) else {
-        return not_found(request_id);
-    };
-    // 会话身份与登记归属一致（L2 会话是身份来源；不一致 = 他人票据）。
     let Some(session) = req.extensions().get::<AuthenticatedSession>().cloned() else {
         return unauthenticated(request_id);
+    };
+    // Expired or unknown tickets are 404. An execution ticket redeemed with a
+    // different login is not consumed, so its actual owner can still attach.
+    let entry = match state
+        .registry
+        .take_for_handshake(&stream_id, (state.now_unix)(), &session)
+    {
+        Ok(Some(entry)) => entry,
+        Ok(None) => return not_found(request_id),
+        Err(()) => return forbidden(request_id),
     };
     if session.organization_id != entry.organization_id
         || session.principal_id != entry.principal_id
@@ -485,31 +618,46 @@ pub async fn events(
 
     // 通道容量 = 首波积压上界（§8.2 的每订阅投递队列语义）。
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(state.config.max_backlog_frames);
-    let sink = state.sink.clone();
-    let ctx = RequestContext::new(
-        OrganizationId::new(entry.organization_id.clone()),
-        PrincipalId::new(entry.principal_id.clone()),
-        None,
-        datazen::shared::id::ClientInstanceId::new("sse"),
-        request_id
-            .clone()
-            .unwrap_or_else(|| RequestId::new("req-sse")),
-        None,
-    );
-    let stream_id_value = StreamId::new(stream_id.clone());
-
-    // 订阅：任何 Err → streamResetRequired + 关流（端口模块头的裁决；
-    // 缺口不是 404）。未知流按「空窗口 + 等实时」成立（端口语义）。
-    let mut subscription = match sink.subscribe(&ctx, stream_id_value, after).await {
-        Ok(subscription) => subscription,
-        Err(_) => {
-            let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(1);
-            let _ = tx
-                .send(Ok(reset_event(
-                    "the requested replay window is no longer buffered",
-                )))
-                .await;
-            return sse_response(tokio_stream::wrappers::ReceiverStream::new(rx));
+    let cancel = Arc::new(AtomicBool::new(false));
+    let runtime_stream = entry.execution.is_some();
+    let mut subscription = if let Some(binding) = entry.execution {
+        let (runtime, ctx) =
+            match execution_runtime(&state, &session, request_id.clone(), &binding.request).await {
+                Ok(bound) => bound,
+                Err(error) => return error,
+            };
+        match runtime
+            .subscribe_events_cancellable(&ctx, binding.request.stream_id, after, cancel.clone())
+            .await
+        {
+            Ok(subscription) => subscription,
+            Err(error) => return api_error_response(error),
+        }
+    } else {
+        // Existing driverGateway and empty-POST callers retain their own sink.
+        let ctx = RequestContext::new(
+            OrganizationId::new(entry.organization_id),
+            PrincipalId::new(entry.principal_id),
+            None,
+            datazen::shared::id::ClientInstanceId::new("sse"),
+            request_id.unwrap_or_else(|| RequestId::new("req-sse")),
+            None,
+        );
+        match state
+            .sink
+            .subscribe(&ctx, StreamId::new(stream_id), after)
+            .await
+        {
+            Ok(subscription) => subscription,
+            Err(_) => {
+                let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(1);
+                let _ = tx
+                    .send(Ok(reset_event(
+                        "the requested replay window is no longer buffered",
+                    )))
+                    .await;
+                return sse_response(tokio_stream::wrappers::ReceiverStream::new(rx));
+            }
         }
     };
 
@@ -543,12 +691,14 @@ pub async fn events(
     let organization_id = session.organization_id.clone();
     let permission_snapshot = session.permission_version;
     tokio::spawn(async move {
+        let _cancel_observation = runtime_stream.then(|| CancelObservation(cancel));
         let mut interval = tokio::time::interval(keepalive);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         interval.tick().await; // 首个 tick 立即返回，跳过
         let mut delivered: u64 = 0;
         loop {
             tokio::select! {
+                _ = tx.closed(), if runtime_stream => return,
                 _ = interval.tick() => {
                     // §8.3：`: keepalive` 注释行，不占 sequence。
                     if tx.send(Ok(Event::default().comment("keepalive"))).await.is_err() {
@@ -574,6 +724,9 @@ pub async fn events(
                                     if tx.send(Ok(frame)).await.is_err() {
                                         return; // 客户端断开
                                     }
+                                    if runtime_stream && envelope.payload.requires_resubscribe() {
+                                        return;
+                                    }
                                     delivered += 1;
                                     // 首波积压超上界 → reset + 关流（§8.2 慢消费者）。
                                     if delivered >= backlog_cap {
@@ -596,6 +749,9 @@ pub async fn events(
                             }
                         }
                         Some(BridgeMessage::Exhausted) | None => {
+                            if runtime_stream {
+                                return;
+                            }
                             // 迭代器终止 = 交付缺口（None 断流语义）。
                             let _ = tx
                                 .send(Ok(reset_event(
@@ -611,6 +767,15 @@ pub async fn events(
     });
 
     sse_response(tokio_stream::wrappers::ReceiverStream::new(rx))
+}
+
+/// Redirect/timeout/disconnect observes less data; it never cancels the SQL.
+struct CancelObservation(Arc<AtomicBool>);
+
+impl Drop for CancelObservation {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 
 /// 桥接线程 → 异步侧的消息（信封或「迭代器终止」信号）。
@@ -682,4 +847,98 @@ fn terminal_event(reason: &str) -> Event {
     Event::default()
         .event(reason)
         .data(json!({ "reason": reason }).to_string())
+}
+
+#[cfg(test)]
+mod execution_ticket_tests {
+    use super::*;
+    use crate::storage::login_sessions::LoginSessionMode;
+
+    fn session() -> AuthenticatedSession {
+        AuthenticatedSession {
+            organization_id: "organization".into(),
+            principal_id: "owner".into(),
+            session_id: "login-a".into(),
+            permission_version: 5,
+            token_epoch: 2,
+            auth_mode: LoginSessionMode::Cookie,
+        }
+    }
+
+    fn bind(session: &AuthenticatedSession) -> ExecutionStreamBinding {
+        ExecutionStreamBinding {
+            request: ExecutionStreamRequest {
+                execution_id: ExecutionId::new("execution"),
+                stream_id: StreamId::new("runtime-stream"),
+            },
+            login_session_id: session.session_id.clone(),
+            permission_version: session.permission_version,
+            token_epoch: session.token_epoch,
+        }
+    }
+
+    #[test]
+    fn execution_ticket_is_one_time_and_bound_to_the_login_grant() {
+        let owner = session();
+        let registry = EventStreamRegistry::new(&SseConfig::default());
+        let ticket = registry
+            .create_bound(
+                &owner.organization_id,
+                &owner.principal_id,
+                10,
+                Some(bind(&owner)),
+            )
+            .unwrap();
+        for incompatible in [
+            AuthenticatedSession {
+                principal_id: "peer".into(),
+                ..owner.clone()
+            },
+            AuthenticatedSession {
+                session_id: "login-b".into(),
+                ..owner.clone()
+            },
+            AuthenticatedSession {
+                token_epoch: 3,
+                ..owner.clone()
+            },
+            AuthenticatedSession {
+                permission_version: 6,
+                ..owner.clone()
+            },
+        ] {
+            assert!(registry
+                .take_for_handshake(ticket.as_str(), 11, &incompatible)
+                .is_err());
+        }
+        assert!(registry
+            .take_for_handshake(ticket.as_str(), 11, &owner)
+            .unwrap()
+            .is_some());
+        assert!(registry
+            .take_for_handshake(ticket.as_str(), 12, &owner)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn expired_execution_ticket_does_not_attach() {
+        let owner = session();
+        let registry = EventStreamRegistry::new(&SseConfig {
+            subscription_ttl: Duration::from_secs(1),
+            ..SseConfig::default()
+        });
+        let ticket = registry
+            .create_bound(
+                &owner.organization_id,
+                &owner.principal_id,
+                10,
+                Some(bind(&owner)),
+            )
+            .unwrap();
+        assert!(registry
+            .take_for_handshake(ticket.as_str(), 12, &owner)
+            .unwrap()
+            .is_none());
+    }
 }

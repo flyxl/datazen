@@ -315,16 +315,25 @@ impl<S: Send + Sync> FromRequestParts<S> for SessionIdentity {
         else {
             return Err(unauthorized());
         };
-        let ctx = RequestContext::new(
-            OrganizationId::new(session.organization_id.clone()),
-            PrincipalId::new(session.principal_id.clone()),
-            None,
-            ClientInstanceId::new("http"),
-            request_id.unwrap_or_else(|| RequestId::new("req-http")),
-            None,
-        );
-        Ok(Self { ctx })
+        Ok(Self {
+            ctx: http_request_context(session, request_id),
+        })
     }
+}
+
+/// Both ordinary HTTP commands and execution-stream attachment use this scope.
+pub(crate) fn http_request_context(
+    session: &crate::http::middleware::auth::AuthenticatedSession,
+    request_id: Option<RequestId>,
+) -> RequestContext {
+    RequestContext::new(
+        OrganizationId::new(session.organization_id.clone()),
+        PrincipalId::new(session.principal_id.clone()),
+        None,
+        ClientInstanceId::new("http"),
+        request_id.unwrap_or_else(|| RequestId::new("req-http")),
+        None,
+    )
 }
 
 pub(crate) fn unauthorized() -> Response {

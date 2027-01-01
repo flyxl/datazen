@@ -421,9 +421,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         "runtime wiring: idle reclaimer configured"
     );
     // 执行域路由的用例面：租约委托适配器（每调用现取，与 MCP 同一租约源）。
-    let lease_cases: std::sync::Arc<
-        dyn datazen::execution::application::use_cases::ConnectionUseCases,
-    > = std::sync::Arc::new(
+    let lease_cases = std::sync::Arc::new(
         crate::execution::lease_use_cases::LeaseConnectionUseCases::new(lease_source.clone()),
     );
     // sessions 域可见性闸的目录 = 租约源内部**同一**实例（跨 resolve 共享；
@@ -679,6 +677,7 @@ async fn run(config: ServerConfig) -> Result<(), ServerError> {
         crate::http::sse::SseState {
             registry: std::sync::Arc::new(crate::http::sse::EventStreamRegistry::new(&sse_config)),
             sink: memory_sink.clone(),
+            execution_cases: Some(lease_cases.clone()),
             recheck: std::sync::Arc::new(crate::http::sse::StandardRecheck::new(
                 crate::storage::LoginSessions::new(store.clone()),
                 policy.clone(),
