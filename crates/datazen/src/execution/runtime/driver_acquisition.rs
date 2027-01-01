@@ -13,7 +13,39 @@ pub enum BudgetMode {
     Unlimited,
 }
 
-fn connection_cost(policy: ConnectionCostPolicy, mode: BudgetMode) -> Result<u32, ProviderError> {
+/// Keep typed provider failures until the actual consumer boundary. A
+/// credential probe, for example, cannot classify authentication by parsing
+/// the legacy runtime's human-readable error text.
+pub enum AcquisitionError {
+    StrictBudgetRefused,
+    Resource(dr::ResourceError),
+}
+
+impl std::fmt::Debug for AcquisitionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Provider details may contain connection strings, passwords or paths.
+        f.write_str(match self {
+            Self::StrictBudgetRefused => "StrictBudgetRefused",
+            Self::Resource(_) => "Resource",
+        })
+    }
+}
+
+impl From<AcquisitionError> for ProviderError {
+    fn from(error: AcquisitionError) -> Self {
+        match error {
+            AcquisitionError::StrictBudgetRefused => {
+                Self::ResourceBusy("driver connection cost refused under strict budget")
+            }
+            AcquisitionError::Resource(error) => driver_mapping::error(error),
+        }
+    }
+}
+
+fn connection_cost(
+    policy: ConnectionCostPolicy,
+    mode: BudgetMode,
+) -> Result<u32, AcquisitionError> {
     use ConnectionCostPolicy::*;
     let unlimited = matches!(mode, BudgetMode::Unlimited);
     match policy {
@@ -29,9 +61,7 @@ fn connection_cost(policy: ConnectionCostPolicy, mode: BudgetMode) -> Result<u32
             Ok(declared_cost.max(1))
         }
         RefusedUnderStrictBudget if unlimited => Ok(1),
-        _ => Err(ProviderError::ResourceBusy(
-            "driver connection cost refused under strict budget",
-        )),
+        _ => Err(AcquisitionError::StrictBudgetRefused),
     }
 }
 
@@ -42,11 +72,11 @@ pub async fn acquire_described_resource(
     budget: &Arc<dyn dr::BudgetPort>,
     request: dr::DescribeResourceRequest,
     mode: BudgetMode,
-) -> Result<dr::ResourceHandle, ProviderError> {
+) -> Result<dr::ResourceHandle, AcquisitionError> {
     let descriptor = provider
         .describe_resource(&request)
         .await
-        .map_err(driver_mapping::error)?;
+        .map_err(AcquisitionError::Resource)?;
     let max_physical_connections = connection_cost(descriptor.connection_cost_policy, mode)?;
     provider
         .acquire_resource(
@@ -65,7 +95,7 @@ pub async fn acquire_described_resource(
             budget,
         )
         .await
-        .map_err(driver_mapping::error)
+        .map_err(AcquisitionError::Resource)
 }
 
 #[cfg(test)]
