@@ -58,7 +58,7 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         history_id: "h-9".to_owned(),
         workflow_name: "nightly-etl".to_owned(),
         created_at: "2026-01-02T09:15:00Z".to_owned(),
-        result: result(),
+        result: result().into(),
     });
     let ai_create = WorkflowPanel::AiCreate {
         id: "ai-1".to_owned(),
@@ -151,7 +151,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         history_id: "h-9".to_owned(),
         workflow_name: "nightly-etl".to_owned(),
         created_at: "not-a-clock-either".to_owned(),
-        result: result(),
+        result: result().into(),
     });
     assert_eq!(
         panel_tab_label(&history, &labels, ""),

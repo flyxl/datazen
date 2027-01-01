@@ -4,7 +4,7 @@ use crate::state_def::AppState;
 use crate::ui::prelude::*;
 use crate::views::workflow::page_model::WorkflowPanel;
 use crate::views::workflow::step_result_utils::{
-    js_string, step_statement, StepExecutionResult, StepStatement,
+    js_string, step_rows, StepExecutionResult, StepRows,
 };
 use rune::{Color, ScrollSpec};
 
@@ -24,12 +24,10 @@ pub(super) fn step_detail_view(
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let result = step_statement(step);
-    let chartable = result.as_ref().is_some_and(StepStatement::is_chartable);
-    let has_data = result
-        .as_ref()
-        .is_some_and(|result| !result.statement.rows.is_empty());
-    let rows_count = result.as_ref().map_or(0, |result| result.rows_count);
+    let result = step_rows(step);
+    let chartable = result.as_ref().is_some_and(StepRows::is_chartable);
+    let has_data = result.as_ref().is_some_and(|result| !result.is_empty());
+    let rows_count = result.as_ref().map_or(0, StepRows::rows_count);
     // An empty error string is not an error in the original step pane.
     // Use the same test for displaying an error and hiding the empty hint.
     let step_error = step.error.as_deref().filter(|error| !error.is_empty());
@@ -176,8 +174,7 @@ pub(super) fn step_detail_view(
     // The body: the chart view or the lean table (or the no-result sentence).
     if chart_mode {
         if let Some(result) = result.as_ref() {
-            let statement = &result.statement;
-            if statement.rows.len() > SAMPLE_LIMIT {
+            if result.len() > SAMPLE_LIMIT {
                 let warning = t("workflows.sampledWarning").replace("{limit}", "1000");
                 view = view.child(
                     layout::full_row("workflow-step-sampled-warning")
@@ -209,7 +206,7 @@ pub(super) fn step_detail_view(
                 );
             }
             view = view.child(super::super::result_chart::mount(
-                state, step, statement, dark, layer,
+                state, step, result, dark, layer,
             ));
         }
     } else if let Some(result) = result.as_ref().filter(|_| has_data) {
@@ -341,19 +338,28 @@ fn view_toggle_entry(
 /// Read-only preview of the real result, with the original DataTable's
 /// 40pt index lane/header and the workflow's 32pt body rows. The grid does
 /// not expose the unported export, virtualisation, or column-menu controls.
-fn step_table(result: &StepStatement, k: &Kit) -> El {
-    use crate::hooks::use_column_resize::{compute_initial_column_widths, ColumnWidthInput};
+fn step_table(result: &StepRows<'_>, k: &Kit) -> El {
+    use crate::hooks::use_column_resize::{
+        compute_initial_column_widths, ColumnWidthInput, WidthSample, SAMPLE_ROWS,
+    };
+    struct CellWidth<'a>(Option<&'a serde_json::Value>);
+    impl WidthSample for CellWidth<'_> {
+        fn display_units(&self) -> usize {
+            self.0.map_or(0, WidthSample::display_units)
+        }
+    }
 
-    let statement = &result.statement;
     // The original read-only DataTable estimates from metadata and at most
     // its first 20 rows. Size headers and values from the same estimate;
     // display the actual type badge separately (never a guessed type).
-    let columns: Vec<_> = statement
-        .columns
-        .iter()
-        .map(|column| ColumnWidthInput::new(&column.name, Some(&column.data_type)))
+    let columns: Vec<_> = result
+        .headers()
+        .map(|(name, data_type)| ColumnWidthInput::new(name, Some(data_type)))
         .collect();
-    let widths = compute_initial_column_widths(&columns, &statement.rows);
+    let sample: Vec<Vec<_>> = (0..result.len().min(SAMPLE_ROWS))
+        .map(|index| result.row(index).map(CellWidth).collect())
+        .collect();
+    let widths = compute_initial_column_widths(&columns, &sample);
     let column_width = 40.0 + widths.iter().sum::<f32>();
     let viewport_width =
         rune::memo::layout_size("workflow-step-table").map_or(0.0, |[width, _]| width - 6.0);
@@ -381,7 +387,7 @@ fn step_table(result: &StepStatement, k: &Kit) -> El {
             "workflow-step-table-index-header".to_owned(),
             40.0,
         ));
-    for (column_index, column) in statement.columns.iter().enumerate() {
+    for (column_index, column) in result.columns.iter().enumerate() {
         let mut caption = col()
             .key(format!("workflow-step-table-col-slot-{column_index}"))
             .h(40.0)
@@ -394,10 +400,9 @@ fn step_table(result: &StepStatement, k: &Kit) -> El {
                     .shrink()
                     .truncate(),
             );
-        if let Some(kind) = result
-            .declared_columns
-            .get(column_index)
-            .and_then(|field| field.data_type.as_deref())
+        if let Some(kind) = column
+            .data_type
+            .as_deref()
             .filter(|kind| !kind.trim().is_empty())
         {
             caption = caption.child(
@@ -412,7 +417,7 @@ fn step_table(result: &StepStatement, k: &Kit) -> El {
         .min_w(grid_width)
         .shrink()
         .child(head);
-    for (row_index, cells) in statement.rows.iter().enumerate() {
+    for row_index in 0..result.len() {
         let mut row_el = layout::full_row(format!("workflow-step-table-row-{row_index}"))
             .h(32.0)
             .shrink()
@@ -424,9 +429,8 @@ fn step_table(result: &StepStatement, k: &Kit) -> El {
                 32.0,
             ));
         for column_index in 0..widths.len() {
-            let display = cells
-                .get(column_index)
-                .and_then(Option::as_ref)
+            let display = result
+                .cell(row_index, column_index)
                 .map(js_string)
                 .unwrap_or_default();
             row_el = row_el.child(cell(

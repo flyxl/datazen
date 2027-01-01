@@ -31,7 +31,7 @@
 //!   unported part — so the chart frame keeps React's geometry (260pt tall,
 //!   bordered, with the >1000-row sampling warning) and says the chart view
 //!   is not ported instead of drawing a phantom chart. T104 落地后接通（届时
-//!   以 `step_to_statement_preview` 的产物喂 `ChartView`）.
+//!   以 `step_rows` 的产物喂 `ChartView`）.
 //! - **⏭ / ⏱ status marks**: React draws them as text glyphs; the app font
 //!   pool (Inter, Noto Sans SC, IBM Plex Mono) has no cmap entry for either,
 //!   so they render as their lucide counterparts (`skip-forward`, `clock`)
@@ -68,8 +68,8 @@ use std::collections::BTreeSet;
 use rune::{el, ScrollSpec, Transition};
 
 use super::step_result_utils::{
-    is_chartable_preview, js_string, step_to_statement_preview, StatementPreview,
-    StepExecutionResult, WorkflowExecutionResult, WorkflowStepStatus,
+    js_string, step_rows, StepExecutionResult, StepRows, WorkflowExecutionResult,
+    WorkflowStepStatus,
 };
 use crate::icons::{
     ICON_ALERT_TRIANGLE, ICON_BAR_CHART_3, ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT, ICON_CLOCK,
@@ -429,10 +429,8 @@ fn step_body<S: 'static>(
             .selectable(true)
     });
 
-    if let Some(preview) = step_to_statement_preview(step) {
-        if !preview.columns.is_empty() && !preview.rows.is_empty() {
-            body = body.child(data_section(step, index, &preview, s, slots, ctx));
-        }
+    if let Some(preview) = step_rows(step).filter(|preview| !preview.is_empty()) {
+        body = body.child(data_section(step, index, &preview, s, slots, ctx));
     }
 
     // React: `step.stepType === 'ai' && step.result?.result != null`.
@@ -464,13 +462,13 @@ fn step_body<S: 'static>(
 fn data_section<S: 'static>(
     step: &StepExecutionResult,
     index: usize,
-    preview: &StatementPreview,
+    preview: &StepRows<'_>,
     s: &S,
     slots: &StepUiSlots<S>,
     ctx: &RenderCtx,
 ) -> El {
     let k = ctx.k;
-    let chartable = is_chartable_preview(preview);
+    let chartable = preview.is_chartable();
     let chart_mode = (slots.chart)(s).contains(&step.step_id);
 
     let mut head = layout::full_row(ctx.step(index, "-data"))
@@ -479,7 +477,7 @@ fn data_section<S: 'static>(
         .gap(8.0)
         .transition(Transition::none())
         .child(
-            text(format!("{} row(s)", preview.rows_count))
+            text(format!("{} row(s)", preview.rows_count()))
                 .key(ctx.step(index, "-rows-count"))
                 .font(ctx.f10)
                 .color(k.c.text_faint)
@@ -575,7 +573,7 @@ fn view_toggle<S: 'static>(
 /// The chart frame: React's fixed 260pt bordered box with the sampling
 /// warning over `ChartView`. T104 落地后接通（the placeholder says so until
 /// the real chart view exists）.
-fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El {
+fn chart_frame(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let mut frame = layout::full_column(ctx.step(index, "-chart"))
         .shrink()
@@ -584,7 +582,7 @@ fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El 
         .h(CHART_HEIGHT)
         .transition(Transition::none())
         .clip_soft(0.0);
-    if preview.rows.len() > SAMPLE_LIMIT {
+    if preview.len() > SAMPLE_LIMIT {
         let warning = t("workflows.sampledWarning").replace("{limit}", "1000");
         frame = frame.child(
             layout::full_row(ctx.step(index, "-sampled-warning"))
@@ -631,7 +629,7 @@ fn chart_frame(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El 
 /// The table preview: header row, the first 20 rows and the `... N more`
 /// row. Columns share the row's width equally (the kit table's auto-column
 /// behaviour) with truncating cells, so no preview overflows horizontally.
-fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> El {
+fn table_preview(index: usize, preview: &StepRows<'_>, ctx: &RenderCtx) -> El {
     let k = ctx.k;
     let cell_width = |e: El| e.w(0.0).grow(1.0).shrink().min_w(0.0);
 
@@ -666,8 +664,8 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
         .scroll(ScrollSpec::default())
         .child(head);
 
-    let body_rows = preview.rows.len().min(PREVIEW_ROWS);
-    for (r, cells) in preview.rows.iter().take(PREVIEW_ROWS).enumerate() {
+    let body_rows = preview.len().min(PREVIEW_ROWS);
+    for r in 0..body_rows {
         let last_body_row = r + 1 == body_rows;
         let mut row_el = layout::full_row(ctx.step(index, &format!("-table-row-{r}")))
             .shrink()
@@ -680,7 +678,7 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
                 },
                 k.c.border_base,
             );
-        for (j, cell) in cells.iter().enumerate() {
+        for (j, cell) in preview.row(r).enumerate() {
             // React: `val == null` paints an italic muted null; anything else
             // is `String(val)`. The cell key belongs on the text node itself
             // (React's `<td>` text), so the a11y tree reports its text; a bare
@@ -712,13 +710,13 @@ fn table_preview(index: usize, preview: &StatementPreview, ctx: &RenderCtx) -> E
         table = table.child(row_el);
     }
 
-    if preview.rows.len() > PREVIEW_ROWS {
+    if preview.len() > PREVIEW_ROWS {
         table = table.child(
             layout::full_row(ctx.step(index, "-table-more"))
                 .shrink()
                 .py(2.0)
                 .child(
-                    text(format!("... {} more", preview.rows.len() - PREVIEW_ROWS))
+                    text(format!("... {} more", preview.len() - PREVIEW_ROWS))
                         .key(ctx.step(index, "-table-more-text"))
                         .font(ctx.f11)
                         .color(k.c.text_faint)

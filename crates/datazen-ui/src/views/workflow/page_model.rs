@@ -114,7 +114,7 @@ pub struct WorkflowHistoryPanel {
     pub history_id: String,
     pub workflow_name: String,
     pub created_at: String,
-    pub result: WorkflowExecutionResult,
+    pub result: Arc<WorkflowExecutionResult>,
 }
 
 /// One open panel (React `WorkflowPanel`'s tagged union).
@@ -139,8 +139,12 @@ impl WorkflowPanel {
     }
 
     pub fn execution_result(&self) -> Option<&WorkflowExecutionResult> {
+        self.execution_report().map(Arc::as_ref)
+    }
+
+    pub(crate) fn execution_report(&self) -> Option<&Arc<WorkflowExecutionResult>> {
         match self {
-            Self::Run(run) => run.result.as_deref(),
+            Self::Run(run) => run.result.as_ref(),
             Self::History(history) => Some(&history.result),
             Self::Edit(_) | Self::AiCreate { .. } => None,
         }

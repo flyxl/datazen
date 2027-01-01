@@ -15,7 +15,7 @@ use crate::{
     AppState,
 };
 
-use super::step_result_utils::{StatementResult, StepExecutionResult};
+use super::step_result_utils::{StepExecutionResult, StepRows};
 
 use crate::components::chart::renderers::NativeChartRenderers;
 use crate::state_def::{WorkflowChartExport, WorkflowChartOwner};
@@ -69,7 +69,7 @@ fn begin_export(
 pub(super) fn mount(
     state: &AppState,
     step: &StepExecutionResult,
-    statement: &StatementResult,
+    rows: &StepRows<'_>,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
@@ -83,21 +83,17 @@ pub(super) fn mount(
     // the pipeline reads; non-scalar cells ride as the chart value space's
     // null arm).
     let chart_result = Rc::new(ChartStatementResult {
-        columns: statement
-            .columns
-            .iter()
-            .map(|column| ColumnInfo {
-                name: column.name.clone(),
-                data_type: column.data_type.clone(),
+        columns: rows
+            .headers()
+            .map(|(name, data_type)| ColumnInfo {
+                name: name.to_owned(),
+                data_type: data_type.to_owned(),
             })
             .collect(),
-        rows: statement
-            .rows
-            .iter()
-            .take(MAX_CHART_ROWS)
-            .map(|row| {
-                row.iter()
-                    .map(|cell| match cell.as_ref() {
+        rows: (0..rows.len().min(MAX_CHART_ROWS))
+            .map(|index| {
+                rows.row(index)
+                    .map(|cell| match cell {
                         Some(Value::Number(number)) => {
                             StatementCell::Number(number.as_f64().unwrap_or_default())
                         }
@@ -113,7 +109,7 @@ pub(super) fn mount(
 
     let pipeline = NativeChartPipeline::new(&chart_result);
     let fields = pipeline.infer_fields(&chart_result);
-    let recommendation = pipeline.recommend(&fields, statement.rows.len());
+    let recommendation = pipeline.recommend(&fields, rows.len());
     let saved = state.workflow_chart_configs.get(&step.step_id);
     let config = sync_config(saved, recommendation.as_ref(), &fields).config;
 

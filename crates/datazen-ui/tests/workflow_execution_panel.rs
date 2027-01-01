@@ -11,7 +11,7 @@ use serde_json::json;
 use datazen_ui::test_support::runtime;
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
-    extract_step_column_names, is_chartable_preview, js_string, step_to_statement_preview,
+    extract_step_column_names, js_string, step_rows,
     StepColumn, StepExecutionResult, StepUiSlots, WorkflowExecutionResult,
     WorkflowExecutionResultPanel, WorkflowStepStatus,
 };
@@ -757,47 +757,24 @@ fn the_helper_slice_matches_react_semantics() {
 
     // Chartability: declared numeric, sampled numeric, numeric-like strings,
     // categorical, boolean, datetime-typed, empty.
-    let preview_of = |step: StepExecutionResult| step_to_statement_preview(&step);
-    let declared_numeric = preview_of(data_step(
+    let chartable = |step: StepExecutionResult| step_rows(&step).expect("a preview").is_chartable();
+    assert!(chartable(data_step(
         json!([{ "a": "x" }]),
         Some(json!([{ "name": "a", "dataType": "integer" }])),
-    ))
-    .expect("a preview");
-    assert!(
-        is_chartable_preview(&declared_numeric),
-        "a declared integer column is chartable"
-    );
-    let sampled_numeric = preview_of(data_step(json!([{ "a": 3 }]), None)).expect("a preview");
-    assert!(is_chartable_preview(&sampled_numeric));
-    let sampled_string_numbers =
-        preview_of(data_step(json!([{ "a": "3" }]), None)).expect("a preview");
-    assert!(
-        is_chartable_preview(&sampled_string_numbers),
-        "numeric-like strings are chartable"
-    );
-    let categorical = preview_of(data_step(json!([{ "a": "x" }]), None)).expect("a preview");
-    assert!(!is_chartable_preview(&categorical));
-    let bool_declared = preview_of(data_step(
+    )), "a declared integer column is chartable");
+    assert!(chartable(data_step(json!([{ "a": 3 }]), None)));
+    assert!(chartable(data_step(json!([{ "a": "3" }]), None)), "numeric-like strings are chartable");
+    assert!(!chartable(data_step(json!([{ "a": "x" }]), None)));
+    assert!(!chartable(data_step(
         json!([{ "a": 1 }]),
         Some(json!([{ "name": "a", "dataType": "boolean" }])),
-    ))
-    .expect("a preview");
-    assert!(!is_chartable_preview(&bool_declared), "a boolean column is not numeric");
-    // A datetime-typed column stays non-numeric even with numeric samples —
-    // React resolves the datetime family before the sample checks.
-    let datetime_declared = preview_of(data_step(
+    )), "a boolean column is not numeric");
+    // Datetime declaration takes precedence over a numeric sample.
+    assert!(!chartable(data_step(
         json!([{ "a": 20240101 }]),
         Some(json!([{ "name": "a", "dataType": "timestamp" }])),
-    ))
-    .expect("a preview");
-    assert!(
-        !is_chartable_preview(&datetime_declared),
-        "a timestamp-typed column infers datetime, not numeric"
-    );
-    assert!(
-        step_to_statement_preview(&data_step(json!([]), None)).is_none(),
-        "no rows → no preview"
-    );
+    )), "a timestamp-typed column infers datetime, not numeric");
+    assert!(step_rows(&data_step(json!([]), None)).is_none(), "no rows → no preview");
 }
 
 // ---- the app wiring ------------------------------------------------------------

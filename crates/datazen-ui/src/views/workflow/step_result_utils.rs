@@ -21,15 +21,13 @@
 //!   object/array row conversion and the sql/timing projections, returned
 //!   as the [`StatementResult`] mirror.
 //!
-//! [`StatementPreview`] / [`step_to_statement_preview`] stay as the
-//! display-safe projection the execution-result panel consumes (the row
-//! count, the first-20 table, the >1000 sampling warning); the preview is
-//! derived from the formal conversion, so the panel and the statement
-//! contract share one path.
+//! The full and compact views both read an original report through `StepRows`.
+//! The formal statement adapter remains available to explicitly own rows;
+//! no rendering path materializes it.
 //!
 //! The chartability judgement (`isChartableResult` from
 //! `lib/chart/fieldInference.ts`) stays the chartability-relevant slice
-//! ([`is_chartable_preview`]); the rest of that file (the full field
+//! ([`StepRows::is_chartable`]); the rest of that file (the full field
 //! inference) is T079's port, not this one's.
 //!
 //! The view models mirror the contract types in
@@ -180,34 +178,88 @@ pub struct StepColumn {
 // true`) and never sets the provenance legs — they stay `None`.
 pub use datazen_ui_api::{ColumnInfo, StatementResult};
 
-/// The display-safe projection of [`StatementResult`] the panel renders:
-/// the columns re-typed the way `stepToStatementResult` assembles them, the
-/// full row list (the >1000 sampling warning and the `... N more` row read
-/// it), and the row count the host reported (`rows_count`, when it did).
-#[derive(Clone, Debug)]
-pub struct StatementPreview {
+/// The original host cells and the normalized column mapping for this result.
+pub struct StepRows<'a> {
+    view: &'a Value,
+    raw: &'a [Value],
     pub columns: Vec<StepColumn>,
-    pub rows: Vec<Vec<Option<Value>>>,
-    pub rows_count: usize,
+    named: bool,
 }
 
-/// One projection for the detail view. The table and chart borrow the same
-/// statement; the declared metadata is separate from the chart's `text` fallback.
-pub(super) struct StepStatement {
-    pub statement: StatementResult,
-    pub declared_columns: Vec<StepColumn>,
-    pub rows_count: usize,
+impl StepColumn {
+    pub(super) fn statement_type(&self) -> &str {
+        self.data_type
+            .as_deref()
+            .filter(|kind| !kind.is_empty())
+            .unwrap_or(DEFAULT_COLUMN_TYPE)
+    }
 }
 
-impl StepStatement {
-    pub(super) fn is_chartable(&self) -> bool {
+impl<'a> StepRows<'a> {
+    pub fn len(&self) -> usize {
+        self.raw.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.raw.is_empty()
+    }
+
+    pub fn headers(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.columns
+            .iter()
+            .map(|column| (column.name.as_str(), column.statement_type()))
+    }
+
+    pub fn rows_count(&self) -> usize {
+        self.view
+            .get("rows_count")
+            .and_then(Value::as_u64)
+            .map_or(self.len(), |count| count as usize)
+    }
+
+    pub(super) fn is_projectable(&self) -> bool {
+        // Non-objects in name-based rows render as blanks. Positional tails
+        // must all be arrays, even beyond first-frame samples.
+        !self.columns.is_empty() && (self.named || self.raw.iter().all(Value::is_array))
+    }
+
+    pub(super) fn named(&self) -> bool {
+        self.named
+    }
+
+    pub(super) fn cell(&self, row: usize, column: usize) -> Option<&'a Value> {
+        let row = self.raw.get(row)?;
+        if self.named {
+            row.get(self.columns.get(column)?.name.as_str())
+        } else {
+            row.get(column)
+        }
+    }
+
+    pub(super) fn row(&self, index: usize) -> impl Iterator<Item = Option<&'a Value>> + '_ {
+        let width = if self.named {
+            self.columns.len()
+        } else {
+            self.raw
+                .get(index)
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        };
+        (0..width).map(move |column| self.cell(index, column))
+    }
+
+    pub fn is_chartable(&self) -> bool {
         chartable(
-            &self.statement.rows,
-            self.statement
-                .columns
-                .iter()
-                .map(|column| column.data_type.as_str()),
+            self.len(),
+            self.columns.iter().map(StepColumn::statement_type),
+            |row, column| self.cell(row, column),
         )
+    }
+
+    fn owned_rows(&self) -> Vec<Vec<Option<Value>>> {
+        (0..self.len())
+            .map(|row| self.row(row).map(|cell| cell.cloned()).collect())
+            .collect()
     }
 }
 
@@ -313,194 +365,72 @@ pub fn extract_step_column_names(result: &Value) -> Vec<StepColumn> {
     Vec::new()
 }
 
-/// React's `stepToStatementResult` — the formal port.
-///
-/// The two null guards come first: no `result`, no `rows` array, or nothing
-/// extractable as columns converts to nothing. Then the statement result
-/// assembles: the `ColumnInfo` columns with React's defaults (`dataType ||
-/// 'text'`, `nullable: true`), the rows converted by [`statement_rows`], the
-/// SQL from `step.sqlExecuted ?? ''`, and the timing from
-/// `result.execution_time_ms ?? step.executionTimeMs` (a JSON number the
-/// `u64` field cannot hold honestly — negative or fractional — falls back
-/// to the step's own clock rather than lying about the type).
-pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementResult> {
-    step_statement(step).map(|result| result.statement)
+/// Borrow the layout even for a malformed positional tail, so export can
+/// still enforce its size guard before it decides whether to display rows.
+pub(super) fn step_row_layout(step: &StepExecutionResult) -> Option<StepRows<'_>> {
+    let result = step.result.as_ref()?;
+    let slot = result.get("rows")?;
+    let view = if slot.is_object() { slot } else { result };
+    let raw = view.get("rows")?.as_array()?;
+    let named = raw.first().is_some_and(Value::is_object);
+    let columns = extract_step_column_names(view);
+    Some(StepRows {
+        view,
+        raw,
+        columns,
+        named,
+    })
 }
 
-pub(super) fn step_statement(step: &StepExecutionResult) -> Option<StepStatement> {
-    // React: `const r = step.result; if (!r?.rows) return null`.
-    let result = step.result.as_ref()?;
-    // A host may deliver the statement result nested under `rows` (the
-    // `{ rows: [...], rows_count }` shape), instead of putting its array
-    // directly in `result.rows`. Accept both: the nested object becomes the
-    // view we read columns, rows and the reported count from.
-    let rows_slot = result.get("rows")?;
-    let view = if rows_slot.is_array() {
-        result
-    } else if rows_slot.is_object() {
-        rows_slot
-    } else {
-        return None;
-    };
-    let raw_rows = view.get("rows")?.as_array()?;
-    let cols = extract_step_column_names(view);
-    if cols.is_empty() {
-        return None;
-    }
-    // React: `cols.map(c => ({ name, dataType: c.dataType || 'text',
-    // nullable: true }))` — the `||` is falsy semantics, so an empty-string
-    // dataType defaults the same as an absent one.
-    let columns: Vec<ColumnInfo> = cols
-        .iter()
-        .map(|column| ColumnInfo {
-            name: column.name.clone(),
-            data_type: column
-                .data_type
-                .as_deref()
-                .filter(|t| !t.is_empty())
-                .unwrap_or(DEFAULT_COLUMN_TYPE)
-                .to_owned(),
-            nullable: true,
-        })
-        .collect();
-    let rows = statement_rows(raw_rows, &cols)?;
-    let rows_count = view
-        .get("rows_count")
-        .and_then(Value::as_u64)
-        .map_or(rows.len(), |count| count as usize);
-    let statement = StatementResult {
-        // React: `step.sqlExecuted ?? ''`.
+pub fn step_rows(step: &StepExecutionResult) -> Option<StepRows<'_>> {
+    step_row_layout(step).filter(StepRows::is_projectable)
+}
+
+/// Materialize the wire shape only for consumers that ask for owned rows.
+pub fn step_to_statement_result(step: &StepExecutionResult) -> Option<StatementResult> {
+    let view = step_rows(step)?;
+    Some(StatementResult {
         sql: step.sql_executed.clone().unwrap_or_default(),
-        columns,
-        rows,
-        // React: `(r.execution_time_ms as number) ?? step.executionTimeMs`.
+        columns: view
+            .headers()
+            .map(|(name, data_type)| ColumnInfo {
+                name: name.to_owned(),
+                data_type: data_type.to_owned(),
+                nullable: true,
+            })
+            .collect(),
+        rows: view.owned_rows(),
         execution_time_ms: view
+            .view
             .get("execution_time_ms")
             .and_then(Value::as_u64)
             .unwrap_or(step.execution_time_ms),
-        // The driver's provenance legs never apply to a step's result.
         source: None,
         runtime_binding: None,
         provenance: None,
         rows_affected: None,
         truncated: None,
         pinned: None,
-    };
-    Some(StepStatement {
-        statement,
-        declared_columns: cols,
-        rows_count,
     })
 }
 
-/// React's row conversion. The **first** row picks the mode, exactly as the
-/// source branches:
-///
-/// - an object first row maps **every** row per column (`obj[c.name] ?? null`
-///   — a missing key is a null cell; a non-object row has none of the
-///   columns, so it maps to a null row, the `undefined` React's property
-///   access yields there);
-/// - anything else (an array first row, or no rows at all) passes the rows
-///   through positionally at their own length — a short row is simply short,
-///   the way React hands `rawRows` to the grid unchanged.
-///
-/// A pass-through row that is neither an array nor an object cannot become
-/// cells this table can render (React's unchecked `rawRows as (Value |
-/// null)[][]` cast would hand the raw scalar to the grid as a "row"); the
-/// honest port refuses it with `None`.
-fn statement_rows(raw_rows: &[Value], cols: &[StepColumn]) -> Option<Vec<Vec<Option<Value>>>> {
-    match raw_rows.first() {
-        // Object mode: every row is read per column.
-        Some(Value::Object(_)) => Some(
-            raw_rows
-                .iter()
-                .map(|raw| match raw {
-                    Value::Object(object) => cols
-                        .iter()
-                        .map(|column| object.get(&column.name).cloned())
-                        .collect(),
-                    // React's `obj[c.name]` on a non-object is `undefined`
-                    // → null cells.
-                    _ => cols.iter().map(|_| None).collect(),
-                })
-                .collect(),
-        ),
-        // Pass-through mode: rows keep their positional shape and length.
-        _ => raw_rows
-            .iter()
-            .map(|raw| match raw {
-                Value::Array(array) => {
-                    Some(array.iter().map(|value| Some(value.clone())).collect())
-                }
-                _ => None,
-            })
-            .collect(),
-    }
-}
-
-/// The display projection of [`step_to_statement_result`] the
-/// execution-result panel renders: the typed columns, the full row list and
-/// the row count — React's panel reads `rows_count` off the raw result the
-/// same way (`(step.result?.rows_count as number) ?? rows.length ?? 0`), so
-/// the count is read here, not carried by the statement result.
-pub fn step_to_statement_preview(step: &StepExecutionResult) -> Option<StatementPreview> {
-    let StepStatement {
-        statement,
-        rows_count,
-        ..
-    } = step_statement(step)?;
-    Some(StatementPreview {
-        columns: statement
-            .columns
-            .into_iter()
-            .map(|column| StepColumn {
-                name: column.name,
-                data_type: Some(column.data_type),
-            })
-            .collect(),
-        rows: statement.rows,
-        rows_count,
-    })
-}
-
-/// React's `isChartableResult` (the chartability-relevant slice of
-/// `lib/chart/fieldInference.ts`): true when any column infers numeric — the
-/// declared type's numeric keywords, or (after excluding the boolean and
-/// datetime type families, which React resolves first) a sample column whose
-/// non-null values are all numbers or numeric-like strings. The rest of that
-/// file (the full `inferFieldType` / `inferAllFields` ladder — date-like
-/// strings, distinct counts) is T079's port, not this one's; this slice
-/// stays because the panel's table/chart toggle is this module's consumer.
-pub fn is_chartable_preview(preview: &StatementPreview) -> bool {
-    chartable(
-        &preview.rows,
-        preview
-            .columns
-            .iter()
-            .map(|column| column.data_type.as_deref().unwrap_or_default()),
-    )
-}
-
-pub fn column_infers_numeric(
-    column: &StepColumn,
-    preview: &StatementPreview,
-    index: usize,
+// The chart's mode check uses the same numeric declaration and the first
+// 50 actual cells regardless of which workflow surface is rendering.
+fn chartable<'a, 'b>(
+    len: usize,
+    types: impl Iterator<Item = &'a str>,
+    cell: impl Fn(usize, usize) -> Option<&'b Value>,
 ) -> bool {
-    infers_numeric(
-        column.data_type.as_deref().unwrap_or_default(),
-        &preview.rows,
-        index,
-    )
+    len != 0
+        && types.enumerate().any(|(index, declared)| {
+            infers_numeric(
+                declared,
+                (0..len.min(50)).filter_map(|row| cell(row, index)),
+            )
+        })
 }
 
-fn chartable<'a>(rows: &[Vec<Option<Value>>], types: impl Iterator<Item = &'a str>) -> bool {
-    !rows.is_empty()
-        && types
-            .enumerate()
-            .any(|(index, declared)| infers_numeric(declared, rows, index))
-}
-
-fn infers_numeric(declared: &str, rows: &[Vec<Option<Value>>], index: usize) -> bool {
+fn infers_numeric<'a>(declared: &str, sample: impl Iterator<Item = &'a Value>) -> bool {
     let declared = declared.to_lowercase();
     if declared.contains("bool") {
         return false; // React: 'boolean'
@@ -520,13 +450,8 @@ fn infers_numeric(declared: &str, rows: &[Vec<Option<Value>>], index: usize) -> 
     {
         return false; // React: 'datetime' by declaration
     }
-    let mut non_null = rows
-        .iter()
-        .take(50)
-        .filter_map(|row| row.get(index).and_then(Option::as_ref))
-        // React's `filter(v => v != null)`: a JSON null cell is no sample
-        // either — a nullable numeric column stays numeric.
-        .filter(|value| !value.is_null());
+    // Null values don't supply evidence for or against a numeric field.
+    let mut non_null = sample.filter(|value| !value.is_null());
     non_null
         .next()
         .is_some_and(|first| numeric_like(first) && non_null.all(numeric_like))
@@ -562,3 +487,6 @@ pub fn js_string(value: &Value) -> String {
         Value::Object(_) => "[object Object]".to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,107 @@
+use super::*;
+use serde_json::json;
+
+fn step(result: Value) -> StepExecutionResult {
+    StepExecutionResult {
+        step_id: "query".into(),
+        step_type: Some("query".into()),
+        status: WorkflowStepStatus::Success,
+        result: Some(result),
+        execution_time_ms: 6,
+        error: None,
+        connection_name: None,
+        sql_executed: Some("SELECT 1".into()),
+    }
+}
+
+#[test]
+fn nested_named_rows_borrow_original_values_and_keep_declared_count() {
+    let step = step(json!({ "rows": {
+        "columns": [{"name": "id", "dataType": "bigint"}, {"name": "id"}, {"name":"missing"}, {"name":"null"}],
+        "rows": [{"id": 9007199254740993_u64, "null": null}, ["not a named row"]],
+        "rows_count": 2048, "execution_time_ms": 22
+    }}));
+    let rows = step_rows(&step).unwrap();
+    let raw = &step.result.as_ref().unwrap()["rows"]["rows"][0]["id"];
+    assert!(std::ptr::eq(raw, rows.cell(0, 0).unwrap()));
+    assert!(std::ptr::eq(raw, rows.cell(0, 1).unwrap()));
+    assert_eq!(rows.cell(0, 2), None);
+    assert_eq!(rows.cell(0, 3), Some(&Value::Null));
+    assert_eq!(rows.row(1).collect::<Vec<_>>(), vec![None; 4]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.rows_count(), 2048);
+    assert!(rows.is_chartable());
+    let statement = step_to_statement_result(&step).unwrap();
+    assert_eq!(
+        statement.rows[0][0].as_ref().and_then(Value::as_u64),
+        Some(9007199254740993)
+    );
+    assert_eq!(statement.columns[1].data_type, "text");
+    assert_eq!(statement.execution_time_ms, 22);
+    assert_eq!(statement.sql, "SELECT 1");
+}
+
+#[test]
+fn positional_rows_keep_lengths_and_refuse_malformed_tails_after_the_chart_sample() {
+    let mut step = step(json!({"columns": [{"name":"label"}, {"name":"value"}],
+        "rows": [["客户", null, "beyond the displayed columns"], [""], []]}));
+    let rows = step_rows(&step).unwrap();
+    assert_eq!(rows.row(0).collect::<Vec<_>>().len(), 3);
+    assert_eq!(rows.cell(0, 1), Some(&Value::Null));
+    assert_eq!(rows.cell(1, 0).and_then(Value::as_str), Some(""));
+    assert_eq!(rows.cell(1, 1), None);
+    assert_eq!(rows.row(2).count(), 0);
+    let raw = step.result.as_mut().unwrap()["rows"]
+        .as_array_mut()
+        .unwrap();
+    raw.resize(1001, json!(["valid row", 1]));
+    raw.push(Value::Bool(false));
+    assert!(step_row_layout(&step).is_some());
+    assert!(step_rows(&step).is_none());
+    assert!(step_to_statement_result(&step).is_none());
+}
+
+#[test]
+fn chart_inference_on_borrowed_rows_takes_only_the_first_fifty() {
+    let mut cells = vec![json!(["42"]); 50];
+    cells.push(json!([{"do not sample": true}]));
+    let step = step(json!({"columns":[{"name":"untyped"}],"rows":cells}));
+    let rows = step_rows(&step).unwrap();
+    assert_eq!(rows.len(), 51);
+    assert!(rows.is_chartable());
+    assert_eq!(step_to_statement_result(&step).unwrap().rows.len(), 51);
+}
+
+#[test]
+fn thousand_row_display_projection_retains_every_original_cell() {
+    const N: usize = 1_000;
+    let rows: Vec<_> = (0..N)
+        .map(|id| {
+            json!([
+                9_007_199_254_740_993_u64 + id as u64,
+                format!("客户-{id:04}-{}", "x".repeat(96)),
+                null,
+                {"nested": [id, false]}
+            ])
+        })
+        .collect();
+    let step = step(json!({"columns":[{"name":"id"}, {"name":"name"},
+        {"name":"missing"}, {"name":"data"}], "rows":rows}));
+    let source = step.result.as_ref().unwrap()["rows"].as_array().unwrap();
+    let borrowed = step_rows(&step).unwrap();
+    let owned = step_to_statement_result(&step).unwrap();
+    let mut borrowed_cells = 0;
+    let mut owned_copies = 0;
+    for (index, raw) in source.iter().enumerate() {
+        for (column, source) in raw.as_array().unwrap().iter().enumerate() {
+            let live = borrowed.cell(index, column).unwrap();
+            let copy = owned.rows[index][column].as_ref().unwrap();
+            assert_eq!(source, copy);
+            borrowed_cells += usize::from(std::ptr::eq(source, live));
+            owned_copies += usize::from(!std::ptr::eq(source, copy));
+        }
+    }
+    assert_eq!(borrowed_cells, N * 4);
+    assert_eq!(owned_copies, N * 4);
+    assert_eq!(borrowed.len(), N);
+}

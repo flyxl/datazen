@@ -3059,7 +3059,15 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() else {
         panic!("fixture")
     };
-    unique_run_fixture(run).steps[0] = step("one", "changed same ID");
+    let old_report = run.result.as_ref().unwrap();
+    assert_eq!(
+        Arc::strong_count(old_report),
+        2,
+        "the chooser shares this same report allocation"
+    );
+    let mut replacement = (**old_report).clone();
+    replacement.steps[0] = step("one", "changed same ID");
+    run.result = Some(replacement.into());
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
     assert!(
@@ -3137,6 +3145,39 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         "the actual save reply was polled by the mounted runtime"
     );
     assert!(captured.borrow().jobs.is_empty());
+
+    // The historical tab uses the same immutable lease and retains the same
+    // exact authorized step on export, without re-executing the saved run.
+    let result = Arc::clone(
+        rt.state
+            .active_workflow_run_panel()
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap(),
+    );
+    rt.state.workflow_panels.push(WorkflowPanel::History(
+        datazen_ui::views::workflow_page::WorkflowHistoryPanel {
+            id: "hist-export".into(),
+            history_id: "saved-run".into(),
+            workflow_name: "Recovered".into(),
+            created_at: String::new(),
+            result,
+        },
+    ));
+    rt.state.select_workflow_panel("hist-export");
+    rt.state.set_workflow_active_step(0);
+    rt.settle_all();
+    rt.frame(0.0);
+    pick(&mut rt);
+    rt.resolve_file_dialog(Some(target.clone())).unwrap();
+    rt.frame(1.0);
+    let history_capture = captured.borrow();
+    assert!(
+        matches!(history_capture.jobs.as_slice(), [AdapterJob::SaveWorkflowCsv {
+        table: history, destination, ..
+    }] if history == &table && destination == &target)
+    );
 }
 
 #[test]

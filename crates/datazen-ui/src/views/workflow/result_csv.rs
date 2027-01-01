@@ -2,9 +2,10 @@
 use crate::ui::prelude::*;
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
 use rune::FileDialogOptions;
+use std::sync::Arc;
 
 use super::super::step_result_utils::{
-    extract_step_column_names, step_to_statement_result, StepExecutionResult,
+    step_row_layout, StepExecutionResult, StepRows, WorkflowExecutionResult,
 };
 use crate::{i18n::t, state_def::AppState, types::Section};
 
@@ -51,13 +52,16 @@ pub(crate) struct WorkflowCsvState {
     feedback: Option<Feedback>,
 }
 
-fn current(state: &AppState) -> Option<(Owner, &StepExecutionResult)> {
+fn current(
+    state: &AppState,
+) -> Option<(Owner, &Arc<WorkflowExecutionResult>, &StepExecutionResult)> {
     if state.active != Section::Workflows {
         return None;
     }
     let panel = state.active_workflow_panel()?;
     let step_index = state.workflow_active_step?;
-    let step = panel.execution_result()?.steps.get(step_index)?;
+    let report = panel.execution_report()?;
+    let step = report.steps.get(step_index)?;
     if state.workflow_step_chart.contains(&step.step_id) {
         return None;
     }
@@ -67,11 +71,12 @@ fn current(state: &AppState) -> Option<(Owner, &StepExecutionResult)> {
             step_index,
             step_id: step.step_id.clone(),
         },
+        report,
         step,
     ))
 }
 
-fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
+fn validate_rows(step: &StepExecutionResult) -> Result<(), Feedback> {
     struct Budget(usize);
     impl std::io::Write for Budget {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -87,54 +92,45 @@ fn snapshot(step: &StepExecutionResult) -> Result<WorkflowCsvTable, Feedback> {
     }
 
     serde_json::to_writer(Budget(INPUT_LIMIT), &step.result).map_err(|_| Feedback::TooLarge)?;
-    let raw = step.result.as_ref().ok_or(Feedback::Unavailable)?;
-    let view = raw
-        .get("rows")
-        .filter(|slot| slot.is_object())
-        .unwrap_or(raw);
-    let raw_rows = view
-        .get("rows")
-        .and_then(serde_json::Value::as_array)
-        .ok_or(Feedback::Unavailable)?;
-    let fields = extract_step_column_names(view);
-    if raw_rows
+    let rows = step_row_layout(step).ok_or(Feedback::Unavailable)?;
+    if rows
         .len()
-        .checked_mul(fields.len())
+        .checked_mul(rows.columns.len())
         .is_none_or(|cells| cells > 262_144)
     {
         return Err(Feedback::TooLarge);
     }
-    if raw_rows.first().is_some_and(serde_json::Value::is_object) {
-        // Object projection may duplicate a large cell for duplicate column
-        // names. Check that expanded projection before cloning any cells.
+    if rows.named() {
+        // Duplicate column names may replicate a large value in the export.
         let mut budget = Budget(INPUT_LIMIT);
-        for row in raw_rows.iter().filter_map(serde_json::Value::as_object) {
-            for value in fields.iter().filter_map(|field| row.get(&field.name)) {
-                serde_json::to_writer(&mut budget, value).map_err(|_| Feedback::TooLarge)?;
-            }
+        for value in (0..rows.len()).flat_map(|index| rows.row(index)).flatten() {
+            serde_json::to_writer(&mut budget, value).map_err(|_| Feedback::TooLarge)?;
         }
     }
-    let statement = step_to_statement_result(step)
-        .filter(|statement| !statement.columns.is_empty() && !statement.rows.is_empty())
-        .ok_or(Feedback::Unavailable)?;
-    let columns: Vec<_> = statement.columns.into_iter().map(|c| c.name).collect();
-    let rows = statement
-        .rows
-        .into_iter()
-        .map(|mut row| {
-            // Same column count as the rendered table: absent cells are blank
-            // and any values beyond the displayed columns are not exported.
-            row.resize_with(columns.len(), || None);
-            row.into_iter().map(Option::unwrap_or_default).collect()
+    if rows.is_empty() || !rows.is_projectable() {
+        return Err(Feedback::Unavailable);
+    }
+    Ok(())
+}
+
+fn materialize(rows: StepRows<'_>) -> WorkflowCsvTable {
+    let data = (0..rows.len())
+        .map(|row| {
+            (0..rows.columns.len())
+                .map(|column| rows.cell(row, column).cloned().unwrap_or_default())
+                .collect()
         })
         .collect();
-    Ok(WorkflowCsvTable { columns, rows })
+    WorkflowCsvTable {
+        columns: rows.columns.into_iter().map(|col| col.name).collect(),
+        rows: data,
+    }
 }
 
 pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
     let busy = state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some();
     current(state)
-        .map(|(owner, _)| owner)
+        .map(|(owner, ..)| owner)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
             let button = button::small(format!("{} CSV", t("export.export")), ButtonVariant::Ghost)
@@ -164,19 +160,18 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
     {
         return;
     }
-    let Some((current_owner, step)) = current(state) else {
+    let Some((current_owner, report, step)) = current(state) else {
         return;
     };
     if &current_owner != owner {
         return;
     }
-    let table = match snapshot(step) {
-        Ok(table) => table,
-        Err(error) => {
-            state.workflow_csv.feedback = Some(error);
-            return;
-        }
-    };
+    if let Err(error) = validate_rows(step) {
+        state.workflow_csv.feedback = Some(error);
+        return;
+    }
+    // Hold the already validated, immutable report, not a duplicate export table.
+    let source = Arc::clone(report);
     let Some(id) = state.workflow_csv.sequence.checked_add(1) else {
         return;
     };
@@ -194,21 +189,21 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
             return;
         }
         state.workflow_csv.picking = None;
-        let Some((owner, step)) = current(state) else {
+        let Some((owner, report, step)) = current(state) else {
             return;
         };
-        if owner != current_owner {
+        if owner != current_owner || !Arc::ptr_eq(report, &source) {
             return;
         }
 
         match answer {
             Ok(Some(destination)) => {
-                if !snapshot(step).is_ok_and(|now| now == table) {
+                let Some(rows) = step_row_layout(step) else {
                     return;
-                }
+                };
                 if state.desktop.begin_job(AdapterJob::SaveWorkflowCsv {
                     export_id: id,
-                    table,
+                    table: materialize(rows),
                     destination,
                 }) {
                     // The user-confirmed picker answer is the commit point.
