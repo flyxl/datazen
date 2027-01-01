@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use datazen_ui::components::query::explain_plan_tree::{
-    default_expanded, is_node_expanded, toggle_node, ExplainPlanNode, ExplainPlanTree,
+    default_expanded, is_node_expanded, toggle_node, ExplainPlanDetail, ExplainPlanNode, ExplainPlanTree,
 };
 use datazen_ui::i18n::t;
 
@@ -55,7 +55,7 @@ fn sample_tree() -> ExplainPlanNode {
         label: "Nested Loop".into(),
         cost: None,
         rows: None,
-        details: vec![("join".into(), "inner".into())],
+        details: vec![ExplainPlanDetail { key: "join".into(), value: "inner".into() }],
         children: vec![g1],
     };
     let c2 = ExplainPlanNode {
@@ -75,10 +75,10 @@ fn sample_tree() -> ExplainPlanNode {
         // six-line cap and the collision-safe index suffix.
         details: (0..8)
             .map(|i| {
-                (
-                    if i < 2 { "dup".into() } else { format!("key{i}") },
-                    format!("value {i}"),
-                )
+                ExplainPlanDetail {
+                    key: if i < 2 { "dup".into() } else { format!("key{i}") },
+                    value: format!("value {i}"),
+                }
             })
             .collect(),
         children: vec![c1, c2],
@@ -95,7 +95,7 @@ fn wide_tree() -> ExplainPlanNode {
             cost: Some(i as f64),
             rows: Some(i),
             details: (0..8)
-                .map(|j| ("dup".to_string(), format!("{long}-{j}")))
+                .map(|j| ExplainPlanDetail { key: "dup".into(), value: format!("{long}-{j}") })
                 .collect(),
             children: Vec::new(),
         })
@@ -112,7 +112,7 @@ fn wide_tree() -> ExplainPlanNode {
 
 fn build(plan: Option<ExplainPlanNode>, state: &PlanState, dark: bool) -> El {
     ExplainPlanTree::<PlanState>::new(
-        plan,
+        plan.as_ref(),
         |s: &PlanState| &s.overrides,
         |s: &mut PlanState, id| {
             s.toggles += 1;

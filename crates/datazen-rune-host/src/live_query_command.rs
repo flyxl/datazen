@@ -74,13 +74,16 @@ pub(super) async fn explain_query_observed(
         None,
         None,
         note_execution,
-        |output| {
+        |mut output| {
             if output["kind"] != "commandResult" {
                 return Ok(());
             }
-            let result: datazen_ui_api::ExplainResult =
-                serde_json::from_value(output["data"].clone())
-                    .map_err(|_| "The server returned an unreadable query plan.")?;
+            let data = output
+                .get_mut("data")
+                .map(serde_json::Value::take)
+                .unwrap_or_default();
+            let result: datazen_ui_api::ExplainResult = serde_json::from_value(data)
+                .map_err(|_| "The server returned an unreadable query plan.")?;
             if result.plan_text.trim().is_empty() || plan.replace(result).is_some() {
                 return Err("The server returned ambiguous query plan output.".into());
             }

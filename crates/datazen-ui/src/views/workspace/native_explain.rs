@@ -1,8 +1,6 @@
 //! Draw a received plan above a bounded output viewport without discarding retained results.
 use super::{query_toolbar::toolbar_button, AppState};
-use crate::components::query::explain_plan_tree::{
-    toggle_node, ExpandOverrides, ExplainPlanNode, ExplainPlanTree,
-};
+use crate::components::query::explain_plan_tree::{toggle_node, ExpandOverrides, ExplainPlanTree};
 use crate::ui::layout;
 use crate::ui::layout::Flexible;
 use crate::ui::typography;
@@ -55,21 +53,6 @@ fn overrides(state: &AppState) -> &ExpandOverrides {
     }
 }
 
-fn view_node(node: &datazen_ui_api::ExplainPlanNode) -> ExplainPlanNode {
-    ExplainPlanNode {
-        id: node.id.clone(),
-        label: node.label.clone(),
-        cost: node.cost,
-        rows: node.rows,
-        details: node
-            .details
-            .iter()
-            .map(|detail| (detail.key.clone(), detail.value.clone()))
-            .collect(),
-        children: node.children.iter().map(view_node).collect(),
-    }
-}
-
 pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<El> {
     let plan = state.query_plan.as_ref()?;
     let owner = selected_owner(state)?;
@@ -111,7 +94,7 @@ pub(super) fn panel(state: &AppState, theme: tok::Theme, dark: bool) -> Option<E
                 }));
             if let Some(node) = result.plan_tree.as_ref() {
                 let tree = ExplainPlanTree::new(
-                    Some(view_node(node)),
+                    Some(node),
                     overrides,
                     move |state: &mut AppState, id| {
                         if !owner.is_selected(state) {

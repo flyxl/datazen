@@ -15,9 +15,8 @@
 //! XORs that set with the depth default; [`toggle_node`] inserts/removes one id.
 //! The set is empty until the first click, so no tree walk is needed to seed it.
 //!
-//! This component has no production consumer yet; it will be wired by the
-//! Explain/query-view track. Reusable API items carry per-item
-//! `#[allow(dead_code)]` (not a module-wide blanket) until that caller lands.
+//! The workspace borrows its received plan directly; collapsed descendants do
+//! not need a second view-model tree. Only mounted labels and callbacks own text.
 //!
 //! ## Keys (prefix defaults to `explain-plan-tree`)
 //!
@@ -54,17 +53,7 @@ use crate::ui::palette::code_palette;
 /// every node uses `depth < 2`.
 pub type ExpandOverrides = HashSet<String>;
 
-/// One `ExplainPlanNode` view model (React `types.ExplainPlanNode`).
-#[derive(Clone, Debug)]
-pub struct ExplainPlanNode {
-    pub id: String,
-    pub label: String,
-    pub cost: Option<f64>,
-    pub rows: Option<i64>,
-    /// `(key, value)` pairs; only the first six are rendered, like React.
-    pub details: Vec<(String, String)>,
-    pub children: Vec<ExplainPlanNode>,
-}
+pub use datazen_ui_api::{ExplainPlanDetail, ExplainPlanNode};
 
 /// React's `useState(depth < 2)` default.
 pub fn default_expanded(depth: u32) -> bool {
@@ -90,17 +79,17 @@ type ToggleFn<S> = Rc<dyn Fn(&mut S, String)>;
 
 /// The explain plan tree. `read_overrides` and `toggle` locate the expansion
 /// state in the app's `S`; no expansion state is stored on this struct.
-pub struct ExplainPlanTree<S: 'static> {
+pub struct ExplainPlanTree<'plan, S: 'static> {
     key: String,
-    plan_tree: Option<ExplainPlanNode>,
+    plan_tree: Option<&'plan ExplainPlanNode>,
     read_overrides: fn(&S) -> &ExpandOverrides,
     toggle: ToggleFn<S>,
     scroll_in_parent: bool,
 }
 
-impl<S: 'static> ExplainPlanTree<S> {
+impl<'plan, S: 'static> ExplainPlanTree<'plan, S> {
     pub fn new(
-        plan_tree: Option<ExplainPlanNode>,
+        plan_tree: Option<&'plan ExplainPlanNode>,
         read_overrides: fn(&S) -> &ExpandOverrides,
         toggle: impl Fn(&mut S, String) + 'static,
     ) -> Self {
@@ -166,7 +155,7 @@ impl<S: 'static> ExplainPlanTree<S> {
             .fit_width()
             .padding(8.0)
             .framed(k, k.radius.sm, k.c.layer_01)
-            .child(render_node(&root, 0, &ctx));
+            .child(render_node(root, 0, &ctx));
         let rows = if self.scroll_in_parent {
             rows.key(format!("{}-rows", self.key))
         } else {
@@ -252,17 +241,17 @@ fn render_node<S: 'static>(node: &ExplainPlanNode, depth: u32, ctx: &RenderCtx<'
         let mut details = layout::flexible_column(format!("{base}-details"))
             .mt(2.0)
             .gap(2.0);
-        for (i, (detail_key, detail_value)) in node.details.iter().take(6).enumerate() {
+        for (i, detail) in node.details.iter().take(6).enumerate() {
             let line = layout::full_row(format!("{base}-detail-{i}"))
                 .items_start()
                 .gap(4.0)
                 .child(
-                    k.muted_text(format!("{detail_key}: "), ctx.detail_font)
+                    k.muted_text(format!("{}: ", detail.key), ctx.detail_font)
                         .key(format!("{base}-detail-{i}-key"))
                         .shrink(),
                 )
                 .child(
-                    k.faint_text(detail_value.clone(), ctx.detail_font)
+                    k.faint_text(detail.value.clone(), ctx.detail_font)
                         .key(format!("{base}-detail-{i}-value"))
                         .wrap()
                         .flex_width(),

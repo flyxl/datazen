@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::components::query::explain_plan_tree::{
-    toggle_node, ExplainPlanNode, ExplainPlanTree,
+    toggle_node, ExplainPlanDetail, ExplainPlanNode, ExplainPlanTree,
 };
 use datazen_ui::i18n::t;
 use datazen_ui::icons::{ICON_CHEVRON_DOWN, ICON_CHEVRON_RIGHT};
@@ -83,7 +83,7 @@ fn shared_detail_key_tree() -> ExplainPlanNode {
         label: "Child".into(),
         cost: None,
         rows: None,
-        details: vec![("phase".into(), "inner".into())],
+        details: vec![ExplainPlanDetail { key: "phase".into(), value: "inner".into() }],
         children: Vec::new(),
     };
     ExplainPlanNode {
@@ -91,7 +91,7 @@ fn shared_detail_key_tree() -> ExplainPlanNode {
         label: "Parent".into(),
         cost: None,
         rows: None,
-        details: vec![("phase".into(), "outer".into())],
+        details: vec![ExplainPlanDetail { key: "phase".into(), value: "outer".into() }],
         children: vec![child],
     }
 }
@@ -105,7 +105,7 @@ fn wide_tree() -> ExplainPlanNode {
             label: format!("child {i}"),
             cost: Some(i as f64),
             rows: Some(i),
-            details: (0..8).map(|j| ("dup".into(), format!("{long}-{j}"))).collect(),
+            details: (0..8).map(|j| ExplainPlanDetail { key: "dup".into(), value: format!("{long}-{j}") }).collect(),
             children: Vec::new(),
         })
         .collect();
@@ -121,7 +121,7 @@ fn wide_tree() -> ExplainPlanNode {
 
 fn build(plan: Option<ExplainPlanNode>, state: &PlanState, dark: bool) -> El {
     ExplainPlanTree::<PlanState>::new(
-        plan,
+        plan.as_ref(),
         |s: &PlanState| &s.overrides,
         |s: &mut PlanState, id| {
             s.toggles += 1;
@@ -153,7 +153,7 @@ fn detail_view(state: &PlanState, _cx: &mut Cx<PlanState>) -> El {
 
 fn dual_view(state: &DualState, _cx: &mut Cx<DualState>) -> El {
     let a = ExplainPlanTree::<DualState>::new(
-        Some(sample_tree()),
+        Some(&sample_tree()),
         |s: &DualState| &s.a,
         |s: &mut DualState, id| {
             toggle_node(&mut s.a, id);
@@ -162,7 +162,7 @@ fn dual_view(state: &DualState, _cx: &mut Cx<DualState>) -> El {
     .key("tree-a")
     .build(state, true);
     let b = ExplainPlanTree::<DualState>::new(
-        Some(sample_tree()),
+        Some(&sample_tree()),
         |s: &DualState| &s.b,
         |s: &mut DualState, id| {
             toggle_node(&mut s.b, id);
