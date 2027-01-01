@@ -5,13 +5,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
-use rune_kit::ControlSize;
 
 use datazen_ui::components::connection::batch_export_dialog::{DataExportCapability, DataFormat};
 use datazen_ui::i18n::t;
-use datazen_ui::views::content_view_dialogs::{
-    build_with_export, DialogAction, DialogConnectionCtx, DialogsVm,
-};
 use datazen_ui::views::export_dialog::{
     build, ExportAction, ExportColumn, ExportResult, ExportScope, ExportStatus, ExportVm,
 };
@@ -263,43 +259,23 @@ fn form_pins_keys_and_buttons_emit_actions() {
 // --- 4. slot composition + geometry -----------------------------------------
 
 #[test]
-fn real_export_dialog_is_composed_into_the_dialogs_slot() {
-    use datazen_ui::views::content_view_dialogs::DialogConnectionCtx;
-
-    #[derive(Clone)]
-    struct SlotProbe {
-        actions: Rc<RefCell<Vec<DialogAction>>>,
-    }
-    fn slot_view(s: &SlotProbe, _cx: &mut Cx<SlotProbe>) -> El {
-        let mut layer = Vec::new();
-        let actions = s.actions.clone();
-        let callback: Rc<dyn Fn(&mut SlotProbe, DialogAction)> =
-            Rc::new(move |state: &mut SlotProbe, action: DialogAction| {
-                state.actions.borrow_mut().push(action);
-                let _ = &actions;
-            });
-        let vm = DialogsVm {
-            conn_ctx: Some(DialogConnectionCtx::default()),
-            export_open: true,
-            export_table_name: Some("users".to_owned()),
-            ..Default::default()
-        };
-        let export_vm = base_vm();
-        build_with_export::<SlotProbe>(&vm, true, &mut layer, &callback, Some(&export_vm));
-        col().w_full().h_full().children(layer)
-    }
-    let mut rt = Runtime::new(
-        SlotProbe { actions: Rc::new(RefCell::new(Vec::new())) },
-        slot_view,
-        DESIGN,
-        Env { system_dark: true, scale: 1.0 },
-    );
-    rt.frame(0.0);
-    assert!(has_key(&rt, ROOT), "the real export dialog mounts in the slot");
-    assert!(has_key(&rt, &format!("{ROOT}-format-trigger")), "the real format select mounts");
+fn real_export_dialog_requests_work_without_faking_a_completion() {
+    let mut rt = runtime(scene(base_vm(), true), DESIGN);
+    assert!(has_key(&rt, ROOT), "live reused export form mounts");
+    assert!(has_key(&rt, &format!("{ROOT}-format-trigger")));
+    assert_eq!(rt.state.vm.table_name, "users");
     click(&mut rt, &format!("{ROOT}-confirm"));
-    assert!(rt.state.actions.borrow().contains(&DialogAction::CloseExport));
-    let _ = ControlSize::ExtraLarge;
+    assert_eq!(
+        rt.state.actions.borrow().as_slice(),
+        &[ExportAction::Export],
+        "confirm requests the native host job, not an invented close/success"
+    );
+    assert!(has_key(&rt, ROOT));
+    click(&mut rt, &format!("{ROOT}-cancel"));
+    assert_eq!(
+        rt.state.actions.borrow().as_slice(),
+        &[ExportAction::Export, ExportAction::Close]
+    );
 }
 
 #[test]

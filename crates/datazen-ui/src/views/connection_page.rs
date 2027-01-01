@@ -181,7 +181,6 @@ fn plain_content_view(vm: &crate::views::content_view::ContentViewVm) -> bool {
         && !vm.split_secondary
         && vm.object_vm.is_none()
         && vm.document_vm.is_none()
-        && vm.dialogs_vm.is_none()
 }
 
 /// React’s populated disconnected landing occupies the full content lane.

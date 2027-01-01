@@ -25,7 +25,7 @@
 //! ## Keys (the existing view tests pin the first six)
 //!
 //! `content-view-drawers` / `-absent`, `content-view-detail` / `-close`,
-//! `content-view-ai` / `-close`, `content-view-dialogs`, plus the newly ported
+//! `content-view-ai` / `-close`, plus the newly ported
 //! `conn-detail-readonly-reason`, `conn-detail-row-<n>`,
 //! `conn-kv-key-props-sidebar`, `conn-ai-*`.
 

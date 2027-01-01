@@ -12,7 +12,6 @@ mod connection_workspace_home;
 pub mod content_status_bar;
 pub mod content_toolbar;
 pub mod content_view;
-pub mod content_view_dialogs;
 pub mod content_view_drawers;
 mod context_path;
 pub mod create_database_dialog;
@@ -110,7 +109,6 @@ pub use connections_home::*;
 pub use content_status_bar::*;
 pub use content_toolbar::*;
 pub use content_view::*;
-pub use content_view_dialogs::*;
 pub use dashboards_workflows::*;
 #[allow(unused_imports)] // the Data Sync window (T270) is the production consumer
 pub use data_sync::*;

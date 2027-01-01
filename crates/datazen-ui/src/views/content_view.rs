@@ -14,13 +14,14 @@
 //!   table view / home) plus a right-hand drawer host.
 //! - split panes: React's `focusedPaneId` keeps a secondary pane per tab. Rune
 //!   has no pane store, so the secondary pane is VM-gated and empty.
-//! - status bar + dialogs: status bar reused; dialogs are a keyed empty host
-//!   because `ContentViewDialogs` and `ContentViewDrawers` have no Rune port.
+//! - status bar reused; connection dialogs mount through the single owned
+//!   window layer in `connection_page`/ `modal_layer`, not a second content
+//!   snapshot with no action owner.
 //!
 //! Keys: `content-view`, `content-view-main`, `content-view-panes`,
 //! `content-view-split`, `content-view-pane-secondary`, `content-view-drawers`,
 //! `content-view-detail`, `content-view-detail-close`, `content-view-ai`,
-//! `content-view-ai-close`, `content-view-dialogs`. Existing pinned keys
+//! `content-view-ai-close`. Existing pinned keys
 //! (`content-toolbar`, `tab-strip`/`tab-strip-absent`, `content-status-bar`,
 //! `page_body`'s keys) are composed unchanged.
 //!
@@ -82,9 +83,6 @@ pub struct ContentViewVm {
     pub react_toolbar_gate: bool,
     /// React `activePanel` — the status-bar gate.
     pub react_status_gate: bool,
-    /// The seven dialogs of React `ContentViewDialogs`; `None` until a host
-    /// view owns their open flags (leftover: connection view track).
-    pub dialogs_vm: Option<super::content_view_dialogs::DialogsVm>,
     /// The selected database object; `None` until a host object store owns one.
     pub object_vm: Option<super::database_object_view::DatabaseObjectVm>,
     /// The document browser; `None` until a host owns a document connection.
@@ -122,7 +120,6 @@ impl ContentViewVm {
             // A retained DB tab is not an active panel on the Connections landing.
             react_toolbar_gate: false,
             react_status_gate: true,
-            dialogs_vm: None,
             object_vm: None,
             document_vm: None,
         }
@@ -269,32 +266,5 @@ pub fn build(
         root = root.child(row().key("content-status-bar-absent").h(0.0));
     }
 
-    // React's seven dialogs. The host has no state slice for their open flags
-    // yet (leftover: connection view track), so it supplies an empty VM and a
-    // no-op callback; a view that owns the flags can pass both without changing
-    // any key here.
-    let mut dialog_layer = Vec::new();
-    if let Some(dialogs) = vm.dialogs_vm.as_ref() {
-        let no_op: Rc<
-            dyn Fn(&mut crate::state_def::AppState, super::content_view_dialogs::DialogAction),
-        > = Rc::new(|_state: &mut crate::state_def::AppState, _action| {});
-        super::content_view_dialogs::build::<crate::state_def::AppState>(
-            dialogs,
-            dark,
-            &mut dialog_layer,
-            &no_op,
-        );
-    }
-    // Dialog scrim/layer elements are `absolute(0,0).w_full().h_full()`, so the
-    // host slot must itself be a full-window overlay or they anchor to the page
-    // bottom (y=640 in the minimum window) and render off-screen. Keep the
-    // empty slot zero-sized so the host layout is untouched when no dialog is
-    // mounted.
-    let slot = row().key("content-view-dialogs");
-    let slot = if dialog_layer.is_empty() {
-        slot.size(0.0, 0.0)
-    } else {
-        slot.cover_parent()
-    };
-    root.child(slot.children(dialog_layer))
+    root
 }

@@ -12,9 +12,6 @@ use std::rc::Rc;
 use rune::{col, Cx, El, Env, Runtime};
 
 use datazen_ui::i18n::t;
-use datazen_ui::views::content_view_dialogs::{
-    build_with_import, DialogAction, DialogConnectionCtx, DialogsVm,
-};
 use datazen_ui::views::import_dialog::{
     build, mapping_is_executable, plan_import_mapping, CellValue, DiagnosticKind,
     ImportAction, ImportDiagnostic, ImportDialogVm, ImportFormat, ImportParseResult,
@@ -392,60 +389,16 @@ fn format_detection_handles_all_three_extensions() {
 // --- 4. composition, actions and geometry -----------------------------------
 
 #[test]
-fn slot_mount_and_footer_actions_preserve_the_t223_contract() {
-    #[derive(Clone)]
-    struct SlotProbe {
-        actions: Rc<RefCell<Vec<DialogAction>>>,
-        dark: bool,
-    }
-    fn slot_view(s: &SlotProbe, _cx: &mut Cx<SlotProbe>) -> El {
-        let mut layer = Vec::new();
-        let actions = s.actions.clone();
-        let callback: Rc<dyn Fn(&mut SlotProbe, DialogAction)> =
-            Rc::new(move |state, action| state.actions.borrow_mut().push(action));
-        let dialogs = DialogsVm {
-            conn_ctx: Some(DialogConnectionCtx::default()),
-            import_open: true,
-            import_table_name: Some("users".to_owned()),
-            import_schema: Some("public".to_owned()),
-            import_database: Some("app".to_owned()),
-            ..Default::default()
-        };
-        let vm = csv_vm();
-        build_with_import::<SlotProbe>(
-            &dialogs,
-            s.dark,
-            &mut layer,
-            &callback,
-            Some(&vm),
-            None,
-        );
-        let _ = &actions;
-        col().w_full().h_full().children(layer)
-    }
-    let mut rt = Runtime::new(
-        SlotProbe {
-            actions: Rc::new(RefCell::new(Vec::new())),
-            dark: true,
-        },
-        slot_view,
-        DESIGN,
-        Env { system_dark: true, scale: 1.0 },
-    );
-    rt.frame(0.0);
+fn real_import_form_cancel_keeps_the_target_and_never_requests_import() {
+    let mut rt = runtime(scene(csv_vm(), true), DESIGN);
     for key in [ROOT, "import-mapping-table", "import-preview", "import-summary"] {
-        assert!(has_key(&rt, key), "slot mounts {key}");
+        assert!(has_key(&rt, key), "live reused form mounts {key}");
     }
+    let target = rt.state.vm.target_table.clone();
     click(&mut rt, &format!("{ROOT}-cancel"));
-    assert_eq!(
-        rt.state.actions.borrow().as_slice(),
-        &[DialogAction::CloseImport {
-            table: String::new(),
-            schema: None,
-            database: None,
-        }],
-        "cancel keeps T223's empty-target close"
-    );
+    assert_eq!(rt.state.actions.borrow().as_slice(), &[ImportAction::Close]);
+    assert_eq!(rt.state.vm.target_table, target);
+    assert!(!rt.state.actions.borrow().contains(&ImportAction::Start));
 }
 
 #[test]

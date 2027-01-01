@@ -157,13 +157,14 @@ fn content_view_composes_the_react_structure_keys() {
         "content-view",
         "content-view-main",
         "content-view-panes",
-        "content-view-dialogs",
         "content-toolbar",
         "tab-strip-absent",
         "content-status-bar",
     ] {
         assert!(has_key(&rt, key), "composed key: {key}");
     }
+    // The current standalone content does not mount a second dead dialog host.
+    assert!(!has_key(&rt, "content-view-dialogs"));
     // No drawers are open: React renders only the main body.
     assert!(has_key(&rt, "content-view-drawers-absent"));
     assert!(!has_key(&rt, "content-view-detail"));

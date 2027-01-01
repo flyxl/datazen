@@ -122,17 +122,16 @@ fn progress_log_lines_render_verbatim() {
     assert!(has(&rt, "sql-file-status-log-1"));
 }
 
-/// The T223 slot must compose the real port, not the old structural stand-in.
+/// Guard the actual connection-owned SQL-file mount against restoring the
+/// former decorative ContentView slot. The real PG workspace journey also
+/// exercises confirmation, picker cancel, success and error read-back.
 #[test]
-fn slot_composes_the_real_port() {
-    let src = include_str!("../src/views/content_view_dialogs.rs");
-    assert!(src.contains("execute_sql_file_dialog("), "real port is called");
-    assert!(src.contains("ExecuteSqlFileVm"), "real VM is built");
-    // The old stand-in built a body string and passed Some("sql-file-status").
-    assert!(
-        !src.contains("Some(\"sql-file-status\")"),
-        "T223 stand-in must be removed"
-    );
+fn connection_owned_sql_file_workflow_mounts_the_real_port() {
+    let src = include_str!("../src/app/native_workspace_sql_file.rs");
+    assert!(src.contains("build_execute_sql_file_dialog(&run.vm"));
+    assert!(src.contains("ExecuteSqlFileHostPort"));
+    assert!(src.contains(".on_confirm_tx(choose)"));
+    assert!(src.contains(".on_cancel_tx(cancel_confirm)"));
 }
 
 /// A long, wrapping status message stays inside both windows in both palettes.

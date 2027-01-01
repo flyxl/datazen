@@ -1,5 +1,5 @@
 //! T286: CreateUserDialog port — two-step keys, validation, host actions and
-//! slot-mount geometry at both window sizes and both palettes.
+//! form geometry at both window sizes and both palettes.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -396,61 +396,21 @@ fn create_step_and_grant_step_fit_both_sizes_and_both_palettes() {
 }
 
 #[test]
-fn real_create_user_dialog_is_composed_into_the_content_view_slot() {
-    use datazen_ui::views::content_view_dialogs::{
-        build as build_slot, DialogAction, DialogConnectionCtx, DialogsVm,
-    };
-
-    #[derive(Clone)]
-    struct SlotProbe {
-        vm: DialogsVm,
-        actions: Rc<RefCell<Vec<DialogAction>>>,
-    }
-
-    fn slot_view(s: &SlotProbe, _cx: &mut Cx<SlotProbe>) -> El {
-        let mut layer = Vec::new();
-        let callback: Rc<dyn Fn(&mut SlotProbe, DialogAction)> =
-            Rc::new(move |state: &mut SlotProbe, action: DialogAction| {
-                state.actions.borrow_mut().push(action);
-            });
-        build_slot::<SlotProbe>(&s.vm, false, &mut layer, &callback);
-        col().w_full().h_full().children(layer)
-    }
-
-    let mut vm = DialogsVm {
-        conn_ctx: Some(DialogConnectionCtx {
-            db_session_id: "sess-1".to_owned(),
-            connection_id: "cfg-1".to_owned(),
-            connection_name: "Local".to_owned(),
-            database_type: "postgres".to_owned(),
-        }),
-        ..Default::default()
-    };
-    vm.create_user_open = true;
-    let mut rt = Runtime::new(
-        SlotProbe {
-            vm,
-            actions: Rc::new(RefCell::new(Vec::new())),
-        },
-        slot_view,
-        MIN,
-        Env {
-            system_dark: false,
-            scale: 1.0,
-        },
-    );
-    rt.frame(0.0);
-    assert!(
-        has_key(&rt, &format!("{ROOT}-username")),
-        "the real dialog's username field mounts in the slot"
-    );
+fn real_create_user_form_does_not_invent_a_created_user_on_confirm() {
+    let mut rt = runtime(Scene::new("  actual_user  ", "", false), MIN);
+    assert!(has_key(&rt, &format!("{ROOT}-username")));
     assert!(has_key(&rt, &format!("{ROOT}-confirm")));
     click(&mut rt, &format!("{ROOT}-confirm"));
-    assert!(rt
-        .state
-        .actions
-        .borrow()
-        .contains(&DialogAction::UserCreated));
+    assert_eq!(
+        rt.state.actions.borrow().as_slice(),
+        &[CreateUserAction::Create {
+            username: "actual_user".to_owned(),
+            password: String::new(),
+        }]
+    );
+    assert_eq!(rt.state.form.step, CreateUserStep::Create);
+    assert!(rt.state.form.created_username.is_empty());
+    assert!(!has_key(&rt, &format!("{ROOT}-skip")));
 }
 
 #[test]
