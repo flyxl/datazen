@@ -18,6 +18,7 @@ use super::column_mapping_row::TargetOption;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
+use crate::components::migration::recordset::commit_field;
 pub use crate::components::migration::recordset::{
     default_order, enable_recordset, format_limit, BoundName, RecordsetHost, TransferRecordset,
     TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
@@ -361,35 +362,29 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 .child(typography::compact(k, value).key(key).truncate());
         };
         let disabled = vm.disabled;
-        let change = self
-            .callbacks
-            .on_change
-            .clone()
-            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
         let primary_keys = vm.primary_keys.clone();
         let stored_values: Vec<String> = recordset
             .tuple_bound(name)
             .map(|bound| bound.values.clone())
             .unwrap_or_else(|| primary_keys.iter().map(|_| String::new()).collect());
-        let mut field = TextField::standard(key, edit)
+        let field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
-        let edit_for_key = Rc::clone(&edit_fn);
-        field = field.on_edit(move |s: &mut S| edit_for_key(s, index));
-        field = field.on_submit(move |s: &mut S, _tx: &mut Tx| {
-            if disabled {
-                return;
-            }
-            let mut values = stored_values.clone();
-            if index < values.len() {
-                values[index] = edit_fn(s, index).display().0.to_string();
-            } else {
-                values.push(edit_fn(s, index).display().0.to_string());
-            }
-            change(
-                s,
+        let field = commit_field(
+            field,
+            move |s| edit_fn(s, index),
+            &self.callbacks.on_change,
+            disabled,
+            move |edit| {
+                let mut values = stored_values.clone();
+                let value = edit.display().0.to_string();
+                if index < values.len() {
+                    values[index] = value;
+                } else {
+                    values.push(value);
+                }
                 Some(apply_tuple_bound_update(
                     &recordset,
                     &primary_keys,
@@ -398,9 +393,9 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                         values: Some(values),
                         inclusive: None,
                     },
-                )),
-            );
-        });
+                ))
+            },
+        );
         col().flex_width().child(field.build(self.dark))
     }
 
@@ -559,35 +554,27 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 .child(typography::compact(k, value).key(key).truncate());
         };
         let disabled = vm.disabled;
-        let change = self
-            .callbacks
-            .on_change
-            .clone()
-            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
-        let mut field = TextField::standard(key, edit)
+        let field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
             .placeholder(t("transfer.mapping.recordsetUnbounded"));
-        let edit_for_key = Rc::clone(&edit_fn);
-        field = field.on_edit(move |s: &mut S| edit_for_key(s));
-        field = field.on_submit(move |s: &mut S, _tx: &mut Tx| {
-            if disabled {
-                return;
-            }
-            let value = edit_fn(s).display().0.to_string();
-            change(
-                s,
+        let field = commit_field(
+            field,
+            move |s| edit_fn(s),
+            &self.callbacks.on_change,
+            disabled,
+            move |edit| {
                 Some(apply_bound_update(
                     &recordset,
                     name,
                     RecordsetBoundPatch {
-                        value: Some(value),
+                        value: Some(edit.display().0.to_string()),
                         inclusive: None,
                     },
-                )),
-            );
-        });
+                ))
+            },
+        );
         col().flex_width().child(field.build(self.dark))
     }
 
@@ -662,30 +649,25 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             );
             return row_el;
         };
-        let change = self
-            .callbacks
-            .on_change
-            .clone()
-            .unwrap_or_else(|| Rc::new(|_, _| {}));
         let recordset = recordset.clone();
-        let mut field = TextField::standard("data-transfer-recordset-limit", edit)
+        let field = TextField::standard("data-transfer-recordset-limit", edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled);
-        let edit_for_key = Rc::clone(&edit_fn);
-        field = field.on_edit(move |s: &mut S| edit_for_key(s));
-        field = field.on_submit(move |s: &mut S, _tx: &mut Tx| {
-            if disabled {
-                return;
-            }
-            let raw = edit_fn(s).display().0.to_string();
-            let mut next = recordset.clone();
-            RecordsetPatch {
-                limit: Some(parse_limit(&raw)),
-                ..RecordsetPatch::default()
-            }
-            .apply_to(&mut next);
-            change(s, Some(next));
-        });
+        let field = commit_field(
+            field,
+            move |s| edit_fn(s),
+            &self.callbacks.on_change,
+            disabled,
+            move |edit| {
+                let mut next = recordset.clone();
+                RecordsetPatch {
+                    limit: Some(parse_limit(edit.display().0.as_ref())),
+                    ..RecordsetPatch::default()
+                }
+                .apply_to(&mut next);
+                Some(next)
+            },
+        );
         row_el = row_el.child(col().w(128.0).child(field.build(self.dark)));
         row_el
     }

@@ -11,7 +11,7 @@ use crate::ui::prelude::*;
 use rune::TextEdit;
 
 use crate::components::migration::recordset::{
-    self, TransferRecordset, TransferRecordsetTupleBound,
+    self, commit_field, TransferRecordset, TransferRecordsetTupleBound,
 };
 pub use crate::components::migration::recordset::{BoundName, RecordsetHost};
 use crate::ui::select::Select;
@@ -38,14 +38,14 @@ pub struct SyncRecordsetEditorVm {
 /// The editor builder. `S` is the host state that owns the recordset, the
 /// input buffers ([`RecordsetHost`]), the limit-error flag, and the order
 /// select's open flag.
-pub struct SyncRecordsetEditor<S: 'static> {
+pub struct SyncRecordsetEditor<'a, S: 'static> {
     vm: SyncRecordsetEditorVm,
-    edits: Option<RecordsetHost>,
+    edits: Option<&'a RecordsetHost>,
     callbacks: Callbacks<S>,
 }
 
 crate::ui::callback_group! {
-    Callbacks<S> for SyncRecordsetEditor<S> {
+    Callbacks<S> for SyncRecordsetEditor<'_, S> {
         /// React `onChange`.
         on_change(&mut S, Option<TransferRecordset>);
         /// The host records the order select opening.
@@ -63,7 +63,7 @@ crate::ui::callback_group! {
     }
 }
 
-impl<S: 'static> SyncRecordsetEditor<S> {
+impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     pub fn new(vm: SyncRecordsetEditorVm) -> Self {
         Self {
             vm,
@@ -73,8 +73,8 @@ impl<S: 'static> SyncRecordsetEditor<S> {
     }
 
     /// Render the live drafts so cursor, focus and uncommitted text survive redraws.
-    pub fn draft_edits(mut self, edits: &RecordsetHost) -> Self {
-        self.edits = Some(edits.clone());
+    pub fn draft_edits(mut self, edits: &'a RecordsetHost) -> Self {
+        self.edits = Some(edits);
         self
     }
 
@@ -230,69 +230,49 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 BoundName::End => "end",
             }
         );
-        if let Some(bind) = &self.callbacks.bind_tuple {
-            let bind = bind.clone();
-            let on_change = self.callbacks.on_change.clone();
+        let initial = TextEdit::new(
+            bound
+                .and_then(|bound| bound.values.get(index))
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let bind = self.callbacks.bind_tuple.clone();
+        // Without a buffer binding render only the model value.
+        let edit = bind
+            .as_ref()
+            .and(self.edits)
+            .and_then(|edits| {
+                name.pick(&edits.tuple_start_edits, &edits.tuple_end_edits)
+                    .get(index)
+            })
+            .unwrap_or(&initial);
+        let field = TextField::standard(key, edit)
+            .min_width(144.0)
+            .grow()
+            .text_style(k.ty.text_xsmall)
+            .placeholder(t("sync.recordsetUnbounded"));
+        let field = if let Some(bind) = bind {
             let recordset = self.vm.recordset.clone();
             let primary_keys = self.vm.primary_keys.clone();
-            // The initial text: this component's current value (the host's
-            // buffer is the live one; a missing buffer renders the model's
-            // value as the stand-in, mirroring React's controlled text).
-            let placeholder = t("sync.recordsetUnbounded");
-            let initial = TextEdit::new(
-                bound
-                    .and_then(|bound| bound.values.get(index))
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-            let edit = self
-                .edits
-                .as_ref()
-                .and_then(|edits| {
-                    name.pick(&edits.tuple_start_edits, &edits.tuple_end_edits)
-                        .get(index)
-                })
-                .unwrap_or(&initial);
-            let field = TextField::standard(key.clone(), edit)
-                .min_width(144.0)
-                .grow()
-                .text_style(k.ty.text_xsmall)
-                .placeholder(placeholder)
-                .on_edit({
-                    let bind = bind.clone();
-                    move |s: &mut S| bind(s, name, index)
-                })
-                .on_submit(move |s: &mut S, _tx: &mut Tx| {
-                    let value = bind(s, name, index).text.clone();
-                    if let Some(on_change) = &on_change {
-                        let next = set_tuple_component(
-                            &primary_keys,
-                            recordset.as_ref(),
-                            name,
-                            index,
-                            &value,
-                        );
-                        on_change(s, Some(next));
-                    }
-                })
-                .build(dark);
-            return field;
-        }
-        // Without a buffer binding the row still shows the model's value.
-        TextField::standard(
-            key,
-            &TextEdit::new(
-                bound
-                    .and_then(|bound| bound.values.get(index))
-                    .cloned()
-                    .unwrap_or_default(),
-            ),
-        )
-        .min_width(144.0)
-        .grow()
-        .text_style(k.ty.text_xsmall)
-        .placeholder(t("sync.recordsetUnbounded"))
-        .build(dark)
+            commit_field(
+                field,
+                move |s| bind(s, name, index),
+                &self.callbacks.on_change,
+                false,
+                move |edit| {
+                    Some(set_tuple_component(
+                        &primary_keys,
+                        recordset.as_ref(),
+                        name,
+                        index,
+                        &edit.text,
+                    ))
+                },
+            )
+        } else {
+            field
+        };
+        field.build(dark)
     }
 
     /// The tuple inclusive row (a checkbox while the bound exists):
@@ -414,8 +394,6 @@ impl<S: 'static> SyncRecordsetEditor<S> {
             .gap(8.0)
             .child(k.muted_text(label, k.ty.text_xsmall).w(64.0));
         if let Some(bind) = bind {
-            let bind = bind;
-            let on_change = self.callbacks.on_change.clone();
             let recordset = self.vm.recordset.clone();
             let initial = TextEdit::new(bound.map(|b| b.value.clone()).unwrap_or_default());
             let edit = self.edits.as_ref().map_or(&initial, |edits| {
@@ -426,19 +404,15 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .min_width(144.0)
                 .grow()
                 .text_style(k.ty.text_xsmall)
-                .placeholder(t("sync.recordsetUnbounded"))
-                .on_edit({
-                    let bind = bind.clone();
-                    move |s: &mut S| bind(s)
-                })
-                .on_submit(move |s: &mut S, _tx: &mut Tx| {
-                    let value = bind(s).text.clone();
-                    if let Some(on_change) = &on_change {
-                        let next = set_bound_value(recordset.as_ref(), name, &value);
-                        on_change(s, Some(next));
-                    }
-                })
-                .build(dark);
+                .placeholder(t("sync.recordsetUnbounded"));
+            let field = commit_field(
+                field,
+                move |s| bind(s),
+                &self.callbacks.on_change,
+                false,
+                move |edit| Some(set_bound_value(recordset.as_ref(), name, &edit.text)),
+            )
+            .build(dark);
             row_el = row_el.child(field);
         }
         if bound.is_some() {
@@ -468,7 +442,6 @@ impl<S: 'static> SyncRecordsetEditor<S> {
         );
         if let Some(bind) = &self.callbacks.bind_limit {
             let bind = bind.clone();
-            let on_change = self.callbacks.on_change.clone();
             let recordset = self.vm.recordset.clone();
             let fallback = TextEdit::new(recordset::format_limit(limit));
             let edit = self
@@ -479,21 +452,18 @@ impl<S: 'static> SyncRecordsetEditor<S> {
                 .pad_x(8.0)
                 .width(144.0)
                 .text_style(k.ty.text_xsmall)
-                .placeholder(t("sync.recordsetUnbounded"))
-                .on_edit({
-                    let bind = bind.clone();
-                    move |s: &mut S| bind(s)
-                })
-                .on_submit(move |s: &mut S, _tx: &mut Tx| {
-                    let value = bind(s).text.clone();
-                    if let Some(on_change) = &on_change {
-                        let (next, invalid) = set_limit(recordset.as_ref(), &value);
-                        if !invalid {
-                            on_change(s, Some(next));
-                        }
-                    }
-                })
-                .build(dark);
+                .placeholder(t("sync.recordsetUnbounded"));
+            let field = commit_field(
+                field,
+                move |s| bind(s),
+                &self.callbacks.on_change,
+                false,
+                move |edit| {
+                    let (next, invalid) = set_limit(recordset.as_ref(), &edit.text);
+                    (!invalid).then_some(next)
+                },
+            )
+            .build(dark);
             row_el = row_el.child(field);
         }
         row_el

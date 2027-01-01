@@ -1,5 +1,28 @@
 //! State shared by the transfer and sync range editors.
+use crate::ui::field::TextField;
 use rune::TextEdit;
+use std::rc::Rc;
+
+type Change<S> = Rc<dyn Fn(&mut S, Option<TransferRecordset>)>;
+
+/// Commit only the addressed host-owned draft. Each editor retains its
+/// own read (raw vs display) and validation policy; None rejects the edit.
+pub(crate) fn commit_field<'a, S: 'static>(
+    field: TextField<'a>,
+    bind: impl for<'b> Fn(&'b mut S) -> &'b mut TextEdit + Clone + 'static,
+    change: &Option<Change<S>>,
+    disabled: bool,
+    next: impl Fn(&TextEdit) -> Option<TransferRecordset> + 'static,
+) -> TextField<'a> {
+    let change = change.clone();
+    field.on_edit(bind.clone()).on_submit(move |s: &mut S, _| {
+        if !disabled {
+            if let (Some(next), Some(change)) = (next(bind(s)), &change) {
+                change(s, Some(next));
+            }
+        }
+    })
+}
 
 /// React `TransferRecordsetBound` (`commands/transfer.ts:48-52`).
 ///

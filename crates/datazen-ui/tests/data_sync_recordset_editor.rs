@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use rune::{col, Cx, El, Env, Runtime, TextEdit};
+use rune::{col, Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::data_sync::recordset_editor::{
@@ -67,6 +67,7 @@ fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
             order_select_open: scene.order_open,
             limit_error: false,
         })
+        .draft_edits(&scene.host)
         .on_change(|s, next| {
             s.recordset = next.clone();
             s.host.resync(&next, &s.primary_keys.clone());
@@ -121,6 +122,128 @@ fn click<S>(rt: &mut Runtime<S>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
+}
+
+fn press<S>(rt: &mut Runtime<S>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+fn type_into<S>(rt: &mut Runtime<S>, key: &str, text: &str) {
+    click(rt, key);
+    rt.paste(text);
+    rt.settle_all();
+    rt.frame(0.0);
+}
+
+#[test]
+fn bound_and_limit_commits_keep_sync_whitespace_and_validation_policy() {
+    let mut rt = mount(
+        Scene {
+            primary_keys: keys(&["id"]),
+            recordset: recordset_with(Some("id"), None, None),
+            ..Scene::default()
+        },
+        (960.0, 640.0),
+    );
+    let start = "data-sync-recordset-start";
+    type_into(&mut rt, start, "  ");
+    assert!(rt.state.applied.is_empty());
+    assert_eq!(rt.state.host.start_edit.text, "  ");
+    rt.frame(0.0);
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.applied.len(), 1);
+    assert_eq!(
+        rt.state
+            .recordset
+            .as_ref()
+            .unwrap()
+            .start
+            .as_ref()
+            .unwrap()
+            .value,
+        "  "
+    );
+    let end = "data-sync-recordset-end";
+    type_into(&mut rt, end, "9007199254740993");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.applied.len(), 2);
+    assert_eq!(
+        rt.state
+            .recordset
+            .as_ref()
+            .unwrap()
+            .end
+            .as_ref()
+            .unwrap()
+            .value,
+        "9007199254740993"
+    );
+
+    let limit = "data-sync-recordset-limit";
+    type_into(&mut rt, limit, "42");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.applied.len(), 3);
+    assert_eq!(rt.state.recordset.as_ref().unwrap().limit, Some(42.0));
+    type_into(&mut rt, limit, "abc");
+    press(&mut rt, Key::Enter);
+    assert_eq!(
+        rt.state.applied.len(),
+        3,
+        "invalid Sync limit never commits"
+    );
+    assert_eq!(rt.state.recordset.as_ref().unwrap().limit, Some(42.0));
+    assert!(rt.state.host.limit_edit.text.contains("abc"));
+}
+
+#[test]
+fn tuple_enter_uses_only_the_addressed_buffer_and_preserves_stored_key_order() {
+    let mut rt = mount(
+        Scene {
+            primary_keys: keys(&["a", "b"]),
+            recordset: Some(TransferRecordset {
+                tuple_range: Some(TransferRecordsetTupleRange {
+                    columns: keys(&["a", "b"]),
+                    start: Some(TransferRecordsetTupleBound {
+                        values: vec!["X".to_owned(), "Y".to_owned()],
+                        inclusive: false,
+                    }),
+                    end: None,
+                }),
+                ..Default::default()
+            }),
+            ..Scene::default()
+        },
+        (960.0, 640.0),
+    );
+    let first = "data-sync-recordset-start-0";
+    let second = "data-sync-recordset-start-1";
+    type_into(&mut rt, first, "not-committed");
+    assert!(rt.state.host.tuple_start_edits[0]
+        .text
+        .contains("not-committed"));
+    type_into(&mut rt, second, "9007199254740993");
+    let second_value = rt.state.host.tuple_start_edits[1].text.clone();
+    assert!(second_value.contains("9007199254740993"));
+    assert!(rt.state.applied.is_empty());
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.applied.len(), 1);
+    let range = rt
+        .state
+        .recordset
+        .as_ref()
+        .unwrap()
+        .tuple_range
+        .as_ref()
+        .unwrap();
+    assert_eq!(range.columns, keys(&["a", "b"]));
+    let start = range.start.as_ref().unwrap();
+    assert_eq!(start.values, vec!["X".to_owned(), second_value]);
+    assert!(!start.inclusive);
+    assert!(range.end.is_none());
 }
 
 // ---- the pure chain ----
