@@ -279,10 +279,10 @@ pub use ai_types::{
 };
 pub use backup_progress::{
     append_progress_log, backup_progress_ratio, format_backup_progress, format_restore_progress,
-    BackupDumpPhase, BackupProgressPayload, ProgressLogPump, Translate, KEY_LOG_OMITTED,
-    KEY_PROGRESS_OBJECT, KEY_PROGRESS_PREPARING, KEY_PROGRESS_WRITING, KEY_RESTORE_PREPARING,
-    KEY_RESTORE_PROGRESS, KEY_RESTORE_SUCCESS, KEY_RESTORING, KEY_SUCCESS, MAX_PROGRESS_LOG_CHARS,
-    MAX_PROGRESS_LOG_LINES,
+    BackupDumpPhase, BackupProgress, BackupProgressPayload, BackupProgressPhase, ProgressLogPump,
+    Translate, KEY_LOG_OMITTED, KEY_PROGRESS_OBJECT, KEY_PROGRESS_PREPARING, KEY_PROGRESS_WRITING,
+    KEY_RESTORE_PREPARING, KEY_RESTORE_PROGRESS, KEY_RESTORE_SUCCESS, KEY_RESTORING, KEY_SUCCESS,
+    MAX_PROGRESS_LOG_CHARS, MAX_PROGRESS_LOG_LINES,
 };
 pub use base64::{base64_to_bytes, bytes_to_base64, Base64DecodeError};
 pub use chart_types::{
@@ -413,7 +413,7 @@ pub use import_data::{
     Utf8TextDecoder, XlsxBookReader, XlsxParseOptions, XlsxParseResult, XlsxWorkbook,
     IMPORT_ENCODINGS,
 };
-pub use job_state::JobState;
+pub use job_state::{JobState, ProgressSnapshot};
 pub use keyset_types::{
     CursorValue, KeysetUnavailableReason, OrderColumn, PagePagingInfo, PagingMode,
 };
@@ -931,61 +931,6 @@ pub struct NativeSelectLimit {
     pub effective_rows: Option<u32>,
 }
 
-/// React `BackupDumpPhase` (`lib/backupProgress.ts:3`):
-/// `'object' | 'writing' | 'done'`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum BackupProgressPhase {
-    #[default]
-    Object,
-    Writing,
-    Done,
-}
-
-/// Native backup progress uses unsigned counters from the host.
-pub type BackupProgress = backup_progress::BackupProgressValues<u64>;
-
-/// One job's progress, in one piece. The port hands these out when asked;
-/// the UI never streams.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProgressSnapshot {
-    pub job: u64,
-    /// "running", "completed", "failed" or "stopped".
-    pub status: String,
-    pub percent: u32,
-    pub log: Vec<String>,
-    pub backup_progress: Option<BackupProgress>,
-}
-
-/// Identity of the live source the backup picker was opened for.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeBackupSource {
-    pub connection_id: String,
-    pub database: String,
-    pub session_generation: u32,
-}
-
-/// Saved connection details displayed in the Backup and Restore windows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackupWindowProfile {
-    pub connection: ConnectionProfile,
-    pub database: Option<String>,
-    pub group: Option<String>,
-    pub pinned: bool,
-}
-
-/// The Backup window's own read-only connect result: the databases the
-/// connection offered, the chosen database, and the physical identity the
-/// backup job re-verifies before it writes. The session lives only in the
-/// window's state; no live SQL session is shared with the main window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackupWindowSession {
-    pub connection_id: String,
-    pub connection_name: String,
-    pub databases: Vec<String>,
-    pub database: String,
-    pub identity: String,
-}
-
 /// The exact worksheet attachment and verified database selected for SQL file execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceSqlFileTarget {
@@ -1389,7 +1334,7 @@ pub mod ports;
 /// through [`DesktopAdapter::poll_jobs`], so the UI's frame loop never
 /// blocks. The synchronous methods stay the in-memory world's path; adapters
 /// that answer every request quickly simply leave `begin_job` declined.
-pub use ports::DesktopAdapter;
+pub use ports::{BackupWindowProfile, BackupWindowSession, DesktopAdapter, NativeBackupSource};
 
 mod adapter_messages;
 pub use adapter_messages::{

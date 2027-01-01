@@ -1,5 +1,35 @@
 use super::*;
 
+/// Identity of the live source the backup picker was opened for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeBackupSource {
+    pub connection_id: String,
+    pub database: String,
+    pub session_generation: u32,
+}
+
+/// Saved connection details displayed in the Backup and Restore windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupWindowProfile {
+    pub connection: ConnectionProfile,
+    pub database: Option<String>,
+    pub group: Option<String>,
+    pub pinned: bool,
+}
+
+/// The Backup window's own read-only connect result: the databases the
+/// connection offered, the chosen database, and the physical identity the
+/// backup job re-verifies before it writes. The session lives only in the
+/// window's state; no live SQL session is shared with the main window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupWindowSession {
+    pub connection_id: String,
+    pub connection_name: String,
+    pub databases: Vec<String>,
+    pub database: String,
+    pub identity: String,
+}
+
 pub trait BackupPort: ConnectionPort {
     desktop_fallback! {
         None;
@@ -75,3 +105,6 @@ pub trait BackupPort: ConnectionPort {
 
     fn discard_backup_window_restore_input(&mut self) {}
 }
+
+#[cfg(test)]
+mod tests;

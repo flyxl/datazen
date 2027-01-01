@@ -26,7 +26,7 @@ mod workflow;
 
 pub use ai::AiPort;
 pub use application::ApplicationPort;
-pub use backup::BackupPort;
+pub use backup::{BackupPort, BackupWindowProfile, BackupWindowSession, NativeBackupSource};
 pub use connection::ConnectionPort;
 pub use dashboard::DashboardPort;
 pub use dashboard_editor::DashboardEditorPort;

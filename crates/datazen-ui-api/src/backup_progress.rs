@@ -13,7 +13,20 @@
 //! no-op kept only so the React call sites stay 1:1. The log bounds are the
 //! React ones verbatim — see [`MAX_PROGRESS_LOG_LINES`] and the in-file tests.
 
-pub use crate::BackupProgressPhase as BackupDumpPhase;
+/// React `BackupDumpPhase` (`lib/backupProgress.ts:3`):
+/// `'object' | 'writing' | 'done'`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BackupProgressPhase {
+    #[default]
+    Object,
+    Writing,
+    Done,
+}
+
+/// Native backup progress uses unsigned counters from the host.
+pub type BackupProgress = BackupProgressValues<u64>;
+
+pub use BackupProgressPhase as BackupDumpPhase;
 
 /// Host counters cover all of u64. The signed API also accepts negative
 /// values for unknown totals. Compare in i128 so neither loses precision.
