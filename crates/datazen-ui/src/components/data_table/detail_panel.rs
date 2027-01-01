@@ -459,6 +459,7 @@ pub struct DetailPanel<'a, S> {
     header_action: Option<El>,
     owned_fields: Option<Option<&'a [OwnedField<'a>]>>,
     search_epoch: Option<u64>,
+    query_search_scope: Option<String>,
     owned_row: Option<(u32, u64, u64)>,
     search_changed: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
     search_clear: Option<Rc<dyn Fn(&mut S, &mut Tx)>>,
@@ -489,6 +490,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             header_action: None,
             owned_fields: None,
             search_epoch: None,
+            query_search_scope: None,
             owned_row: None,
             search_changed: None,
             search_clear: None,
@@ -530,6 +532,13 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     ) -> Self {
         self.owned_fields = Some(row);
         self.search_epoch = Some(search_epoch);
+        self
+    }
+
+    /// Query results own a distinct input scope (editor, result, and epoch).
+    /// Keep the Table search keys and their lease checks unchanged.
+    pub(crate) fn query_search_scope(mut self, scope: String) -> Self {
+        self.query_search_scope = Some(scope);
         self
     }
 
@@ -732,6 +741,9 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
     }
 
     fn search_key(&self, control: &str) -> String {
+        if let Some(scope) = &self.query_search_scope {
+            return format!("query-detail-search-{control}-{scope}");
+        }
         let mut key = format!("detail-panel-search-{control}");
         if let Some(epoch) = self.search_epoch {
             key.push_str(&format!("-{epoch}"));

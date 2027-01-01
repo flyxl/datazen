@@ -21,6 +21,7 @@ mod native_column_presentation_save;
 mod native_column_presentation_snapshot;
 pub(crate) mod native_column_stats;
 pub(crate) mod native_export;
+pub(crate) mod query_detail;
 pub(crate) mod quick_filter;
 pub(crate) mod result_edit;
 pub(crate) mod table_toolbar;

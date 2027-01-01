@@ -402,6 +402,35 @@ impl DataGrid {
         }
     }
 
+    /// Query results' raw ordinal and original row are authoritative even
+    /// when the result grid is filtered. A missing cell or missing NULL
+    /// evidence for an empty string is not a fabricated value.
+    pub(super) fn query_detail_value(
+        &self,
+        original_row: usize,
+        raw: u32,
+    ) -> crate::components::data_table::detail_panel::OwnedValue<'_> {
+        use crate::components::data_table::detail_panel::OwnedValue;
+        let Some(value) = self
+            .source
+            .as_ref()
+            .and_then(|rows| rows.get(original_row))
+            .and_then(|row| row.get(raw as usize))
+        else {
+            return OwnedValue::Unavailable;
+        };
+        match self
+            .result_nulls
+            .get(original_row)
+            .and_then(|row| row.get(raw as usize))
+        {
+            Some(true) => OwnedValue::Null,
+            Some(false) => OwnedValue::Scalar(value),
+            None if !value.is_empty() => OwnedValue::Scalar(value),
+            None => OwnedValue::Unavailable,
+        }
+    }
+
     /// Only original bytes on a claimed selected row/visible raw column;
     /// no fallback to the grid's display conversion or clipboard channel.
     pub(super) fn detail_binary(&self, row: u32, revision: u64, raw: u32) -> Option<&[u8]> {

@@ -4,7 +4,7 @@ use rune::TextEdit;
 
 use super::QueryResultTab;
 use crate::{
-    components::data_table::data_export_dialog::DataExportVm,
+    components::data_table::{data_export_dialog::DataExportVm, detail_panel::DetailPanelState},
     data_grid::{DataGrid, FindQuery},
     types::ResultView,
 };
@@ -17,6 +17,21 @@ pub(crate) struct ResultFind {
     pub(crate) query: FindQuery,
     pub(crate) column_open: bool,
     pub(crate) operator_open: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct QueryDetail {
+    pub(crate) panel: DetailPanelState,
+    pub(crate) detached_input: DetailPanelState,
+    pub(crate) epoch: u64,
+}
+
+impl QueryDetail {
+    pub(crate) fn reset(&mut self) {
+        self.epoch = self.epoch.saturating_add(1);
+        self.panel = DetailPanelState::default();
+        self.detached_input = DetailPanelState::default();
+    }
 }
 
 /// The same state is mounted for the active editor or retained for a parked
@@ -34,6 +49,7 @@ pub struct QueryResultSession {
     pub(crate) export_dialog: Option<u32>,
     pub(crate) export_form: DataExportVm,
     pub(crate) edit_input: TextEdit,
+    pub(crate) detail: QueryDetail,
 }
 
 impl QueryResultSession {
@@ -61,6 +77,7 @@ impl QueryResultSession {
     pub(crate) fn dismiss_overlays(&mut self) {
         self.reset_find();
         self.export_dialog = None;
+        self.detail.reset();
     }
 
     pub(crate) fn park_selected_grid(&mut self) {

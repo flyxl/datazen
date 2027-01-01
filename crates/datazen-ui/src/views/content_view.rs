@@ -36,10 +36,6 @@ use rune::{row, El, KeyEvent, Tx};
 
 use crate::state_def::AppState;
 
-pub(crate) fn query_detail_applicable(state: &AppState) -> bool {
-    state.active == crate::types::Section::Workspace && super::workspace::query_selected(state)
-}
-
 /// Match React's window-level Space Details shortcut. The owning page root
 /// receives preview events from siblings such as the navigator splitter too;
 /// attaching this to ContentView alone misses those focused targets.
@@ -47,7 +43,7 @@ pub fn query_detail_key_preview(state: &mut AppState, event: &KeyEvent, tx: &mut
     if !matches!(&event.key, rune::Key::Text(value) if value == " ")
         || tx.key_repeat()
         || tx.text_focused()
-        || !query_detail_applicable(state)
+        || !crate::data_grid::query_detail::applicable(state)
         || tx.focus_within("query-code-editor")
         || tx.focus_within("content-toolbar")
         || tx.focus_within("tab-strip")
@@ -60,7 +56,7 @@ pub fn query_detail_key_preview(state: &mut AppState, event: &KeyEvent, tx: &mut
     {
         return false;
     }
-    state.query_detail_open = !state.query_detail_open;
+    crate::data_grid::query_detail::toggle(state, tx);
     true
 }
 
@@ -113,7 +109,8 @@ impl ContentViewVm {
         Self {
             has_active_panel,
             is_kv_panel: false,
-            detail_open: query_detail_applicable(state) && state.query_detail_open,
+            detail_open: crate::data_grid::query_detail::applicable(state)
+                && state.query_detail_open,
             ai_chat_open: false,
             detail_panel_applicable: has_active_panel,
             split_secondary: false,
@@ -210,7 +207,11 @@ pub fn build(
         main = main.child(detail);
     }
 
-    if vm.show_drawers() {
+    if vm.detail_open && vm.detail_panel_applicable && !vm.ai_chat_open {
+        main = main.child(crate::data_grid::query_detail::mount(state, dark, layer));
+    } else if vm.show_drawers() {
+        // Legacy standalone composition interface: the live AI route is
+        // separately owned, and from_host never supplies its old AI flag.
         // T245: the drawer host is the real `ContentViewDrawers` port. The VM
         // carries the two flags; every other input defaults (the host that owns
         // the panel store will fill it). The pinned drawer keys are preserved by
@@ -224,7 +225,7 @@ pub fn build(
             // flag as the gate so the old composition behavior is preserved.
             has_db_session: vm.ai_chat_open,
             panel_id: String::new(),
-            panel_kind: if query_detail_applicable(state) {
+            panel_kind: if crate::data_grid::query_detail::applicable(state) {
                 super::content_view_drawers::PanelKind::Query
             } else {
                 super::content_view_drawers::PanelKind::Other

@@ -259,6 +259,91 @@ class QueryResultsLayoutJourney:
             self.assertEqual(list(csv.reader(stream)), [[""], ["111"]])
         self.assertEqual(self.db.read_bytes(), before)
 
+    def test_query_details_uses_real_rows_ordinal_null_and_owned_search(self):
+        """Read-only SQLite result: details are not a label-only migration shell."""
+        fixture(self.store, self.db)
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text(
+            json.dumps({"ui": {"language": "en", "themeMode": THEME_MODE}}),
+            encoding="utf-8",
+        )
+        before = self.db.read_bytes()
+        first_sql = ("SELECT customer_name AS repeated, 'value-' || customer_name AS repeated, "
+                     "NULL AS nullable, '' AS empty_text FROM customers ORDER BY id")
+        second_sql = "SELECT 'other-only' AS other_col"
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            expected = db.execute(first_sql).fetchall()
+            self.assertEqual(expected[1], ("fixture-lin", "value-fixture-lin", None, ""))
+            self.assertEqual(db.execute(second_sql).fetchall(), [("other-only",)])
+        script = first_sql + ";\n" + second_sql + ";"
+        prefix = [
+            *query_steps(script)[:-2],
+            {"t": 4.8, "type": "paste", "text": script},
+            tap(6.0, "sql-run-script"),
+            tap(8.0, "query-result-tab-1"),
+            tap(9.4, "result-find-toggle"),
+            {"t": 10.1, "type": "paste", "text": expected[1][0]},
+            tap(11.4, "result-cell-0-0"),
+            tap(12.5, "content-toolbar-detail-toggle"),
+        ]
+        opened = self.replay(prefix, until=13.6, size="1440x900")
+        self.expect_rendered(opened, key="result-find-count", text="1 of 2 rows")
+        self.expect_rendered(opened, key="content-view-detail")
+        self.expect_rendered(opened, key="detail-owned-field-0-name", text="repeated")
+        self.expect_rendered(opened, key="detail-owned-field-1-name", text="repeated")
+        self.expect_rendered(opened, key="detail-owned-field-0-scalar", text=expected[1][0])
+        self.expect_rendered(opened, key="detail-owned-field-1-scalar", text=expected[1][1])
+        self.expect_rendered(opened, key="detail-owned-field-2-null", text="NULL")
+        self.expect_rendered(opened, key="detail-owned-field-3-name", text="empty_text")
+        empty = [node for node in opened["elements"]
+                 if node.get("key") == "detail-owned-field-3-scalar" and not node.get("exiting")]
+        self.assertEqual(len(empty), 1)
+        self.assertEqual(empty[0].get("text") or "", "")
+        self.assertFalse(visible(opened, key="detail-owned-field-3-null"))
+        self.assertFalse(visible(opened, key="detail-owned-field-3-unavailable"))
+        self.assertFalse(visible(opened, text=expected[0][0], within="content-view-detail"))
+        self.assertFalse(visible(opened, text="other-only", within="content-view-detail"))
+        input_key = next(n["key"] for n in opened["elements"]
+                         if (n.get("key") or "").startswith("query-detail-search-input-")
+                         and not n.get("exiting"))
+        clear_key = input_key.replace("-input-", "-clear-", 1)
+        actions = [
+            *prefix, tap(14.3, input_key),
+            {"t": 15.0, "type": "paste", "text": "nullable"},
+            tap(17.1, clear_key),
+            tap(19.0, "content-view-detail-close"),
+            tap(21.0, "content-toolbar-detail-toggle"),
+            tap(22.3, "query-result-tab-2"),
+            tap(23.5, "result-cell-0-0"),
+        ]
+        final = self.replay(actions, until=25.0, size="1440x900",
+                            checkpoints=(16.0, 18.0, 20.0))
+        filtered, cleared, closed = [
+            json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in range(3)
+        ]
+        self.expect_rendered(filtered, key=input_key, text="nullable")
+        self.expect_rendered(filtered, key="detail-owned-field-2-null", text="NULL")
+        self.assertFalse(visible(filtered, key="detail-owned-field-0-name"))
+        self.assertFalse(visible(filtered, key="detail-owned-field-1-name"))
+        self.expect_rendered(cleared, key="detail-owned-field-1-scalar", text=expected[1][1])
+        self.assertTrue(any(n.get("key") == input_key and n.get("focused")
+                            for n in cleared["elements"]))
+        self.assertFalse(visible(closed, key="content-view-detail"))
+        self.assertTrue(any(n.get("key") == "content-toolbar-detail-toggle" and n.get("focused")
+                            for n in closed["elements"]))
+        self.expect_rendered(final, key="detail-owned-field-0-name", text="other_col")
+        self.expect_rendered(final, key="detail-owned-field-0-scalar", text="other-only")
+        self.assertFalse(visible(final, text=expected[1][0], within="content-view-detail"))
+        self.assertFalse(visible(final, text="nullable", within="content-view-detail"))
+        self.assertFalse(visible(final, key=input_key))
+        self.assertFalse(any("quick-look" in (n.get("key") or "")
+                             or "field-editor" in (n.get("key") or "")
+                             for n in final["elements"]
+                             if "content-view-detail" in n.get("path", "") and not n.get("exiting")))
+        self.assertEqual(self.db.read_bytes(), before)
+
     def test_query_result_export_json_preserves_result_types(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text('{"ui":{"language":"en"}}', encoding="utf-8")

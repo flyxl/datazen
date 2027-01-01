@@ -417,6 +417,7 @@ impl QueryResultSession {
     }
 
     fn install_page(&mut self, page: TablePage) {
+        self.detail.reset();
         let mut grid = DataGrid::new();
         grid.load_page_owned(page);
         grid.set_editable(false);

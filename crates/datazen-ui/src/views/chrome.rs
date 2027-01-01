@@ -213,11 +213,11 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         show_ai: show_new_query,
         ai_chat_open: state.ai_chat_open,
         detail_panel_applicable: crate::data_grid::detail::available(state)
-            || crate::views::content_view::query_detail_applicable(state),
+            || crate::data_grid::query_detail::applicable(state),
         detail_open: if crate::data_grid::detail::available(state) {
             crate::data_grid::detail::is_open(state)
         } else {
-            crate::views::content_view::query_detail_applicable(state) && state.query_detail_open
+            crate::data_grid::query_detail::applicable(state) && state.query_detail_open
         },
         new_query_label,
         new_query_aria,
@@ -254,10 +254,8 @@ pub fn content_toolbar(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     }
     if let Some(toggle) = crate::data_grid::detail::toggle_for(state) {
         toolbar = toolbar.on_detail_tx(toggle);
-    } else if crate::views::content_view::query_detail_applicable(state) {
-        toolbar = toolbar.on_detail(|state: &mut AppState| {
-            state.query_detail_open = !state.query_detail_open;
-        });
+    } else if crate::data_grid::query_detail::applicable(state) {
+        toolbar = toolbar.on_detail_tx(crate::data_grid::query_detail::toggle);
     }
     toolbar
         .build(theme)
@@ -688,7 +686,7 @@ pub(super) fn content_status_bar_with_live_table_paint(
     let close = state.can_hint_query_close_when_focused()
         || crate::data_grid::can_hint_table_close_when_focused(state);
     let details = crate::data_grid::detail::can_hint_space_when_focused(state)
-        || crate::views::content_view::query_detail_applicable(state);
+        || crate::data_grid::query_detail::applicable(state);
     let canonical = vm.shortcuts_text_for_capabilities(new_query.as_deref(), true, true);
     vm.shortcuts_override =
         Some(vm.shortcuts_text_for_capabilities(new_query.as_deref(), close, details));

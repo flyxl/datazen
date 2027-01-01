@@ -758,6 +758,7 @@ pub fn app_poll(state: &mut AppState, now: f64, tx: &mut Tx) -> bool {
     }
     dirty |= crate::views::installed_language_packs_live::poll_removal_hint(state, tx);
     dirty |= crate::data_grid::detail::poll(state, tx);
+    dirty |= crate::data_grid::query_detail::poll(state, tx);
     dirty |= crate::data_grid::freeze::retire_stale_menu(state);
     dirty |= crate::data_grid::date_picker::retire_stale(state);
     dirty |= crate::data_grid::binary_load::retire_stale(state);
