@@ -910,7 +910,7 @@ fn open_toolbar_favorite(
 }
 
 fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
-    let snippets = state.host_snippets();
+    let snippets = state.host_snippets_snapshot();
     let mut panel = crate::ui::layout::stack("query-snippets-panel", 4.0);
     if snippets.is_empty() {
         panel = panel.child(
@@ -918,9 +918,8 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
         );
         return panel;
     }
-    for (index, snippet) in snippets.into_iter().enumerate() {
-        let sql = snippet.sql;
-        let name = snippet.name;
+    for (index, snippet) in snippets.iter().enumerate() {
+        let selected = std::sync::Arc::clone(&snippets);
         panel = panel.child(
             crate::ui::layout::full_row(format!("query-snippet-{index}"))
                 .h(24.0)
@@ -928,8 +927,8 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
                 .center_y()
                 .radius(6.0)
                 .fill(theme.bg)
-                .child(typography::label(theme, name))
-                .on_press(move |s: &mut AppState| s.insert_snippet_sql(&sql)),
+                .child(typography::label(theme, snippet.name.clone()))
+                .on_press(move |s: &mut AppState| s.insert_snippet_sql(&selected[index].sql)),
         );
     }
     panel

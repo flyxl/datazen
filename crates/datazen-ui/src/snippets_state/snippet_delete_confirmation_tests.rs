@@ -102,6 +102,9 @@ fn async_editor_snippets_keep_stale_draft_and_drain_away_return_without_apply() 
         result: Ok(Outcome::Refreshed(vec![replacement.clone()])),
     });
     assert!(state.poll_native_legacy_snippets());
+    let shared = state.native_editor_snippets();
+    assert!(Arc::ptr_eq(&shared, &state.native_editor_snippets()));
+    assert_eq!(shared.as_slice(), std::slice::from_ref(&replacement));
     assert_eq!(
         state.native_snippet_add.edit_target.as_ref(),
         Some(&original)
@@ -151,6 +154,11 @@ fn async_editor_snippets_keep_stale_draft_and_drain_away_return_without_apply() 
         state.native_snippet_add.legacy.inventory.is_none(),
         "away-and-return must not publish a previous editor owner's reply"
     );
+    assert_eq!(
+        shared[0].sql, "peer changed it",
+        "an existing view remains immutable"
+    );
+    assert!(!Arc::ptr_eq(&shared, &state.native_editor_snippets()));
 }
 
 #[test]

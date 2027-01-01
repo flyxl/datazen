@@ -4,6 +4,7 @@ use crate::state_def::AppState;
 use crate::types::Section;
 use datazen_ui_api::{WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{El, TextEdit};
+use std::sync::Arc;
 
 use crate::hooks::confirm_dialog::{ConfirmDialogHost, ConfirmDialogState, ConfirmOptionsVm};
 use crate::{i18n::t, ui::confirm_dialog::ConfirmKind};
@@ -38,7 +39,7 @@ pub(crate) struct NativeSnippetAdd {
 struct LegacyUi {
     serial: u64,
     pending: Option<LegacyPending>,
-    inventory: Option<Vec<Snippet>>,
+    inventory: Option<Arc<Vec<Snippet>>>,
     list_recovery: bool,
 }
 
@@ -77,18 +78,18 @@ impl AppState {
 
     /// Same host authority as the owned compatibility path, without copying
     /// every SQL string when the real owner already publishes a snapshot.
-    pub(crate) fn host_snippets_snapshot(&self) -> std::sync::Arc<Vec<Snippet>> {
+    pub(crate) fn host_snippets_snapshot(&self) -> Arc<Vec<Snippet>> {
         self.desktop
             .snippets_snapshot()
-            .unwrap_or_else(|_| std::sync::Arc::new(self.workspace.snippets()))
+            .unwrap_or_else(|_| Arc::new(self.workspace.snippets()))
     }
 
-    pub(crate) fn native_editor_snippets(&self) -> Vec<Snippet> {
+    pub(crate) fn native_editor_snippets(&self) -> Arc<Vec<Snippet>> {
         self.native_snippet_add
             .legacy
             .inventory
             .clone()
-            .unwrap_or_else(|| self.host_snippets())
+            .unwrap_or_else(|| self.host_snippets_snapshot())
     }
 
     pub(crate) fn supports_async_snippets(&self) -> bool {
@@ -208,12 +209,12 @@ impl AppState {
         }
         match (pending.intent, delivery.result) {
             (LegacyIntent::RefreshList, Ok(Outcome::Refreshed(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(inventory);
+                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
                 self.native_snippet_add.legacy.list_recovery = false;
                 self.snippet_error = None;
             }
             (LegacyIntent::RefreshDraft, Ok(Outcome::Refreshed(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(inventory);
+                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
                 // Reload the list, never change a reviewed row's expected
                 // snapshot or overwrite the user's unsaved editor text.
                 let stale = self
@@ -233,11 +234,11 @@ impl AppState {
                 Ok(Outcome::Applied(inventory) | Outcome::Unchanged(inventory)),
             ) => {
                 self.retire_native_snippet_add();
-                self.native_snippet_add.legacy.inventory = Some(inventory);
+                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
                 self.snippet_error = None;
             }
             (LegacyIntent::Delete, Ok(Outcome::Applied(inventory))) => {
-                self.native_snippet_add.legacy.inventory = Some(inventory);
+                self.native_snippet_add.legacy.inventory = Some(Arc::new(inventory));
                 self.native_snippet_add.legacy.list_recovery = false;
                 self.snippet_error = None;
             }
@@ -267,18 +268,16 @@ impl AppState {
     }
 
     fn is_current_snippet_edit(&self, target: &datazen_ui_api::Snippet) -> bool {
-        let mut matches = self
-            .native_editor_snippets()
-            .into_iter()
-            .filter(|row| row.name == target.name);
-        matches.next().as_ref() == Some(target) && matches.next().is_none()
+        let inventory = self.native_editor_snippets();
+        let mut matches = inventory.iter().filter(|row| row.name == target.name);
+        matches.next() == Some(target) && matches.next().is_none()
     }
 
     fn is_current_snippet_delete(&self, target: &Snippet) -> bool {
         if self.supports_async_snippets() {
             self.is_current_snippet_edit(target)
         } else {
-            self.host_snippets().contains(target)
+            self.host_snippets_snapshot().contains(target)
         }
     }
 

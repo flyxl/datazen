@@ -3,6 +3,7 @@ use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
 use rune::text_input;
 use rune_kit::Placement;
+use std::sync::Arc;
 
 use crate::icons::{ICON_CODE_2, ICON_PENCIL, ICON_PLUS, ICON_TRASH};
 use crate::state_def::AppState;
@@ -19,10 +20,16 @@ const CAPTION: TextStyle = crate::ui::typography::SMALL;
 
 pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
     let add = t("query.snippets.add");
-    let mut saved = state.native_editor_snippets();
-    if state.library_snippets() {
-        saved.retain(|snippet| state.library_matches(&snippet.name, &snippet.sql));
-    }
+    let inventory = state.native_editor_snippets();
+    let library = state.library_snippets();
+    // Filter once by original index. Display keys retain the existing visual
+    // order; action callbacks borrow the exact original row for their epoch.
+    let saved: Vec<_> = inventory
+        .iter()
+        .enumerate()
+        .filter(|(_, snippet)| !library || state.library_matches(&snippet.name, &snippet.sql))
+        .map(|(index, _)| index)
+        .collect();
     let busy = state.native_snippets_busy();
     let epoch = state.native_snippet_add.epoch;
     let refresh = t("settings.nativeSnippet.refresh");
@@ -108,10 +115,9 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             k.radius.sm,
             k.c.surface_base,
         );
-        for (index, snippet) in saved.into_iter().enumerate() {
+        for (index, original) in saved.into_iter().enumerate() {
             list.push_if(index != 0, || col().w_full().h(1.0).fill(k.c.border_base));
-            let edit_target = snippet.clone();
-            let delete_target = snippet.clone();
+            let snippet = &inventory[original];
             let edit = t("query.snippets.edit");
             let delete = t("common.delete");
             let summary = snippet.sql.replace('\n', " ");
@@ -123,9 +129,10 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             let edit_button = if busy {
                 edit_button.disabled(true)
             } else {
+                let selected = Arc::clone(&inventory);
                 let open = move |s: &mut AppState, _: &mut rune::Tx| {
                     if s.native_snippet_add.epoch == epoch {
-                        s.open_native_snippet_edit(&edit_target);
+                        s.open_native_snippet_edit(&selected[original]);
                     }
                 };
                 on_activate(edit_button, format!("snippet-edit-{index}"), open)
@@ -138,9 +145,10 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
             let delete_button = if busy {
                 delete_button.disabled(true)
             } else {
+                let selected = Arc::clone(&inventory);
                 delete_button.on_press(move |s: &mut AppState| {
                     if s.native_snippet_add.epoch == epoch {
-                        s.request_snippet_delete(&delete_target);
+                        s.request_snippet_delete(&selected[original]);
                     }
                 })
             };
@@ -176,15 +184,15 @@ pub(in crate::views) fn section(state: &AppState, k: &Kit) -> El {
                     .fit_width()
                     .truncate(),
             );
-            if state.library_snippets()
+            if library
                 && state
                     .query_editor_viewport()
                     .is_some_and(|v| v.owns_current_query(state))
             {
-                let sql = snippet.sql.clone();
+                let selected = Arc::clone(&inventory);
                 let key = format!("snippet-insert-{index}");
                 let insert = move |s: &mut AppState, tx: &mut rune::Tx| {
-                    if s.library_snippets() && s.insert_in_query(&sql) {
+                    if s.library_snippets() && s.insert_in_query(&selected[original].sql) {
                         tx.focus(crate::sql_editor::QUERY_EDITOR, false);
                     }
                 };

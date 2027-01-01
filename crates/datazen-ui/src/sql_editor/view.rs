@@ -34,10 +34,8 @@ fn expand_saved_snippet(state: &mut crate::AppState) -> bool {
     {
         return false;
     }
-    let mut entries = state
-        .native_editor_snippets()
-        .into_iter()
-        .filter(|s| s.name == name);
+    let snippets = state.native_editor_snippets();
+    let mut entries = snippets.iter().filter(|s| s.name == name);
     let Some(entry) = entries.next() else {
         return false;
     };

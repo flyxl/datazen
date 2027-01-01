@@ -1,6 +1,6 @@
 use super::*;
 use crate::views::workspace::query_favorite_ui::{self, FavoriteRow, Rows};
-use std::borrow::Cow;
+use std::{borrow::Cow, sync::Arc};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
@@ -376,15 +376,17 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
     } else if all {
         let mut result = list(dark);
         let mut hits = 0;
-        for entry in state
-            .native_editor_snippets()
-            .into_iter()
-            .filter(|v| state.library_matches(&v.name, &v.sql))
+        let inventory = state.native_editor_snippets();
+        for (index, entry) in inventory
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| state.library_matches(&v.name, &v.sql))
         {
+            let selected = Arc::clone(&inventory);
             result = result.child(item(
                 format!("hub-snippet-{hits}"),
                 &ICON_CODE,
-                entry.name,
+                entry.name.clone(),
                 t("query.snippets"),
                 false,
                 dark,
@@ -392,7 +394,7 @@ pub(in crate::views) fn search_panel(state: &AppState, dark: bool) -> El {
                     if !s.sql_search_open() {
                         return;
                     }
-                    if s.insert_in_query(&entry.sql) {
+                    if s.insert_in_query(&selected[index].sql) {
                         tx.focus(crate::sql_editor::QUERY_EDITOR, false);
                     } else {
                         s.hub.source = Source::Snippets;
