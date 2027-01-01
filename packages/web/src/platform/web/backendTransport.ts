@@ -110,10 +110,18 @@ function readCsrfCookie(): string | null {
  * `CapabilityUnsupported`（kind `capability`，与 `unsupportedMethods` 声明
  * 同口径，guard 层先行拦截，此处兜底）。
  */
-export interface RuneWorkflowReads {
-  inventory(): Promise<Uint8Array>;
-  history(): Promise<Uint8Array>;
-  report(historyId: string, workflowId: string): Promise<Uint8Array>;
+export interface RuneReadPorts {
+  workflows: {
+    inventory(): Promise<Uint8Array>;
+    history(): Promise<Uint8Array>;
+    report(historyId: string, workflowId: string): Promise<Uint8Array>;
+  };
+  dashboards: {
+    inventory(): Promise<Uint8Array>;
+    board(dashboardId: string): Promise<Uint8Array>;
+    latestIndex(dashboardId: string, widgetId: string): Promise<Uint8Array>;
+    report(dashboardId: string, widgetId: string, runId: string): Promise<Uint8Array>;
+  };
 }
 
 export interface WebBackendTransport extends BackendTransport {
@@ -122,7 +130,20 @@ export interface WebBackendTransport extends BackendTransport {
   /** Bind a preference port to this mounted page's authenticated login. */
   bindLanguagePreference(identity: LanguageLogin): LanguagePreferencePort;
   /** Capture the current signed login before the boot identity request. */
-  bindWorkflowReads(): RuneWorkflowReads;
+  bindRuneReads(): RuneReadPorts;
+}
+
+// Both the legacy typed client and login-bound raw Rune reads must use the
+// same existing route templates, ID encoding and query construction.
+function routePath(route: RouteSpec, payload: unknown): string {
+  const pathId = route.pathId?.(payload);
+  const path =
+    route.buildPath !== undefined
+      ? route.buildPath(payload)
+      : pathId === undefined
+        ? route.pathTemplate
+        : route.pathTemplate.replace('{id}', pathId);
+  return path + (route.query?.(payload) ?? '');
 }
 
 export function createWebBackendTransport(options: WebTransportOptions = {}): WebBackendTransport {
@@ -270,8 +291,10 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
       };
     },
 
-    bindWorkflowReads() {
-      const requireCurrentLogin = bindLogin('The signed-in identity changed. Reload before viewing workflows.');
+    bindRuneReads() {
+      // One capture for both domains, before the mounted page's identity
+      // request. A different login cannot refresh either domain's proof.
+      const requireCurrentLogin = bindLogin('The signed-in identity changed. Reload before viewing saved data.');
       const read = async (path: string, method: string): Promise<Uint8Array> => {
         const token = requireCurrentLogin();
         const response = await send('GET', `${baseUrl}${path}`, undefined, method, token);
@@ -279,17 +302,39 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         if (!response.ok) throw await rejectionOf(response, method);
         const bytes = new Uint8Array(await response.arrayBuffer());
         requireCurrentLogin();
-        return bytes; // one Rust decode; no JS parsing, stringification or UTF-16 result copy.
+        return bytes;
+      };
+      const route = (method: 'listWorkflows' | 'listWorkflowRuns' | 'listDashboards' | 'getDashboard' | 'listWidgetRuns' | 'getWidgetRun', payload: unknown) =>
+        read(routePath(HTTP_ROUTES[method]!, payload), method);
+      const requireDashboard = (...ids: string[]) => {
+        if (ids.some(id => !id)) throw new ApiError('InvalidArgument', 'The exact dashboard and requested widget or run are required.');
       };
       return {
-        inventory: () => read(HTTP_ROUTES.listWorkflows!.pathTemplate, 'listWorkflows'),
-        history: () => read(HTTP_ROUTES.listWorkflowRuns!.pathTemplate, 'listWorkflowRuns'),
-        report: (historyId, workflowId) => {
-          if (!historyId || !workflowId) {
-            return Promise.reject(new ApiError('InvalidArgument', 'The recorded workflow and run are required.'));
-          }
-          const query = new URLSearchParams({ historyId, workflowId });
-          return read(`/workflow-run-report?${query}`, 'getWorkflowReport');
+        workflows: {
+          inventory: () => route('listWorkflows', {}),
+          history: () => route('listWorkflowRuns', {}),
+          report: async (historyId, workflowId) => {
+            if (!historyId || !workflowId) {
+              throw new ApiError('InvalidArgument', 'The recorded workflow and run are required.');
+            }
+            const query = new URLSearchParams({ historyId, workflowId });
+            return read(`/workflow-run-report?${query}`, 'getWorkflowReport');
+          },
+        },
+        dashboards: {
+          inventory: () => route('listDashboards', {}),
+          board: async dashboardId => {
+            requireDashboard(dashboardId);
+            return route('getDashboard', { id: dashboardId });
+          },
+          latestIndex: async (dashboardId, widgetId) => {
+            requireDashboard(dashboardId, widgetId);
+            return route('listWidgetRuns', { dashboardId, widgetId, limit: 1 });
+          },
+          report: async (dashboardId, widgetId, runId) => {
+            requireDashboard(dashboardId, widgetId, runId);
+            return route('getWidgetRun', { dashboardId, widgetId, runId });
+          },
         },
       };
     },
@@ -321,20 +366,11 @@ export function createWebBackendTransport(options: WebTransportOptions = {}): We
         );
       }
 
-      const pathId = route.pathId?.(payload);
-      // buildPath（多段资源 id 的复合路径）优先于单 {id} 插值；两者都缺席
-      // 时模板即字面路径（无参读面）。
-      const path =
-        route.buildPath !== undefined
-          ? route.buildPath(payload)
-          : pathId === undefined
-            ? route.pathTemplate
-            : route.pathTemplate.replace('{id}', pathId);
-      const query = route.query?.(payload) ?? '';
+      const path = routePath(route, payload);
       const body = route.body === undefined ? payload : route.body(payload);
       const response = await send(
         route.httpMethod,
-        `${baseUrl}${path}${query}`,
+        `${baseUrl}${path}`,
         JSON.stringify(body),
         String(method),
       );

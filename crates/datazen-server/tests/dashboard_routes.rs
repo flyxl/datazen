@@ -55,6 +55,10 @@ fn register_login(
         .expect("policy")
         .create_membership(org, principal, Role::OrgMember, &format!("idp:{principal}"))
         .expect("membership");
+    create_login(store, org, principal, session_id)
+}
+
+fn create_login(store: &Arc<AdminStore>, org: &str, principal: &str, session_id: &str) -> Account {
     LoginSessions::new(store.clone())
         .create(NewLoginSession {
             organization_id: org.to_owned(),
@@ -123,6 +127,7 @@ fn idem(tag: &str) -> String {
 struct WireFixture {
     app: axum::Router,
     primary: Account,
+    replacement: Account,
     peer: Account,
     other_org: Account,
     connection_id: String,
@@ -244,6 +249,7 @@ async fn wired_fixture() -> WireFixture {
     store.migrate().expect("migrations");
 
     let primary = register_login(&store, "org-1", "user-1", "sess-dash-primary");
+    let replacement = create_login(&store, "org-1", "user-1", "sess-dash-replacement");
     let peer = register_login(&store, "org-1", "user-1b", "sess-dash-peer");
     let other_org = register_login(&store, "org-2", "user-2", "sess-dash-other");
 
@@ -488,6 +494,7 @@ async fn wired_fixture() -> WireFixture {
     WireFixture {
         app,
         primary,
+        replacement,
         peer,
         other_org,
         connection_id,
@@ -1050,6 +1057,110 @@ async fn same_organization_dashboard_run_scope_is_exact_before_limit() {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(!body.to_string().contains("A_RETAINED"));
+    }
+}
+
+#[tokio::test]
+async fn rune_dashboard_reads_keep_the_actual_login_and_legacy_get_contract() {
+    use datazen::dashboard::{
+        runs::write_run,
+        types::{MonitorSettings, WidgetRun, WidgetRunStatus},
+    };
+    use datazen::shared::{id::OrganizationId, scope::OrganizationScope};
+
+    let fx = wired_fixture().await;
+    put_workflow(
+        &fx.app,
+        &fx.primary,
+        "read-flow",
+        query_workflow_json("read-flow", &fx.connection_id),
+    )
+    .await;
+    put_dashboard(
+        &fx.app,
+        &fx.primary,
+        dashboard_json("saved-board", "read-flow"),
+    )
+    .await;
+    let timestamp = now_rfc3339();
+    write_run(
+        &OrganizationScope::new(OrganizationId::new("org-1")),
+        &fx.runs,
+        &WidgetRun {
+            id: "recorded".into(),
+            dashboard_id: "saved-board".into(),
+            widget_id: "w1".into(),
+            workflow_id: "read-flow".into(),
+            started_at: timestamp.clone(),
+            finished_at: timestamp,
+            status: WidgetRunStatus::Ok,
+            error: None,
+            row_count: 1,
+            columns: vec!["exact".into()],
+            rows: vec![vec![serde_json::json!(i64::MAX)]],
+            alert_fired: None,
+            alert_value: None,
+        },
+        &MonitorSettings::default(),
+    )
+    .unwrap();
+    for path in [
+        "/api/v1/dashboards",
+        "/api/v1/dashboards/saved-board",
+        "/api/v1/dashboards/saved-board/widgets/w1/runs?limit=1",
+        "/api/v1/dashboards/saved-board/widgets/w1/runs/recorded",
+    ] {
+        let (status, legacy) = call(&fx.app, "GET", path, &fx.primary.cookie, None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, pinned) = call(
+            &fx.app,
+            "GET",
+            path,
+            &fx.primary.cookie,
+            Some(&fx.primary.csrf),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(pinned, legacy);
+        let (status, new_legacy) =
+            call(&fx.app, "GET", path, &fx.replacement.cookie, None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(new_legacy, legacy);
+        let (status, wrong) = call(
+            &fx.app,
+            "GET",
+            path,
+            &fx.replacement.cookie,
+            Some(&fx.primary.csrf),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!wrong.to_string().contains("recorded"));
+        let (status, fresh) = call(
+            &fx.app,
+            "GET",
+            path,
+            &fx.replacement.cookie,
+            Some(&fx.replacement.csrf),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(fresh, legacy);
+        let (status, _) = call(
+            &fx.app,
+            "GET",
+            path,
+            &fx.other_org.cookie,
+            Some(&fx.other_org.csrf),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = call(&fx.app, "GET", path, "", None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 }
 

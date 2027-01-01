@@ -48,14 +48,15 @@ pub(crate) async fn guard(
 ) -> Response {
     let path = req.uri().path().to_owned();
     let method = req.method().clone();
-    // Rune's mounted inventory/history opt into the same login proof.
-    // Legacy list GETs without this header retain their read contract. The
-    // dedicated report-only read has no legacy clients and requires proof.
-    let pinned_workflow_read = method == Method::GET
+    // Mounted Rune reads opt into the current login proof. Existing
+    // unpinned GETs retain their read contract. The report-only Workflow
+    // endpoint has no legacy client and always requires proof.
+    let pinned_read = method == Method::GET
         && (path == "/api/v1/workflow-run-report"
-            || (matches!(path.as_str(), "/api/v1/workflows" | "/api/v1/workflow-runs")
-                && req.headers().contains_key(CSRF_HEADER)));
-    if !under_api(&path) || auth_exempt(&path) || (is_safe(&method) && !pinned_workflow_read) {
+            || (req.headers().contains_key(CSRF_HEADER)
+                && (matches!(path.as_str(), "/api/v1/workflows" | "/api/v1/workflow-runs")
+                    || dashboard_read_path(&path))));
+    if !under_api(&path) || auth_exempt(&path) || (is_safe(&method) && !pinned_read) {
         return next.run(req).await;
     }
 
@@ -108,6 +109,33 @@ pub(crate) async fn guard(
     }
 
     next.run(req).await
+}
+
+/// Only the actual mounted Dashboard catalog and persisted run reads opt in.
+/// Do not make unrelated GETs or monitor/schedule endpoints CSRF-gated.
+fn dashboard_read_path(path: &str) -> bool {
+    if path == "/api/v1/dashboards" {
+        return true;
+    }
+    let Some(tail) = path.strip_prefix("/api/v1/dashboards/") else {
+        return false;
+    };
+    let mut segments = tail.split('/');
+    let Some(board) = segments.next().filter(|id| !id.is_empty()) else {
+        return false;
+    };
+    match (
+        segments.next(),
+        segments.next(),
+        segments.next(),
+        segments.next(),
+    ) {
+        (None, None, None, None) => !matches!(board, "workflow-refs" | "hidden-widget-sql"),
+        (Some("widgets"), Some(widget), Some("runs"), run) => {
+            !widget.is_empty() && run.is_none_or(|id| !id.is_empty()) && segments.next().is_none()
+        }
+        _ => false,
+    }
 }
 
 /// 安全方法（§5.2 的第一行）：不携带 CSRF 令牌，但仍受 L2/L6 约束。

@@ -210,6 +210,15 @@ async fn reload_monitor(state: &DashboardState) {
 
 // ── 仪表板 CRUD ─────────────────────────────────────────────────────────────
 
+fn no_store_dashboard_read<T: serde::Serialize>(value: T) -> Response {
+    (
+        StatusCode::OK,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(value),
+    )
+        .into_response()
+}
+
 /// `listDashboards`（GET /api/v1/dashboards）→ 200 `Dashboard[]`。
 async fn handler_list_dashboards(
     State(state): State<DashboardState>,
@@ -220,7 +229,7 @@ async fn handler_list_dashboards(
     }
     let scope = state.dashboards.scope();
     match dashboard_repository::list_dashboards(&scope, &state.dashboards) {
-        Ok(dashboards) => (StatusCode::OK, Json(dashboards)).into_response(),
+        Ok(dashboards) => no_store_dashboard_read(dashboards),
         Err(error) => store_unavailable(error),
     }
 }
@@ -236,7 +245,7 @@ async fn handler_get_dashboard(
     }
     let scope = state.dashboards.scope();
     match dashboard_repository::get_dashboard(&scope, &state.dashboards, &dashboard_id) {
-        Ok(dashboard) => (StatusCode::OK, Json(dashboard)).into_response(),
+        Ok(dashboard) => no_store_dashboard_read(dashboard),
         Err(dashboard_repository::DashboardRepositoryError::NotFound(_)) => not_found_response(),
         Err(error) => store_unavailable(error),
     }
@@ -569,7 +578,7 @@ async fn handler_list_widget_runs(
         &widget_id,
         params.limit,
     ) {
-        Ok(index) => (StatusCode::OK, Json(index)).into_response(),
+        Ok(index) => no_store_dashboard_read(index),
         Err(error) => store_unavailable(error),
     }
 }
@@ -586,7 +595,7 @@ async fn handler_get_widget_run(
     }
     let scope = state.dashboards.scope();
     match dashboard_runs::get_run(&scope, &state.runs, &dashboard_id, &widget_id, &run_id) {
-        Ok(run) => (StatusCode::OK, Json(run)).into_response(),
+        Ok(run) => no_store_dashboard_read(run),
         Err(dashboard_runs::DashboardRunsError::NotFound(_)) => not_found_response(),
         Err(error) => store_unavailable(error),
     }

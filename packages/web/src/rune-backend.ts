@@ -12,7 +12,7 @@ import {
   type SessionView,
 } from '@datazen/backend-client';
 import { waitForRuneExecution } from './rune-execution-events';
-import type { RuneWorkflowReads } from './platform/web/backendTransport';
+import type { RuneReadPorts } from './platform/web/backendTransport';
 import {
   createConnection,
   loadConnectionRename,
@@ -196,7 +196,7 @@ export function createRuneDispatch(
   client: BackendClient,
   clientInstanceId: string,
   readTableData: RawTableRead,
-  workflowReads?: RuneWorkflowReads,
+  reads?: RuneReadPorts,
 ): RuneDispatch {
   let active: WorkspaceSession | undefined;
   let tail: Promise<unknown> = Promise.resolve();
@@ -550,16 +550,38 @@ export function createRuneDispatch(
         next = probeConnection(client, argument);
         break;
       case 'listWorkflowInventory':
-        next = workflowReads?.inventory() ?? Promise.reject(new Error('Workflow inventory is unavailable.'));
+        next = reads?.workflows.inventory() ?? Promise.reject(new Error('Workflow inventory is unavailable.'));
         break;
       case 'listWorkflowHistory':
-        next = workflowReads?.history() ?? Promise.reject(new Error('Workflow history is unavailable.'));
+        next = reads?.workflows.history() ?? Promise.reject(new Error('Workflow history is unavailable.'));
         break;
       case 'getWorkflowReport': {
         const ids = argument as { historyId?: unknown; workflowId?: unknown } | null;
-        next = workflowReads && typeof ids?.historyId === 'string' && typeof ids.workflowId === 'string'
-          ? workflowReads.report(ids.historyId, ids.workflowId)
+        next = reads && typeof ids?.historyId === 'string' && typeof ids.workflowId === 'string'
+          ? reads.workflows.report(ids.historyId, ids.workflowId)
           : Promise.reject(new Error('The recorded workflow and run are required.'));
+        break;
+      }
+      case 'listDashboardInventory':
+        next = reads?.dashboards.inventory() ?? Promise.reject(new Error('Dashboard inventory is unavailable.'));
+        break;
+      case 'getDashboardSnapshot':
+        next = reads && typeof argument === 'string'
+          ? reads.dashboards.board(argument)
+          : Promise.reject(new Error('The exact dashboard is required.'));
+        break;
+      case 'listDashboardWidgetLatest':
+      case 'getDashboardWidgetRun': {
+        const ids = argument as { dashboardId?: unknown; widgetId?: unknown; runId?: unknown } | null;
+        if (!reads || typeof ids?.dashboardId !== 'string' || typeof ids.widgetId !== 'string') {
+          next = Promise.reject(new Error('The exact dashboard and widget are required.'));
+        } else if (operation === 'listDashboardWidgetLatest') {
+          next = reads.dashboards.latestIndex(ids.dashboardId, ids.widgetId);
+        } else {
+          next = typeof ids.runId === 'string'
+            ? reads.dashboards.report(ids.dashboardId, ids.widgetId, ids.runId)
+            : Promise.reject(new Error('The exact recorded dashboard run is required.'));
+        }
         break;
       }
       case 'runQuery':

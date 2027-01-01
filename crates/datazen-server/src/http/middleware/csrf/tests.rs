@@ -19,3 +19,28 @@ fn the_forbidden_response_is_a_403() {
     let response = forbidden(Some(RequestId::new("req-9")));
     assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
 }
+
+#[test]
+fn only_actual_dashboard_read_routes_can_opt_into_fixed_login_proof() {
+    for path in [
+        "/api/v1/dashboards",
+        "/api/v1/dashboards/board",
+        "/api/v1/dashboards/board/widgets/widget/runs",
+        "/api/v1/dashboards/board/widgets/widget/runs/record",
+    ] {
+        assert!(dashboard_read_path(path), "{path}");
+    }
+    for path in [
+        "/api/v1/dashboards/",
+        "/api/v1/dashboards/workflow-refs",
+        "/api/v1/dashboards/board/widgets/widget/run",
+        "/api/v1/dashboards/board/widgets/widget/schedule-grant",
+        "/api/v1/dashboards/board/widgets//runs",
+        "/api/v1/dashboards/board/widgets/widget/runs/",
+        "/api/v1/dashboards/board/widgets/widget/runs/record/extra",
+        "/api/v1/connections",
+        "/api/v1/auth/session",
+    ] {
+        assert!(!dashboard_read_path(path), "{path}");
+    }
+}
