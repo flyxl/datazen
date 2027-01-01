@@ -9,6 +9,8 @@ mod er_catalog;
 #[path = "parameter_limit.rs"]
 mod parameter_limit;
 mod read_executor;
+#[cfg(test)]
+mod held_relation_proof_tests;
 #[cfg(any(
     feature = "retained-main-projection",
     feature = "test-retained-read",
@@ -1580,7 +1582,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    fn test_config(path: &str) -> ConnectionConfig {
+    pub(super) fn test_config(path: &str) -> ConnectionConfig {
         ConnectionConfig {
             id: "sqlite-test".into(),
             name: "test".into(),
