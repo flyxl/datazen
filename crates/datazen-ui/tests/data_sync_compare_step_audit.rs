@@ -2,8 +2,7 @@
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
-    DataSyncMappingStatus, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
-    SyncMatchingStrategy, SyncOptions, TableDiffFilter,
+    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions, TableDiffFilter,
 };
 
 #[test]
@@ -53,17 +52,5 @@ fn audit_sync_options_default_matches_default_sync_options() {
     assert_eq!(TableDiffFilter::default(), TableDiffFilter::All);
 }
 
-#[test]
-fn audit_table_result_default_is_the_empty_mapping_verdict() {
-    // The mapping verdict carries no separate editor metadata or filter;
-    // unset verdict/result fields remain absent by default.
-    let result = DataSyncTableResult::default();
-    assert_eq!(result.source_table, "");
-    assert_eq!(result.target_table, "");
-    assert_eq!(result.status, DataSyncMappingStatus::Matched);
-    assert_eq!(result.incompatible_reason, None);
-    assert_eq!(result.unchanged_count, None);
-    assert_eq!(result.insert_count, None);
-    assert_eq!(result.update_count, None);
-    assert_eq!(result.delete_count, None);
-}
+// Actual comparison-counter rendering and empty pages are covered by
+// wizard_sync::tests::mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_pair.

@@ -8,10 +8,9 @@ use std::collections::HashSet;
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult,
-};
+use datazen_ui::views::data_sync::data_sync_compare_step::DataSyncMappingStatus;
 use datazen_ui::views::data_sync::data_sync_objects_step::DataSyncObjectsStep;
+use datazen_ui_api::native_data_sync::{MappingInspection, TablePair};
 
 fn env(dark: bool) -> Env {
     Env {
@@ -20,19 +19,21 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn audit_table(source: &str, status: DataSyncMappingStatus) -> DataSyncTableResult {
-    DataSyncTableResult {
-        source_table: source.to_owned(),
-        target_table: format!("tgt_{source}"),
+fn audit_table(source: &str, status: DataSyncMappingStatus) -> MappingInspection {
+    MappingInspection {
+        table: TablePair {
+            source_table: source.to_owned(),
+            target_table: format!("tgt_{source}"),
+        },
         status,
-        ..DataSyncTableResult::default()
+        incompatible_reason: None,
     }
 }
 
 #[derive(Default)]
 struct AuditState {
     inspecting: bool,
-    rows: Vec<DataSyncTableResult>,
+    rows: Vec<MappingInspection>,
     disabled: HashSet<String>,
 }
 
@@ -40,8 +41,8 @@ fn audit_view(state: &AuditState, _cx: &mut Cx<AuditState>) -> El {
     col().w_full().h_full().child(
         DataSyncObjectsStep::<AuditState>::new(
             state.inspecting,
-            state.rows.clone(),
-            state.disabled.clone(),
+            state.rows.iter().collect(),
+            &state.disabled,
             |_s, _tx| {},
             |_s, _tx| {},
         )
@@ -67,7 +68,7 @@ fn audit_has_key(rt: &Runtime<AuditState>, key: &str) -> bool {
 fn audit_geometry_both_sizes_both_branches() {
     for rows in [
         vec![audit_table("users", DataSyncMappingStatus::Matched)],
-        Vec::<DataSyncTableResult>::new(),
+        Vec::<MappingInspection>::new(),
     ] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
             let state = AuditState {
@@ -78,8 +79,12 @@ fn audit_geometry_both_sizes_both_branches() {
             let rt = audit_mount(state, (w, h));
             let mut outside = Vec::new();
             for e in rt.elements() {
-                let Some(key) = e.key.as_deref() else { continue };
-                if !key.starts_with("data-sync-objects-step") && !key.starts_with("data-sync-mapping") {
+                let Some(key) = e.key.as_deref() else {
+                    continue;
+                };
+                if !key.starts_with("data-sync-objects-step")
+                    && !key.starts_with("data-sync-mapping")
+                {
                     continue;
                 }
                 let [x, _y, ew, _eh] = e.rect;
@@ -87,7 +92,12 @@ fn audit_geometry_both_sizes_both_branches() {
                     outside.push(format!("{key} {:?}", e.rect));
                 }
             }
-            assert!(outside.is_empty(), "{w}x{h} rows={}: {}", rows.len(), outside.join("; "));
+            assert!(
+                outside.is_empty(),
+                "{w}x{h} rows={}: {}",
+                rows.len(),
+                outside.join("; ")
+            );
         }
     }
 }
@@ -137,8 +147,8 @@ fn audit_the_inspecting_branch_renders_in_light_theme_too() {
         col().w_full().h_full().child(
             DataSyncObjectsStep::<AuditState>::new(
                 state.inspecting,
-                state.rows.clone(),
-                state.disabled.clone(),
+                state.rows.iter().collect(),
+                &state.disabled,
                 |_s, _tx| {},
                 |_s, _tx| {},
             )

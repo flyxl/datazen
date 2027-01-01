@@ -1,8 +1,7 @@
 //! T336: `windows/data-sync/MappingPanel.tsx` ported to Rune.
 //!
 //! The mapping table of the Data Sync wizard's objects step: one row per
-//! inspected table pair, the include checkbox, the status cell (the label
-//! or, past a comparison, the row-diff counters), the per-row action
+//! inspected table pair, the include checkbox, the status label and per-row action
 //! buttons, the incompatible reason line, and the expandable source-filter
 //! / recordset editors. The host owns the actual inspected table's draft
 //! and provides a single bound editor slot and toggle.
@@ -63,24 +62,17 @@ use rune::{col, icon, row, text, tok::Family, El, ScrollSpec, Tx};
 
 use crate::icons::ICON_EXTERNAL_LINK;
 use crate::ui::toggle::Checkbox;
-use crate::views::data_sync::data_sync_compare_step::{DataSyncMappingStatus, DataSyncTableResult};
+use crate::views::data_sync::data_sync_compare_step::DataSyncMappingStatus;
 use crate::views::data_sync::mapping_view::{
-    display_table_name, mapping_label_key, row_diff_counts, summarize_mappings, table_has_row_diffs,
+    display_table_name, mapping_label_key, mapping_status, summarize_mappings,
 };
+use datazen_ui_api::native_data_sync::MappingInspection;
 
 const ACTIONS_WIDTH: f32 = 96.0;
 const SOURCE_FILTER_WIDTH: f32 = 42.0;
 const RECORDSET_WIDTH: f32 = 50.0;
 const SCHEMA_DIFF_WIDTH: f32 = 56.0;
 const DATA_TRANSFER_WIDTH: f32 = 58.0;
-
-/// Mapping verdicts only; the inspected scope has a separate authoritative draft.
-#[derive(Clone, Default)]
-pub struct MappingPanelVm {
-    pub rows: Vec<DataSyncTableResult>,
-    pub disabled_tables: HashSet<String>,
-    pub compared: bool,
-}
 
 /// One bound scope editor and its two buttons' shared action.
 pub(crate) struct ScopeBinding<S: 'static> {
@@ -102,15 +94,16 @@ impl<S: 'static> ScopeBinding<S> {
 
 /// The panel builder. `S` is the host state that owns the disabled set,
 /// the navigation actions and the source filters.
-pub struct MappingPanel<S: 'static> {
-    vm: MappingPanelVm,
+pub struct MappingPanel<'a, S: 'static> {
+    rows: Vec<&'a MappingInspection>,
+    disabled_tables: &'a HashSet<String>,
     pub(crate) scope_editor: Option<ScopeBinding<S>>,
     on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
     callbacks: Callbacks<S>,
 }
 
 crate::ui::callback_group! {
-    Callbacks<S> for MappingPanel<S> {
+    Callbacks<S> for MappingPanel<'_, S> {
         /// `onToggleDisabled(sourceTable)`.
         on_toggle_disabled(&mut S, String);
         /// Optional `onOpenDataTransfer()` navigation, including sibling windows.
@@ -118,14 +111,16 @@ crate::ui::callback_group! {
     }
 }
 
-impl<S: 'static> MappingPanel<S> {
+impl<'a, S: 'static> MappingPanel<'a, S> {
     /// React requires the Schema Diff action; do not construct a visible no-op.
     pub fn new(
-        vm: MappingPanelVm,
+        rows: Vec<&'a MappingInspection>,
+        disabled_tables: &'a HashSet<String>,
         on_open_schema_diff: impl Fn(&mut S, &mut Tx) + 'static,
     ) -> Self {
         Self {
-            vm,
+            rows,
+            disabled_tables,
             on_open_schema_diff: Rc::new(on_open_schema_diff),
             callbacks: Default::default(),
             scope_editor: None,
@@ -149,18 +144,22 @@ impl<S: 'static> MappingPanel<S> {
             // React's border-box includes its 1pt bottom rule in the outer size.
             .pb(9.0)
             .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base);
-        if self.vm.rows.is_empty() {
+        if self.rows.is_empty() {
             // React's `return null`: no children, zero height.
             return root;
         }
-        let summary = summarize_mappings(&self.vm.rows);
+        let summary = summarize_mappings(
+            self.rows
+                .iter()
+                .map(|row| mapping_status(row, self.disabled_tables)),
+        );
         root = root.child(self.title_row(&k, &summary));
         root = root.child(self.table_list(&k));
         root.push_if(summary.incompatible > 0, || self.incompatible_hint(&k));
         root
     }
 
-    /// The title row: the (post-comparison) section title and the summary
+    /// The Objects section title and the mapping summary
     /// counters, `mb-2 flex items-center gap-2`.
     fn title_row(
         &self,
@@ -170,23 +169,16 @@ impl<S: 'static> MappingPanel<S> {
         layout::aligned_row("data-sync-mapping-panel-title-row", 8.0)
             .pb(8.0)
             .child(
-                text(
-                    if self.vm.compared {
-                        t("sync.mappingAfterCompare")
-                    } else {
-                        t("sync.mappingTitle")
-                    }
-                    .to_uppercase(),
-                )
-                .key("data-sync-mapping-panel-title")
-                .font(rune::tok::TextStyle {
-                    size: 12.0,
-                    weight: 600.0,
-                    line_height: 16.0,
-                    tracking: 0.6,
-                    ..k.ty.text_xsmall
-                })
-                .color(k.c.text_muted),
+                text(t("sync.mappingTitle").to_uppercase())
+                    .key("data-sync-mapping-panel-title")
+                    .font(rune::tok::TextStyle {
+                        size: 12.0,
+                        weight: 600.0,
+                        line_height: 16.0,
+                        tracking: 0.6,
+                        ..k.ty.text_xsmall
+                    })
+                    .color(k.c.text_muted),
             )
             .child(col().key("data-sync-mapping-panel-spacer").grow(1.0))
             .child(
@@ -210,8 +202,7 @@ impl<S: 'static> MappingPanel<S> {
         let content = layout::full_column(CONTENT)
             .child(self.header_row(k, actions_width))
             .children(
-                self.vm
-                    .rows
+                self.rows
                     .iter()
                     .map(|table| self.table_row(k, table, actions_width)),
             );
@@ -267,33 +258,28 @@ impl<S: 'static> MappingPanel<S> {
             )
     }
 
-    fn row_key(table_row: &DataSyncTableResult) -> String {
+    fn row_key(table_row: &MappingInspection) -> String {
         format!(
             "data-sync-mapping-row-{}->{}",
-            table_row.source_table, table_row.target_table
+            table_row.table.source_table, table_row.table.target_table
         )
     }
 
     /// One table row: the include checkbox, the name, the status cell, the
     /// actions, the incompatible reason, and (expanded) the editors.
-    fn table_row(
-        &self,
-        k: &Kit,
-        table_row: &DataSyncTableResult,
-        actions_width: f32,
-    ) -> El {
+    fn table_row(&self, k: &Kit, table_row: &MappingInspection, actions_width: f32) -> El {
         let base = Self::row_key(table_row);
-        let is_disabled = table_row.status
-            == DataSyncMappingStatus::Disabled
-            || self.vm.disabled_tables.contains(&table_row.source_table);
+        let status = mapping_status(table_row, self.disabled_tables);
+        let is_disabled = status == DataSyncMappingStatus::Disabled
+            || self.disabled_tables.contains(&table_row.table.source_table);
         let reason = table_row
             .incompatible_reason
             .as_deref()
             .filter(|reason| !reason.is_empty());
-        let can_toggle = table_row.status
-            == DataSyncMappingStatus::Matched
-            || table_row.status
-                == DataSyncMappingStatus::Disabled;
+        let can_toggle = matches!(
+            status,
+            DataSyncMappingStatus::Matched | DataSyncMappingStatus::Disabled
+        );
 
         // React's row div carries `border-t border-edge px-3 py-1.5`, the
         // INCOMPATIBLE amber wash and the disabled dim — the div with the
@@ -307,15 +293,16 @@ impl<S: 'static> MappingPanel<S> {
         line = line.child(self.include_checkbox(k, &base, table_row, is_disabled, can_toggle));
         line = line.child(
             k.base_text(
-                display_table_name(&table_row.source_table, &table_row.target_table).into_owned(),
+                display_table_name(&table_row.table.source_table, &table_row.table.target_table)
+                    .into_owned(),
                 k.ty.text_xsmall.family(Family::Mono).lh(16.0),
             )
             .key(format!("{base}-name"))
             .flex_width()
             .truncate(),
         );
-        line = line.child(self.status_cell(k, &base, table_row));
-        line = line.child(self.actions_cell(k, &base, table_row, actions_width));
+        line = line.child(Self::status_cell(k, &base, status));
+        line = line.child(self.actions_cell(k, &base, table_row, status, actions_width));
 
         let mut cell = layout::full_column(base.clone())
             .min_h(41.0)
@@ -326,9 +313,7 @@ impl<S: 'static> MappingPanel<S> {
             cell = cell.pb(6.0);
         }
         // `bg-amber-500/5` on INCOMPATIBLE rows — the outer row div's class.
-        if table_row.status
-            == DataSyncMappingStatus::Incompatible
-        {
+        if status == DataSyncMappingStatus::Incompatible {
             cell = cell.fill(k.alpha(k.c.warning.fg, 0.05));
         }
         // `opacity-60` on disabled rows — the outer row div's class.
@@ -353,10 +338,9 @@ impl<S: 'static> MappingPanel<S> {
             .scope_editor
             .as_ref()
             .filter(|_| {
-                table_row.status == DataSyncMappingStatus::Matched
-                    && !table_row.source_table.is_empty()
+                status == DataSyncMappingStatus::Matched && !table_row.table.source_table.is_empty()
             })
-            .and_then(|scope| (scope.render)(&table_row.source_table))
+            .and_then(|scope| (scope.render)(&table_row.table.source_table))
         {
             cell = cell.child(col().w_full().pl(36.0).pt(8.0).child(editor));
         }
@@ -370,7 +354,7 @@ impl<S: 'static> MappingPanel<S> {
         &self,
         k: &Kit,
         base: &str,
-        table_row: &DataSyncTableResult,
+        table_row: &MappingInspection,
         is_disabled: bool,
         can_toggle: bool,
     ) -> El {
@@ -378,7 +362,7 @@ impl<S: 'static> MappingPanel<S> {
             .box_size(14.0)
             .disabled(!can_toggle);
         if can_toggle {
-            let source = table_row.source_table.clone();
+            let source = table_row.table.source_table.clone();
             let on_toggle = self.callbacks.on_toggle_disabled.clone();
             checkbox = checkbox.on_toggle(move |s: &mut S| {
                 if let Some(callback) = &on_toggle {
@@ -391,24 +375,9 @@ impl<S: 'static> MappingPanel<S> {
         checkbox.build(k).label(t("sync.includeTable"))
     }
 
-    /// The status cell: past a comparison, a diff-carrying MATCHED row
-    /// shows the counters; otherwise the status's own label.
-    fn status_cell(&self, k: &Kit, base: &str, table_row: &DataSyncTableResult) -> El {
-        let counts = row_diff_counts(table_row);
-        let shows_diffs = self.vm.compared
-            && table_row.status
-                == DataSyncMappingStatus::Matched
-            && table_has_row_diffs(table_row);
-        let label = if shows_diffs {
-            t("sync.rowDiffs")
-                .replace("{inserts}", &counts.inserts.to_string())
-                .replace("{updates}", &counts.updates.to_string())
-                .replace("{deletes}", &counts.deletes.to_string())
-        } else {
-            t(mapping_label_key(table_row.status)).to_owned()
-        };
+    fn status_cell(k: &Kit, base: &str, status: DataSyncMappingStatus) -> El {
         col().w(160.0).items_end().child(
-            k.muted_text(label, k.ty.text_xsmall.lh(16.0))
+            k.muted_text(t(mapping_label_key(status)), k.ty.text_xsmall.lh(16.0))
                 .key(format!("{base}-status")),
         )
     }
@@ -416,17 +385,26 @@ impl<S: 'static> MappingPanel<S> {
     /// The actions cell: MATCHED rows with filter wiring get the two expand
     /// buttons; INCOMPATIBLE rows get the schema-diff button and (when
     /// wired) the open-transfer button.
-    fn actions_cell(&self, k: &Kit, base: &str, table_row: &DataSyncTableResult, width: f32) -> El {
+    fn actions_cell(
+        &self,
+        k: &Kit,
+        base: &str,
+        table_row: &MappingInspection,
+        status: DataSyncMappingStatus,
+        width: f32,
+    ) -> El {
         let mut actions = row().key(format!("{base}-actions-content")).gap(4.0);
-        if let Some(scope) = self.scope_editor.as_ref().filter(|_| {
-            table_row.status == DataSyncMappingStatus::Matched
-        }) {
+        if let Some(scope) = self
+            .scope_editor
+            .as_ref()
+            .filter(|_| status == DataSyncMappingStatus::Matched)
+        {
             for (suffix, caption) in [
                 ("data-sync-source-filter", "sync.sourceFilter"),
                 ("data-sync-recordset", "sync.recordset"),
             ] {
                 let key = format!("{base}-{suffix}");
-                let source = table_row.source_table.clone();
+                let source = table_row.table.source_table.clone();
                 let on_toggle = scope.toggle.clone();
                 let toggle = move |s: &mut S, _: &mut rune::Tx| on_toggle(s, source.clone());
                 let width = if suffix == "data-sync-source-filter" {
@@ -438,9 +416,7 @@ impl<S: 'static> MappingPanel<S> {
                 actions = actions.child(crate::ui::dialog::focused_enter(button, key, toggle));
             }
         }
-        if table_row.status
-            == DataSyncMappingStatus::Incompatible
-        {
+        if status == DataSyncMappingStatus::Incompatible {
             let callback = self.on_open_schema_diff.clone();
             actions = actions.child(
                 Self::action_button(

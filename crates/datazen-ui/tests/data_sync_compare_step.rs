@@ -2,8 +2,7 @@
 
 use datazen_ui::i18n::{has, t};
 use datazen_ui::views::{
-    DataSyncMappingStatus, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
-    SyncMatchingStrategy, SyncOptions,
+    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions,
 };
 
 #[test]
@@ -36,16 +35,5 @@ fn sync_options_default_is_the_react_default() {
     );
 }
 
-#[test]
-fn native_mapping_verdict_shows_counts_without_page_payload() {
-    let result = DataSyncTableResult {
-        source_table: "orders".into(),
-        target_table: "orders".into(),
-        status: DataSyncMappingStatus::Matched,
-        insert_count: Some(1),
-        ..Default::default()
-    };
-    assert_eq!(result.insert_count, Some(1));
-    assert_eq!(result.update_count, None);
-    assert_eq!(result.source_table, "orders");
-}
+// Actual comparison-counter rendering and empty pages are covered by
+// wizard_sync::tests::mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_pair.

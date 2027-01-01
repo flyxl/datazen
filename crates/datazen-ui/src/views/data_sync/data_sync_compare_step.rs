@@ -8,24 +8,6 @@ pub use datazen_ui_api::{DataSyncOperation, DataSyncRowChange};
 
 pub use datazen_ui_api::native_data_sync::TableMappingStatus as DataSyncMappingStatus;
 
-/// React `TableResult` (`backend-client/types/dataSync.ts:233-261`),
-/// aliased `DataSyncTableResult` in `commands/sync.ts:59`.
-///
-/// A lightweight presentation of mapping verdicts and authoritative counts.
-/// Actual row selection, page navigation and source drafts remain in the
-/// native Data Sync contract and its host-owned review.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct DataSyncTableResult {
-    pub source_table: String,
-    pub target_table: String,
-    pub status: DataSyncMappingStatus,
-    pub incompatible_reason: Option<String>,
-    pub unchanged_count: Option<usize>,
-    pub insert_count: Option<usize>,
-    pub update_count: Option<usize>,
-    pub delete_count: Option<usize>,
-}
-
 /// React `TableDiffFilter` (`windows/data-sync/mappingView.ts:16`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TableDiffFilter {

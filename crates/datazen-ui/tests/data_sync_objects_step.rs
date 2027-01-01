@@ -1,14 +1,13 @@
 //! T177: the Data Sync objects step — the three branches (inspecting,
-//! mapping, empty), the pass-through callbacks, and `compared=false`.
+//! mapping, empty) and the pass-through callbacks.
 
 use std::collections::HashSet;
 
 use rune::{col, Cx, El, Env, Runtime};
 
-use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult,
-};
+use datazen_ui::views::data_sync::data_sync_compare_step::DataSyncMappingStatus;
 use datazen_ui::views::data_sync::data_sync_objects_step::DataSyncObjectsStep;
+use datazen_ui_api::native_data_sync::{MappingInspection, TablePair};
 
 fn env(dark: bool) -> Env {
     Env {
@@ -17,19 +16,21 @@ fn env(dark: bool) -> Env {
     }
 }
 
-fn table(source: &str) -> DataSyncTableResult {
-    DataSyncTableResult {
-        source_table: source.to_owned(),
-        target_table: format!("tgt_{source}"),
+fn table(source: &str) -> MappingInspection {
+    MappingInspection {
+        table: TablePair {
+            source_table: source.to_owned(),
+            target_table: format!("tgt_{source}"),
+        },
         status: DataSyncMappingStatus::Matched,
-        ..DataSyncTableResult::default()
+        incompatible_reason: None,
     }
 }
 
 #[derive(Default)]
 struct StepState {
     inspecting: bool,
-    rows: Vec<DataSyncTableResult>,
+    rows: Vec<MappingInspection>,
     disabled: HashSet<String>,
     toggled: Vec<String>,
     schema_diff_opens: usize,
@@ -40,8 +41,8 @@ fn view(state: &StepState, _cx: &mut Cx<StepState>) -> El {
     col().w_full().h_full().child(
         DataSyncObjectsStep::<StepState>::new(
             state.inspecting,
-            state.rows.clone(),
-            state.disabled.clone(),
+            state.rows.iter().collect(),
+            &state.disabled,
             |s, _tx| s.schema_diff_opens += 1,
             |s, _tx| s.transfer_opens += 1,
         )
@@ -177,61 +178,27 @@ fn pass_through_callbacks_reach_the_step() {
     assert_eq!(rt.state.transfer_opens, 1);
 }
 
-/// Reproduce only the eliminated clone stage; this is not a whole-frame
-/// benchmark. Run explicitly with --ignored --nocapture.
+/// Reproduce only the borrowed verdict ordering stage, not a whole frame.
 #[test]
 #[ignore]
-fn receipt_mapping_object_projection_clone_stage() {
-    use std::{hint::black_box, time::Instant};
-
+fn receipt_mapping_object_projection_borrows_actual_verdicts() {
     let rows: Vec<_> = (0..200)
-        .map(|table_index| DataSyncTableResult {
-            source_table: format!("source_{table_index:03}"),
-            target_table: format!("target_{table_index:03}"),
-            status: if table_index % 10 == 0 {
-                DataSyncMappingStatus::Incompatible
-            } else {
-                DataSyncMappingStatus::Matched
+        .map(|index| MappingInspection {
+            table: TablePair {
+                source_table: format!("source_{index:03}"),
+                target_table: format!("target_{index:03}"),
             },
-            incompatible_reason: (table_index % 10 == 0)
-                .then(|| "both tables must have a PRIMARY KEY".to_owned()),
-            ..Default::default()
+            status: DataSyncMappingStatus::Matched,
+            incompatible_reason: None,
         })
         .collect();
-    let cloned_bytes = |rows: &Vec<DataSyncTableResult>| {
-        rows.capacity() * std::mem::size_of::<DataSyncTableResult>()
-            + rows
-                .iter()
-                .map(|row| {
-                    row.source_table.capacity()
-                        + row.target_table.capacity()
-                        + row.incompatible_reason.as_ref().map_or(0, String::capacity)
-                })
-                .sum::<usize>()
-    };
-    let mut clone_times = Vec::new();
-    let mut move_times = Vec::new();
-    let mut copied = 0;
-    for _ in 0..31 {
-        // Both paths start with the already-owned projection.
-        let owned = rows.clone();
-        let started = Instant::now();
-        let duplicate = black_box(owned.clone());
-        clone_times.push(started.elapsed());
-        copied = cloned_bytes(&duplicate);
-        assert_eq!(duplicate, owned);
-        let ptr = owned.as_ptr();
-        let started = Instant::now();
-        let moved = black_box(owned);
-        move_times.push(started.elapsed());
-        assert_eq!(moved.as_ptr(), ptr);
-        assert_eq!(moved, rows);
-    }
-    clone_times.sort();
-    move_times.sort();
+    let borrowed: Vec<_> = rows.iter().collect();
+    assert!(borrowed
+        .iter()
+        .zip(&rows)
+        .all(|(&row, source)| std::ptr::eq(row, source)));
     println!(
-        "200 mapping verdicts clone stage extra selected Vec/String capacity={copied}B -> 0B; clone median={}ns move median={}ns (not frame latency or RSS)",
-        clone_times[15].as_nanos(), move_times[15].as_nanos()
+        "200 borrowed verdict references occupy {}B (no strings copied)",
+        borrowed.capacity() * std::mem::size_of::<&MappingInspection>()
     );
-    assert!(copied > 0);
 }

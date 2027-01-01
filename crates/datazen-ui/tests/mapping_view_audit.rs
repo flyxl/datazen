@@ -2,24 +2,38 @@
 
 use datazen_ui::i18n::has;
 use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
+    DataSyncMappingStatus, TableDiffFilter,
 };
 use datazen_ui::views::data_sync::mapping_view::*;
 use datazen_ui_api::native_data_sync::TablePair;
 
 #[test]
-fn audit_absent_mapping_counts_stay_zero() {
-    let row = DataSyncTableResult {
-        insert_count: Some(501),
-        ..Default::default()
+fn audit_missing_summary_is_not_invented_change_data() {
+    let pair = TablePair {
+        source_table: "a".into(),
+        target_table: "a".into(),
     };
-    let counts = row_diff_counts(&row);
-    assert_eq!(counts.inserts, 501);
-    assert_eq!(counts.updates, 0);
-    assert_eq!(counts.deletes, 0);
-    assert_eq!(counts.unchanged, 0);
+    for filter in [
+        TableDiffFilter::Insert,
+        TableDiffFilter::Update,
+        TableDiffFilter::Delete,
+    ] {
+        assert!(!table_matches_filter(
+            &pair,
+            DataSyncMappingStatus::Matched,
+            None,
+            filter,
+            ""
+        ));
+    }
+    assert!(table_matches_filter(
+        &pair,
+        DataSyncMappingStatus::Matched,
+        None,
+        TableDiffFilter::Unchanged,
+        ""
+    ));
 }
-
 #[test]
 fn audit_every_label_key_resolves_in_the_packs() {
     for status in [

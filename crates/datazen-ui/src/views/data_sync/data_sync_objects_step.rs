@@ -3,8 +3,7 @@
 //! Third step of the Data Sync wizard: the inspected table mapping the user
 //! reviews before the comparison starts. Three branches, exactly React's
 //! conditional: the inspecting spinner (the actual catalog/inspection read), the
-//! mapping table (`rows.length > 0`, compared=false — this step always
-//! shows the pre-comparison face), and the empty state. The panel's own
+//! mapping table (`rows.length > 0`), and the empty state. The panel's own
 //! optional callbacks are required here (`onOpenDataTransfer` is not
 //! optional in this step's props).
 //!
@@ -31,15 +30,15 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
-use crate::views::data_sync::data_sync_compare_step::DataSyncTableResult;
-use crate::views::data_sync::mapping_panel::{MappingPanel, MappingPanelVm, ScopeBinding};
+use crate::views::data_sync::mapping_panel::{MappingPanel, ScopeBinding};
+use datazen_ui_api::native_data_sync::MappingInspection;
 
 /// The step builder. `S` is the host state that owns the disabled set, the
 /// filters and the navigation actions (the panel's callbacks pass through).
-pub struct DataSyncObjectsStep<S: 'static> {
+pub struct DataSyncObjectsStep<'a, S: 'static> {
     inspecting: bool,
-    rows: Vec<DataSyncTableResult>,
-    disabled_tables: HashSet<String>,
+    rows: Vec<&'a MappingInspection>,
+    disabled_tables: &'a HashSet<String>,
     dark: bool,
     scope_editor: Option<ScopeBinding<S>>,
     on_open_schema_diff: Rc<dyn Fn(&mut S, &mut Tx)>,
@@ -48,17 +47,17 @@ pub struct DataSyncObjectsStep<S: 'static> {
 }
 
 crate::ui::callback_group! {
-    Callbacks<S> for DataSyncObjectsStep<S> {
+    Callbacks<S> for DataSyncObjectsStep<'_, S> {
         /// `onToggleDisabled` — passed through to the mapping panel.
         on_toggle_disabled(&mut S, String);
     }
 }
 
-impl<S: 'static> DataSyncObjectsStep<S> {
+impl<'a, S: 'static> DataSyncObjectsStep<'a, S> {
     pub fn new(
         inspecting: bool,
-        rows: Vec<DataSyncTableResult>,
-        disabled_tables: HashSet<String>,
+        rows: Vec<&'a MappingInspection>,
+        disabled_tables: &'a HashSet<String>,
         on_open_schema_diff: impl Fn(&mut S, &mut Tx) + 'static,
         on_open_data_transfer: impl Fn(&mut S, &mut Tx) + 'static,
     ) -> Self {
@@ -118,19 +117,13 @@ impl<S: 'static> DataSyncObjectsStep<S> {
             )
     }
 
-    /// The mapping panel, `compared=false` (the pre-comparison face), with
-    /// every callback wired through.
+    /// The Objects mapping panel with every callback wired through.
     fn mapping_branch(self) -> El {
         let schema_diff = self.on_open_schema_diff;
         let transfer = self.on_open_data_transfer;
-        let mut panel = MappingPanel::<S>::new(
-            MappingPanelVm {
-                rows: self.rows,
-                disabled_tables: self.disabled_tables,
-                compared: false,
-            },
-            move |s, tx| schema_diff(s, tx),
-        )
+        let mut panel = MappingPanel::<S>::new(self.rows, self.disabled_tables, move |s, tx| {
+            schema_diff(s, tx)
+        })
         .on_open_data_transfer_tx(move |s, tx| transfer(s, tx));
         if let Some(callback) = self.callbacks.on_toggle_disabled {
             panel = panel.on_toggle_disabled(move |s, table| callback(s, table));

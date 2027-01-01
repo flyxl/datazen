@@ -10,9 +10,8 @@ pub mod mapping_view;
 pub mod recordset_editor;
 
 pub use data_sync_compare_step::{
-    CompareSummaryStats, DataSyncMappingStatus, DataSyncOperation,
-    DataSyncRowChange, DataSyncTableResult, SyncConflictPolicy, SyncLargeValueMode,
-    SyncMatchingStrategy, SyncOptions, TableDiffFilter,
+    CompareSummaryStats, DataSyncMappingStatus, DataSyncOperation, DataSyncRowChange,
+    SyncConflictPolicy, SyncLargeValueMode, SyncMatchingStrategy, SyncOptions, TableDiffFilter,
 };
 
 pub use data_sync_job_status_panel::{

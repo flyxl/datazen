@@ -1,10 +1,10 @@
 use super::{result_counts, result_summary_stats};
 use crate::{i18n::t, views::data_sync::mapping_view::CompareSummaryStats};
 use datazen_ui_api::{
-    JobState,
     native_data_sync::{
         ApplyJobReceipt, ApplyResult, Comparison, DataSyncExecutionOutcome, TablePair, TableSummary,
     },
+    JobState,
 };
 
 fn pair(source: &str, target: &str) -> TablePair {
@@ -83,10 +83,8 @@ fn borrowed_incompatible_counts_preserve_initial_duplicates_and_pair_identity() 
         }
     );
     assert_eq!(result.remaining.as_ref().unwrap().incompatible, remaining);
-    assert!(
-        result_counts(&result, &initial)
-            .contains(&t("sync.summaryIncompatible").replace("{count}", "5"))
-    );
+    assert!(result_counts(&result, &initial)
+        .contains(&t("sync.summaryIncompatible").replace("{count}", "5")));
 }
 
 #[test]
@@ -160,6 +158,29 @@ fn mounted_compare_filters_borrow_actual_table_summaries_and_search_the_display_
     );
     rt.frame(0.0);
     rt.settle_all();
+
+    // A full authoritative result is not reconstructed from a visible page.
+    // This fixture intentionally has no page rows; all three changed counts,
+    // unchanged and incompatible totals must still render in the real Compare.
+    for (suffix, key, count) in [
+        ("inserts", "sync.summaryInserts", 700),
+        ("updates", "sync.summaryUpdates", 3),
+        ("deletes", "sync.summaryDeletes", 2),
+        ("unchanged", "sync.summaryUnchanged", 1),
+        ("incompatible", "sync.summaryIncompatible", 1),
+    ] {
+        let key_id = format!("data-sync-summary-{suffix}");
+        let expected = t(key).replace("{count}", &count.to_string());
+        assert!(
+            rt.elements().iter().any(|element| !element.exiting
+                && element.key.as_deref() == Some(key_id.as_str())
+                && element.text.as_deref() == Some(expected.as_str())),
+            "{key_id}: {expected}"
+        );
+    }
+    assert!(rt.elements().iter().any(|element| !element.exiting
+        && element.key.as_deref() == Some("data-sync-summary-title")
+        && element.text.as_deref() == Some(t("sync.compareSummaryTitle").to_uppercase().as_str())));
 
     let visible_tables = |rt: &Runtime<AppState>| {
         rt.elements()

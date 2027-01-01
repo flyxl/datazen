@@ -1,27 +1,11 @@
 //! Presentation tests for authoritative Data Sync mapping counts and labels.
 
 use datazen_ui::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
+    DataSyncMappingStatus, TableDiffFilter,
 };
 use datazen_ui::views::data_sync::mapping_view::*;
 use datazen_ui_api::native_data_sync::{TablePair, TableSummary};
 use std::borrow::Cow;
-
-#[test]
-fn authoritative_counts_are_not_reconstructed_from_pages() {
-    let row = DataSyncTableResult {
-        insert_count: Some(700),
-        update_count: Some(3),
-        delete_count: Some(2),
-        unchanged_count: Some(800),
-        ..Default::default()
-    };
-    assert_eq!(
-        row_diff_counts(&row),
-        RowDiffCounts { inserts: 700, updates: 3, deletes: 2, unchanged: 800 }
-    );
-    assert_eq!(row_diff_counts(&DataSyncTableResult::default()), RowDiffCounts::default());
-}
 
 fn summary(
     source: &str,
@@ -45,13 +29,6 @@ fn summary(
 
 #[test]
 fn row_diff_presence_and_unchanged() {
-    let changed = DataSyncTableResult {
-        insert_count: Some(1),
-        ..Default::default()
-    };
-    assert!(table_has_row_diffs(&changed));
-    assert!(!table_has_row_diffs(&DataSyncTableResult::default()));
-
     let dirty = summary("dirty", "dirty", 1, 0, 0);
     let clean = summary("clean", "clean", 0, 0, 0);
     assert!(!table_matches_filter(
@@ -86,7 +63,10 @@ fn row_diff_presence_and_unchanged() {
 
 #[test]
 fn the_label_keys_map_one_to_one() {
-    assert_eq!(mapping_label_key(DataSyncMappingStatus::Matched), "sync.mappingMatched");
+    assert_eq!(
+        mapping_label_key(DataSyncMappingStatus::Matched),
+        "sync.mappingMatched"
+    );
     assert_eq!(
         mapping_label_key(DataSyncMappingStatus::UnmappedSource),
         "sync.mappingUnmappedSource"
@@ -95,7 +75,10 @@ fn the_label_keys_map_one_to_one() {
         mapping_label_key(DataSyncMappingStatus::UnmappedTarget),
         "sync.mappingUnmappedTarget"
     );
-    assert_eq!(mapping_label_key(DataSyncMappingStatus::Disabled), "sync.mappingDisabled");
+    assert_eq!(
+        mapping_label_key(DataSyncMappingStatus::Disabled),
+        "sync.mappingDisabled"
+    );
     assert_eq!(
         mapping_label_key(DataSyncMappingStatus::Incompatible),
         "sync.mappingIncompatible"
@@ -126,27 +109,33 @@ fn display_names_follow_the_arrow_rule() {
 
 #[test]
 fn mapping_summary_buckets_the_statuses() {
-    let mut matched = DataSyncTableResult::default();
-    matched.status = DataSyncMappingStatus::Matched;
-    matched.insert_count = Some(2);
-    matched.update_count = Some(5);
-
-    let mut incompatible = DataSyncTableResult::default();
-    incompatible.status = DataSyncMappingStatus::Incompatible;
-
-    let mut unmapped_source = DataSyncTableResult::default();
-    unmapped_source.status = DataSyncMappingStatus::UnmappedSource;
-
-    let mut unmapped_target = DataSyncTableResult::default();
-    unmapped_target.status = DataSyncMappingStatus::UnmappedTarget;
-
-    let mut disabled = DataSyncTableResult::default();
-    disabled.status = DataSyncMappingStatus::Disabled;
-
-    let rows = [matched, incompatible, unmapped_source, unmapped_target, disabled];
-    let summary = summarize_mappings(&rows);
+    use datazen_ui_api::native_data_sync::MappingInspection;
+    use std::collections::HashSet;
+    let receipt = |source: &str, target: &str, status| MappingInspection {
+        table: TablePair {
+            source_table: source.into(),
+            target_table: target.into(),
+        },
+        status,
+        incompatible_reason: None,
+    };
+    use DataSyncMappingStatus::*;
+    let rows = [
+        receipt("matched", "matched", Matched),
+        receipt("incompatible", "incompatible", Incompatible),
+        receipt("source", "", UnmappedSource),
+        receipt("", "target", UnmappedTarget),
+        receipt("excluded", "excluded", Matched),
+    ];
+    let excluded = HashSet::from(["excluded".to_owned()]);
+    let summary = summarize_mappings(rows.iter().map(|row| mapping_status(row, &excluded)));
     assert_eq!(
-        (summary.matched, summary.incompatible, summary.unmapped, summary.disabled),
+        (
+            summary.matched,
+            summary.incompatible,
+            summary.unmapped,
+            summary.disabled
+        ),
         (1, 1, 2, 1)
     );
 }

@@ -1,8 +1,6 @@
 use super::*;
 use datazen_ui_api::{
-    native_transfer::{
-        NativeSqlScope, NativeSyncHistoryReview, TransferCatalog, TransferChoice,
-    },
+    native_transfer::{NativeSqlScope, NativeSyncHistoryReview, TransferCatalog, TransferChoice},
     AdapterJob, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, TablePage,
 };
 use rune::{Cx, Env, Key, KeyEvent, Mods, Runtime};
@@ -163,8 +161,9 @@ fn multiple_tables() -> AppState {
     let anchor = selected_pair(&state).expect("formal test fixture has a selected pair");
     state.native_transfer.formal_sync.mapping_includes_unmapped = true;
     state.native_transfer.formal_sync.mapping_inspections = Some(
-        mapping_candidates(&state, &anchor)
+        mapping_names(&state, &anchor)
             .into_iter()
+            .map(owned_pair)
             .map(
                 |table| datazen_ui_api::native_data_sync::MappingInspection {
                     table,
@@ -661,7 +660,10 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
         let predicate = scope.predicate.unwrap();
         assert_eq!(predicate.filters.len(), 1);
         assert_eq!(predicate.filters[0].column, column);
-        assert_eq!(predicate.filters[0].value, serde_json::Value::String(value.into()));
+        assert_eq!(
+            predicate.filters[0].value,
+            serde_json::Value::String(value.into())
+        );
         assert_eq!(
             scope.recordset.unwrap().start.unwrap().value,
             serde_json::Value::String(value.into())
@@ -671,9 +673,17 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
         ("source_table", "source_pk", "9007199254740993"),
         ("people", "people_pk", "9007199254740995"),
     ] {
-        let predicate = rt.state.formal_sync_scope(table).unwrap().predicate.unwrap();
+        let predicate = rt
+            .state
+            .formal_sync_scope(table)
+            .unwrap()
+            .predicate
+            .unwrap();
         assert_eq!(predicate.filters[0].column, column);
-        assert_eq!(predicate.filters[0].value, serde_json::Value::String(value.into()));
+        assert_eq!(
+            predicate.filters[0].value,
+            serde_json::Value::String(value.into())
+        );
     }
     assert_eq!(
         rt.state.native_transfer.source_selections["source_table"]
@@ -822,7 +832,10 @@ fn mapping_navigation_reuses_web_tool_tab_and_popup_failure_contract() {
     assert!(state.desktop_error.is_none());
     assert_eq!(
         opened.borrow().as_slice(),
-        &[MigrationOperation::SchemaDiff, MigrationOperation::DataTransfer]
+        &[
+            MigrationOperation::SchemaDiff,
+            MigrationOperation::DataTransfer
+        ]
     );
     assert!(state.native_transfer.step == MigrationStep::Objects);
     assert!(state.native_transfer.tool == NativeTool::SyncPreview);
@@ -995,4 +1008,57 @@ fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them(
         vec![pair("source_table", "target_table")]
     );
     assert!(rt.find("data-sync-mapping-row-source_only->").is_none());
+}
+
+#[test]
+fn borrowed_mapping_projection_keeps_exact_receipt_identity_order_and_mode() {
+    let rows = [
+        MappingInspection {
+            table: pair("both", "both"),
+            status: DataSyncMappingStatus::Matched,
+            incompatible_reason: None,
+        },
+        MappingInspection {
+            table: pair("left", ""),
+            status: DataSyncMappingStatus::UnmappedSource,
+            incompatible_reason: None,
+        },
+        MappingInspection {
+            table: pair("changed", "renamed"),
+            status: DataSyncMappingStatus::Incompatible,
+            incompatible_reason: Some("不兼容".into()),
+        },
+        MappingInspection {
+            table: pair("", "right"),
+            status: DataSyncMappingStatus::UnmappedTarget,
+            incompatible_reason: None,
+        },
+        MappingInspection {
+            table: pair("bad", "shape"),
+            status: DataSyncMappingStatus::UnmappedSource,
+            incompatible_reason: None,
+        },
+        MappingInspection {
+            table: pair("other", "other"),
+            status: DataSyncMappingStatus::Matched,
+            incompatible_reason: None,
+        },
+    ];
+    let candidates = [
+        ("changed", "renamed"),
+        ("missing", "missing"),
+        ("both", "both"),
+    ];
+    for (automatic, expected) in [(false, &[2, 0][..]), (true, &[2, 0, 1, 3][..])] {
+        let view = mapping_rows(Some(&rows), &candidates, automatic);
+        assert_eq!(view.len(), expected.len());
+        assert!(view
+            .iter()
+            .zip(expected)
+            .all(|(&row, &index)| std::ptr::eq(row, &rows[index])));
+    }
+    assert!(mapping_rows(None, &candidates, true).is_empty());
+    assert!(!matched_mapping(&rows, ("left", "")));
+    assert!(!matched_mapping(&rows, ("", "right")));
+    assert!(!matched_mapping(&rows, ("changed", "renamed")));
 }

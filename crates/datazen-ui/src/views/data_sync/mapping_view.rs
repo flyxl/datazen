@@ -1,37 +1,20 @@
-//! Actual mapping-panel presentation over the native comparison verdicts.
-//! Counts come from the authoritative comparison; mapping-only rows carry
-//! no counts and render as zero until a comparison exists.
+//! Borrow the actual mapping verdicts and full comparison summaries.
 
-use datazen_ui_api::native_data_sync::{TablePair, TableSummary};
-use std::borrow::Cow;
+use datazen_ui_api::native_data_sync::{MappingInspection, TablePair, TableSummary};
+use std::{borrow::Cow, collections::HashSet};
 
-use crate::views::data_sync::data_sync_compare_step::{
-    DataSyncMappingStatus, DataSyncTableResult, TableDiffFilter,
-};
+use crate::views::data_sync::data_sync_compare_step::{DataSyncMappingStatus, TableDiffFilter};
 
-/// The four row-diff counters of one table result.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RowDiffCounts {
-    pub inserts: usize,
-    pub updates: usize,
-    pub deletes: usize,
-    pub unchanged: usize,
-}
-
-/// The host has already counted the full result. Never rescan a visible page.
-pub fn row_diff_counts(row: &DataSyncTableResult) -> RowDiffCounts {
-    RowDiffCounts {
-        inserts: row.insert_count.unwrap_or(0),
-        updates: row.update_count.unwrap_or(0),
-        deletes: row.delete_count.unwrap_or(0),
-        unchanged: row.unchanged_count.unwrap_or(0),
+/// Local exclusions dim a row and turn an otherwise matched verdict into Disabled.
+pub fn mapping_status(
+    row: &MappingInspection,
+    disabled: &HashSet<String>,
+) -> DataSyncMappingStatus {
+    if row.status == DataSyncMappingStatus::Matched && disabled.contains(&row.table.source_table) {
+        DataSyncMappingStatus::Disabled
+    } else {
+        row.status
     }
-}
-
-/// `tableHasRowDiffs`: any of the three change kinds present.
-pub fn table_has_row_diffs(row: &DataSyncTableResult) -> bool {
-    let counts = row_diff_counts(row);
-    counts.inserts + counts.updates + counts.deletes > 0
 }
 
 /// `mappingLabelKey`: the zh-CN key of one mapping status's label.
@@ -66,10 +49,12 @@ pub struct MappingSummary {
     pub disabled: usize,
 }
 
-pub fn summarize_mappings(rows: &[DataSyncTableResult]) -> MappingSummary {
+pub fn summarize_mappings(
+    statuses: impl IntoIterator<Item = DataSyncMappingStatus>,
+) -> MappingSummary {
     let mut summary = MappingSummary::default();
-    for row in rows {
-        match row.status {
+    for status in statuses {
+        match status {
             DataSyncMappingStatus::Matched => summary.matched += 1,
             DataSyncMappingStatus::Incompatible => summary.incompatible += 1,
             DataSyncMappingStatus::UnmappedSource | DataSyncMappingStatus::UnmappedTarget => {
