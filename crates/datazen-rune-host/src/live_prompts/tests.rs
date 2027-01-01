@@ -1,5 +1,4 @@
 use super::*;
-use datazen_ui_api::native_prompts::PromptSource;
 
 #[test]
 fn real_overrides_reopen_as_multiline_and_reset_in_the_exact_scope() {
@@ -95,4 +94,40 @@ fn unreadable_overrides_are_not_replaced_and_unsupported_scope_is_rejected() {
         );
     }
     assert_eq!(std::fs::read(&file).unwrap(), b"{broken");
+}
+
+#[test]
+fn prompt_scenarios_and_projection_match_the_previous_wire_contract() {
+    for &core in CoreScenario::all() {
+        let json = serde_json::to_value(core).unwrap();
+        let ui: PromptScenario = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(ui_scenario(core), ui);
+        assert_eq!(core_scenario(ui), core);
+        assert_eq!(serde_json::to_value(ui).unwrap(), json);
+        for source in [CoreSource::Default, CoreSource::Driver, CoreSource::User] {
+            for (system, default_system) in [("", ""), ("测试\n α", "Default 👩‍💻")] {
+                let previous = CorePromptInfo {
+                    scenario: core,
+                    label: core.label().to_owned(),
+                    source,
+                    system: system.to_owned(),
+                    default_system: default_system.to_owned(),
+                };
+                let expected: PromptInfo =
+                    serde_json::from_value(serde_json::to_value(&previous).unwrap()).unwrap();
+                let system_ptr = previous.system.as_ptr();
+                let default_system_ptr = previous.default_system.as_ptr();
+                let label_ptr = previous.label.as_ptr();
+                let projected = ui_prompt(previous);
+                assert_eq!(projected, expected);
+                assert_eq!(projected.system.as_ptr(), system_ptr);
+                assert_eq!(projected.default_system.as_ptr(), default_system_ptr);
+                assert_eq!(projected.label.as_ptr(), label_ptr);
+                assert_eq!(
+                    serde_json::to_vec(&projected).unwrap(),
+                    serde_json::to_vec(&expected).unwrap()
+                );
+            }
+        }
+    }
 }

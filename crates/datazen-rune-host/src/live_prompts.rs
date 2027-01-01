@@ -3,18 +3,68 @@
 use std::path::Path;
 
 use datazen::execution::runtime::driver_registry::DriverRegistry;
-use datazen::prompt_resolver::{PromptOverrideEntry, PromptResolver};
-use datazen_ui_api::native_prompts::{
-    NativePromptChange, NativePromptRequest, NativePromptView, PromptScenario,
+use datazen::prompt_resolver::{
+    PromptInfo as CorePromptInfo, PromptOverrideEntry, PromptResolver, PromptSource as CoreSource,
 };
-use serde::{de::DeserializeOwned, Serialize};
+use datazen_driver_api::PromptScenario as CoreScenario;
+use datazen_ui_api::native_prompts::{
+    NativePromptChange, NativePromptRequest, NativePromptView, PromptInfo, PromptScenario,
+    PromptSource,
+};
 
 pub(super) const UNAVAILABLE: &str = "Could not update local prompt settings.";
 
-fn wire<T: DeserializeOwned>(value: impl Serialize) -> Result<T, String> {
-    serde_json::to_value(value)
-        .and_then(serde_json::from_value)
-        .map_err(|_| UNAVAILABLE.into())
+// Both scenario contracts have the same wire vocabulary. Keep these adapters
+// exhaustive so a future new scenario requires an explicit boundary decision.
+fn core_scenario(scenario: PromptScenario) -> CoreScenario {
+    match scenario {
+        PromptScenario::Nl2sql => CoreScenario::Nl2Sql,
+        PromptScenario::Diagnose => CoreScenario::Diagnose,
+        PromptScenario::NlFilter => CoreScenario::NlFilter,
+        PromptScenario::SchemaDocSelectTables => CoreScenario::SchemaDocSelectTables,
+        PromptScenario::SchemaDoc => CoreScenario::SchemaDoc,
+        PromptScenario::ConnectionDiagnose => CoreScenario::ConnectionDiagnose,
+        PromptScenario::QuerySummary => CoreScenario::QuerySummary,
+        PromptScenario::ExplainAnalysis => CoreScenario::ExplainAnalysis,
+        PromptScenario::Chat => CoreScenario::Chat,
+        PromptScenario::WorkflowGenerate => CoreScenario::WorkflowGenerate,
+    }
+}
+
+fn ui_scenario(scenario: CoreScenario) -> PromptScenario {
+    match scenario {
+        CoreScenario::Nl2Sql => PromptScenario::Nl2sql,
+        CoreScenario::Diagnose => PromptScenario::Diagnose,
+        CoreScenario::NlFilter => PromptScenario::NlFilter,
+        CoreScenario::SchemaDocSelectTables => PromptScenario::SchemaDocSelectTables,
+        CoreScenario::SchemaDoc => PromptScenario::SchemaDoc,
+        CoreScenario::ConnectionDiagnose => PromptScenario::ConnectionDiagnose,
+        CoreScenario::QuerySummary => PromptScenario::QuerySummary,
+        CoreScenario::ExplainAnalysis => PromptScenario::ExplainAnalysis,
+        CoreScenario::Chat => PromptScenario::Chat,
+        CoreScenario::WorkflowGenerate => PromptScenario::WorkflowGenerate,
+    }
+}
+
+fn ui_prompt(info: CorePromptInfo) -> PromptInfo {
+    let CorePromptInfo {
+        scenario,
+        label,
+        source,
+        system,
+        default_system,
+    } = info;
+    PromptInfo {
+        scenario: ui_scenario(scenario),
+        label,
+        source: match source {
+            CoreSource::Default => PromptSource::Default,
+            CoreSource::Driver => PromptSource::Driver,
+            CoreSource::User => PromptSource::User,
+        },
+        system,
+        default_system,
+    }
 }
 
 pub(super) async fn run(
@@ -51,14 +101,14 @@ pub(super) async fn run(
             resolver
                 .set_override(PromptOverrideEntry {
                     driver_type: scope.clone(),
-                    scenario: wire(scenario)?,
+                    scenario: core_scenario(scenario),
                     system,
                 })
                 .await
                 .map_err(|_| UNAVAILABLE.to_owned())?;
         }
         NativePromptChange::Reset { scenario } => {
-            let scenario = wire(scenario)?;
+            let scenario = core_scenario(scenario);
             let exact = resolver
                 .get_all_overrides()
                 .await
@@ -78,10 +128,15 @@ pub(super) async fn run(
         .await
         .into_iter()
         .filter(|entry| entry.driver_type == scope)
-        .map(|entry| wire::<PromptScenario>(entry.scenario))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|entry| ui_scenario(entry.scenario))
+        .collect();
     Ok(NativePromptView {
-        prompts: wire(resolver.list_prompts(driver.as_deref()).await)?,
+        prompts: resolver
+            .list_prompts(driver.as_deref())
+            .await
+            .into_iter()
+            .map(ui_prompt)
+            .collect(),
         resettable,
     })
 }
