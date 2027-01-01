@@ -4,7 +4,7 @@ use super::*;
 fn reused_workspace_sql_file_config_preserves_the_exact_catalog_endpoint_keys() {
     let registry = crate::live::host_registry();
     for engine in ["postgresql", "mysql"] {
-        let driver = futures_executor::block_on(registry.get(engine)).unwrap();
+        let driver = futures_executor::block_on(registry.get(&engine.to_owned())).unwrap();
         let databases = [
             "catalog one".into(),
             "catalog.two".into(),
