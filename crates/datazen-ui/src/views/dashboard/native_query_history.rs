@@ -340,9 +340,9 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
             table,
             current_config,
             preferred_display,
-        }) => match super::query_result_chart::history_chart_model(table, current_config) {
+        }) => match super::query_result_chart::prepare_history_chart(table, current_config) {
             None => super::retained_table::query_history_table(table, k),
-            Some(model) => {
+            Some(plot) => {
                 let show_chart = open
                     .chart_preference
                     .unwrap_or(*preferred_display == ProjectionDisplay::Chart);
@@ -356,8 +356,8 @@ fn detail_view(open: &Open, serial: u64, dark: bool, k: &Kit) -> El {
                 let display = if show_chart {
                     crate::ui::layout::pane("dashboard-query-history-chart")
                         .description(t("dashboard.historyUsesCurrentChartSettings"))
-                        .child(super::query_result_chart::mount_retained(
-                            &model, dark, None,
+                        .child(super::query_result_chart::mount_history_chart(
+                            &plot, current_config, dark,
                         ))
                 } else {
                     super::retained_table::query_history_table(table, k)

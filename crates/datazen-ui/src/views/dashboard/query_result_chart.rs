@@ -1,12 +1,14 @@
 use crate::ui::layout;
 use crate::ui::layout::Flexible;
-use datazen_ui_api::NativeDashboardQueryChart;
+use datazen_ui_api::{dashboard_types::NativeWorkflowDashboardTable, NativeDashboardQueryChart};
 use rune::El;
 
 use crate::components::chart::{
-    chart_canvas::{ChartCanvas, ChartConfig, ChartField},
+    chart_canvas::{ChartCanvas, ChartConfig, ChartField, ChartValue},
     chart_empty_state::{ChartEmptyReason, ChartEmptyState},
-    chart_view::{render_config, ColumnInfo, StatementCell, StatementResult, MAX_CHART_ROWS},
+    chart_view::{
+        render_config, ColumnInfo, StatementCell, StatementResult, TransformResult, MAX_CHART_ROWS,
+    },
     renderers::NativeChartRenderers,
     transform::transform_data,
 };
@@ -31,61 +33,74 @@ pub(super) fn mount_inline(chart: &NativeDashboardQueryChart, dark: bool) -> El 
     mount_retained(chart, dark, Some(270.0))
 }
 
+const RETAINED_CHART: &str = "dashboard-exact-query-chart";
+
 pub(super) fn mount_retained(
     chart: &NativeDashboardQueryChart,
     dark: bool,
     height: Option<f32>,
 ) -> El {
     if chart.table.rows.is_empty() {
-        let empty = layout::full_column("dashboard-exact-query-chart");
-        let empty = match height {
-            Some(height) => empty.h(height),
-            None => empty.flex_height(),
-        };
-        return empty.child(ChartEmptyState::new(ChartEmptyReason::NoData).build(dark));
+        return empty_chart(RETAINED_CHART, height, ChartEmptyReason::NoData, dark);
     }
-    let result = statement_result(chart);
-    mount_result(
-        &result,
+    mount_plot(
+        &prepare_plot(&chart.table, &chart.config),
         &chart.config,
         dark,
         height,
-        "dashboard-exact-query-chart",
-        false,
+        RETAINED_CHART,
     )
+}
+
+/// An admitted history plot can only be empty when the retained source had
+/// compatible columns and no rows; invalid/non-numeric sources stay Table-only.
+pub(super) fn mount_history_chart(plot: &TransformResult, config: &ChartConfig, dark: bool) -> El {
+    if plot.data.is_empty() {
+        return empty_chart(RETAINED_CHART, None, ChartEmptyReason::NoData, dark);
+    }
+    mount_plot(plot, config, dark, None, RETAINED_CHART)
 }
 
 pub(super) fn mount_stock_scalar(result: &StatementResult, config: &ChartConfig, dark: bool) -> El {
-    mount_result(
-        result,
-        config,
-        dark,
-        Some(270.0),
-        "dashboard-stock-scalar-chart",
-        true,
-    )
+    let plot = transform_data(result, config);
+    let key = "dashboard-stock-scalar-chart";
+    let height = Some(270.0);
+    if has_finite_series(&plot) {
+        mount_plot(&plot, config, dark, height, key)
+    } else {
+        empty_chart(key, height, ChartEmptyReason::NoNumericField, dark)
+    }
 }
 
-fn mount_result(
-    result: &StatementResult,
+fn empty_chart(key: &'static str, height: Option<f32>, reason: ChartEmptyReason, dark: bool) -> El {
+    let empty = layout::full_column(key);
+    let empty = match height {
+        Some(height) => empty.h(height),
+        None => empty.flex_height(),
+    };
+    empty.child(ChartEmptyState::new(reason).build(dark))
+}
+
+fn has_finite_series(plot: &TransformResult) -> bool {
+    plot.data.iter().any(|row| {
+        plot.series_keys.iter().any(|series| {
+            matches!(row.get(series), Some(ChartValue::Number(number)) if number.is_finite())
+        })
+    })
+}
+
+fn mount_plot(
+    plot: &TransformResult,
     config: &ChartConfig,
     dark: bool,
     height: Option<f32>,
     key: &'static str,
-    require_numeric: bool,
 ) -> El {
-    let transform = transform_data(result, config);
-    if require_numeric && !transform.data.iter().any(|row| transform.series_keys.iter().any(|series|
-        matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(n)) if n.is_finite())
-    )) {
-        return layout::full_column(key).h(270.0)
-            .child(ChartEmptyState::new(ChartEmptyReason::NoNumericField).build(dark));
-    }
-    let config = render_config(config, &transform.series_keys);
+    let config = render_config(config, &plot.series_keys);
     let renderers = NativeChartRenderers::default()
         .with_local_clock()
         .with_named_palette(&config.color_scheme);
-    let canvas = ChartCanvas::<AppState>::new(&config, &transform.data)
+    let canvas = ChartCanvas::<AppState>::new(&config, &plot.data)
         .dark(dark)
         .renderer_factory(move |kind| renderers.renderer(kind));
     let canvas = match height {
@@ -95,10 +110,12 @@ fn mount_result(
     canvas.build().key(key)
 }
 
-pub(super) fn history_chart_model(
-    table: &datazen_ui_api::dashboard_types::NativeWorkflowDashboardTable,
+/// Reuse the result of the exact numeric admission test for the renderer.
+/// The authorized report and its settings remain borrowed from history.
+pub(super) fn prepare_history_chart(
+    table: &NativeWorkflowDashboardTable,
     config: &ChartConfig,
-) -> Option<NativeDashboardQueryChart> {
+) -> Option<TransformResult> {
     let exact = |axis: &str| {
         table
             .columns
@@ -119,26 +136,20 @@ pub(super) fn history_chart_model(
     {
         return None;
     }
-    let model = NativeDashboardQueryChart {
-        preferred_display:
-            datazen_ui_api::native_dashboard_workflow_widget::ProjectionDisplay::Chart,
-        config: config.clone(),
-        table: table.clone(),
-        config_revision: None,
-    };
     if table.rows.is_empty() {
-        return Some(model);
-    } // compatible schema, true No Data
-    let result = transform_data(&statement_result(&model), config);
-    result.data.iter().any(|row| result.series_keys.iter().any(|series|
-        matches!(row.get(series), Some(crate::components::chart::chart_canvas::ChartValue::Number(value)) if value.is_finite())
-    )).then_some(model)
+        return Some(TransformResult::default());
+    }
+    let plot = prepare_plot(table, config);
+    has_finite_series(&plot).then_some(plot)
 }
 
-fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
+fn prepare_plot(table: &NativeWorkflowDashboardTable, config: &ChartConfig) -> TransformResult {
+    transform_data(&statement_result(table), config)
+}
+
+fn statement_result(table: &NativeWorkflowDashboardTable) -> StatementResult {
     StatementResult {
-        columns: chart
-            .table
+        columns: table
             .columns
             .iter()
             .map(|field| ColumnInfo {
@@ -146,8 +157,7 @@ fn statement_result(chart: &NativeDashboardQueryChart) -> StatementResult {
                 data_type: field.data_type.clone(),
             })
             .collect(),
-        rows: chart
-            .table
+        rows: table
             .rows
             .iter()
             .take(MAX_CHART_ROWS)
@@ -200,6 +210,9 @@ pub(super) fn fields(chart: &NativeDashboardQueryChart) -> Vec<ChartField> {
         .map(ChartField::from)
         .collect()
 }
+
+#[cfg(test)]
+mod prepare_tests;
 
 #[cfg(test)]
 mod config_update_tests {
