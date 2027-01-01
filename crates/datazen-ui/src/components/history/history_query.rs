@@ -50,6 +50,7 @@ use crate::components::history::history_filter_bar::{
     HistoryQueryState, HistoryRange, HistorySort, HistoryStatus,
 };
 use crate::support::formatters::iso_from_epoch_millis;
+use std::fmt::Write;
 
 /// React `RANGE_DAYS` (the `all` arm is unbounded).
 fn range_days(range: HistoryRange) -> Option<i64> {
@@ -92,10 +93,17 @@ pub fn apply_status_filter<'a, T>(
     status: HistoryStatus,
     success_of: impl Fn(&T) -> bool,
 ) -> Vec<&'a T> {
+    entries
+        .iter()
+        .filter(|e| status_matches(status, || success_of(e)))
+        .collect()
+}
+
+pub(crate) fn status_matches(status: HistoryStatus, success: impl FnOnce() -> bool) -> bool {
     match status {
-        HistoryStatus::Success => entries.iter().filter(|e| success_of(e)).collect(),
-        HistoryStatus::Failed => entries.iter().filter(|e| !success_of(e)).collect(),
-        HistoryStatus::All => entries.iter().collect(),
+        HistoryStatus::Success => success(),
+        HistoryStatus::Failed => !success(),
+        HistoryStatus::All => true,
     }
 }
 
@@ -113,47 +121,51 @@ pub fn truncation_notice(entries_len: usize, total: usize) -> Option<(usize, usi
     is_truncated(entries_len, total).then_some((entries_len, total))
 }
 
-/// `sql.trimEnd().replace(/;?\s*$/, ';')` — terminate the statement with
-/// exactly the trailing run the regex normalizes: trailing whitespace
-/// goes, a final `;` stays, a missing one is appended.
-fn terminate_statement(sql: &str) -> String {
-    let trimmed = sql.trim_end();
-    if trimmed.ends_with(';') {
-        trimmed.to_owned()
-    } else {
-        format!("{trimmed};")
-    }
+/// React `buildSqlExport`: render selected history rows as one `.sql`
+/// file, retaining the existing order and trailing statement normalization.
+pub fn build_sql_export(entries: &[HistoryEntryVm], connection_name: Option<&str>) -> String {
+    build_sql_export_from_rows(entries, connection_name).1
 }
 
-/// React `buildSqlExport`: render selected history rows as one `.sql`
-/// file. Rows are emitted newest-first with a header each, so
-/// re-importing the file preserves the order a human reads them in.
-pub fn build_sql_export(entries: &[HistoryEntryVm], connection_name: Option<&str>) -> String {
-    if entries.is_empty() {
-        return String::new();
-    }
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(connection_name) = connection_name {
-        parts.push(format!("-- {connection_name}"));
-    }
+/// Read the same retained entries directly; count and serialize in one pass.
+/// `String` writes are infallible and do not retain a second formatted SQL copy.
+pub(crate) fn build_sql_export_from_rows<'a>(
+    entries: impl IntoIterator<Item = &'a HistoryEntryVm>,
+    connection_name: Option<&str>,
+) -> (usize, String) {
+    let mut output = String::new();
+    let mut count = 0;
     for e in entries {
+        if count != 0 {
+            output.push('\n');
+        } else if let Some(name) = connection_name {
+            let _ = writeln!(output, "-- {name}");
+        }
+        count += 1;
         let status = if e.success { "ok" } else { "FAILED" };
-        let rows = e
-            .rows_affected
-            .map_or(String::new(), |n| format!(", {n} rows"));
         let database = e
             .database
             .as_deref()
             .filter(|d| !d.is_empty())
             .unwrap_or("default");
-        parts.push(format!(
-            "-- {} · {} · {}ms · {}{}",
-            e.executed_at, database, e.execution_time_ms, status, rows
-        ));
-        parts.push(terminate_statement(&e.sql));
-        parts.push(String::new());
+        let _ = write!(
+            output,
+            "-- {} · {} · {}ms · {}",
+            e.executed_at, database, e.execution_time_ms, status
+        );
+        if let Some(rows) = e.rows_affected {
+            let _ = write!(output, ", {rows} rows");
+        }
+        output.push('\n');
+        // React's trimEnd + optional terminal semicolon stays byte-for-byte.
+        let sql = e.sql.trim_end();
+        output.push_str(sql);
+        if !sql.ends_with(';') {
+            output.push(';');
+        }
+        output.push('\n');
     }
-    parts.join("\n")
+    (count, output)
 }
 
 /// React `exportFileName`: the export dialog's default file name.

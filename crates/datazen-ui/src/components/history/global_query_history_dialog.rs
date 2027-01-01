@@ -392,9 +392,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     fn selection_bar(&self, dark: bool) -> El {
         let k = kit(dark);
         let key = self.key;
-        let visible = visible_entries(self.vm);
-        let selected_count = visible
-            .iter()
+        let selected_count = visible_entries(self.vm)
             .filter(|row| self.vm.selected.iter().any(|id| id == &row.entry.id))
             .count();
 
@@ -457,7 +455,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
     fn entry_list(&self, dark: bool) -> El {
         let k = kit(dark);
         let key = self.key;
-        let visible = visible_entries(self.vm);
+        let mut visible = visible_entries(self.vm).peekable();
 
         let mut list = layout::flexible_stack(format!("{key}-list"), 8.0)
             .max_h(360.0)
@@ -473,7 +471,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 .children(Banner::new(format!("{key}-error"), message).build(k));
         }
 
-        if self.vm.loading && visible.is_empty() {
+        if self.vm.loading && visible.peek().is_none() {
             return layout::full_column(format!("{key}-list"))
                 .h(192.0)
                 .center()
@@ -483,7 +481,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 );
         }
 
-        if visible.is_empty() {
+        if visible.peek().is_none() {
             let no_history = self.vm.page.total == 0 && self.vm.page.entries.is_empty();
             let message = if no_history {
                 t("query.noHistory")
@@ -509,13 +507,13 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 
         let names = connection_names(&self.vm.connections);
         for row in visible {
-            let id = row.entry.id.clone();
+            let id = &row.entry.id;
             let name = names
                 .get(row.connection_id.as_str())
-                .cloned()
-                .unwrap_or_else(|| row.connection_id.clone());
-            let mut card = HistoryEntryCard::<S>::new(row.entry.clone(), name)
-                .selected(self.vm.selected.iter().any(|selected| selected == &id))
+                .copied()
+                .unwrap_or(row.connection_id.as_str());
+            let mut card = HistoryEntryCard::<S>::borrowed(&row.entry, name)
+                .selected(self.vm.selected.iter().any(|selected| selected == id))
                 .copied(self.vm.copied_id.as_deref() == Some(id.as_str()))
                 .can_open(self.vm.can_open || self.callbacks.on_select_query.is_some());
             if self.read_only {
@@ -530,7 +528,7 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
                 card = card.on_action(move |s: &mut S, action_kind, action_id| {
                     if action_kind == HistoryEntryAction::Open {
                         if let Some(open) = &open_action {
-                            open(s, action_id.clone());
+                            open(s, action_id);
                             return;
                         }
                     }
@@ -589,10 +587,17 @@ impl<'a, S: 'static> GlobalQueryHistoryDialog<'a, S> {
 /// The status filter is the only predicate the backend cannot evaluate, so
 /// it is applied here — delegated to `history_query::apply_status_filter`
 /// (the React helper's single source, T099).
-pub(crate) fn visible_entries(vm: &GlobalHistoryVm) -> Vec<&GlobalHistoryEntry> {
-    super::history_query::apply_status_filter(&vm.page.entries, vm.query.status, |row| {
-        row.entry.success
-    })
+pub(crate) fn visible_entries(vm: &GlobalHistoryVm) -> impl Iterator<Item = &GlobalHistoryEntry> {
+    visible_rows(&vm.page.entries, vm.query.status)
+}
+
+pub(crate) fn visible_rows(
+    entries: &[GlobalHistoryEntry],
+    status: HistoryStatus,
+) -> impl Iterator<Item = &GlobalHistoryEntry> {
+    entries
+        .iter()
+        .filter(move |row| super::history_query::status_matches(status, || row.entry.success))
 }
 
 /// React's `truncationNotice`: the backend had more matches than it returned
@@ -601,11 +606,9 @@ fn truncation(page: &HistoryPageVm) -> Option<(usize, usize)> {
     super::history_query::truncation_notice(page.entries.len(), page.total)
 }
 
-fn connection_names(
-    options: &[HistoryConnectionOption],
-) -> std::collections::HashMap<&str, String> {
+fn connection_names(options: &[HistoryConnectionOption]) -> std::collections::HashMap<&str, &str> {
     options
         .iter()
-        .map(|option| (option.id.as_str(), option.name.clone()))
+        .map(|option| (option.id.as_str(), option.name.as_str()))
         .collect()
 }

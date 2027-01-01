@@ -293,3 +293,45 @@ fn read_cannot_land_after_filter_change_or_modal_reopen() {
     );
     assert!(!history.vm.loading && history.vm.error.is_none());
 }
+
+#[test]
+fn selection_and_export_borrow_visible_history_in_original_order() {
+    use crate::components::history::history_filter_bar::HistoryStatus;
+    let mut h = GlobalQueryHistoryState::default();
+    h.vm.open = true;
+    h.vm.loading = true;
+    let mut page = preview_page(&[("a", "recent"), ("b", "failed"), ("a", "older")]);
+    page.entries[1].record.success = false;
+    page.entries[1].record.sql = "  SELECT '失败'; \r\n".into();
+    page.entries[1].record.error_message = Some("fixture".into());
+    page.entries[1].rows_affected = None;
+    page.entries[2].record.database = Some(String::new());
+    page.entries[2].record.sql = "SELECT 2 ;;\n".into();
+    h.deliver(h.epoch, Ok(page));
+    h.vm.selected.push("failed".into());
+    h.vm.query.status = HistoryStatus::Success;
+    h.toggle_visible(Some("failed".into()));
+    assert_eq!(h.vm.selected, ["failed"], "a hidden row cannot be toggled");
+    h.toggle_visible(None);
+    assert_eq!(h.vm.selected, ["failed", "recent", "older"]);
+    assert_eq!(
+        h.export_snapshot(),
+        Some((
+            2,
+            "-- 2026-11-29T00:00:00Z · main · 7ms · ok, 1 rows\nSELECT 'recent';\n\n-- 2026-11-29T00:00:00Z · default · 7ms · ok, 1 rows\nSELECT 2 ;;\n".to_owned(),
+        ))
+    );
+    h.toggle_visible(None);
+    assert_eq!(h.vm.selected, ["failed"]);
+    assert_eq!(h.export_snapshot(), None);
+    h.vm.query.status = HistoryStatus::Failed;
+    assert_eq!(
+        h.export_snapshot(),
+        Some((
+            1,
+            "-- 2026-11-29T00:00:00Z · main · 7ms · FAILED\n  SELECT '失败';\n"
+                .to_owned(),
+        ))
+    );
+    assert_eq!(h.vm.page.entries[1].entry.sql, "  SELECT '失败'; \r\n");
+}

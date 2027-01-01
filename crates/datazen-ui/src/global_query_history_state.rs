@@ -2,8 +2,8 @@
 //! Saving explicitly selected SQL never connects to a database or executes a query.
 
 use crate::components::history::{
-    global_query_history_dialog::visible_entries,
-    history_query::{build_sql_export, export_file_name},
+    global_query_history_dialog::{visible_entries, visible_rows},
+    history_query::{build_sql_export_from_rows, export_file_name},
 };
 use datazen_ui_api::native_navigator_objects::Attachment;
 use datazen_ui_api::native_query_retention::{Choice, Nonce, Outcome, Owner, Request, Surface};
@@ -111,13 +111,12 @@ impl Default for GlobalQueryHistoryState {
 
 impl GlobalQueryHistoryState {
     fn toggle_visible(&mut self, id: Option<String>) {
-        let visible: Vec<_> = visible_entries(&self.vm)
-            .into_iter()
-            .map(|r| r.entry.id.clone())
-            .collect();
+        let entries = &self.vm.page.entries;
+        let status = self.vm.query.status;
         let selected = &mut self.vm.selected;
+        let visible = || visible_rows(entries, status).map(|r| r.entry.id.as_str());
         if let Some(id) = id {
-            if !visible.contains(&id) {
+            if !visible().any(|v| v == id.as_str()) {
                 return;
             }
             if selected.contains(&id) {
@@ -125,24 +124,23 @@ impl GlobalQueryHistoryState {
             } else {
                 selected.push(id);
             }
-        } else if visible.iter().all(|id| selected.contains(id)) {
-            selected.retain(|id| !visible.contains(id));
+        } else if visible().all(|id| selected.iter().any(|v| v.as_str() == id)) {
+            selected.retain(|id| !visible().any(|v| v == id.as_str()));
         } else {
-            for id in visible {
-                if !selected.contains(&id) {
-                    selected.push(id);
+            for id in visible() {
+                if !selected.iter().any(|v| v.as_str() == id) {
+                    selected.push(id.to_owned());
                 }
             }
         }
     }
 
     fn export_snapshot(&self) -> Option<(usize, String)> {
-        let rows: Vec<_> = visible_entries(&self.vm)
-            .into_iter()
+        let rows = visible_entries(&self.vm)
             .filter(|row| self.vm.selected.contains(&row.entry.id))
-            .map(|row| row.entry.clone())
-            .collect();
-        (!rows.is_empty()).then(|| (rows.len(), build_sql_export(&rows, None)))
+            .map(|row| &row.entry);
+        let exported = build_sql_export_from_rows(rows, None);
+        (exported.0 != 0).then_some(exported)
     }
 
     fn matches_clear_opener(&self, epoch: u64, serial: u64) -> bool {
@@ -501,11 +499,7 @@ impl AppState {
         if h.clear.is_some() || h.vm.loading {
             return;
         }
-        let Some(row) = visible_entries(&h.vm)
-            .into_iter()
-            .find(|r| r.entry.id == id)
-            .cloned()
-        else {
+        let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id).cloned() else {
             return;
         };
         let blocked = match self.visible_profile(&row.connection_id) {
@@ -603,7 +597,7 @@ impl AppState {
         if h.clear.is_some()
             || h.deleting.is_some()
             || h.vm.loading
-            || !visible_entries(&h.vm).into_iter().any(|r| r.entry.id == id)
+            || !visible_entries(&h.vm).any(|r| r.entry.id == id)
         {
             return;
         }
@@ -650,10 +644,7 @@ impl AppState {
         if h.clear.is_some() || h.favorited.contains(&id) {
             return;
         }
-        let Some(row) = visible_entries(&h.vm)
-            .into_iter()
-            .find(|r| r.entry.id == id)
-        else {
+        let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id) else {
             return;
         };
         let name =
@@ -1028,10 +1019,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             .on_copy(move |s, id, tx| {
                 if s.history_epoch_active(open_epoch) {
                     let h = &s.global_query_history;
-                    let Some(row) = visible_entries(&h.vm)
-                        .into_iter()
-                        .find(|r| r.entry.id == id)
-                    else {
+                    let Some(row) = visible_entries(&h.vm).find(|r| r.entry.id == id) else {
                         return;
                     };
                     tx.copy(row.entry.sql.clone());

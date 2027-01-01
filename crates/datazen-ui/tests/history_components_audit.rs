@@ -622,3 +622,6 @@ fn audit_filter_bar_uses_the_react_metric_widths() {
         }
     }
 }
+
+#[path = "history/borrowed_card.rs"]
+mod borrowed_card;

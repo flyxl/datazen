@@ -523,7 +523,7 @@ fn the_port_reuses_the_shared_ports_and_uses_no_raw_colour_literals() {
         "reuses the shared filter bar"
     );
     assert!(
-        src.contains("HistoryEntryCard::<S>::new"),
+        src.contains("HistoryEntryCard::<S>::borrowed(&row.entry, name)"),
         "reuses the shared entry card"
     );
     assert!(src.contains("Dialog::new("), "builds on the ui::dialog base");
@@ -550,4 +550,27 @@ fn a_busy_dialog_fits_both_windows_in_both_themes() {
             assert_eq!(element(&rt, KEY).role, "dialog");
         }
     }
+}
+
+#[test]
+fn duplicate_profile_labels_still_use_the_last_option_and_unknown_ids_stay_visible() {
+    let mut state = AuditState::default();
+    state.vm.page = mk_page(0, 2, 2);
+    state.vm.page.entries[0].connection_id = "c1".into();
+    state.vm.page.entries[1].connection_id = "missing-profile".into();
+    state.vm.connections.push(HistoryConnectionOption {
+        id: "c1".into(),
+        name: "Renamed connection".into(),
+    });
+    let first = format!(
+        "history-entry-card-{}-connection",
+        state.vm.page.entries[0].entry.id
+    );
+    let second = format!(
+        "history-entry-card-{}-connection",
+        state.vm.page.entries[1].entry.id
+    );
+    let rt = dialog_rt(state, (1440.0, 816.0));
+    assert_eq!(element(&rt, &first).text.as_deref(), Some("Renamed connection"));
+    assert_eq!(element(&rt, &second).text.as_deref(), Some("missing-profile"));
 }

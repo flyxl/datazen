@@ -5,9 +5,9 @@
 //! SQL block equivalent to React `<pre>` (single mono, wrap-anywhere, selectable text,
 //! bounded by max height), optional error block.
 //!
-//! This component currently has no production consumer; it will be wired by the
-//! query-history dialog/view track. Reusable API items are kept with per-item
-//! `#[allow(dead_code)]` (not file-level) until wired.
+//! The global query history dialog borrows each entry from its authoritative
+//! page. The owned constructor remains available for independent callers; both
+//! build the same card and capture only the values required by its actions.
 //!
 //! ## Keys
 //!
@@ -32,7 +32,7 @@
 //! - `history-entry-card-{id}-error-msg*`: CopyableError subtree
 
 use crate::ui::prelude::*;
-use std::rc::Rc;
+use std::{borrow::Borrow, rc::Rc};
 
 use rune_kit::{IconButton, IconButtonVariant};
 
@@ -72,9 +72,9 @@ type ActionFn<S> = Box<dyn Fn(&mut S, HistoryEntryAction, String) + 'static>;
 type CopyFn<S> = Box<dyn Fn(&mut S, String, &mut Tx) + 'static>;
 
 /// Builder for a history entry card.
-pub struct HistoryEntryCard<S: 'static> {
-    entry: HistoryEntryVm,
-    connection_name: String,
+pub struct HistoryEntryCard<S: 'static, E = HistoryEntryVm, N = String> {
+    entry: E,
+    connection_name: N,
     selected: bool,
     copied: bool,
     can_open: bool,
@@ -87,9 +87,23 @@ pub struct HistoryEntryCard<S: 'static> {
 
 impl<S: 'static> HistoryEntryCard<S> {
     pub fn new(entry: HistoryEntryVm, connection_name: impl Into<String>) -> Self {
+        Self::with_sources(entry, connection_name.into())
+    }
+
+    /// Borrow the retained page entry until this frame's tree is built.
+    pub fn borrowed<'a>(
+        entry: &'a HistoryEntryVm,
+        connection_name: &'a str,
+    ) -> HistoryEntryCard<S, &'a HistoryEntryVm, &'a str> {
+        HistoryEntryCard::with_sources(entry, connection_name)
+    }
+}
+
+impl<S: 'static, E: Borrow<HistoryEntryVm>, N: Into<String>> HistoryEntryCard<S, E, N> {
+    fn with_sources(entry: E, connection_name: N) -> Self {
         Self {
             entry,
-            connection_name: connection_name.into(),
+            connection_name,
             selected: false,
             copied: false,
             can_open: false,
@@ -142,8 +156,9 @@ impl<S: 'static> HistoryEntryCard<S> {
             on_copy,
         } = self;
         let on_action = on_action.map(Rc::new);
+        let entry = entry.borrow();
 
-        let id = entry.id.clone();
+        let id = &entry.id;
         let root_key = format!("history-entry-card-{id}");
 
         let (border, fill) = if selected {
@@ -193,9 +208,9 @@ impl<S: 'static> HistoryEntryCard<S> {
         // database or default
         let db_label = entry
             .database
-            .clone()
+            .as_deref()
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| t("query.historyDefaultDb").to_string());
+            .unwrap_or_else(|| t("query.historyDefaultDb"));
         meta = meta.child(
             typography::faint_caption(k, db_label)
                 .key(format!("{root_key}-database"))
@@ -203,7 +218,7 @@ impl<S: 'static> HistoryEntryCard<S> {
                 .max_w(140.0),
         );
 
-        if let Some(schema) = entry.schema.clone().filter(|s| !s.is_empty()) {
+        if let Some(schema) = entry.schema.as_deref().filter(|s| !s.is_empty()) {
             meta = meta.child(sep(&k, &root_key, "sep-schema"));
             meta = meta.child(
                 typography::faint_caption(k, schema)
@@ -228,7 +243,7 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         meta = meta.child(sep(&k, &root_key, "sep-date"));
         meta = meta.child(
-            typography::faint_caption(k, entry.executed_at.clone())
+            typography::faint_caption(k, entry.executed_at.as_str())
                 .key(format!("{root_key}-executed-at")),
         );
 
@@ -262,11 +277,10 @@ impl<S: 'static> HistoryEntryCard<S> {
                 ));
             }
         } else {
-            let sql = entry.sql.clone();
             let eid_action = id.clone();
             let eid_callback = id.clone();
             let action_sink = on_action.clone();
-            let copy = Copyable::new(format!("{root_key}-action-copy"), &sql)
+            let copy = Copyable::new(format!("{root_key}-action-copy"), &entry.sql)
                 .copied(copied)
                 .label(t("query.historyCopy"))
                 .help(t("query.historyCopyTitle"))
@@ -370,7 +384,7 @@ impl<S: 'static> HistoryEntryCard<S> {
 
         // SQL block: single text element equivalent to React `<pre>` (mono, wrap-anywhere,
         // selectable), bounded by max height.
-        let sql_block = text(entry.sql.clone())
+        let sql_block = text(entry.sql.as_str())
             .key(format!("{root_key}-sql"))
             .w_full()
             .max_h(96.0)
@@ -391,9 +405,9 @@ impl<S: 'static> HistoryEntryCard<S> {
             .child(header)
             .child(sql_block);
 
-        if let Some(err) = entry.error_message {
+        if let Some(err) = entry.error_message.as_deref() {
             let err = if err == "executionFailed" {
-                t("common.executionFailed").to_string()
+                t("common.executionFailed")
             } else {
                 err
             };
