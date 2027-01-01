@@ -7,15 +7,25 @@ import sqlite3
 from threading import Thread
 
 from offline import key
+from query_editor_assertions import sql_document
 from scenarios import fixture, tap, visible
 
 SQL = "SELECT customer_name FROM customers ORDER BY id;"
 JSON = '{"status": "fixture"}'
 PROMPT = "Show the offline examples."
 DRAFT_SQL = "SELECT 'password=fixture-secret' FROM missing_tbl;"
+NL_PREVIEW_PROMPT = "List customer names in ID order."
+NL_PREVIEW_SQL = "SELECT customer_name\nFROM customers\nORDER BY id;"
 
 
 class CodeTranscriptProvider(BaseHTTPRequestHandler):
+    prompt = PROMPT
+    content = f"Two examples.\n\n```sql\n{SQL}\n```\n\n```json\n{JSON}\n```\n"
+
+    def valid_request(self, request):
+        return any(m.get("role") == "user" and self.prompt in m.get("content", "")
+                   for m in request["messages"])
+
     def log_message(self, *_):
         pass
 
@@ -25,12 +35,10 @@ class CodeTranscriptProvider(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if not any(m.get("role") == "user" and PROMPT in m.get("content", "")
-                   for m in request["messages"]):
+        if not self.valid_request(request):
             self.send_error(400)
             return
-        content = f"Two examples.\n\n```sql\n{SQL}\n```\n\n```json\n{JSON}\n```\n"
-        events = ({"choices": [{"delta": {"content": content}}]},
+        events = ({"choices": [{"delta": {"content": self.content}}]},
                   {"choices": [{"finish_reason": "stop"}]})
         payload = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
         payload += b"data: [DONE]\n\n"
@@ -39,6 +47,19 @@ class CodeTranscriptProvider(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+
+
+class SqlPreviewProvider(CodeTranscriptProvider):
+    prompt = NL_PREVIEW_PROMPT
+    content = f"```sql\n{NL_PREVIEW_SQL}\n```"
+
+    def valid_request(self, request):
+        # SQL generation may read its authorized schema, but the provider
+        # must not be offered database execution/write tools.
+        if not super().valid_request(request) or request.get("tools"):
+            return False
+        self.server.preview_requests.append(request)
+        return True
 
 
 def paste(at, field, value):
@@ -112,6 +133,71 @@ class AiCodeFullscreenJourney:
         self.assertFalse(any(node.get("key") in ("result-workspace", "result-status-text")
                              and not node.get("exiting") for node in shown["elements"]))
         self.assertEqual(self.db.read_bytes(), before)
+
+    def test_nl2sql_real_generated_preview_and_copy_never_run_sql(self):
+        """Actual generated preview/paste from a loopback-only SQL provider."""
+        fixture(self.store, self.db)
+        profiles = json.loads(self.store.read_text(encoding="utf-8"))
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles), encoding="utf-8")
+        before = self.db.read_bytes()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), SqlPreviewProvider)
+        server.preview_requests = []
+        self.addCleanup(server.server_close)
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
+        settings = self.root / "settings.json"
+        settings.write_text('{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        self.expect_rendered(
+            self.replay(profile_steps(endpoint), until=9.5, theme="light", size="1440x900",
+                        timeout=120), key="ai-models-list"
+        )
+
+        history = self.root / "query-history.json"
+        history_before = history.read_bytes() if history.exists() else None
+        # Exactly one real Generate. Copy is the actual button, then clear
+        # the panel and editor and use the real clipboard keyboard shortcut.
+        route = [tap(.5, "conn-open-e2e-sqlite"), tap(3.0, "home-quick-new-query"),
+                 tap(4.0, "query-nl2sql-toggle"),
+                 *paste(4.6, "ai-input-text", NL_PREVIEW_PROMPT),
+                 tap(5.8, "nl2sql-generate"),
+                 tap(10.0, "nl2sql-copy"), tap(10.6, "nl2sql-clear"),
+                 tap(11.2, "sql-editor-scroll"), key(11.6, "a", cmd=True),
+                 key(11.9, "Backspace"), key(12.8, "v", cmd=True)]
+        result = self.replay(route, until=14.0, checkpoints=(9.3, 12.3),
+                             size="1440x900", theme="light", timeout=120)
+        preview, empty_editor = (json.loads((self.root / f"tree.{i}.json").read_bytes())
+                                 for i in range(2))
+        if self.artifacts:
+            for i, label in enumerate(("generated", "cleared-editor")):
+                (self.artifacts / f"{self._testMethodName}-{label}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes())
+        self.expect_rendered(preview, key="nl2sql-preview-card")
+        for index, line in enumerate(NL_PREVIEW_SQL.splitlines()):
+            self.expect_rendered(preview, text=line, within="nl2sql-preview-card")
+            self.expect_rendered(preview, key=f"sql-code-block-gutter-{index}",
+                                 text=str(index + 1), within="nl2sql-preview-card")
+        self.expect_rendered(preview, key="nl2sql-copy")
+        self.assertEqual(sql_document(preview), NL_PREVIEW_SQL)
+        self.assertFalse(visible(empty_editor, key="nl2sql-preview-card"))
+        self.assertEqual(sql_document(empty_editor), "")
+        self.assertEqual(sql_document(result), NL_PREVIEW_SQL)
+        self.assertFalse(visible(result, key="nl2sql-preview-card"))
+        for tree in (preview, empty_editor, result):
+            self.expect_rendered(tree, key="query-idle-hint")
+            self.assertFalse(visible(tree, key="result-workspace"))
+            self.assertFalse(visible(tree, key="result-status-text"))
+        self.assertEqual(len(server.preview_requests), 1)
+        request = server.preview_requests[0]
+        self.assertFalse(request.get("tools"))
+        self.assertIn("customers", json.dumps(request["messages"]))
+        self.assertNotIn(str(self.db), json.dumps(request["messages"]))
+        self.assertEqual(history.read_bytes() if history.exists() else None, history_before)
+        self.assertEqual(self.db.read_bytes(), before)
+        for suffix in ("-journal", "-wal", "-shm"):
+            self.assertFalse(self.db.with_name(self.db.name + suffix).exists())
 
     def test_ai_without_profile_shows_empty_state_and_writes_nothing(self):
         fixture(self.store, self.db)
