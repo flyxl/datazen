@@ -135,22 +135,8 @@ impl StoredProfile {
                     sql_file_compression: None,
                     sql_file_database: None,
                     sql_file_schema: None,
-                    mode: match options.mode {
-                        NativeSqlFileMode::Structure => transfer::TransferMode::Structure,
-                        NativeSqlFileMode::Data => transfer::TransferMode::Data,
-                        NativeSqlFileMode::StructureAndData => {
-                            transfer::TransferMode::StructureAndData
-                        }
-                    },
-                    write_mode: match options.write_mode {
-                        api::TransferWriteMode::Insert => transfer::WriteMode::Insert,
-                        api::TransferWriteMode::TruncateInsert => {
-                            transfer::WriteMode::TruncateInsert
-                        }
-                        api::TransferWriteMode::DropCreateInsert => {
-                            transfer::WriteMode::DropCreateInsert
-                        }
-                    },
+                    mode: options.mode,
+                    write_mode: options.write_mode,
                     tables: tables
                         .into_iter()
                         .map(|table| {
@@ -477,16 +463,8 @@ fn transfer_draft(profile: transfer::TransferProfile) -> Result<api::Draft, api:
         tables,
         options: api::Options::Transfer(api::TransferOptions {
             destination,
-            mode: match profile.mode {
-                transfer::TransferMode::Structure => NativeSqlFileMode::Structure,
-                transfer::TransferMode::Data => NativeSqlFileMode::Data,
-                transfer::TransferMode::StructureAndData => NativeSqlFileMode::StructureAndData,
-            },
-            write_mode: match profile.write_mode {
-                transfer::WriteMode::Insert => api::TransferWriteMode::Insert,
-                transfer::WriteMode::TruncateInsert => api::TransferWriteMode::TruncateInsert,
-                transfer::WriteMode::DropCreateInsert => api::TransferWriteMode::DropCreateInsert,
-            },
+            mode: profile.mode,
+            write_mode: profile.write_mode,
             batch_size: profile.options.batch_size,
             stop_on_error: profile.options.stop_on_error,
             // The profile is reusable settings, not the current run's consent.

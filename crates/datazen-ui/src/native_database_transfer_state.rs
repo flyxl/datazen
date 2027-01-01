@@ -7,7 +7,7 @@ use datazen_ui_api::{
     },
     native_migration_profiles::{Table as ProfileTable, TransferWriteMode},
     native_transfer::{
-        NativeSqlFileMode as Mode, NativeSqlFileWriteMode, TransferCatalog, TransferChoice,
+        NativeSqlFileMode as Mode, TransferCatalog, TransferChoice,
         TransferEndpoint, TransferSide,
     },
     AdapterJob,
@@ -328,17 +328,12 @@ impl AppState {
         if tables.is_empty() {
             return Err("Select at least one table.".into());
         }
-        let write_mode = match options.write_mode {
-            TransferWriteMode::Insert => NativeSqlFileWriteMode::Insert,
-            TransferWriteMode::TruncateInsert => NativeSqlFileWriteMode::TruncateInsert,
-            TransferWriteMode::DropCreateInsert => NativeSqlFileWriteMode::DropCreateInsert,
-        };
         Ok(PlanRequest {
             source: endpoint(source),
             target: endpoint(target),
             tables,
             mode: options.mode,
-            write_mode,
+            write_mode: options.write_mode,
             batch_size: state
                 .sql_file
                 .valid_batch_size()

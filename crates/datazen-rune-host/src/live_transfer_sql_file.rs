@@ -20,16 +20,16 @@ use datazen::migration::data_transfer::sql_file;
 use datazen::migration::data_transfer::structure;
 use datazen::migration::data_transfer::transfer::adapter_registry::SyncAdapterRegistry;
 use datazen::migration::data_transfer::{
-    inspect_tables, TableInspectResult, TableMapping, TransferJob, TransferMode, WriteMode,
+    inspect_tables, TableInspectResult, TableMapping, TransferJob, TransferMode,
 };
 use datazen_driver_api::{
     ConnectionHandle, DatabaseDriver, DriverCategory, SyncSourceAdapter, SyncTargetAdapter,
     TableInfo, TableSchema, TableType,
 };
 use datazen_ui_api::native_transfer::{
-    NativeSqlFileCompression, NativeSqlFileDestination, NativeSqlFileEncoding, NativeSqlFileMode,
+    NativeSqlFileCompression, NativeSqlFileDestination, NativeSqlFileEncoding,
     NativeSqlFileReview, NativeSqlFileTableMapping, NativeSqlFileTableReview,
-    NativeSqlFileTransferRequest, NativeSqlFileWriteMode, TransferEndpoint, TransferSide,
+    NativeSqlFileTransferRequest, TransferEndpoint, TransferSide,
 };
 use sha2::{Digest, Sha256};
 
@@ -318,20 +318,12 @@ async fn prepare(
     };
     sql_file::validate_target_scope_for_driver(target.as_ref(), &target_spec)
         .map_err(|error| error.to_string())?;
-    let mode = match request.mode {
-        NativeSqlFileMode::Structure => TransferMode::Structure,
-        NativeSqlFileMode::Data => TransferMode::Data,
-        NativeSqlFileMode::StructureAndData => TransferMode::StructureAndData,
-    };
+    let mode = request.mode;
     let endpoint = &source.endpoint;
     let driver = source.driver.as_ref();
     let handle = &source.handle;
     let (tables, mappings, mut schemas) = selected_tables(source, &request.tables).await?;
-    let write_mode = match request.options.write_mode {
-        NativeSqlFileWriteMode::Insert => WriteMode::Insert,
-        NativeSqlFileWriteMode::TruncateInsert => WriteMode::TruncateInsert,
-        NativeSqlFileWriteMode::DropCreateInsert => WriteMode::DropCreateInsert,
-    };
+    let write_mode = request.options.write_mode;
     let options = TransferOptions {
         batch_size: request.options.batch_size,
         stop_on_error: request.options.stop_on_error,

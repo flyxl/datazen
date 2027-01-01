@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use datazen_sql::transfer::{TransferMode, WriteMode};
+
 use super::error::TransferError;
 use super::filter::SourceFilter;
 pub use crate::migration::common::recordset::{
@@ -191,30 +193,6 @@ impl Endpoint {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum TransferMode {
-    Structure,
-    #[default]
-    Data,
-    StructureAndData,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum WriteMode {
-    #[default]
-    Insert,
-    TruncateInsert,
-    DropCreateInsert,
-}
-
-impl WriteMode {
-    pub fn is_destructive(self) -> bool {
-        matches!(self, Self::TruncateInsert | Self::DropCreateInsert)
     }
 }
 

@@ -214,22 +214,9 @@ pub enum NativeSqlFileCompression {
     Gzip,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum NativeSqlFileMode {
-    Structure,
-    #[default]
-    Data,
-    StructureAndData,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum NativeSqlFileWriteMode {
-    #[default]
-    Insert,
-    TruncateInsert,
-    DropCreateInsert,
-}
+pub use datazen_sql::transfer::{
+    TransferMode as NativeSqlFileMode, WriteMode as NativeSqlFileWriteMode,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeSqlFileOptions {
@@ -395,3 +382,6 @@ pub enum NativeSyncHistoryError {
     MissingConnection,
     Unavailable,
 }
+
+#[cfg(test)]
+mod mode_tests;

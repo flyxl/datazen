@@ -1,5 +1,5 @@
 use super::*;
-use datazen_ui_api::native_transfer::{TransferChoice, TransferSide};
+use datazen_ui_api::native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferChoice, TransferSide};
 use datazen_ui_api::ports::TransferPort;
 use datazen_ui_api::{AdapterDelivery, AdapterJob, DesktopAdapter};
 

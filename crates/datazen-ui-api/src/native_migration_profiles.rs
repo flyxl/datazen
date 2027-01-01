@@ -94,13 +94,7 @@ pub enum TransferDestination {
     },
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TransferWriteMode {
-    #[default]
-    Insert,
-    TruncateInsert,
-    DropCreateInsert,
-}
+pub use datazen_sql::transfer::WriteMode as TransferWriteMode;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferOptions {

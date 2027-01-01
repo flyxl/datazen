@@ -4,7 +4,7 @@ use datazen_ui_api::{
     native_transfer::{
         NativeSqlFileCompression, NativeSqlFileDestination, NativeSqlFileEncoding,
         NativeSqlFileMode, NativeSqlFileOptions, NativeSqlFileReview, NativeSqlFileTableMapping,
-        NativeSqlFileTransferRequest, NativeSqlFileWriteMode, TransferEndpoint, TransferSide,
+        NativeSqlFileTransferRequest, TransferEndpoint, TransferSide,
     },
     AdapterJob,
 };
@@ -371,11 +371,7 @@ impl AppState {
             options: NativeSqlFileOptions {
                 batch_size,
                 stop_on_error: options.stop_on_error,
-                write_mode: match options.write_mode {
-                    datazen_ui_api::native_migration_profiles::TransferWriteMode::Insert => NativeSqlFileWriteMode::Insert,
-                    datazen_ui_api::native_migration_profiles::TransferWriteMode::TruncateInsert => NativeSqlFileWriteMode::TruncateInsert,
-                    datazen_ui_api::native_migration_profiles::TransferWriteMode::DropCreateInsert => NativeSqlFileWriteMode::DropCreateInsert,
-                },
+                write_mode: options.write_mode,
                 confirmed_destructive: options.confirmed_destructive,
                 use_target_default_collation: options.use_target_default_collation,
             },

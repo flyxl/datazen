@@ -29,7 +29,7 @@ use datazen_driver_api::{
 };
 use datazen_ui_api::{
     native_database_transfer::{PlanRequest, Reviewed, Statement, StatementKind, WritePreview},
-    native_transfer::{NativeSqlFileMode, NativeSqlFileWriteMode, TransferSide},
+    native_transfer::TransferSide,
 };
 
 use super::super::{live_sql_transfer, live_transfer_scope, transfer_support};
@@ -262,23 +262,11 @@ pub(super) async fn prepare(
     let target_adapter = adapters
         .get_target(&target_engine)
         .ok_or("The target transfer adapter is unavailable.")?;
-    let write_mode = match request.write_mode {
-        NativeSqlFileWriteMode::Insert => WriteMode::Insert,
-        NativeSqlFileWriteMode::TruncateInsert => WriteMode::TruncateInsert,
-        NativeSqlFileWriteMode::DropCreateInsert => WriteMode::DropCreateInsert,
-    };
+    let write_mode = request.write_mode;
     if write_mode == WriteMode::TruncateInsert {
         datazen_driver_api::validate_transfer_truncate(&target_engine)?;
     }
-    let mode = match (request.mode, write_mode) {
-        (NativeSqlFileMode::Structure, WriteMode::Insert) => TransferMode::Structure,
-        (NativeSqlFileMode::Structure, _) => {
-            return Err("Choose Insert for a structure-only transfer.".into());
-        }
-        (NativeSqlFileMode::Data, WriteMode::DropCreateInsert)
-        | (NativeSqlFileMode::StructureAndData, _) => TransferMode::StructureAndData,
-        (NativeSqlFileMode::Data, _) => TransferMode::Data,
-    };
+    let mode = effective_database_mode(request.mode, write_mode)?;
     let options = TransferOptions {
         batch_size: request.batch_size,
         stop_on_error: request.stop_on_error,
@@ -648,3 +636,19 @@ pub(super) async fn prepare(
         local_transactional_targets,
     })
 }
+
+fn effective_database_mode(
+    mode: TransferMode,
+    write: WriteMode,
+) -> Result<TransferMode, &'static str> {
+    match (mode, write) {
+        (TransferMode::Structure, WriteMode::Insert) => Ok(TransferMode::Structure),
+        (TransferMode::Structure, _) => Err("Choose Insert for a structure-only transfer."),
+        (TransferMode::Data, WriteMode::DropCreateInsert)
+        | (TransferMode::StructureAndData, _) => Ok(TransferMode::StructureAndData),
+        (TransferMode::Data, _) => Ok(TransferMode::Data),
+    }
+}
+
+#[cfg(test)]
+mod tests;
