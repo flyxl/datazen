@@ -1,4 +1,16 @@
-# Rune 精简交接 · 第 287 轮
+# Rune 精简交接 · 第 288 轮
+
+产品 `4ec99f57ab8dad899b938360b0cc0b5177001cbe`（30笔）已推送并核对远端。初次合流2处旧调用编译失败，`f5b0136/4ec99f5` 精确修复；默认check24.01s、WASM37.26s、Web212/212、typecheck、DDD/平台/Server依赖通过。启用既有wgsl-compiler仅作统一Native验收构建4m01s，SHA-256 `45fd7f903309b480c324c2dcfe4cb9629fe472ef540c2ca6982004697f229970`。三crate实际--lib链接4m05s，执行并前后hash确认：UI977/977、API1022/1022、Host612通过/1失败/10忽略；唯一旧Manual Dashboard未挂载widget-chart失败保留，已定位未触发手动刷新，下一版独立测试候选3341d8d（不改行为或弱化断言）。另显式PG selective实库单项1/1与三项selection边界均通过，新增Host9项定向全过（不重复计总数）。
+
+- 模块拆分：Host worker startup / SQL admission / toolbar archive；Core SchemaDiff catalog、规划、review、assembly、对象渲染；Server jobs recovery/claims/lifecycle/admission/read/results、sync preview；Dashboard retained table和create form；API table structure和legacy workspace契约。5核心crate超800生产行40→36（UI11/API1/Host10、Core12→9、Server6→5）；Host live.rs6369→5879（6425物理），API lib1518→1385，Dashboard selected1381→1206、widget edit1173→1100。职责拆分成本不作为减量收益。
+- 真实链路：Core SchemaDiff两处去重净-180（1500完整旧新计划/driver调用轨迹等价，PG5类真实DDL/SQLite1类真实DDL及rollback；200+200 view局部累计请求分配164837→94061B），Wapp同权威DTO与借registry-84，Workflow StepRows借用-30（原4000cell指针同一，35/35，实际两CSV独立SQLite读回无额外执行/文件不变）；Host typed schema receipt净成本但真实PG/MySQL ordinary schema/columns/index各2→1，实际旧新ALTER重开；Settings启动文件读取/JSON parse2→1，真实13态，一次局部读解析热中位235.56→117.84µs；Sync借原selection indices、ER单lease batch、Driver配置分类不做双树JSON，均不冒称LOC或整App提速。三项明确真减294行；其余维护/可靠性/性能成本及调整净592。
+- 同版实际Native：root browse/query/Dashboard3/3；Workflow plot/table与Run/History真CSV2/2、另真实Dashboard attach基线1/1；Wapp registry/review/Appearance3/3；Dev PG4+History校正重放1、MySQL4、SQLite columns/index/FK2、scoped archive1、Settings FK1(7子场景)共13目标通过，a) PG原stock旧时序/入口/标签及b) Linux旧Favorites hover Delete未见入口仍红（后者旧源码scoped禁删相同，不宣称旧精确runtime实测）；原evidence保留。SchemaDiff 3/3；PG三库selective实际仅插入id3，id2仍old，源和decoys无变；PG正式Sync低15FPS 42.632s真实成功结果及独立SQL读回通过，原几何断言仍红88.36对86.390625，差1.969375>1.25；287/288实际1000×700结果截图SHA完全相同、700000像素零差，不是本轮变化，也不是Tauri对比。
+- ER200真实fixture 200表/1000列/238FK，全部同feature stock/parser/scene/hash4/4，1438个元素rect/opacity最大误差0、搜索/resize/zoom/pan/fit五阶段完全一致；独立PG schema+secondary Data1/1、SQLite Data/Structure1/1，正确目标无decoy且原库不变。37个后续ready view Decoration p50/p95 77.616/110.068→3.997/5.261ms（-94.9%/-95.2%），整个view构造100.376/141.934→26.031/41.197ms；首Decoration101.234→2.180ms。原trace CPU字段实际为wall至submit（非线程CPU，且采样前，不计本帧后续JSON追踪）；强制帧p50/p95 933.477/1651.856→816.601/1396.592ms，仍181/189超66.7ms，debug无GPU光栅路径不可外推发布帧率。下一无trace对照单独诊断。
+- 规范生产三crate 324,559（UI219,821/API29,099/Host75,639），归属外围2,947（较287 +132），严格327,506，较287净增298，距236,138严格缺91,368。720余行非Rust TS累计722物理不变。文件/测试拆分和语法压缩不得抵扣真实减半。
+- 用户01:37明确其他Agent并行修bug：每次推送前fetch远端最新、正常合并，冲突后重验受影响部分，绝不force。云端Rune截图实际1440×900可用；Tauri官方0.3.0再次启动exit101 GTK失败，AF_UNIX EPERM；Chromium命令包装存在但实际binary缺失exit127。用户此前批准延期视觉对比，290再查。
+- 下一候选状态：真实Web密码Core 7新+40旧P4 47/47独立通过但未HTTP开放，登录派生/跨login事务风险单独；Doc暖worktree 18定向构建中；Wapp Host和Prompt等、WebSocket typed、ER Catalog借用、共享Catalog、Filter DTO、测试校正独立donor待合流。
+
+## 第 287 轮
 
 产品 `e69aed4cb02c3402af93ce75e9bb557e8701c70e`（30笔候选）已推送核实；默认 `cargo check` 8m02s、WASM41.58s、Web212/212、typecheck与DDD/平台/Server依赖门禁通过。为云端正式独立窗口验收启用既有 `rune/wgsl-compiler`（仅验收flag，不改变默认发行配置），统一Native构建6m34s，SHA-256 `23755cc74cd6037882dfaba27f2b17f567518d9c88a977d56d1a8bd2558042ff`。默认UI/Host正式 `--lib` 链接4m06s，隔离环境完整执行：UI 970通过/0失败/0忽略（轨道Wapps返回旧失败已修）；Host 599通过/1失败/9忽略（既存 legacy_dashboard_mounted_light_reports_follow_compiled_capability，未挂载widget-chart，旧版同样复现，继续排查，不标全绿）。
 
