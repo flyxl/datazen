@@ -7,8 +7,10 @@ use datazen_ui_api::{
     AdapterJob,
 };
 use rune::{TextEdit, Tx};
+use std::collections::BTreeMap;
 
 use crate::{
+    native_transfer_source::SourceDraft,
     native_transfer_state::{MigrationStep, NativeTool},
     state_def::AppState,
 };
@@ -361,7 +363,7 @@ impl AppState {
         if state.source.loading || state.target.loading {
             return;
         }
-        let Some(draft) = state.profiles.restoring.take() else {
+        let Some(mut draft) = state.profiles.restoring.take() else {
             return;
         };
         let matches =
@@ -435,20 +437,7 @@ impl AppState {
                     return;
                 }
                 state.profiles.sync_options = options;
-                state.source_selections = draft
-                    .tables
-                    .iter()
-                    .filter_map(|table| {
-                        table.source_selection.has_selection().then(|| {
-                            (
-                                table.source_table.clone(),
-                                crate::native_transfer_source::SourceDraft::load(
-                                    &table.source_selection,
-                                ),
-                            )
-                        })
-                    })
-                    .collect();
+                state.source_selections = take_source_drafts(&mut draft.tables);
                 if !draft.tables.is_empty() {
                     state.sync_excluded_tables = draft
                         .tables
@@ -550,20 +539,7 @@ impl AppState {
                 } else if let Some(table) = table {
                     state.pairs = table.columns.clone();
                 }
-                state.source_selections = draft
-                    .tables
-                    .iter()
-                    .filter_map(|table| {
-                        table.source_selection.has_selection().then(|| {
-                            (
-                                table.source_table.clone(),
-                                crate::native_transfer_source::SourceDraft::load(
-                                    &table.source_selection,
-                                ),
-                            )
-                        })
-                    })
-                    .collect();
+                state.source_selections = take_source_drafts(&mut draft.tables);
                 state.profiles.transfer_options = options;
             }
         }
@@ -580,6 +556,21 @@ impl AppState {
     }
 }
 
+/// Profile restoration already owns the validated draft. Keep table identity
+/// and mapping/enable data for the caller; move only the selected DTO itself.
+fn take_source_drafts(tables: &mut [Table]) -> BTreeMap<String, SourceDraft> {
+    tables
+        .iter_mut()
+        .filter(|table| table.source_selection.has_selection())
+        .map(|table| {
+            (
+                table.source_table.clone(),
+                SourceDraft::load(std::mem::take(&mut table.source_selection)),
+            )
+        })
+        .collect()
+}
+
 fn control_key(tool: NativeTool, action: &str) -> Option<&'static str> {
     match (tool, action) {
         (NativeTool::Transfer, "load") => Some("data-transfer-profile-load"),
@@ -593,3 +584,6 @@ fn control_key(tool: NativeTool, action: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;

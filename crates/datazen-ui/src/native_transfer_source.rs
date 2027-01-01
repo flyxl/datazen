@@ -27,17 +27,17 @@ pub(crate) struct SourceDraft {
 }
 
 impl SourceDraft {
-    pub(crate) fn load(selection: &SourceSelection) -> Self {
+    pub(crate) fn load(selection: SourceSelection) -> Self {
         let mut draft = Self::default();
-        draft.set_filter(selection.predicate.as_ref().map(|filter| {
+        draft.set_filter(selection.predicate.map(|filter| {
             StructuredSourceFilter {
                 filters: filter
                     .filters
-                    .iter()
+                    .into_iter()
                     .map(|condition| FilterCondition {
-                        column: condition.column.clone(),
+                        column: condition.column,
                         operator: condition.operator.as_str().into(),
-                        value: (!condition.value.is_null()).then(|| condition.value.clone()),
+                        value: (!condition.value.is_null()).then_some(condition.value),
                         connector: None,
                     })
                     .collect(),
@@ -45,7 +45,7 @@ impl SourceDraft {
                 recordset: None,
             }
         }));
-        if let Some(recordset) = &selection.recordset {
+        if let Some(recordset) = selection.recordset {
             let bound = |bound: &Bound| TransferRecordsetBound {
                 value: filter_text(Some(&bound.value)),
                 inclusive: bound.inclusive,
@@ -79,7 +79,7 @@ impl SourceDraft {
             if let Some(limit) = recordset.limit {
                 draft.range.limit_edit.replace_text(limit.to_string());
             }
-            draft.stored_recordset = Some(recordset.clone());
+            draft.stored_recordset = Some(recordset);
         }
         draft
     }
@@ -284,3 +284,6 @@ fn tuple_bound(
         }
     })
 }
+
+#[cfg(test)]
+mod tests;
