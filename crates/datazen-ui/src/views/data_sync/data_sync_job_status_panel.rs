@@ -67,14 +67,11 @@
 //!   the Rust model filters both the same way (the count banners and the
 //!   job list are numeric/length truthiness, which a `usize > 0` /
 //!   `!is_empty()` check mirrors exactly).
-//! * **The row is a no-wrap `justify_between` row.** React's
-//!   `flex items-center justify-between gap-3 py-0.5` does not wrap, and
-//!   neither does the Rune row; the banners wrap their text (CSS default)
-//!   via `.wrap()`.
+//! * **The row retains the horizontal `justify_between` order.** Long state
+//!   and exact receipt text can wrap within their cells at narrow window
+//!   sizes, keeping both action buttons inside the scroll viewport.
 
-// The production consumer is the Data Sync window (T268); until then the
-// component tests are the only callers, so the dead-code lint is silenced
-// per item rather than crate-wide.
+// The Data Sync wizard mounts this panel with authoritative native job receipts.
 
 use std::rc::Rc;
 
@@ -245,6 +242,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// py-2 text-xs text-fg-muted`, at most the first five jobs.
     fn job_history(&self, k: &Kit) -> El {
         let mut history = layout::full_column("data-sync-job-history")
+            .min_w(0.0)
             .max_h(96.0)
             .scroll(ScrollSpec::default())
             .px(24.0)
@@ -262,7 +260,7 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
     /// the verify-recovery and cancel buttons.
     fn job_row(&self, k: &Kit, details: &DataSyncJobDetailsVm) -> El {
         let base = format!("data-sync-durable-job-{}", details.job.job_id);
-        let mut row_el = layout::full_row(base.clone())
+        let mut row_el = layout::flexible_row(base.clone())
             .items_center()
             .justify_between()
             .gap(12.0)
@@ -276,7 +274,10 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                     durable_job_state_label(details),
                     crate::ui::typography::SMALL,
                 )
-                .key(format!("{base}-state")),
+                .key(format!("{base}-state"))
+                .min_w(0.0)
+                .shrink()
+                .wrap(),
             )
             .child(
                 k.muted_text(
@@ -287,7 +288,10 @@ impl<S: 'static> DataSyncJobStatusPanel<S> {
                     ),
                     crate::ui::typography::SMALL,
                 )
-                .key(format!("{base}-committed")),
+                .key(format!("{base}-committed"))
+                .min_w(0.0)
+                .shrink()
+                .wrap_anywhere(),
             );
         row_el.extend_children(self.verify_recovery_button(k, details));
         row_el.extend_children(self.cancel_button(k, details));

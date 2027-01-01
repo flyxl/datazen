@@ -42,11 +42,16 @@ fn details(job_id: &str, state: JobState, verdict: Option<JobRecoveryVerdict>) -
 struct Scene {
     vm: DataSyncJobStatusPanelVm,
     dark: bool,
+    verifies: Vec<DataSyncJobDetailsVm>,
+    cancels: Vec<String>,
 }
 
 fn view(scene: &Scene, _cx: &mut Cx<Scene>) -> El {
     col().w_full().h_full().child(
-        DataSyncJobStatusPanel::<Scene>::new(scene.vm.clone()).build(scene.dark),
+        DataSyncJobStatusPanel::<Scene>::new(scene.vm.clone())
+            .on_verify_recovery(|state: &mut Scene, details| state.verifies.push(details))
+            .on_cancel_job(|state: &mut Scene, id| state.cancels.push(id))
+            .build(scene.dark),
     )
 }
 
@@ -134,7 +139,7 @@ fn large_domain_and_progress_counts_render_without_float_rounding() {
     assert_eq!(committed_result(&domain), Some(precise));
     assert_eq!(committed_result(&progress), Some(u64::MAX));
     for (w, h) in [(880.0, 600.0), (960.0, 640.0)] {
-        let rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
+        let mut rt = mount(Scene::with_vm(DataSyncJobStatusPanelVm {
             durable_jobs: vec![domain.clone(), progress.clone()],
             ..Default::default()
         }), (w, h));
@@ -150,6 +155,24 @@ fn large_domain_and_progress_counts_render_without_float_rounding() {
             "exact count must not overlap the recovery button: {committed:?}, {verify:?}");
         assert!(verify[0] + verify[2] <= cancel[0] + 0.5 && cancel[0] + cancel[2] <= w + 0.5,
             "both actions remain visible: {verify:?}, {cancel:?}");
+        let row = rect_of(&rt, base);
+        let history = rect_of(&rt, "data-sync-job-history");
+        assert!(row[0] >= history[0] - 0.5 && row[0] + row[2] <= history[0] + history[2] + 0.5,
+            "the row stays inside the actual scroll viewport: {row:?}, {history:?}");
+        assert!(cancel[0] + cancel[2] <= row[0] + row[2] + 0.5,
+            "cancel cannot extend outside its row: {cancel:?}, {row:?}");
+        for key in ["data-sync-verify-recovery-j-progress", "data-sync-cancel-job-j-progress"] {
+            let rect = rect_of(&rt, key);
+            let x = rect[0] + rect[2] / 2.0;
+            let y = rect[1] + rect[3] / 2.0;
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+        }
+        assert_eq!(rt.state.verifies.len(), 1);
+        assert_eq!(rt.state.verifies[0].job.job_id, "j-progress");
+        assert_eq!(committed_result(&rt.state.verifies[0]), Some(u64::MAX));
+        assert_eq!(rt.state.cancels, ["j-progress".to_owned()]);
     }
 }
 
