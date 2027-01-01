@@ -749,13 +749,12 @@ fn raw_override_blocks_a_matching_rule() {
 
 #[test]
 fn restart_restore_round_trip() {
-    // save → serialize → parse (the "restart") → snapshot → plan still hits.
-    let before = datazen_ui::support::value_presentation::column_overrides::with_column_override(
-        &stored(true, native_utc_iso()),
-        source_base(),
-        "epoch_ms",
-        &custom_ms(),
-    );
+    // An actual persisted single-column shape → serialize → parse (restart)
+    // → snapshot → plan still hits. Storage merging is tested in Core/Host.
+    let before = StoredValuePresentationSettings {
+        column_overrides: Some([(key_for(source_base(), "epoch_ms"), custom_ms())].into()),
+        ..stored(true, native_utc_iso())
+    };
     let serialized = serde_json::to_value(&before).expect("serializable");
     let parsed = parse_stored_value_presentation_settings(&serialized);
     let snapshot =
@@ -771,12 +770,12 @@ fn restart_restore_round_trip() {
 fn restart_restore_raw_with_renderer_disabled() {
     // raw overrides need no enabled switch and survive a restart even
     // with the renderer off.
-    let before = datazen_ui::support::value_presentation::column_overrides::with_column_override(
-        &stored(false, native_utc_iso()),
-        source_base(),
-        "epoch_ms",
-        &ColumnPresentationOverride::Raw,
-    );
+    let before = StoredValuePresentationSettings {
+        column_overrides: Some(
+            [(key_for(source_base(), "epoch_ms"), ColumnPresentationOverride::Raw)].into(),
+        ),
+        ..stored(false, native_utc_iso())
+    };
     let parsed =
         parse_stored_value_presentation_settings(&serde_json::to_value(&before).unwrap());
     let snapshot =

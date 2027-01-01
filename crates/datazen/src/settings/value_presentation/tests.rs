@@ -233,3 +233,31 @@ fn absent_clear_is_noop_and_renderer_preserves_the_existing_version_policy() {
     );
     assert_eq!(future, original);
 }
+
+#[test]
+fn full_column_overrides_allow_replacing_the_existing_exact_identity() {
+    let raw = json!({"mode": "raw"});
+    let key =
+        column_override_key(column_update(Some(&raw)).column_override.as_ref().unwrap()).unwrap();
+    let mut overrides = Map::new();
+    for index in 0..(MAX_COLUMN_OVERRIDES - 1) {
+        overrides.insert(format!("other-{index}"), raw.clone());
+    }
+    overrides.insert(key.clone(), raw.clone());
+    let mut document = json!({
+        "valuePresentation": {"version": 1, "columnOverrides": overrides}
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    let custom = json!({"mode":"custom", "rendererId":"test.renderer", "options":{"x":1}});
+    let edit = column_update(Some(&custom));
+    assert_eq!(apply_update(&mut document, &edit), Ok(true));
+    let saved = document["valuePresentation"]["columnOverrides"]
+        .as_object()
+        .unwrap();
+    assert_eq!(saved.len(), MAX_COLUMN_OVERRIDES);
+    assert_eq!(saved.get(&key), Some(&custom));
+    assert_eq!(saved["other-0"], raw);
+    assert_eq!(apply_update(&mut document, &edit), Ok(false));
+}

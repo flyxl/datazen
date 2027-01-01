@@ -7,7 +7,7 @@
 //! as they do. `temporalMath` (T207) is first; `timestampFormat`,
 //! `timestampConfig`, `valuePresentationRules`, `timestampContribution`,
 //! `presentationPlan`, `columnPresentation`, `columnPresentationSession`,
-//! `columnOverrides`, `settings` and `valuePresentationSave` follow in
+//! `columnOverrides`, `settings` follow in
 //! dependency order.
 //!
 //! The extension-points vocabulary the area leans on
@@ -35,4 +35,3 @@ pub mod timestamp_contribution; // T251: the datazen.timestamp contribution // T
 pub mod column_overrides; // T037: override persistence
 pub mod register_bundled_contributions;
 pub mod settings;
-pub mod value_presentation_save; // T182: startup registration

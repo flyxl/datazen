@@ -31,7 +31,7 @@
 //! - T11 cross-window sync: the save is updater-shaped — only the
 //!   paths the user actually changed (the format/switch, the rule
 //!   list) enter the write; everything else comes from the fresh
-//!   authoritative read ([`SavePlan`]'s two dirty flags). An
+//!   authoritative read (only the dirty command fields). An
 //!   external save while edits are pending only prompts
 //!   ([`Self::note_stored`]'s per-path unsaved ruling); the
 //!   "reload saved settings" button ([`Self::reset_to_stored`])
@@ -82,9 +82,6 @@ use crate::support::value_presentation::value_presentation_rules::{
     describe_rule_match, validate_value_presentation_rule, ValuePresentationRule,
     ValuePresentationRuleValidation, MAX_PATTERN_LENGTH, MAX_VALUE_PRESENTATION_RULES,
 };
-use crate::support::value_presentation::value_presentation_save::{
-    with_timestamp_renderer, with_value_presentation_rules,
-};
 use crate::views::settings::value_presentation_rule_editor::{
     InterpretationChoice, TimeZoneKindChoice, ValuePresentationRuleEditorState,
 };
@@ -92,6 +89,7 @@ use crate::views::settings::value_presentation_section_helpers::{
     build_preview_options, compute_timestamp_preview, draft_from_stored, TimestampDisplayDraft,
     TimestampPreviewResult,
 };
+use datazen_ui_api::{NativeTimestampRendererUpdate, NativeValuePresentationUpdate};
 
 crate::ui::select::select_slot! {
     /// Which of the section's selects is open.
@@ -108,40 +106,6 @@ crate::ui::select::select_slot! {
 pub enum EditingRule {
     New,
     Index(usize),
-}
-
-/// The save plan — the updater-shaped write the host applies
-/// against the fresh authoritative read (T11: only the dirty
-/// paths).
-#[derive(Clone, Debug, PartialEq)]
-pub struct SavePlan {
-    /// Write the global switch + options (the `withTimestampRenderer`
-    /// path).
-    pub format_dirty: bool,
-    /// Write the rule list (the `withValuePresentationRules` path).
-    pub rules_dirty: bool,
-    pub enabled: bool,
-    pub options: TimestampOptions,
-    pub rules: Vec<ValuePresentationRule>,
-}
-
-impl SavePlan {
-    /// The updater body: apply the dirty paths over `fresh`.
-    pub fn apply(
-        &self,
-        fresh: &StoredValuePresentationSettings,
-    ) -> StoredValuePresentationSettings {
-        let mut next = fresh.clone();
-        if self.format_dirty {
-            let options_value =
-                serde_json::to_value(&self.options).unwrap_or_else(|_| serde_json::Value::Null);
-            next = with_timestamp_renderer(fresh, self.enabled, &options_value);
-        }
-        if self.rules_dirty {
-            next = with_value_presentation_rules(&next, &self.rules);
-        }
-        next
-    }
 }
 
 /// The section's state.
@@ -431,7 +395,7 @@ impl ValuePresentationSettingsSectionState {
     fn validate_draft_for_save(
         &mut self,
         contribution: Option<&Rc<dyn ValuePresentationContribution>>,
-    ) -> Option<TimestampOptions> {
+    ) -> Option<(TimestampOptions, serde_json::Value)> {
         if matches!(
             self.draft.options.display_time_zone,
             TimeZoneSpec::Iana { .. }
@@ -471,19 +435,27 @@ impl ValuePresentationSettingsSectionState {
                 return None;
             }
         }
-        Some(options)
+        Some((options, options_value))
     }
 
-    /// `handleSave`'s decision half: the three gates, the defensive
-    /// rule re-validation, then the plan. `None` = refused (the
-    /// error is set).
+    /// Validate the draft and return the actual narrow host command.
+    /// A refusal returns no command and preserves the draft.
     pub fn begin_save(
         &mut self,
         contribution: Option<&Rc<dyn ValuePresentationContribution>>,
-    ) -> Option<SavePlan> {
-        let options = self.validate_draft_for_save(contribution)?;
-        // The rule drafts re-validate once more (the editor only
-        // hands back validated rules; this is the defensive check).
+    ) -> Option<NativeValuePresentationUpdate> {
+        let (options, options_value) = self.validate_draft_for_save(contribution)?;
+        // Compare dirty paths with the synced baseline, not a stale whole
+        // document replacement. Keep the exact value already validated.
+        let applied = parse_stored_json(&self.applied_stored_json);
+        let applied_draft = draft_from_stored(&applied);
+        let applied_rules = applied.rules.unwrap_or_default();
+        let format_dirty =
+            self.draft.enabled != applied_draft.enabled || options != applied_draft.options;
+        let rules_dirty = self.rule_drafts != applied_rules;
+        let mut rules = rules_dirty.then(|| Vec::with_capacity(self.rule_drafts.len()));
+        // Keep the existing defensive validation, but only retain the
+        // already validated JSON values for rules that this save owns.
         for rule in &self.rule_drafts {
             let rule_value = serde_json::to_value(rule).unwrap_or_else(|_| serde_json::Value::Null);
             if let ValuePresentationRuleValidation::Err(problems) =
@@ -496,23 +468,19 @@ impl ValuePresentationSettingsSectionState {
                 ));
                 return None;
             }
+            if let Some(values) = &mut rules {
+                values.push(rule_value);
+            }
         }
-        // The per-path dirty checks (against the synced baseline —
-        // see `applied_stored_json`'s note).
-        let applied = parse_stored_json(&self.applied_stored_json);
-        let applied_draft = draft_from_stored(&applied);
-        let applied_rules = applied.rules.unwrap_or_default();
-        let format_dirty = self.draft.enabled != applied_draft.enabled
-            || self.options_to_save() != applied_draft.options;
-        let rules_dirty = self.rule_drafts != applied_rules;
         self.saving = true;
         self.error = None;
-        Some(SavePlan {
-            format_dirty,
-            rules_dirty,
-            enabled: self.draft.enabled,
-            options,
-            rules: self.rule_drafts.clone(),
+        Some(NativeValuePresentationUpdate {
+            timestamp_renderer: format_dirty.then_some(NativeTimestampRendererUpdate {
+                enabled: self.draft.enabled,
+                options: options_value,
+            }),
+            rules,
+            column_override: None,
         })
     }
 

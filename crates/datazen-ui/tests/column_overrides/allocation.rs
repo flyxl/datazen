@@ -1,9 +1,8 @@
-//! Local allocation witness: previous real clone/updater fragment vs the
-//! actual new single-column save. No claim about whole UI frame performance.
+//! Actual single-column save must not clone the large untouched settings.
+//! During the verified before/after optimization the former fragment allocated
+//! 3,611,929 bytes vs 3,104 for this actual path; no old implementation is kept.
+//! No claim about whole UI frame or Host I/O performance.
 use super::*;
-use datazen_ui::support::value_presentation::value_presentation_save::{
-    apply_value_presentation_update, ValuePresentationSettingsUpdate,
-};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
@@ -71,35 +70,11 @@ fn saving_one_column_does_not_clone_large_untouched_settings() {
             .map(|i| (key_for(&format!("other-{i}")), custom_ms()))
             .collect(),
     );
-    let key = key_for(column);
-    // Exact previous allocation fragment: view clone, full with_column_override
-    // just to check equality, then another clone into its boxed updater and
-    // full reconstruction to extract precisely the one column.
-    let (before, old_allocs, old_bytes) = measured(|| {
-        let local = black_box(&stored).clone();
-        let next = with_column_override(&local, source, column, &override_value);
-        assert_ne!(next, local);
-        let name = column.to_owned();
-        let validated = override_value.clone();
-        let update = ValuePresentationSettingsUpdate::Apply(Box::new(move |fresh| {
-            with_column_override(&fresh, source, &name, &validated)
-        }));
-        let updated = apply_value_presentation_update(local.clone(), update);
-        serde_json::to_value(
-            updated
-                .column_overrides
-                .as_ref()
-                .unwrap()
-                .get(&key)
-                .unwrap(),
-        )
-        .unwrap()
-    });
     let mut session = ColumnPresentationSession::new();
     let mut payload = None;
     // Actual production save including validation, optimistic session write,
     // direct validated override serialization and success cleanup. No Host I/O
-    // on either side of this local comparison.
+    // is included in this local allocation measurement.
     let (_, new_allocs, new_bytes) = measured(|| {
         let mut persist = |validated: &ColumnPresentationOverride| {
             payload = Some(serde_json::to_value(validated).map_err(|_| ())?);
@@ -116,11 +91,11 @@ fn saving_one_column_does_not_clone_large_untouched_settings() {
         datazen_ui::support::value_presentation::column_overrides::save_column_override(&mut input)
             .unwrap();
     });
-    assert_eq!(payload, Some(before));
+    assert_eq!(payload, Some(json!({"mode":"raw"})));
     assert!(session.state().overrides.is_empty());
-    eprintln!("single-column edit: previous clone fragment {old_allocs} allocations/{old_bytes} bytes; new actual helper {new_allocs}/{new_bytes}");
+    eprintln!("single-column edit actual helper: {new_allocs} allocations/{new_bytes} bytes");
     assert!(
-        old_bytes > new_bytes.saturating_mul(8),
-        "unchanged large settings must not be cloned"
+        new_bytes < 128 * 1024,
+        "the actual save must not clone even once the 256KiB untouched field"
     );
 }

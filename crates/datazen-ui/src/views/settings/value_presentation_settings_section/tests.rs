@@ -229,28 +229,19 @@ fn the_save_gates_and_plan() {
     state.set_time_zone_kind(TimeZoneKindChoice::Local);
     state.set_enabled(true);
     state.set_format(FormatSerde::IsoTz);
-    let plan = state.begin_save(None).expect("the plan");
-    assert!(plan.format_dirty);
-    assert!(!plan.rules_dirty);
+    let expected_options = serde_json::to_value(state.options_to_save()).unwrap();
+    let update = state.begin_save(None).expect("the actual command");
     assert!(state.saving);
     assert_eq!(state.error, None);
-    // apply(): only the format path writes over the fresh read.
-    let fresh = parse_stored_value_presentation_settings(&json!({
-        "version": 1,
-        "renderers": { "other.renderer": { "enabled": true, "options": {} } }
-    }));
-    let next = plan.apply(&fresh);
-    let entry = next.renderers.get("datazen.timestamp").expect("the write");
-    assert!(entry.enabled);
     assert_eq!(
-        entry.options,
-        serde_json::to_value(&plan.options).unwrap_or_else(|_| serde_json::Value::Null)
+        update.timestamp_renderer,
+        Some(NativeTimestampRendererUpdate {
+            enabled: true,
+            options: expected_options
+        })
     );
-    assert!(
-        next.renderers.contains_key("other.renderer"),
-        "the untouched renderer survives"
-    );
-    assert_eq!(next.rules, None, "the rules path did not write");
+    assert_eq!(update.rules, None, "the rules path did not write");
+    assert_eq!(update.column_override, None);
     // The answers settle.
     state.note_save_ok();
     assert!(state.saved);
@@ -270,16 +261,58 @@ fn the_rules_plan_writes_the_list() {
     let mut state = ValuePresentationSettingsSectionState::new(&stored);
     state.set_editing_rule(Some(EditingRule::New));
     state.save_rule_draft(sample_rule("epoch-ms"));
-    let plan = state.begin_save(None).expect("the plan");
-    assert!(!plan.format_dirty, "the untouched default draft is clean");
-    assert!(plan.rules_dirty);
-    let next = plan.apply(&stored);
-    assert_eq!(next.rules.as_ref().map(|r| r.len()), Some(1));
-    // An unknown version keeps the rules verbatim (T06's
-    // ruling inside with_value_presentation_rules).
-    let future = parse_stored_value_presentation_settings(&json!({"version": 99}));
-    let kept = with_value_presentation_rules(&future, &[sample_rule("x")]);
-    assert_eq!(kept.rules, future.rules);
+    let update = state.begin_save(None).expect("the actual command");
+    assert_eq!(
+        update.timestamp_renderer, None,
+        "the untouched format did not write"
+    );
+    assert_eq!(
+        update.rules,
+        Some(vec![serde_json::to_value(sample_rule("epoch-ms")).unwrap()])
+    );
+    assert_eq!(update.column_override, None);
+}
+
+#[test]
+fn clean_and_two_dirty_paths_emit_only_the_actual_owned_command_fields() {
+    let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
+    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    let clean = state.begin_save(None).expect("a defensive no-op command");
+    assert_eq!(clean.timestamp_renderer, None);
+    assert_eq!(clean.rules, None);
+    assert_eq!(clean.column_override, None);
+    state.note_save_ok();
+    state.set_enabled(true);
+    state.set_editing_rule(Some(EditingRule::New));
+    state.save_rule_draft(sample_rule("epoch-ms"));
+    let expected_options = serde_json::to_value(state.options_to_save()).unwrap();
+    let update = state.begin_save(None).unwrap();
+    assert_eq!(
+        update.timestamp_renderer,
+        Some(NativeTimestampRendererUpdate {
+            enabled: true,
+            options: expected_options,
+        })
+    );
+    assert_eq!(
+        update.rules,
+        Some(vec![serde_json::to_value(sample_rule("epoch-ms")).unwrap()])
+    );
+    assert_eq!(update.column_override, None);
+}
+
+#[test]
+fn invalid_defensive_rule_never_yields_a_command_even_if_format_is_dirty() {
+    let stored = parse_stored_value_presentation_settings(&json!({"version":1}));
+    let mut state = ValuePresentationSettingsSectionState::new(&stored);
+    state.set_enabled(true);
+    let mut invalid = sample_rule("invalid");
+    invalid.name.clear();
+    state.rule_drafts.push(invalid);
+    assert!(state.begin_save(None).is_none());
+    assert!(!state.saving);
+    assert!(state.error.is_some());
+    assert_eq!(state.rule_drafts.len(), 1);
 }
 
 #[test]

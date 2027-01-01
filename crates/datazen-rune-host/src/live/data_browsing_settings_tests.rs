@@ -113,6 +113,102 @@ fn value_presentation_save_merges_only_dirty_paths_and_preserves_unknown_fields(
 }
 
 #[test]
+fn stale_windows_edit_different_value_presentation_paths_on_the_real_fresh_file() {
+    use datazen_ui_api::NativeColumnPresentationOverrideUpdate;
+    let dir = tempfile::tempdir().unwrap();
+    let path = write_settings(
+        dir.path(),
+        &serde_json::json!({
+            "valuePresentation": {
+                "version": 1,
+                "renderers": {"other.renderer": {"enabled": true, "options": {"keep": 17}}},
+                "rules": [{"name": "old"}],
+                "columnOverrides": {"peer": {"mode": "raw"}},
+                "futureField": {"preserve": true}
+            },
+            "other": {"keep": 31}
+        }),
+    );
+    let mut first = adapter(dir.path());
+    let mut second = adapter(dir.path());
+    let observed = first.read_native_value_presentation_settings().unwrap();
+    assert_eq!(
+        second.read_native_value_presentation_settings().unwrap(),
+        observed
+    );
+    // Both windows observed the old snapshot. A saves the renderer first.
+    let options = serde_json::json!({
+        "interpretation": {"kind": "native"},
+        "format": "iso-tz",
+        "displayTimeZone": {"kind": "utc"}
+    });
+    first
+        .update_native_value_presentation_settings(NativeValuePresentationUpdate {
+            timestamp_renderer: Some(NativeTimestampRendererUpdate {
+                enabled: true,
+                options: options.clone(),
+            }),
+            rules: None,
+            column_override: None,
+        })
+        .unwrap();
+    // The second adapter still holds its own earlier snapshot, and sends only
+    // its explicit rules+column command. The real file repository must merge
+    // with the latest file instead of that stale cache.
+    assert_eq!(
+        second.read_native_value_presentation_settings().unwrap(),
+        observed
+    );
+    let rules = vec![serde_json::json!({"name":"new"})];
+    let key = serde_json::to_string(&serde_json::json!([
+        "connection-1",
+        "",
+        null,
+        "Orders",
+        "CreatedAt"
+    ]))
+    .unwrap();
+    let receipt = second
+        .update_native_value_presentation_settings(NativeValuePresentationUpdate {
+            timestamp_renderer: None,
+            rules: Some(rules.clone()),
+            column_override: Some(NativeColumnPresentationOverrideUpdate {
+                connection_id: "connection-1".into(),
+                database: Some("".into()),
+                namespace: None,
+                table: "Orders".into(),
+                column: "CreatedAt".into(),
+                override_value: Some(serde_json::json!({"mode": "raw"})),
+            }),
+        })
+        .unwrap();
+    assert_eq!(
+        receipt["renderers"]["datazen.timestamp"],
+        serde_json::json!({"enabled": true, "options": options})
+    );
+    assert_eq!(
+        receipt["renderers"]["other.renderer"]["options"]["keep"],
+        17
+    );
+    assert_eq!(receipt["rules"], serde_json::json!(rules));
+    assert_eq!(receipt["columnOverrides"][key]["mode"], "raw");
+    assert_eq!(receipt["columnOverrides"]["peer"]["mode"], "raw");
+    assert_eq!(receipt["futureField"]["preserve"], true);
+    let on_disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(on_disk["other"]["keep"], 31);
+    assert_eq!(on_disk["valuePresentation"], receipt);
+    drop(first);
+    drop(second);
+    assert_eq!(
+        adapter(dir.path())
+            .read_native_value_presentation_settings()
+            .unwrap(),
+        receipt
+    );
+}
+
+#[test]
 fn rules_refuse_unknown_versions_and_malformed_settings_without_writing() {
     let dir =
         tempfile::tempdir().unwrap_or_else(|error| panic!("create isolated data dir: {error}"));

@@ -122,56 +122,6 @@ pub fn validate_stored_column_overrides(
     overrides
 }
 
-/// Pure: apply one column's override to a stored value, returning the
-/// next stored value.
-///
-/// - version ≠ 1 → the input verbatim (no override field written);
-/// - `inherit` → delete the entry (nothing stored → the input verbatim);
-/// - `raw` / `custom` → write by key (an invalid override returns the
-///   input; over the cap with a new key returns the input — the save
-///   path reports `too-many-overrides`);
-/// - structurally unchanged → the input verbatim (no phantom save).
-pub fn with_column_override(
-    stored: &StoredValuePresentationSettings,
-    source: ColumnSourceBase<'_>,
-    column_name: &str,
-    override_value: &ColumnPresentationOverride,
-) -> StoredValuePresentationSettings {
-    if stored.version != 1 {
-        return stored.clone();
-    }
-    let key = column_override_key(&source.with_column(column_name));
-    let current: BTreeMap<String, ColumnPresentationOverride> =
-        stored.column_overrides.clone().unwrap_or_default();
-    if matches!(override_value, ColumnPresentationOverride::Inherit) {
-        if !current.contains_key(&key) {
-            return stored.clone();
-        }
-        let mut next = current;
-        next.remove(&key);
-        let mut stored = stored.clone();
-        stored.column_overrides = Some(next);
-        return stored;
-    }
-    let validated = validate_column_presentation_override(
-        &serde_json::to_value(override_value).unwrap_or(serde_json::Value::Null),
-    );
-    let ColumnPresentationOverrideValidation::Ok(validated) = validated else {
-        return stored.clone();
-    };
-    if current.get(&key) == Some(&validated) {
-        return stored.clone();
-    }
-    if !current.contains_key(&key) && current.len() >= MAX_VALUE_PRESENTATION_COLUMN_OVERRIDES {
-        return stored.clone();
-    }
-    let mut next = current;
-    next.insert(key, validated);
-    let mut stored = stored.clone();
-    stored.column_overrides = Some(next);
-    stored
-}
-
 /// `save_column_override`'s failure reasons (the caller reports them in
 /// place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

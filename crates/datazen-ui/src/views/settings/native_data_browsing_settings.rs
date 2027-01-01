@@ -14,7 +14,7 @@ use crate::views::settings::table_data_settings_section::{
     TableDataField, TableDataSettings, TableDataSettingsSection, TableDataSettingsState,
 };
 use crate::views::settings::value_presentation_settings_section::{
-    SavePlan, ValuePresentationSettingsSection, ValuePresentationSettingsSectionState,
+    ValuePresentationSettingsSection, ValuePresentationSettingsSectionState,
 };
 
 fn read_table_data(state: &AppState) -> Result<TableDataSettings, String> {
@@ -126,44 +126,14 @@ pub(crate) fn table_section(
     )
 }
 
-fn save_value_presentation(state: &mut AppState, plan: SavePlan) {
-    let timestamp_renderer = if plan.format_dirty {
-        match serde_json::to_value(&plan.options) {
-            Ok(options) => Some(datazen_ui_api::NativeTimestampRendererUpdate {
-                enabled: plan.enabled,
-                options,
-            }),
-            Err(_) => {
-                value_presentation_state_mut(state).note_save_error();
-                return;
-            }
-        }
-    } else {
-        None
-    };
-    let rules = if plan.rules_dirty {
-        match plan
-            .rules
-            .iter()
-            .map(|rule| serde_json::to_value(rule))
-            .collect::<Result<Vec<_>, _>>()
-        {
-            Ok(rules) => Some(rules),
-            Err(_) => {
-                value_presentation_state_mut(state).note_save_error();
-                return;
-            }
-        }
-    } else {
-        None
-    };
-    match state.desktop.update_native_value_presentation_settings(
-        datazen_ui_api::NativeValuePresentationUpdate {
-            timestamp_renderer,
-            rules,
-            column_override: None,
-        },
-    ) {
+fn save_value_presentation(
+    state: &mut AppState,
+    update: datazen_ui_api::NativeValuePresentationUpdate,
+) {
+    match state
+        .desktop
+        .update_native_value_presentation_settings(update)
+    {
         Ok(stored) => {
             crate::data_grid::native_column_presentation::refresh_from_stored_value(state, &stored);
             let parsed = parse_stored_value_presentation_settings(&stored);

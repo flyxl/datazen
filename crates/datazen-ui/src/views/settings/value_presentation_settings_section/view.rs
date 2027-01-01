@@ -26,7 +26,7 @@ pub struct ValuePresentationSettingsSection<'a, S: 'static> {
     /// The save rail: the host applies the plan against the fresh
     /// authoritative read and answers `note_save_ok` /
     /// `note_save_error`.
-    on_save: Option<Rc<dyn Fn(&mut S, SavePlan)>>,
+    on_save: Option<Rc<dyn Fn(&mut S, NativeValuePresentationUpdate)>>,
 }
 
 impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
@@ -49,9 +49,8 @@ impl<'a, S: 'static> ValuePresentationSettingsSection<'a, S> {
     }
 
     crate::ui::callbacks! {
-        /// `updateValuePresentationSettings(updater)` — the host runs
-        /// the rail.
-        on_save(&mut S, SavePlan);
+        /// Send the validated narrow command to the host.
+        on_save(&mut S, NativeValuePresentationUpdate);
     }
 
     /// The section (the border-top tail fragment).
