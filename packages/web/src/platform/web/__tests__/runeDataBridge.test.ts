@@ -299,7 +299,7 @@ describe('Rune Web data adapter', () => {
 
   it('uses the authorized raw preview route exactly once without reading or executing SQL', async () => {
     const { dispatch, commands, fetcher } = setup();
-    await dispatch('openConnection', 'profile-a');
+    await openConnection(dispatch);
     const before = fetcher.mock.calls.length;
     const raw = await dispatch('previewTableRead', wireRead);
     expect(JSON.parse(String(raw))).toMatchObject({ dataSql: 'SELECT exact', countKind: 'exact' });
