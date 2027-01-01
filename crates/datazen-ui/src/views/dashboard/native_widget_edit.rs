@@ -24,6 +24,8 @@ const CANCEL: &str = "dashboard-widget-title-cancel";
 
 #[path = "native_widget_edit/controls.rs"]
 mod controls;
+mod create_form;
+use create_form::create_overlay;
 #[cfg(test)]
 #[path = "native_widget_edit/input_tests.rs"]
 mod input_tests;
@@ -745,8 +747,6 @@ fn uses_shared_title_drawer(source: &Source) -> bool {
 const ADD: &str = "dashboard-exact-add-report";
 const ADD_CAPTURE: &str = "dashboard-exact-add-captured-query-report";
 const CREATE_INPUT: &str = "dashboard-report-create-title";
-const CREATE_SAVE: &str = "dashboard-report-create-save";
-const CREATE_CANCEL: &str = "dashboard-report-create-cancel";
 
 struct CreateDraft {
     board: String,
@@ -915,80 +915,6 @@ pub(super) fn add_report(state: &AppState, board: &str, k: &Kit, stock: bool) ->
             )
             .children(pending.then(|| pending_button(board, None, k))),
     )
-}
-
-fn create_overlay(
-    state: &AppState,
-    board: &str,
-    draft: &CreateDraft,
-    dark: bool,
-    k: &Kit,
-) -> Option<El> {
-    if board != draft.board {
-        return None;
-    }
-    let serial = state.native_dashboard_selection.widget_edit.serial;
-    let cancel = move |s: &mut AppState, tx: &mut Tx| s.finish_manual_report(serial, false, tx);
-    let save = move |s: &mut AppState, tx: &mut Tx| s.finish_manual_report(serial, true, tx);
-    let can_save = draft.selected.is_some()
-        && draft.title.preedit().is_none()
-        && valid_title(&draft.title.text);
-    let field = TextField::standard(CREATE_INPUT, &draft.title)
-        .label(t("dashboard.nativeWidgetTitleField"))
-        .on_edit(widget_input(serial, |edit| {
-            Some(&mut edit.creation.as_mut()?.title)
-        }))
-        .build(dark)
-        .w_full();
-    let list = col()
-        .w_full()
-        .flex_height()
-        .scroll(rune::ScrollSpec::default())
-        .gap(4.0)
-        .children(draft.choices.iter().map(|choice| {
-            let chosen = draft.selected.as_ref() == Some(&choice.id);
-            let id = choice.id.clone();
-            let key = format!("dashboard-report-source-{id}");
-            let activate = move |s: &mut AppState, _: &mut Tx| {
-                let e = &mut s.native_dashboard_selection.widget_edit;
-                if e.serial == serial {
-                    if let Some(d) = e.creation.as_mut() {
-                        d.selected = Some(id.clone());
-                    }
-                }
-            };
-            let label = format!("{} ({})", choice.name, choice.id);
-            let button = button::regular(
-                label,
-                if chosen {
-                    ButtonVariant::Contrast
-                } else {
-                    ButtonVariant::Ghost
-                },
-            );
-            button::activated(button, k, key, activate)
-        }));
-    let (cancel_button, save_button) =
-        controls::actions(k, can_save, CREATE_SAVE, save, CREATE_CANCEL, cancel);
-    let label = t(if draft.captured {
-        "dashboard.nativeCapturedReportAdd"
-    } else {
-        "dashboard.nativeReportAdd"
-    });
-    let description = t(if draft.captured {
-        "dashboard.nativeCapturedReportDescription"
-    } else {
-        "dashboard.nativeReportManualWorkflow"
-    });
-    let pane = controls::panel(k, "dashboard-report-create-panel", label, 448.0, cancel)
-        .padding(16.0)
-        .gap(12.0)
-        .child(text(label).font(k.ty.body).color(k.c.text_base))
-        .child(text(description).wrap().color(k.c.text_muted))
-        .child(field)
-        .child(list)
-        .child(controls::action_row(cancel_button, save_button));
-    Some(native_overlay::side_panel(k, pane))
 }
 
 const PENDING_TITLE: &str = "dashboard-pending-query-title";
