@@ -7,11 +7,12 @@
 //! unchanged so the user can correct the input.
 
 use crate::ui::prelude::*;
+use std::rc::Rc;
 
 use rune::TextEdit;
 
 use crate::components::migration::recordset::{
-    self, commit_field, TransferRecordset, TransferRecordsetTupleBound,
+    self, commit_field, RecordsetSnapshot, TransferRecordset, TransferRecordsetTupleBound,
 };
 pub use crate::components::migration::recordset::{BoundName, RecordsetHost};
 use crate::ui::select::Select;
@@ -39,7 +40,9 @@ pub struct SyncRecordsetEditorVm {
 /// input buffers ([`RecordsetHost`]), the limit-error flag, and the order
 /// select's open flag.
 pub struct SyncRecordsetEditor<'a, S: 'static> {
-    vm: SyncRecordsetEditorVm,
+    data: Rc<RecordsetSnapshot>,
+    order_select_open: bool,
+    limit_error: bool,
     edits: Option<&'a RecordsetHost>,
     callbacks: Callbacks<S>,
 }
@@ -66,7 +69,12 @@ crate::ui::callback_group! {
 impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     pub fn new(vm: SyncRecordsetEditorVm) -> Self {
         Self {
-            vm,
+            data: Rc::new(RecordsetSnapshot {
+                primary_keys: vm.primary_keys,
+                recordset: vm.recordset,
+            }),
+            order_select_open: vm.order_select_open,
+            limit_error: vm.limit_error,
             callbacks: Default::default(),
             edits: None,
         }
@@ -93,7 +101,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .framed(k, k.radius.lg, k.c.surface_weak)
             .padding(12.0)
             .child(self.header(k));
-        root.push_if(self.vm.recordset.is_some(), || {
+        root.push_if(self.data.recordset.is_some(), || {
             self.editor_body(dark, k, layer)
         });
         root
@@ -101,8 +109,8 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
 
     /// The header: the title + hint, and the toggle button.
     fn header(&self, k: &Kit) -> El {
-        let recordset = self.vm.recordset.clone();
-        let primary_keys = self.vm.primary_keys.clone();
+        let recordset = self.data.recordset.as_ref();
+        let primary_keys = &self.data.primary_keys;
         let key = "data-sync-recordset-toggle";
         let action = self
             .callbacks
@@ -110,7 +118,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .clone()
             .filter(|_| !primary_keys.is_empty())
             .map(|on_change| {
-                let next = toggle_recordset(&primary_keys, recordset.as_ref());
+                let next = toggle_recordset(primary_keys, recordset);
                 move |state: &mut S, _: &mut Tx| on_change(state, next.clone())
             });
         let mut toggle = button::small(
@@ -147,13 +155,13 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     /// limit row.
     fn editor_body(&self, dark: bool, k: &Kit, layer: &mut Vec<El>) -> El {
         let mut body = layout::stack("data-sync-recordset-editor", 8.0);
-        if tuple_mode(&self.vm.primary_keys, self.vm.recordset.as_ref()) {
+        if tuple_mode(&self.data.primary_keys, self.data.recordset.as_ref()) {
             body = body.child(self.tuple_editor(dark, k));
         } else {
             body = body.child(self.scalar_editor(dark, k, layer));
         }
         body = body.child(self.limit_row(dark, k));
-        body.push_if(self.vm.limit_error, || {
+        body.push_if(self.limit_error, || {
             typography::warning_caption(k, limit_error_text())
                 .key("data-sync-recordset-limit-error")
         });
@@ -163,7 +171,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     /// The tuple editor: the key chain line, then the start/end boxes.
     fn tuple_editor(&self, dark: bool, k: &Kit) -> El {
         let mut editor = layout::stack("data-sync-recordset-tuple-editor", 8.0).child(
-            typography::caption(k, self.vm.primary_keys.join(" → "))
+            typography::caption(k, self.data.primary_keys.join(" → "))
                 .key("data-sync-recordset-tuple-order"),
         );
         for name in [BoundName::Start, BoundName::End] {
@@ -175,33 +183,28 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     /// One tuple bound box: a labelled input per key component, and the
     /// inclusive checkbox while the bound exists.
     fn tuple_bound_box(&self, dark: bool, k: &Kit, name: BoundName) -> El {
-        let label = match name {
-            BoundName::Start => t("sync.recordsetStart"),
-            BoundName::End => t("sync.recordsetEnd"),
-        };
-        let bound = self.vm.recordset.as_ref().and_then(|r| r.tuple_bound(name));
+        let label = t(name.pick("sync.recordsetStart", "sync.recordsetEnd"));
+        let bound = self
+            .data
+            .recordset
+            .as_ref()
+            .and_then(|r| r.tuple_bound(name));
         let mut box_el = layout::stack(
             format!(
                 "data-sync-recordset-tuple-{}-box",
-                match name {
-                    BoundName::Start => "start",
-                    BoundName::End => "end",
-                }
+                name.pick("start", "end")
             ),
             4.0,
         )
         .outlined(k, k.radius.sm)
         .padding(8.0)
         .child(typography::caption(k, label));
-        for (index, column) in self.vm.primary_keys.iter().enumerate() {
+        for (index, column) in self.data.primary_keys.iter().enumerate() {
             box_el = box_el.child(
                 layout::control_group(
                     format!(
                         "data-sync-recordset-{}-{}-label",
-                        match name {
-                            BoundName::Start => "start",
-                            BoundName::End => "end",
-                        },
+                        name.pick("start", "end"),
                         index
                     ),
                     8.0,
@@ -223,13 +226,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         index: usize,
         bound: Option<&TransferRecordsetTupleBound>,
     ) -> El {
-        let key = format!(
-            "data-sync-recordset-{}-{index}",
-            match name {
-                BoundName::Start => "start",
-                BoundName::End => "end",
-            }
-        );
+        let key = format!("data-sync-recordset-{}-{index}", name.pick("start", "end"));
         let initial = TextEdit::new(
             bound
                 .and_then(|bound| bound.values.get(index))
@@ -252,8 +249,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .text_style(k.ty.text_xsmall)
             .placeholder(t("sync.recordsetUnbounded"));
         let field = if let Some(bind) = bind {
-            let recordset = self.vm.recordset.clone();
-            let primary_keys = self.vm.primary_keys.clone();
+            let snapshot = Rc::clone(&self.data);
             commit_field(
                 field,
                 move |s| bind(s, name, index),
@@ -261,8 +257,8 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                 false,
                 move |edit| {
                     Some(set_tuple_component(
-                        &primary_keys,
-                        recordset.as_ref(),
+                        &snapshot.primary_keys,
+                        snapshot.recordset.as_ref(),
                         name,
                         index,
                         &edit.text,
@@ -281,26 +277,29 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
     fn tuple_inclusive_row(&self, k: &Kit, name: BoundName) -> El {
         let key = format!(
             "data-sync-recordset-{}-inclusive",
-            match name {
-                BoundName::Start => "start",
-                BoundName::End => "end",
-            }
+            name.pick("start", "end")
         );
-        let bound = self.vm.recordset.as_ref().and_then(|r| r.tuple_bound(name));
+        let bound = self
+            .data
+            .recordset
+            .as_ref()
+            .and_then(|r| r.tuple_bound(name));
         let inclusive = bound.map(|bound| bound.inclusive).unwrap_or(true);
         let mut checkbox = Checkbox::new(key, inclusive);
         if let Some(on_change) = &self.callbacks.on_change {
             let on_change = on_change.clone();
-            let recordset = self.vm.recordset.clone();
-            let primary_keys = self.vm.primary_keys.clone();
-            let values = bound.map(|bound| bound.values.clone()).unwrap_or_default();
+            let snapshot = Rc::clone(&self.data);
             checkbox = checkbox.on_toggle(move |s: &mut S| {
+                let recordset = snapshot.recordset.as_ref();
                 let next = set_tuple_bound(
-                    &primary_keys,
-                    recordset.as_ref(),
+                    &snapshot.primary_keys,
+                    recordset,
                     name,
                     TransferRecordsetTupleBound {
-                        values: values.clone(),
+                        values: recordset
+                            .and_then(|r| r.tuple_bound(name))
+                            .map(|bound| bound.values.clone())
+                            .unwrap_or_default(),
                         // The kit checkbox reports its next state; React's
                         // onChange receives `checked`.
                         inclusive: !inclusive,
@@ -312,10 +311,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
         layout::control_group(
             format!(
                 "data-sync-recordset-{}-inclusive-row",
-                match name {
-                    BoundName::Start => "start",
-                    BoundName::End => "end",
-                }
+                name.pick("start", "end")
             ),
             4.0,
         )
@@ -336,16 +332,16 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
 
     /// The order row: `sync.recordsetOrder` + the select over the keys.
     fn order_row(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let key_refs: Vec<&str> = self.vm.primary_keys.iter().map(String::as_str).collect();
+        let key_refs: Vec<&str> = self.data.primary_keys.iter().map(String::as_str).collect();
         let order_by = self
-            .vm
+            .data
             .recordset
             .as_ref()
             .and_then(|r| r.order_by.clone())
-            .unwrap_or_else(|| default_order(&self.vm.primary_keys));
+            .unwrap_or_else(|| default_order(&self.data.primary_keys));
         let mut select = Select::new("data-sync-recordset-order", &key_refs)
             .label(t("sync.recordsetOrder"))
-            .open(self.vm.order_select_open)
+            .open(self.order_select_open)
             .current(Some(order_by.as_str()));
         if let Some(on_toggle_order) = &self.callbacks.on_toggle_order {
             let on_toggle_order = on_toggle_order.clone();
@@ -356,11 +352,11 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             select = select.on_close(move |s: &mut S| on_close_order(s));
         }
         if let Some(on_change) = &self.callbacks.on_change {
-            let recordset = self.vm.recordset.clone();
+            let snapshot = Rc::clone(&self.data);
             let on_change = on_change.clone();
             let on_close = self.callbacks.on_close_order.clone();
             select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
-                let next = set_order_by(recordset.as_ref(), value);
+                let next = set_order_by(snapshot.recordset.as_ref(), value);
                 on_change(s, Some(next));
                 if let Some(on_close) = &on_close {
                     on_close(s);
@@ -383,7 +379,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             BoundName::Start => (t("sync.recordsetStart"), "data-sync-recordset-start"),
             BoundName::End => (t("sync.recordsetEnd"), "data-sync-recordset-end"),
         };
-        let bound = self.vm.recordset.as_ref().and_then(|r| r.bound(name));
+        let bound = self.data.recordset.as_ref().and_then(|r| r.bound(name));
         let bind = name
             .pick(&self.callbacks.bind_start, &self.callbacks.bind_end)
             .clone();
@@ -394,7 +390,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
             .gap(8.0)
             .child(k.muted_text(label, k.ty.text_xsmall).w(64.0));
         if let Some(bind) = bind {
-            let recordset = self.vm.recordset.clone();
+            let snapshot = Rc::clone(&self.data);
             let initial = TextEdit::new(bound.map(|b| b.value.clone()).unwrap_or_default());
             let edit = self.edits.as_ref().map_or(&initial, |edits| {
                 name.pick(&edits.start_edit, &edits.end_edit)
@@ -410,7 +406,13 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                 move |s| bind(s),
                 &self.callbacks.on_change,
                 false,
-                move |edit| Some(set_bound_value(recordset.as_ref(), name, &edit.text)),
+                move |edit| {
+                    Some(set_bound_value(
+                        snapshot.recordset.as_ref(),
+                        name,
+                        &edit.text,
+                    ))
+                },
             )
             .build(dark);
             row_el = row_el.child(field);
@@ -422,9 +424,9 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                 .label(t("sync.recordsetInclusive"));
             if let Some(on_change) = &self.callbacks.on_change {
                 let on_change = on_change.clone();
-                let recordset = self.vm.recordset.clone();
+                let snapshot = Rc::clone(&self.data);
                 checkbox = checkbox.on_toggle(move |s: &mut S| {
-                    let next = set_bound_inclusive(recordset.as_ref(), name, !inclusive);
+                    let next = set_bound_inclusive(snapshot.recordset.as_ref(), name, !inclusive);
                     on_change(s, Some(next));
                 });
             }
@@ -435,14 +437,14 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
 
     /// The limit row: `sync.recordsetLimit` + the numeric input.
     fn limit_row(&self, dark: bool, k: &Kit) -> El {
-        let limit = self.vm.recordset.as_ref().and_then(|r| r.limit);
+        let limit = self.data.recordset.as_ref().and_then(|r| r.limit);
         let mut row_el = layout::control_group("data-sync-recordset-limit-row", 8.0).child(
             k.muted_text(t("sync.recordsetLimit"), k.ty.text_xsmall)
                 .w(64.0),
         );
         if let Some(bind) = &self.callbacks.bind_limit {
             let bind = bind.clone();
-            let recordset = self.vm.recordset.clone();
+            let snapshot = Rc::clone(&self.data);
             let fallback = TextEdit::new(recordset::format_limit(limit));
             let edit = self
                 .edits
@@ -459,7 +461,7 @@ impl<'a, S: 'static> SyncRecordsetEditor<'a, S> {
                 &self.callbacks.on_change,
                 false,
                 move |edit| {
-                    let (next, invalid) = set_limit(recordset.as_ref(), &edit.text);
+                    let (next, invalid) = set_limit(snapshot.recordset.as_ref(), &edit.text);
                     (!invalid).then_some(next)
                 },
             )

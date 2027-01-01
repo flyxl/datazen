@@ -5,6 +5,13 @@ use std::rc::Rc;
 
 type Change<S> = Rc<dyn Fn(&mut S, Option<TransferRecordset>)>;
 
+/// One immutable, per-render owner moved from either editor's controlled VM.
+/// Callbacks retain this snapshot, not unrelated render-only columns/options.
+pub(crate) struct RecordsetSnapshot {
+    pub primary_keys: Vec<String>,
+    pub recordset: Option<TransferRecordset>,
+}
+
 /// Commit only the addressed host-owned draft. Each editor retains its
 /// own read (raw vs display) and validation policy; None rejects the edit.
 pub(crate) fn commit_field<'a, S: 'static>(

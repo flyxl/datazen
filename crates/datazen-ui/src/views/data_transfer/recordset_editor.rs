@@ -18,7 +18,7 @@ use super::column_mapping_row::TargetOption;
 use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
-use crate::components::migration::recordset::commit_field;
+use crate::components::migration::recordset::{commit_field, RecordsetSnapshot};
 pub use crate::components::migration::recordset::{
     default_order, enable_recordset, format_limit, BoundName, RecordsetHost, TransferRecordset,
     TransferRecordsetBound, TransferRecordsetTupleBound, TransferRecordsetTupleRange,
@@ -87,7 +87,11 @@ impl RecordsetEditorVm {
 /// Builder for the recordset editor. `S` is the host state that owns
 /// the `TextEdit` buffers and the order select's open flag.
 pub struct RecordsetEditor<'a, S: 'static> {
-    vm: RecordsetEditorVm,
+    data: Rc<RecordsetSnapshot>,
+    columns: Vec<String>,
+    source_column_types: Vec<(String, String)>,
+    order_select_open: bool,
+    disabled: bool,
     dark: bool,
     start_edit: Option<&'a TextEdit>,
     end_edit: Option<&'a TextEdit>,
@@ -122,7 +126,14 @@ crate::ui::callback_group! {
 impl<'a, S: 'static> RecordsetEditor<'a, S> {
     pub fn new(vm: RecordsetEditorVm) -> Self {
         Self {
-            vm,
+            data: Rc::new(RecordsetSnapshot {
+                primary_keys: vm.primary_keys,
+                recordset: vm.recordset,
+            }),
+            columns: vm.columns,
+            source_column_types: vm.source_column_types,
+            order_select_open: vm.order_select_open,
+            disabled: vm.disabled,
             dark: true,
             start_edit: None,
             end_edit: None,
@@ -162,8 +173,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     pub fn build_inner(mut self, dark: bool) -> (El, Vec<El>) {
         self.dark = dark;
         let k = kit(dark);
-        let vm = &self.vm;
-        let recordset = vm.recordset.clone();
+        let recordset = self.data.recordset.as_ref();
         let mut layer = Vec::new();
 
         // React root: `space-y-2 rounded-lg border border-edge
@@ -174,7 +184,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             .framed(k, 8.0, k.c.surface_weak);
         root = root.child(self.header_row(k, recordset.is_some()));
 
-        match &recordset {
+        match recordset {
             None => {
                 root = root.child(
                     typography::caption(k, t("transfer.mapping.noRecordset"))
@@ -184,7 +194,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             }
             Some(recordset) => {
                 let mut body = layout::flexible_stack("data-transfer-recordset-editor", 8.0);
-                if vm.is_tuple() {
+                if recordset.tuple_range.is_some() {
                     body = body.child(self.tuple_editor(k, recordset));
                 } else {
                     body = body.child(self.single_editor(k, recordset, &mut layer));
@@ -200,9 +210,8 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     /// React 272–303: the title + hint on the left, the enable
     /// checkbox on the right.
     fn header_row(&self, k: &'static rune_kit::Kit, enabled: bool) -> El {
-        let vm = &self.vm;
-        let disabled = vm.disabled;
-        let primary_keys = vm.primary_keys.clone();
+        let disabled = self.disabled;
+        let snapshot = Rc::clone(&self.data);
         let change = self
             .callbacks
             .on_change
@@ -229,7 +238,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 if enabled {
                     None
                 } else {
-                    Some(enable_recordset(&primary_keys))
+                    Some(enable_recordset(&snapshot.primary_keys))
                 },
             );
         });
@@ -241,15 +250,6 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     /// collation hint, and the start/end bound boxes with one input per
     /// primary key.
     fn tuple_editor(&self, k: &'static rune_kit::Kit, recordset: &TransferRecordset) -> El {
-        let vm = &self.vm;
-        let tuple_range = recordset
-            .tuple_range
-            .clone()
-            .unwrap_or(TransferRecordsetTupleRange {
-                columns: vm.primary_keys.clone(),
-                start: None,
-                end: None,
-            });
         let mut editor = layout::flexible_stack("data-transfer-recordset-tuple-editor", 8.0);
         editor = editor.child(
             typography::caption(
@@ -257,7 +257,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 format!(
                     "{}: {}",
                     t("transfer.mapping.recordsetOrder"),
-                    vm.primary_keys.join(" → ")
+                    self.data.primary_keys.join(" → ")
                 ),
             )
             .key("data-transfer-recordset-tuple-order")
@@ -270,8 +270,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         );
         let mut bounds = row().fit_width().gap(8.0);
         for name in [BoundName::Start, BoundName::End] {
-            let bound = name.pick(&tuple_range.start, &tuple_range.end).clone();
-            bounds = bounds.child(self.tuple_bound_box(k, recordset, name, bound));
+            bounds = bounds.child(self.tuple_bound_box(k, name, recordset.tuple_bound(name)));
         }
         editor = editor.child(bounds);
         editor
@@ -282,11 +281,9 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     fn tuple_bound_box(
         &self,
         k: &'static rune_kit::Kit,
-        recordset: &TransferRecordset,
         name: BoundName,
-        bound: Option<TransferRecordsetTupleBound>,
+        bound: Option<&TransferRecordsetTupleBound>,
     ) -> El {
-        let vm = &self.vm;
         let suffix = name.pick("start", "end");
         let mut box_el =
             layout::split_column(format!("data-transfer-recordset-tuple-{suffix}-box"))
@@ -301,7 +298,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                 BoundName::End => t("transfer.mapping.recordsetEnd"),
             },
         ));
-        for (index, column) in vm.primary_keys.iter().enumerate() {
+        for (index, column) in self.data.primary_keys.iter().enumerate() {
             let mut cell = row().items_center().gap(8.0).fit_width();
             cell = cell.child(
                 text(column.clone())
@@ -314,20 +311,18 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                     .w(96.0),
             );
             let value = bound
-                .as_ref()
                 .and_then(|bound| bound.values.get(index))
-                .cloned()
+                .map(String::as_str)
                 .unwrap_or_default();
-            cell = cell.child(self.tuple_cell_field(k, recordset, name, index, value));
+            cell = cell.child(self.tuple_cell_field(k, name, index, value));
             box_el = box_el.child(cell);
         }
-        box_el.push_some(bound.as_ref(), |bound| {
+        box_el.push_some(bound, |bound| {
             self.inclusive_checkbox(
                 k,
                 format!("data-transfer-recordset-tuple-{suffix}-inclusive"),
                 bound.inclusive,
                 InclusiveTarget::Tuple(name),
-                recordset,
             )
         });
         box_el
@@ -340,12 +335,10 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
     fn tuple_cell_field(
         &self,
         k: &'static rune_kit::Kit,
-        recordset: &TransferRecordset,
         name: BoundName,
         index: usize,
-        value: String,
+        value: &str,
     ) -> El {
-        let vm = &self.vm;
         let suffix = name.pick("start", "end");
         let key = format!("data-transfer-recordset-tuple-{suffix}-{index}");
         let edits = name.pick(self.tuple_start_edits, self.tuple_end_edits);
@@ -359,15 +352,10 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         else {
             return col()
                 .flex_width()
-                .child(typography::compact(k, value).key(key).truncate());
+                .child(typography::compact(k, value.to_owned()).key(key).truncate());
         };
-        let disabled = vm.disabled;
-        let recordset = recordset.clone();
-        let primary_keys = vm.primary_keys.clone();
-        let stored_values: Vec<String> = recordset
-            .tuple_bound(name)
-            .map(|bound| bound.values.clone())
-            .unwrap_or_else(|| primary_keys.iter().map(|_| String::new()).collect());
+        let disabled = self.disabled;
+        let snapshot = Rc::clone(&self.data);
         let field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
@@ -378,7 +366,12 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             &self.callbacks.on_change,
             disabled,
             move |edit| {
-                let mut values = stored_values.clone();
+                let recordset = snapshot.recordset.as_ref()?;
+                let primary_keys = &snapshot.primary_keys;
+                let mut values = recordset
+                    .tuple_bound(name)
+                    .map(|bound| bound.values.clone())
+                    .unwrap_or_else(|| primary_keys.iter().map(|_| String::new()).collect());
                 let value = edit.display().0.to_string();
                 if index < values.len() {
                     values[index] = value;
@@ -386,8 +379,8 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                     values.push(value);
                 }
                 Some(apply_tuple_bound_update(
-                    &recordset,
-                    &primary_keys,
+                    recordset,
+                    primary_keys,
                     name,
                     RecordsetTupleBoundPatch {
                         values: Some(values),
@@ -407,10 +400,9 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         recordset: &TransferRecordset,
         layer: &mut Vec<El>,
     ) -> El {
-        let vm = &self.vm;
         let mut editor = col().fit_width().gap(8.0);
         editor = editor.child(self.order_row(k, recordset, layer));
-        let order_by = effective_order(recordset, &vm.primary_keys);
+        let order_by = effective_order(recordset, &self.data.primary_keys);
         editor.push_if(order_by.is_empty(), || {
             typography::warning_caption(k, t("transfer.mapping.recordsetOrderRequired"))
                 .key("data-transfer-recordset-order-error")
@@ -433,12 +425,11 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         recordset: &TransferRecordset,
         layer: &mut Vec<El>,
     ) -> El {
-        let vm = &self.vm;
-        let disabled = vm.disabled;
-        let order_by = effective_order(recordset, &vm.primary_keys);
+        let disabled = self.disabled;
+        let order_by = effective_order(recordset, &self.data.primary_keys);
         let options = order_options(
-            &vm.columns,
-            &vm.source_column_types,
+            &self.columns,
+            &self.source_column_types,
             &t("transfer.mapping.recordsetOrderRequired"),
         );
         let mut select = Select::from_pairs(
@@ -448,7 +439,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         .selected_or(&order_by, None)
         .label(t("transfer.mapping.recordsetOrder"))
         .disabled(disabled)
-        .open(vm.order_select_open)
+        .open(self.order_select_open)
         .width(192.0);
         let toggle = self
             .callbacks
@@ -472,12 +463,14 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             .on_close_order
             .clone()
             .unwrap_or_else(|| Rc::new(|_: &mut S| {}));
-        let recordset = recordset.clone();
+        let snapshot = Rc::clone(&self.data);
         select = select.on_choose(move |s: &mut S, value: &str, _tx: &mut Tx| {
             if disabled {
                 return;
             }
-            let mut next = recordset.clone();
+            let Some(mut next) = snapshot.recordset.clone() else {
+                return;
+            };
             RecordsetPatch {
                 order_by: Some(if value.is_empty() {
                     None
@@ -505,7 +498,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         name: BoundName,
     ) -> El {
         let suffix = name.pick("start", "end");
-        let bound = name.pick(&recordset.start, &recordset.end).clone();
+        let bound = recordset.bound(name);
         let mut box_el = col().flex_width().gap(4.0);
         box_el = box_el.child(typography::caption(
             k,
@@ -516,13 +509,12 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         ));
         let mut input_row = row().items_center().gap(8.0).fit_width();
         input_row = input_row.child(self.single_bound_field(k, recordset, name));
-        input_row.push_some(bound.as_ref(), |bound| {
+        input_row.push_some(bound, |bound| {
             self.inclusive_checkbox(
                 k,
                 format!("data-transfer-recordset-{suffix}-inclusive"),
                 bound.inclusive,
                 InclusiveTarget::Single(name),
-                recordset,
             )
         });
         box_el = box_el.child(input_row);
@@ -537,12 +529,11 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         recordset: &TransferRecordset,
         name: BoundName,
     ) -> El {
-        let vm = &self.vm;
         let suffix = name.pick("start", "end");
         let key = format!("data-transfer-recordset-{suffix}");
         let value = recordset
             .bound(name)
-            .map(|bound| bound.value.clone())
+            .map(|bound| bound.value.as_str())
             .unwrap_or_default();
         let edit = name.pick(self.start_edit, self.end_edit);
         let edit_fn = name
@@ -551,10 +542,10 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         let (Some(edit), Some(edit_fn)) = (edit, edit_fn) else {
             return col()
                 .flex_width()
-                .child(typography::compact(k, value).key(key).truncate());
+                .child(typography::compact(k, value.to_owned()).key(key).truncate());
         };
-        let disabled = vm.disabled;
-        let recordset = recordset.clone();
+        let disabled = self.disabled;
+        let snapshot = Rc::clone(&self.data);
         let field = TextField::standard(key, edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled)
@@ -566,7 +557,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             disabled,
             move |edit| {
                 Some(apply_bound_update(
-                    &recordset,
+                    snapshot.recordset.as_ref()?,
                     name,
                     RecordsetBoundPatch {
                         value: Some(edit.display().0.to_string()),
@@ -589,17 +580,14 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
         key: String,
         checked: bool,
         target: InclusiveTarget,
-        recordset: &TransferRecordset,
     ) -> El {
-        let vm = &self.vm;
-        let disabled = vm.disabled;
+        let disabled = self.disabled;
         let change = self
             .callbacks
             .on_change
             .clone()
             .unwrap_or_else(|| Rc::new(|_, _| {}));
-        let recordset = recordset.clone();
-        let primary_keys = vm.primary_keys.clone();
+        let snapshot = Rc::clone(&self.data);
         let mut checkbox = Checkbox::new(key, checked)
             .label(t("transfer.mapping.recordsetInclusive"))
             .disabled(disabled);
@@ -607,9 +595,12 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             if disabled {
                 return;
             }
+            let Some(recordset) = snapshot.recordset.as_ref() else {
+                return;
+            };
             let next = match target {
                 InclusiveTarget::Single(name) => Some(apply_bound_update(
-                    &recordset,
+                    recordset,
                     name,
                     RecordsetBoundPatch {
                         value: None,
@@ -617,8 +608,8 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
                     },
                 )),
                 InclusiveTarget::Tuple(name) => Some(apply_tuple_bound_update(
-                    &recordset,
-                    &primary_keys,
+                    recordset,
+                    &snapshot.primary_keys,
                     name,
                     RecordsetTupleBoundPatch {
                         values: None,
@@ -633,8 +624,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
 
     /// React 415–433: the limit label + number input.
     fn limit_row(&self, k: &'static rune_kit::Kit, recordset: &TransferRecordset) -> El {
-        let vm = &self.vm;
-        let disabled = vm.disabled;
+        let disabled = self.disabled;
         let mut row_el = layout::flexible_aligned_row("data-transfer-recordset-limit-row", 8.0);
         row_el = row_el.child(typography::caption(k, t("transfer.mapping.recordsetLimit")));
         let value = format_limit(recordset.limit);
@@ -649,7 +639,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             );
             return row_el;
         };
-        let recordset = recordset.clone();
+        let snapshot = Rc::clone(&self.data);
         let field = TextField::standard("data-transfer-recordset-limit", edit)
             .text_style(k.ty.text_xsmall)
             .disabled(disabled);
@@ -659,7 +649,7 @@ impl<'a, S: 'static> RecordsetEditor<'a, S> {
             &self.callbacks.on_change,
             disabled,
             move |edit| {
-                let mut next = recordset.clone();
+                let mut next = snapshot.recordset.clone()?;
                 RecordsetPatch {
                     limit: Some(parse_limit(edit.display().0.as_ref())),
                     ..RecordsetPatch::default()
