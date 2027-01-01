@@ -328,18 +328,26 @@ async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
         )]
         .into(),
     );
-    assert!(
-        matches!(
-            fx.backend
-                .probe_authorized_profile(&ctx(ORG, true), input)
-                .await,
-            Ok(Err(dr::ResourceError::Driver(
-                datazen_driver_api::DriverError::AuthenticationFailed(_)
-                    | datazen_driver_api::DriverError::ConnectionFailed(_)
-            )))
-        ),
-        "provider rejects the actual invalid credentials"
-    );
+    // Report only the safe error category. The retained PG connection path
+    // can currently generalize an invalid password to ConnectionFailed; the
+    // test must not claim an AuthenticationFailed discriminant without proof.
+    match fx
+        .backend
+        .probe_authorized_profile(&ctx(ORG, true), input)
+        .await
+    {
+        Ok(Err(dr::ResourceError::Driver(
+            datazen_driver_api::DriverError::AuthenticationFailed(_),
+        ))) => {
+            println!("Actual invalid credentials category: AuthenticationFailed");
+        }
+        Ok(Err(dr::ResourceError::Driver(datazen_driver_api::DriverError::ConnectionFailed(
+            _,
+        )))) => {
+            println!("Actual invalid credentials category: ConnectionFailed");
+        }
+        _ => panic!("provider must reject actual invalid credentials"),
+    }
     assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 0);
     assert!(read_rows(&fx.backend.resources).is_empty());
     fx.assert_no_saved_profile_or_secret();
@@ -392,7 +400,9 @@ async fn dropping_real_probe_wait_during_socket_creation_still_closes_its_owned_
         matches!(accepted, Ok(Some(()))),
         "actual socket sent a connect"
     );
-    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 2);
+    // The provider charges the fixed connection before the first
+    // handshake; the shared control socket is acquired separately later.
+    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 1);
     waiting.abort();
     assert!(waiting.await.is_err());
     release_tx.send(true).unwrap();
