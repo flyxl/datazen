@@ -818,7 +818,12 @@ class SchemaDiffJourney:
         ])
         self.assertEqual(self.plan_risk_chips(required), ["DESTRUCTIVE"] * 5)
         self.expect_rendered(ready, key="schema-diff-deploy-panel")
-        self.expect_rendered(ready, text="DEPLOY", within="schema-diff-confirm-text")
+        typed = [node for node in ready["elements"]
+                 if (node.get("path") or "").endswith("/schema-diff-confirm-text/value/input")
+                 and not node.get("exiting") and node.get("role") == "textbox"]
+        self.assertEqual(len(typed), 1)
+        self.assertEqual(typed[0].get("text"), "DEPLOY")
+        self.assertTrue(typed[0].get("focused"), "the confirmation input received the real typed token")
         self.assertFalse(element(ready, "schema-diff-use-transaction")["focusable"])
         self.assertTrue(transaction_mark(ready), "new reviewed plan visibly forces the transaction on")
         # Review, including typed confirmation, must never write either DB.
