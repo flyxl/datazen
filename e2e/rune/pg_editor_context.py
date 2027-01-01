@@ -87,6 +87,60 @@ def run_legacy_postgres_editor_database_context(self, primary, alternate):
     self.expect_rendered(pinned, text=alternate.database, within="result-cell-0-0")
     self.expect_rendered(pinned, text=table[alternate.database], within="result-cell-0-1")
 
+
+@unittest.skipUnless(os.name == "posix", "stock replay streams markers over a POSIX pipe")
+def run_postgres_editor_catalog_refresh(self, primary, alternate):
+    """Refresh the same live editor after an independent PostgreSQL database creation."""
+    primary.write_profile(self, default_database=False)
+    (self.root / "settings.json").write_text('{"ui":{"language":"en","themeMode":"light"}}')
+    database = "rune_catalog_witness_" + uuid.uuid4().hex[:10]
+    catalog_sql = "SELECT datname FROM pg_database WHERE NOT datistemplate ORDER BY datname;"
+    before = primary.query(catalog_sql).splitlines()
+    self.assertIn(primary.database, before)
+    self.assertIn(alternate.database, before)
+    self.assertNotIn(database, before)
+    after = sorted([*before, database])
+    picker = "query-context-database-trigger"
+    refresh = "editor-refresh-completion-button"
+    sql = "SELECT current_database() AS refreshed_catalog_database;"
+
+    def create_outside_editor():
+        primary.query(f'CREATE DATABASE "{database}";')
+        self.addCleanup(primary.query, f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE);')
+        self.assertEqual(primary.query(catalog_sql).splitlines(), after)
+
+    actions = [tap(.5, "conn-open-e2e-tcp-sql"), tap(5, "home-quick-new-query"),
+               tap(6.5, picker), key(8.5, "Escape"),
+               {"t": 9.2, "type": "mark", "name": "external-create", "key": refresh},
+               tap(10.0, refresh), tap(14.0, picker),
+               tap(16.0, f"option{after.index(database)}"), tap(17.0, "sql-editor-scroll"),
+               {"t": 17.4, "type": "paste", "text": sql}, tap(19.0, "sql-run")]
+    checkpoints = (7.7, 9.0, 12.5, 15.0)
+    try:
+        final = self.replay(actions, until=23, timeout=135, size="1440x900", theme="light",
+                            checkpoints=checkpoints, marker_callbacks={"external-create": create_outside_editor})
+    finally:
+        if self.artifacts:
+            for index, when in enumerate(checkpoints):
+                snapshot = self.root / f"tree.{index}.json"
+                if snapshot.is_file():
+                    (self.artifacts / f"postgres-editor-catalog-refresh-{when:.1f}.tree.json").write_bytes(
+                        snapshot.read_bytes()
+                    )
+    initial, refreshed = (json.loads((self.root / f"tree.{i}.json").read_bytes()) for i in (0, 3))
+    for existing in (primary.database, alternate.database):
+        self.expect_rendered(initial, text=existing, within=f"option{before.index(existing)}")
+    self.assertFalse(visible(initial, text=database))
+    self.expect_rendered(refreshed, text=database, within=f"option{after.index(database)}")
+    self.expect_rendered(refreshed, text=alternate.database, within=f"option{after.index(alternate.database)}")
+    self.expect_rendered(final, text=database, within="result-cell-0-0")
+    self.assertFalse(visible(final, key="query-error-message"))
+    history = json.loads((self.root / "query-history.json").read_bytes())
+    self.assertEqual([(entry["database"], entry["success"], entry["sql"].rstrip(";")) for entry in history],
+                     [(database, True, sql.rstrip(";"))])
+    self.assertEqual(primary.query(catalog_sql).splitlines(), after)
+
+
 def run_legacy_postgres_database_context_lifecycle(self, primary, alternate):
     """Migrate six real SQ-LIFECYCLE-001 switches, watching exact PostgreSQL backends."""
     primary.write_profile(self, default_database=False)
@@ -354,6 +408,7 @@ def register_pg_editor_context_cases(suite, config, fixture_factory):
         ("", run_legacy_postgres_editor_database_context),
         ("_lifecycle", run_legacy_postgres_database_context_lifecycle),
         ("_isolation", run_legacy_postgres_editor_database_isolation),
+        ("_catalog_refresh", run_postgres_editor_catalog_refresh),
     ):
         name = "test_postgresql_legacy_editor_database_context" + suffix
         run = case(journey)
