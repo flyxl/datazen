@@ -8,7 +8,7 @@ use datazen_ui_api::ports::{
     DashboardQueryPort, ExportPort, LocalizationPort, PreferencesPort, QueryPort, SchemaPort,
     SqlWorkspacePort, WorkflowPort,
 };
-use datazen_ui_api::{DesktopAdapter, WorkflowStepResult};
+use datazen_ui_api::{DesktopAdapter, NativeTableRowCount, WorkflowStepResult};
 use std::path::PathBuf;
 use std::time::Duration;
 
