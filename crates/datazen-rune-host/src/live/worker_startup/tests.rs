@@ -67,6 +67,7 @@ fn workflow_startup_rejections_settle_each_reply_kind_and_generation() {
                 generation,
                 target,
                 session: QueuedSqlAdmission::Unavailable,
+                scope: None,
                 variables: Default::default(),
             })
             .is_ok());

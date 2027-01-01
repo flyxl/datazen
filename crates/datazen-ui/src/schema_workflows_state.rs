@@ -9,7 +9,7 @@ use datazen_ui_api::{
 use rune::{TextEdit, Tx};
 
 mod workflow_runs;
-pub(crate) use workflow_runs::{WorkflowRunReply, WorkflowRuns};
+pub(crate) use workflow_runs::{workflow_run_fields, workflow_run_variables, WorkflowRunReply, WorkflowRuns};
 
 #[derive(PartialEq, Eq)]
 enum ErTabOwner {

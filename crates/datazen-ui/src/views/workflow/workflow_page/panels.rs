@@ -8,7 +8,9 @@ use crate::ui::spinner::{Spinner, SpinnerSize, SpinnerTone};
 use crate::views::workflow::page_model::{
     WorkflowPanel, WorkflowRunPanel, WorkflowSideTab, WorkflowVariableItem,
 };
+use datazen_ui_api::NativeWorkflowRunScope;
 use rune::{el, Color, TextEdit};
+use std::rc::Rc;
 
 /// The variables row's `px-4 py-3` and the `mb-3` between it and the fields.
 const VARIABLES_PAD_X: f32 = 16.0;
@@ -218,9 +220,10 @@ pub(super) fn variables_row(
             .gap(VARIABLES_GAP)
             .flex_wrap()
             .items_end();
+        let owner = WorkflowVariableOwner::Page(run.id.clone());
         for (variable, edit) in &run.variables {
             fields = fields.child(variable_field(
-                state, &run.id, variable, edit, k, dark, layer,
+                state, &owner, variable, edit, k, dark, layer,
             ));
         }
         body = body.child(fields);
@@ -261,98 +264,111 @@ pub(super) fn variables_row(
     body.child(actions)
 }
 
-/// One variable input — the label row (name, the required mark, the
-/// description) and the field: a connection-type variable selects the saved
-/// connections, the rest are text inputs bound into the variables map.
-fn variable_field(
+#[derive(Clone)]
+pub(crate) enum WorkflowVariableOwner {
+    Page(String),
+    Compact(Rc<NativeWorkflowRunScope>),
+}
+
+impl WorkflowVariableOwner {
+    fn open<'a>(&self, state: &'a AppState) -> Option<&'a str> {
+        match self {
+            Self::Page(_) => state.workflow_variable_select.as_deref(),
+            Self::Compact(owner) => state.compact_variable_select(owner),
+        }
+    }
+
+    fn set_open(&self, state: &mut AppState, name: Option<String>) {
+        match self {
+            Self::Page(_) => state.workflow_variable_select = name,
+            Self::Compact(owner) => state.set_compact_variable_select(owner, name),
+        }
+    }
+
+    fn edit<'a>(&self, state: &'a mut AppState, name: &str) -> &'a mut TextEdit {
+        match self {
+            Self::Page(panel) => state.edit_workflow_variable(panel, name),
+            Self::Compact(owner) => state.edit_compact_run_variable(owner, name),
+        }
+    }
+}
+
+/// Both surfaces share one labelled variable editor and saved-connection picker.
+pub(crate) fn variable_field(
     state: &AppState,
-    panel_id: &str,
+    owner: &WorkflowVariableOwner,
     variable: &WorkflowVariableItem,
     edit: &TextEdit,
     k: &Kit,
     dark: bool,
     layer: &mut Vec<El>,
 ) -> El {
-    let name = variable.name.clone();
-    let panel_id = panel_id.to_owned();
-    let mut label = row().items_center().gap(2.0);
-    label = label.child(
-        text(variable.name.clone())
-            .key(format!("workflow-variable-{}-label", variable.name))
-            .font(TextStyle {
-                size: 11.0,
-                line_height: 14.0,
-                ..k.ty.text_xsmall
-            })
-            .color(k.c.text_faint),
+    let compact = matches!(owner, WorkflowVariableOwner::Compact(_));
+    let disabled = compact && state.workflow_run_is_pending();
+    let prefix = if compact { "ai-workflow-variable" } else { "workflow-variable" };
+    let name = &variable.name;
+    let key = format!("{prefix}-{name}");
+    let description = variable.description.as_deref().filter(|value| !value.is_empty());
+    let title = if compact { description.unwrap_or(name) } else { name };
+    let field_style = TextStyle { size: 11.0, line_height: 14.0, ..k.ty.text_xsmall };
+    let mut label = row().items_center().gap(2.0).child(
+        text(title).key(format!("{key}-label")).font(field_style).color(k.c.text_faint),
     );
     label.push_if(variable.required, || {
-        text("*".to_owned())
-            .key(format!("workflow-variable-{}-required", variable.name))
-            .color(k.c.danger.fg)
+        text("*").key(format!("{key}-required")).color(k.c.danger.fg)
     });
-    label.push_some(
-        variable.description.as_deref().filter(|d| !d.is_empty()),
-        |description| {
-            text(format!("({description})"))
-                .font(TextStyle {
-                    size: 11.0,
-                    line_height: 14.0,
-                    ..k.ty.text_xsmall
-                })
-                .color(k.c.text_faint)
-        },
-    );
+    if !compact {
+        label.push_some(description, |description| {
+            text(format!("({description})")).font(field_style).color(k.c.text_faint)
+        });
+    }
+
+    let edit_owner = owner.clone();
+    let edit_name = name.clone();
     let input = if variable.var_type == "connection" {
-        // The connection variable's Select — the same listbox pattern the
-        // form's connection select takes; the open state rides the page's
-        // own list (`workflow_variable_select`), one open at a time.
-        let (labels, values): (Vec<_>, Vec<_>) = std::iter::once((String::new(), String::new()))
-            .chain(
-                state
-                    .workflow_form_connections
-                    .iter()
-                    .map(|conn| (conn.name.clone(), conn.id.clone())),
-            )
-            .unzip();
-        let chosen = state
-            .workflow_form_connections
-            .iter()
-            .find(|conn| conn.id == edit.text)
-            .map(|conn| conn.name.as_str());
-        let select_name = variable.name.clone();
-        crate::ui::select::Select::new(format!("workflow-variable-{}", variable.name), &labels)
-            .values(&values)
-            .current(chosen)
-            .label(variable.name.clone())
-            .open(state.workflow_variable_select.as_deref() == Some(variable.name.as_str()))
+        use crate::ui::select::Select;
+        let selection = (!edit.text.is_empty()).then_some(edit.text.as_str());
+        let select = if compact {
+            label = label.child(text(format!("[{}]", t("workflows.form.varTypeConnection")))
+                .font(field_style).color(k.c.text_accent));
+            let choices = state.desktop_connections.iter().flatten().map(|p| (&p.id, &p.name));
+            Select::with_choices(&key, t("common.selectConnection"), choices, selection)
+        } else {
+            let choices = state.workflow_form_connections.iter().map(|p| (&p.id, &p.name));
+            Select::with_choices(&key, "", choices, selection)
+        };
+        let toggle_owner = owner.clone();
+        let close_owner = owner.clone();
+        let choose_owner = owner.clone();
+        let toggle_name = name.clone();
+        select
+            .label(title)
+            .disabled(disabled)
+            .open(owner.open(state) == Some(name.as_str()))
             .on_toggle(move |state: &mut AppState| {
-                state.workflow_variable_select =
-                    if state.workflow_variable_select.as_deref() == Some(select_name.as_str()) {
-                        None
-                    } else {
-                        Some(select_name.clone())
-                    };
+                let open = toggle_owner.open(state) != Some(toggle_name.as_str());
+                toggle_owner.set_open(state, open.then(|| toggle_name.clone()));
             })
-            .on_close(|state: &mut AppState| state.workflow_variable_select = None)
+            .on_close(move |state: &mut AppState| close_owner.set_open(state, None))
             .on_choose(move |state: &mut AppState, value: &str, _: &mut rune::Tx| {
-                *state.edit_workflow_variable(&panel_id, &name) = TextEdit::new(value.to_owned());
-                state.workflow_variable_select = None;
+                *edit_owner.edit(state, &edit_name) = TextEdit::new(value.to_owned());
+                choose_owner.set_open(state, None);
             })
             .build(k, layer)
     } else {
-        TextField::standard(format!("workflow-variable-{}", variable.name), edit)
+        let hint = if compact { name.as_str() } else { description.unwrap_or_default() };
+        TextField::standard(key, edit)
             .height(VARIABLE_INPUT_H)
-            .placeholder(variable.description.clone().unwrap_or_default())
-            .on_edit(move |state: &mut AppState| state.edit_workflow_variable(&panel_id, &name))
+            .placeholder(hint)
+            .label(title)
+            .disabled(disabled)
+            .on_edit(move |state: &mut AppState| edit_owner.edit(state, &edit_name))
             .build(dark)
     };
-    col()
-        .key(format!("workflow-variable-cell-{}", variable.name))
-        .grow(1.0)
-        .min_w(160.0)
-        .max_w(260.0)
-        .gap(2.0)
-        .child(label)
-        .child(input)
+    let field = col().key(format!("{prefix}-cell-{name}")).gap(2.0).child(label).child(input);
+    if compact {
+        field.w_full()
+    } else {
+        field.grow(1.0).min_w(160.0).max_w(260.0)
+    }
 }

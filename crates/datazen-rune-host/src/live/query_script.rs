@@ -12,6 +12,11 @@ impl super::LiveSession {
         self.handle.as_ref()?;
         self.driver.as_ref()?.query_editor()
     }
+
+    pub(super) fn catalog_database(&self) -> Option<&str> {
+        let editor = self.query_editor()?;
+        self.database.as_deref().or(editor.implicit_database)
+    }
 }
 
 pub(super) fn single_read(editor: Option<&QueryEditor>, sql: &str) -> bool {

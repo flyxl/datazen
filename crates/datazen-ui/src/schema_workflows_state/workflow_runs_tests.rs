@@ -59,7 +59,7 @@ fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
     state.workflow_active_step = Some(0);
     state.workflow_runs.generation = 42;
     state.workflow_runs.pending = Some(InFlight {
-        panel: Some("owner".into()),
+        owner: Some(RunOwner::Page("owner".into())),
         saved_id: Some("owner-saved".into()),
     });
     (state, visible)

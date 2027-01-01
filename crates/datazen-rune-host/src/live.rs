@@ -415,6 +415,7 @@ enum HostJob {
         generation: u32,
         target: WorkflowRunTarget,
         session: QueuedSqlAdmission,
+        scope: Option<datazen_ui_api::NativeWorkflowRunScope>,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
     ReadTable {
@@ -2305,16 +2306,21 @@ impl LiveAdapter {
                             };
                             Deliver(AdapterDelivery::ValueSearched { generation, hits })
                         }
-                        HostJob::RunWorkflow { generation, target, session, variables } => {
-                            // Live opens and these saved runs share this FIFO. Check before
-                            // resolving definitions, beginning steps or writing run history.
-                            let results = if session.allows(&worker_session) {
+                        HostJob::RunWorkflow { generation, target, session, scope, variables } => {
+                            let attachment = workflow_host::WorkflowAttachment {
+                                admission: &session,
+                                scope: scope.as_ref(),
+                            };
+                            // Opens and runs share this FIFO; check before any definition or SQL.
+                            let current = worker_session.lock().is_ok_and(|live| attachment.owns(&live));
+                            let results = if current {
                                 runtime.block_on(run_workflow_engine(
                                     &worker_workflows,
                                     &worker_repository,
                                     &worker_session,
                                     &worker_workflow_history,
                                     &target,
+                                    attachment,
                                     variables,
                                 ))
                             } else {

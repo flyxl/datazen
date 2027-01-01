@@ -1,11 +1,11 @@
 //! One admission token for a workflow run, and its immutable retained report.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 use crate::state_def::AppState;
-use crate::views::workflow_page::{first_shown_index, WorkflowPanel};
+use crate::views::workflow_page::{first_shown_index, WorkflowPanel, WorkflowVariableItem};
 use datazen_ui_api::{
-    AdapterJob, NativeWorkflowRun, StepExecutionResult, StepStatus, WorkflowExecutionResult,
+    AdapterJob, NativeWorkflowRun, NativeWorkflowRunScope, StepExecutionResult, StepStatus, WorkflowExecutionResult,
     WorkflowStepResult, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
 use serde_json::Value;
@@ -43,10 +43,45 @@ fn legacy_summary_report(summaries: &[WorkflowStepResult]) -> WorkflowExecutionR
     }
 }
 
+enum RunOwner {
+    Page(String),
+    Compact(Rc<NativeWorkflowRunScope>),
+}
+
 struct InFlight {
-    // Closing the panel retires delivery, not the worker or disconnect guard.
-    panel: Option<String>,
+    // Unmounting retires delivery, not the worker or disconnect guard.
+    owner: Option<RunOwner>,
     saved_id: Option<String>,
+}
+
+pub(crate) fn workflow_run_fields(
+    variables: &[WorkflowVariableItem],
+) -> Vec<(WorkflowVariableItem, rune::TextEdit)> {
+    variables.iter().cloned().map(|mut definition| {
+        let edit = rune::TextEdit::new(definition.default.take().unwrap_or_default());
+        (definition, edit)
+    }).collect()
+}
+
+pub(crate) fn workflow_run_variables(
+    fields: &[(WorkflowVariableItem, rune::TextEdit)],
+) -> Result<BTreeMap<String, Value>, String> {
+    let mut variables = BTreeMap::new();
+    for (definition, edit) in fields {
+        if edit.text.is_empty() {
+            continue;
+        }
+        let value = if definition.var_type == "number" {
+            Value::Number(
+                edit.text.parse::<serde_json::Number>()
+                    .map_err(|_| format!("Invalid number: {}", definition.name))?,
+            )
+        } else {
+            Value::String(edit.text.clone())
+        };
+        variables.insert(definition.name.clone(), value);
+    }
+    Ok(variables)
 }
 
 #[derive(Default)]
@@ -63,7 +98,13 @@ impl WorkflowRuns {
 
     pub(crate) fn retire_panel(&mut self, id: &str) {
         if let Some(run) = self.pending.as_mut() {
-            let _ = run.panel.take_if(|panel| panel.as_str() == id);
+            let _ = run.owner.take_if(|owner| matches!(owner, RunOwner::Page(panel) if panel.as_str() == id));
+        }
+    }
+
+    pub(crate) fn retire_compact(&mut self, scope: &Rc<NativeWorkflowRunScope>) {
+        if let Some(run) = self.pending.as_mut() {
+            let _ = run.owner.take_if(|owner| matches!(owner, RunOwner::Compact(current) if Rc::ptr_eq(current, scope)));
         }
     }
 }
@@ -88,11 +129,44 @@ impl AppState {
     }
 
     pub fn workflow_panel_is_running(&self, id: &str) -> bool {
-        self.workflow_runs
-            .pending
-            .as_ref()
-            .and_then(|run| run.panel.as_deref())
-            == Some(id)
+        matches!(self.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
+            Some(RunOwner::Page(panel)) if panel == id)
+    }
+
+    pub(crate) fn compact_workflow_pending(&self, scope: &Rc<NativeWorkflowRunScope>) -> bool {
+        matches!(self.workflow_runs.pending.as_ref().and_then(|run| run.owner.as_ref()),
+            Some(RunOwner::Compact(current)) if Rc::ptr_eq(current, scope))
+    }
+
+    pub(crate) fn start_compact_workflow_run(
+        &mut self,
+        scope: Rc<NativeWorkflowRunScope>,
+        workflow_id: String,
+        variables: BTreeMap<String, Value>,
+    ) {
+        if self.workflow_run_is_pending() {
+            return;
+        }
+        let Some(generation) = self.workflow_runs.generation.checked_add(1) else {
+            self.compact_workflow_error("No more workflows can run in this session.".into());
+            return;
+        };
+        let job = AdapterJob::RunNativeWorkflowById {
+            generation,
+            workflow_id: workflow_id.clone(),
+            scope: Some(scope.as_ref().clone()),
+            variables,
+        };
+        self.workflow_runs.generation = generation;
+        self.workflow_runs.pending = Some(InFlight {
+            owner: Some(RunOwner::Compact(scope)),
+            saved_id: Some(workflow_id),
+        });
+        if !self.desktop.begin_job(job) {
+            self.finish_workflow_run(generation, WorkflowRunReply::Saved(Err(
+                "Could not start the saved workflow for the current connection.".into(),
+            )));
+        }
     }
 
     pub(crate) fn start_workflow_run(
@@ -116,6 +190,7 @@ impl AppState {
             AdapterJob::RunNativeWorkflowById {
                 generation,
                 workflow_id: id.clone(),
+                scope: None,
                 variables,
             }
         } else {
@@ -131,7 +206,7 @@ impl AppState {
         self.workflow_runs.generation = generation;
         let saved = saved_id.is_some();
         self.workflow_runs.pending = Some(InFlight {
-            panel: Some(panel),
+            owner: Some(RunOwner::Page(panel)),
             saved_id,
         });
         if self.desktop.begin_job(job) {
@@ -161,11 +236,20 @@ impl AppState {
             return;
         }
         let Some(InFlight {
-            panel: Some(id),
+            owner: Some(owner),
             saved_id,
         }) = store.pending.take()
         else {
             return;
+        };
+        let id = match owner {
+            RunOwner::Page(id) => id,
+            RunOwner::Compact(scope) => {
+                if let (Some(saved_id), WorkflowRunReply::Saved(reply)) = (saved_id, reply) {
+                    self.finish_compact_workflow_run(&scope, &saved_id, reply);
+                }
+                return;
+            }
         };
         let Some(WorkflowPanel::Run(run)) = self
             .workflow_panels

@@ -292,6 +292,10 @@ fn an_ai_step_and_a_past_deadline_answer_honestly() {
     // A deadline already past: the host refuses before running anything.
     let host = LiveWorkflowHost {
         session: Arc::clone(&adapter.session),
+        attachment: super::super::workflow_host::WorkflowAttachment {
+            admission: &QueuedSqlAdmission::Legacy,
+            scope: None,
+        },
         repository: Arc::new(
             FileConnectionRepository::open(&dir.join("connections.json")).unwrap(),
         ),
@@ -363,6 +367,7 @@ fn named_and_saved_workflow_replies_each_execute_once_on_real_sqlite() {
     assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
         generation: 13,
         workflow_id: "change-once".into(),
+        scope: None,
         variables: Default::default(),
     }));
     let saved = poll_native_workflow_run(&mut adapter, 13).unwrap().unwrap();
@@ -425,6 +430,84 @@ fn named_and_saved_workflow_replies_each_execute_once_on_real_sqlite() {
 }
 
 #[test]
+fn compact_workflow_checks_its_live_scope_and_writes_once_only_on_an_actual_run() {
+    use datazen_ui_api::{
+        native_ai_profiles::NativeAiProfileEdit, native_workflow_edit::CreateInput,
+        ports::{AiPort, QueryPort},
+        NativeWorkflowRunScope,
+    };
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut adapter = opened_adapter(dir.path());
+    adapter.ai_profiles = crate::ai_profiles::NativeAiProfileStore::with_file_key(dir.path());
+    adapter
+        .create_native_workflow(CreateInput::Yaml(
+            "id: compact-run\nname: Compact run\ndescription: ''\nsteps:\n  - type: query\n    id: write\n    sql: UPDATE users SET name = name || '!' WHERE id = 1\n".into(),
+        ))
+        .unwrap();
+    let db = rusqlite::Connection::open_with_flags(
+        dir.path().join("live.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let row = || -> String {
+        db.query_row("SELECT name FROM users WHERE id = 1", [], |row| row.get(0))
+            .unwrap()
+    };
+    let history = dir.path().join("workflow-run-history.json");
+    let request = |generation, scope| AdapterJob::RunNativeWorkflowById {
+        generation,
+        workflow_id: "compact-run".into(),
+        scope: Some(scope),
+        variables: Default::default(),
+    };
+    let exact = NativeWorkflowRunScope {
+        target: adapter.native_from_catalog_target().expect("real default SQL target"),
+        session_generation: 1,
+    };
+    assert!(!adapter.begin_job(request(1, exact.clone())), "Compact requires its real profile gate");
+    assert_eq!(row(), "user-01");
+    assert!(!history.exists());
+
+    adapter
+        .edit_native_ai_profiles(NativeAiProfileEdit::Save {
+            profile: serde_json::from_value(json!({
+                "id": "", "name": "Local test only", "model": "fixture", "providerType": "open_ai",
+                "apiKey": "synthetic-never-contacted", "endpoint": "http://127.0.0.1:1/v1",
+                "safetyGate": {
+                    "redactCredentials": true, "dataEgressLevel": "strict", "maxSampleRows": 0,
+                    "dbToolPolicy": "disabled", "mcpToolPolicy": "disabled", "requireSqlConfirm": true,
+                    "maxContextBytes": 1024, "maxToolRounds": 1, "maxToolTokens": 1024,
+                    "maxToolResultBytes": 1024, "maxToolDurationSecs": 8, "apiRetries": 0
+                }
+            })).unwrap(),
+            existing_id: None,
+        })
+        .unwrap();
+    let mut changed_db = exact.clone();
+    changed_db.target.database.push_str("-not-current");
+    let mut changed_generation = exact.clone();
+    changed_generation.session_generation = 2;
+    for (generation, stale) in [(2, changed_db), (3, changed_generation)] {
+        assert!(adapter.begin_job(request(generation, stale)));
+        assert!(poll_native_workflow_run(&mut adapter, generation).unwrap().is_err());
+        assert_eq!(row(), "user-01", "mismatch did not dispatch SQL");
+        assert!(!history.exists(), "mismatch did not manufacture a receipt");
+    }
+    assert!(adapter.begin_job(request(4, exact)));
+    let completed = poll_native_workflow_run(&mut adapter, 4).unwrap().unwrap();
+    assert_eq!(completed.workflow_id, "compact-run");
+    assert!(completed.report.success);
+    assert_eq!(row(), "user-01!");
+    let saved: Vec<datazen_ui_api::WorkflowRunRecord> =
+        serde_json::from_slice(&std::fs::read(&history).unwrap()).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, completed.history_run_id.unwrap());
+    assert_eq!(saved[0].result, completed.report);
+}
+
+#[test]
 fn a_workflow_runs_its_steps_through_the_live_session() {
     use datazen_ui_api::{native_workflow_edit::CreateInput, StepStatus};
 
@@ -450,6 +533,7 @@ fn a_workflow_runs_its_steps_through_the_live_session() {
     assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
         generation: 1,
         workflow_id: "count-users".into(),
+        scope: None,
         variables: Default::default(),
     }));
     let answer = poll_native_workflow_run(&mut adapter, 1)
@@ -490,6 +574,7 @@ fn a_workflow_runs_its_steps_through_the_live_session() {
     assert!(adapter.begin_job(AdapterJob::RunNativeWorkflowById {
         generation: 2,
         workflow_id: "no-such".into(),
+        scope: None,
         variables: Default::default(),
     }));
     assert_eq!(

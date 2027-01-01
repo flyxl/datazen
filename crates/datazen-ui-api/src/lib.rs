@@ -1270,7 +1270,7 @@ pub use ports::{BackupWindowProfile, BackupWindowSession, DesktopAdapter, Native
 mod adapter_messages;
 pub use adapter_messages::{
     AdapterDelivery, AdapterJob, NativeChartExportOwner, NativeQueryBlockReason,
-    QueryExecutionStats,
+    NativeWorkflowRunScope, QueryExecutionStats,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

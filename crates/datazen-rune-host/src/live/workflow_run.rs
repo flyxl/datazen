@@ -17,7 +17,7 @@ use datazen_ui_api::{
     WorkflowExecutionResult, WorkflowStepResult,
 };
 
-use super::{workflow_host::LiveWorkflowHost, LiveSession};
+use super::{workflow_host::{LiveWorkflowHost, WorkflowAttachment}, LiveSession};
 use crate::workflow_run_history::FileWorkflowRunHistory;
 
 pub(super) enum WorkflowRunTarget {
@@ -108,6 +108,7 @@ pub(super) async fn run_workflow_engine(
     session: &Arc<Mutex<LiveSession>>,
     history: &FileWorkflowRunHistory,
     target: &WorkflowRunTarget,
+    attachment: WorkflowAttachment<'_>,
     mut variables: BTreeMap<String, serde_json::Value>,
 ) -> Result<NativeWorkflowRun, String> {
     let scope = crate::dashboards::host_scope();
@@ -149,10 +150,14 @@ pub(super) async fn run_workflow_engine(
         if !session.is_open() {
             return Err("the live session is not open".into());
         }
+        if !attachment.owns(&session) {
+            return Err("The workflow's live attachment changed.".into());
+        }
         session.connection.clone()
     };
     let host = LiveWorkflowHost {
         session: Arc::clone(session),
+        attachment,
         repository: Arc::clone(repository),
     };
     // Only currently declared parameters can bind into the production context.

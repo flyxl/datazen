@@ -4,14 +4,16 @@ use crate::ui::prelude::*;
 use std::{collections::BTreeMap, rc::Rc, sync::Arc};
 
 use crate::components::ai::AiChatTab;
-use crate::icons::{ICON_HISTORY, ICON_TRASH, ICON_WAND_SPARKLES};
+use crate::icons::{ICON_HISTORY, ICON_WAND_SPARKLES};
 use crate::ui::{dialog::focused_enter, kit::kit};
 use crate::{AppState, Section};
 
 use super::execution_result_panel::{StepUi, StepUiSlots};
 use super::history_section::{HistoryListItem, HistoryTabSlots, WorkflowHistoryTab};
-use super::page_model::{HistorySurface, WorkflowConfirmKind, WorkflowSideTab};
+use super::page_model::{HistorySurface, WorkflowConfirmKind, WorkflowListItem, WorkflowSideTab};
 use super::WorkflowExecutionResult;
+
+mod run;
 
 const HISTORY_TAB: &str = "ai-workflow-history-tab";
 const WORKFLOWS_TAB: &str = "ai-workflow-list-tab";
@@ -64,7 +66,8 @@ impl HistorySurface {
 #[derive(Default)]
 pub(crate) struct CompactHistory {
     connection: Option<String>,
-    workflows: Vec<CompactWorkflow>,
+    session_generation: Option<u32>,
+    run: Option<run::CompactRun>,
     show_history: bool,
     items: Vec<HistoryListItem>,
     detail: Option<HistoryDetail>,
@@ -94,11 +97,6 @@ impl HistoryDetail {
 #[cfg(test)]
 #[path = "compact_history/tests.rs"]
 mod tests;
-
-struct CompactWorkflow {
-    id: Option<String>,
-    name: String,
-}
 
 impl CompactHistory {
     pub(crate) fn clear(&mut self) {
@@ -144,12 +142,19 @@ impl AppState {
         let connection = is_mounted(self)
             .then(|| self.desktop_connection.clone())
             .flatten();
-        if self.ai_workflow_history.connection == connection {
+        let session_generation = connection
+            .as_ref()
+            .and(self.navigator_value_search_session_generation);
+        if self.ai_workflow_history.connection == connection
+            && self.ai_workflow_history.session_generation == session_generation
+        {
             return retired;
         }
+        self.retire_compact_workflow();
         self.ai_workflow_history = CompactHistory::default();
         if let Some(connection) = connection {
             self.ai_workflow_history.connection = Some(connection);
+            self.ai_workflow_history.session_generation = session_generation;
             self.reload_compact_workflows();
         }
         true
@@ -184,30 +189,25 @@ impl AppState {
     }
 
     fn reload_compact_workflows(&mut self) {
-        let panel = &mut self.ai_workflow_history;
-        panel.workflows = match self.desktop.native_workflow_list() {
-            Ok(rows) => rows
-                .into_iter()
-                .map(|row| CompactWorkflow {
-                    id: (!row.id.is_empty()).then_some(row.id),
-                    name: row.name,
-                })
-                .collect(),
+        self.workflow_list = match self.desktop.native_workflow_list() {
+            Ok(rows) => rows.into_iter().map(WorkflowListItem::from_native).collect(),
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED => self
                 .desktop
                 .workflows()
                 .unwrap_or_default()
-                .into_iter()
-                .map(|row| CompactWorkflow {
-                    id: None,
-                    name: row.name,
-                })
+                .iter()
+                .map(WorkflowListItem::from_workflow)
                 .collect(),
             Err(error) => {
-                panel.error = Some(error);
-                Vec::new()
+                self.ai_workflow_history.error = Some(error);
+                Default::default()
             }
         };
+        if self.ai_workflow_history.run.as_ref().is_some_and(|run| {
+            !self.workflow_list.iter().any(|row| row.saved_id.as_deref() == Some(run.workflow_id.as_str()))
+        }) {
+            self.retire_compact_workflow();
+        }
     }
 
     fn check_compact_delete(&self, connection: &str, id: &str, name: &str) -> Result<(), String> {
@@ -351,45 +351,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
                 .wrap()
         }));
     if !panel.show_history {
-        return Some(
-            surface.children(
-                panel
-                    .workflows
-                    .iter()
-                    .map(|workflow| {
-                        let label = text(workflow.name.clone())
-                            .flex_width()
-                            .font(k.ty.text_small)
-                            .color(k.c.text_base)
-                            .truncate();
-                        let Some(id) = workflow.id.as_ref() else {
-                            return label;
-                        };
-                        let key = format!("ai-workflow-delete-{id}");
-                        let (id, name) = (id.clone(), workflow.name.clone());
-                        let delete = move |state: &mut AppState| {
-                            state.ask_compact_workflow_delete(&id, &name);
-                        };
-                        row()
-                            .w_full()
-                            .center_y()
-                            .gap(4.0)
-                            .child(label)
-                            .child(focused_enter(
-                                crate::ui::button::small(
-                                    t("workflows.delete"),
-                                    ButtonVariant::Ghost,
-                                )
-                                .icon(&ICON_TRASH)
-                                .on_press(delete.clone())
-                                .build_keyed(k, key.clone()),
-                                key,
-                                move |state, _| delete(state),
-                            ))
-                    })
-                    .collect::<Vec<_>>(),
-            ),
-        );
+        return Some(run::mount_runs(surface, state, k, dark, layer));
     }
     let detail = panel.detail.as_ref().map(|detail| {
         let lease = Rc::clone(&detail.lease);

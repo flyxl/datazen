@@ -123,6 +123,7 @@ pub use super::page_model::*;
 use detail::step_detail_view;
 use editor::edit_pane;
 pub use panels::panel_tab_label;
+pub(crate) use panels::{variable_field, WorkflowVariableOwner};
 use panels::{panel_tab_bar, variables_row};
 use sidebar::{workflow_sidebar, workflow_toolbar};
 use steps::{run_status_row, steps_bar};

@@ -224,10 +224,7 @@ impl AppState {
             workflow.name.clone(),
             chrono::Local::now().to_rfc3339(),
             None,
-            workflow.variables.iter().cloned().map(|definition| {
-                let initial = TextEdit::new(definition.default.clone().unwrap_or_default());
-                (definition, initial)
-            }).collect(),
+            crate::schema_workflows_state::workflow_run_fields(&workflow.variables),
         );
         run.saved_id = workflow.saved_id.clone();
         self.workflow_panels.push(WorkflowPanel::Run(run));
@@ -418,26 +415,10 @@ impl AppState {
                 Some("The selected workflow has no verified saved ID.".into());
             return;
         }
-        let mut variables = std::collections::BTreeMap::new();
-        for (definition, edit) in &run.variables {
-            if edit.text.is_empty() {
-                continue;
-            }
-            let value = if definition.var_type == "number" {
-                match edit.text.parse::<serde_json::Number>() {
-                    Ok(number) => serde_json::Value::Number(number),
-                    Err(_) => {
-                        self.workflow_operation_error =
-                            Some(format!("Invalid number: {}", definition.name));
-                        return;
-                    }
-                }
-            } else {
-                serde_json::Value::String(edit.text.clone())
-            };
-            variables.insert(definition.name.clone(), value);
+        match crate::schema_workflows_state::workflow_run_variables(&run.variables) {
+            Ok(variables) => self.start_workflow_run(slot, variables),
+            Err(error) => self.workflow_operation_error = Some(error),
         }
-        self.start_workflow_run(slot, variables);
     }
 
     pub fn workflow_variable(&self, name: &str) -> Option<&str> {

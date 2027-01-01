@@ -1,6 +1,6 @@
 //! Workflow execution against the live session. The ordinary and AI callers
 //! keep their own admission checks, cancellation and row limits.
-use super::{local_db, LiveSession};
+use super::{local_db, LiveSession, QueuedSqlAdmission};
 use datazen::{
     connection::{application::ConnectionService, domain::ConnectionRepository},
     sql_template::SqlTemplateDialect,
@@ -10,6 +10,7 @@ use datazen::{
     },
 };
 use datazen_driver_api::{CommandResult, MultiQueryResult, QueryResult};
+use datazen_ui_api::NativeWorkflowRunScope;
 use std::sync::{Arc, Mutex};
 
 pub(super) fn template_dialect(
@@ -41,15 +42,35 @@ fn step_error(error: impl std::fmt::Display) -> WorkflowError {
     WorkflowError::Step(error.to_string())
 }
 
-pub(super) struct LiveWorkflowHost {
+pub(super) fn owns_compact_workflow(session: &LiveSession, scope: &NativeWorkflowRunScope) -> bool {
+    session.generation == scope.session_generation
+        && session.connection.as_deref() == Some(scope.target.connection_id.as_str())
+        && session.catalog_database() == Some(scope.target.database.as_str())
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct WorkflowAttachment<'a> {
+    pub(super) admission: &'a QueuedSqlAdmission,
+    pub(super) scope: Option<&'a NativeWorkflowRunScope>,
+}
+
+impl WorkflowAttachment<'_> {
+    pub(super) fn owns(self, session: &LiveSession) -> bool {
+        self.admission.matches_session(session)
+            && self.scope.is_none_or(|scope| owns_compact_workflow(session, scope))
+    }
+}
+
+pub(super) struct LiveWorkflowHost<'a> {
     pub(super) session: Arc<Mutex<LiveSession>>,
+    pub(super) attachment: WorkflowAttachment<'a>,
     /// The connection store, for the connection names the report carries:
     /// the host builds its own use case over the shared repository.
     pub(super) repository: Arc<dyn ConnectionRepository>,
 }
 
 #[async_trait::async_trait]
-impl WorkflowHost for LiveWorkflowHost {
+impl WorkflowHost for LiveWorkflowHost<'_> {
     async fn connection_name(&self, id: &str) -> Result<String, WorkflowError> {
         let scope = crate::host_connection_scope();
         let service = ConnectionService::new(Arc::clone(&self.repository));
@@ -78,6 +99,9 @@ impl WorkflowHost for LiveWorkflowHost {
         let (driver, handle, database, connection) = {
             let unavailable = || WorkflowError::Step("the live session is not open".into());
             let session = self.session.lock().map_err(|_| unavailable())?;
+            if !self.attachment.owns(&session) {
+                return Err(WorkflowError::Step("The workflow's live attachment changed.".into()));
+            }
             (
                 session.driver.clone().ok_or_else(unavailable)?,
                 session.handle.clone().ok_or_else(unavailable)?,

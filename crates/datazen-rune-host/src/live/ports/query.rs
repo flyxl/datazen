@@ -222,15 +222,9 @@ impl datazen_ui_api::ports::QueryPort for LiveAdapter {
 
     fn native_from_catalog_target(&self) -> Option<datazen_ui_api::NativeQueryDatabase> {
         let session = self.session.lock().ok()?;
-        let editor = session.query_editor()?;
-        let database = session
-            .database
-            .as_deref()
-            .or(editor.implicit_database)?
-            .to_owned();
         Some(datazen_ui_api::NativeQueryDatabase {
             connection_id: session.connection.clone()?,
-            database,
+            database: session.catalog_database()?.to_owned(),
         })
     }
 

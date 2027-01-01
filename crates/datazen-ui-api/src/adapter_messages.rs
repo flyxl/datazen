@@ -8,6 +8,21 @@ pub enum NativeChartExportOwner {
     Workflow(u64),
 }
 
+/// The catalog target and exact SQL attachment observed by a mounted workflow.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NativeWorkflowRunScope {
+    pub target: NativeQueryDatabase,
+    pub session_generation: u32,
+}
+
+impl std::fmt::Debug for NativeWorkflowRunScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NativeWorkflowRunScope")
+            .field("session_generation", &self.session_generation)
+            .finish_non_exhaustive()
+    }
+}
+
 /// One unit of host work that can take real time — a live driver IO. The job
 /// twin of the adapter's synchronous methods, plus query execution: each job
 /// carries the generation of the request it answers, and the UI drops
@@ -263,6 +278,8 @@ pub enum AdapterJob {
     RunNativeWorkflowById {
         generation: u32,
         workflow_id: String,
+        /// Compact runs are bound to the sidebar's current live attachment.
+        scope: Option<NativeWorkflowRunScope>,
         variables: std::collections::BTreeMap<String, serde_json::Value>,
     },
     DeleteHistoryRow {

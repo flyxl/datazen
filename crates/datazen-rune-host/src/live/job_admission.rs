@@ -336,18 +336,38 @@ impl LiveAdapter {
                 generation,
                 target: WorkflowRunTarget::LegacyName(name),
                 session: QueuedSqlAdmission::Legacy,
+                scope: None,
                 variables,
             },
             AdapterJob::RunNativeWorkflowById {
                 generation,
                 workflow_id,
+                scope,
                 variables,
             } => {
-                let session = QueuedSqlAdmission::capture(&self.session);
+                if scope.as_ref().is_some_and(|scope| {
+                    datazen_ui_api::ports::AiPort::check_native_ai_workflow_history(
+                        self,
+                        &scope.target.connection_id,
+                    ).is_err()
+                }) {
+                    return false;
+                }
+                let session = if let Some(scope) = scope.as_ref() {
+                    match self.session.lock() {
+                        Ok(current) if super::workflow_host::owns_compact_workflow(&current, scope) => {
+                            QueuedSqlAdmission::ExactSql(QueuedSqlAdmission::snapshot(&current))
+                        }
+                        _ => QueuedSqlAdmission::Unavailable,
+                    }
+                } else {
+                    QueuedSqlAdmission::capture(&self.session)
+                };
                 HostJob::RunWorkflow {
                     generation,
                     target: WorkflowRunTarget::SavedId(workflow_id),
                     session,
+                    scope,
                     variables,
                 }
             }
