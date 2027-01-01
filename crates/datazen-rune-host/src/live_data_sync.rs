@@ -648,7 +648,7 @@ impl Plan {
         let source = endpoint(&self.source)?;
         let target = endpoint(&self.target)?;
         let mut blocks = Vec::new();
-        let mut selection = Vec::with_capacity(review.selection.len());
+        let mut selected_indices = Vec::with_capacity(review.selection.len());
         let mut mappings = Vec::with_capacity(self.tables.len());
         let mut table_meta = Vec::with_capacity(self.tables.len());
         for table in &self.tables {
@@ -689,12 +689,12 @@ impl Plan {
                     source_table: result.source_table.clone(),
                 };
                 if review.selection.contains(&(table.offset + index)) {
-                    selection.push(block.clone());
+                    selected_indices.push(blocks.len());
                 }
                 blocks.push(block);
             }
         }
-        if selection.len() != review.selection.len() {
+        if selected_indices.len() != review.selection.len() {
             return Err(EXPIRED.into());
         }
         let artifact = ChangeSetArtifact {
@@ -717,7 +717,7 @@ impl Plan {
             source: self.source.clone(),
             target: self.target.clone(),
             artifact,
-            selection,
+            selected_indices,
             options: self.options.clone(),
             destructive_confirmed: confirm_delete,
         })

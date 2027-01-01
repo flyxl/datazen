@@ -218,6 +218,43 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         Some(json!("delete"))
     );
     assert!(!page.rows[0].change.selected);
+    for invalid in [vec![], vec![comparison.default_rows[0]; 2], vec![usize::MAX]] {
+        assert!(request(
+            port.as_mut(),
+            Request::Preview {
+                plan: comparison.plan.clone(),
+                rows: invalid,
+            },
+        )
+        .is_err());
+    }
+    let Response::Page(insert_page) = request(
+        port.as_mut(),
+        Request::Page {
+            plan: comparison.plan.clone(),
+            table: "records".into(),
+            offset: 0,
+            filter: Some(Operation::Insert),
+        },
+    )
+    .unwrap() else {
+        panic!("expected sparse insert page");
+    };
+    assert_eq!(insert_page.total, 1);
+    let Response::Preview(sparse) = request(
+        port.as_mut(),
+        Request::Preview {
+            plan: comparison.plan.clone(),
+            rows: vec![insert_page.rows[0].id],
+        },
+    )
+    .unwrap() else {
+        panic!("expected sparse SQL preview");
+    };
+    assert_eq!((sparse.inserts, sparse.updates, sparse.deletes), (1, 0, 0));
+    assert_eq!(sparse.statements.len(), 1);
+    assert!(sparse.statements[0].contains("INSERT"));
+    assert!(sparse.statements[0].contains("café"));
     let Response::Preview(preview) = request(
         port.as_mut(),
         Request::Preview {
@@ -421,6 +458,16 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
 #[test]
 #[ignore = "requires an isolated local PostgreSQL Data Sync fixture"]
 fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
+    postgres_scope_case(false);
+}
+
+#[test]
+#[ignore = "requires a fresh isolated local PostgreSQL Data Sync fixture"]
+fn postgres_sync_applies_only_a_sparse_reviewed_selection() {
+    postgres_scope_case(true);
+}
+
+fn postgres_scope_case(only_insert: bool) {
     let port = std::env::var("DATAZEN_SYNC_SCOPE_TEST_PG_PORT")
         .expect("isolated fixture port")
         .parse::<u16>()
@@ -557,11 +604,29 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
         }
         let table = &comparison.tables[0];
         assert_eq!((table.inserts, table.updates), (1, 1));
+        let rows = if only_insert {
+            let Response::Page(page) = request(
+                port,
+                Request::Page {
+                    plan: comparison.plan.clone(),
+                    table: "records".into(),
+                    offset: 0,
+                    filter: Some(Operation::Insert),
+                },
+            )
+            .unwrap() else {
+                panic!("expected exact insert page");
+            };
+            assert_eq!(page.total, 1);
+            vec![page.rows[0].id]
+        } else {
+            comparison.default_rows
+        };
         let Response::Preview(preview) = request(
             port,
             Request::Preview {
                 plan: comparison.plan,
-                rows: comparison.default_rows,
+                rows,
             },
         )
         .unwrap() else {
@@ -572,6 +637,11 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
             .iter()
             .any(|sql| sql.contains("scoped-insert")));
         assert!(preview.statements.iter().all(|sql| !sql.contains("decoy")));
+        if only_insert {
+            assert_eq!((preview.inserts, preview.updates, preview.deletes), (1, 0, 0));
+            assert_eq!(preview.statements.len(), 1);
+            assert!(!preview.statements[0].contains("scoped-update"));
+        }
         preview
     };
     let read_only = preview_for(port.as_mut(), "readonly", true);
@@ -603,7 +673,7 @@ fn postgres_sync_apply_reads_the_explicit_source_database_and_schema() {
     );
     assert_eq!(
         (applied.inserted, applied.updated, applied.deleted),
-        (1, 1, 0)
+        if only_insert { (1, 0, 0) } else { (1, 1, 0) }
     );
 }
 

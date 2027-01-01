@@ -109,7 +109,7 @@ pub(super) struct ReviewedApply {
     pub source: TransferEndpoint,
     pub target: TransferEndpoint,
     pub artifact: ChangeSetArtifact,
-    pub selection: Vec<ChangeBlock>,
+    pub selected_indices: Vec<usize>,
     pub options: SyncOptions,
     pub destructive_confirmed: bool,
 }
@@ -304,7 +304,7 @@ impl HostConnectionConfigs for Configs {
 /// Keep the artifact and subset inside this one accepted job's execution.
 struct Artifact {
     full: ChangeSetArtifact,
-    selected: Vec<ChangeBlock>,
+    selected_indices: Vec<usize>,
 }
 
 #[async_trait::async_trait]
@@ -327,10 +327,17 @@ impl SyncArtifactStore for Artifact {
         plan: &str,
         revision: u64,
     ) -> Result<Vec<ChangeBlock>, DataSyncError> {
-        if self.full.plan_id != plan || revision != 1 {
+        // Strictly increasing indices refer to the original immutable blocks.
+        // Checking their greatest index first proves every lookup is in-bounds.
+        let indices = &self.selected_indices;
+        if self.full.plan_id != plan
+            || revision != 1
+            || indices.windows(2).any(|pair| pair[0] >= pair[1])
+            || indices.last().is_some_and(|&i| i >= self.full.blocks.len())
+        {
             return Err(DataSyncError::validation("Data Sync review expired."));
         }
-        Ok(self.selected.clone())
+        Ok(indices.iter().map(|&i| self.full.blocks[i].clone()).collect())
     }
 }
 
@@ -389,7 +396,7 @@ async fn dispatch(
     );
     request.artifact.source = source.endpoint.clone();
     request.artifact.target = target.endpoint.clone();
-    let selected_count = request.selection.len() as u64;
+    let selected_count = request.selected_indices.len() as u64;
     let plan_id = request.artifact.plan_id.clone();
     let requested_job_id = JobId::new(format!("sync-{plan_id}"));
     let idempotency_key = IdempotencyKey::new(format!("data-sync-apply:{plan_id}"));
@@ -436,7 +443,7 @@ async fn dispatch(
                 Arc::new(Configs(Arc::clone(service))),
                 Arc::new(Artifact {
                     full: request.artifact,
-                    selected: request.selection,
+                    selected_indices: request.selected_indices,
                 }),
                 Arc::new(SyncAdapterRegistry::new()),
                 source.endpoint.clone(),
@@ -713,3 +720,7 @@ fn history_record(
         transfer_recovery_scope: None,
     }
 }
+
+#[cfg(test)]
+#[path = "apply/selection_tests.rs"]
+mod selection_tests;
