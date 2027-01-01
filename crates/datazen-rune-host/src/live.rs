@@ -82,6 +82,8 @@ mod native_mcp_admin;
 mod navigator_batch_export;
 #[path = "live/settings_export.rs"]
 mod settings_export;
+#[path = "live/table_export.rs"]
+mod table_export;
 #[path = "live/preferences.rs"]
 mod preferences;
 #[path = "live/query_catalog_refresh.rs"]

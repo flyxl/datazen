@@ -2,13 +2,10 @@
 use std::{
     collections::HashSet,
     path::Path,
-    sync::{mpsc, Arc, Mutex},
+    sync::{mpsc, Arc, Mutex, MutexGuard},
 };
 
-use datazen::export::{
-    self, ExportError, ExportEvents, ExportProgressEvent, ExportTablesRequest, TableDataSource,
-    TableExportInput,
-};
+use datazen::export::{self, ExportError, TableDataSource, TableExportInput};
 use datazen::jobs::CancelToken;
 use datazen_ui::platform::export_format::{format_rows_as_bytes, ProvidedColumn};
 use datazen_ui_api::{
@@ -17,9 +14,11 @@ use datazen_ui_api::{
 };
 
 use super::{
-    bound_structure, navigator_batch_export::Source, Cell, Counter, FilterCondition, LiveSession,
-    NativeTableDefaultOrder, QueuedSqlAdmission, RowChangeTableContext, SessionRunner,
-    SortCondition,
+    bound_structure,
+    live_table_targets::TableTarget,
+    table_export::{core_format, Source},
+    Cell, Counter, FilterCondition, LiveSession, NativeTableDefaultOrder, QueuedSqlAdmission,
+    RowChangeTableContext, SessionRunner, SortCondition,
 };
 
 const STALE: &str = "The displayed table page is no longer available.";
@@ -35,6 +34,31 @@ pub(super) struct Receipt {
     pub headers: Vec<String>,
     pub primary_key: Option<String>,
     pub rows: Vec<Vec<Option<Cell>>>,
+}
+
+impl Receipt {
+    fn current<'a>(
+        &self,
+        live: &'a Mutex<LiveSession>,
+    ) -> Result<(MutexGuard<'a, LiveSession>, TableTarget), ExportError> {
+        let session = live.lock().map_err(|_| invalid(UNAVAILABLE))?;
+        let target = match &self.owner.bound {
+            Some(bound) => bound_structure::resolve(bound, &session).ok_or_else(|| invalid(STALE))?,
+            None => session
+                .table_targets
+                .resolve(&self.owner.table)
+                .map_err(|_| invalid(STALE))?,
+        };
+        if session.connection.as_deref() != Some(self.owner.connection.as_str())
+            || session.generation != self.owner.session
+            || self.context.database.as_deref() != Some(target.database.as_str())
+            || self.context.schema != target.schema
+            || !self.admission.matches_session(&session)
+        {
+            return Err(invalid(STALE));
+        }
+        Ok((session, target))
+    }
 }
 
 pub(super) struct Work {
@@ -96,32 +120,13 @@ impl Work {
             .filter(|read| read.owner == request.page)
             .ok_or_else(|| invalid(STALE))?;
         let (target, driver, handle) = {
-            let guard = live.lock().map_err(|_| invalid(UNAVAILABLE))?;
-            let target = match &receipt.owner.bound {
-                Some(bound) => {
-                    bound_structure::resolve(bound, &guard).ok_or_else(|| invalid(STALE))?
-                }
-                None => guard
-                    .table_targets
-                    .resolve(&receipt.owner.table)
-                    .map_err(|_| invalid(STALE))?,
-            };
-            if guard.connection.as_deref() != Some(receipt.owner.connection.as_str())
-                || guard.generation != receipt.owner.session
-                || receipt.context.database.as_deref() != Some(target.database.as_str())
-                || receipt.context.schema != target.schema
-            {
-                return Err(invalid(STALE));
-            }
+            let (session, target) = receipt.current(live)?;
             (
                 target,
-                guard.driver.clone().ok_or_else(|| invalid(STALE))?,
-                guard.handle.clone().ok_or_else(|| invalid(STALE))?,
+                session.driver.clone().ok_or_else(|| invalid(STALE))?,
+                session.handle.clone().ok_or_else(|| invalid(STALE))?,
             )
         };
-        if !receipt.admission.allows(live) {
-            return Err(invalid(STALE));
-        }
         let selected = column_indexes(&receipt.headers, &request.columns)?;
         let path = &request.path;
         validate_path(path, request.format)?;
@@ -182,48 +187,29 @@ impl Work {
                     TableDataSource::Table
                 };
                 self.check_cancel()?;
-                let plan = ExportTablesRequest {
-                    db_session_id: receipt.owner.session.to_string(),
-                    cancel_token: None,
-                    database_type: Some(driver.driver_type().to_string()),
-                    database: Some(target.database),
+                let table = TableExportInput {
+                    table_name: receipt.owner.table.clone(),
                     schema: None,
-                    mode: export::ExportMode::DataOnly,
-                    output_mode: export::OutputMode::Single,
-                    data_format: stream_format(request.format),
-                    tables: vec![TableExportInput {
-                        table_name: receipt.owner.table.clone(),
-                        schema: target.schema,
-                        columns: request.columns.clone(),
-                        ddl: None,
-                        primary_key: key.cloned(),
-                        source,
-                    }],
+                    columns: request.columns.clone(),
+                    ddl: None,
+                    primary_key: key.cloned(),
+                    source,
                 };
-                let (plans, zipped) = export::prepare_export(&plan)?;
-                if zipped {
-                    return Err(invalid("The display export needs one output file."));
-                }
-                let parent = path
-                    .parent()
-                    .ok_or_else(|| invalid("The export destination is unavailable."))?;
-                let temporary = tempfile::NamedTempFile::new_in(parent)?;
-                let source = Source::new(driver, handle, self.cancel.clone());
-                export::run_single_export(
-                    &Events(self.progress.clone()),
-                    &source,
-                    &plan,
-                    &plans,
-                    temporary.path(),
-                    &self.cancel,
-                )
-                .await?;
+                let staged = Source::new(driver, handle, self.cancel.clone())
+                    .stage_table(
+                        target,
+                        table,
+                        core_format(request.format),
+                        path,
+                        Some(self.progress.clone()),
+                        false,
+                    )
+                    .await?;
+                // Recheck the exact table and attachment while holding the
+                // session lock across no-clobber publication.
+                let (_attachment, _) = receipt.current(live)?;
                 self.check_cancel()?;
-                if !receipt.admission.allows(live) {
-                    return Err(invalid(STALE));
-                }
-                temporary.as_file().sync_all()?;
-                temporary
+                staged.file
                     .persist_noclobber(path)
                     .map_err(|error| ExportError::Io(error.error))?;
                 Ok(())
@@ -321,33 +307,6 @@ fn format_loaded(
 
 fn invalid(message: &str) -> ExportError {
     ExportError::Validation(message.into())
-}
-
-fn stream_format(format: DataFormat) -> export::DataFormat {
-    match format {
-        DataFormat::Csv => export::DataFormat::Csv,
-        DataFormat::Tsv => export::DataFormat::Tsv,
-        DataFormat::Json => export::DataFormat::Json,
-        DataFormat::Markdown => export::DataFormat::Markdown,
-        DataFormat::Xlsx => export::DataFormat::Xlsx,
-        DataFormat::Parquet => export::DataFormat::Parquet,
-        DataFormat::SqlInsert => export::DataFormat::SqlInsert,
-        DataFormat::SqlUpdate => export::DataFormat::SqlUpdate,
-    }
-}
-
-struct Events(mpsc::SyncSender<Progress>);
-
-impl ExportEvents for Events {
-    fn progress_callback(&self) -> Arc<dyn Fn(ExportProgressEvent) + Send + Sync> {
-        let progress = self.0.clone();
-        Arc::new(move |event| {
-            let _ = progress.try_send(Progress {
-                current: 1,
-                rows_written: event.rows_written,
-            });
-        })
-    }
 }
 
 #[cfg(test)]

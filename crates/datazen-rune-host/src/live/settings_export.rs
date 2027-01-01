@@ -4,16 +4,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use datazen::export::{
-    self, DataFormat, ExportEvents, ExportMode, ExportProgressEvent, ExportTablesRequest,
-    OutputMode, TableDataSource, TableExportInput,
-};
+use datazen::export::{DataFormat, ExportError, TableDataSource, TableExportInput};
 
 use crate::jobs::{FileJob, DESTINATION_EXISTS};
 
 use super::{
-    live_table_targets::TableTarget, navigator_batch_export::Source, sql_jobs::Worker, HostJob,
-    LiveAdapter, LiveSession, QueuedSqlAdmission, QueuedSqlOwner,
+    live_table_targets::TableTarget, sql_jobs::Worker, table_export::Source, HostJob, LiveAdapter,
+    LiveSession, QueuedSqlAdmission, QueuedSqlOwner,
 };
 
 const UNAVAILABLE: &str = "The table export worker is unavailable.";
@@ -125,52 +122,33 @@ impl Work {
                 session.handle.clone().ok_or(STALE)?,
             )
         };
-        let request = ExportTablesRequest {
-            db_session_id: handle.id.clone(),
-            cancel_token: None,
-            database_type: Some(driver.driver_type()),
-            database: Some(self.target.database.clone()),
-            schema: self.target.schema.clone(),
-            mode: ExportMode::DataOnly,
-            data_format,
-            output_mode: OutputMode::Single,
-            tables: vec![TableExportInput {
-                table_name: self.table.clone(),
-                schema: None,
-                columns: Vec::new(),
-                ddl: None,
-                primary_key: None,
-                source: TableDataSource::quoted_table(&self.table, driver.as_ref()),
-            }],
+        let table = TableExportInput {
+            table_name: self.table.clone(),
+            schema: None,
+            columns: Vec::new(),
+            ddl: None,
+            primary_key: None,
+            source: TableDataSource::quoted_table(&self.table, driver.as_ref()),
         };
-        let (plans, _) =
-            export::prepare_export(&request).map_err(|_| "Could not prepare the table export.")?;
-        match self.path.symlink_metadata() {
-            Ok(_) => return Err(DESTINATION_EXISTS.into()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return Err(WRITE_FAILED.into()),
-        }
-        let parent = self
-            .path
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .ok_or(WRITE_FAILED)?;
-        std::fs::create_dir_all(parent).map_err(|_| WRITE_FAILED)?;
-        let staging = tempfile::tempdir_in(parent).map_err(|_| WRITE_FAILED)?;
-        let file = tempfile::NamedTempFile::new_in(staging.path()).map_err(|_| WRITE_FAILED)?;
-
-        let cancel = job.cancel_token();
-        let source = Source::new(driver, handle, cancel.clone());
-        let rows =
-            export::run_single_export(&NoEvents, &source, &request, &plans, file.path(), cancel)
-                .await
-                .map_err(|error| match error {
-                    export::ExportError::Io(_) => WRITE_FAILED,
-                    _ => "Could not export the selected table.",
-                })?;
-        file.as_file().sync_all().map_err(|_| WRITE_FAILED)?;
-        job.progress(50, format!("{rows} rows read"))?;
-        self.publish(live, job, file)
+        let staged = Source::new(driver, handle, job.cancel_token().clone())
+            .stage_table(
+                self.target.clone(),
+                table,
+                data_format,
+                &self.path,
+                None,
+                true,
+            )
+            .await
+            .map_err(|error| match error {
+                ExportError::Io(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    DESTINATION_EXISTS
+                }
+                ExportError::Io(_) => WRITE_FAILED,
+                _ => "Could not export the selected table.",
+            })?;
+        job.progress(50, format!("{} rows read", staged.rows))?;
+        self.publish(live, job, staged.file)
     }
 
     fn publish(
@@ -183,14 +161,6 @@ impl Work {
         // Stop shares the completion lock in FileJob. No SQL runs under either lock.
         let _attachment = self.current(live)?;
         job.publish_export(&self.path, file)
-    }
-}
-
-struct NoEvents;
-
-impl ExportEvents for NoEvents {
-    fn progress_callback(&self) -> Arc<dyn Fn(ExportProgressEvent) + Send + Sync> {
-        Arc::new(|_| {})
     }
 }
 

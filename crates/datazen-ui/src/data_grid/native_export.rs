@@ -51,16 +51,13 @@ struct Review {
     detail: Option<u32>,
 }
 
-fn page(state: &AppState) -> Option<(Page, u32)> {
-    if state.active != Section::Workspace
-        || state.table_view != crate::TableView::Data
-        || state.table_loading.is_some()
+/// Identity shared by the Grid dialog and the Settings save picker. A zero
+/// row table still has an identity, even when the Grid dialog cannot open.
+pub(crate) fn displayed_page(state: &AppState) -> Option<(Page, u32)> {
+    if state.table_loading.is_some()
         || state.table_read_error.is_some()
         || state.connect_loading.is_some()
         || !state.grid.has_page()
-        || state.grid.rows == 0
-        || state.grid.displayed_count() == 0
-        || !state.desktop.supports_native_grid_export()
     {
         return None;
     }
@@ -74,6 +71,16 @@ fn page(state: &AppState) -> Option<(Page, u32)> {
         },
         state.tabs.selected()?.id,
     ))
+}
+
+fn page(state: &AppState) -> Option<(Page, u32)> {
+    (state.active == Section::Workspace
+        && state.table_view == crate::TableView::Data
+        && state.grid.rows != 0
+        && state.grid.displayed_count() != 0
+        && state.desktop.supports_native_grid_export())
+    .then(|| displayed_page(state))
+    .flatten()
 }
 
 pub(crate) fn active(state: &AppState) -> bool {

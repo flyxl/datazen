@@ -8,8 +8,10 @@ import os
 from pathlib import Path
 import sqlite3
 import unittest
+from contextlib import closing
 
 import run
+from offline import scroll_settings
 from scenarios import fixture, tap, visible
 
 THEME = os.environ.get("DATAZEN_NATIVE_THEME", "light")
@@ -127,6 +129,47 @@ class TableDataExportLight(run.NativeJourneys):
         self.assertFalse(missing_parent.exists())
         self.assertEqual(self.db.read_bytes(), rows_before)
 
+    def test_grid_entire_table_and_settings_write_the_same_sqlite_data(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.executemany("INSERT INTO customers VALUES (?, ?)", [
+                (i, f'fixture-{i}, "quoted"\rcontinuation') for i in range(3, 502)
+            ])
+        profile = json.loads(self.store.read_text(encoding="utf-8"))
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile), encoding="utf-8")
+        (self.root / "settings.json").write_text('{"ui":{"language":"en"},"rowCountMode":"exact"}',
+                                                  encoding="utf-8")
+        source_before = self.db.read_bytes()
+
+        opened = [tap(.65, "conn-open-e2e-sqlite"), tap(3, "tree-table-customers")]
+        range_selector = "data-export-dialog-range-field-trigger"
+        pick_scope = [*opened, tap(5, "table-data-export"), tap(6, range_selector)]
+        choices = self.replay(pick_scope, until=6.7, theme=THEME)
+        self.expect_rendered(choices, text="Entire Table (501 rows)", within="option3")
+        current_page = next(node["text"] for node in choices["elements"]
+                            if "/option0/" in node["path"]
+                            and (node.get("text") or "").startswith("Current Page ("))
+        self.assertLess(int(current_page.split(" (", 1)[1].split(" ", 1)[0]), 501)
+        grid = self.root / "entire-grid.csv"
+        chosen = [*pick_scope, tap(7, "option3"), tap(8.3, "data-export-dialog-footer-export")]
+        saved = self.replay([*chosen, {"t": 9.1, "type": "file-dialog", "path": str(grid)}],
+                            until=12, theme=THEME)
+        self.expect_rendered(saved, key="data-export-dialog-success")
+
+        settings = self.root / "entire-settings.csv"
+        self.replay([*opened, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
+                     scroll_settings(5.8), tap(6.6, "export-start"),
+                     {"t": 7.4, "type": "file-dialog", "path": str(settings)}],
+                    until=10.5, theme=THEME)
+        self.assertEqual(grid.read_bytes(), settings.read_bytes())
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            expected = [[str(i), name] for i, name in db.execute(
+                "SELECT id, customer_name FROM customers ORDER BY id")]
+        with grid.open(newline="", encoding="utf-8") as stream:
+            self.assertEqual(list(csv.reader(stream)), [["id", "customer_name"], *expected])
+        self.assertEqual(self.db.read_bytes(), source_before)
+
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
@@ -146,6 +189,7 @@ if __name__ == "__main__":
             TableDataExportLight(
                 "test_table_export_writes_loaded_rows_and_reports_destination_failure"
             ),
+            TableDataExportLight("test_grid_entire_table_and_settings_write_the_same_sqlite_data"),
         ]
     )
     raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())

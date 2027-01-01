@@ -3,7 +3,7 @@
 use crate::components::connection::connection_defaults::{db_meta, DEFAULT_ENGINE, LOOPBACK};
 use crate::state_def::{AppState, KvDraft, ProbeState};
 use datazen_ui_api::native_kv::WORKBENCH_ENGINE;
-use datazen_ui_api::{ProgressSnapshot, TabKind, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{ProgressSnapshot, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED};
 use rune::{FileDialogOptions, FileDialogResult, TextEdit, Tx};
 
 /// Dialog-local drafts of non-secret fields. Passwords never enter this cache
@@ -15,37 +15,9 @@ pub(crate) struct ConnectionFormSnapshot {
     username: String,
 }
 
-/// Identity of the real table visible when the user asked for a destination.
-/// A table label alone is not unique across tabs, connections or reopens.
-#[derive(PartialEq, Eq)]
-struct ExportPickerOwner {
-    connection: String,
-    session_generation: u32,
-    read_generation: u32,
-    tab: u32,
-    table: String,
-}
-
-impl ExportPickerOwner {
-    fn capture(state: &AppState) -> Option<Self> {
-        let tab = state.tabs.selected()?;
-        if tab.kind != TabKind::Table
-            || tab.title != state.grid.table_label()
-            || !state.grid.has_page()
-            || state.connect_loading.is_some()
-            || state.table_loading.is_some()
-            || state.table_read_error.is_some()
-        {
-            return None;
-        }
-        Some(Self {
-            connection: state.desktop_connection.clone()?,
-            session_generation: state.navigator_value_search_session_generation?,
-            read_generation: state.read_generation,
-            tab: tab.id,
-            table: tab.title.clone(),
-        })
-    }
+fn export_picker_owner(state: &AppState) -> Option<(datazen_ui_api::native_grid_export::Page, u32)> {
+    crate::data_grid::native_export::displayed_page(state)
+        .filter(|(page, _)| page.table == state.grid.table_label())
 }
 
 pub(crate) struct ConnectionEdit {
@@ -610,7 +582,7 @@ impl AppState {
         let owner = if self.desktop.available_engines().is_empty() {
             None
         } else {
-            let Some(owner) = ExportPickerOwner::capture(self) else {
+            let Some(owner) = export_picker_owner(self) else {
                 self.export_error =
                     Some("Open a table before choosing an export destination.".into());
                 return;
@@ -636,7 +608,7 @@ impl AppState {
         tx.save_file(options, move |state: &mut AppState, result, _| {
             if matches!(&result, Ok(Some(_)))
                 && owner.is_some()
-                && ExportPickerOwner::capture(state).as_ref() != owner.as_ref()
+                && export_picker_owner(state).as_ref() != owner.as_ref()
             {
                 state.export_error = Some("The source table changed; nothing was written.".into());
                 return;

@@ -1,21 +1,20 @@
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
 
-use datazen::export::{
-    self, ExportError, ExportEvents, ExportProgressEvent, ExportSource, ExportTablesRequest,
-    TableExportInput,
-};
+use datazen::export::{self, ExportError, ExportTablesRequest, TableExportInput};
 use datazen::jobs::CancelToken;
-use datazen_driver_api::{ConnectionHandle, DatabaseDriver, QueryStreamCallback, SqlTarget};
 use datazen_ui_api::native_batch_export::{
     BatchExportMode, DataFormat, Destination, Job, Outcome, OutputMode, Progress, Request, Spec,
 };
 
-use super::{live_table_targets::ExportRelation, navigator_objects, LiveSession};
+use super::{
+    live_table_targets::ExportRelation,
+    navigator_objects,
+    table_export::{core_format, Source},
+    LiveSession,
+};
 
 pub(super) const UNAVAILABLE: &str = "The table export worker is unavailable.";
 const STALE: &str = "The connection changed before the export could run.";
@@ -77,15 +76,7 @@ impl Work {
             let relations = resolve(&session, spec).ok_or_else(|| invalid(STALE))?;
             let driver = session.driver.clone().ok_or_else(|| invalid(STALE))?;
             let handle = session.handle.clone().ok_or_else(|| invalid(STALE))?;
-            (
-                Source {
-                    driver,
-                    handle,
-                    cancel: self.cancel.clone(),
-                    current: Arc::new(AtomicUsize::new(0)),
-                },
-                relations,
-            )
+            (Source::new(driver, handle, self.cancel.clone()), relations)
         };
         let mut export_request = shared_request(spec, &relations);
         let expected_extension = export::default_export_extension(
@@ -158,10 +149,7 @@ impl Work {
             .ok_or_else(|| invalid("The export destination is unavailable."))?;
         let staging = tempfile::tempdir_in(parent)?;
         let temporary = staging.path().join("table-export");
-        let events = Events {
-            progress: self.progress.clone(),
-            current: source.current.clone(),
-        };
+        let events = source.events(Some(self.progress.clone()));
         if zipped {
             export::run_zip_export(
                 &events,
@@ -252,21 +240,11 @@ pub(super) fn destination(live: &Mutex<LiveSession>, spec: &Spec) -> Result<Dest
 }
 
 fn shared_request(spec: &Spec, relations: &[ExportRelation]) -> ExportTablesRequest {
-    use export::{DataFormat as Format, ExportMode as Mode};
+    use export::ExportMode as Mode;
     let mode = match spec.mode {
         BatchExportMode::StructureOnly => Mode::StructureOnly,
         BatchExportMode::DataOnly => Mode::DataOnly,
         BatchExportMode::DataAndStructure => Mode::DataAndStructure,
-    };
-    let data_format = match spec.format {
-        DataFormat::Csv => Format::Csv,
-        DataFormat::Tsv => Format::Tsv,
-        DataFormat::Json => Format::Json,
-        DataFormat::Markdown => Format::Markdown,
-        DataFormat::Xlsx => Format::Xlsx,
-        DataFormat::Parquet => Format::Parquet,
-        DataFormat::SqlInsert => Format::SqlInsert,
-        DataFormat::SqlUpdate => Format::SqlUpdate,
     };
     let output_mode = match spec.output {
         OutputMode::Zip => export::OutputMode::Zip,
@@ -279,7 +257,7 @@ fn shared_request(spec: &Spec, relations: &[ExportRelation]) -> ExportTablesRequ
         database: Some(spec.database.clone()),
         schema: None,
         mode,
-        data_format,
+        data_format: core_format(spec.format),
         output_mode,
         tables: spec
             .tables
@@ -294,77 +272,5 @@ fn shared_request(spec: &Spec, relations: &[ExportRelation]) -> ExportTablesRequ
                 source: Default::default(),
             })
             .collect(),
-    }
-}
-
-pub(super) struct Source {
-    driver: Arc<dyn DatabaseDriver>,
-    handle: ConnectionHandle,
-    cancel: CancelToken,
-    current: Arc<AtomicUsize>,
-}
-
-impl Source {
-    pub(super) fn new(
-        driver: Arc<dyn DatabaseDriver>,
-        handle: ConnectionHandle,
-        cancel: CancelToken,
-    ) -> Self {
-        Self {
-            driver,
-            handle,
-            cancel,
-            current: Arc::new(AtomicUsize::new(0)),
-        }
-    }
-}
-
-#[async_trait::async_trait]
-impl ExportSource for Source {
-    async fn resolve_source(
-        &self,
-        _: &str,
-    ) -> Result<(Arc<dyn DatabaseDriver>, bool, bool), ExportError> {
-        Ok((self.driver.clone(), true, true))
-    }
-
-    async fn stream_query(
-        &self,
-        _: &str,
-        sql: &str,
-        target: SqlTarget<'_>,
-        callback: QueryStreamCallback,
-    ) -> Result<(), ExportError> {
-        self.current.fetch_add(1, Ordering::Relaxed);
-        tokio::select! {
-            result = self.driver.query_stream_at(&self.handle, sql, None, target, callback) => {
-                result.map_err(|_| invalid("Could not stream a selected table."))
-            }
-            _ = wait_for_cancel(&self.cancel) => Err(ExportError::Cancelled),
-        }
-    }
-}
-
-async fn wait_for_cancel(cancel: &CancelToken) {
-    while !cancel.is_cancelled() {
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-}
-
-struct Events {
-    progress: SyncSender<Progress>,
-    current: Arc<AtomicUsize>,
-}
-
-impl ExportEvents for Events {
-    fn progress_callback(&self) -> Arc<dyn Fn(ExportProgressEvent) + Send + Sync> {
-        let progress = self.progress.clone();
-        let current = self.current.clone();
-        Arc::new(move |event| {
-            let _ = progress.try_send(Progress {
-                current: current.load(Ordering::Relaxed),
-                rows_written: event.rows_written,
-            });
-        })
     }
 }
