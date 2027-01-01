@@ -214,7 +214,7 @@ impl datazen_ui_api::ports::SqlWorkspacePort for LiveAdapter {
     fn native_toolbar_favorites_owner(&self) -> Option<datazen_ui_api::ToolbarFavoritesOwner> {
         #[cfg(target_os = "linux")]
         {
-            toolbar_favorites_owner(&self.session)
+            crate::live::toolbar_archive::favorites_owner(&self.session)
         }
         #[cfg(not(target_os = "linux"))]
         {
