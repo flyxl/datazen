@@ -149,7 +149,7 @@ async fn real_unbound_acquire_has_no_logical_access_even_before_close() {
     assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 1);
     assert!(row.binding.is_none());
     assert!(
-        row.lifecycle().can_borrow(),
+        row.lifecycle.lock().unwrap().can_borrow(),
         "physically acquired, not just quarantined"
     );
     assert!(row.driver_handle().is_err());
@@ -271,9 +271,7 @@ async fn probe_requires_scope_and_an_explicit_egress_gate_before_provider_admiss
 }
 
 #[cfg(feature = "driver-postgres")]
-#[tokio::test]
-#[ignore = "requires a disposable loopback PostgreSQL fixture; explicit local invocation only"]
-async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
+fn pg_input() -> (u16, ProfileDraft) {
     // A fresh fixture runner writes only a temporary port and synthetic
     // password. Host, database and user cannot be supplied by the environment.
     let path = std::env::var_os("DOT_WEB_PROBE_FIXTURE").expect("local fixture file");
@@ -283,6 +281,16 @@ async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
         .filter(|port| (1..=65535).contains(port))
         .unwrap() as u16;
     let password = input["password"].as_str().unwrap();
+    let mut draft = draft("postgresql")
+        .with_initial_namespace(datazen::connection::NamespaceTarget::database("rune_web_a"))
+        .with_public_option("port", serde_json::json!(port))
+        .with_public_option("username", serde_json::json!("rune_web_fixture"));
+    draft.credentials = Some([("password".into(), password.to_owned())].into());
+    (port, draft)
+}
+
+#[cfg(feature = "driver-postgres")]
+fn pg_backend(port: u16) -> Fixture {
     let registry = DriverRegistry::with_factories(datazen_driver_postgres::factories()).unwrap();
     let gate = Arc::new(move |config: &datazen_driver_api::ConnectionConfig| {
         if config.host.as_deref() == Some("127.0.0.1") && config.port == Some(port) {
@@ -291,12 +299,15 @@ async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
             Err("non-fixture endpoint denied".into())
         }
     });
-    let fx = fixture(registry, 2, Some(gate));
-    let mut input = draft("postgresql")
-        .with_initial_namespace(datazen::connection::NamespaceTarget::database("rune_web_a"))
-        .with_public_option("port", serde_json::json!(port))
-        .with_public_option("username", serde_json::json!("rune_web_fixture"));
-    input.credentials = Some([("password".into(), password.to_owned())].into());
+    fixture(registry, 2, Some(gate))
+}
+
+#[cfg(feature = "driver-postgres")]
+#[tokio::test]
+#[ignore = "requires a disposable loopback PostgreSQL fixture; explicit local invocation only"]
+async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
+    let (port, mut input) = pg_input();
+    let fx = pg_backend(port);
     assert!(
         matches!(
             fx.backend
@@ -331,5 +342,79 @@ async fn actual_postgres_unsaved_probe_releases_budget_and_never_persists() {
     );
     assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 0);
     assert!(read_rows(&fx.backend.resources).is_empty());
+    fx.assert_no_saved_profile_or_secret();
+}
+
+#[cfg(feature = "driver-postgres")]
+#[tokio::test]
+#[ignore = "requires a disposable loopback PostgreSQL fixture; explicit local invocation only"]
+async fn dropping_real_probe_wait_during_socket_creation_still_closes_its_owned_resource() {
+    use std::time::Duration;
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::{mpsc, watch};
+
+    let (database_port, input) = pg_input();
+    // Pause the handshake on a strictly local relay. The actual PostgreSQL
+    // protocol and provider stay in use; no mock substitutes the connection.
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let relay_port = listener.local_addr().unwrap().port();
+    let (accepted_tx, mut accepted_rx) = mpsc::unbounded_channel();
+    let (release_tx, release_rx) = watch::channel(false);
+    let relay = tokio::spawn(async move {
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let mut release_rx = release_rx.clone();
+            let _ = accepted_tx.send(());
+            tokio::spawn(async move {
+                while !*release_rx.borrow() {
+                    if release_rx.changed().await.is_err() {
+                        return;
+                    }
+                }
+                if let Ok(mut upstream) = TcpStream::connect(("127.0.0.1", database_port)).await {
+                    let _ = tokio::io::copy_bidirectional(&mut inbound, &mut upstream).await;
+                }
+            });
+        }
+    });
+
+    let fx = pg_backend(relay_port);
+    let backend = fx.backend.clone();
+    let waiting = tokio::spawn(async move {
+        backend
+            .probe_authorized_profile(
+                &ctx(ORG, true),
+                input.with_public_option("port", serde_json::json!(relay_port)),
+            )
+            .await
+    });
+    let accepted = tokio::time::timeout(Duration::from_secs(3), accepted_rx.recv()).await;
+    assert!(
+        matches!(accepted, Ok(Some(()))),
+        "actual socket sent a connect"
+    );
+    assert_eq!(fx.budget.snapshot().await.unwrap().in_use.get(), 2);
+    waiting.abort();
+    assert!(waiting.await.is_err());
+    release_tx.send(true).unwrap();
+
+    // The internal task, not an HTTP wait, owns admission to close. The
+    // same charged resource must reach verified close without a second probe.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if fx.budget.snapshot().await.unwrap().in_use.get() == 0
+                && read_rows(&fx.backend.resources).is_empty()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("detached physical observation/close releases budget");
+    assert!(
+        accepted_rx.try_recv().is_ok(),
+        "actual fixed/control resource opened after release"
+    );
+    relay.abort();
     fx.assert_no_saved_profile_or_secret();
 }
