@@ -88,7 +88,9 @@ class TcpSqlJourneys:
         edited = self.replay([
             *browse, tap(6.5, "cell-0-1"), key(6.85, "Enter"),
             *fill(7.2, "grid-editor", "server-after"), key(8.6, "Enter"),
-            tap(9.2, "commit-staged"), tap(9.9, "confirm-dialog-ok"),
+            # A live table's staged update uses the shared pending toolbar.
+            # Only staged row deletion enters the confirmation dialog here.
+            tap(9.2, "pending-commit"),
         ], until=12)
         self.expect_rendered(edited, text="server-after", within="cell-0-1")
         self.assertEqual(

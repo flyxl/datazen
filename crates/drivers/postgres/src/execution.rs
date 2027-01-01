@@ -626,7 +626,8 @@ impl PostgresDriver {
             let pools = self.pools.read().await;
             Self::get_pool(&pools, handle)?.clone()
         };
-        self.query_multi_on(handle, sql, limit, &pool, true).await
+        self.query_multi_on(handle, sql, limit, &pool, true, false)
+            .await
     }
 
     /// [`Self::query_multi_impl`] against an explicit target.
@@ -636,11 +637,12 @@ impl PostgresDriver {
         sql: &str,
         limit: Option<u32>,
         target: SqlTarget<'_>,
+        inline_table: bool,
     ) -> Result<MultiQueryResult, DriverError> {
         self.ensure_transaction_reaches(handle, target).await?;
         let sql = self.qualified_sql(sql, target);
         let (pool, use_retained) = self.resolve_statement_pool(handle, target).await?;
-        self.query_multi_on(handle, &sql, limit, &pool, use_retained)
+        self.query_multi_on(handle, &sql, limit, &pool, use_retained, inline_table)
             .await
     }
 
@@ -651,6 +653,7 @@ impl PostgresDriver {
         limit: Option<u32>,
         pool: &PgPool,
         use_retained: bool,
+        inline_table: bool,
     ) -> Result<MultiQueryResult, DriverError> {
         let statements = sql_dump::split_sql_statements(sql);
         if statements.is_empty() {
@@ -663,71 +666,13 @@ impl PostgresDriver {
         let total_start = Instant::now();
         let mut results = Vec::with_capacity(statements.len());
 
-        let pinned = self.checkout_for_query(handle, use_retained).await;
-
-        if let Some(pinned) = pinned {
-            let mut conn = pinned.lock().await;
-            for stmt in &statements {
-                let (effective_sql, applied_limit) = apply_select_limit(stmt, limit);
-                let is_query = is_pg_result_query(&effective_sql);
-
-                let stmt_start = Instant::now();
-
-                if is_query {
-                    let rows = sqlx::query(effective_sql.as_str())
-                        .fetch_all(&mut **conn)
-                        .await
-                        .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
-                    let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
-                    let (mut columns, mut result_rows) = Self::decode_rows(&rows);
-                    if columns.is_empty() {
-                        columns = Self::describe_columns(&mut **conn, &effective_sql).await;
-                    }
-                    let truncated = if let Some(lim) = applied_limit {
-                        let fetched = result_rows.len() as u32;
-                        if fetched > lim {
-                            result_rows.truncate(lim as usize);
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    };
-                    let row_count = result_rows.len() as u64;
-
-                    results.push(StatementResult {
-                        sql: stmt.clone(),
-                        columns,
-                        rows: result_rows,
-                        rows_affected: Some(row_count),
-                        execution_time_ms: stmt_ms,
-                        truncated,
-                    });
-                } else {
-                    let result = sqlx::query(effective_sql.as_str())
-                        .execute(&mut **conn)
-                        .await
-                        .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
-                    let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
-                    results.push(StatementResult {
-                        sql: stmt.clone(),
-                        columns: Vec::new(),
-                        rows: Vec::new(),
-                        rows_affected: Some(result.rows_affected()),
-                        execution_time_ms: stmt_ms,
-                        truncated: false,
-                    });
-                }
-            }
-
-            return Ok(MultiQueryResult {
-                results,
-                total_time_ms: total_start.elapsed().as_millis() as u64,
-            });
-        }
+        // Hold a retained connection for the whole batch. Without one, keep
+        // the original individual SQLx pool checkouts.
+        let connection = self.checkout_for_query(handle, use_retained).await;
+        let mut retained = match connection.as_ref() {
+            Some(conn) => Some(conn.lock().await),
+            None => None,
+        };
 
         for stmt in &statements {
             let (effective_sql, applied_limit) = apply_select_limit(stmt, limit);
@@ -736,42 +681,41 @@ impl PostgresDriver {
             let stmt_start = Instant::now();
 
             if is_query {
-                let rows = sqlx::query(effective_sql.as_str())
-                    .fetch_all(pool)
-                    .await
-                    .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
+                let query = sqlx::query(&effective_sql);
+                let rows = match retained.as_mut() {
+                    Some(conn) => query.fetch_all(&mut ***conn).await,
+                    None => query.fetch_all(pool).await,
+                }
+                .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
                 let stmt_ms = stmt_start.elapsed().as_millis() as u64;
 
-                let (mut columns, mut result_rows) = Self::decode_rows(&rows);
+                let (mut columns, mut result_rows) = Self::decode_query_rows(&rows, inline_table);
                 if columns.is_empty() {
-                    columns = Self::describe_columns(pool, &effective_sql).await;
+                    columns = match retained.as_mut() {
+                        Some(conn) => Self::describe_columns(&mut ***conn, &effective_sql).await,
+                        None => Self::describe_columns(pool, &effective_sql).await,
+                    };
                 }
-                let truncated = if let Some(lim) = applied_limit {
-                    let fetched = result_rows.len() as u32;
-                    if fetched > lim {
-                        result_rows.truncate(lim as usize);
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                let row_count = result_rows.len() as u64;
+                let truncate_at = applied_limit.filter(|&limit| result_rows.len() as u32 > limit);
+                if let Some(limit) = truncate_at {
+                    result_rows.truncate(limit as usize);
+                }
 
                 results.push(StatementResult {
                     sql: stmt.clone(),
                     columns,
+                    rows_affected: Some(result_rows.len() as u64),
                     rows: result_rows,
-                    rows_affected: Some(row_count),
                     execution_time_ms: stmt_ms,
-                    truncated,
+                    truncated: truncate_at.is_some(),
                 });
             } else {
-                let result = sqlx::query(effective_sql.as_str())
-                    .execute(pool)
-                    .await
-                    .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
+                let query = sqlx::query(&effective_sql);
+                let result = match retained.as_mut() {
+                    Some(conn) => query.execute(&mut ***conn).await,
+                    None => query.execute(pool).await,
+                }
+                .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
                 let stmt_ms = stmt_start.elapsed().as_millis() as u64;
 
                 results.push(StatementResult {

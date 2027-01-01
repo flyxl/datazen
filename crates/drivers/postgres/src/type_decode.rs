@@ -68,6 +68,13 @@ impl PostgresDriver {
     pub(crate) fn decode_rows(
         rows: &[sqlx::postgres::PgRow],
     ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
+        Self::decode_query_rows(rows, false)
+    }
+
+    pub(crate) fn decode_query_rows(
+        rows: &[sqlx::postgres::PgRow],
+        inline_table: bool,
+    ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
         let columns: Vec<ColumnInfo> = rows.first().map(Self::columns_of_row).unwrap_or_default();
 
         let result_rows: Vec<Vec<Option<Value>>> = rows
@@ -77,8 +84,11 @@ impl PostgresDriver {
                     .iter()
                     .enumerate()
                     .map(|(i, col)| {
+                        if inline_table && row.try_get_raw(i).is_ok_and(|raw| raw.is_null()) {
+                            return Some(Value::Null);
+                        }
                         let type_name = col.type_info().to_string().to_uppercase();
-                        match type_name.as_str() {
+                        let value = match type_name.as_str() {
                             "INT8" | "BIGINT" | "BIGSERIAL" => {
                                 row.try_get::<i64, _>(i).ok().map(Self::safe_integer)
                             }
@@ -196,7 +206,11 @@ impl PostgresDriver {
                                 .or_else(|| row.try_get::<i64, _>(i).ok().map(Self::safe_integer))
                                 .or_else(|| row.try_get::<f64, _>(i).ok().map(Value::Float))
                                 .or_else(|| row.try_get::<bool, _>(i).ok().map(Value::Bool)),
-                        }
+                        };
+                        // Keep non-finite REALs unavailable in ordinary
+                        // table pages, not verified NULLs or seek keys.
+                        value.filter(|value| !inline_table
+                            || !matches!(value, Value::Float(f) if !f.is_finite()))
                     })
                     .collect()
             })

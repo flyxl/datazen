@@ -96,6 +96,20 @@ async fn table_transport_baseline_keeps_database_types_and_reveals_wire_ambiguit
         ]
     );
 
+    let inline = driver
+        .inline_table_query()
+        .expect("PostgreSQL native table capability");
+    let direct = inline
+        .query_table_at(&handle, &sql, target)
+        .await
+        .expect("in-process target batch");
+    assert_eq!(direct.results[0].rows, batch.results[0].rows);
+    assert_eq!(direct.results[1].columns, batch.results[1].columns);
+    let mut expected_inline = cells.clone();
+    expected_inline[5] = Some(Value::Null);
+    expected_inline[9] = None;
+    assert_eq!(direct.results[1].rows, [expected_inline]);
+
     let wire = driver
         .execute_command(
             &handle,
@@ -144,6 +158,15 @@ async fn table_transport_baseline_keeps_database_types_and_reveals_wire_ambiguit
         .expect_err("legacy query must refuse the same target");
     assert!(matches!(typed_error, DriverError::QueryFailed(_)));
     assert_eq!(typed_error.to_string(), legacy_error.to_string());
+    let inline_error = inline
+        .query_table_at(
+            &handle,
+            &sql,
+            SqlTarget::new(Some(&database), Some(&missing)),
+        )
+        .await
+        .expect_err("inline query must refuse the same target");
+    assert_eq!(inline_error.to_string(), legacy_error.to_string());
     driver.disconnect(handle).await.unwrap();
 
     let fixed = driver

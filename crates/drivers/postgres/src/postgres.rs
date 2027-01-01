@@ -67,7 +67,23 @@ impl PostgresDriver {
 }
 
 #[async_trait]
+impl browsing::InlineTableQuery for PostgresDriver {
+    async fn query_table_at(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        target: SqlTarget<'_>,
+    ) -> Result<MultiQueryResult, DriverError> {
+        self.query_multi_at_impl(handle, sql, None, target, true).await
+    }
+}
+
+#[async_trait]
 impl DatabaseDriver for PostgresDriver {
+    fn inline_table_query(&self) -> Option<&dyn browsing::InlineTableQuery> {
+        Some(self)
+    }
+
     fn query_editor(&self) -> Option<&'static query_editor::QueryEditor> {
         use query_editor::{QueryEditor, ScriptValidation};
         Some(&QueryEditor {
@@ -262,7 +278,7 @@ impl DatabaseDriver for PostgresDriver {
         limit: Option<u32>,
         target: SqlTarget<'_>,
     ) -> Result<MultiQueryResult, DriverError> {
-        Self::query_multi_at_impl(self, handle, sql, limit, target).await
+        Self::query_multi_at_impl(self, handle, sql, limit, target, false).await
     }
 
     async fn execute_at(

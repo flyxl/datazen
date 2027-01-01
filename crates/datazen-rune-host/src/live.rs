@@ -4766,7 +4766,7 @@ async fn read_table(
         Vec::new()
     };
     let rows = read.rows.iter()
-        .map(|row| row.iter().map(|cell| cell_text(cell.as_ref())).collect())
+        .map(|row| row.iter().map(|cell| table_cell_text(cell.as_ref())).collect())
         .collect();
     *export_receipt = Some(grid_export::Receipt {
         owner: datazen_ui_api::native_grid_export::Page {
@@ -5281,8 +5281,9 @@ fn native_cell_presentation(
                     Some(Cell::String(_)) => Text,
                     Some(Cell::Integer(_) | Cell::Bool(_)) => Scalar,
                     Some(Cell::Float(value)) if value.is_finite() => Scalar,
-                    // SQLite's query decoder emits array-shaped Value only for actual
-                    // BLOB on this ordinary verified path, not for JSON-like text.
+                    Some(Cell::Json(json)) if json.is_string() => Text,
+                    Some(Cell::Json(json)) if json.is_boolean() || json.is_number() => Scalar,
+                    // Only actual bytes qualify, never an array-shaped document.
                     Some(Cell::Bytes(bytes))
                         if allow_binary
                             && cells_left > 0
@@ -5302,7 +5303,7 @@ fn native_cell_presentation(
 
 #[cfg(test)]
 mod native_binary_preview_tests {
-    use super::{native_cell_presentation, Cell};
+    use super::{cell_to_text, native_cell_presentation, table_cell_text, Cell};
     use datazen_ui_api::{
         NativeCellCopyKind::{BinaryPreview, Null, Text, Unsupported},
         NATIVE_BINARY_PREVIEW_CELL_BYTES as CAP, NATIVE_BINARY_PREVIEW_PAGE_BYTES as PAGE,
@@ -5310,7 +5311,7 @@ mod native_binary_preview_tests {
     };
 
     #[test]
-    fn only_genuine_finite_scalars_get_scalar_display_provenance() {
+    fn only_finite_numeric_and_boolean_scalars_get_scalar_display_provenance() {
         let rows = vec![vec![
             Some(Cell::Integer(1)),
             Some(Cell::Bool(false)),
@@ -5318,12 +5319,36 @@ mod native_binary_preview_tests {
             Some(Cell::Float(f64::NAN)),
             Some(Cell::String("1".into())),
             Some(Cell::Json(serde_json::json!(1))),
+            Some(Cell::Json(serde_json::json!([1]))),
         ]];
         use datazen_ui_api::NativeCellCopyKind::Scalar;
         assert_eq!(
             native_cell_presentation(&rows, false)[0],
-            [Scalar, Scalar, Scalar, Unsupported, Text, Unsupported]
+            [Scalar, Scalar, Scalar, Unsupported, Text, Scalar, Unsupported]
         );
+    }
+
+    #[test]
+    fn table_projection_preserves_scalars_without_confusing_json_and_binary() {
+        use serde_json::json;
+        let legacy_string = Some(Cell::Json(json!("literal")));
+        assert_eq!(table_cell_text(legacy_string.as_ref()), "literal");
+        assert_eq!(cell_to_text(legacy_string), "\"literal\""); // SQL result display unchanged
+        let rows = vec![vec![
+            Some(Cell::Json(json!([65, 67]))),
+            Some(Cell::Bytes(vec![65, 67])),
+            Some(Cell::Json(json!(null))),
+            Some(Cell::Null),
+            Some(Cell::Json(json!("literal"))),
+        ]];
+        let kinds = native_cell_presentation(&rows, true);
+        assert_eq!(kinds[0][0], Unsupported);
+        assert!(matches!(&kinds[0][1], BinaryPreview(bytes) if bytes.as_ref() == &[65, 67]));
+        assert_eq!(&kinds[0][2..], &[Unsupported, Null, Text]);
+        let display = rows[0].iter().map(|cell| table_cell_text(cell.as_ref())).collect::<Vec<_>>();
+        assert_eq!(display, ["[65,67]", "AC", "", "", "literal"]);
+        assert_eq!(table_cell_text(Some(&Cell::Json(json!(42.0)))), "42");
+        assert_eq!(table_cell_text(Some(&Cell::Json(json!(u64::MAX)))), u64::MAX.to_string());
     }
 
     #[test]
@@ -5376,6 +5401,20 @@ fn cell_to_text(cell: Option<Cell>) -> String {
     match cell {
         Some(Cell::String(text) | Cell::Timestamp(text)) => text,
         cell => cell_text(cell.as_ref()),
+    }
+}
+
+/// Preserve the ordinary grid's scalar display without treating a JSON
+/// document as bytes. The SQL editor's own projection remains unchanged.
+fn table_cell_text(cell: Option<&Cell>) -> String {
+    use serde_json::Value as Json;
+    match cell {
+        Some(Cell::Json(Json::String(text))) => text.clone(),
+        Some(Cell::Json(Json::Null)) => String::new(),
+        Some(Cell::Json(Json::Number(number))) if number.is_f64() => number
+            .as_f64()
+            .map_or_else(|| number.to_string(), |value| value.to_string()),
+        _ => cell_text(cell),
     }
 }
 
