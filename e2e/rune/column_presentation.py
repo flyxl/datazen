@@ -256,6 +256,68 @@ class ColumnPresentationJourneys:
         )
         self.assertEqual(settings_path.read_bytes(), original)
 
+    def test_real_detail_and_grid_share_the_active_column_presentation(self):
+        """Same real SQLite field, actual Detail Display saves, raw and NULL stay raw."""
+        settings_path, initial = self._column_presentation_fixture()
+        route = [*OPEN, tap(4.3, "cell-0-0"), tap(4.9, "content-toolbar-detail-toggle")]
+        options = {"size": "1440x900", "theme": THEME, "fps": 15, "timeout": 180}
+        formatted = "12/21/2026, 10:11:12 AM GMT+0"
+        offer = "detail-field-presentation-joined_on"
+
+        def rows():
+            with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("SELECT id, joined_on FROM customers ORDER BY id").fetchall()
+
+        original = [(1, RAW_TIMESTAMP), (2, None)]
+        self.assertEqual(rows(), original)
+        config = settings_path.read_bytes()
+        before = self.replay(route, until=5.8, **options,
+                             snap=self.artifacts / "detail-value-inherited.png" if self.artifacts else None)
+        self.expect_rendered(before, text=formatted, within="cell-0-2")
+        self.expect_rendered(before, key="detail-owned-field-2-text", text=formatted)
+        self.assertNotEqual(formatted, RAW_TIMESTAMP)
+        self.assertEqual(settings_path.read_bytes(), config)
+
+        def save_mode(mode):
+            return [
+                *route, tap(5.9, offer),
+                tap(6.6, f"column-presentation-mode-item-{mode}"),
+                tap(7.2, "column-presentation-save"),
+            ]
+
+        raw = self.replay(save_mode(1), until=8.5, **options,
+                          snap=self.artifacts / "detail-value-raw.png" if self.artifacts else None)
+        self.assertFalse(visible(raw, key="column-presentation-dialog"))
+        self.expect_rendered(raw, text=RAW_TIMESTAMP, within="cell-0-2")
+        self.expect_rendered(raw, key="detail-owned-field-2-text", text=RAW_TIMESTAMP)
+        self.assertFalse(visible(raw, key="pending-changes-bar"))
+        self.assertEqual(rows(), original)
+        stored_raw = json.loads(settings_path.read_text(encoding="utf-8"))
+        overrides = stored_raw["valuePresentation"]["columnOverrides"]
+        matching = [(key, value) for key, value in overrides.items()
+                    if json.loads(key)[0] == "e2e-sqlite" and json.loads(key)[-1] == "joined_on"]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0][1], {"mode": "raw"})
+        self.assertEqual(stored_raw["ui"], initial["ui"])
+        self.assertEqual(stored_raw["columnPresentationFixture"], initial["columnPresentationFixture"])
+
+        inherited = self.replay(save_mode(0), until=8.5, **options)
+        self.assertFalse(visible(inherited, key="column-presentation-dialog"))
+        self.expect_rendered(inherited, text=formatted, within="cell-0-2")
+        self.expect_rendered(inherited, key="detail-owned-field-2-text", text=formatted)
+        final = json.loads(settings_path.read_text(encoding="utf-8"))
+        self.assertEqual(final["valuePresentation"].get("columnOverrides", {}), {})
+        self.assertEqual(final["valuePresentation"]["renderers"], initial["valuePresentation"]["renderers"])
+        self.assertEqual(final["ui"], initial["ui"])
+        self.assertEqual(final["columnPresentationFixture"], initial["columnPresentationFixture"])
+        self.assertEqual(rows(), original)
+
+        null = self.replay([*route, tap(6.2, "cell-1-0")], until=7.2, **options)
+        self.expect_rendered(null, text="NULL", within="cell-1-2")
+        self.expect_rendered(null, key="detail-owned-field-2-null", text="NULL")
+        self.assertFalse(visible(null, key="pending-changes-bar"))
+        self.assertEqual(rows(), original)
+
     def test_native_column_presentation_persists_raw_and_inherit_as_a_single_column_update(self):
         settings_path, initial = self._column_presentation_fixture()
         actions = [

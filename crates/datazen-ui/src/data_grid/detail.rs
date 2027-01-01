@@ -613,10 +613,24 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) -> Option
     });
     let presentation_source = super::native_column_presentation::dialog_source(state);
     let presentation_presenter = super::native_column_presentation_snapshot::timestamp_presenter();
+    let time_display_current = owner.is_some() && state.time_display_paint_is_current();
+    let display_label = |raw: u32, text: &str| {
+        let (row, _) = owner?;
+        super::native_column_presentation::table_cell_label(
+            state,
+            &state.grid,
+            row,
+            raw,
+            text,
+            time_display_current,
+        )
+        .map(super::native_column_presentation::PresentedCellLabel::into_text)
+    };
     let mut panel = DetailPanel::<AppState>::new(&state.table_detail.panel)
         .open(true)
         .header_action(export)
         .owned_read_only(fields.as_deref(), serial)
+        .owned_display_label(&display_label)
         .host(move |state| search_target(state, lease, serial))
         .on_owned_search(
             move |state, _| search_changed(state, lease, serial),

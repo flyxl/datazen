@@ -74,6 +74,8 @@
 // with a later task; until then nothing in the crate constructs the view.
 
 mod owned_column_presentation;
+#[cfg(test)]
+mod presentation_tests;
 
 use crate::ui::field::FieldFrame;
 use crate::ui::prelude::*;
@@ -474,6 +476,7 @@ pub struct DetailPanel<'a, S> {
     header_action: Option<El>,
     above_header: Option<El>,
     owned_fields: Option<Option<&'a [OwnedField<'a>]>>,
+    owned_label: Option<&'a dyn Fn(u32, &str) -> Option<String>>,
     search_epoch: Option<u64>,
     query_search_scope: Option<String>,
     owned_row: Option<(u32, u64, u64)>,
@@ -508,6 +511,7 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             header_action: None,
             above_header: None,
             owned_fields: None,
+            owned_label: None,
             search_epoch: None,
             query_search_scope: None,
             owned_row: None,
@@ -557,6 +561,17 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
         self.search_epoch = Some(search_epoch);
         self
     }
+
+    /// Borrow the live owner's display-only label projection. The renderer
+    /// invokes it only for visible fields, and never for editing or NULL.
+    pub(crate) fn owned_display_label(
+        mut self,
+        label: &'a dyn Fn(u32, &str) -> Option<String>,
+    ) -> Self {
+        self.owned_label = Some(label);
+        self
+    }
+
 
     /// Query results own a distinct input scope (editor, result, and epoch).
     /// Keep the Table search keys and their lease checks unchanged.
@@ -947,12 +962,15 @@ impl<'a, S: 'static> DetailPanel<'a, S> {
             meta.push_some(self.on_open_column_presentation.as_ref(), |on_open| {
                 owned_column_presentation::build::<S>(k, field.name, field.raw, on_open)
             });
+            let label = |raw: &str| {
+                self.owned_label
+                    .and_then(|present| present(field.raw, raw))
+                    .unwrap_or_else(|| raw.to_owned())
+            };
             let (body, ink, font, kind) = match &field.value {
-                OwnedValue::Text(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "text"),
-                OwnedValue::StagedText(raw) => {
-                    ((*raw).to_owned(), k.c.text_base, k.ty.mono, "staged-text")
-                }
-                OwnedValue::Scalar(raw) => ((*raw).to_owned(), k.c.text_base, k.ty.mono, "scalar"),
+                OwnedValue::Text(raw) => (label(raw), k.c.text_base, k.ty.mono, "text"),
+                OwnedValue::StagedText(raw) => (label(raw), k.c.text_base, k.ty.mono, "staged-text"),
+                OwnedValue::Scalar(raw) => (label(raw), k.c.text_base, k.ty.mono, "scalar"),
                 OwnedValue::BinarySize(bytes) => (
                     t("detail.binaryByteCount").replace("{count}", &bytes.to_string()),
                     k.c.text_muted,

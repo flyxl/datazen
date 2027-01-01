@@ -566,35 +566,28 @@ fn cell(
                 .filter(|_| !raw.is_empty() && grid.is_declared_numeric(col_index))
         };
         // Only paint the label/help, never the model, clipboard or editor.
-        let custom_presented = (slot == GridSlot::Table)
+        use crate::data_grid::native_column_presentation::{table_cell_label, PresentedCellLabel};
+        let presented = (slot == GridSlot::Table)
             .then(|| {
-                crate::data_grid::native_column_presentation::present_cell(
-                    state, row_index, col_index,
-                )
-            })
-            .flatten();
-        let legacy_presented = (slot == GridSlot::Table && paint.time_display_current)
-            .then(|| {
-                grid.time_display_accepted
-                    .as_ref()?
-                    .utc_label(grid, row_index, col_index, &raw)
+                table_cell_label(state, grid, row_index, col_index, &raw, paint.time_display_current)
             })
             .flatten();
         #[cfg(test)]
-        let legacy_presented = legacy_presented
-            .or_else(|| temporal_receipt?.utc_label(grid, row_index, col_index, &raw));
-        let raw = match custom_presented {
-            Some(formatted) => {
+        let presented = presented.or_else(|| {
+            temporal_receipt?
+                .utc_label(grid, row_index, col_index, &raw)
+                .map(PresentedCellLabel::AcceptedUtc)
+        });
+        let raw = match presented {
+            Some(PresentedCellLabel::ColumnPlan(formatted)) => {
                 box_el = box_el.help(raw.clone());
                 formatted
             }
-            None => match legacy_presented {
-                Some(utc) => {
-                    box_el = box_el.help(format!("UTC: {utc}"));
-                    utc
-                }
-                None => raw,
-            },
+            Some(PresentedCellLabel::AcceptedUtc(utc)) => {
+                box_el = box_el.help(format!("UTC: {utc}"));
+                utc
+            }
+            None => raw,
         };
         let length = if sql_null { 4 } else { raw.len() };
         let mut label = if sql_null {

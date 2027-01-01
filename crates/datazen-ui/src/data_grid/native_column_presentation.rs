@@ -80,7 +80,7 @@ pub(super) fn dialog_source(state: &AppState) -> Option<ColumnSource> {
     target(state).map(source)
 }
 
-pub(super) fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<String> {
+fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<String> {
     let column_name = state.grid.column_name(raw)?;
     let plan = state
         .column_presentation
@@ -105,6 +105,45 @@ pub(super) fn present_cell(state: &AppState, row: u32, raw: u32) -> Option<Strin
         PresentationResult::Unchanged { .. } => None,
     }
 }
+
+/// A display-only label from the active table's already accepted presentation
+/// plans. The variant preserves the grid's existing raw/UTC hover text.
+pub(super) enum PresentedCellLabel {
+    ColumnPlan(String),
+    AcceptedUtc(String),
+}
+
+impl PresentedCellLabel {
+    pub(super) fn into_text(self) -> String {
+        match self {
+            Self::ColumnPlan(text) | Self::AcceptedUtc(text) => text,
+        }
+    }
+}
+
+/// Both Grid and selected-row Detail use this exact presentation decision.
+/// A successful column plan wins; only fall back to the existing scoped UTC
+/// proof, without doing that second formatting work on a successful plan.
+pub(super) fn table_cell_label(
+    state: &AppState,
+    grid: &super::DataGrid,
+    row: u32,
+    raw: u32,
+    raw_label: &str,
+    time_display_current: bool,
+) -> Option<PresentedCellLabel> {
+    if let Some(text) = present_cell(state, row, raw) {
+        return Some(PresentedCellLabel::ColumnPlan(text));
+    }
+    if !time_display_current {
+        return None;
+    }
+    grid.time_display_accepted
+        .as_ref()?
+        .utc_label(grid, row, raw, raw_label)
+        .map(PresentedCellLabel::AcceptedUtc)
+}
+
 
 pub(crate) fn install_stored(state: &mut AppState, stored: Rc<StoredValuePresentationSettings>) {
     refresh_snapshots(state, &stored);
