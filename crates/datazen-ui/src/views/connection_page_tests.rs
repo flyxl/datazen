@@ -256,8 +256,21 @@ fn mounted_rail_routes_each_entry_and_only_shows_the_database_tree_in_database_c
     page(&rt, Section::Settings, "settings-page");
     assert!(!has_key(&rt, "object-tree"));
 
-    click(&mut rt, "settings-back");
+    // Settings inserts a titlebar control and moves the menu's existing
+    // controls. Finish that transition before hit-testing Back, as a user
+    // clicking its visible, settled position would. The runtime still sends
+    // real pointer move/down/up events; do not bypass the routed action.
+    rt.try_click("settings-back")
+        .expect("Settings Back is mounted and visibly clickable");
+    rt.settle_all();
+    rt.frame(1.0 / 60.0);
     page(&rt, Section::Wapps, "extension-management-page");
+    assert!(
+        rt.elements().iter().any(|node| {
+            node.key.as_deref() == Some("rail-settings") && node.focused && !node.exiting
+        }),
+        "Settings Back restores focus to the rail's Settings entry"
+    );
 
     click(&mut rt, "rail-connections");
     page(&rt, Section::Connections, "connection-list");
