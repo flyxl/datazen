@@ -57,6 +57,7 @@ fn page(target: &NativeStructureTarget, filter: Option<ColumnFilter>) -> NativeT
         applied_plan: None,
         column_types: vec![],
         cell_copy_kinds: vec![],
+        primitive_identity_proven: false,
         row_count: NativeTableRowCount::Exact(1),
         bounded_offset: true,
     }
