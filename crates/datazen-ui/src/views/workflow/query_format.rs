@@ -21,8 +21,8 @@ use super::{
 
 pub(super) fn owns_visual_query_step_keys(state: &AppState) -> bool {
     state.active == crate::Section::Workflows
-        && state.workflow_editor_mode == WorkflowEditorMode::Visual
-        && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(_)))
+        && matches!(state.active_workflow_panel(), Some(WorkflowPanel::Edit(edit))
+            if edit.document.mode == WorkflowEditorMode::Visual)
         && state.workflow_confirm_request.is_none()
         && state.workflow_context_menu.is_none()
         && !state.workflow_add_dashboard.dialog.open
@@ -76,7 +76,7 @@ impl AppState {
         if !owns_visual_query_step_keys(self) {
             return false;
         }
-        let draft = &self.workflow_draft;
+        let draft = self.workflow_draft();
         let Some(step) = draft.steps.get(row) else {
             return false;
         };
@@ -155,7 +155,7 @@ impl AppState {
     }
 
     fn owns_pending_workflow_format(&self, pending: &Pending) -> bool {
-        let draft = &self.workflow_draft;
+        let draft = self.workflow_draft();
         owns_visual_query_step_keys(self)
             && pending.owner.owns(draft)
             && draft.steps.get(pending.row).is_some_and(|step| {
@@ -197,7 +197,7 @@ impl AppState {
         {
             return false;
         }
-        let edit = &mut self.workflow_draft.steps[pending.row].sql;
+        let edit = &mut self.workflow_draft_mut().steps[pending.row].sql;
         let (from, to) = edit.range();
         let Some(update) = format_editor_output(
             &edit.text,

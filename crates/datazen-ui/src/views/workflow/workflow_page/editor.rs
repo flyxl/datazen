@@ -23,7 +23,8 @@ pub(super) fn edit_pane(
     let saved_steps = original
         .and_then(|doc| doc.draft.as_ref())
         .map_or(&[][..], |draft| draft.steps.as_slice());
-    let visual = state.workflow_editor_mode == WorkflowEditorMode::Visual;
+    let draft = &edit.document.draft;
+    let visual = edit.document.mode == WorkflowEditorMode::Visual;
     let mut pane = col().key("workflow-edit-panel").flex_height().child(
         layout::full_row("workflow-editor-mode-tabs")
             .shrink()
@@ -126,7 +127,7 @@ pub(super) fn edit_pane(
             layout::vertical_pane("workflow-edit-yaml")
                 .padding(12.0)
                 .child(super::super::workflow_yaml_editor::workflow_yaml_editor(
-                    state, dark,
+                    &edit.document.yaml, dark,
                 )),
         );
     }
@@ -135,16 +136,14 @@ pub(super) fn edit_pane(
     // command's own.
     let save_disabled = readonly.is_some()
         || visual
-            && (state.workflow_draft.id_trimmed().is_empty()
-                || state.workflow_draft.name_trimmed().is_empty()
-                || state.workflow_draft.steps.is_empty()
+            && (draft.id_trimmed().is_empty()
+                || draft.name_trimmed().is_empty()
+                || draft.steps.is_empty()
                 || (edit.native_create
-                    && state
-                        .workflow_draft
-                        .steps
+                    && draft.steps
                         .iter()
                         .any(|step| step.sql.text.trim().is_empty()))
-                || step_needs_database(&state.workflow_draft, &state.workflow_form_connections));
+                || step_needs_database(draft, &state.workflow_form_connections));
     pane.child(workflow_editor_action_bar::<AppState>(
         "workflow-yaml-save",
         save_disabled,

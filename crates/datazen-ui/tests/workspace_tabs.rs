@@ -185,24 +185,24 @@ fn the_workflow_yaml_edits_and_undoes_through_the_document_model() {
         runtime.find("yaml-editor").is_none(),
         "the lite editor's old key is replaced by the real editor surface"
     );
-    let doc = runtime.state.workflow_yaml.doc().to_owned();
+    let doc = runtime.state.workflow_yaml().unwrap().doc().to_owned();
     assert!(doc.starts_with("name: audit\nsteps:\n"), "{doc}");
     assert!(doc.contains("  - compare structures\n"));
     // The plain panel shares the editor's line renderer (sql-line-* keys),
     // just without the SQL spans.
     assert!(runtime.find("sql-line-2").is_some(), "plain lines render");
 
-    runtime.state.workflow_yaml.focus();
+    runtime.state.workflow_yaml_mut().unwrap().focus();
     runtime.key(KeyEvent {
         key: Key::Text("X".into()),
         mods: Mods::default(),
     });
     runtime.frame(0.0);
     assert!(
-        runtime.state.workflow_yaml.doc().starts_with('X'),
+        runtime.state.workflow_yaml().unwrap().doc().starts_with('X'),
         "typing goes in"
     );
-    assert_ne!(runtime.state.workflow_yaml.doc(), doc);
+    assert_ne!(runtime.state.workflow_yaml().unwrap().doc(), doc);
 
     runtime.key(KeyEvent {
         key: Key::Command('z'),
@@ -210,7 +210,7 @@ fn the_workflow_yaml_edits_and_undoes_through_the_document_model() {
     });
     runtime.frame(0.0);
     assert_eq!(
-        runtime.state.workflow_yaml.doc(),
+        runtime.state.workflow_yaml().unwrap().doc(),
         doc,
         "Command+Z still undoes on the YAML document"
     );

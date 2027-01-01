@@ -52,10 +52,10 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
     state.open_workflow_edit_panel(None);
     let same_sql = "  SELECT '多隆';
     SELECT 2;";
-    state.workflow_draft.steps[0].sql = rune::TextEdit::new(same_sql);
+    state.workflow_draft_mut().steps[0].sql = rune::TextEdit::new(same_sql);
     let mut target = WorkflowStepDraft::query("step1");
     target.sql = rune::TextEdit::new(same_sql);
-    state.workflow_draft.steps.push(target);
+    state.workflow_draft_mut().steps.push(target);
 
     let mut rt = Runtime::new(
         state,
@@ -69,7 +69,7 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
     rt.on_key = Some(crate::app_key);
     click_inner(&mut rt, "workflow-form-step-1-sql-input");
     rt.update(|s, _| {
-        s.workflow_draft.steps[1]
+        s.workflow_draft_mut().steps[1]
             .sql
             .set_selection(same_sql.len(), 0)
     });
@@ -77,22 +77,22 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
 
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
-    assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+    assert!(rt.state.workflow_draft().steps[1].sql.is_composing());
     command(&mut rt, '/');
-    assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
-    assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+    assert_eq!(rt.state.workflow_draft().steps[1].sql.text, same_sql);
+    assert!(rt.state.workflow_draft().steps[1].sql.is_composing());
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
     rt.update(|s, _| {
-        s.workflow_draft.steps[1]
+        s.workflow_draft_mut().steps[1]
             .sql
             .set_selection(same_sql.len(), 0)
     });
     rt.frame(0.0);
 
     command(&mut rt, '/');
-    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
-    let edited = &rt.state.workflow_draft.steps[1].sql;
+    assert_eq!(rt.state.workflow_draft().steps[0].sql.text, same_sql);
+    let edited = &rt.state.workflow_draft().steps[1].sql;
     assert_eq!(
         edited.text,
         "  -- SELECT '多隆';
@@ -104,14 +104,14 @@ fn mounted_visual_query_comment_keys_edit_only_the_focused_duplicate_id_and_undo
     );
     assert!(!rt.state.workflow_run_is_pending());
     command(&mut rt, 'z');
-    let restored = &rt.state.workflow_draft.steps[1].sql;
+    let restored = &rt.state.workflow_draft().steps[1].sql;
     assert_eq!(restored.text, same_sql);
     assert_eq!((restored.anchor, restored.focus), (same_sql.len(), 0));
 
     click_inner(&mut rt, "workflow-form-name");
     command(&mut rt, '/');
-    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, same_sql);
-    assert_eq!(rt.state.workflow_draft.steps[1].sql.text, same_sql);
+    assert_eq!(rt.state.workflow_draft().steps[0].sql.text, same_sql);
+    assert_eq!(rt.state.workflow_draft().steps[1].sql.text, same_sql);
     assert!(!rt.state.workflow_run_is_pending());
 }
 
@@ -217,12 +217,12 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     let mut state = AppState::default();
     state.select(crate::Section::Workflows);
     state.open_workflow_edit_panel(None);
-    state.workflow_draft.connection = Some("saved-default-pg".into());
-    state.workflow_draft.steps[0].sql = rune::TextEdit::new(doc);
+    state.workflow_draft_mut().connection = Some("saved-default-pg".into());
+    state.workflow_draft_mut().steps[0].sql = rune::TextEdit::new(doc);
     let mut target = WorkflowStepDraft::query("step1");
     target.connection = Some("saved-explicit-mysql".into());
     target.sql = rune::TextEdit::new(doc);
-    state.workflow_draft.steps.push(target);
+    state.workflow_draft_mut().steps.push(target);
     state.desktop = Box::new(Adapter(Rc::clone(&wire)));
 
     let mut rt = Runtime::new(
@@ -237,7 +237,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     rt.on_key = Some(crate::app_key);
     rt.poll = Some(crate::app_poll);
     click_inner(&mut rt, "workflow-form-step-1-sql-input");
-    rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
+    rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(b, a));
     rt.frame(0.0);
     key(&mut rt, 'f');
     assert!(
@@ -246,7 +246,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     );
     rt.ime(Ime::Preedit("未提交".into(), None, Vec::new()));
     rt.frame(0.0);
-    assert!(rt.state.workflow_draft.steps[1].sql.is_composing());
+    assert!(rt.state.workflow_draft().steps[1].sql.is_composing());
     key(&mut rt, 'j');
     assert!(
         wire.borrow().requests.is_empty(),
@@ -254,7 +254,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     );
     rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
     rt.frame(0.0);
-    rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(b, a));
+    rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(b, a));
     rt.frame(0.0);
     key(&mut rt, 'j');
     let first = {
@@ -279,18 +279,18 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     rt.frame(0.05);
     assert!(!wire.borrow().canceled.contains(&first));
     wire.borrow_mut().shortcut_unavailable = false;
-    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
-    let edit = &rt.state.workflow_draft.steps[1].sql;
+    assert_eq!(rt.state.workflow_draft().steps[0].sql.text, doc);
+    let edit = &rt.state.workflow_draft().steps[1].sql;
     assert_eq!(edit.text, "select 1;\n    SELECT\n    2;\nselect 3;");
     assert_eq!(&edit.text[edit.anchor..edit.focus], "SELECT\n    2;");
     command(&mut rt, 'z');
-    let edit = &rt.state.workflow_draft.steps[1].sql;
+    let edit = &rt.state.workflow_draft().steps[1].sql;
     assert_eq!(edit.text, doc);
     assert_eq!((edit.anchor, edit.focus), (b, a));
 
     rt.update(|s, _| {
-        s.workflow_draft.steps[1].connection = None;
-        s.workflow_draft.steps[1].sql.set_selection(a, a);
+        s.workflow_draft_mut().steps[1].connection = None;
+        s.workflow_draft_mut().steps[1].sql.set_selection(a, a);
     });
     rt.frame(0.0);
     key(&mut rt, 'j');
@@ -303,7 +303,7 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     };
     assert_ne!(first, second);
     // Move the actual cursor while the formatter is in flight.
-    rt.update(|s, _| s.workflow_draft.steps[1].sql.set_selection(0, 0));
+    rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(0, 0));
     rt.frame(0.05);
     assert!(wire.borrow().canceled.contains(&second));
     wire.borrow_mut().replies.push_back(WorkflowFormatDelivery {
@@ -314,9 +314,38 @@ fn mounted_workflow_format_uses_configured_key_real_selection_and_drops_stale_re
     click_inner(&mut rt, "workflow-form-name");
     key(&mut rt, 'j');
     assert_eq!(wire.borrow().requests.len(), 2);
-    assert_eq!(rt.state.workflow_draft.steps[0].sql.text, doc);
-    assert_eq!(rt.state.workflow_draft.steps[1].sql.text, doc);
+    assert_eq!(rt.state.workflow_draft().steps[0].sql.text, doc);
+    assert_eq!(rt.state.workflow_draft().steps[1].sql.text, doc);
     assert!(!rt.state.workflow_run_is_pending());
+
+    // Park an in-flight request, then reopen immediately with exactly the
+    // same row, text, profile and selection. The old mount must still fail.
+    let first_panel = rt.state.workflow_active_panel.clone().unwrap();
+    click_inner(&mut rt, "workflow-form-step-1-sql-input");
+    rt.update(|s, _| s.workflow_draft_mut().steps[1].sql.set_selection(0, 0));
+    rt.frame(0.0);
+    key(&mut rt, 'j');
+    let third = {
+        let wire = wire.borrow();
+        assert_eq!(wire.requests.len(), 3);
+        assert_eq!(wire.requests[2].saved_profile_id, "saved-default-pg");
+        assert_eq!(wire.requests[2].sql, doc);
+        wire.requests[2].generation
+    };
+    rt.update(|s, _| {
+        s.open_workflow_edit_panel(Some("decoy"));
+        s.workflow_draft_mut().steps[0].sql = rune::TextEdit::new("SELECT 'decoy'");
+        s.select_workflow_panel(&first_panel);
+    });
+    wire.borrow_mut().replies.push_back(WorkflowFormatDelivery {
+        generation: third,
+        result: Ok("MUST NOT APPLY AFTER RETURN".into()),
+    });
+    rt.frame(0.05);
+    assert!(wire.borrow().canceled.contains(&third));
+    assert_eq!(rt.state.workflow_draft().steps[1].sql.text, doc);
+    rt.update(|s, _| s.open_workflow_edit_panel(Some("decoy")));
+    assert_eq!(rt.state.workflow_draft().steps[0].sql.text, "SELECT 'decoy'");
 }
 
 #[test]

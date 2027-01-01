@@ -577,7 +577,7 @@ use rune::{Env, Runtime};
         assert!(runtime.find("workflow-form-root").is_some(), "the form opened");
         assert_eq!(
             datazen_ui::views::workflow_page::workflow_draft_to_steps(
-                &runtime.state.workflow_draft
+                runtime.state.workflow_draft()
             ),
             vec!["SELECT count(*) FROM users".to_owned()],
             "the steps are the host's"

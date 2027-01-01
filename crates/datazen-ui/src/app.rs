@@ -328,9 +328,8 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         // T145: the workflow page's yaml document takes the keyboard while
         // the edit pane's yaml mode is the active panel (the lite editor's
         // `workflow_editing` gate this replaces).
-        return state.active == Section::Workflows
-            && state.workflow_yaml_focused()
-            && sql_editor::on_key(&mut state.workflow_yaml, ev, tx);
+        return state.focused_workflow_yaml_mut()
+            .is_some_and(|yaml| sql_editor::on_key(yaml, ev, tx));
     }
     // The selected query stays owned while the explicit database-row ER
     // view is in front. Only the mounted controls and global shortcuts above
@@ -872,8 +871,8 @@ pub fn app_ime(state: &mut AppState, ev: &Ime, tx: &mut Tx) -> bool {
     if crate::views::navigator_saved_object_filter::blocks_keys(state) {
         return true;
     }
-    if state.active == Section::Workflows && state.workflow_yaml_focused() {
-        return crate::sql_editor::on_ime(&mut state.workflow_yaml, ev);
+    if let Some(yaml) = state.focused_workflow_yaml_mut() {
+        return crate::sql_editor::on_ime(yaml, ev);
     }
     // Rune delivers preedit, commit and range selection to the bound field.
     // Its app-level callback still owns IME enable/disable notifications.

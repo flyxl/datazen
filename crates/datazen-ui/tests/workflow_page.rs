@@ -188,7 +188,7 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     assert!(rt.find("workflow-form-root").is_none(), "the form unmounts");
 
     // The document is the writer's shape over the loaded draft.
-    let doc = rt.state.workflow_yaml.doc().to_owned();
+    let doc = rt.state.workflow_yaml().unwrap().doc().to_owned();
     assert!(doc.starts_with("name: audit\nsteps:\n"), "{doc}");
     assert!(doc.contains("  - compare structures\n"), "{doc}");
     assert!(doc.contains("  - apply plan\n"), "{doc}");
@@ -198,23 +198,23 @@ fn the_yaml_mode_swaps_the_pane_and_round_trips_the_document() {
     assert!(rt.find("workflow-form-root").is_some(), "the form is back");
     assert!(rt.find("workflow-yaml-editor").is_none());
     assert_eq!(
-        rt.state.workflow_draft.name.text, "audit",
+        rt.state.workflow_draft().name.text, "audit",
         "the parse read the name"
     );
     assert_eq!(
-        rt.state.workflow_draft.steps.len(),
+        rt.state.workflow_draft().steps.len(),
         2,
         "the parse read the steps"
     );
     assert_eq!(
-        rt.state.workflow_draft.steps[0].sql.text,
+        rt.state.workflow_draft().steps[0].sql.text,
         "compare structures"
     );
 
     // The parse-error branch: a document the lean parse refuses keeps the
     // mode and names the error (React's `editorMode` stays `p`).
     click(&mut rt, "workflow-mode-yaml");
-    rt.state.workflow_yaml =
+    *rt.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("not the lite shape at all");
     rt.frame(0.0);
     click(&mut rt, "workflow-mode-visual");
@@ -339,7 +339,7 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
         "the run filled the VM"
     );
     // The panel shares the retained answer and clears its executing mark.
-    let panel = rt.state.workflow_panels.first().cloned();
+    let panel = rt.state.workflow_panels.first();
     let (is_executing, has_result) = match panel {
         Some(WorkflowPanel::Run(run)) => (
             rt.state.workflow_panel_is_running(&run.id),
@@ -1424,8 +1424,8 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
     // A valid draft whose only missing piece is the multi-db database: the
     // shared Save stays disabled (React 1103-1108).
     click(&mut rt, "workflow-audit-edit");
-    rt.state.workflow_draft.connection = Some("pg".to_owned());
-    rt.state.workflow_draft.database = None;
+    rt.state.workflow_draft_mut().connection = Some("pg".to_owned());
+    rt.state.workflow_draft_mut().database = None;
     rt.settle_all();
     rt.frame(0.0);
     let save = element(&rt, "workflow-yaml-save");
@@ -1435,7 +1435,7 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
     );
 
     // The draft's database satisfies the need: the save is back.
-    rt.state.workflow_draft.database = Some("warehouse".to_owned());
+    rt.state.workflow_draft_mut().database = Some("warehouse".to_owned());
     rt.settle_all();
     rt.frame(0.0);
     assert!(
@@ -1483,7 +1483,7 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
 
     click(&mut rt, "workflow-audit-edit");
     click(&mut rt, "workflow-mode-yaml");
-    rt.state.workflow_yaml =
+    *rt.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("not the lite shape at all");
     rt.settle_all();
     rt.frame(0.0);
@@ -1501,7 +1501,8 @@ fn the_shared_save_gates_on_the_database_and_feeds_back() {
 
     // The lean parse's own boundary: a document with a name but no steps is
     // the refused shape too (the full grammar is T646's).
-    rt.state.workflow_yaml = datazen_ui::sql_editor::SqlEditor::from_doc("name: x\nsteps:\n");
+    *rt.state.workflow_yaml_mut().unwrap() =
+        datazen_ui::sql_editor::SqlEditor::from_doc("name: x\nsteps:\n");
     rt.settle_all();
     rt.frame(0.0);
     rt.state.save_workflow_edit_panel();
@@ -1934,7 +1935,7 @@ fn the_save_gate_reads_each_steps_own_needs() {
 
     // The baseline: a query step over the draft's multi-db connection with
     // no database anywhere needs one (React 121-126).
-    rt.state.workflow_draft = draft(vec![
+    *rt.state.workflow_draft_mut() = draft(vec![
         datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1"),
     ]);
     assert!(
@@ -1945,14 +1946,14 @@ fn the_save_gate_reads_each_steps_own_needs() {
     // React 121: an AI step is not a data step — no database is asked of it.
     let mut ai = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     ai.kind = datazen_ui::views::workflow_form::WorkflowStepKind::Ai;
-    rt.state.workflow_draft = draft(vec![ai]);
+    *rt.state.workflow_draft_mut() = draft(vec![ai]);
     assert!(
         save_enabled(&mut rt),
         "React 121: only query/command steps carry the database need"
     );
 
     // React 121: a command step counts exactly like a query one.
-    rt.state.workflow_draft = draft(vec![
+    *rt.state.workflow_draft_mut() = draft(vec![
         datazen_ui::views::workflow_form::WorkflowStepDraft::command("step1"),
     ]);
     assert!(
@@ -1964,7 +1965,7 @@ fn the_save_gate_reads_each_steps_own_needs() {
     // pinned to the single-db sqlite leaves the draft's pg unconsulted.
     let mut own_conn = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     own_conn.connection = Some("sqlite".to_owned());
-    rt.state.workflow_draft = draft(vec![own_conn]);
+    *rt.state.workflow_draft_mut() = draft(vec![own_conn]);
     assert!(
         save_enabled(&mut rt),
         "React 122: the step's own connection replaces the draft's"
@@ -1974,7 +1975,7 @@ fn the_save_gate_reads_each_steps_own_needs() {
     // multi-db — `connections.find`'s miss reads as no need.
     let mut ghost_conn = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     ghost_conn.connection = Some("ghost".to_owned());
-    rt.state.workflow_draft = draft(vec![ghost_conn]);
+    *rt.state.workflow_draft_mut() = draft(vec![ghost_conn]);
     assert!(
         save_enabled(&mut rt),
         "React 123-124: an unknown connection id is not a multi-db one"
@@ -1984,7 +1985,7 @@ fn the_save_gate_reads_each_steps_own_needs() {
     // draft's default is still missing.
     let mut own_db = datazen_ui::views::workflow_form::WorkflowStepDraft::query("step1");
     own_db.database = Some("warehouse".to_owned());
-    rt.state.workflow_draft = draft(vec![own_db]);
+    *rt.state.workflow_draft_mut() = draft(vec![own_db]);
     assert!(
         save_enabled(&mut rt),
         "React 125: the step's own database satisfies the need"
@@ -2567,7 +2568,7 @@ fn the_create_stub_carries_the_select_one_step() {
     enter_workflows(&mut rt);
 
     click(&mut rt, "workflow-create");
-    let doc = rt.state.workflow_yaml.doc().to_owned();
+    let doc = rt.state.workflow_yaml().unwrap().doc().to_owned();
     assert!(
         doc.starts_with("name:"),
         "the create stub writes the writer's shape: {doc}"

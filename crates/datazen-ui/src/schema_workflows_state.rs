@@ -604,8 +604,8 @@ impl AppState {
     /// (React's catch). The lite editor's own save (of `workflow_editing`)
     /// went with the lite page this port replaced.
     pub fn save_workflow_form(&mut self) {
-        let name = self.workflow_draft.name_trimmed().to_owned();
-        let steps = crate::views::workflow_page::workflow_draft_to_steps(&self.workflow_draft);
+        let name = self.workflow_draft().name_trimmed().to_owned();
+        let steps = crate::views::workflow_page::workflow_draft_to_steps(self.workflow_draft());
         match self.save_workflow_through_host(&name, &steps) {
             Ok(()) => {
                 let active = self.workflow_active_panel.clone();
@@ -686,8 +686,8 @@ impl AppState {
     /// production caller; the form's tests drive the same slots.
     pub fn workflow_form_slots(&self) -> WorkflowFormSlots<AppState> {
         WorkflowFormSlots {
-            draft: |s: &AppState| &s.workflow_draft,
-            draft_mut: |s: &mut AppState| &mut s.workflow_draft,
+            draft: AppState::workflow_draft,
+            draft_mut: AppState::workflow_draft_mut,
             open: |s: &AppState| s.workflow_form_open,
             set_open: |s: &mut AppState, which| s.workflow_form_open = which,
             input_edits: |s: &mut AppState| &mut s.workflow_form_input_edits,

@@ -67,7 +67,7 @@ fn the_line_number_gutter_counts_the_document() {
     // (the trailing newline's empty row counts as a row, the sql editor
     // family's own row semantics), pinned against the live document
     // instead of a hardcoded literal so the pin follows the writer.
-    let rows = datazen_ui::sql_editor::split_lines(runtime.state.workflow_yaml.doc()).len();
+    let rows = datazen_ui::sql_editor::split_lines(runtime.state.workflow_yaml().unwrap().doc()).len();
     assert!(rows >= 3, "the lite writer's document has content rows");
     assert!(
         runtime.find(&format!("yaml-line-no-{}", rows - 1)).is_some(),
@@ -109,7 +109,7 @@ fn the_lint_gutter_flags_an_unclosed_param_line_and_clears_when_fixed() {
 
     // Rewrite the document with an unclosed `${param}` on the sql line —
     // the editor's own document model (the surface the tabs pin).
-    runtime.state.workflow_yaml =
+    *runtime.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("sql: SELECT ${id FROM t\n");
     runtime.settle_all();
     runtime.frame(0.0);
@@ -125,7 +125,7 @@ fn the_lint_gutter_flags_an_unclosed_param_line_and_clears_when_fixed() {
     );
 
     // Fixing the reference clears the flag — the gutter follows the pass.
-    runtime.state.workflow_yaml =
+    *runtime.state.workflow_yaml_mut().unwrap() =
         datazen_ui::sql_editor::SqlEditor::from_doc("sql: SELECT ${id} FROM t\n");
     runtime.settle_all();
     runtime.frame(0.0);

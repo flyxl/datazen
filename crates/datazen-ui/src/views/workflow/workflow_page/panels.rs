@@ -16,24 +16,14 @@ const VARIABLES_GAP: f32 = 12.0;
 /// React's `h-7` variable input.
 const VARIABLE_INPUT_H: f32 = 28.0;
 
-/// React's `panelTabLabel(panel, labels)`: the ai-create/create labels, the
-/// edit tab's draft-name read (the draft lives in the app-level slot this
-/// build backs it with), and the run/history clocks. The T223 port
-/// (`workflow_panel_guards.rs`) owns the ladder; this caller builds the
-/// labels bag from `t()` and passes the app-level draft's name.
-pub fn panel_tab_label(state: &AppState, panel: &WorkflowPanel) -> String {
+/// Localize the fixed labels while each panel supplies its own content.
+pub fn panel_tab_label(panel: &WorkflowPanel) -> String {
     let labels = super::super::workflow_panel_guards::PanelTabLabels {
         ai_create: t("workflows.aiCreate.title").to_owned(),
         edit: t("workflows.edit").to_owned(),
         create: t("workflows.create").to_owned(),
     };
-    let draft_name = state
-        .workflow_edit_snapshots
-        .get(panel.id())
-        .map_or(&state.workflow_draft.name.text, |snapshot| {
-            &snapshot.draft.name.text
-        });
-    super::super::workflow_panel_guards::panel_tab_label(panel, &labels, draft_name.as_str())
+    super::super::workflow_panel_guards::panel_tab_label(panel, &labels)
 }
 
 /// The panel tab bar — one tab per open panel (the kind's glyph, the label,
@@ -73,7 +63,7 @@ fn panel_tab(state: &AppState, panel: &WorkflowPanel, k: &Kit, dark: bool) -> El
     let status = panel.execution_result().map(|result| result.success);
     let executing = state.workflow_panel_is_running(panel.id());
 
-    let label = panel_tab_label(state, panel);
+    let label = panel_tab_label(panel);
     let mut tab_button =
         crate::ui::layout::control_group(format!("workflow-tab-{}", panel.id()), 6.0)
             .role("button")

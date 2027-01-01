@@ -4,7 +4,7 @@
 //!
 //! React mounts a CodeMirror 6 `EditorView` on a host div and drives it
 //! with the app's `--cm-*` tokens; the port keeps the page's editing
-//! document model — the lite editor's `AppState::workflow_yaml`
+//! document model — the edit tab's own YAML document
 //! (`SqlEditor`), the very surface the workspace-tabs tests pin — and
 //! gives it the chrome the React file adds over it. The `sql_editor`'s
 //! row renderer accepts YAML spans; this module adds the gutters React's extension list mounts.
@@ -20,7 +20,7 @@
 //! | `history()` + `defaultKeymap`/`historyKeymap` | the `SqlEditor` model's own undo (Command+Z) |
 //! | `EditorView.lineWrapping` | one row per line in the YAML scroll viewport |
 //! | `yamlEditorTheme` (`--cm-*` vars, 12px mono, instant re-color on theme change) | kit tokens + [`crate::ui::palette::yaml_palette`] per theme pass (the color follows `dark` with no reconfigure, the same instant re-color the CSS variables give) |
-//! | `updateListener` → `onChange` | typing writes the model directly (`AppState::workflow_yaml`), the seam the page's tests pin |
+//! | `updateListener` → `onChange` | typing writes the tab's model directly, the seam the page's tests pin |
 //! | the `value` sync effect (dispatch a full-document change when the prop differs) | the mode switch's writer already rewrites the document (`views::workflow_yaml`, the T145 port) — each frame re-reads it, so the equivalence is the frame |
 //! | `EditorState.readOnly.of(readOnly)` | nothing — the page never passes `readOnly` (React's default `false`), so every mount is the editable surface |
 //! | fontSize 12px / `ui-monospace` | the family's `editor_font()` (13pt) — the editor family keeps one editor typeface |
@@ -31,7 +31,7 @@
 
 use crate::ui::prelude::*;
 
-use crate::sql_editor::{editor_font, line_row, split_lines};
+use crate::sql_editor::{editor_font, line_row, split_lines, SqlEditor};
 use crate::AppState;
 
 use super::yaml_lint::{param_ref_diagnostics, YamlLintDiagnostic};
@@ -47,13 +47,12 @@ const YAML_LINT_WIDTH: f32 = 14.0;
 
 /// The workflow YAML editor's chrome — the yaml mode's document surface.
 ///
-/// Mounts the editing document (`AppState::workflow_yaml`) under the yaml
+/// Mounts the edit tab's document under the yaml
 /// highlighting, the line-number gutter and the lint gutter, inside the
 /// bordered rounded host React's `data-testid` marks. The press anywhere on
 /// the surface focuses the editor model.
-pub(crate) fn workflow_yaml_editor(state: &AppState, dark: bool) -> El {
+pub(crate) fn workflow_yaml_editor(editor: &SqlEditor, dark: bool) -> El {
     let k = kit(dark);
-    let editor = &state.workflow_yaml;
     let doc = editor.doc();
     let diags = param_ref_diagnostics(doc);
     let spans = highlight_yaml(doc, k.c.text_base, dark);
@@ -81,7 +80,9 @@ pub(crate) fn workflow_yaml_editor(state: &AppState, dark: bool) -> El {
         layout::pane("yaml-editor-scroll")
             .scroll_xy()
             .on_press(|state: &mut AppState| {
-                state.workflow_yaml.focus();
+                if let Some(yaml) = state.focused_workflow_yaml_mut() {
+                    yaml.focus();
+                }
             })
             .child(document),
     )

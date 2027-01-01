@@ -5,7 +5,7 @@ use crate::data_grid::DataGrid;
 use crate::sql_editor::SqlEditor;
 use crate::types::{QuerySidebarPanel, Section, TableView, Tool};
 use crate::views::workflow_page::{
-    WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowEditorMode, WorkflowListItem,
+    WorkflowConfirmRequest, WorkflowContextMenuRequest, WorkflowListItem,
     WorkflowPanel, WorkflowSideTab, WorkflowStepOrder,
 };
 use crate::views::ConnectionHomeSlotVm;
@@ -540,23 +540,14 @@ crate::state_macros::state_with_defaults! {
         pub(crate) basic_dashboard_sql_draft:
             Option<crate::views::dashboard::native_basic_sql_draft::Draft>,
         pub(crate) dashboard_sql_add: Option<crate::views::dashboard::native_stock_create::Draft>,
-        /// The workflow page's YAML document, edited through the SQL editor's
-        /// document model (T145: the edit panel's yaml mode and the lite editor
-        /// before it — the surface the workspace-tabs tests pin).
-        pub workflow_yaml: SqlEditor = SqlEditor::new(),
-        /// Dormant editor documents, keyed by the live workflow panel id.
-        pub(crate) workflow_edit_snapshots:
-            std::collections::BTreeMap<String, crate::workflow_page_state::WorkflowEditSnapshot>,
         /// Workflow admission and the most recently accepted run.
         pub(crate) workflow_runs: crate::schema_workflows_state::WorkflowRuns,
         /// T019: the panel's per-step interaction state — step ids whose rows are
         /// expanded, and step ids currently showing the chart view.
         pub workflow_step_expanded: std::collections::BTreeSet<String>,
         pub workflow_step_chart: std::collections::BTreeSet<String>,
-        /// T070: the visual workflow form's draft (React `WorkflowForm`'s
-        /// `draft` prop), driven by the page mount's edit pane (T145) and the
-        /// form's tests through `workflow_form_slots()`.
-        pub workflow_draft: WorkflowDraft = WorkflowDraft::empty(),
+        /// The standalone compact form has no edit tab and owns only its draft.
+        pub(crate) compact_workflow_draft: WorkflowDraft = WorkflowDraft::empty(),
         /// T070: the form's open listbox (React's `ui/Select` keeps its own open
         /// state internally; immediate mode puts the one open select in `S`).
         pub workflow_form_open: Option<WorkflowFormSelect>,
@@ -619,8 +610,6 @@ crate::state_macros::state_with_defaults! {
         /// seam keeps it `None`, so React's own conditional hides the open-dir
         /// button.
         pub workflow_dir: Option<String>,
-        /// T145: the edit panel's editor mode (React `editorMode`).
-        pub workflow_editor_mode: WorkflowEditorMode = WorkflowEditorMode::Visual,
         /// In the standalone demo the report toggle remains session-only.
         pub(crate) workflow_session_step_order: WorkflowStepOrder = WorkflowStepOrder::Desc,
         /// The report toolbar's preference write error, separate from run errors.

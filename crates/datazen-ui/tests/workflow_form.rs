@@ -92,7 +92,7 @@ fn compact_editing_view(state: &AppState, _cx: &mut Cx<AppState>) -> El {
         state.workflow_form_slots(),
     )
     .variant(WorkflowFormVariant::Compact)
-    .editing_id(Some(state.workflow_draft.id.text.as_str()))
+    .editing_id(Some(state.workflow_draft().id.text.as_str()))
     .build(state, true)
 }
 
@@ -195,7 +195,7 @@ fn command_state() -> AppState {
     let mut step = WorkflowStepDraft::command("step1");
     step.connection = Some("c1".to_owned());
     draft.steps = vec![step];
-    state.workflow_draft = draft;
+    *state.workflow_draft_mut() = draft;
     state.workflow_form_commands.insert(
         "c1".to_owned(),
         vec![ping_definition(), command_def("drop", "Drop", true, true)],
@@ -301,7 +301,7 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     click(&mut rt, "workflow-form-connection-trigger");
     assert!(has_key(&rt, "option1"), "the connection listbox opened");
     click(&mut rt, "option1");
-    match rt.state.workflow_draft.connection.as_deref() {
+    match rt.state.workflow_draft().connection.as_deref() {
         Some("c1") => {}
         other => panic!("draft.connection is {other:?}, want Some(\"c1\")"),
     }
@@ -311,7 +311,7 @@ fn the_page_form_mounts_its_keyed_parts_over_the_real_state() {
     );
     click(&mut rt, "workflow-form-database-trigger");
     click(&mut rt, "option1");
-    match rt.state.workflow_draft.database.as_deref() {
+    match rt.state.workflow_draft().database.as_deref() {
         Some("app") => {}
         other => panic!("draft.database is {other:?}, want Some(\"app\")"),
     }
@@ -515,7 +515,7 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
     // The editing form (React's editingId): the title flips to the zh edit
     // key and the id input refuses focus.
     let mut state = AppState::default();
-    state.workflow_draft.id = TextEdit::new("existing".to_owned());
+    state.workflow_draft_mut().id = TextEdit::new("existing".to_owned());
     let mut editing = Runtime::new(state, compact_editing_view, (480.0, 720.0), env());
     editing.frame(0.0);
     editing.frame(0.0);
@@ -566,7 +566,7 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         frame.rect
     );
     // Rune paints the placeholder inside the input, outside the text tree.
-    assert!(rt.state.workflow_draft.steps[0].sql.text.is_empty());
+    assert!(rt.state.workflow_draft().steps[0].sql.text.is_empty());
     assert!(include_str!("../src/views/workflow/workflow_form/rows.rs")
         .contains(".placeholder(\"SELECT ...\")"));
     // One step shows no remove button (React: steps.length > 1).
@@ -580,7 +580,7 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
         !has_key(&rt, "workflow-form-step-1-sql"),
         "the added step is a command step, not a query step"
     );
-    match rt.state.workflow_draft.steps.get(1) {
+    match rt.state.workflow_draft().steps.get(1) {
         Some(step) => {
             assert_eq!(step.kind, WorkflowStepKind::Command);
             assert_eq!(step.id.text, "step2", "React's step{{len+1}} naming");
@@ -593,11 +593,11 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
 
     // Typing into step 1's id edits exactly that step.
     type_into(&mut rt, "workflow-form-step-1-id", "X");
-    match rt.state.workflow_draft.steps.get(1) {
+    match rt.state.workflow_draft().steps.get(1) {
         Some(step) => assert_eq!(step.id.text, "step2X", "the edit landed on step 1"),
         None => panic!("step 1 still exists"),
     }
-    match rt.state.workflow_draft.steps.first() {
+    match rt.state.workflow_draft().steps.first() {
         Some(step) => assert_eq!(step.id.text, "step1", "step 0 untouched"),
         None => panic!("step 0 exists"),
     }
@@ -605,8 +605,8 @@ fn steps_add_remove_and_rekey_while_the_query_sql_frame_holds_h36() {
     // Removing step 0 keeps the edited step, re-keyed to index 0.
     click(&mut rt, "workflow-form-step-0-remove");
     assert!(!has_key(&rt, "workflow-form-step-1"));
-    assert_eq!(rt.state.workflow_draft.steps.len(), 1);
-    match rt.state.workflow_draft.steps.first() {
+    assert_eq!(rt.state.workflow_draft().steps.len(), 1);
+    match rt.state.workflow_draft().steps.first() {
         Some(step) => {
             assert_eq!(step.id.text, "step2X", "the survivor kept its edit");
             assert_eq!(step.kind, WorkflowStepKind::Command);
@@ -633,7 +633,7 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
     assert!(has_key(&rt, "workflow-form-variable-0-description"));
     assert!(has_key(&rt, "workflow-form-variable-0-required"));
     assert!(has_key(&rt, "workflow-form-variable-0-remove"));
-    match rt.state.workflow_draft.variables.first() {
+    match rt.state.workflow_draft().variables.first() {
         Some(var) => {
             assert_eq!(var.var_type, "string");
             assert!(!var.required);
@@ -645,14 +645,14 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
     click(&mut rt, "workflow-form-variable-0-type-trigger");
     assert!(has_key(&rt, "option2"), "three type options");
     click(&mut rt, "option2");
-    match rt.state.workflow_draft.variables.first() {
+    match rt.state.workflow_draft().variables.first() {
         Some(var) => assert_eq!(var.var_type, "connection"),
         None => panic!("the row exists"),
     }
 
     // The required checkbox toggles the row.
     click(&mut rt, "workflow-form-variable-0-required");
-    match rt.state.workflow_draft.variables.first() {
+    match rt.state.workflow_draft().variables.first() {
         Some(var) => assert!(var.required, "the checkbox toggled required"),
         None => panic!("the row exists"),
     }
@@ -661,8 +661,8 @@ fn variable_rows_add_choose_a_type_toggle_and_remove() {
     click(&mut rt, "workflow-form-add-variable");
     type_into(&mut rt, "workflow-form-variable-0-name", "首");
     click(&mut rt, "workflow-form-variable-1-remove");
-    assert_eq!(rt.state.workflow_draft.variables.len(), 1);
-    match rt.state.workflow_draft.variables.first() {
+    assert_eq!(rt.state.workflow_draft().variables.len(), 1);
+    match rt.state.workflow_draft().variables.first() {
         Some(var) => assert_eq!(var.name.text, "首", "row 0 survived row 1's removal"),
         None => panic!("one row remains"),
     }
@@ -682,7 +682,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     assert!(!has_key(&rt, "option2"), "deprecated Drop is filtered out");
     click(&mut rt, "option1");
     {
-        let step = match rt.state.workflow_draft.steps.first() {
+        let step = match rt.state.workflow_draft().steps.first() {
             Some(step) => step,
             None => panic!("the command step exists"),
         };
@@ -732,7 +732,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     // (the f64 Number React's Number() would produce).
     type_into(&mut rt, "workflow-form-step-0-input-retries", "5");
     {
-        let step = match rt.state.workflow_draft.steps.first() {
+        let step = match rt.state.workflow_draft().steps.first() {
             Some(step) => step,
             None => panic!("the command step exists"),
         };
@@ -745,7 +745,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     // Typing a non-number keeps the raw string (React's NaN || raw rule).
     type_into(&mut rt, "workflow-form-step-0-input-retries", "x");
     {
-        let step = match rt.state.workflow_draft.steps.first() {
+        let step = match rt.state.workflow_draft().steps.first() {
             Some(step) => step,
             None => panic!("the command step exists"),
         };
@@ -761,7 +761,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     let mut good = chosen_command_runtime(command_state());
     type_into(&mut good, "workflow-form-step-0-input-targets", "[\"a\"]");
     {
-        let step = match good.state.workflow_draft.steps.first() {
+        let step = match good.state.workflow_draft().steps.first() {
             Some(step) => step,
             None => panic!("the command step exists"),
         };
@@ -774,7 +774,7 @@ fn the_command_step_builds_default_input_and_its_schema_editor() {
     let mut bad = chosen_command_runtime(command_state());
     type_into(&mut bad, "workflow-form-step-0-input-targets", "not json");
     {
-        let step = match bad.state.workflow_draft.steps.first() {
+        let step = match bad.state.workflow_draft().steps.first() {
             Some(step) => step,
             None => panic!("the command step exists"),
         };
@@ -951,7 +951,7 @@ fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
 
     // Toggling mounts the interval input and its hint.
     click(&mut rt, "workflow-form-schedule-enabled");
-    assert!(rt.state.workflow_draft.schedule_enabled);
+    assert!(rt.state.workflow_draft().schedule_enabled);
     assert_eq!(
         element(&rt, "workflow-form-schedule-interval").role,
         "textbox",
@@ -969,13 +969,13 @@ fn the_schedule_box_toggles_revealing_the_interval_and_hint() {
         "the zh-CN hint literal"
     );
     assert_eq!(
-        rt.state.workflow_draft.schedule_interval.text, "3600",
+        rt.state.workflow_draft().schedule_interval.text, "3600",
         "emptyDraft seeds the interval field at 3600"
     );
 
     // Toggling back unmounts the block again.
     click(&mut rt, "workflow-form-schedule-enabled");
-    assert!(!rt.state.workflow_draft.schedule_enabled);
+    assert!(!rt.state.workflow_draft().schedule_enabled);
     assert!(!has_key(&rt, "workflow-form-schedule-interval"));
     assert!(!has_key(&rt, "workflow-form-schedule-hint"));
 }
@@ -989,7 +989,7 @@ fn reset_workflow_form_caches_clears_ephemeral_state_but_keeps_the_draft() {
     state
         .workflow_form_input_edits
         .insert("step0.sql".to_owned(), TextEdit::new("x".to_owned()));
-    state.workflow_draft.name = TextEdit::new("kept".to_owned());
+    state.workflow_draft_mut().name = TextEdit::new("kept".to_owned());
     state.reset_workflow_form_caches();
     assert_eq!(
         state.workflow_form_open, None,
@@ -1000,7 +1000,7 @@ fn reset_workflow_form_caches_clears_ephemeral_state_but_keeps_the_draft() {
         "the command-input text areas reset"
     );
     assert_eq!(
-        state.workflow_draft.name.text, "kept",
+        state.workflow_draft().name.text, "kept",
         "the draft itself survives the reset"
     );
 }

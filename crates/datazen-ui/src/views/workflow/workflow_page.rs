@@ -16,7 +16,7 @@
 //! | `panels`/`activePanelId`/`activeStepIndex` `useState`s | `AppState::workflow_panels` / `workflow_active_panel` / `workflow_active_step` |
 //! | Run inputs | Declaration and editor pairs owned by each open run panel |
 //! | `savedConnections` (connectionCommands.getConnections) | `AppState::workflow_form_connections` — T070's slot, filled by `reload_workflow_connections` (the adapter's `list_connections`) |
-//! | the edit panel's `draft`/`yamlText`/`editorMode` | `AppState::workflow_draft` / `workflow_yaml` / `workflow_editor_mode` — one live edit panel's backing (see the seams below) |
+//! | the edit panel's `draft`/`yamlText`/`editorMode` | the active `WorkflowEditPanel` owns its `WorkflowEditorDocument` |
 //! | `appSettings.workflowStepResultOrder` + `updateSettings` | `AppState::workflow_step_order()` + `toggle_workflow_step_order`, shared with Data Browsing |
 //! | `useConfirmDialog()`'s pending `{options, resolve}` | `AppState::workflow_confirm_request` (+ `workflow_confirm_epoch`, each ask a fresh mount) and `answer_workflow_confirm` — the wapps remove pattern |
 //! | `useResizable` (256/180/420, `workflow.sidebar`) | `splitter::splitter_handle` over the same bounds and a valid native layout key |

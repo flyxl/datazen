@@ -12,7 +12,7 @@
 //! # What landed with which task (honest seams)
 //!
 //! - **The page mount** (`WorkflowPage.tsx`) is T147. This task wires the
-//!   state (`AppState::workflow_draft` + the form caches + the slots
+//!   state (the edit panel's own draft + the form caches + the slots
 //!   constructor in `schema_workflows_state.rs`) and proves it with probes
 //!   that drive the real `AppState`. The pre-parity lite editor keeps the
 //!   `workflow-form` / `step-up-*` / `step-down-*` keys the workspace-tabs

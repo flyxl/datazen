@@ -136,8 +136,8 @@ pub fn connection_page(state: &AppState, cx: &mut Cx<AppState>) -> El {
             // lands here when no platform text field owns the focus.
             // A focused ER text field receives its own paste before
             // this window fallback. Never lend that fallback to a hidden tab.
-            if state.workflow_yaml_focused() && state.workflow_yaml.focused() {
-                state.workflow_yaml.insert(text);
+            if let Some(yaml) = state.focused_workflow_yaml_mut().filter(|yaml| yaml.focused()) {
+                yaml.insert(text);
             } else if state.active == Section::Workspace
                 && !state.database_row_er_foreground()
                 && !query_selected(state)

@@ -1,4 +1,5 @@
 use super::*;
+use crate::{sql_editor::SqlEditor, views::page_model::WorkflowEditorMode};
 
 #[test]
 fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_through_legacy_save()
@@ -124,12 +125,12 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
     }
     assert_eq!(state.saved_workflow_menu_target("same"), Err(()));
     state.open_workflow_edit_panel(None);
-    state.workflow_draft.id = TextEdit::new("peer-a");
-    state.workflow_draft.name = TextEdit::new("same");
-    state.workflow_draft.connection = Some("default-profile".into());
-    state.workflow_draft.steps[0].sql = TextEdit::new("SELECT 1");
-    state.workflow_draft.steps[0].database = Some("archive".into());
-    state.workflow_draft.variables = expected_variables()
+    state.workflow_draft_mut().id = TextEdit::new("peer-a");
+    state.workflow_draft_mut().name = TextEdit::new("same");
+    state.workflow_draft_mut().connection = Some("default-profile".into());
+    state.workflow_draft_mut().steps[0].sql = TextEdit::new("SELECT 1");
+    state.workflow_draft_mut().steps[0].database = Some("archive".into());
+    state.workflow_draft_mut().variables = expected_variables()
         .into_iter()
         .map(|variable| WorkflowVariableDraft {
             name: TextEdit::new(variable.name),
@@ -140,22 +141,31 @@ fn native_create_keeps_ordered_variables_and_scope_and_never_retries_duplicate_t
         .collect();
 
     state.set_workflow_editor_mode(WorkflowEditorMode::Yaml);
-    assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Yaml);
-    assert_eq!(state.workflow_yaml.doc(), YAML);
-    state.workflow_yaml = SqlEditor::from_doc(BAD_YAML);
+    assert_eq!(
+        state.active_workflow_edit().unwrap().document.mode,
+        WorkflowEditorMode::Yaml,
+    );
+    assert_eq!(state.workflow_yaml().unwrap().doc(), YAML);
+    *state.workflow_yaml_mut().unwrap() = SqlEditor::from_doc(BAD_YAML);
     state.set_workflow_editor_mode(WorkflowEditorMode::Visual);
-    assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Yaml);
-    assert_eq!(state.workflow_yaml.doc(), BAD_YAML);
+    assert_eq!(
+        state.active_workflow_edit().unwrap().document.mode,
+        WorkflowEditorMode::Yaml,
+    );
+    assert_eq!(state.workflow_yaml().unwrap().doc(), BAD_YAML);
     assert_eq!(state.saved_edit_feedback, Some(Err(Error::Invalid)));
 
-    state.workflow_yaml = SqlEditor::from_doc(YAML);
+    *state.workflow_yaml_mut().unwrap() = SqlEditor::from_doc(YAML);
     state.set_workflow_editor_mode(WorkflowEditorMode::Visual);
-    assert_eq!(state.workflow_editor_mode, WorkflowEditorMode::Visual);
+    assert_eq!(
+        state.active_workflow_edit().unwrap().document.mode,
+        WorkflowEditorMode::Visual,
+    );
     assert_eq!(state.saved_edit_feedback, None);
     state.save_workflow_edit_panel();
-    assert!(state.creating_native_workflow());
+    assert!(state.active_workflow_edit().is_some_and(|edit| edit.native_create));
     assert_eq!(state.saved_edit_feedback, Some(Err(Error::DuplicateId)));
-    assert_eq!(state.workflow_draft.id.text, "peer-a");
+    assert_eq!(state.workflow_draft().id.text, "peer-a");
 }
 
 #[test]

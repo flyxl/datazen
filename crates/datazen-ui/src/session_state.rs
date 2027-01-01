@@ -99,7 +99,7 @@ impl AppState {
         }
         if section == Section::Workflows {
             if entering {
-                self.workflow_draft.retire_visual_mount();
+                self.retire_workflow_editor_mount();
             }
             // T145: React's page mount effect (`WorkflowPage.tsx:231-241`) —
             // the real halves run: the workflow list (`loadWorkflows`) and
@@ -138,7 +138,7 @@ impl AppState {
         }
         if self.active == Section::Workflows {
             self.retire_workflow_csv_picker();
-            self.workflow_draft.retire_visual_mount();
+            self.retire_workflow_editor_mount();
         }
         crate::views::navigator_saved_object_filter::retire(self);
         self.cancel_connection_rename();

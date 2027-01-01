@@ -13,9 +13,7 @@
 //! `matches!` sites); this module is the file's own home: the guards as
 //! functions (the parity surface), `panel_execution_result` as the one
 //! definition (the enum method delegates), and `panel_tab_label` with the
-//! labels bag the React signature declares (the page's state-coupled caller
-//! builds the bag from `t()` and passes the edit draft's name — the draft
-//! lives in the app-level slot T070's form contract set, not in the panel).
+//! localized labels bag; the edit label borrows that tab's own draft.
 //!
 //! ## Deliberate deviations
 //!
@@ -26,9 +24,6 @@
 //! })` — the `locale_string` stance the page's clock already took
 //! (`support::formatters::parse_zoned_instant` → local-zone `HH:MM`, anything
 //! unparseable verbatim); the clock moved here with the label it serves.
-//! * The edit panel's draft name — React reads `panel.draft.name`; the Rust
-//!   edit panel keeps its draft in the app-level slot (T070's contract), so
-//!   the name arrives as the `edit_draft_name` parameter the page passes.
 
 use super::page_model::WorkflowPanel;
 use crate::support::formatters::parse_zoned_instant;
@@ -95,26 +90,22 @@ pub fn tab_clock(iso: &str) -> String {
 /// React's `panelTabLabel(panel, labels)` — the ai-create label, the edit
 /// tab's draft-name read (`panel.draft.name || labels.edit` when editing,
 /// `labels.create` otherwise), the run/history names with their clock reads.
-/// The edit draft's name arrives from the caller (the app-level draft slot).
 ///
 /// React's ladder (`isAiCreatePanel` → `isEditPanel` → `isWorkflowRunPanel` →
 /// `isHistoryDetailPanel` → `''`) narrows a disjoint union, so the branch
 /// order is type-level — the match arms carry it.
-pub fn panel_tab_label(
-    panel: &WorkflowPanel,
-    labels: &PanelTabLabels,
-    edit_draft_name: &str,
-) -> String {
+pub fn panel_tab_label(panel: &WorkflowPanel, labels: &PanelTabLabels) -> String {
     match panel {
         WorkflowPanel::AiCreate { .. } => labels.ai_create.clone(),
         // React 65-66: the editing tab reads the draft's name, falling back
         // to the edit label; the create tab is the create label.
         WorkflowPanel::Edit(edit) => {
+            let edit_draft_name = &edit.document.draft.name.text;
             if edit.editing_id.is_some() {
                 if edit_draft_name.is_empty() {
                     labels.edit.clone()
                 } else {
-                    edit_draft_name.to_owned()
+                    edit_draft_name.clone()
                 }
             } else {
                 labels.create.clone()

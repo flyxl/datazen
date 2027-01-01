@@ -1,7 +1,7 @@
 //! Workflow panel guards, execution results and clock labels.
 
 use datazen_ui::views::workflow_page::{
-    WorkflowEditPanel, WorkflowHistoryPanel, WorkflowPanel, WorkflowRunPanel,
+    WorkflowHistoryPanel, WorkflowPanel, WorkflowRunPanel,
 };
 use datazen_ui::views::workflow_panel_guards::{
     is_ai_create_panel, is_edit_panel, is_history_detail_panel, is_workflow_run_panel,
@@ -47,12 +47,9 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         result: None,
         variables: Vec::new(),
     });
-    let edit = WorkflowPanel::Edit(WorkflowEditPanel {
-        id: "edit-1".to_owned(),
-        editing_id: Some("etl".to_owned()),
-        native_create: false,
-        native_edit: None,
-    });
+    let mut state = datazen_ui::AppState::default();
+    state.open_workflow_edit_panel(Some("etl"));
+    let edit = &state.workflow_panels[0];
     let history = WorkflowPanel::History(WorkflowHistoryPanel {
         id: "hist-1".to_owned(),
         history_id: "h-9".to_owned(),
@@ -65,10 +62,10 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
     };
 
     // The four guards, one true arm each.
-    assert!(is_workflow_run_panel(&run) && !is_workflow_run_panel(&edit));
+    assert!(is_workflow_run_panel(&run) && !is_workflow_run_panel(edit));
     assert!(is_history_detail_panel(&history) && !is_history_detail_panel(&run));
-    assert!(is_edit_panel(&edit) && !is_edit_panel(&history));
-    assert!(is_ai_create_panel(&ai_create) && !is_ai_create_panel(&edit));
+    assert!(is_edit_panel(edit) && !is_edit_panel(&history));
+    assert!(is_ai_create_panel(&ai_create) && !is_ai_create_panel(edit));
 
     // panelExecutionResult: the run's answer (null while in flight), the
     // history record; edit and ai-create carry none.
@@ -76,7 +73,7 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
     assert!(panel_execution_result(&run_pending).is_none());
     let read = panel_execution_result(&history).unwrap();
     assert_eq!(read.final_output, "done");
-    assert!(panel_execution_result(&edit).is_none());
+    assert!(panel_execution_result(edit).is_none());
     assert!(panel_execution_result(&ai_create).is_none());
 }
 
@@ -90,25 +87,19 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
     let ai = WorkflowPanel::AiCreate {
         id: "ai-1".to_owned(),
     };
-    assert_eq!(panel_tab_label(&ai, &labels, ""), "AI Create");
+    assert_eq!(panel_tab_label(&ai, &labels), "AI Create");
 
     // The edit arms: the editing tab reads the draft's name, the empty name
     // falls back to the edit label, the create tab is the create label.
-    let editing = WorkflowPanel::Edit(WorkflowEditPanel {
-        id: "edit-1".to_owned(),
-        editing_id: Some("etl".to_owned()),
-        native_create: false,
-        native_edit: None,
-    });
-    assert_eq!(panel_tab_label(&editing, &labels, "nightly"), "nightly");
-    assert_eq!(panel_tab_label(&editing, &labels, ""), "Edit");
-    let creating = WorkflowPanel::Edit(WorkflowEditPanel {
-        id: "edit-2".to_owned(),
-        editing_id: None,
-        native_create: false,
-        native_edit: None,
-    });
-    assert_eq!(panel_tab_label(&creating, &labels, "nightly"), "Create");
+    let mut state = datazen_ui::AppState::default();
+    state.open_workflow_edit_panel(Some("etl"));
+    state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
+    assert_eq!(panel_tab_label(&state.workflow_panels[0], &labels), "nightly");
+    state.workflow_draft_mut().name = rune::TextEdit::new("");
+    assert_eq!(panel_tab_label(&state.workflow_panels[0], &labels), "Edit");
+    state.open_workflow_edit_panel(None);
+    state.workflow_draft_mut().name = rune::TextEdit::new("nightly");
+    assert_eq!(panel_tab_label(&state.workflow_panels[1], &labels), "Create");
 
     // The run/history arms: the name and the clock read.
     let run = WorkflowPanel::Run(WorkflowRunPanel {
@@ -119,7 +110,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         result: None,
         variables: Vec::new(),
     });
-    let label = panel_tab_label(&run, &labels, "");
+    let label = panel_tab_label(&run, &labels);
     assert!(label.starts_with("nightly-etl "), "{label}");
     let clock = label.trim_start_matches("nightly-etl ");
     assert!(
@@ -140,7 +131,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         variables: Vec::new(),
     });
     assert_eq!(
-        panel_tab_label(&run_odd, &labels, ""),
+        panel_tab_label(&run_odd, &labels),
         "nightly-etl not-a-clock"
     );
     assert_eq!(tab_clock("not-a-clock"), "not-a-clock");
@@ -154,7 +145,7 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
         result: result().into(),
     });
     assert_eq!(
-        panel_tab_label(&history, &labels, ""),
+        panel_tab_label(&history, &labels),
         "nightly-etl not-a-clock-either"
     );
 }

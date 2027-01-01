@@ -1,6 +1,7 @@
 //! Workflow list, panel identity and conversions used by the page and the workspace state.
 use std::sync::Arc;
 
+use crate::sql_editor::SqlEditor;
 use crate::views::workflow::step_result_utils::WorkflowExecutionResult;
 use crate::views::workflow::workflow_form::{
     connection_allows_multi_db, WorkflowConnectionOption, WorkflowDraft, WorkflowStepDraft,
@@ -96,8 +97,23 @@ pub struct WorkflowRunPanel {
     pub variables: Vec<(WorkflowVariableItem, TextEdit)>,
 }
 
-/// Identifies the draft snapshot to restore when this tab becomes active.
-#[derive(Clone, Debug)]
+/// One editable document. Its contents belong to the edit tab, not the rail.
+pub(crate) struct WorkflowEditorDocument {
+    pub(crate) draft: WorkflowDraft,
+    pub(crate) yaml: SqlEditor,
+    pub(crate) mode: WorkflowEditorMode,
+}
+
+impl std::fmt::Debug for WorkflowEditorDocument {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkflowEditorDocument")
+            .field("mode", &self.mode)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The persisted target plus this tab's only live document.
+#[derive(Debug)]
 pub struct WorkflowEditPanel {
     pub id: String,
     /// `None` is React's create flow (an unsaved draft).
@@ -105,6 +121,7 @@ pub struct WorkflowEditPanel {
     /// Host-reviewed immutable saved target; absent only for Create or legacy.
     pub native_create: bool,
     pub native_edit: Option<datazen_ui_api::native_workflow_edit::Document>,
+    pub(crate) document: Box<WorkflowEditorDocument>,
 }
 
 /// The history detail panel (React `HistoryDetailPanel`).
@@ -118,7 +135,7 @@ pub struct WorkflowHistoryPanel {
 }
 
 /// One open panel (React `WorkflowPanel`'s tagged union).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub enum WorkflowPanel {
     Run(WorkflowRunPanel),
     Edit(WorkflowEditPanel),
