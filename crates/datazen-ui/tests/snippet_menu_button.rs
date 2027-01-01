@@ -8,22 +8,39 @@ use std::rc::Rc;
 
 use rune::{col, Cx, El, Env, Runtime};
 
+use datazen_ui::components::sql_editor::snippets::builtin_sql_snippets as builtin_snippets;
 use datazen_ui::i18n::t;
 use datazen_ui::views::query::toolbar::snippet_menu_button::{
-    build, builtin_snippets, SnippetAction, SnippetItemVm, SnippetMenuButtonVm,
+    popup, trigger, SnippetChoice, TRIGGER_KEY,
 };
+use datazen_ui_api::Snippet;
 
 const MIN: (f32, f32) = (960.0, 640.0);
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 
+// Test fixture state, not another production menu DTO. The anchored component
+// receives the same actual typed row shape Native reads from its host.
+#[derive(Clone, Default)]
+struct Scenario {
+    open: bool,
+    disabled: bool,
+    user_snippets: Vec<Snippet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RecordedAction {
+    ToggleMenu,
+    Insert { id: String, template: String },
+}
+
 #[derive(Clone)]
 struct Scene {
-    vm: SnippetMenuButtonVm,
-    actions: Rc<RefCell<Vec<SnippetAction>>>,
+    vm: Scenario,
+    actions: Rc<RefCell<Vec<RecordedAction>>>,
     dark: bool,
 }
 
-fn scene(vm: SnippetMenuButtonVm, dark: bool) -> Scene {
+fn scene(vm: Scenario, dark: bool) -> Scene {
     Scene {
         vm,
         actions: Rc::new(RefCell::new(Vec::new())),
@@ -32,27 +49,69 @@ fn scene(vm: SnippetMenuButtonVm, dark: bool) -> Scene {
 }
 
 fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-    let actions = s.actions.clone();
-    let callback = Rc::new(move |state: &mut Scene, action| {
-        match &action {
-            SnippetAction::ToggleMenu => state.vm.open = !state.vm.open,
-            SnippetAction::Insert { .. } => state.vm.open = false,
-        }
-        actions.borrow_mut().push(action);
-    });
-    let mounted = build(&s.vm, Some(callback), s.dark);
-    col().w_full().h_full().child(mounted)
+    let mut root = col().w_full().h_full().child(trigger(
+        s.vm.open,
+        s.vm.disabled,
+        Rc::new(|state: &mut Scene, tx| {
+            state.vm.open = !state.vm.open;
+            state.actions.borrow_mut().push(RecordedAction::ToggleMenu);
+            if state.vm.open {
+                tx.focus("snippet-select-all", tx.by_keys());
+            }
+        }),
+        s.dark,
+    ));
+    if s.vm.open {
+        root = root.child(popup(
+            &s.vm.user_snippets,
+            Rc::new(|state: &mut Scene, _, choice| {
+                let (id, template) = match choice {
+                    SnippetChoice::Builtin(index) => {
+                        let item = &builtin_snippets()[index];
+                        (item.id.clone(), item.template.clone())
+                    }
+                    SnippetChoice::Saved(index) => {
+                        let item = &state.vm.user_snippets[index];
+                        (format!("saved-{index}"), item.sql.clone())
+                    }
+                };
+                state.vm.open = false;
+                state
+                    .actions
+                    .borrow_mut()
+                    .push(RecordedAction::Insert { id, template });
+            }),
+            Rc::new(|state: &mut Scene, tx| {
+                state.vm.open = false;
+                tx.return_focus(TRIGGER_KEY, tx.by_keys());
+            }),
+            s.dark,
+        ));
+    }
+    root
 }
 
 fn runtime(scene: Scene, size: (f32, f32)) -> Runtime<Scene> {
     let dark = scene.dark;
-    let mut rt = Runtime::new(scene, view, size, Env { system_dark: dark, scale: 1.0 });
+    let mut rt = Runtime::new(
+        scene,
+        view,
+        size,
+        Env {
+            system_dark: dark,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+    rt.settle_all();
     rt.frame(0.0);
     rt
 }
 
 fn has_key<S>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().iter().any(|e| e.key.as_deref() == Some(key) && !e.exiting)
+    rt.elements()
+        .iter()
+        .any(|e| e.key.as_deref() == Some(key) && !e.exiting)
 }
 
 fn element<S>(rt: &Runtime<S>, key: &str) -> rune::ElementInfo {
@@ -71,10 +130,14 @@ fn text_of<S>(rt: &Runtime<S>, key: &str) -> String {
 }
 
 fn click<S>(rt: &mut Runtime<S>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out before click"));
+    let (x, y) = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out before click"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0 / 60.0);
+    rt.settle_all();
+    rt.frame(0.0);
 }
 
 fn assert_inside<S>(rt: &Runtime<S>, size: (f32, f32), label: &str) {
@@ -95,7 +158,11 @@ fn builtins_match_the_react_library_exactly() {
     let items = builtin_snippets();
     let expected: [(&str, &str, &str); 7] = [
         ("select-all", "sel*", "query.editor.snippet.selectAll"),
-        ("select-columns", "selc", "query.editor.snippet.selectColumns"),
+        (
+            "select-columns",
+            "selc",
+            "query.editor.snippet.selectColumns",
+        ),
         ("insert", "ins", "query.editor.snippet.insert"),
         ("update", "upd", "query.editor.snippet.update"),
         ("delete", "del", "query.editor.snippet.delete"),
@@ -107,48 +174,69 @@ fn builtins_match_the_react_library_exactly() {
         assert_eq!(item.id, id, "builtin id order");
         assert_eq!(item.prefix, prefix, "builtin shortcut");
         assert_eq!(item.description_key, key, "builtin description key");
-        assert!(item.template.ends_with('}'), "every template ends with a terminal tabstop");
+        assert!(
+            item.template.ends_with('}'),
+            "every template ends with a terminal tabstop"
+        );
     }
-    assert_eq!(items[0].template, "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}");
-    assert_eq!(items[6].template, "SELECT COUNT(1) AS total\nFROM ${1:table_name};${2}");
+    assert_eq!(
+        items[0].template,
+        "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}"
+    );
+    assert_eq!(
+        items[6].template,
+        "SELECT COUNT(1) AS total\nFROM ${1:table_name};${2}"
+    );
 }
 
 #[test]
 fn trigger_keys_and_label_are_exact_and_menu_starts_closed() {
-    let rt = runtime(scene(SnippetMenuButtonVm::default(), true), DESIGN);
-    assert!(has_key(&rt, "snippet-menu-button"));
-    assert!(has_key(&rt, "editor-snippets-button"), "React's tid() is kept");
+    let rt = runtime(scene(Scenario::default(), true), DESIGN);
+    assert!(
+        !has_key(&rt, "query-snippets-popup"),
+        "real anchored popup starts closed"
+    );
+    assert!(
+        has_key(&rt, "editor-snippets-button"),
+        "React's tid() is kept"
+    );
     assert_eq!(
         element(&rt, "editor-snippets-button").label.as_deref(),
         Some(t("query.snippets"))
     );
-    assert!(!has_key(&rt, "snippet-menu"), "the native menu is closed initially");
+    assert!(
+        !has_key(&rt, "snippet-menu"),
+        "the native menu is closed initially"
+    );
 }
 
 #[test]
 fn pressing_the_trigger_emits_toggle_and_opens_all_builtin_items() {
-    let mut rt = runtime(scene(SnippetMenuButtonVm::default(), true), DESIGN);
+    let mut rt = runtime(scene(Scenario::default(), true), DESIGN);
     click(&mut rt, "editor-snippets-button");
-    assert_eq!(*rt.state.actions.borrow(), [SnippetAction::ToggleMenu]);
+    assert_eq!(*rt.state.actions.borrow(), [RecordedAction::ToggleMenu]);
     assert!(has_key(&rt, "snippet-menu"));
     for item in builtin_snippets() {
         let key = format!("snippet-{}", item.id);
         assert!(has_key(&rt, &key), "{key} is mounted");
-        assert_eq!(element(&rt, &key).label.as_deref(), Some(t(&item.description_key)));
+        assert_eq!(
+            element(&rt, &key).label.as_deref(),
+            Some(t(&item.description_key))
+        );
         assert_eq!(text_of(&rt, &format!("{key}-shortcut")), item.prefix);
     }
 }
 
 #[test]
 fn inserting_a_builtin_reports_its_id_and_template_to_the_host() {
-    let mut rt = runtime(scene(SnippetMenuButtonVm::default(), true), DESIGN);
+    let mut rt = runtime(scene(Scenario::default(), true), DESIGN);
     click(&mut rt, "editor-snippets-button");
     click(&mut rt, "snippet-select-all");
     assert_eq!(
         *rt.state.actions.borrow(),
         [
-            SnippetAction::ToggleMenu,
-            SnippetAction::Insert {
+            RecordedAction::ToggleMenu,
+            RecordedAction::Insert {
                 id: "select-all".to_owned(),
                 template: "SELECT *\nFROM ${1:table_name}\nWHERE ${2:condition};${3}".to_owned(),
             },
@@ -159,58 +247,69 @@ fn inserting_a_builtin_reports_its_id_and_template_to_the_host() {
 
 #[test]
 fn user_snippets_append_and_insert_through_the_same_port() {
-    let vm = SnippetMenuButtonVm {
-        user_snippets: vec![SnippetItemVm {
-            id: "mine".to_owned(),
-            prefix: "mine*".to_owned(),
-            description_key: "query.editor.snippet.count".to_owned(),
-            template: "SELECT 1;".to_owned(),
+    let vm = Scenario {
+        user_snippets: vec![Snippet {
+            name: "query.editor.snippet.count".to_owned(),
+            sql: "SELECT '${1:literal}' AS mine;".to_owned(),
+            metadata: None,
         }],
-        ..SnippetMenuButtonVm::default()
+        ..Scenario::default()
     };
     let mut rt = runtime(scene(vm, true), DESIGN);
     click(&mut rt, "editor-snippets-button");
-    assert!(has_key(&rt, "snippet-mine"), "user snippets follow the built-ins");
-    assert_eq!(text_of(&rt, "snippet-mine-shortcut"), "mine*");
-    click(&mut rt, "snippet-mine");
+    assert!(
+        has_key(&rt, "snippet-saved-0"),
+        "actual saved snippets follow the built-ins"
+    );
+    assert_eq!(
+        text_of(&rt, "snippet-saved-0-label"),
+        "query.editor.snippet.count"
+    );
+    assert!(
+        !has_key(&rt, "snippet-saved-0-shortcut"),
+        "saved SQL has no builtin shortcut"
+    );
+    click(&mut rt, "snippet-saved-0");
     assert_eq!(
         rt.state.actions.borrow().last(),
-        Some(&SnippetAction::Insert {
-            id: "mine".to_owned(),
-            template: "SELECT 1;".to_owned(),
+        Some(&RecordedAction::Insert {
+            id: "saved-0".to_owned(),
+            template: "SELECT '${1:literal}' AS mine;".to_owned(),
         })
     );
 }
 
 #[test]
 fn disabled_trigger_is_inert() {
-    let vm = SnippetMenuButtonVm {
+    let vm = Scenario {
         disabled: true,
-        ..SnippetMenuButtonVm::default()
+        ..Scenario::default()
     };
     let mut rt = runtime(scene(vm, true), DESIGN);
-    assert!(!element(&rt, "editor-snippets-button").focusable, "disabled trigger");
+    assert!(
+        !element(&rt, "editor-snippets-button").focusable,
+        "disabled trigger"
+    );
     click(&mut rt, "editor-snippets-button");
-    assert!(rt.state.actions.borrow().is_empty(), "a disabled control emits no action");
+    assert!(
+        rt.state.actions.borrow().is_empty(),
+        "a disabled control emits no action"
+    );
 }
 
 #[test]
 fn geometry_fits_both_sizes_in_both_themes() {
     for size in [MIN, DESIGN] {
         for dark in [true, false] {
-            let mut vm = SnippetMenuButtonVm {
-                icon_only: true,
-                ..SnippetMenuButtonVm::default()
-            };
+            let mut vm = Scenario::default();
             let rt = runtime(scene(vm.clone(), dark), size);
             assert_inside(&rt, size, &format!("closed {size:?} dark={dark}"));
 
             vm.open = true;
-            vm.user_snippets.push(SnippetItemVm {
-                id: "mine".to_owned(),
-                prefix: "mine*".to_owned(),
-                description_key: "query.editor.snippet.count".to_owned(),
-                template: "SELECT 1;".to_owned(),
+            vm.user_snippets.push(Snippet {
+                name: "mine".to_owned(),
+                sql: "SELECT 1;".to_owned(),
+                metadata: None,
             });
             let rt = runtime(scene(vm, dark), size);
             assert_inside(&rt, size, &format!("open {size:?} dark={dark}"));
@@ -225,7 +324,7 @@ fn geometry_fits_both_sizes_in_both_themes() {
 /// exact text is untested by the coder suite.
 #[test]
 fn audit_trigger_tooltip_is_the_snippets_title() {
-    let rt = runtime(scene(SnippetMenuButtonVm::default(), true), DESIGN);
+    let rt = runtime(scene(Scenario::default(), true), DESIGN);
     assert_eq!(
         element(&rt, "editor-snippets-button").help.as_deref(),
         Some(t("query.snippetsTitle")),
@@ -238,10 +337,7 @@ fn audit_trigger_tooltip_is_the_snippets_title() {
 /// the button element even when icon-only.
 #[test]
 fn audit_icon_only_trigger_keeps_the_aria_label() {
-    let vm = SnippetMenuButtonVm {
-        icon_only: true,
-        ..SnippetMenuButtonVm::default()
-    };
+    let vm = Scenario::default();
     let rt = runtime(scene(vm, true), DESIGN);
     assert_eq!(
         element(&rt, "editor-snippets-button").label.as_deref(),
@@ -252,11 +348,11 @@ fn audit_icon_only_trigger_keeps_the_aria_label() {
 
 /// React's menu comes from the app-wide native context menu: a menu whose items
 /// are clickable (`SnippetMenuButton.tsx:38-49`). The port models it as an
-/// inline `role=menu`/`role=menuitem` tree; those roles are the a11y channel and
+/// real anchored `role=menu`/`role=menuitem` tree; those roles are the a11y channel and
 /// were not asserted.
 #[test]
 fn audit_menu_and_items_expose_menu_roles() {
-    let mut rt = runtime(scene(SnippetMenuButtonVm::default(), true), DESIGN);
+    let mut rt = runtime(scene(Scenario::default(), true), DESIGN);
     click(&mut rt, "editor-snippets-button");
     assert_eq!(element(&rt, "snippet-menu").role, "menu");
     for item in builtin_snippets() {
@@ -265,25 +361,25 @@ fn audit_menu_and_items_expose_menu_roles() {
     }
 }
 
-/// With no injected host callback the menu still renders its items, but
-/// pressing one emits nothing (the `if let Some(on_action)` branch in `build`).
+/// The actual popup has a mandatory callback and returns to its exact
+/// opener on dismissal; an unbound, clickable fake menu is not mounted.
 #[test]
-fn audit_no_host_port_renders_items_but_emits_nothing() {
-    // Build directly with no callback — this module's `view()` always wires one.
-    fn no_host_view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
-        build::<Scene>(&s.vm, None, s.dark)
-    }
-    let mut vm = SnippetMenuButtonVm::default();
-    vm.open = true;
-    let scene = scene(vm, true);
-    let dark = scene.dark;
-    let mut rt = Runtime::new(scene, no_host_view, DESIGN, Env { system_dark: dark, scale: 1.0 });
+fn audit_escape_dismisses_the_actual_anchored_popup_without_inserting() {
+    let mut rt = runtime(scene(Scenario::default(), true), DESIGN);
+    click(&mut rt, TRIGGER_KEY);
+    rt.settle_all();
     rt.frame(0.0);
-    assert!(has_key(&rt, "snippet-menu"));
-    assert!(has_key(&rt, "snippet-select-all"));
-    let (x, y) = rt.find("snippet-select-all").unwrap_or_else(|| panic!("item laid out"));
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.actions.borrow().is_empty(), "no host port means no emitted action");
+    assert!(has_key(&rt, "query-snippets-popup"));
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(!has_key(&rt, "query-snippets-popup"));
+    assert_eq!(*rt.state.actions.borrow(), [RecordedAction::ToggleMenu]);
+    assert!(
+        element(&rt, TRIGGER_KEY).focused,
+        "actual opener regains focus"
+    );
 }

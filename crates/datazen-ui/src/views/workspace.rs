@@ -918,9 +918,9 @@ fn query_snippets_panel(state: &AppState, theme: tok::Theme) -> El {
         );
         return panel;
     }
-    for (index, snippet) in snippets.iter().enumerate() {
-        let sql = snippet.sql.clone();
-        let name = snippet.name.clone();
+    for (index, snippet) in snippets.into_iter().enumerate() {
+        let sql = snippet.sql;
+        let name = snippet.name;
         panel = panel.child(
             crate::ui::layout::full_row(format!("query-snippet-{index}"))
                 .h(24.0)

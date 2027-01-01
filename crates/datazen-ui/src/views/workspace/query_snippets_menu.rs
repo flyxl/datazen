@@ -1,19 +1,18 @@
 //! Mount the reusable SnippetMenuButton on the active Native Query toolbar.
-//! The VM is a projection of the existing snippet store, not another store.
+//! The popup and callbacks share one owned snapshot of the existing store.
 
 use std::rc::Rc;
 
-use rune::{col, Align, El, Side, Tx};
+use rune::{El, Tx};
 
 use crate::{
+    components::sql_editor::snippets::builtin_sql_snippets,
     sql_editor::builtin_snippets,
-    views::query::toolbar::snippet_menu_button::{
-        self, SnippetAction, SnippetItemVm, SnippetMenuButtonVm, SnippetMenuPresentation,
-    },
+    views::query::toolbar::snippet_menu_button::{self, SnippetChoice},
     AppState,
 };
 
-pub(super) const TRIGGER: &str = "editor-snippets-button";
+pub(super) const TRIGGER: &str = snippet_menu_button::TRIGGER_KEY;
 const FIRST: &str = "snippet-select-all";
 
 fn toggle(state: &mut AppState, tx: &mut Tx) {
@@ -39,83 +38,55 @@ fn dismiss(state: &mut AppState, tx: &mut Tx) {
 }
 
 pub(super) fn trigger(state: &AppState, dark: bool) -> El {
-    let vm = SnippetMenuButtonVm {
-        open: state.query_snippet_menu_owner().is_some(),
-        icon_only: true,
-        disabled: state.snippet_edit_owner().is_none(),
-        ..Default::default()
-    };
     snippet_menu_button::trigger(
-        &vm,
-        TRIGGER,
-        Some(Rc::new(|state: &mut AppState, tx, action| {
-            if action == SnippetAction::ToggleMenu {
-                toggle(state, tx);
-            }
-        })),
+        state.query_snippet_menu_owner().is_some(),
+        state.snippet_edit_owner().is_none(),
+        Rc::new(toggle),
         dark,
     )
 }
 
-fn saved_id(index: usize) -> String {
-    format!("saved-{index}")
+fn saved_still_current(
+    item: &datazen_ui_api::Snippet,
+    current: impl FnOnce() -> Vec<datazen_ui_api::Snippet>,
+) -> bool {
+    !item.sql.is_empty()
+        && current()
+            .iter()
+            .any(|row| row.name == item.name && row.sql == item.sql)
 }
 
 pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(owner) = state.query_snippet_menu_owner() else {
         return;
     };
-    let saved = state.host_snippets();
-    let vm = SnippetMenuButtonVm {
-        open: true,
-        icon_only: true,
-        user_snippets: saved
-            .iter()
-            .enumerate()
-            .map(|(index, snippet)| SnippetItemVm {
-                id: saved_id(index),
-                description_key: String::new(), // the adapter supplies the literal name
-                prefix: String::new(),          // native storage has no prefix
-                template: snippet.sql.clone(),
-            })
-            .collect(),
-        ..Default::default()
-    };
-    let saved_index = |id: &str| {
-        id.strip_prefix("saved-")
-            .and_then(|i| i.parse::<usize>().ok())
-    };
-    let labels = saved
-        .iter()
-        .map(|item| item.name.clone())
-        .collect::<Vec<_>>();
-    let menu = snippet_menu_button::menu(
-        &vm,
-        |id| saved_index(id).and_then(|i| labels.get(i).cloned()),
-        SnippetMenuPresentation::AnchoredPopup,
-        Some(Rc::new(move |state: &mut AppState, tx, action| {
-            let SnippetAction::Insert { id, template } = action else {
-                return;
-            };
+    let saved = Rc::new(state.host_snippets());
+    let authorized = Rc::clone(&saved);
+    layer.push(snippet_menu_button::popup(
+        &saved,
+        Rc::new(move |state: &mut AppState, tx, choice| {
             if state.query_snippet_menu_owner() != Some(owner) {
                 return;
             }
-            if let Some(index) = saved_index(&id) {
-                let Some(item) = saved.get(index) else {
-                    return;
-                };
-                if template.is_empty()
-                    || !state
-                        .host_snippets()
-                        .iter()
-                        .any(|current| current.name == item.name && current.sql == template)
-                {
-                    return;
+            match choice {
+                SnippetChoice::Saved(index) => {
+                    let Some(item) = authorized.get(index) else {
+                        return;
+                    };
+                    if !saved_still_current(item, || state.host_snippets()) {
+                        return;
+                    }
+                    // Never parse saved SQL as a snippet template.
+                    state.insert_snippet_sql(&item.sql);
                 }
-                // Never parse saved SQL as a snippet template.
-                state.insert_snippet_sql(&template);
-            } else if !builtin_snippets::insert(&mut state.sql, &template) {
-                return;
+                SnippetChoice::Builtin(index) => {
+                    let Some(item) = builtin_sql_snippets().get(index) else {
+                        return;
+                    };
+                    if !builtin_snippets::insert(&mut state.sql, &item.template) {
+                        return;
+                    }
+                }
             }
 
             state.set_query_snippet_menu_owner(None);
@@ -123,22 +94,51 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             state.results.focused = false;
             tx.instant();
             tx.focus(crate::sql_editor::QUERY_EDITOR, false);
-        })),
+        }),
+        Rc::new(dismiss),
         dark,
-    );
-    let colors = &crate::ui::kit::kit(dark).c;
-    layer.push(
-        col()
-            .key("query-snippets-popup")
-            .w(240.0)
-            .min_h(0.0)
-            .max_h(352.0)
-            .fill(colors.bg_base)
-            .border(1.0, colors.border_base)
-            .radius(8.0)
-            .anchored_fit(TRIGGER, Side::Bottom, Align::Start, 0.0)
-            .focus_return(TRIGGER)
-            .modal_tx(true, dismiss)
-            .child(menu),
-    );
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::saved_still_current;
+    use datazen_ui_api::{Snippet, SnippetMetadata};
+
+    #[test]
+    fn saved_menu_action_needs_the_same_original_name_and_sql_not_the_old_index() {
+        let original = Snippet {
+            name: "mine".into(),
+            sql: "SELECT '${1:literal} 中文'".into(),
+            metadata: None,
+        };
+        let other = Snippet {
+            name: "other".into(),
+            ..original.clone()
+        };
+        let changed = Snippet {
+            sql: "SELECT 2".into(),
+            ..original.clone()
+        };
+        let metadata_only = Snippet {
+            metadata: Some(SnippetMetadata {
+                id: "id".into(),
+                description: "desc".into(),
+            }),
+            ..original.clone()
+        };
+        assert!(saved_still_current(&original, || vec![
+            other.clone(),
+            metadata_only
+        ]));
+        assert!(!saved_still_current(&original, || vec![other, changed]));
+        assert!(!saved_still_current(&original, Vec::new));
+        let empty = Snippet {
+            sql: String::new(),
+            ..original
+        };
+        assert!(!saved_still_current(&empty, || panic!(
+            "empty SQL never reopens the current store"
+        )));
+    }
 }
