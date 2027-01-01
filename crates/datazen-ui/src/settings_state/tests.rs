@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn shell_preferences_without_projection_keep_distinct_legacy_fallbacks() {
+    use datazen_ui_api::BuiltinLanguage;
+
+    let mut state = AppState::default();
+    assert!(state.desktop.read_ui_shell_appearance().is_none());
+    state
+        .workspace
+        .write_setting(Setting::BuiltinLanguage {
+            locale: BuiltinLanguage::English,
+        })
+        .unwrap();
+    state
+        .workspace
+        .write_setting(Setting::ThemeMode { mode: "light".into() })
+        .unwrap();
+    state.system_dark.set(true);
+    assert_eq!(state.builtin_language(), BuiltinLanguage::English);
+    assert_eq!(state.theme_mode(), ThemeMode::System);
+    assert!(state.dark_theme());
+}
+
+#[test]
 fn the_backend_sets_match_the_react_tables() {
     // The 12-section page in order.
     let all = all_settings_sections();

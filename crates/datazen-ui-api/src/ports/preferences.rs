@@ -1,6 +1,21 @@
 use super::*;
 
+/// The scalar preferences used while rendering the application shell. Theme
+/// packs, editor settings and persisted layout entries stay on their own paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShellAppearance {
+    pub language: BuiltinLanguage,
+    pub theme: crate::types::ThemePreferenceMode,
+}
+
 pub trait PreferencesPort {
+    /// Project the current authoritative settings without I/O, allocating a
+    /// complete setting list or caching a second copy. Adapters unable to
+    /// answer preserve the legacy `read_ui_settings` path by returning `None`.
+    fn read_ui_shell_appearance(&self) -> Option<ShellAppearance> {
+        None
+    }
+
     desktop_fallback! {
         None;
         /// Advertise only when the qualified read and paint path is implemented.

@@ -266,7 +266,10 @@ impl AppState {
 
     /// A missing or unsupported stored locale keeps the pre-migration UI language.
     pub fn builtin_language(&self) -> datazen_ui_api::BuiltinLanguage {
-        stored_builtin_language(&self.ui_settings())
+        self.desktop
+            .read_ui_shell_appearance()
+            .map(|appearance| appearance.language)
+            .unwrap_or_else(|| stored_builtin_language(&self.ui_settings()))
     }
 
     pub(crate) fn save_builtin_language(&mut self, code: &str) {
@@ -441,7 +444,10 @@ impl AppState {
         // Like the old `dark_theme`, a memory-workspace fallback is not a
         // persisted appearance choice: only the real desktop adapter decides
         // light/dark/system. A host that failed to answer is System.
-        stored_theme_mode(&self.desktop.read_ui_settings().unwrap_or_default())
+        self.desktop
+            .read_ui_shell_appearance()
+            .map(|appearance| appearance.theme)
+            .unwrap_or_else(|| stored_theme_mode(&self.desktop.read_ui_settings().unwrap_or_default()))
     }
 
     /// The active appearance: the persisted mode resolved to dark/light, or

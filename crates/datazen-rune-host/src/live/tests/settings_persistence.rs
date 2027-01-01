@@ -1,5 +1,73 @@
 use super::*;
 
+#[test]
+fn shell_appearance_projects_current_cache_without_writing_or_replacing_defaults() {
+    use datazen_ui_api::{
+        ports::ShellAppearance, types::ThemePreferenceMode, BuiltinLanguage, Setting,
+    };
+    use serde_json::json;
+
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let initial = br#"{"ui":{"language":"en","themeMode":"light","themeDark":true,"layout":{"sidebar":240}},"unrelated":7}"#;
+    std::fs::write(&path, initial).unwrap();
+    let repository = Arc::new(
+        FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap(),
+    );
+    let mut live = LiveAdapter::with_data_dir(repository.clone(), profile.path());
+    let expected = |language, theme| Some(ShellAppearance { language, theme });
+    assert_eq!(
+        live.read_ui_shell_appearance(),
+        expected(BuiltinLanguage::English, ThemePreferenceMode::Light),
+    );
+    assert!(live.read_ui_settings().unwrap().contains(&Setting::Layout {
+        key: "sidebar".into(),
+        value: 240,
+    }));
+    assert_eq!(std::fs::read(&path).unwrap(), initial);
+
+    // Read the committed value from the same cache on the very next call.
+    live.write_ui_setting(Setting::BuiltinLanguage {
+        locale: BuiltinLanguage::SimplifiedChinese,
+    })
+    .unwrap();
+    live.write_ui_setting(Setting::ThemeMode {
+        mode: "system".into(),
+    })
+    .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(stored["unrelated"], 7);
+    assert_eq!(stored["ui"]["layout"]["sidebar"], 240);
+    let new = expected(
+        BuiltinLanguage::SimplifiedChinese,
+        ThemePreferenceMode::System,
+    );
+    assert_eq!(live.read_ui_shell_appearance(), new);
+    assert_eq!(
+        LiveAdapter::with_data_dir(repository, profile.path()).read_ui_shell_appearance(),
+        new,
+    );
+
+    for (document, projection) in [
+        (json!({}), None),
+        (json!({"ui": false}), None),
+        (json!({"ui": {}}), new),
+        (
+            json!({"ui": {"language": "unsupported", "themeMode": "unknown", "themeDark": true}}),
+            expected(BuiltinLanguage::SimplifiedChinese, ThemePreferenceMode::Dark),
+        ),
+        (
+            json!({"ui": {"language": "en", "themeMode": 7, "themeDark": false}}),
+            expected(BuiltinLanguage::English, ThemePreferenceMode::Light),
+        ),
+    ] {
+        *live.settings_document.lock().unwrap() = document;
+        assert_eq!(live.read_ui_shell_appearance(), projection);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_custom_locale_restores_verified_install_without_replacing_builtin() {

@@ -1,4 +1,17 @@
 use super::*;
+use datazen_ui_api::{ports::ShellAppearance, types::ThemePreferenceMode, BuiltinLanguage};
+
+fn shell_appearance_fields(
+    ui: &serde_json::Map<String, serde_json::Value>,
+) -> (Option<&str>, Option<bool>, Option<BuiltinLanguage>) {
+    (
+        ui.get("themeMode").and_then(serde_json::Value::as_str),
+        ui.get("themeDark").and_then(serde_json::Value::as_bool),
+        ui.get("language")
+            .and_then(serde_json::Value::as_str)
+            .and_then(BuiltinLanguage::from_code),
+    )
+}
 
 impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
     #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -100,6 +113,23 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         )
     }
 
+    fn read_ui_shell_appearance(&self) -> Option<ShellAppearance> {
+        let document = self.settings_document.lock().ok()?;
+        // A missing or malformed `ui` object keeps the existing legacy read
+        // and language fallback. A present (even empty) object is authoritative.
+        let (mode, dark, language) = shell_appearance_fields(document.get("ui")?.as_object()?);
+        Some(ShellAppearance {
+            language: language.unwrap_or_default(),
+            theme: mode
+                .and_then(ThemePreferenceMode::from_wire)
+                .unwrap_or(match dark {
+                    Some(true) => ThemePreferenceMode::Dark,
+                    Some(false) => ThemePreferenceMode::Light,
+                    None => ThemePreferenceMode::System,
+                }),
+        })
+    }
+
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
         // The cached document answers. Absent keys are simply absent settings.
         let document = self.settings_document.lock().expect("the settings lock");
@@ -156,12 +186,13 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
                 Ok(settings)
             };
         };
-        if let Some(mode) = ui.get("themeMode").and_then(|value| value.as_str()) {
+        let (mode, dark, language) = shell_appearance_fields(ui);
+        if let Some(mode) = mode {
             settings.push(datazen_ui_api::Setting::ThemeMode {
                 mode: mode.to_owned(),
             });
         }
-        if let Some(dark) = ui.get("themeDark").and_then(|value| value.as_bool()) {
+        if let Some(dark) = dark {
             settings.push(datazen_ui_api::Setting::Theme { dark });
         }
         if let Some(pack_id) = ui.get("themePackId") {
@@ -169,11 +200,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
                 pack_id: pack_id.as_str().map(str::to_owned),
             });
         }
-        if let Some(locale) = ui
-            .get("language")
-            .and_then(|value| value.as_str())
-            .and_then(datazen_ui_api::BuiltinLanguage::from_code)
-        {
+        if let Some(locale) = language {
             settings.push(datazen_ui_api::Setting::BuiltinLanguage { locale });
         }
         if let Some(rows) = ui.get("tablePageSize").and_then(|value| value.as_u64()) {
