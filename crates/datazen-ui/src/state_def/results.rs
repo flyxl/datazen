@@ -8,7 +8,12 @@ use crate::components::chart::{
 };
 use crate::data_grid::DataGrid;
 use crate::types::{ResultView, Section};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
+
+use datazen_ui_api::{StepExecutionResult, WorkflowExecutionResult};
 
 #[derive(Debug, Default)]
 pub(crate) struct ChartState {
@@ -58,29 +63,54 @@ impl ChartState {
     }
 }
 
-#[derive(PartialEq, Eq, Clone)]
-pub(crate) struct WorkflowChartOwner {
-    pub(crate) panel: Option<String>,
-    pub(crate) step: String,
+/// The rendered Workflow step's exact report. A picker is not an additional
+/// report owner, and a replacement cannot reuse the same allocation identity.
+#[derive(Clone)]
+pub(crate) struct WorkflowStepSource {
+    panel: String,
+    report: Weak<WorkflowExecutionResult>,
+    ordinal: usize,
+    view: ResultView,
 }
 
-impl WorkflowChartOwner {
-    pub(crate) fn is_current(&self, state: &AppState) -> bool {
-        state.active == Section::Workflows
-            && state.workflow_active_panel == self.panel
-            && state.workflow_step_chart.contains(&self.step)
-            && state
-                .active_workflow_panel()
-                .and_then(|panel| panel.execution_result())
-                .zip(state.workflow_active_step)
-                .and_then(|(result, index)| result.steps.get(index))
-                .is_some_and(|step| step.step_id == self.step)
+impl WorkflowStepSource {
+    fn active(
+        state: &AppState,
+        view: ResultView,
+    ) -> Option<(&str, &Arc<WorkflowExecutionResult>, usize, &StepExecutionResult)> {
+        if state.active != Section::Workflows {
+            return None;
+        }
+        let panel = state.active_workflow_panel()?;
+        let report = panel.execution_report()?;
+        let ordinal = state.workflow_active_step?;
+        let step = report.steps.get(ordinal)?;
+        let showing_chart = state.workflow_step_chart.contains(&step.step_id);
+        (showing_chart == (view == ResultView::Chart)).then_some((panel.id(), report, ordinal, step))
+    }
+
+    pub(crate) fn capture(state: &AppState, view: ResultView) -> Option<Self> {
+        let (panel, report, ordinal, _) = Self::active(state, view)?;
+        Some(Self {
+            panel: panel.to_owned(),
+            report: Arc::downgrade(report),
+            ordinal,
+            view,
+        })
+    }
+
+    pub(crate) fn resolve<'a>(&self, state: &'a AppState) -> Option<&'a StepExecutionResult> {
+        let (panel, report, ordinal, step) = Self::active(state, self.view)?;
+        (panel == self.panel
+            && ordinal == self.ordinal
+            && std::ptr::eq(self.report.as_ptr(), Arc::as_ptr(report)))
+            .then_some(step)
     }
 }
 
 pub(crate) struct WorkflowChartExport {
     pub(crate) id: u64,
-    pub(crate) owner: WorkflowChartOwner,
+    pub(crate) owner: WorkflowStepSource,
     pub(crate) status: ChartExportStatus,
 }
 

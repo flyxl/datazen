@@ -325,7 +325,10 @@ fn published_export_ignores_replies_before_confirmation_and_after_completion() {
 #[test]
 fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     use crate::components::chart::native_export::ChartExportStatus as Status;
-    use crate::state_def::{WorkflowChartExport, WorkflowChartOwner};
+    use crate::state_def::{WorkflowChartExport, WorkflowStepSource};
+    use crate::types::{ResultView, Section};
+    use crate::views::workflow_page::{WorkflowHistoryPanel, WorkflowPanel};
+    use datazen_ui_api::{StepExecutionResult, StepStatus, WorkflowExecutionResult};
     use datazen_ui_api::NativeChartExportOwner::{Query, Workflow};
     let mut state = AppState::default();
     let editor = state.open_query_tab("Chart").unwrap();
@@ -344,12 +347,37 @@ fn chart_receipts_match_the_export_kind_and_only_finish_a_pending_save() {
     state.results.selected_mut().unwrap().chart.export = Some(Status::Saving);
     state.open_query_tab("Second").unwrap();
     let workflow = u64::from(id);
+    state.workflow_panels.push(WorkflowPanel::History(WorkflowHistoryPanel {
+        id: "chart".into(),
+        history_id: "report".into(),
+        workflow_name: "Chart".into(),
+        created_at: String::new(),
+        result: WorkflowExecutionResult {
+            success: true,
+            final_output: String::new(),
+            steps: vec![StepExecutionResult {
+                step_id: "abc".into(),
+                step_type: "query".into(),
+                status: StepStatus::Success,
+                result: None,
+                execution_time_ms: 0,
+                error: None,
+                connection_name: None,
+                sql_executed: None,
+            }],
+            total_time_ms: 0,
+            error: None,
+        }
+        .into(),
+    }));
+    state.active = Section::Workflows;
+    state.workflow_active_panel = Some("chart".into());
+    state.workflow_active_step = Some(0);
+    state.workflow_step_chart.insert("abc".into());
+    let source = WorkflowStepSource::capture(&state, ResultView::Chart).unwrap();
     state.workflow_chart_image_export = Some(WorkflowChartExport {
         id: workflow,
-        owner: WorkflowChartOwner {
-            panel: None,
-            step: "abc".into(),
-        },
+        owner: source,
         status: Status::Saving,
     });
     state.deliver_host_job(saved(Query(id)));

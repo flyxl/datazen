@@ -2,7 +2,7 @@
 import json
 
 from offline import key
-from scenarios import fixture, query_steps, tap, visible
+from scenarios import fixture, query_steps, tap, type_text, visible
 from workflow import saved_workflow_key
 
 
@@ -107,3 +107,70 @@ class ChartFullscreenJourney:
         self.assertEqual(svg.read_bytes(), svg_content)
         self.assertEqual(workflows.read_bytes(), original)
         self.assertEqual(self.db.read_bytes(), db_before)
+
+    def test_old_chart_chooser_must_not_export_after_same_step_is_run_again(self):
+        self._prepare_chart_fixture()
+        (self.root / "settings.json").write_text(
+            '{"ui":{"language":"en","themeMode":"light"}}', encoding="utf-8")
+        workflows = self.root / "workflows.json"
+        history = self.root / "workflow-run-history.json"
+        ident = "chart-replaced-report"
+        name = "Chart with one stable step"
+        columns = ("SELECT CASE WHEN {{phase}}=1 THEN 'old-' ELSE 'new-' END "
+                   "|| customer_name AS customer, id AS metric FROM customers ORDER BY id")
+        document = (
+            f"id: {ident}\nname: {name}\ndescription: ''\n"
+            "variables:\n  - name: phase\n    type: number\n    description: Report revision\n"
+            "    required: true\n    default: 1\n"
+            "steps:\n  - type: query\n    id: stable-step\n"
+            f"    sql: >-\n      {columns}\n"
+        )
+        workflows.write_text(json.dumps([{
+            "id": ident, "name": name, "description": "", "visibility": "user",
+            "definitionYaml": document, "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+        }]), encoding="utf-8")
+        original = workflows.read_bytes()
+        db_before = self.db.read_bytes()
+        stale = self.root / "retired.svg"
+        fresh = self.root / "fresh.svg"
+        shown = self.replay([
+            tap(.5, "conn-open-e2e-sqlite"), tap(3, "rail-workflows"),
+            tap(4.5, saved_workflow_key(ident)), tap(6, "workflow-execute-button"),
+            tap(9.7, "workflow-view-chart"), tap(10.8, "chart-type-pie"),
+            tap(12.0, "chart-export-button"), tap(12.8, "chart-export-item1"),
+            tap(13.75, "workflow-variable-phase"), key(14.05, "a", cmd=True),
+            type_text(14.35, "2"), tap(15.2, "workflow-execute-button"),
+            tap(19, "workflow-view-chart"),
+            {"t": 20.1, "type": "file-dialog", "path": str(stale)},
+            tap(22.0, "chart-export-button"), tap(23.0, "chart-export-item1"),
+            {"t": 24.1, "type": "file-dialog", "path": str(fresh)},
+        ], until=26.8, size="1440x900", theme="light", fps=20, timeout=85)
+        self.expect_rendered(shown, key="chart-export-saved")
+        self.expect_rendered(shown, key="input", text="2", within="workflow-variable-phase")
+        self.expect_rendered(shown, text="new-fixture-ada", within="chart-view")
+        runs = json.loads(history.read_bytes())
+        self.assertEqual(len(runs), 2)
+        self.assertTrue(all(row["workflowId"] == ident and row["result"]["success"]
+                            for row in runs))
+        self.assertTrue(all(row["variables"] == {} for row in runs),
+                        "raw operator variables remain omitted from history")
+        sources = [row["result"]["steps"][0] for row in runs]
+        self.assertTrue(all(row["stepId"] == "stable-step" for row in sources))
+        self.assertCountEqual([row["sqlExecuted"] for row in sources],
+                              [columns.replace("{{phase}}", v) for v in ("1", "2")])
+        self.assertEqual(workflows.read_bytes(), original)
+        self.assertEqual(self.db.read_bytes(), db_before)
+        fresh_bytes = fresh.read_bytes()
+        self.assertIn(b"<svg", fresh_bytes)
+        self.assertIn(b"new-fixture-ada", fresh_bytes)
+        self.assertNotIn(b"old-fixture-ada", fresh_bytes)
+        if stale.is_file():
+            retired_bytes = stale.read_bytes()
+            self.assertIn(b"<svg", retired_bytes)
+            self.assertIn(b"old-fixture-ada", retired_bytes)
+            self.assertNotIn(b"new-fixture-ada", retired_bytes)
+            if self.artifacts:
+                (self.artifacts / "retired-witness.svg").write_bytes(retired_bytes)
+        self.assertFalse(stale.exists(),
+                         "answering a chooser from a replaced report wrote its retired SVG")

@@ -36,7 +36,7 @@ pub use query_results::QueryResultSession;
 use crate::components::chart::renderers::RendererCache;
 pub(crate) use results::{
     ChartState, NativeExplainState, NativeQueryExportStatus, WorkflowChartExport,
-    WorkflowChartOwner,
+    WorkflowStepSource,
 };
 pub use results::{FkBreadcrumb, QueryResultTab, StructureState, WidgetBarsState};
 

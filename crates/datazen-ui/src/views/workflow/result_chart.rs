@@ -20,29 +20,34 @@ use crate::{
 use super::step_result_utils::{StepExecutionResult, StepRows};
 
 use crate::components::chart::renderers::NativeChartRenderers;
-use crate::state_def::{WorkflowChartExport, WorkflowChartOwner};
+use crate::state_def::{WorkflowChartExport, WorkflowStepSource};
+use crate::types::ResultView;
 
 fn begin_export(
     state: &mut AppState,
     tx: &mut Tx,
-    owner: WorkflowChartOwner,
+    owner: &WorkflowStepSource,
     format: ExportFormat,
-    svg: Option<String>,
+    image: impl FnOnce() -> Option<String>,
 ) {
-    if !owner.is_current(state)
-        || state
-            .workflow_chart_image_export
-            .as_ref()
-            .is_some_and(|export| export.status.busy())
+    if state
+        .workflow_chart_image_export
+        .as_ref()
+        .is_some_and(|export| export.status.busy())
     {
         return;
     }
-    state.workflow_chart_export_open.remove(&owner.step);
+    let Some(step) = owner.resolve(state) else {
+        return;
+    };
+    let step_id = step.step_id.clone();
+    state.workflow_chart_export_open.remove(&step_id);
+    let svg = image();
     state.workflow_chart_export_id = state.workflow_chart_export_id.wrapping_add(1);
     let id = state.workflow_chart_export_id;
     state.workflow_chart_image_export = Some(WorkflowChartExport {
         id,
-        owner,
+        owner: owner.clone(),
         status: ChartExportStatus::prepared(&svg),
     });
     let Some(svg) = svg else { return };
@@ -54,7 +59,7 @@ fn begin_export(
             }) else {
                 return;
             };
-            if export.owner.is_current(state) {
+            if export.owner.resolve(state).is_some() {
                 state.workflow_chart_image_export = settle(
                     state.desktop.as_mut(),
                     NativeChartExportOwner::Workflow(id),
@@ -90,15 +95,13 @@ pub(super) fn mount(
     let expanded = state.workflow_chart_expanded.contains(&step_id);
     let split = state.workflow_chart_split.contains(&step_id);
     let export_open = state.workflow_chart_export_open.contains(&step_id);
-    let owner = WorkflowChartOwner {
-        panel: state.workflow_active_panel.clone(),
-        step: step_id.clone(),
-    };
+    let owner = WorkflowStepSource::capture(state, ResultView::Chart);
     let export = state.workflow_chart_image_export.as_ref();
-    let can_export =
-        !config.y_axes.is_empty() && !export.is_some_and(|export| export.status.busy());
+    let can_export = owner.is_some()
+        && !config.y_axes.is_empty()
+        && !export.is_some_and(|export| export.status.busy());
     let status = export
-        .filter(|export| export.owner == owner)
+        .filter(|export| export.owner.resolve(state).is_some())
         .map(|export| &export.status);
     let image = snapshot(&engines, &plot.result, &config, split, expanded, dark);
     let axes = Rc::new(RefCell::new(Vec::new()));
@@ -175,10 +178,11 @@ pub(super) fn mount(
             state.workflow_chart_export_open.remove(&step_id);
         });
     }
-    view = view.on_export_tx(move |state, tx, format| {
-        let svg = image();
-        begin_export(state, tx, owner.clone(), format, svg);
-    });
+    if let Some(owner) = owner {
+        view = view.on_export_tx(move |state, tx, format| {
+            begin_export(state, tx, &owner, format, &image);
+        });
+    }
     {
         let step_id = step.step_id.clone();
         view = view.on_data_point_click(move |state, _index| {

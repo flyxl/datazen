@@ -3177,12 +3177,14 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     let old_report = run.result.as_ref().unwrap();
     assert_eq!(
         Arc::strong_count(old_report),
-        2,
-        "the chooser shares this same report allocation"
+        1,
+        "the chooser must not prolong the report's lifetime"
     );
+    let retired_report = Arc::downgrade(old_report);
     let mut replacement = (**old_report).clone();
     replacement.steps[0] = step("one", "changed same ID");
     run.result = Some(replacement.into());
+    assert!(retired_report.upgrade().is_none(), "replacement released the retired report");
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
     assert!(

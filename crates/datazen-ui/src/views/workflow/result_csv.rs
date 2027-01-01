@@ -2,21 +2,14 @@
 use crate::ui::prelude::*;
 use datazen_ui_api::{AdapterJob, WorkflowCsvTable};
 use rune::FileDialogOptions;
-use std::sync::Arc;
-
-use super::super::step_result_utils::{
-    step_row_layout, StepExecutionResult, StepRows, WorkflowExecutionResult,
+use super::super::step_result_utils::{step_row_layout, StepExecutionResult, StepRows};
+use crate::{
+    i18n::t,
+    state_def::{AppState, WorkflowStepSource},
+    types::{ResultView, Section},
 };
-use crate::{i18n::t, state_def::AppState, types::Section};
 
 const INPUT_LIMIT: usize = 16 * 1024 * 1024;
-
-#[derive(PartialEq, Eq)]
-struct Owner {
-    panel: String,
-    step_index: usize,
-    step_id: String,
-}
 
 // File-picker callbacks and worker deliveries run outside the active view's
 // language scope. Keep semantic status here and translate when it is rendered.
@@ -48,32 +41,8 @@ impl Feedback {
 pub(crate) struct WorkflowCsvState {
     sequence: u64,
     picking: Option<u64>,
-    saving: Option<u64>,
+    saving: Option<(u64, WorkflowStepSource)>,
     feedback: Option<Feedback>,
-}
-
-fn current(
-    state: &AppState,
-) -> Option<(Owner, &Arc<WorkflowExecutionResult>, &StepExecutionResult)> {
-    if state.active != Section::Workflows {
-        return None;
-    }
-    let panel = state.active_workflow_panel()?;
-    let step_index = state.workflow_active_step?;
-    let report = panel.execution_report()?;
-    let step = report.steps.get(step_index)?;
-    if state.workflow_step_chart.contains(&step.step_id) {
-        return None;
-    }
-    Some((
-        Owner {
-            panel: panel.id().to_owned(),
-            step_index,
-            step_id: step.step_id.clone(),
-        },
-        report,
-        step,
-    ))
 }
 
 fn validate_rows(step: &StepExecutionResult) -> Result<(), Feedback> {
@@ -129,8 +98,7 @@ fn materialize(rows: StepRows<'_>) -> WorkflowCsvTable {
 
 pub(super) fn button(state: &AppState, k: &Kit) -> Option<El> {
     let busy = state.workflow_csv.picking.is_some() || state.workflow_csv.saving.is_some();
-    current(state)
-        .map(|(owner, ..)| owner)
+    WorkflowStepSource::capture(state, ResultView::Table)
         .filter(|_| state.desktop.supports_workflow_csv())
         .map(|owner| {
             let button = button::small(format!("{} CSV", t("export.export")), ButtonVariant::Ghost)
@@ -153,25 +121,19 @@ pub(super) fn status(state: &AppState, k: &Kit) -> Option<El> {
     })
 }
 
-fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
+fn begin(state: &mut AppState, tx: &mut Tx, owner: &WorkflowStepSource) {
     if state.workflow_csv.picking.is_some()
         || state.workflow_csv.saving.is_some()
         || !state.desktop.supports_workflow_csv()
     {
         return;
     }
-    let Some((current_owner, report, step)) = current(state) else {
-        return;
-    };
-    if &current_owner != owner {
-        return;
-    }
+    let Some(step) = owner.resolve(state) else { return };
     if let Err(error) = validate_rows(step) {
         state.workflow_csv.feedback = Some(error);
         return;
     }
-    // Hold the already validated, immutable report, not a duplicate export table.
-    let source = Arc::clone(report);
+    let owner = owner.clone();
     let Some(id) = state.workflow_csv.sequence.checked_add(1) else {
         return;
     };
@@ -189,12 +151,7 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
             return;
         }
         state.workflow_csv.picking = None;
-        let Some((owner, report, step)) = current(state) else {
-            return;
-        };
-        if owner != current_owner || !Arc::ptr_eq(report, &source) {
-            return;
-        }
+        let Some(step) = owner.resolve(state) else { return };
 
         match answer {
             Ok(Some(destination)) => {
@@ -207,7 +164,7 @@ fn begin(state: &mut AppState, tx: &mut Tx, owner: &Owner) {
                     destination,
                 }) {
                     // The user-confirmed picker answer is the commit point.
-                    state.workflow_csv.saving = Some(id);
+                    state.workflow_csv.saving = Some((id, owner));
                     state.workflow_csv.feedback = Some(Feedback::Saving);
                 } else {
                     state.workflow_csv.feedback = Some(Feedback::WorkerUnavailable);
@@ -236,12 +193,11 @@ impl AppState {
     }
 
     pub(crate) fn finish_workflow_csv(&mut self, export_id: u64, result: Result<(), String>) {
-        if self.workflow_csv.saving != Some(export_id) {
+        let Some((_, owner)) = self.workflow_csv.saving.take_if(|(id, _)| *id == export_id) else {
             return;
-        }
-        self.workflow_csv.saving = None;
-        if self.workflow_csv.feedback.is_some() && current(self).is_some() {
-            self.workflow_csv.feedback = Some(match result {
+        };
+        if self.workflow_csv.feedback.is_some() {
+            self.workflow_csv.feedback = owner.resolve(self).map(|_| match result {
                 Ok(()) => Feedback::Saved,
                 Err(error) => Feedback::HostError(error),
             });
