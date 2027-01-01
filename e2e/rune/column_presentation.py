@@ -1,6 +1,7 @@
 """Native headless journeys for the shared column-presentation dialog."""
 
 from contextlib import closing
+import csv
 import json
 import os
 import sqlite3
@@ -300,3 +301,66 @@ class ColumnPresentationJourneys:
         self.assertEqual(final["valuePresentation"].get("columnOverrides", {}), {})
         self.assertEqual(final["ui"], initial["ui"])
         self.assertEqual(final["columnPresentationFixture"], initial["columnPresentationFixture"])
+
+    def _raw_presentation_fixture(self):
+        for name in ("HOME", "TMPDIR"):
+            home = self.root / name
+            home.mkdir(mode=0o700)
+            self.env[name] = str(home)
+        settings, _ = self._column_presentation_fixture()
+        profiles = json.loads(self.store.read_text())
+        profiles["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profiles))
+        return settings, settings.read_bytes(), self.db.read_bytes()
+
+    def _assert_presented_raw_witness(self, tree):
+        self.expect_rendered(tree, key="cell-0-2")
+        labels = cell_texts(tree, "cell-0-2")
+        self.assertTrue(labels, "the actual timestamp cell has a visible label")
+        self.assertNotIn(RAW_TIMESTAMP, labels, "the actual visible label is formatted, not raw")
+
+    def test_native_column_presentation_copy_paste_preserves_raw_timestamp(self):
+        settings, original, db = self._raw_presentation_fixture()
+        # No injected clipboard text: only real native Copy and keyboard Paste.
+        actions = [*OPEN, {"t":5.3,"type":"secondary-click","key":"cell-0-2"},
+                   tap(5.95,"table-cell-context-item0"), tap(7.0,"conn-toolbar-new-query"),
+                   tap(8.0,"sql-editor-scroll"), key(8.3,"a",cmd=True), key(8.6,"v",cmd=True)]
+        pasted = self.replay(actions, until=10.1, size="1440x900", theme="light", checkpoints=(4.9, 5.8))
+        displayed = json.loads((self.root / "tree.0.json").read_bytes())
+        menu = json.loads((self.root / "tree.1.json").read_bytes())
+        if self.artifacts:
+            for name, i in (("copy-formatted", 0), ("copy-menu", 1)):
+                (self.artifacts / f"{self._testMethodName}-{name}.tree.json").write_bytes(
+                    (self.root / f"tree.{i}.json").read_bytes(),
+                )
+        self._assert_presented_raw_witness(displayed)
+        self.expect_rendered(menu, text="Copy", within="table-cell-context-menu")
+        self.expect_rendered(pasted, text=RAW_TIMESTAMP, within="sql-editor-scroll")
+        self.assertFalse((self.root / "query-history.json").exists(), "Copy and Paste do not execute SQL")
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertEqual(self.db.read_bytes(), db)
+
+    def test_native_column_presentation_csv_export_preserves_raw_timestamp(self):
+        settings, original, db = self._raw_presentation_fixture()
+        route = [*OPEN, {"t":5.2,"type":"secondary-click","key":"tree-table-customers"}]
+        menu = self.replay(route, until=6.0, size="1440x900", theme="light")
+        self._assert_presented_raw_witness(menu)
+        export_items = [n["key"] for n in menu["elements"]
+                        if (n.get("key") or "").startswith("navigator-table-structure-item")
+                        and visible(menu, text="Export Data", within=n["key"])]
+        self.assertEqual(len(export_items), 1)
+        path = self.root / "presented-source.csv"
+        steps = [*route, tap(6.2, export_items[0]),
+                 tap(8.8,"content-view-export-dialog-confirm"),
+                 {"t":9.6,"type":"file-dialog","path":str(path)}]
+        exported = self.replay(steps, until=12.0, size="1440x900", theme="light")
+        self.expect_rendered(exported, key="content-view-export-dialog-success")
+        self.assertTrue(path.is_file(), "real Native export creates the file")
+        with path.open(newline="", encoding="utf-8") as file:
+            rows = list(csv.reader(file))
+        self.assertEqual(rows, [["id", "customer_name", "joined_on"],
+                               ["1", "fixture-ada", RAW_TIMESTAMP], ["2", "fixture-lin", ""]])
+        if self.artifacts:
+            (self.artifacts / f"{self._testMethodName}.csv").write_bytes(path.read_bytes())
+        self.assertEqual(settings.read_bytes(), original)
+        self.assertEqual(self.db.read_bytes(), db)
