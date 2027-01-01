@@ -500,7 +500,7 @@ impl SessionBackend for ServerDriverExecBackend {
     ) -> Result<ResourceExecution, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
         let binding = resource.session_binding()?;
-        let mut input = request.command.input.clone();
+        let mut input = request.command.input;
         let read_only_query = match input
             .as_object_mut()
             .filter(|_| request.command.command == "query")
@@ -518,14 +518,14 @@ impl SessionBackend for ServerDriverExecBackend {
             request.command.command.as_str(),
             "query" | "execute" | "query_stream" | "explain"
         ) {
-            if let Some(params) = input.get("params").cloned() {
+            if let Some(params) = input.get("params") {
                 let sql = input
                     .get("sql")
                     .and_then(serde_json::Value::as_str)
                     .ok_or_else(|| {
                         rc::ProviderError::HostRejected("SQL input unavailable".into())
                     })?;
-                let bound_sql = datazen::execution::domain::sql_guard::apply_params(sql, &params)
+                let bound_sql = datazen::execution::domain::sql_guard::apply_params(sql, params)
                     .map_err(rc::ProviderError::HostRejected)?;
                 if let Some(object) = input.as_object_mut() {
                     object.insert("sql".into(), serde_json::Value::String(bound_sql));
@@ -571,7 +571,7 @@ impl SessionBackend for ServerDriverExecBackend {
             id: request.execution_id.clone(),
             publisher,
         };
-        let call = dr::CommandCall::new(request.command.command.clone(), input);
+        let call = dr::CommandCall::new(request.command.command, input);
         let bound_catalog = call.command == "list_catalog" && binding.catalog_scope.is_some();
         let result = if bound_catalog {
             self.publish_bound_catalog(&resource, &call, &sink)
