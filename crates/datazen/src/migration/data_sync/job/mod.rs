@@ -16,10 +16,10 @@ pub mod host;
 pub mod runtime_host;
 
 pub use artifact::{ChangeBlock, ChangeSetArtifact, ColumnMeta, RelationIdentity, TableMeta};
-pub use body::{apply_payload, prepare_payload, ApplySpec, PrepareSpec};
+pub use body::{ApplySpec, PrepareSpec, apply_payload, prepare_payload};
 pub use handler::DataSyncHandler;
 pub use host::{DataSyncHost, EndpointSession, KeysetPageSource, TargetExecutor, TransactionScope};
 pub use runtime_host::{
-    CommitFaultHook, DriverKeysetPageSource, DriverTargetExecutor, FailureSink,
-    HostConnectionConfigs, RecordingDataSyncHost, RuntimeDataSyncHost, SyncArtifactStore,
+    DriverKeysetPageSource, DriverTargetExecutor, FailureSink, HostConnectionConfigs,
+    RecordingDataSyncHost, RuntimeDataSyncHost, SyncArtifactStore,
 };

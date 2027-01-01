@@ -10,7 +10,7 @@ use clap::{Args, Parser, Subcommand};
     about = "Read-only DataZen database access for agents and scripts"
 )]
 pub struct Cli {
-    /// Override the DataZen app data directory (defaults to the desktop app's).
+    /// Override the DataZen app data directory (defaults to the native app's).
     #[arg(long, global = true, env = "DATAZEN_DATA_DIR")]
     pub data_dir: Option<PathBuf>,
 
@@ -32,8 +32,6 @@ pub enum Command {
     Query(QueryArgs),
     /// Show a connection plus its table context.
     Context(ContextArgs),
-    /// Open a saved connection in the DataZen desktop app.
-    Open(OpenArgs),
     /// Install the official DataZen Agent Skill.
     Agent(AgentArgs),
 }
@@ -101,17 +99,6 @@ pub struct ContextArgs {
     pub limit: usize,
     #[arg(long, default_value = "30", value_parser = parse_timeout)]
     pub timeout: Duration,
-    #[command(flatten)]
-    pub output: OutputArgs,
-}
-
-#[derive(Debug, Args)]
-pub struct OpenArgs {
-    /// Connection id or unique display name.
-    pub connection: String,
-    /// SQL to preload in a new query panel after the connection is ready.
-    #[arg(long, value_name = "SQL")]
-    pub query: Option<String>,
     #[command(flatten)]
     pub output: OutputArgs,
 }

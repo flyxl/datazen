@@ -140,7 +140,7 @@ Workflow 用 YAML 描述数据库操作：查询、驱动命令、AI 步骤、�
 ![Workflow 编辑器](site/assets/screenshots/04-workflow.png)
 ![跨库 Workflow](site/assets/screenshots/12-workflow-crossdb.png)
 
-Workflow 可以从 UI、AI 侧边栏、MCP 启动，也可以由 AI 生成——还有间隔调度器负责定时备份与自动化任务。GUI、Tauri IPC 与 MCP 共用同一套执行 runtime，无论从哪里启动，行为完全一致。
+Workflow 可以从原生 UI、浏览器、AI 侧边栏或 MCP 启动，也可以由 AI 生成——还有间隔调度器负责定时备份与自动化任务。各入口共用同一套执行 runtime，无论从哪里启动，行为完全一致。
 
 ### 真正的 Redis 工作台
 
@@ -264,33 +264,30 @@ English、简体中文、繁體中文、日本語、한국어、Deutsch、Españ
 | 平台 | 安装包 |
 |---|---|
 | macOS Apple Silicon / Intel | `.dmg` |
-| Windows | NSIS `.exe` / 便携 `.zip` |
-| Linux x86_64 | `.deb` / `.rpm` / `.AppImage` |
+| Windows | `.zip` |
+| Linux x86_64 | `.deb` |
 
 DataZen 免费，无需账号。
 
-**macOS Gatekeeper：** 若提示应用已损坏或来自未识别开发者，执行 `xattr -cr /Applications/DataZen.app` 清除隔离，或右键 → 打开。详见 [packaging.md](docs/development/packaging.md)。
+**macOS Gatekeeper：** 若提示应用已损坏或来自未识别开发者，执行 `xattr -cr /Applications/DataZen.app` 清除隔离，或右键 → 打开。详见 [building-native.md](docs/development/rune-migration/building-native.md)。
 
 ## 从源码构建
 
-前置条件：Node **24**、pnpm **11**、Rust **stable**（CI 验证过的工具链），以及 [Tauri v2 系统依赖](https://v2.tauri.app/start/prerequisites/)。
+原生应用需要 Rust **stable** 和 [building-native.md](docs/development/rune-migration/building-native.md) 所列平台依赖；可选 Web 壳需要 Node **24** 与 pnpm **11**。
 
 ```bash
 pnpm install
-pnpm tauri:dev --drivers=basic
+pnpm dev
 ```
 
-按需构建发行包：
+构建原生应用或 Web 壳：
 
 ```bash
-pnpm tauri:build:community --drivers=basic     # 四个核心驱动
-pnpm tauri:build:community --drivers=all       # 全部已注册的 path 驱动
-pnpm tauri:build:community --drivers=postgres,mongodb
+cargo build --release -p datazen-rune-host
+pnpm build
 ```
 
-源码构建编译的是 DataZen 的开源版编辑器；官方发布的安装包自带上文所述的完整编辑器体验。完整开发流程见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [CI 与测试矩阵](docs/development/ci-test-matrix.md)，驱动选择细节见 [optional-drivers.md](docs/development/optional-drivers.md)。
-
-另有独立的纯原生界面二进制——`cargo build --release -p datazen-rune-host` 产出 `datazen-native`：共享 Rune 界面直连真用例与真驱动，不依赖 Tauri。它是进行中的并行界面（本期 sqlite 全功能），用法、配置目录、驱动矩阵与剩余差距见 [native-host.md](docs/development/rune-migration/native-host.md)。
+桌面发行版使用 Rune 界面与 Rust 原生宿主构建 `datazen-native`；Web 壳仍可用于浏览器部署。开发与平台细节见 [CONTRIBUTING.md](CONTRIBUTING.md)、[building-native.md](docs/development/rune-migration/building-native.md) 和 [native-host.md](docs/development/rune-migration/native-host.md)。
 
 ## 文档
 

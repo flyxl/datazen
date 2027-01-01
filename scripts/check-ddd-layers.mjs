@@ -9,7 +9,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODULES = 'datazen';
 const MIN_WORKSPACE_MEMBERS = 20;
 const FORBIDDEN_MODULES = new Set([
-  'datazen_desktop',
+  'datazen_rune_host',
+  'datazen_server',
   'datazen-runtime',
   'datazen-application',
   'datazen-platform-api',

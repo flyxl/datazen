@@ -48,8 +48,7 @@
     <div id="root" class="h-full min-h-0"></div>
     <script>
       // Safety watchdog: ensure splash is never permanently stuck if module
-      // load fails (same guarantee as packages/desktop/index.html, minus the
-      // Tauri show-handshake — the browser owns the window here).
+      // load fails.
       setTimeout(function () {
         var splash = document.getElementById('splash');
         if (splash && !splash.classList.contains('hide')) {

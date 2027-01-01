@@ -40,7 +40,7 @@ describe('run-unit-driver-set command plan', () => {
   it('regenerates codegen for the requested set before running vitest', () => {
     const commands = flatten(planDriverSetCommands({ drivers: 'all' }));
     expect(commands[0]).toContain('resolve-drivers.mjs');
-    expect(commands[0]).toContain('--codegen-only');
+    expect(commands[0]).not.toContain('--codegen-only');
     expect(commands[0]).toContain('--drivers=all');
     expect(commands.at(-1)).toContain('vitest.mjs run');
   });
@@ -70,7 +70,7 @@ describe('run-unit-driver-set command plan', () => {
     expect(entry?.args).toHaveLength(1);
   });
 
-  it('uses --codegen-only so Cargo.toml is never touched (no stash/restore needed)', () => {
+  it('generates only the frontend registry and does not restore removed host files', () => {
     for (const command of flatten(planDriverSetCommands({ drivers: 'all' }))) {
       expect(command).not.toContain('driver-file-stash');
       expect(command).not.toContain('--edition');

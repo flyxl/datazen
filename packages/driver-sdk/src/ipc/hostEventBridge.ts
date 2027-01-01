@@ -1,17 +1,11 @@
 /**
- * Host event bridge (form-split F4, R8 retirement).
- *
- * Driver UI panels must not import the host runtime (`@tauri-apps/api/event`)
- * — that import is the R8 boundary violation this bridge exists to remove.
- * Pushed driver events (`redis-pubsub-message`, …) are **host broadcasts**:
- * the desktop host emits them to every window, which is exactly the rail the
- * app's `EventChannel` port owns (F2 absorbed `crossWindowBus` into it).
+ * Host event bridge for driver panels. Pushed driver events such as Redis
+ * Pub/Sub messages are host broadcasts delivered through the platform event port.
  *
  * The app assembly binds the implementation:
  *
  * ```ts
- * bindHostEventListener((event, handler) =>
- *   requirePlatform().events.listenCrossWindow(event, handler));
+ * bindHostEventListener((event, handler) => platform.events.listenCrossWindow(event, handler));
  * ```
  *
  * Unbound (unit tests, a future web form) the listener is a no-op returning

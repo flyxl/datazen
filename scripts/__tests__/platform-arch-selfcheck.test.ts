@@ -57,7 +57,7 @@ describe('violationMentions', () => {
     // every mutation, and the suite would be a machine for manufacturing
     // green.
     const notAViolation = [
-      '[check-platform-arch] ADVISORY F-01?  datazen (src-tauri/Cargo.toml) declares tauri-plugin-webdriver in [dependencies].',
+      '[check-platform-arch] ADVISORY F-01?  datazen-server (crates/datazen-server/Cargo.toml) declares tauri-plugin-webdriver in [dependencies].',
       '[check-platform-arch] ok F-01: datazen-driver-redis',
     ].join('\n');
     expect(violationMentions(notAViolation, 'F-01', 'datazen')).toBe(false);

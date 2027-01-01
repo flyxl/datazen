@@ -64,7 +64,7 @@ const METADATA_MAX_BUFFER = 128 * 1024 * 1024;
  * A path ending in `/*` matches any directory strictly beneath it.
  */
 export const LAYERS = Object.freeze([
-  { id: 'host', path: 'crates/datazen-desktop', kind: 'rust' },
+  { id: 'host', path: 'crates/datazen-rune-host', kind: 'rust' },
   // The CLI is a second assembly root: it wires the same shared connection and
   // execution ports without Tauri, so it belongs to the host layer rather than
   // inventing a layer that no boundary rule covers.

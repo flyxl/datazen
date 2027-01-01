@@ -1,8 +1,6 @@
 //! Encrypted local-memory persistence for the Native Settings management UI.
-//!
-//! The Native host has its own application-data root, separate from Tauri's
-//! AppDb. Memory rows therefore live beside Native AI profiles and use the
-//! same profile key. The UI contract remains the shared `AiMemory*` API.
+//! Memory rows live beside Native AI profiles and use the same profile key.
+//! The UI contract remains the shared `AiMemory*` API.
 
 use std::{
     fs::{self, File, OpenOptions},

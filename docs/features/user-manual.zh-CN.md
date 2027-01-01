@@ -226,7 +226,6 @@ datazen doctor --json                         # 体检
 datazen connections --json                    # 列连接（不输出凭据）
 datazen context prod-pg --database app --json # 给 LLM 的紧凑 Schema 快照
 datazen query prod-pg "SELECT ..." --limit 100 --json
-datazen open prod-pg --query "SELECT 1" --json # 唤起桌面打开查询
 datazen agent setup                           # 安装官方 Agent Skill
 ```
 

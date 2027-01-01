@@ -1,54 +1,6 @@
 /**
- * Web assembly root (WR-E1) — the web form's counterpart of
- * `packages/desktop/src/shell/desktop/assembly.ts`.
- *
- * Runs before the first React paint: binds the all-throw web backend
- * transport (WR-E2's HTTP/SSE `WebClient` replaces it and nothing above),
- * injects `PlatformServices` into the backend-client registry, configures
- * the platform ports with the web halves and binds the driver-UI host-event
- * rail. Semantics follow `packages/frontend/src/platform/web/stub.ts`
- * (`assembleWebPlatformStub`), the compile-time same-shape proof this
- * assembly realizes in production.
- *
- * Why this is NOT passed to `startSharedApp` as `configureHost`: the shared
- * bootstrap invokes `configureHost` only under `IS_DESKTOP_BUILD` — a
- * compile-time constant that folds to `false` in this build (no
- * `TAURI_ENV_*` envPrefix here), so the call site is dead code in a web
- * bundle. The web entry therefore runs the assembly itself, before
- * `startSharedApp()` — same ordering contract (ports bound before the
- * settings preload / first paint).
- *
- * Differences from the desktop assembly, all by form:
- * - no backend: the transport throws `CapabilityUnsupported` on every call
- *   (an explicit gap, never a silent empty answer — §13 / §7.4);
- * - `hostSettings` binds the inert port (the F4 web shape; the kernel save
- *   is the whole write);
- * - `capabilities` binds the static `WEB_CAPABILITIES` table (no updater,
- *   build-constant version source — consumers branch on the table, never on
- *   a probe);
- * - no `registerWindowChrome`: the browser ships its own chrome; the shared
- *   slot's default (null) is the documented web form (`windowChrome.ts`);
- * - `tablesExporter` binds the shared Blob half (`createBlobTablesExporter`)
- *   over a paged `getTableData` reader (WR-E3): the same export request the
- *   desktop answers with the Rust-streaming dialog writer assembles here into
- *   CSV pages and downloads through the anchor half (`downloadBlob`);
- * - WR-E4: the static table drives the assembly's downgrades — `updater: false`
- *   binds **nothing** (no updater slot exists here; the desktop-only item is
- *   structurally absent, `WEB_CAPABILITY_BINDINGS` is the auditable record)
- *   and `versionSource: 'build-constant'` resolves the build constant. The
- *   decision is compile-time table → selector; there is no form probe;
- * - WR-F1: the AI trio (`WebAiRequestHost` / `McpToolBroker` /
- *   SecretProvider, `./ai/webAiAssembly`) assembles over the same
- *   `WebClient` transport; named gaps surface as `CapabilityUnsupported`;
- * - WR-F6: the backup/restore pair (`createWebBackupTransfer`,
- *   `./backupTransfer`) rides the same facade's artifact half — export lands
- *   the payload in the server artifact library through the §6.5 uploads
- *   envelope, restore reads it back through the three §6.5 read modes, and
- *   the browser Blob halves (anchor save / FileReader import) stay local.
- * - WR-F4: the wapp asset service swaps the `datazen://` custom scheme for
- *   the `/wapps/{id}/…` real-origin static convention — the web resolver is
- *   bound here (single-source CSP `WAPP_ASSET_CSP`; the postMessage bridge
- *   protocol itself is unchanged).
+ * Web assembly root. Bind the HTTP backend, platform services, browser event
+ * channel, and Wapp asset resolver before mounting the shared React app.
  */
 
 import { bindHostEventListener } from '@datazen/driver-sdk';

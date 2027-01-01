@@ -55,7 +55,7 @@ mkdir -p \
 install -m 755 "$BIN" "$STAGE/usr/bin/datazen-native"
 install -m 644 packaging/native/datazen-native.desktop \
   "$STAGE/usr/share/applications/datazen-native.desktop"
-install -m 644 crates/datazen-desktop/icons/128x128.png \
+install -m 644 packaging/native/icons/datazen.png \
   "$STAGE/usr/share/icons/hicolor/128x128/apps/datazen-native.png"
 
 cat > "$STAGE/DEBIAN/control" <<CONTROL
@@ -70,8 +70,7 @@ Description: DataZen native desktop host (Rune UI)
  The DataZen database workspace as a pure native binary: the shared
  Rune interface over real use cases — sqlite connections, table
  browsing and editing, query execution, sync/compare/transfer,
- workflows and dashboards. The React/Tauri desktop stays a separate
- package.
+ workflows and dashboards. The browser client remains available separately.
 CONTROL
 
 dpkg-deb --build --root-owner-group "$STAGE" "$OUT"

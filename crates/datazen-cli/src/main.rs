@@ -1,7 +1,6 @@
 mod app_data;
 mod cli;
 mod commands;
-mod desktop_launch;
 mod error;
 mod output;
 mod platform_vault;
@@ -41,7 +40,6 @@ fn command_wants_json(command: &Command) -> bool {
         Command::Schema(args) => args.output.json,
         Command::Query(args) => args.output.json,
         Command::Context(args) => args.output.json,
-        Command::Open(args) => args.output.json,
         Command::Agent(args) => match &args.action {
             cli::AgentAction::Setup(output) => output.json,
         },

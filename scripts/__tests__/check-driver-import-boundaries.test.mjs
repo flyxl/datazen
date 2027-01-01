@@ -40,15 +40,15 @@ function run(files, opts = {}) {
 
 // Depth bookkeeping (all fixtures are host climbs from these directories; the
 // host is two trees since the F6 split — the shared packages/frontend/src and
-// the app packages/desktop/src). R1-family fixtures climb into the APP tree: R1
+// the app packages/web/src). R1-family fixtures climb into the APP tree: R1
 // adjudicates both, while R5 (F6-c3) only guards the shared package, so each
 // rule keeps a fixture surface of its own:
-//   crates/drivers/redis/ui              → ../../../../packages/desktop/src/…
-//   crates/drivers/redis/ui/__tests__    → ../../../../../packages/desktop/src/…
+//   crates/drivers/redis/ui              → ../../../../packages/web/src/…
+//   crates/drivers/redis/ui/__tests__    → ../../../../../packages/web/src/…
 const DRIVER_UI = 'crates/drivers/redis/ui/ValuePanel.tsx';
-const DRIVER_UI_HOST_CLIMB = '../../../../packages/desktop/src/hooks/useI18n';
+const DRIVER_UI_HOST_CLIMB = '../../../../packages/web/src/hooks/useI18n';
 const DRIVER_TEST = 'crates/drivers/redis/ui/__tests__/valuePanel.test.tsx';
-const DRIVER_TEST_HOST_CLIMB = '../../../../../packages/desktop/src/stores/settingsStore';
+const DRIVER_TEST_HOST_CLIMB = '../../../../../packages/web/src/stores/settingsStore';
 
 describe('scanCode (specifier extraction)', () => {
   it('collects single-quoted, double-quoted and static template literals with lines', () => {
@@ -103,7 +103,7 @@ describe('resolveSpecifier', () => {
       'crates/drivers/redis/shared/meta',
     );
     expect(resolveSpecifier(DRIVER_UI, DRIVER_UI_HOST_CLIMB)).toBe(
-      'packages/desktop/src/hooks/useI18n',
+      'packages/web/src/hooks/useI18n',
     );
     expect(
       resolveSpecifier(
@@ -136,7 +136,7 @@ describe('R1 · drivers must not reference host src/', () => {
     });
     expect(result.code).toBe(1);
     expect(result.err).toContain(`R1 ${DRIVER_UI}:2`);
-    expect(result.err).toContain('resolves to host packages/desktop/src/hooks/useI18n');
+    expect(result.err).toContain('resolves to host packages/web/src/hooks/useI18n');
     expect(result.err).toContain(`import { useI18n } from '${DRIVER_UI_HOST_CLIMB}'`);
     expect(result.err).toContain('§2.1.2');
   });
@@ -146,7 +146,7 @@ describe('R1 · drivers must not reference host src/', () => {
       [DRIVER_TEST]:
         `import { describe, it, vi } from 'vitest';\n` +
         `vi.mock('${DRIVER_TEST_HOST_CLIMB}');\n` +
-        `vi.doMock('../../../../../packages/desktop/src/hooks/useI18n', () => ({}));\n`,
+        `vi.doMock('../../../../../packages/web/src/hooks/useI18n', () => ({}));\n`,
     });
     expect(result.code).toBe(1);
     expect(result.err).toContain(`${DRIVER_TEST}:2`);
@@ -159,9 +159,9 @@ describe('R1 · drivers must not reference host src/', () => {
     const file = 'crates/drivers/mongodb/ui/a.ts';
     const result = run({
       [file]: [
-        "export { cn } from '../../../../packages/desktop/src/lib/cn';",
-        "const lazy = () => import('../../../../packages/desktop/src/types');",
-        "const legacy = require('../../../../packages/desktop/src/stores/panelStore');",
+        "export { cn } from '../../../../packages/web/src/lib/cn';",
+        "const lazy = () => import('../../../../packages/web/src/types');",
+        "const legacy = require('../../../../packages/web/src/stores/panelStore');",
       ].join('\n'),
     });
     expect(result.code).toBe(1);
@@ -282,7 +282,7 @@ describe('tracking-scope classification (BUG-008)', () => {
     'packages/pro-extensions/sql-editor-pro/src/locales/__tests__/locales.test.ts';
   /** One R1 (external clone), one R2 (staged Pro EP) and one R3 (tracked host). */
   const MIXED_TREE = {
-    [SUPERSET_FILE]: "import { useI18n } from '../../../../packages/desktop/src/hooks/useI18n';\n",
+    [SUPERSET_FILE]: "import { useI18n } from '../../../../packages/web/src/hooks/useI18n';\n",
     [EP_TEST_FILE]: "import { setLocale } from '@datazen/ui';\nsetLocale('en');\n",
     'packages/frontend/src/test/driverUiSetup.ts':
       "import '../../../../crates/drivers/redis/ui/shared/meta';\n",
@@ -493,8 +493,8 @@ describe('R4 · the shared design system must stay host-free and runtime-free', 
     },
     {
       what: 'a relative climb into the host app tree',
-      body: "import { useSettingsStore } from '../../../packages/desktop/src/stores/settingsStore';\nexport const s = useSettingsStore;\n",
-      reason: 'reaches into the host packages/desktop/src/stores/settingsStore',
+      body: "import { useSettingsStore } from '../../../packages/web/src/stores/settingsStore';\nexport const s = useSettingsStore;\n",
+      reason: 'reaches into the host packages/web/src/stores/settingsStore',
     },
     {
       what: 'a bare import of a sibling DataZen package',
@@ -598,7 +598,7 @@ describe('R5 · the shared frontend package is consumable only by apps', () => {
 
   it('does not adjudicate apps/* — the legal consumers', () => {
     const result = run({
-      'packages/desktop/src/main.tsx':
+      'packages/web/src/main.tsx':
         "import { App } from '@datazen/frontend/src/App';\nimport { env } from '@datazen/frontend';\nexport const m = [App, env];\n",
     });
     expect(result.code).toBe(0);

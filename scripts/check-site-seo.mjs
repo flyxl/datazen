@@ -5,7 +5,7 @@ import path from 'node:path';
 const ROOT = path.resolve('site');
 const ORIGIN = 'https://flyxl.github.io/datazen';
 const PAGES = [
-  'packages/desktop/index.html',
+  'index.html',
   'features.html',
   'ai.html',
   'charts.html',
@@ -53,8 +53,8 @@ for (const file of PAGES) {
   const en = normalizeLinks(read(enRel));
   const zh = normalizeLinks(read(zhRel));
 
-  const enCanon = file === 'packages/desktop/index.html' ? `${ORIGIN}/` : `${ORIGIN}/${file}`;
-  const zhCanon = file === 'packages/desktop/index.html' ? `${ORIGIN}/zh/` : `${ORIGIN}/zh/${file}`;
+  const enCanon = file === 'index.html' ? `${ORIGIN}/` : `${ORIGIN}/${file}`;
+  const zhCanon = file === 'index.html' ? `${ORIGIN}/zh/` : `${ORIGIN}/zh/${file}`;
 
   if (en) {
     mustInclude(en, enRel, 'lang="en"');
@@ -95,10 +95,10 @@ for (const file of PAGES) {
   }
 }
 
-const enIndex = read('packages/desktop/index.html');
+const enIndex = read('index.html');
 const zhIndex = read('zh/index.html');
-mustInclude(enIndex, 'packages/desktop/index.html', 'application/ld+json');
-mustInclude(enIndex, 'packages/desktop/index.html', 'SoftwareApplication');
+mustInclude(enIndex, 'index.html', 'application/ld+json');
+mustInclude(enIndex, 'index.html', 'SoftwareApplication');
 mustInclude(zhIndex, 'zh/index.html', 'application/ld+json');
 mustInclude(zhIndex, 'zh/index.html', 'SoftwareApplication');
 
@@ -108,8 +108,8 @@ mustInclude(robots, 'robots.txt', `Sitemap: ${ORIGIN}/sitemap.xml`);
 const sitemap = read('sitemap.xml');
 if (sitemap) {
   for (const file of PAGES) {
-    const enUrl = file === 'packages/desktop/index.html' ? `${ORIGIN}/` : `${ORIGIN}/${file}`;
-    const zhUrl = file === 'packages/desktop/index.html' ? `${ORIGIN}/zh/` : `${ORIGIN}/zh/${file}`;
+    const enUrl = file === 'index.html' ? `${ORIGIN}/` : `${ORIGIN}/${file}`;
+    const zhUrl = file === 'index.html' ? `${ORIGIN}/zh/` : `${ORIGIN}/zh/${file}`;
     mustInclude(sitemap, 'sitemap.xml', enUrl);
     mustInclude(sitemap, 'sitemap.xml', zhUrl);
   }

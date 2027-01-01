@@ -28,7 +28,7 @@ test -x "$BIN" || { echo "missing executable $BIN" >&2; exit 1; }
 APP_NAME="${APP_NAME:-DataZen Native}"
 BUNDLE_ID="${BUNDLE_ID:-com.tbeasy.datazen.native}"
 DMG_FORMAT="${DMG_FORMAT:-UDBZ}"
-ICON="crates/datazen-desktop/icons/icon.icns"
+ICON="packaging/native/icons/datazen.icns"
 test -f "$ICON" || { echo "missing icon $ICON" >&2; exit 1; }
 
 VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)"

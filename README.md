@@ -140,7 +140,7 @@ Workflows describe database operations in YAML: queries, driver commands, AI ste
 ![Workflow editor](site/assets/screenshots/04-workflow.png)
 ![Cross-database workflow](site/assets/screenshots/12-workflow-crossdb.png)
 
-A workflow can be started from the UI, the AI sidebar, MCP, or generated with AI — and an interval scheduler runs timed backups and automations for you. The GUI, Tauri IPC, and MCP all share one execution runtime, so a workflow behaves identically however you start it.
+A workflow can be started from the native UI, browser app, AI sidebar, or MCP — and an interval scheduler runs timed backups and automations for you. These entry points share one execution runtime, so a workflow behaves identically however you start it.
 
 ### A real Redis workbench
 
@@ -264,33 +264,30 @@ Get the platform-matched installer from **[Download DataZen](https://flyxl.githu
 | Platform | Package |
 |---|---|
 | macOS Apple Silicon / Intel | `.dmg` |
-| Windows | NSIS `.exe` / portable `.zip` |
-| Linux x86_64 | `.deb` / `.rpm` / `.AppImage` |
+| Windows | `.zip` |
+| Linux x86_64 | `.deb` |
 
 DataZen is free and does not require an account.
 
-**macOS Gatekeeper:** if the app is blocked as damaged or from an unidentified developer, clear quarantine with `xattr -cr /Applications/DataZen.app`, or right-click → Open once. See [packaging.md](docs/development/packaging.md) for details.
+**macOS Gatekeeper:** if the app is blocked as damaged or from an unidentified developer, clear quarantine with `xattr -cr /Applications/DataZen.app`, or right-click → Open once. See [building-native.md](docs/development/rune-migration/building-native.md) for packaging details.
 
 ## Build from source
 
-Prerequisites: Node **24**, pnpm **11**, and Rust **stable** (the CI-tested toolchain), plus the [Tauri v2 system dependencies](https://v2.tauri.app/start/prerequisites/).
+The native app requires Rust **stable** and the platform libraries listed in [building-native.md](docs/development/rune-migration/building-native.md). The optional Web shell requires Node **24** and pnpm **11**.
 
 ```bash
 pnpm install
-pnpm tauri:dev --drivers=basic
+pnpm dev
 ```
 
-Build a distributable with the drivers you want:
+Build the native app or Web shell:
 
 ```bash
-pnpm tauri:build:community --drivers=basic     # the four core drivers
-pnpm tauri:build:community --drivers=all       # every registered path driver
-pnpm tauri:build:community --drivers=postgres,mongodb
+cargo build --release -p datazen-rune-host
+pnpm build
 ```
 
-A source build compiles DataZen's open-source editor; the published installers ship with the complete editor experience described above. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [CI & test matrix](docs/development/ci-test-matrix.md) for the full development workflow, and [optional-drivers.md](docs/development/optional-drivers.md) for driver selection details.
-
-A separate native UI binary is also available — `cargo build --release -p datazen-rune-host` produces `datazen-native`, the shared Rune interface over real use cases and drivers without Tauri or any frontend toolchain. It is the in-progress parallel interface (the basic SKU's four drivers — sqlite, postgres, mysql, redis — are linked; sqlite is verified end to end, the remote three await a real-server smoke); see [building-native.md](docs/development/rune-migration/building-native.md) for the build guide and [native-host.md](docs/development/rune-migration/native-host.md) for usage, the configuration directory, the driver matrix and the remaining gaps.
+The desktop release builds `datazen-native` from the Rune UI and Rust host. The Web shell remains available for browser deployments. See [CONTRIBUTING.md](CONTRIBUTING.md), [building-native.md](docs/development/rune-migration/building-native.md), and [native-host.md](docs/development/rune-migration/native-host.md) for development and platform details.
 
 ## Documentation
 

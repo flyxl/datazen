@@ -94,8 +94,7 @@ pub fn view(state: &AppState, cx: &mut Cx<AppState>) -> El {
     })
 }
 
-/// The app's window chrome (L3): self-drawn 40pt titlebar and a minimum size
-/// aligned with the React/Tauri main window.
+/// The app's window chrome (L3): self-drawn 40pt titlebar and minimum size.
 const TITLEBAR_HEIGHT: f32 = 40.0;
 const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);
 
@@ -521,7 +520,7 @@ pub fn app_key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if !state.catalog_completion_current() {
             state.sql.clear_catalog_completion();
         }
-        // A Tauri user can explicitly assign a printable key. Honor that
+        // A user can explicitly assign a printable key. Honor that
         // assignment before its literal insertion, but after the existing
         // shell, modal, editor-special and execution routes above. Stock
         // typing and no-provider hosts keep the same input behavior.

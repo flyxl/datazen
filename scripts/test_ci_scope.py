@@ -88,11 +88,11 @@ class CiScopeTests(unittest.TestCase):
             _run_git(repository, "config", "user.email", "ci-scope@example.invalid")
             _commit_file(repository, "README.md", "start\n", "base")
             last_success = _commit_file(repository, "src/app.tsx", "frontend\n", "frontend")
-            _commit_file(repository, "src-tauri/src/lib.rs", "backend\n", "backend")
+            _commit_file(repository, "crates/datazen-rune-host/src/lib.rs", "backend\n", "backend")
             current = _commit_file(repository, "docs/change.md", "docs\n", "docs")
 
             changed = changed_paths(last_success, current, "direct", cwd=str(repository))
-            self.assertEqual(changed, ["docs/change.md", "src-tauri/src/lib.rs"])
+            self.assertEqual(changed, ["docs/change.md", "crates/datazen-rune-host/src/lib.rs"])
             self.assertEqual(classify_changed_paths(changed), (False, True))
 
     def test_only_frontend_changes_since_last_success_skips_rust(self) -> None:
@@ -103,7 +103,7 @@ class CiScopeTests(unittest.TestCase):
             _init_repository(repository)
             _run_git(repository, "config", "user.name", "CI Scope Test")
             _run_git(repository, "config", "user.email", "ci-scope@example.invalid")
-            last_success = _commit_file(repository, "src-tauri/src/lib.rs", "backend\n", "backend")
+            last_success = _commit_file(repository, "crates/datazen-rune-host/src/lib.rs", "backend\n", "backend")
             current = _commit_file(repository, "src/app.tsx", "frontend\n", "frontend")
 
             changed = changed_paths(last_success, current, "direct", cwd=str(repository))

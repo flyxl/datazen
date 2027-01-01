@@ -81,7 +81,7 @@ export const LAYER_RULES = [
     // layering every other package is built on.
     forbidden: [
       'packages/frontend/src',
-      'packages/desktop/src',
+      'packages/web/src',
       'crates/drivers',
       'packages/driver-sdk',
       'packages/wapp-sdk',
@@ -146,7 +146,7 @@ function collectSourceFiles(dir) {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
       // Vendored / generated trees are somebody else's source. Skipping them
       // here matters more than it looks: `packages/ui/` has no `node_modules`
-      // or `packages/desktop/dist` today, so without this a single `npm install` under the
+      // or `packages/web/dist` today, so without this a single `npm install` under the
       // design system would start failing the gate on third-party code.
       if (entry.isDirectory() && SKIP_DIR_NAMES.has(entry.name)) continue;
       const full = resolve(current, entry.name);

@@ -1,10 +1,9 @@
 @import 'tailwindcss' source(none);
 @import './themes.css';
 
-@config '../../../../packages/desktop/tailwind.config.ts';
+@config '../../../../packages/web/tailwind.config.ts';
 
-@source '../../../../packages/desktop/index.html';
-@source '../../../../packages/desktop/window.html';
+@source '../../../../packages/web/index.html';
 @source '..';
 @source '../../../ui/src';
 @source '../../../drivers/*/ui';

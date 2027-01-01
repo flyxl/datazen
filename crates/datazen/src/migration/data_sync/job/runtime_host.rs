@@ -35,7 +35,7 @@ use crate::shared::context::RequestContext;
 use datazen_driver_api::LegacySqlDialect;
 
 use crate::migration::data_sync::api::{
-    generate_reviewed_batch_sql, BatchSqlContext, BatchSqlHost,
+    BatchSqlContext, BatchSqlHost, generate_reviewed_batch_sql,
 };
 use crate::migration::data_sync::compare::RowPageSource;
 use crate::migration::data_sync::error::DataSyncError;
@@ -153,8 +153,6 @@ pub struct RuntimeDataSyncHost {
     filters: HashMap<String, SyncSourceFilter>,
     slots: Mutex<Vec<Slot>>,
     meta: Mutex<HashMap<(bool, String), RelationMeta>>,
-    /// webdriver 专属的提交故障注入（生产恒 `None`；桌面 e2e 构建注入）。
-    commit_fault: Option<Arc<dyn CommitFaultHook>>,
 }
 
 impl RuntimeDataSyncHost {
@@ -179,14 +177,7 @@ impl RuntimeDataSyncHost {
             filters,
             slots: Mutex::new(Vec::new()),
             meta: Mutex::new(HashMap::new()),
-            commit_fault: None,
         }
-    }
-
-    /// 注入提交故障钩子（webdriver e2e 专属；普通构建不调用）。
-    pub fn with_commit_fault(mut self, hook: Arc<dyn CommitFaultHook>) -> Self {
-        self.commit_fault = Some(hook);
-        self
     }
 
     /// Which side of the pair an endpoint belongs to. Sides are claimed in
@@ -714,7 +705,6 @@ impl DataSyncHost for RuntimeDataSyncHost {
             slot.session.handle.clone(),
             cancel.flag(),
             read_by_key_sql,
-            self.commit_fault.clone(),
         )))
     }
 
@@ -783,12 +773,6 @@ pub fn transaction_scope_for(family: &str) -> TransactionScope {
     }
 }
 
-/// webdriver 提交故障注入钩子（桌面 e2e 构建专属；生产与服务端恒 None）。
-pub trait CommitFaultHook: Send + Sync {
-    /// 取走一次 armed 故障：0 = 无；1 = commit 后丢响应；2 = commit 前丢响应。
-    fn take(&self) -> u8;
-}
-
 /// `DriverKeysetSource` adapted to the handler port. The port is foreign to
 /// the host, so the existing driver reader is wrapped instead of rewritten.
 pub struct DriverKeysetPageSource {
@@ -834,8 +818,6 @@ pub struct DriverTargetExecutor {
     cancel: Arc<AtomicBool>,
     /// Precomputed `SELECT … WHERE pk IS NOT NULL` per table name.
     read_by_key_sql: HashMap<String, String>,
-    /// webdriver 提交故障钩子（e2e 专属；`None` 时 commit 不受影响）。
-    commit_fault: Option<Arc<dyn CommitFaultHook>>,
 }
 
 impl DriverTargetExecutor {
@@ -844,7 +826,6 @@ impl DriverTargetExecutor {
         handle: datazen_driver_api::ConnectionHandle,
         cancel: Arc<AtomicBool>,
         read_by_key_sql: HashMap<String, String>,
-        commit_fault: Option<Arc<dyn CommitFaultHook>>,
     ) -> Self {
         Self {
             driver,
@@ -852,7 +833,6 @@ impl DriverTargetExecutor {
             tx: None,
             cancel,
             read_by_key_sql,
-            commit_fault,
         }
     }
 }
@@ -947,31 +927,6 @@ impl TargetExecutor for DriverTargetExecutor {
 
     async fn commit(&mut self) -> Result<(), DataSyncError> {
         if let Some(tx) = self.tx.take() {
-            match self
-                .commit_fault
-                .as_ref()
-                .map(|hook| hook.take())
-                .unwrap_or(0)
-            {
-                1 => {
-                    self.driver.commit(tx).await.map_err(|error| {
-                        DataSyncError::outcome_unknown(format!("commit: {error}"))
-                    })?;
-                    return Err(DataSyncError::outcome_unknown(
-                        "E2E injected commit response loss after commit",
-                    ));
-                }
-                2 => {
-                    // Drop the rollback acknowledgement too, modelling a lost
-                    // response at the transaction boundary. This branch exists
-                    // only in the webdriver build and consumes one armed fault.
-                    let _ = self.driver.rollback(tx).await;
-                    return Err(DataSyncError::outcome_unknown(
-                        "E2E injected transaction boundary response loss before commit",
-                    ));
-                }
-                _ => {}
-            }
             self.driver
                 .commit(tx)
                 .await

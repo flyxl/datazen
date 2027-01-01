@@ -1,8 +1,8 @@
-//! Read-only adapter over the desktop application data directory.
+//! Read-only adapter over the native application's connection store.
 //!
-//! DataZen desktop persists profiles in `{appData}/connections.json`; this
+//! DataZen Native persists profiles in `datazen-native/connections.json`; this
 //! adapter implements the shared [`ConnectionRepository`] port so the CLI and
-//! the desktop use the same vocabulary. It never writes profiles.
+//! app use the same vocabulary. It never writes profiles.
 //!
 //! Secrets in that file are AES-256-GCM ciphertext. The CLI keeps them opaque
 //! for listings; only a connect path asks for plaintext, and a missing key is a
@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use crate::error::{CliError, E_CONFIG, E_CREDENTIAL};
 
-pub const APP_IDENTIFIER: &str = "com.tbeasy.datazen";
+pub const APP_IDENTIFIER: &str = "datazen-native";
 pub const APP_DATA_ENV: &str = "DATAZEN_DATA_DIR";
 const CONNECTIONS_FILE: &str = "connections.json";
 const KEY_FILE: &str = ".key";
@@ -35,9 +35,15 @@ pub fn default_data_dir() -> Result<PathBuf, CliError> {
     if let Some(dir) = std::env::var_os(APP_DATA_ENV).filter(|value| !value.is_empty()) {
         return Ok(PathBuf::from(dir));
     }
-    dirs::data_dir()
-        .map(|dir| dir.join(APP_IDENTIFIER))
-        .ok_or_else(|| CliError::new(E_CONFIG, "cannot determine the DataZen app data directory"))
+    let base = match std::env::var_os("XDG_DATA_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".local")
+            .join("share"),
+    };
+    Ok(base.join(APP_IDENTIFIER))
 }
 
 pub fn connections_path(data_dir: &Path) -> PathBuf {
@@ -63,7 +69,11 @@ impl AppDataStore {
     }
 
     pub fn key_backend(&self) -> &'static str {
-        match std::env::var("DATAZEN_KEYRING").ok().as_deref() {
+        match std::env::var("DATAZEN_NATIVE_KEYRING")
+            .or_else(|_| std::env::var("DATAZEN_KEYRING"))
+            .ok()
+            .as_deref()
+        {
             Some("keyring") => "keyring",
             Some("file") => {
                 if self.key_file_exists() {
@@ -143,7 +153,11 @@ impl AppDataStore {
     }
 
     fn encryption_key(&self) -> Result<[u8; 32], CliError> {
-        match std::env::var("DATAZEN_KEYRING").ok().as_deref() {
+        match std::env::var("DATAZEN_NATIVE_KEYRING")
+            .or_else(|_| std::env::var("DATAZEN_KEYRING"))
+            .ok()
+            .as_deref()
+        {
             Some("keyring") => return read_keyring_key(),
             Some("file") => return read_key_file(&self.data_dir),
             _ => {}

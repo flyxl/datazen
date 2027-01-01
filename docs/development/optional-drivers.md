@@ -111,12 +111,12 @@ These are **not** Host blockers; improve inside each path driver crate:
 |------|---------|------------|--------|------------|
 | In-crate unit tests | yes (`mongodb.rs`, `sync_adapter.rs`) | yes (`clickhouse.rs`, `structure.rs`) | yes (`duckdb.rs`, `structure.rs`) | yes (`sqlserver.rs`, `admin_commands.rs`) |
 | `tests/` integration | yes (`sync_adapter_smoke`, `command_definitions`; no live server) | yes (`sync_adapter_smoke`, `command_definitions`, `http_query_wiremock`) | yes (`sync_adapter_smoke`, `command_definitions`, `duckdb_embedded_smoke` `:memory:`) | yes (`sync_adapter_smoke`, `command_definitions`; no live server) |
-| Driver `e2e/` | yes (`e2e/mongodb-smoke.ts`; skips without env) | yes (`e2e/clickhouse-smoke.ts`; skips without env) | yes (`e2e/duckdb-smoke.ts`; skips without env) | yes (`e2e/sqlserver-smoke.ts`; skips without env) |
+| Driver-owned tests | Rust integration tests under each driver `tests/` directory | Rust integration tests under each driver `tests/` directory | Rust integration tests under each driver `tests/` directory | Rust integration tests under each driver `tests/` directory |
 | Host contract matrix | N/A (document) | not in `e2e/contract` | not in `e2e/contract` | not in `e2e/contract` |
 | Data Sync | rejected (document category) | same-family only when compiled in | same-family only | same-family only |
 | Data Transfer execute | N/A (document) | same-family Insert / Truncate+Insert | same-family Insert / Truncate+Insert | same-family Insert / Truncate+Insert |
 
-Host E2E contract journeys intentionally target Basic SQL drivers (PostgreSQL / MySQL / SQLite). Optional SQL drivers should add instance-backed tests under `crates/drivers/<id>/tests/` or `e2e/` when CI fixtures exist.
+Host journeys target the database set declared by the contract matrix. Optional SQL drivers should add instance-backed Rust integration tests under `crates/drivers/<id>/tests/`; native UI journeys belong in the Rune E2E harness.
 
 ## Local driver development
 
@@ -126,4 +126,4 @@ See [independent driver development](independent-driver-development.en.md) — p
 
 - [AGENTS.md](../../AGENTS.md) — driver selection, codegen, capabilities
 - [independent driver development](independent-driver-development.en.md) — git drivers and trait reference
-- [packaging.md](packaging.md) — release SKUs and install channels
+- [packaging.md](packaging.md) — native release packages

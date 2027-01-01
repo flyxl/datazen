@@ -1,101 +1,71 @@
 # Contributing to DataZen
 
-Thanks for your interest in contributing. This guide covers the basics for
-working on the main repository. For deeper architecture notes, see
-[`AGENTS.md`](AGENTS.md) and [`docs/architecture/`](docs/architecture/).
-
-## Code of Conduct
-
-Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Ways to contribute
-
-- Bug reports and feature ideas via [Issues](https://github.com/flyxl/datazen/issues)
-  (use the templates)
-- Questions and discussion via [Discussions](https://github.com/flyxl/datazen/discussions)
-- Pull requests for fixes and improvements
-- Security issues: see [SECURITY.md](SECURITY.md) (do **not** open a public issue)
+Thanks for contributing. For repository conventions and architecture, start
+with [`AGENTS.md`](AGENTS.md) and [`docs/architecture/`](docs/architecture/).
 
 ## Development setup
 
-### Prerequisites
-
-Use the same toolchain as CI when possible ([ci-test-matrix.md](docs/development/ci-test-matrix.md)):
+Use the toolchain from [the CI matrix](docs/development/ci-test-matrix.md):
 
 | Tool | Recommended | Minimum |
 |------|-------------|---------|
-| Node.js | **24** | 20 |
-| pnpm | **11** | 9 |
-| Rust | **stable** | 1.77 |
-| Tauri v2 | — | [system deps](https://v2.tauri.app/start/prerequisites/) |
+| Node.js | 24 | 20 |
+| pnpm | 11 | 9 |
+| Rust | stable | 1.77 |
 
-### Run the app
+The repository has two app surfaces: the Rune native desktop host and the
+browser app. The shared React frontend belongs to the browser app.
 
 ```bash
 pnpm install
-pnpm tauri:dev
+cargo run -p datazen-rune-host --bin datazen-native
 ```
 
-Plugin selection examples:
+To run the browser app:
 
 ```bash
-pnpm tauri:dev --drivers=basic
-pnpm tauri:dev --drivers=basic,kiwi
+pnpm dev
 ```
 
-### Tests (PR baseline)
+## Validation
 
-Run the same checks as [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (full command list in [ci-test-matrix.md](docs/development/ci-test-matrix.md)):
+Run the relevant checks before opening a pull request:
 
 ```bash
-node scripts/generate-builtin-locales.mjs
-pnpm typecheck
+pnpm build
 pnpm test:unit
-node scripts/resolve-drivers.mjs --drivers=basic
-cargo test --lib -p datazen-driver-api -p datazen-driver-postgres -p datazen-driver-mysql -p datazen-driver-sqlite -p datazen-driver-redis
-FEATURES=$(node -e "console.log(JSON.parse(require('fs').readFileSync('.driver-features.json','utf8')).features.join(','))")
-cargo test -p datazen_desktop --lib --features "$FEATURES"
-node scripts/driver-file-stash.mjs restore
-cargo test -p datazen --features ai --lib
+pnpm test:layers
+pnpm test:boundaries
+pnpm test:platform-arch
+cargo fmt --all -- --check
+cargo test -p datazen-rune-host --lib
+cargo test -p datazen-server --lib
 ```
 
-If you changed `site/`: `node scripts/check-site-seo.mjs`.
+Rune end-to-end tests use the production binary and replay input events against
+real SQLite files. See [`docs/development/e2e-testing.md`](docs/development/e2e-testing.md).
+Driver-specific Rust and UI tests belong in `crates/drivers/<id>/`.
 
-If you changed an **optional path driver** (not in basic SKU): also run `cargo test -p datazen-driver-<id> --lib` and driver UI tests under `crates/drivers/<id>/ui/__tests__/`.
+## Architecture boundaries
 
-E2E is **not** in PR CI but is required when you change Host UI paths — see [`e2e-testing.md`](docs/development/e2e-testing.md). Do not use a bare `cargo build` as the E2E binary.
-
-### Frontend boundaries (windows & stores)
-
-- **Main workspace vs sub-windows**: Connection / Settings / Workflow / Dashboard live in the `main` OS window; Backup, Data Sync, Schema Diff, and Data Transfer are separate sub-windows. See [windows.md](docs/architecture/windows.md).
-- **Store scope**: Persistent config uses `connectionId` (`connectionStore`); live DB sessions use `dbSessionId` (`activeConnectionStore`, never persisted). Sub-windows must not mutate `panelStore`; use `crossWindowBus` for cross-window notifications. Details: [windows.md §6](docs/architecture/windows.md#6-窗口边界与-store-职责), [naming.md](docs/architecture/naming.md), [state.md](docs/architecture/frontend/state.md).
+- Keep the dependency direction one-way: UI and hosts depend on application
+  ports; the shared business crate does not depend on a host or driver.
+- Keep driver-specific behavior behind `datazen-driver-api` and the driver
+  registry. Hosts must not branch on concrete driver implementations.
+- Rust production code must return explicit errors instead of using bare
+  `unwrap()` or `expect()`.
+- The shared React frontend is consumed through its public package exports.
+  Do not import `@datazen/frontend/src/...` from another package.
+- Do not commit generated files such as
+  `packages/frontend/src/extensions/generated.ts` and
+  `packages/frontend/src/locales/builtinLocales.ts`.
 
 ## Pull requests
 
-1. Fork and create a branch from `main`.
-2. Keep changes focused; match existing Rust / TypeScript style.
-3. Run the baseline tests above.
-4. Fill out the PR template (summary, test plan, checklist).
-5. Link related issues when applicable.
+1. Create a focused branch from `main`.
+2. Keep changes within the relevant feature and update its tests or docs.
+3. Run the validation commands above that apply to the change.
+4. Fill in the pull request template and link related issues.
 
-### Host Rust safety checklist
-
-- [ ] Production paths in `src-tauri/src/**` do not add bare `unwrap()` / `expect()` without a documented reason ([panic policy](docs/development/panic-policy.md)).
-- [ ] New fallible operations return `Result` via `CommandError` or the domain error type.
-
-### External contracts
-
-Changes to MCP tools/resources, Tauri IPC shapes, driver/AI protocol versions, or persisted JSON keys may break downstream clients and plugins. Read [`docs/development/external-contract-policy.md`](docs/development/external-contract-policy.md) before merging contract-touching PRs.
-
-Frontend IPC args use `snake_case` keys to match the Rust commands. Do not edit generated files (`src/extensions/generated.ts`, `src/extensions/generated-pro.ts`, `src-tauri/src/driver_init.rs`); they are gitignored and written by `pnpm install` / `resolve-drivers`.
-
-## Plugins
-
-External drivers use the compile-time plugin system (`drivers-registry.json`,
-`register_driver!`). See [`docs/development/independent-driver-development.en.md`](docs/development/independent-driver-development.en.md)
-or `AGENTS.md` for an overview.
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the
-same [GPL-3.0](LICENSE) license as the project.
+Please read the [Code of Conduct](CODE_OF_CONDUCT.md). For security reports,
+follow [`SECURITY.md`](SECURITY.md) and do not open a public issue.

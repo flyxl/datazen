@@ -25,7 +25,7 @@
 //!   host has no JS realm and no runtime-loaded extensions — extensions
 //!   are compile-time contributions registered into the registry.
 //! - The E2E store bridges (`__schemaStore`, `__tableDataStore`, …) are
-//!   WebDriver/Vite-build hooks; the Rust tests exercise state directly.
+//!   React test-build hooks; the Rust tests exercise state directly.
 //! - Startup marks, the splash and the 2×rAF first-paint mark: the rune
 //!   window system paints; there is no splash to hide or frame callback
 //!   to schedule. The startup-timer infrastructure belongs to the web

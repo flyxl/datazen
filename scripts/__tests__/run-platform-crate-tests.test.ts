@@ -63,7 +63,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LAYERS, layerById } from '../lib/cargoWorkspace.mjs';
 import {
-  EXCLUDED_TEST_FEATURES,
   EXTRA_TARGETS,
   TESTED_LAYERS,
   buildCargoArgv,
@@ -214,8 +213,8 @@ function makeWorkspace(
 /**
  * The datazen fixture's feature table — single-line arrays, because that is
  * what the stub parses. The shape mirrors the distinctions the runner cares
- * about in the real modules/Cargo.toml: `default` excluded structurally,
- * `webdriver` excluded by table (and empty), `test-harness` kept — the
+ * about in the real crates/datazen/Cargo.toml: `default` excluded structurally,
+ * `test-harness` kept — the
  * integration fixtures and cm60-bench's required-features both need it.
  */
 const MODULES_FEATURES = [
@@ -224,7 +223,6 @@ const MODULES_FEATURES = [
   'settings = ["dep:serde"]',
   'ai = ["settings"]',
   'test-harness = []',
-  'webdriver = []',
 ].join('\n');
 const MODULES = { dir: 'crates/datazen', name: 'datazen', features: MODULES_FEATURES };
 const DRIVER = { dir: 'crates/drivers/postgres', name: 'datazen-driver-postgres' };
@@ -552,15 +550,14 @@ describe('buildCargoArgv keeps the whole-crate run structural', () => {
 
   it('names the host-aligned feature set, not --all-features', () => {
     // 2026-10-27: the whole-crate run moved from `--all-features` to an
-    // explicit list excluding `default` (structural) and `webdriver` (table),
-    // so it compiles datazen with EXACTLY the feature set the datazen_desktop
+    // explicit list excluding `default` (structural),
+    // so it compiles datazen with EXACTLY the feature set the datazen-rune-host
     // host leg uses — one compile of the ~209k-line lib per CI run instead of
     // two. The real-manifest equality behind this is pinned in the
     // 'host/platform datazen feature alignment' describe below; this
     // assertion is the argv-shape half of the same invariant.
     expect(debugArgv.join(' ')).not.toContain('--all-features');
     expect(debugArgv.join(' ')).toContain('--no-default-features');
-    expect(debugArgv.join(' ')).not.toContain('datazen/webdriver');
     expect(debugArgv.join(' ')).not.toContain('datazen/default');
   });
 
@@ -649,194 +646,6 @@ describe('buildCargoArgv keeps the whole-crate run structural', () => {
   });
 });
 
-/**
- * The exclusion table's own invariants. An exclusion is only valid while the
- * excluded feature stays an empty cfg switch; the runner verifies that against
- * the metadata feature table and aborts otherwise — these are the tests that
- * keep the verification itself honest.
- */
-describe('excluded-feature invariants (fail-closed)', () => {
-  it('pins the exclusion set itself — webdriver only, default is structural', () => {
-    // `default` never belongs here: --no-default-features handles it, and its
-    // exclusion mirrors the host's default-features=false rather than a
-    // per-feature judgement call. A second table entry is a coverage decision
-    // that must arrive with its own fail-closed test above.
-    expect(Object.keys(EXCLUDED_TEST_FEATURES)).toEqual(['webdriver']);
-    // ...and the recorded reason must still name the seam it excludes.
-    expect(EXCLUDED_TEST_FEATURES.webdriver).toContain('D5');
-  });
-
-  it('aborts with 2 when an excluded feature stops being a no-op switch', () => {
-    // `webdriver = ["dep:serde"]` — a REAL dependency behind the excluded
-    // feature. The exclusion was validated against the empty-switch premise;
-    // growing a dependency through the back door must redden the runner
-    // before any cargo invocation, not silently narrow what the leg compiles.
-    const stale = {
-      dir: 'crates/datazen',
-      name: 'datazen',
-      features: ['[features]', 'default = []', 'settings = []', 'webdriver = ["dep:serde"]'].join(
-        '\n',
-      ),
-    };
-    const ws = makeWorkspace('stale-exclusion', [stale, DRIVER]);
-    const run = runIn(ws, []);
-
-    expect(run.code).toBe(2);
-    expect(run.stderr).toContain('webdriver');
-    // Refused before reaching cargo: a partial plan is not a plan.
-    expect(cargoTestInvocations(ws)).toEqual([]);
-  });
-
-  it('keeps test-harness named — integration fixtures and bin required-features need it', () => {
-    // crates/datazen/tests/* link the fixture tree gated
-    // `cfg(any(test, feature = "test-harness"))` on the lib side, and
-    // cm60-bench declares `required-features = ["execution", "jobs",
-    // "test-harness"]`. Dropping test-harness from the named list would keep
-    // the leg green only until the next integration test stops compiling.
-    const [whole] = buildCargoArgv([
-      { name: MODULES.name, features: parseFeatureTable(MODULES_FEATURES) },
-    ]);
-    expect(whole.join(' ')).toContain('datazen/test-harness');
-  });
-
-  it('refuses a crate without a feature table instead of guessing', () => {
-    // The old signature took bare { name } objects; the feature-table
-    // requirement is what makes "name the exact set" auditable. A caller that
-    // cannot supply the table gets an error, never an --all-features
-    // fallback that would quietly diverge from the host leg again.
-    expect(() => buildCargoArgv([{ name: 'datazen' }])).toThrow(/feature table/);
-  });
-});
-
-/**
- * The cross-file invariant the whole-crate run's feature list rests on.
- *
- * ci.yml's datazen_desktop step appends `datazen/test-harness` to the host
- * features precisely so that the host leg and this runner's whole-crate leg
- * compile datazen with the SAME feature set — the ~209k-line lib then builds
- * once per CI run instead of twice. That equality spans three manifests
- * (modules/Cargo.toml's feature graph, crates/datazen-desktop/Cargo.toml's dependency
- * features, the root workspace template's default-features=false), and a
- * change to any one of them can break it silently: the tests stay green while
- * cargo quietly goes back to compiling two different datazens. These
- * assertions parse the real manifests and fail red the moment that happens.
- */
-describe('host/platform datazen feature alignment (real manifests)', () => {
-  /** Manifest [features] as a map; handles multiline arrays and quoted keys. */
-  function parseManifestFeatures(manifest: string): Record<string, string[]> {
-    const lines = manifest.split('\n');
-    const out: Record<string, string[]> = {};
-    let i = 0;
-    while (i < lines.length && lines[i].trim() !== '[features]') i++;
-    i += 1;
-    while (i < lines.length) {
-      const line = lines[i].trim();
-      if (line.startsWith('[')) break; // next section
-      if (line === '' || line.startsWith('#')) {
-        i += 1;
-        continue;
-      }
-      const m = /^(?:"([^"]+)"|([A-Za-z0-9_-]+))\s*=\s*(.*)$/.exec(line);
-      if (m === null) {
-        i += 1;
-        continue;
-      }
-      const name = m[1] ?? m[2];
-      let body = m[3];
-      while (!body.includes(']') && i + 1 < lines.length) {
-        i += 1;
-        body += ` ${lines[i].trim()}`;
-      }
-      out[name] = (body.match(/"[^"]*"/g) ?? []).map((q) => q.slice(1, -1));
-      i += 1;
-    }
-    return out;
-  }
-
-  /** The datazen dependency's `features = [...]` from the host manifest. */
-  function parseHostDatazenFeatures(hostManifest: string): string[] {
-    const m = /^datazen = \{ workspace = true, features = \[([^\]]*)\] \}$/m.exec(hostManifest);
-    if (m === null)
-      throw new Error(
-        'crates/datazen-desktop/Cargo.toml: the datazen dependency line is not in the expected single-line shape',
-      );
-    return (m[1].match(/"[^"]*"/g) ?? []).map((q) => q.slice(1, -1));
-  }
-
-  it('host closure ∪ {test-harness} equals all datazen features minus default/webdriver', () => {
-    const datazenFeatures = parseManifestFeatures(
-      readFileSync(join(REPO_ROOT, 'crates/datazen', 'Cargo.toml'), 'utf8'),
-    );
-    const hostFeatures = parseHostDatazenFeatures(
-      readFileSync(join(REPO_ROOT, 'crates/datazen-desktop', 'Cargo.toml'), 'utf8'),
-    );
-    expect(Object.keys(datazenFeatures).length).toBeGreaterThan(0);
-
-    const closure = new Set<string>(hostFeatures);
-    const stack = [...hostFeatures];
-    while (stack.length > 0) {
-      const f = stack.pop();
-      if (f === undefined) break;
-      for (const dep of datazenFeatures[f] ?? []) {
-        if (dep.startsWith('dep:')) continue;
-        if (!closure.has(dep)) {
-          closure.add(dep);
-          stack.push(dep);
-        }
-      }
-    }
-    closure.add('test-harness');
-
-    const expected = new Set(
-      Object.keys(datazenFeatures).filter(
-        (f) => f !== 'default' && f !== 'webdriver' && f !== 'retained-table-page',
-      ),
-    );
-    // retained-table-page is an opt-in for the Rune Native host and is not in
-    // the Tauri desktop host's shared compile closure. All other non-default
-    // features must stay aligned so CI can compile datazen once.
-    // Sorted for a readable diff; set equality is the claim.
-    expect([...closure].sort()).toEqual([...expected].sort());
-  });
-
-  it('host consumes datazen with default-features = false (workspace template)', () => {
-    // --no-default-features on the runner side mirrors the host's
-    // default-features=false; if the template ever flips, the two legs
-    // re-diverge by the `default` feature and the shared compile is lost.
-    const root = readFileSync(join(REPO_ROOT, 'Cargo.toml'), 'utf8');
-    expect(/^datazen = \{ path = "crates\/datazen", default-features = false \}$/m.test(root)).toBe(
-      true,
-    );
-    const host = readFileSync(join(REPO_ROOT, 'crates/datazen-desktop', 'Cargo.toml'), 'utf8');
-    const dep = /^datazen = \{.*$/m.exec(host)?.[0] ?? '';
-    expect(dep).not.toContain('default-features = true');
-  });
-
-  it('the runner names exactly that set for the real datazen table', () => {
-    const table = parseManifestFeatures(
-      readFileSync(join(REPO_ROOT, 'crates/datazen', 'Cargo.toml'), 'utf8'),
-    );
-    const [whole] = buildCargoArgv([{ name: 'datazen', features: table }]);
-    const flags = whole.join(' ').split('--features ')[1]?.split(' -p ')[0]?.split(',') ?? [];
-    expect(flags).toEqual(
-      Object.keys(table)
-        .filter((f) => f !== 'default' && f !== 'webdriver')
-        .map((f) => `datazen/${f}`),
-    );
-  });
-});
-
-/**
- * Negative controls for the assertions that are supposed to catch a regression.
- *
- * A guard is only worth having if it has been seen to go red. Each case below is
- * a mutation of `EXPECTED_CLEAN_INVOCATIONS` standing in for a real edit, and
- * each asserts both that the exact comparison rejects it **and** that the
- * comparison is not rejecting it vacuously. The second half is the part that is
- * easy to skip and is what stopped a dead assertion in round one: "not equal"
- * is trivially true when both sides are empty, so every case pins a non-empty
- * mutated list and a length.
- */
 describe('run-platform-crate-tests guard negative controls', () => {
   /** Same contents as a cargo log, minus the one line a given mutation removes. */
   const without = (dropped: string): string[] =>

@@ -1,9 +1,7 @@
 name: Build & Release (native)
 
-# The pure native host's release pipeline (T11): the `datazen-native` binary
-# on the three desktop platforms, uploaded to the tag's draft release. The
-# React/Tauri desktop ships through release.yml; this one never builds the
-# frontend.
+# Rune native host release pipeline: build `datazen-native` for all supported
+# desktop platforms and upload the packages to the tag's draft release.
 on:
   workflow_dispatch:
   push:

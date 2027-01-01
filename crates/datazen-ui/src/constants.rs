@@ -74,6 +74,6 @@ pub const TABLE_PAGE_SIZE: u32 = 25;
 pub const PAGE_SIZE_OPTIONS: [u32; 5] = [25, 50, 100, 200, 500];
 
 /// The app's window chrome (L3): self-drawn 40pt titlebar and a minimum size
-/// aligned with the React/Tauri main window.
+/// aligned with the React Web app's main workspace.
 pub const TITLEBAR_HEIGHT: f32 = 40.0;
 pub const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 640.0);

@@ -34,8 +34,8 @@ impl datazen_ui_api::ports::ApplicationPort for LiveAdapter {
     }
 
     fn native_app_version(&self) -> Option<String> {
-        // The release guard checks this canonical version against tauri.conf.json.
-        // CARGO_PKG_VERSION here belongs to the Rune host crate, not the app.
+        // Keep the app version sourced from the canonical workspace package
+        // manifest; CARGO_PKG_VERSION belongs to the Rune host crate.
         #[derive(serde::Deserialize)]
         struct Release {
             version: String,

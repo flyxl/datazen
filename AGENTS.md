@@ -4,17 +4,17 @@
 
 ## 项目与目录
 
-DataZen 是 Tauri v2 + React 18 + TypeScript + Rust 的跨平台数据库管理工具，使用 pnpm 与 Cargo workspace。
+DataZen 是 Rune 原生界面 + Rust 宿主，并提供 React Web 壳；共享业务内核使用 Cargo workspace，Web 工具链使用 pnpm。
 
 ```text
-packages/desktop/            桌面壳：入口、platform/desktop 适配、shell
 packages/web/            浏览器壳（`src/platform/web/`：HTTP transport、SSE、路由分发、不支持名单）
-crates/datazen-desktop/  Desktop bootstrap、commands、platform、store、宿主适配（crate `datazen_desktop`，tauri.conf.json 在此）
-packages/frontend/       共享 React UI（`@datazen/frontend`）：stores、组件、hooks、i18n、平台端口
+packages/frontend/       共享 Web React UI（`@datazen/frontend`）：stores、组件、hooks、i18n、平台端口
+crates/datazen-ui/       Rune 原生界面与 UI 组件
+crates/datazen-rune-host/ Rune 桌面宿主：真实用例、文件仓储、窗口与系统能力适配
 packages/                driver-api、infra、UI/SDK（backend-client、driver-sdk、wapp-sdk、extension-points、ui）、wapps、drivers/*
 crates/datazen/          单一业务内核 crate `datazen`（feature 门控的领域与用例；shared/application/execution/jobs/migration/各域）
 crates/datazen-server/   团队 Web 服务宿主（crate `datazen-server`）：axum 中间件链 + `/healthz` `/readyz` + `/api/v1` 十五域全亮（112 域客户端方法 / 108 路由，契约 v1.10.1）+ wapp 静态面；管理库首版 SQLite（WR-D2 裁决）
-e2e/                     Host WebdriverIO journeys
+e2e/                     Rune native journeys and cross-host contract fixtures
 docs/                    features、architecture、development、blogs、bugs（已核实不修）、archive（过程文档归档）
 deploy/                  服务端部署：Dockerfile / docker-compose 与 dev/ 一键开发栈（dex OIDC + seed）
 ```
@@ -26,9 +26,9 @@ deploy/                  服务端部署：Dockerfile / docker-compose 与 dev/ 
 重构方案已归档：[DDD 模块化重构](docs/archive/development/ddd-refactor-plan.md)（总纲 + 同目录 `ddd-refactor/` 细节）。D0–D8 已全部完成（旧 `packages/kernel` crate 已于 D8 退役删除；命令层薄壳化于 2026-11-04 核实收口：`_impl` 115 → 21，全部为文档化共享入口/测试夹具，无 1:1 转发残留）。当前不变量：
 
 - `crates/datazen/` 是唯一业务内核 crate（package `datazen`），按功能组织 `application` / `domain`；共享契约在 `src/shared/`。
-- `crates/datazen-desktop` 是 Desktop 宿主（crate `datazen_desktop`）；`crates/datazen-server/` 是团队 Web 服务宿主（crate `datazen-server`，W8 已交付十五域）；`packages/web/` 是浏览器壳（已落地，`src/platform/web/` 只做 HTTP/SSE 传输适配）。两个宿主互不依赖，都只依赖内核；server 的依赖闭包由 CI 门禁 `pnpm test:server-deps` 强制无 tauri/UI。
-- Repository trait 由所属 domain 定义，Desktop/Server infrastructure 实现；不建立全局仓储全集。
-- 宿主边界（command 与 HTTP handler）只做请求接线、DTO 与错误映射，不直接访问 Store、AppDb、Driver、Runtime internals；同一用例在 Tauri command 与 HTTP handler 是两个薄绑定，契约唯一来源是 `packages/backend-client` 的域客户端（`docs/architecture/platform/web-http-api.md`）。
+- `crates/datazen-rune-host` 是原生桌面宿主；`crates/datazen-server/` 是团队 Web 服务宿主；`packages/web/` 是浏览器壳（`src/platform/web/` 只做 HTTP/SSE 传输适配）。两个宿主互不依赖，都只依赖内核；server 的依赖闭包由 CI 门禁 `pnpm test:server-deps` 强制无桌面 UI。
+- Repository trait 由所属 domain 定义，Rune native / Server infrastructure 实现；不建立全局仓储全集。
+- 宿主边界只做请求接线、DTO 与错误映射，不直接访问 Store、AppDb、Driver、Runtime internals；HTTP 契约唯一来源是 `packages/backend-client` 的域客户端（`docs/architecture/platform/web-http-api.md`）。
 - `execution::runtime` 承载 actor、lease、队列、等待、资源回收；`execution::application` 编排用例；Job 归 `jobs`。
 - 保持 `connectionId`、`dbSessionId`、`executionId` 语义不混用，以及 owner、scope、epoch、revision、事务、取消、幂等、artifact、恢复语义。
 - 不提交空壳 Service、`todo!()`、DummyRepository 或重复状态；新增临时兼容导出必须写明消费者和删除阶段。
@@ -48,9 +48,8 @@ deploy/                  服务端部署：Dockerfile / docker-compose 与 dev/ 
 
 ## 驱动、扩展与生成文件
 
-- `scripts/resolve-drivers.mjs` 根据 `drivers-registry.json` 注入 path/git 驱动；`resolve-pro.mjs` 处理 Community/Pro。
-- 生成文件不得提交：`packages/frontend/src/extensions/generated*.ts`、`crates/datazen-desktop/src/driver_init.rs`、`crates/datazen-desktop/capabilities/default.json`。
-- 新 Host capability 改 `crates/datazen-desktop/capabilities/default.json.host`，不要手改生成的 `default.json`。
+- `scripts/resolve-drivers.mjs` 根据 `drivers-registry.json` 生成 Web 前端驱动注册表。
+- 生成文件不得提交：`packages/frontend/src/extensions/generated*.ts`。
 - `PROTOCOL_VERSION` 或 `AI_PROTOCOL_VERSION` 变化时同步检查全部插件/Provider。
 - 四维扩展保持正交：Driver、静态 Theme、特权 EP、沙箱 Workspace App；扩展不绕过统一 Driver Command 和权限边界。
 
@@ -65,7 +64,7 @@ pnpm typecheck:tsc                   # 权威 TypeScript 编译器
 npx vitest run                       # Host 前端单测（含 backend-client）
 pnpm --filter datazen-web test       # web 形态内核（platform/web）单测
 cargo fmt --all -- --check
-cargo test -p datazen_desktop --lib
+RUST_MIN_STACK=16777216 cargo test -p datazen-rune-host --lib
 cargo test -p datazen-server --lib   # 服务端宿主单测
 node scripts/check-ddd-layers.mjs
 node scripts/check-platform-crate-boundaries.mjs
@@ -76,7 +75,7 @@ pnpm e2e:contract:matrix
 
 测试输出较长时写入系统临时目录，单独记录退出码，再读取结论行；不能把超时、OOM 或环境缺失误报成代码通过或回归。Rust 链接资源不足可用 `CARGO_BUILD_JOBS=1 RUSTFLAGS='-C debuginfo=0'` 重跑并如实记录。
 
-E2E 必须使用 `pnpm tauri:build:webdriver` 或 `pnpm e2e` 的构建流程，禁止用裸 `cargo build` 代替。驱动专属 Rust/UI/E2E 测试必须落在对应驱动目录；Host 通用旅程放 `e2e/`。
+原生 E2E 使用 `pnpm e2e`，覆盖 Rune 生产宿主；跨库真实服务旅程使用 `e2e/rune/` 提供的 fixture 参数。驱动专属 Rust/UI/E2E 测试必须落在对应驱动目录。
 
 ## 并行开发与 Git
 

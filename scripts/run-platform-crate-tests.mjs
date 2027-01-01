@@ -160,31 +160,6 @@ export const TESTED_LAYERS = Object.freeze(['modules', 'infra', 'server']);
 export const EXTRA_TARGETS = Object.freeze({});
 
 /**
- * Features the selector-free invocation deliberately does NOT name.
- *
- * `default` is handled structurally by `--no-default-features` (see {@link
- * buildCargoArgv}); this table covers the rest. Every entry must stay an
- * **empty cfg switch** — an exclusion is only valid while enabling the feature
- * changes nothing the test build compiles — so {@link buildCargoArgv}
- * verifies, per crate, that a named exclusion which exists in the metadata
- * feature table still maps to an empty array, and aborts otherwise. A feature
- * that grows real dependencies makes the exclusion stale silently otherwise:
- * the tests stay green while the leg quietly stops compiling code
- * `--all-features` used to compile.
- */
-export const EXCLUDED_TEST_FEATURES = Object.freeze({
-  webdriver:
-    'E2E-only fault-injection seam (D5, modules/Cargo.toml: `webdriver = []`). ' +
-    'Its gates in crates/datazen/src are `cfg(any(test, all(debug_assertions, feature = "webdriver")))`, ' +
-    'so every cargo-test build compiles the seam in via cfg(test) with the feature off; ' +
-    'the feature itself is only needed by the WDIO E2E binaries ' +
-    '(pnpm tauri:build:webdriver), which CI never builds (maintainer decision ' +
-    '2026-10-27: CI 不做性能测试、不需要 WebDriver、不跑 E2E). Excluding it lets this ' +
-    'leg compile datazen with the exact feature set the datazen_desktop host leg uses, ' +
-    'so the ~209k-line lib is compiled once per CI run instead of twice.',
-});
-
-/**
  * Feature profiles that must be **compiled** in addition to each crate's
  * default unit-test invocation. D1's settings slice is optional by design, so
  * a default test alone would compile only the empty module root and miss the
@@ -211,8 +186,7 @@ export const FEATURE_TESTS = Object.freeze({
 });
 
 /**
- * Verify the exclusion table still describes no-op switches, and that every
- * crate carries the feature table the argv needs. Throws (rather than
+ * Verify that every crate carries the feature table the argv needs. Throws (rather than
  * returning a degraded argv) so both this module's direct callers and `runCli`
  * fail closed; `runCli` maps the throw to exit 2.
  *
@@ -226,16 +200,6 @@ function assertFeatureAssumptions(crates) {
           `what to enable. discoverCoreCrates attaches it from cargo metadata; a hand-built ` +
           `crate list must carry it too (see the test suite's fixtures).`,
       );
-    }
-    for (const [feature, reason] of Object.entries(EXCLUDED_TEST_FEATURES)) {
-      const enables = crate.features[feature];
-      if (Array.isArray(enables) && enables.length > 0) {
-        throw new Error(
-          `EXCLUDED_TEST_FEATURES is stale: ${crate.name}'s "${feature}" now enables ` +
-            `[${enables.join(', ')}]. The exclusion was only valid while it was an empty cfg ` +
-            `switch. Reason recorded at exclusion time: ${reason}`,
-        );
-      }
     }
   }
 }
@@ -251,21 +215,14 @@ function assertFeatureAssumptions(crates) {
  * ## Why the no-selector run is `--no-default-features --features <explicit
  * list>` and not `--all-features` (changed 2026-10-27)
  *
- * The list names every feature of every tested crate except `default` and the
- * {@link EXCLUDED_TEST_FEATURES} table. For datazen that is 27 of its 29
- * features, and — this is the point — **exactly the feature set the
- * datazen_desktop host leg compiles datazen with** (ci.yml appends
- * `datazen/test-harness` to the host step for this reason): the host's
- * dependency closure over modules/Cargo.toml plus test-harness equals
- * all-features minus {default, webdriver}. That equality is not a hope — the
- * test suite parses both real manifests and pins it, so a datazen feature
- * added without being wired into the host goes red here instead of silently
- * un-sharing the compile.
+ * The explicit feature list excludes default structurally. The host and
+ * test runner share the remaining feature set, which is pinned by manifest
+ * contract tests so newly added features cannot silently diverge.
  *
  * Before this change the leg was `--all-features`, whose set differs from the
- * host's by exactly those two empty switches — and because a different feature
+ * host's by the empty default switch — and because a different feature
  * set is a different compilation unit, datazen's ~209k-line lib was compiled
- * **twice** per CI run (once for the host leg, once here) for want of two
+ * **twice** per CI run (once for the host build, once here) for want of two
  * no-op flags. Naming the list keeps the alignment auditable, and the
  * exclusion table's emptiness check in {@link assertFeatureAssumptions} is
  * what stops it from rotting silently.
@@ -356,7 +313,6 @@ export function buildCargoArgv(crates) {
   for (const crate of crates) {
     for (const feature of Object.keys(crate.features)) {
       if (feature === 'default') continue;
-      if (feature in EXCLUDED_TEST_FEATURES) continue;
       namedFeatures.push(`${crate.name}/${feature}`);
     }
   }

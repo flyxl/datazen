@@ -1,6 +1,5 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
-import { resolve } from 'path';
 
 /**
  * Option C coverage gate (approved):
@@ -13,20 +12,6 @@ export default defineConfig({
   plugins: [react()],
   build: {
     assetsInlineLimit: 0,
-  },
-  resolve: {
-    alias: {
-      // form-split F6-c2: the @datazen/* alias table is retired — package
-      // exports (workspace links) resolve every @datazen specifier, exactly
-      // as vite and tsc now do. The one alias that remains is test
-      // infrastructure, not package resolution: the shared test setup mocks
-      // the Tauri window API for jsdom, and app-owned vitest configs keep
-      // this mock alias per plan §5.6 item 6.
-      '@tauri-apps/api/window': resolve(
-        __dirname,
-        'packages/frontend/src/test/mocks/tauriWindow.ts',
-      ),
-    },
   },
   test: {
     environment: 'jsdom',
@@ -110,7 +95,6 @@ export default defineConfig({
       // context menu) live with the host package, outside src/ so the
       // host-production rules (R3/R6/R7) do not adjudicate test scaffolding.
       'packages/frontend/__tests__/**/*.test.{ts,tsx}',
-      'packages/desktop/src/**/*.test.{ts,tsx}',
       'scripts/__tests__/**/*.test.{ts,mjs}',
       // SDK package tests run on the Host toolchain too (PRD F8).
       'packages/wapp-sdk/__tests__/**/*.test.{ts,tsx}',

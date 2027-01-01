@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor, screen, fireEvent } from '@testing-library/react';
 import { ConnectionPage } from '../ConnectionPage';
-import { tauriWindowTestState } from '../../../test/mocks/tauriWindow';
+import { windowTestState } from '../../../test/mocks/windowTestState';
 import { configurePlatform } from '../../../platform/contracts';
 import type { Dashboard } from '../../../types/dashboard';
 
@@ -374,7 +374,7 @@ function setPendingConnection(data: Record<string, string>) {
 beforeEach(() => {
   vi.clearAllMocks();
   // Form-split F2: the close lifecycle rides the WindowRouter port — wire its
-  // chrome onto the shared tauriWindow mock so the TC-window suites keep
+  // chrome onto the shared window test-state mock so the TC-window suites keep
   // observing the same handler/minimize/close artifacts as before.
   configurePlatform({
     services: {} as never,
@@ -388,11 +388,11 @@ beforeEach(() => {
         onFullscreenChanged: async () => () => undefined,
         setBackgroundRootColor: async () => undefined,
         onCloseRequested: (handler: (event: { preventDefault: () => void }) => void) => {
-          tauriWindowTestState.closeRequestedHandler.current = handler;
+          windowTestState.closeRequestedHandler.current = handler;
           return Promise.resolve(() => {});
         },
-        minimizeCurrent: () => tauriWindowTestState.minimizeMock(),
-        closeCurrent: () => tauriWindowTestState.closeMock(),
+        minimizeCurrent: () => windowTestState.minimizeMock(),
+        closeCurrent: () => windowTestState.closeMock(),
       },
     },
     events: {
@@ -401,9 +401,9 @@ beforeEach(() => {
     },
   });
   menuOpenSettingsHandler.current = null;
-  tauriWindowTestState.closeRequestedHandler.current = null;
-  tauriWindowTestState.closeMock.mockReset().mockResolvedValue(undefined);
-  tauriWindowTestState.minimizeMock.mockReset().mockResolvedValue(undefined);
+  windowTestState.closeRequestedHandler.current = null;
+  windowTestState.closeMock.mockReset().mockResolvedValue(undefined);
+  windowTestState.minimizeMock.mockReset().mockResolvedValue(undefined);
   hasOpenChildWindowsMock.mockResolvedValue(false);
   runningCloseMocks.panels.length = 0;
   runningCloseMocks.guard.mockReset().mockReturnValue(true);
@@ -703,15 +703,15 @@ describe('ConnectionPage', () => {
 
     render(<ConnectionPage />);
     await waitFor(() => expect(connectMock).toHaveBeenCalledWith('cfg-1'));
-    await waitFor(() => expect(tauriWindowTestState.closeRequestedHandler.current).not.toBeNull());
+    await waitFor(() => expect(windowTestState.closeRequestedHandler.current).not.toBeNull());
 
     const preventDefault = vi.fn();
-    await tauriWindowTestState.closeRequestedHandler.current?.({ preventDefault });
+    await windowTestState.closeRequestedHandler.current?.({ preventDefault });
 
     expect(preventDefault).toHaveBeenCalled();
-    expect(tauriWindowTestState.minimizeMock).toHaveBeenCalled();
+    expect(windowTestState.minimizeMock).toHaveBeenCalled();
     expect(releaseConnectionMock).not.toHaveBeenCalled();
-    expect(tauriWindowTestState.closeMock).not.toHaveBeenCalled();
+    expect(windowTestState.closeMock).not.toHaveBeenCalled();
   });
 
   it('TC-window: releases connections and closes when no sub-windows remain', async () => {
@@ -730,15 +730,15 @@ describe('ConnectionPage', () => {
         expect.objectContaining({ dbSessionId: 'conn-live-1' }),
       ),
     );
-    await waitFor(() => expect(tauriWindowTestState.closeRequestedHandler.current).not.toBeNull());
+    await waitFor(() => expect(windowTestState.closeRequestedHandler.current).not.toBeNull());
 
     const preventDefault = vi.fn();
-    await tauriWindowTestState.closeRequestedHandler.current?.({ preventDefault });
+    await windowTestState.closeRequestedHandler.current?.({ preventDefault });
 
     await waitFor(() => expect(releaseConnectionMock).toHaveBeenCalledWith('conn-live-1'));
     expect(preventDefault).toHaveBeenCalled();
-    expect(tauriWindowTestState.minimizeMock).not.toHaveBeenCalled();
-    expect(tauriWindowTestState.closeMock).toHaveBeenCalled();
+    expect(windowTestState.minimizeMock).not.toHaveBeenCalled();
+    expect(windowTestState.closeMock).toHaveBeenCalled();
   });
 
   it('keeps the window and sessions open after declining to stop a query, then allows a retry', async () => {
@@ -763,7 +763,7 @@ describe('ConnectionPage', () => {
         expect.objectContaining({ dbSessionId: 'conn-live-1' }),
       ),
     );
-    const close = tauriWindowTestState.closeRequestedHandler.current;
+    const close = windowTestState.closeRequestedHandler.current;
     expect(close).not.toBeNull();
     const event = { preventDefault: vi.fn() };
     const firstAttempt = close?.(event);
@@ -777,11 +777,11 @@ describe('ConnectionPage', () => {
 
     decide(false);
     await firstAttempt;
-    expect(tauriWindowTestState.closeMock).not.toHaveBeenCalled();
+    expect(windowTestState.closeMock).not.toHaveBeenCalled();
 
     await close?.(event);
     expect(releaseConnectionMock).toHaveBeenCalledWith('conn-live-1');
-    expect(tauriWindowTestState.closeMock).toHaveBeenCalledTimes(1);
+    expect(windowTestState.closeMock).toHaveBeenCalledTimes(1);
 
     const approvedClose = { preventDefault: vi.fn() };
     await close?.(approvedClose);
