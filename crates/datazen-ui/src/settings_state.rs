@@ -102,8 +102,6 @@ impl AppState {
         self.settings_content.native_log_path_error = None;
         self.settings_content.native_log_directory_error = None;
         if let Some(Ok(path)) = &self.settings_content.native_log_path_route {
-            self.settings_content.default_log_path = Some(path.default.clone());
-            self.settings_content.mirror.log_path = path.configured.clone();
             self.settings_content.log_path_edit = rune::TextEdit::new(path.configured.clone());
         }
         self.settings_content.pool_default_route = if section == "dataBrowsing" {

@@ -53,10 +53,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                         locale.label("settings.language"),
                     )
                 });
-        let current = self
-            .builtin_language
-            .map(|locale| locale.code())
-            .unwrap_or(&self.state.mirror.language);
+        let current = self.builtin_language.code();
         let mut body = Self::section_stack(k, "general", general_title);
 
         // The language select.
@@ -126,7 +123,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         layer: &mut Vec<El>,
         sections: &[&crate::settings_state::SettingsSectionDef],
     ) -> El {
-        let mirror = &self.behavior;
+        let behavior = self.behavior.as_ref().expect("Behavior requires live preference facts");
         let mut body = Self::section_stack(k, "behavior", t("settings.behavior"));
 
         let toggles: [(&str, &str, Option<&str>, bool, fn(bool) -> SettingsField); 4] = [
@@ -134,21 +131,21 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 "settings-confirm-delete",
                 "settings.confirmDelete",
                 None,
-                mirror.confirm_on_delete,
+                behavior.confirm_on_delete,
                 SettingsField::ConfirmOnDelete,
             ),
             (
                 "settings-auto-commit",
                 "settings.autoCommit",
                 None,
-                mirror.auto_commit,
+                behavior.auto_commit,
                 SettingsField::AutoCommit,
             ),
             (
                 "settings-safe-mode",
                 "settings.safeMode",
                 Some("settings.safeModeHint"),
-                mirror.safe_mode,
+                behavior.safe_mode,
                 SettingsField::SafeMode,
             ),
             (
@@ -156,7 +153,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 "settings.confirmDangerousExecution",
                 Some("settings.confirmDangerousExecutionHint"),
                 // `confirmDangerousExecution !== false`
-                mirror.confirm_dangerous_execution,
+                behavior.confirm_dangerous_execution,
                 SettingsField::ConfirmDangerousExecution,
             ),
         ];

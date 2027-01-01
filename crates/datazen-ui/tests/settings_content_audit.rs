@@ -5,25 +5,25 @@
 //! from `Runtime::elements()`, presses go through real pointer events
 //! (the `ai_settings_section_audit` harness pattern).
 
-use rune::{col, El, Env, Runtime, TextEdit};
+use rune::{col, El, Env, Runtime};
 
 use datazen_ui::views::settings_content::SettingsContent;
-use datazen_ui::{AppState, Section, view as app_view};
-use datazen_ui_api::{
-    format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input,
-    ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, KeymapAction, NativeFkPrediction,
-    NativeKeymapSettings, NativeSelectLimit, TablePage, DESKTOP_NOT_IMPLEMENTED,
-};
-use datazen_ui_api::types::{DefaultTableSort, GridDensity, RowCountMode};
-use std::{cell::{Cell, RefCell}, collections::BTreeMap, rc::Rc};
 use datazen_ui::views::settings_content_state::{
     SettingsContentState, SettingsField, SettingsSelect,
 };
-
-/// The lenses as fn items (closure literals break HRTB inference).
-fn log_path_lens(s: &mut AuditState) -> &mut TextEdit {
-    &mut s.content.log_path_edit
-}
+use datazen_ui::{view as app_view, AppState, Section};
+use datazen_ui_api::types::{DefaultTableSort, GridDensity, LogLevel, RowCountMode};
+use datazen_ui_api::{
+    format_shortcut_for_display, get_action_shortcut, normalize_shortcut_input, BuiltinLanguage,
+    ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, KeymapAction, NativeFkPrediction,
+    NativeKeymapSettings, NativeLogPath, NativeSelectLimit, Setting, TablePage,
+    DESKTOP_NOT_IMPLEMENTED,
+};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    rc::Rc,
+};
 
 #[derive(Clone)]
 struct AuditState {
@@ -33,8 +33,6 @@ struct AuditState {
     fields: Vec<SettingsField>,
     section_picks: Vec<&'static str>,
     back_presses: usize,
-    log_dir_opens: usize,
-    browse_presses: usize,
 }
 
 impl AuditState {
@@ -45,8 +43,6 @@ impl AuditState {
             fields: Vec::new(),
             section_picks: Vec::new(),
             back_presses: 0,
-            log_dir_opens: 0,
-            browse_presses: 0,
         }
     }
 }
@@ -68,24 +64,13 @@ fn view(s: &AuditState, _cx: &mut rune::Cx<AuditState>) -> El {
         )
         .language_packs_card(Some(slot("language-packs")))
         .update_section(Some(slot("update-section")))
-        .data_cleanup_section(Some(slot("data-cleanup")))
         .on_select_section(|s, id| {
             s.section_picks.push(id);
             s.content.select_section(id);
         })
-        .on_update_field(|s, field| {
-            s.fields.push(field.clone());
-            s.content.apply_field(&field);
-        })
+        .on_update_field(|s, field| s.fields.push(field))
         .on_select_toggle(|s, which| s.content.toggle_select(which))
         .on_select_close(|s| s.content.close_select())
-        .on_browse_log_path(|s| {
-            s.browse_presses += 1;
-        })
-        .on_open_log_dir(|s| {
-            s.log_dir_opens += 1;
-        })
-        .log_path_edit(log_path_lens)
         .build()
 }
 
@@ -94,14 +79,19 @@ fn rt(scene: AuditState) -> Runtime<AuditState> {
         scene,
         view,
         (1100.0, 1400.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     rt
 }
 
 fn has<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
-    rt.elements().into_iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
+    rt.elements()
+        .into_iter()
+        .any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
 fn settle<S: 'static>(rt: &mut Runtime<S>) {
@@ -118,7 +108,9 @@ fn reseed<S: 'static>(rt: &mut Runtime<S>) {
 }
 
 fn press<S: 'static>(rt: &mut Runtime<S>, key: &str) {
-    let point = rt.find(key).unwrap_or_else(|| panic!("{key} is laid out and pressable"));
+    let point = rt
+        .find(key)
+        .unwrap_or_else(|| panic!("{key} is laid out and pressable"));
     rt.pointer_move(point.0, point.1);
     rt.frame(1.0 / 60.0);
     rt.pointer_down(point.0, point.1);
@@ -138,9 +130,20 @@ struct LivePreferences {
     keymap_writes: Rc<Cell<usize>>,
     pool: Rc<Cell<Option<u32>>>,
     pool_writes: Rc<Cell<usize>>,
+    language: Rc<Cell<Option<BuiltinLanguage>>>,
+    language_writes: Rc<Cell<usize>>,
+    // False is the default meaning "not disabled" for each safety preference.
+    disabled_behavior: Rc<Cell<[bool; 4]>>,
+    behavior_writes: Rc<RefCell<Vec<(usize, bool)>>>,
+    logging_supported: Rc<Cell<bool>>,
+    logging_refused: Rc<Cell<bool>>,
+    log_level: Rc<Cell<Option<LogLevel>>>,
+    log_path: Rc<RefCell<String>>,
+    log_path_writes: Rc<Cell<usize>>,
+    log_dir_opens: Rc<Cell<usize>>,
 }
 
-datazen_ui_api::default_desktop_ports!(LivePreferences, except PreferencesPort);
+datazen_ui_api::default_desktop_ports!(LivePreferences, except PreferencesPort, ApplicationPort);
 
 impl datazen_ui_api::ports::ConnectionPort for LivePreferences {
     fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
@@ -148,7 +151,98 @@ impl datazen_ui_api::ports::ConnectionPort for LivePreferences {
     }
 }
 
+impl LivePreferences {
+    fn write_behavior(&self, index: usize, enabled: bool) -> Result<(), String> {
+        let mut disabled = self.disabled_behavior.get();
+        disabled[index] = !enabled;
+        self.disabled_behavior.set(disabled);
+        self.behavior_writes.borrow_mut().push((index, enabled));
+        Ok(())
+    }
+}
+
+impl datazen_ui_api::ports::ApplicationPort for LivePreferences {
+    fn read_native_logging_level(&self) -> Option<Result<LogLevel, ()>> {
+        self.logging_supported.get().then(|| {
+            if self.logging_refused.get() {
+                Err(())
+            } else {
+                Ok(self.log_level.get().unwrap_or(LogLevel::Warn))
+            }
+        })
+    }
+
+    fn read_native_log_path(&self) -> Option<Result<NativeLogPath, ()>> {
+        self.logging_supported.get().then(|| {
+            Ok(NativeLogPath {
+                configured: self.log_path.borrow().clone(),
+                default: std::env::temp_dir().to_string_lossy().into_owned(),
+            })
+        })
+    }
+
+    fn supports_native_log_directory(&self) -> bool {
+        self.logging_supported.get()
+    }
+
+    fn open_native_log_directory(&self) -> Result<(), String> {
+        self.log_dir_opens.set(self.log_dir_opens.get() + 1);
+        Ok(())
+    }
+
+    fn set_native_log_path(&mut self, path: &str) -> Result<(), String> {
+        self.log_path_writes.set(self.log_path_writes.get() + 1);
+        *self.log_path.borrow_mut() = path.to_owned();
+        Ok(())
+    }
+
+    fn set_native_log_level(&mut self, level: LogLevel) -> Result<(), String> {
+        self.log_level.set(Some(level));
+        Ok(())
+    }
+}
+
 impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
+    fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+        Ok(vec![Setting::BuiltinLanguage {
+            locale: self.language.get().unwrap_or(BuiltinLanguage::English),
+        }])
+    }
+
+    fn write_ui_setting(&mut self, setting: Setting) -> Result<(), String> {
+        let Setting::BuiltinLanguage { locale } = setting else {
+            return Err(DESKTOP_NOT_IMPLEMENTED.into());
+        };
+        self.language.set(Some(locale));
+        self.language_writes.set(self.language_writes.get() + 1);
+        Ok(())
+    }
+
+    fn read_native_confirm_row_delete(&self) -> Result<bool, String> {
+        Ok(!self.disabled_behavior.get()[0])
+    }
+    fn write_native_confirm_row_delete(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_behavior(0, enabled)
+    }
+    fn read_native_auto_commit(&self) -> Result<bool, String> {
+        Ok(!self.disabled_behavior.get()[1])
+    }
+    fn write_native_auto_commit(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_behavior(1, enabled)
+    }
+    fn read_native_safe_mode(&self) -> Result<bool, String> {
+        Ok(!self.disabled_behavior.get()[2])
+    }
+    fn write_native_safe_mode(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_behavior(2, enabled)
+    }
+    fn read_native_confirm_dangerous_execution(&self) -> Result<bool, String> {
+        Ok(!self.disabled_behavior.get()[3])
+    }
+    fn write_native_confirm_dangerous_execution(&mut self, enabled: bool) -> Result<(), String> {
+        self.write_behavior(3, enabled)
+    }
+
     fn native_keymap_settings(&self) -> Option<NativeKeymapSettings> {
         Some(self.keymap.borrow().clone())
     }
@@ -163,11 +257,17 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
         Ok(())
     }
 
-    fn write_native_keymap_override(&mut self, action: KeymapAction, binding: Option<&str>) -> Result<(), String> {
+    fn write_native_keymap_override(
+        &mut self,
+        action: KeymapAction,
+        binding: Option<&str>,
+    ) -> Result<(), String> {
         self.keymap_writes.set(self.keymap_writes.get() + 1);
         let mut settings = self.keymap.borrow_mut();
         if let Some(binding) = binding {
-            settings.custom.insert(action.as_str().to_owned(), binding.to_owned());
+            settings
+                .custom
+                .insert(action.as_str().to_owned(), binding.to_owned());
         } else {
             settings.custom.remove(action.as_str());
         }
@@ -175,7 +275,10 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
     }
 
     fn native_fk_prediction(&self) -> Option<NativeFkPrediction> {
-        Some(NativeFkPrediction { enabled: false, revision: 1 })
+        Some(NativeFkPrediction {
+            enabled: false,
+            revision: 1,
+        })
     }
 
     fn read_native_select_limit(&self) -> Result<NativeSelectLimit, String> {
@@ -199,7 +302,11 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
         Ok(Some(self.pool.get().unwrap_or(10)))
     }
 
-    fn write_native_new_profile_pool_default(&mut self, expected: u32, size: u32) -> Result<(), String> {
+    fn write_native_new_profile_pool_default(
+        &mut self,
+        expected: u32,
+        size: u32,
+    ) -> Result<(), String> {
         assert_eq!(expected, self.pool.get().unwrap_or(10));
         assert!((1..=100).contains(&size));
         self.pool_writes.set(self.pool_writes.get() + 1);
@@ -223,14 +330,25 @@ impl datazen_ui_api::ports::PreferencesPort for LivePreferences {
         Ok(10000)
     }
 
-    fn read_native_grid_alternating_rows(&self) -> Result<bool, String> { Ok(false) }
-    fn read_native_grid_row_numbers(&self) -> Result<bool, String> { Ok(true) }
-    fn read_native_grid_auto_hide_scrollbar(&self) -> Result<bool, String> { Ok(false) }
+    fn read_native_grid_alternating_rows(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn read_native_grid_row_numbers(&self) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn read_native_grid_auto_hide_scrollbar(&self) -> Result<bool, String> {
+        Ok(false)
+    }
 }
 
 impl datazen_ui_api::ports::TablePort for LivePreferences {
     fn read_table_page(
-        &mut self, _: &str, _: u32, _: u32, _: Option<&ColumnSort>, _: Option<&ColumnFilter>,
+        &mut self,
+        _: &str,
+        _: u32,
+        _: u32,
+        _: Option<&ColumnSort>,
+        _: Option<&ColumnFilter>,
     ) -> Result<TablePage, String> {
         Err(DESKTOP_NOT_IMPLEMENTED.into())
     }
@@ -285,7 +403,10 @@ fn mount_renders_the_nav_and_the_general_section() {
     ] {
         assert!(has(&rt, key), "{key} renders");
     }
-    assert!(!has(&rt, "settings-app-version"), "no version line without the read");
+    assert!(
+        !has(&rt, "settings-app-version"),
+        "no version line without the read"
+    );
     assert!(!has(&rt, "settings-back"), "no back button without onBack");
     assert_eq!(rt.state.content.active_section, "general");
 }
@@ -296,10 +417,15 @@ fn general_keeps_language_named_and_omits_empty_contribution_spacing() {
     let language = rt
         .elements()
         .into_iter()
-        .find(|entry| !entry.exiting && entry.key.as_deref() == Some("settings-language-select-trigger"))
+        .find(|entry| {
+            !entry.exiting && entry.key.as_deref() == Some("settings-language-select-trigger")
+        })
         .expect("the language picker is rendered");
     assert_eq!(language.role, "combobox");
-    assert_eq!(language.label.as_deref(), Some(datazen_ui::i18n::t("settings.language")));
+    assert_eq!(
+        language.label.as_deref(),
+        Some(datazen_ui::i18n::t("settings.language"))
+    );
     assert!(language.focusable);
     assert!(!has(&rt, "settings-contributions-General"));
     assert!(has(&rt, "language-packs-slot"));
@@ -331,17 +457,29 @@ fn inactive_nav_row_hover_tints_its_glyph_and_label_without_selecting_it() {
         (false, "#58708dff", "#26364dff"),
         (true, "#8b94a7ff", "#e6eaf2ff"),
     ] {
-        let mut rt = rt(AuditState { dark, ..AuditState::empty() });
+        let mut rt = rt(AuditState {
+            dark,
+            ..AuditState::empty()
+        });
         let inks = |rt: &Runtime<AuditState>, key: &str| {
             let elements = rt.elements();
-            let row = elements.iter().position(|e| !e.exiting && e.key.as_deref() == Some(key))
+            let row = elements
+                .iter()
+                .position(|e| !e.exiting && e.key.as_deref() == Some(key))
                 .expect("row is mounted");
-            elements.iter().filter(|e| !e.exiting && e.parent == Some(row))
-                .filter_map(|e| e.text_color.map(|color| color.hex())).collect::<Vec<_>>()
+            elements
+                .iter()
+                .filter(|e| !e.exiting && e.parent == Some(row))
+                .filter_map(|e| e.text_color.map(|color| color.hex()))
+                .collect::<Vec<_>>()
         };
         let point_in_padding = |rt: &Runtime<AuditState>, key: &str| {
-            let [x, y, _, h] = rt.elements().into_iter()
-                .find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap().rect;
+            let [x, y, _, h] = rt
+                .elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref() == Some(key))
+                .unwrap()
+                .rect;
             (x + 3.0, y + h / 2.0)
         };
         let inactive = "settings-nav-appearance";
@@ -370,7 +508,10 @@ fn an_unslotted_delegated_section_mounts_its_key() {
     assert!(has(&rt, "settings-nav-tunnels"));
     assert!(!rt.state.desktop.supports_native_saved_tunnels());
     assert!(rt.elements().iter().any(|element| !element.exiting
-        && element.text.as_deref().is_some_and(|text| text.contains("尚不可用"))));
+        && element
+            .text
+            .as_deref()
+            .is_some_and(|text| text.contains("尚不可用"))));
 }
 
 // ---- the back button ---------------------------------------------------------
@@ -392,7 +533,10 @@ fn the_back_button_follows_the_slot() {
                 .build()
         },
         (1100.0, 800.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     assert!(has(&rt, "settings-back"));
@@ -426,7 +570,10 @@ fn web_capabilities_narrow_the_nav_and_hide_update() {
                 .build()
         },
         (1100.0, 800.0),
-        Env { system_dark: true, scale: 1.0 },
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
     );
     rt.frame(0.0);
     for key in [
@@ -483,24 +630,30 @@ fn the_data_browsing_section_mounts_its_rows() {
 
 #[test]
 fn the_limit_toggle_and_the_behavior_toggles_write_through() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.select_section("behavior");
-    reseed(&mut rt);
-    for key in [
+    let host = LivePreferences::default();
+    let mut rt = live(host.clone(), "behavior");
+    let keys = [
         "settings-confirm-delete-switch",
         "settings-auto-commit-switch",
         "settings-safe-mode-switch",
         "settings-confirm-dangerous-switch",
-        "data-cleanup-slot",
-    ] {
+    ];
+    assert!(has(&rt, "settings-behavior-retention"));
+    assert!(
+        !has(&rt, "data-cleanup-workflow-run"),
+        "unsupported retention stays unavailable"
+    );
+    assert!(host.behavior_writes.borrow().is_empty());
+    for (index, key) in keys.into_iter().enumerate() {
         assert!(has(&rt, key), "{key} renders");
+        press(&mut rt, key);
+        assert_eq!(host.behavior_writes.borrow().last(), Some(&(index, false)));
+        assert!(host.disabled_behavior.get()[index]);
+        press(&mut rt, key);
+        assert_eq!(host.behavior_writes.borrow().last(), Some(&(index, true)));
+        assert!(!host.disabled_behavior.get()[index]);
     }
-    press(&mut rt, "settings-safe-mode-switch");
-    assert!(matches!(
-        rt.state.fields.last(),
-        Some(SettingsField::SafeMode(false))
-    ));
-    assert!(!rt.state.content.mirror.safe_mode, "the optimistic mirror flipped");
+    assert_eq!(host.behavior_writes.borrow().len(), 8);
 }
 
 // ---- the editor section ------------------------------------------------------
@@ -537,7 +690,10 @@ fn the_editor_section_mounts_its_rows_and_the_keymap_card() {
 #[test]
 fn the_keymap_reset_button_appears_with_custom_entries() {
     let host = LivePreferences::default();
-    host.keymap.borrow_mut().custom.insert("execute".to_owned(), "Ctrl-t".to_owned());
+    host.keymap
+        .borrow_mut()
+        .custom
+        .insert("execute".to_owned(), "Ctrl-t".to_owned());
     let mut rt = live(host.clone(), "editor");
     assert!(has(&rt, "settings-keymap-reset"));
     assert_eq!(host.reset_writes.get(), 0);
@@ -551,10 +707,9 @@ fn the_keymap_reset_button_appears_with_custom_entries() {
 
 #[test]
 fn the_logging_section_mounts_its_rows() {
-    let mut rt = rt(AuditState::empty());
-    rt.state.content.note_default_log_path("/var/log/datazen");
-    rt.state.content.select_section("logging");
-    reseed(&mut rt);
+    let host = LivePreferences::default();
+    host.logging_supported.set(true);
+    let mut rt = live(host.clone(), "logging");
     for key in [
         "settings-log-level-trigger",
         "settings-log-path-input",
@@ -563,8 +718,71 @@ fn the_logging_section_mounts_its_rows() {
     ] {
         assert!(has(&rt, key), "{key} renders");
     }
+    press(&mut rt, "settings-log-path-browse");
+    assert_eq!(
+        rt.file_dialog().expect("real folder picker request").0,
+        rune::FileDialogKind::Folder
+    );
+    rt.resolve_file_dialog(None).expect("cancel folder request");
+    settle(&mut rt);
+    assert_eq!(
+        host.log_path_writes.get(),
+        0,
+        "cancel cannot persist a path"
+    );
+    press(&mut rt, "settings-log-path-input");
+    enter_text(&mut rt, "/tmp/datazen-log-audit");
+    settle(&mut rt);
+    assert_eq!(*host.log_path.borrow(), "/tmp/datazen-log-audit");
+    assert!(host.log_path_writes.get() > 0);
     press(&mut rt, "settings-view-logs-button");
-    assert_eq!(rt.state.log_dir_opens, 1);
+    assert_eq!(host.log_dir_opens.get(), 1);
+}
+
+#[test]
+fn unavailable_logging_never_mounts_fake_preference_or_picker_controls() {
+    let host = LivePreferences::default();
+    let unsupported = live(host.clone(), "logging");
+    assert!(has(&unsupported, "settings-section-logging"));
+    assert!(!has(&unsupported, "settings-log-level-trigger"));
+    assert!(!has(&unsupported, "settings-log-path-browse"));
+    assert!(!has(&unsupported, "settings-view-logs-button"));
+    host.logging_supported.set(true);
+    host.logging_refused.set(true);
+    let refused = live(host.clone(), "logging");
+    assert!(has(&refused, "settings-logging-unavailable"));
+    assert!(!has(&refused, "settings-log-level-trigger"));
+    assert!(!has(&refused, "settings-log-path-browse"));
+    assert_eq!(host.log_path_writes.get(), 0);
+    assert_eq!(host.log_dir_opens.get(), 0);
+}
+
+#[test]
+fn general_language_reads_and_writes_the_committed_host_value() {
+    let host = LivePreferences::default();
+    let mut rt = live(host.clone(), "general");
+    assert_eq!(rt.state.builtin_language(), BuiltinLanguage::English);
+    assert_eq!(host.language_writes.get(), 0);
+    press(&mut rt, "settings-language-select-trigger");
+    let [x, y, w, h] = rt
+        .elements()
+        .iter()
+        .find(|el| !el.exiting && el.role == "option" && el.label.as_deref() == Some("简体中文"))
+        .expect("the supported second language")
+        .rect;
+    rt.pointer_down(x + w / 2., y + h / 2.);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_up(x + w / 2., y + h / 2.);
+    settle(&mut rt);
+    assert_eq!(
+        host.language.get(),
+        Some(BuiltinLanguage::SimplifiedChinese)
+    );
+    assert_eq!(host.language_writes.get(), 1);
+    assert_eq!(
+        rt.state.builtin_language(),
+        BuiltinLanguage::SimplifiedChinese
+    );
 }
 
 // ---- the appearance section --------------------------------------------------
@@ -601,7 +819,10 @@ fn the_page_selects_open_one_at_a_time() {
     press(&mut rt, "settings-page-size-preset-trigger");
     assert!(has(&rt, "settings-page-size-preset-content"));
     // Dismissal is still owned by the mounted live select.
-    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: Default::default() });
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: Default::default(),
+    });
     settle(&mut rt);
     assert!(!has(&rt, "settings-page-size-preset-content"));
 }
@@ -640,14 +861,19 @@ fn the_deep_link_normalizes_and_re_syncs() {
 fn the_controlled_inputs_reseed_from_the_typed_host_snapshot() {
     let mut state = SettingsContentState::new();
     let mut settings = NativeKeymapSettings::default();
-    settings.custom.insert("execute".to_owned(), "Ctrl-t".to_owned());
+    settings
+        .custom
+        .insert("execute".to_owned(), "Ctrl-t".to_owned());
     state.sync_keymap_edits(&settings, false);
     assert_eq!(state.keymap_edit(KeymapAction::Execute).text, "Ctrl+T");
     assert_eq!(state.keymap_edit(KeymapAction::NewQuery).text, "Ctrl+N");
 }
 
 fn enter_text(rt: &mut Runtime<AppState>, input: &str) {
-    rt.key(rune::KeyEvent { key: rune::Key::Command('a'), mods: Default::default() });
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Command('a'),
+        mods: Default::default(),
+    });
     rt.paste(input);
     rt.frame(1.0 / 60.0);
 }
@@ -658,15 +884,27 @@ fn the_keymap_edit_merges_into_the_custom_map() {
     let mut rt = live(host.clone(), "editor");
     // A peer updates another action after this page opened. The live save
     // must use the current typed source rather than an old UI mirror.
-    host.keymap.borrow_mut().custom.insert("newQuery".to_owned(), "Ctrl-F8".to_owned());
-    host.keymap.borrow_mut().custom.insert("futureAction".to_owned(), "F9".to_owned());
+    host.keymap
+        .borrow_mut()
+        .custom
+        .insert("newQuery".to_owned(), "Ctrl-F8".to_owned());
+    host.keymap
+        .borrow_mut()
+        .custom
+        .insert("futureAction".to_owned(), "F9".to_owned());
     for (input, expected) in [("  cmd + s ", "Mod-s"), ("ctrl+F3", "Ctrl-F3")] {
         press(&mut rt, "settings-keymap-input-saveQuery");
         enter_text(&mut rt, input);
-        rt.key(rune::KeyEvent { key: rune::Key::Enter, mods: Default::default() });
+        rt.key(rune::KeyEvent {
+            key: rune::Key::Enter,
+            mods: Default::default(),
+        });
         settle(&mut rt);
         // First input equals the inherited binding; no write is necessary.
-        assert_eq!(host.keymap.borrow().binding(KeymapAction::SaveQuery), expected);
+        assert_eq!(
+            host.keymap.borrow().binding(KeymapAction::SaveQuery),
+            expected
+        );
         assert_eq!(host.keymap.borrow().custom["newQuery"], "Ctrl-F8");
         assert_eq!(host.keymap.borrow().custom["futureAction"], "F9");
     }
@@ -679,7 +917,6 @@ fn the_keymap_edit_merges_into_the_custom_map() {
     assert!(edited.iter().any(|element| !element.exiting
         && element.path.contains("settings-keymap-input-newQuery")
         && element.text.as_deref() == Some("Ctrl+F8")));
-
 }
 
 #[test]
@@ -716,11 +953,17 @@ fn general_language_opens_with_return_without_writing() {
         scene.dark = dark;
         let mut rt = rt(scene);
         const TRIGGER: &str = "settings-language-select-trigger";
-        let focused = |rt: &Runtime<AuditState>| rt.elements().into_iter()
-            .find(|element| element.focused && !element.exiting)
-            .and_then(|element| element.key);
+        let focused = |rt: &Runtime<AuditState>| {
+            rt.elements()
+                .into_iter()
+                .find(|element| element.focused && !element.exiting)
+                .and_then(|element| element.key)
+        };
         let press_key = |rt: &mut Runtime<AuditState>, key| {
-            rt.key(KeyEvent { key, mods: Mods::default() });
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
             settle(rt);
         };
         for _ in 0..32 {
@@ -733,10 +976,16 @@ fn general_language_opens_with_return_without_writing() {
         press_key(&mut rt, Key::Enter);
         assert_eq!(rt.state.content.open_select, Some(SettingsSelect::Language));
         assert!(has(&rt, "settings-language-select-content"));
-        assert!(rt.state.fields.is_empty(), "opening does not persist a language");
+        assert!(
+            rt.state.fields.is_empty(),
+            "opening does not persist a language"
+        );
         press_key(&mut rt, Key::Escape);
         assert!(rt.state.content.open_select.is_none());
         assert_eq!(focused(&rt).as_deref(), Some(TRIGGER));
-        assert!(rt.state.fields.is_empty(), "dismissal does not persist a language");
+        assert!(
+            rt.state.fields.is_empty(),
+            "dismissal does not persist a language"
+        );
     }
 }

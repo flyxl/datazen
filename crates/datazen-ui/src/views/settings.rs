@@ -137,7 +137,7 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
     }
     if active == "behavior" {
         let mut shell = settings_shell(&state.settings_content, dark);
-        shell.behavior = settings_content::Behavior {
+        shell.behavior = Some(settings_content::Behavior {
             confirm_on_delete: state
                 .desktop
                 .read_native_confirm_row_delete()
@@ -148,14 +148,13 @@ pub fn settings_page(state: &AppState, theme: tok::Theme, dark: bool, layer: &mu
                 .desktop
                 .read_native_confirm_dangerous_execution()
                 .unwrap_or(true),
-        };
+        });
         return shell
             .on_update_field(save_native_behavior_field)
             .data_cleanup_section(Some(behavior_live::retention_view(state, dark)))
             .build();
     }
-    let shell = settings_shell(&state.settings_content, dark)
-        .log_path_edit(|state| &mut state.settings_content.log_path_edit);
+    let shell = settings_shell(&state.settings_content, dark);
     if active == "general" {
         #[cfg(all(
             target_os = "linux",
@@ -234,9 +233,6 @@ fn save_native_behavior_field(state: &mut AppState, field: settings_content_stat
             .write_native_confirm_dangerous_execution(*enabled),
         _ => return,
     };
-    if result.is_ok() {
-        state.settings_content.apply_field(&field);
-    }
     state.settings_error = result.err();
 }
 

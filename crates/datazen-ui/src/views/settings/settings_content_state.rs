@@ -1,7 +1,5 @@
-//! Settings navigation, transient editing drafts and the shared shell's
-//! local fields. Live Data Browsing, Editor and driver preferences read
-//! and write their typed host ports; they do not maintain an AppSettings
-//! mirror.
+//! Settings navigation and transient editing drafts. The actual preference
+//! values are owned by the host ports, not a second AppSettings mirror.
 
 use rune::TextEdit;
 use datazen_ui_api::{format_shortcut_for_display, KeymapAction, NativeKeymapSettings, KEYMAP_ACTIONS};
@@ -79,20 +77,6 @@ pub enum SettingsField {
 }
 
 crate::state_macros::state_with_defaults! {
-    /// Local fields used by the shared General, Behavior and Logging shell.
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct SettingsMirror {
-        pub language: String = "en".to_owned(),
-        pub confirm_on_delete: bool = true,
-        pub auto_commit: bool = true,
-        pub safe_mode: bool = true,
-        pub confirm_dangerous_execution: bool = true,
-        pub log_level: String = "info".to_owned(),
-        pub log_path: String,
-    }
-}
-
-crate::state_macros::state_with_defaults! {
     /// The settings page's state.
     #[derive(Clone, PartialEq)]
     pub struct SettingsContentState {
@@ -108,8 +92,6 @@ crate::state_macros::state_with_defaults! {
         /// The app version read (a rejected read never lands: the About
         /// line stays hidden).
         pub app_version: Option<String>,
-        /// `getLogPath`'s answer — the log path input's placeholder.
-        pub default_log_path: Option<String>,
         pub(crate) native_startup_diagnostics: super::startup_diagnostics_live::Panel,
         pub(crate) native_log_level_error: Option<String>,
         pub(crate) native_logging_route: Option<Result<datazen_ui_api::types::LogLevel, ()>>,
@@ -117,8 +99,6 @@ crate::state_macros::state_with_defaults! {
         pub(crate) native_log_path_error: Option<()>,
         pub(crate) native_log_directory_error: Option<()>,
 
-        /// Local fields used by the shared shell.
-        pub mirror: SettingsMirror,
         /// Which select holds its listbox open.
         pub open_select: Option<SettingsSelect>,
         /// Validation/write error scoped to the currently disclosed numeric draft.
@@ -171,28 +151,6 @@ impl SettingsContentState {
     /// `getAppVersion().then(setAppVersion)`.
     pub fn note_app_version(&mut self, version: &str) {
         self.app_version = Some(version.to_owned());
-    }
-
-    /// `settingsCommands.getLogPath().then(setDefaultLogPath)`.
-    pub fn note_default_log_path(&mut self, path: &str) {
-        self.default_log_path = Some(path.to_owned());
-    }
-
-    /// Apply a shared shell field after the host accepts its write.
-    pub fn apply_field(&mut self, field: &SettingsField) -> bool {
-        let mirror = &mut self.mirror;
-        match field {
-            SettingsField::Language(value) => mirror.language = value.clone(),
-            SettingsField::ConfirmOnDelete(value) => mirror.confirm_on_delete = *value,
-            SettingsField::AutoCommit(value) => mirror.auto_commit = *value,
-            SettingsField::SafeMode(value) => mirror.safe_mode = *value,
-            SettingsField::ConfirmDangerousExecution(value) => {
-                mirror.confirm_dangerous_execution = *value;
-            }
-            SettingsField::LogLevel(value) => mirror.log_level = value.clone(),
-            SettingsField::LogPath(value) => mirror.log_path = value.clone(),
-        }
-        true
     }
 
     /// The kit select's toggle (`on_toggle` / `on_close` pair).

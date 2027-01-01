@@ -93,7 +93,7 @@ pub struct SettingsContent<'a, S: 'static> {
     language_options: Vec<(String, String)>,
     // Every other section supplies its live body.
     host_body: Option<El>,
-    builtin_language: Option<datazen_ui_api::BuiltinLanguage>,
+    builtin_language: datazen_ui_api::BuiltinLanguage,
     #[cfg(any(
         test,
         all(target_os = "linux", feature = "native-settings-locale-render-witness")
@@ -104,7 +104,7 @@ pub struct SettingsContent<'a, S: 'static> {
     language_packs_card: Option<El>,
     update_section: Option<El>,
     section: Option<El>,
-    pub(super) behavior: Behavior,
+    pub(super) behavior: Option<Behavior>,
     // the host action slots
     on_back: Option<Rc<dyn Fn(&mut S)>>,
     nav_space_target: Option<fn(&mut S) -> &mut Option<&'static str>>,
@@ -123,16 +123,13 @@ crate::ui::callback_group! {
     Callbacks<S> for SettingsContent<'_, S> {
         /// The nav item press (`setActiveSection(sec.id)`).
         on_select_section(&mut S, &'static str);
-        /// `updateField(key, value)` — the store write half (the host
-        /// also applies the optimistic mirror via
-        /// [`SettingsContentState::apply_field`]).
+        /// A request to update a General, Behavior or Logging preference.
+        /// The live host owns the committed value.
         on_update_field(&mut S, SettingsField);
         on_select_toggle(&mut S, SettingsSelect);
         on_select_close(&mut S);
         /// `settingsCommands.openLogDir()` — the View Logs button.
         on_open_log_dir(&mut S);
-        /// `pickPath` — the log path input's browse button.
-        on_browse_log_path(&mut S);
         log_path_edit<'b>(&'b mut S) -> &'b mut TextEdit;
     }
 }
@@ -145,7 +142,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             capabilities: None,
             language_options: merge_language_options(&BUILTIN_LOCALE_OPTIONS, &[], &[]),
             host_body: None,
-            builtin_language: None,
+            builtin_language: datazen_ui_api::BuiltinLanguage::English,
             #[cfg(any(
                 test,
                 all(target_os = "linux", feature = "native-settings-locale-render-witness")
@@ -155,12 +152,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             language_packs_card: None,
             update_section: None,
             section: None,
-            behavior: Behavior {
-                confirm_on_delete: state.mirror.confirm_on_delete,
-                auto_commit: state.mirror.auto_commit,
-                safe_mode: state.mirror.safe_mode,
-                confirm_dangerous_execution: state.mirror.confirm_dangerous_execution,
-            },
+            behavior: None,
             on_back: None,
             nav_space_target: None,
             callbacks: Default::default(),
@@ -244,8 +236,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
     crate::ui::setters! {
         /// Mount the section’s live body with the shared nav and content pane.
         pub host_body: El => Some;
-        /// Use the live host's settings as the current language, not the standalone mirror.
-        pub builtin_language: datazen_ui_api::BuiltinLanguage => Some;
+        /// The language reported by the live host.
+        pub builtin_language: datazen_ui_api::BuiltinLanguage;
         pub general_footer: El => Some;
     }
 

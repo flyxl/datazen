@@ -35,7 +35,6 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
 
     /// The logging section.
     pub(super) fn logging_section(&self, k: &Kit, layer: &mut Vec<El>) -> El {
-        let mirror = &self.state.mirror;
         let mut body =
             crate::ui::layout::stack("settings-section-logging", 20.0).child(section_title(
                 k,
@@ -44,15 +43,13 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 t("settings.logging"),
                 if self.native_log_level.is_some() || self.native_logging_unavailable {
                     Some(t("settings.nativeLogRestartNote"))
-                } else if self.native_startup_diagnostics.is_none() {
-                    Some(t("settings.logRestartNote"))
                 } else {
                     None
                 },
             ));
 
         if self.native_logging_unavailable {
-            body = body.child(
+            return body.child(
                 text(t("settings.nativeLogSettingsUnavailable"))
                     .key("settings-logging-unavailable")
                     .role("status")
@@ -60,11 +57,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                     .color(k.c.text_muted),
             );
         }
-        if self.native_logging_unavailable
-            || (self.native_log_level.is_none() && self.native_startup_diagnostics.is_some())
-        {
+        let Some((level, level_error)) = &self.native_log_level else {
             return body;
-        }
+        };
 
         // The log level select (the labels are the capitalized
         // spellings, never translated).
@@ -76,14 +71,9 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             };
             (value, label)
         });
-        let current = self
-            .native_log_level
-            .as_ref()
-            .map(|(level, _)| level.as_str())
-            .unwrap_or(mirror.log_level.as_str());
         let select = self.field_select(
             Select::from_pairs("settings-log-level", options)
-                .selected(current)
+                .selected(level.as_str())
                 .label(t("settings.logLevel")),
             SettingsSelect::LogLevel,
             |v| Some(SettingsField::LogLevel(v.to_owned())),
@@ -93,9 +83,8 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
         let mut select_layer = Vec::new();
         let mut select_el = select_trigger(select, &field_kit(k), &mut select_layer);
         const TRIGGER: &str = "settings-log-level-trigger";
-        let native = self.native_log_level.is_some();
         let open = self.state.open_select == Some(SettingsSelect::LogLevel);
-        if native && !open {
+        if !open {
             if let Some(toggle) = &self.callbacks.on_select_toggle {
                 let toggle = Rc::clone(toggle);
                 // The original button opens on Return. Rune already handles
@@ -114,7 +103,7 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
                 });
             }
         }
-        if native && open {
+        if open {
             // Kit puts its listbox after the optional dismissal scrim. Keep
             // both and preserve their focus/choice handlers, but use the
             // reference's 4px gap and responsive minimum trigger width.
@@ -140,52 +129,33 @@ impl<'a, S: 'static> SettingsContent<'a, S> {
             select_el,
         ));
 
-        if let Some((_, error)) = &self.native_log_level {
-            if let Some(error) = error {
-                body = body.child(error.clone());
-            }
+        if let Some(error) = level_error {
+            body = body.child(error.clone());
         }
 
-        // The log path input: the placeholder is the default path
-        // (the `getLogPath` read) with the translated fallback.
-        let show_log_path = self.native_log_level.is_none() || self.native_log_path;
-        if show_log_path {
-            if let Some(lens) = &self.callbacks.log_path_edit {
-                let lens = Rc::clone(lens);
+        // Only the host's admitted path control and real picker are mounted.
+        if self.native_log_path {
+            if let (Some(read), Some(browse)) = (
+                self.callbacks.log_path_edit.clone(),
+                self.on_browse_log_path_tx.clone(),
+            ) {
                 let placeholder = self
                     .state
-                    .default_log_path
-                    .clone()
-                    .unwrap_or_else(|| t("settings.logPathPlaceholder").to_owned());
-                // The build gate requires SOME browse handler: the slot
-                // when the host supplies one, a no-op otherwise (the
-                // input stays editable; `pickPath` is the host's picker).
-                let mut path = match self.on_browse_log_path_tx.clone() {
-                    Some(f) => PathInput::new("settings-log-path", &self.state.log_path_edit)
-                        .placeholder(placeholder)
-                        .on_browse_tx(move |s: &mut S, tx| f(s, tx)),
-                    None => match self.callbacks.on_browse_log_path.clone() {
-                        Some(f) => PathInput::new("settings-log-path", &self.state.log_path_edit)
-                            .placeholder(placeholder)
-                            .on_browse(move |s: &mut S| f(s)),
-                        None => PathInput::new("settings-log-path", &self.state.log_path_edit)
-                            .placeholder(placeholder)
-                            .on_browse(|_s: &mut S| {}),
-                    },
-                };
-                path = path.on_edit(move |s: &mut S| lens(s));
-                if self.native_log_path {
-                    if let (Some(update), Some(read)) = (
-                        &self.callbacks.on_update_field,
-                        &self.callbacks.log_path_edit,
-                    ) {
-                        let update = Rc::clone(update);
-                        let read = Rc::clone(read);
-                        path = path.on_change(move |s: &mut S, _tx| {
-                            let value = read(s).text.clone();
-                            update(s, SettingsField::LogPath(value));
-                        });
-                    }
+                    .native_log_path_route
+                    .as_ref()
+                    .and_then(|route| route.as_ref().ok())
+                    .map(|path| path.default.as_str())
+                    .unwrap_or_else(|| t("settings.logPathPlaceholder"));
+                let lens = Rc::clone(&read);
+                let mut path = PathInput::new("settings-log-path", &self.state.log_path_edit)
+                    .placeholder(placeholder)
+                    .on_browse_tx(move |s: &mut S, tx| browse(s, tx))
+                    .on_edit(move |s: &mut S| lens(s));
+                if let Some(update) = self.callbacks.on_update_field.clone() {
+                    path = path.on_change(move |s: &mut S, _tx| {
+                        let value = read(s).text.clone();
+                        update(s, SettingsField::LogPath(value));
+                    });
                 }
                 body = body.child(plain_row(
                     k,

@@ -105,7 +105,6 @@ fn save_native_log_path(state: &mut AppState, value: String) {
     let error = state.desktop.set_native_log_path(&value).err();
     state.settings_content.native_log_path_error = error.as_ref().map(|_| ());
     if error.is_none() {
-        state.settings_content.mirror.log_path = value.clone();
         if let Some(Ok(path)) = state.settings_content.native_log_path_route.as_mut() {
             path.configured = value;
         }

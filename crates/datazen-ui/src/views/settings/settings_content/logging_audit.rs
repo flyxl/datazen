@@ -17,15 +17,14 @@ fn logging_view(state: &LoggingState, _cx: &mut rune::Cx<LoggingState>) -> El {
         .native_log_level(datazen_ui_api::types::LogLevel::Warn, None)
         .native_log_path(None, None)
         .on_update_field(|state: &mut LoggingState, field: SettingsField| {
-            state.writes.push(field.clone());
-            state.settings.apply_field(&field);
+            state.writes.push(field);
         })
         .on_select_toggle(|state: &mut LoggingState, which: SettingsSelect| {
             state.settings.toggle_select(which);
         })
         .on_select_close(|state: &mut LoggingState| state.settings.close_select())
         .on_open_log_dir(|state: &mut LoggingState| state.directory_opens += 1)
-        .on_browse_log_path(|_state: &mut LoggingState| {})
+        .on_browse_log_path_tx(|_state: &mut LoggingState, _tx| {})
         .log_path_edit(log_path_edit)
         .build()
 }

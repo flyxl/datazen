@@ -68,20 +68,38 @@ fn the_language_options_dedup_by_value() {
 #[test]
 fn keymap_shortcuts_resolve_custom_first() {
     let empty = BTreeMap::new();
-    assert_eq!(get_action_shortcut(KeymapAction::Execute, "default", &empty), "Mod-Enter");
-    assert_eq!(get_action_shortcut(KeymapAction::ExecuteAll, "dbeaver", &empty), "Alt-x");
-    assert_eq!(get_action_shortcut(KeymapAction::NewQuery, "navicat", &empty), "Mod-q");
     assert_eq!(
-        get_action_shortcut(KeymapAction::NewQuery, "navicat", &BTreeMap::from([
-            ("newQuery".to_owned(), "Ctrl-t".to_owned())])),
+        get_action_shortcut(KeymapAction::Execute, "default", &empty),
+        "Mod-Enter"
+    );
+    assert_eq!(
+        get_action_shortcut(KeymapAction::ExecuteAll, "dbeaver", &empty),
+        "Alt-x"
+    );
+    assert_eq!(
+        get_action_shortcut(KeymapAction::NewQuery, "navicat", &empty),
+        "Mod-q"
+    );
+    assert_eq!(
+        get_action_shortcut(
+            KeymapAction::NewQuery,
+            "navicat",
+            &BTreeMap::from([("newQuery".to_owned(), "Ctrl-t".to_owned())])
+        ),
         "Ctrl-t"
     );
     assert_eq!(
-        get_action_shortcut(KeymapAction::NewQuery, "navicat", &BTreeMap::from([
-            ("newQuery".to_owned(), String::new())])),
+        get_action_shortcut(
+            KeymapAction::NewQuery,
+            "navicat",
+            &BTreeMap::from([("newQuery".to_owned(), String::new())])
+        ),
         "Mod-q"
     );
-    assert_eq!(get_action_shortcut(KeymapAction::CloseTab, "nope", &empty), "Mod-w");
+    assert_eq!(
+        get_action_shortcut(KeymapAction::CloseTab, "nope", &empty),
+        "Mod-w"
+    );
 }
 
 #[test]
@@ -108,17 +126,6 @@ fn shortcut_display_and_normalize_round_trip() {
     // Non-canonical parts keep their spelling (the React
     // `return part` arm).
     assert_eq!(normalize_shortcut_input("Ctrl-q"), "Ctrl-q");
-}
-
-#[test]
-fn apply_field_updates_the_mirror() {
-    let mut state = SettingsContentState::new();
-    assert!(state.apply_field(&SettingsField::Language("zh-CN".to_owned())));
-    assert!(state.apply_field(&SettingsField::ConfirmOnDelete(false)));
-    assert!(state.apply_field(&SettingsField::LogPath("/isolated/logs".to_owned())));
-    assert_eq!(state.mirror.language, "zh-CN");
-    assert!(!state.mirror.confirm_on_delete);
-    assert_eq!(state.mirror.log_path, "/isolated/logs");
 }
 
 #[test]
