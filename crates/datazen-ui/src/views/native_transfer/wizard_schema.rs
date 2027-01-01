@@ -13,9 +13,16 @@ use crate::{
     icons::ICON_COPY,
     native_transfer_state::MigrationStep,
     state_def::AppState,
-    ui::{field::TextField, kit::kit, select::Select, theme::colors, toggle::Checkbox},
+    ui::{
+        field::TextField,
+        kit::kit,
+        select::Select,
+        spinner::{Spinner, SpinnerSize},
+        theme::colors,
+        toggle::Checkbox,
+    },
     views::schema_diff::{
-        schema_diff_execution_panels::{SchemaDiffExecutionPanels, SchemaDiffExecutionStep},
+        schema_diff_plan_panel::SchemaDiffPlanPanel,
         schema_diff_table_list_panel::SchemaDiffTableListPanel,
         schema_diff_table_names::TablePickOriginVm,
     },
@@ -247,37 +254,83 @@ pub(super) fn plan(state: &AppState, dark: bool, height: f32, layer: &mut Vec<El
         .as_ref()
         .map(|review| reviewed_plan_vm(state, review));
     let actions = plan_actions(state, dark, height, layer);
-    let empty_tables = Vec::new();
-    let panels = SchemaDiffExecutionPanels::<AppState>::new(
-        SchemaDiffExecutionStep::Plan,
-        form.busy(),
-        &[],
-        None,
-        &empty_tables,
-        None,
-        200.0,
-        plan.as_ref(),
-    )
-    .plan_actions(Some(actions))
-    .review_inputs(
-        options.allow_destructive,
-        options.include_indexes,
-        "",
-        !form.without_transaction,
-        options.require_rollback,
-        &form.confirmation,
-        None,
-    )
-    .on_allow_destructive(|s: &mut AppState| {
-        s.native_transfer.profiles.schema_options.allow_destructive =
-            !s.native_transfer.profiles.schema_options.allow_destructive;
-    })
-    .on_include_indexes(|s: &mut AppState| {
-        s.native_transfer.profiles.schema_options.include_indexes =
-            !s.native_transfer.profiles.schema_options.include_indexes;
-    })
-    .on_regenerate(|s: &mut AppState| s.prepare_schema_plan())
-    .build(dark);
+    let k = kit(dark);
+    let mut panels = layout::flexible_column("schema-diff-plan-step")
+        .flex_height()
+        .gap(12.0);
+    if form.busy() && plan.is_none() {
+        panels = panels.child(
+            layout::control_group("schema-diff-plan-generating", 6.0)
+                .child(
+                    Spinner::new("schema-diff-plan-spinner")
+                        .size(SpinnerSize::Lg)
+                        .build(dark),
+                )
+                .child(
+                    k.muted_text(
+                        t("schemaDiff.generating").to_owned(),
+                        TextStyle::new(10.5, 400.0),
+                    )
+                    .key("schema-diff-plan-generating-text"),
+                ),
+        );
+    }
+    // The wizard owns the step, so only the reviewed plan is rendered here.
+    // Preserve the hidden-tab border line and exact scrolling inset.
+    let review = plan.as_ref().map_or_else(
+        || {
+            layout::full_column("schema-diff-right-panel-empty")
+                .min_h(96.0)
+                .grow(1.0)
+                .center()
+                .child(
+                    k.muted_text(
+                        t("schemaDiff.generatePlan").to_owned(),
+                        TextStyle::new(10.5, 400.0),
+                    )
+                    .key("schema-diff-right-panel-empty-text"),
+                )
+        },
+        |plan| {
+            SchemaDiffPlanPanel::<AppState>::new(
+                plan,
+                options.allow_destructive,
+                options.include_indexes,
+            )
+            .regenerating(form.busy())
+            .on_allow_destructive(|s| {
+                let options = &mut s.native_transfer.profiles.schema_options;
+                options.allow_destructive = !options.allow_destructive;
+            })
+            .on_include_indexes(|s| {
+                let options = &mut s.native_transfer.profiles.schema_options;
+                options.include_indexes = !options.include_indexes;
+            })
+            .on_regenerate(|s| s.prepare_schema_plan())
+            .build(dark)
+        },
+    );
+    panels = panels.child(actions).child(
+        col()
+            .key("schema-diff-right-panel")
+            .min_w(0.0)
+            .min_h(0.0)
+            .grow(1.4)
+            .fill(k.c.surface_base)
+            .child(
+                layout::full_row("schema-diff-right-panel-header")
+                    .border_sides([0.0, 0.0, 1.0, 0.0], k.c.border_base),
+            )
+            .child(
+                layout::vertical_pane("schema-diff-right-panel-body")
+                    .w_full()
+                    .px(17.0)
+                    .py(18.0)
+                    .scroll(ScrollSpec::default())
+                    .child(layout::full_column("schema-diff-plan-panel").child(review)),
+            )
+            .border(1.0, k.c.border_base),
+    );
     layout::full_column("schema-diff-plan-root")
         .h((height - 279.0).max(0.0))
         .min_h(0.0)

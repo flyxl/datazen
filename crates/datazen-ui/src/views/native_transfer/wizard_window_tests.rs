@@ -17,12 +17,16 @@ use rune::{ChromeInsets, Cx, El, ElementInfo, Env, Runtime};
 #[path = "wizard_transfer_tests.rs"]
 mod transfer;
 
+#[path = "wizard_schema_tests.rs"]
+mod schema;
+
 const DESIGN: (f32, f32) = (1440.0, 816.0);
 const MINIMUM: (f32, f32) = (960.0, 640.0);
 
 #[derive(Default)]
 struct WindowAdapter {
     recovery_jobs: Option<std::rc::Rc<std::cell::RefCell<Vec<AdapterJob>>>>,
+    schema_deploy: bool,
 }
 datazen_ui_api::default_desktop_ports!(WindowAdapter, except TransferPort);
 
@@ -64,6 +68,10 @@ impl datazen_ui_api::ports::TransferPort for WindowAdapter {
 
     fn supports_native_database_transfer(&self) -> bool {
         true
+    }
+
+    fn supports_native_schema_deploy(&self) -> bool {
+        self.schema_deploy
     }
 
     fn supports_native_data_sync(&self) -> bool {
@@ -403,7 +411,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     };
     let mut s = reviewed_sync(Preview);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
     // Select only the two namespaces, with no table required for recovery.
     for side in [&mut s.native_transfer.source, &mut s.native_transfer.target] {
         side.catalog.as_mut().unwrap().choice.table = None;
@@ -483,7 +491,7 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
     };
     let mut s = state(SyncPreview, Endpoints);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
     s.native_transfer.target.install_import_catalog(None);
     s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![ApplyJobReceipt {
         id: "missing-endpoints".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
@@ -507,7 +515,7 @@ fn sync_manual_review_after_verification_unavailable_is_not_reported_as_scope_ev
     };
     let mut s = reviewed_sync(Preview);
     let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()), ..WindowAdapter::default() });
     let mut receipt = ApplyJobReceipt {
         id: "verification-unavailable".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
         committed: Some(0), cancel_requested: false, state_version: Some(8),

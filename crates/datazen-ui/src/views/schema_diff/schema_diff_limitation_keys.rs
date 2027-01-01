@@ -19,7 +19,7 @@
 //!   window / limitations-dialog port (a later task) iterates it and
 //!   renders `crate::i18n::t(key)` per bullet.
 //! - No consumer has landed yet — the deploy panel (T025,
-//!   `schema_diff_deploy_panel.rs`) does not read this list (React's
+//!   `native_transfer/wizard_schema.rs`) does not read this list (React's
 //!   deploy panel never did; the keys feed the window-level dialog), so
 //!   the const carries the same dead-code silence the deploy panel's own
 //!   reusable helpers use.
