@@ -27,20 +27,19 @@ use super::{op_name, stage_failed, DataSyncHandler};
 /// 一次冻结批次：同 relation + operation 的块按 options.batch_size 切分；
 /// batchId/payload digest 由 plan 与块集合唯一决定，重复切分不变。
 struct Batch<'a> {
-    relation: &'a RelationIdentity,
-    source_table: &'a str,
-    operation: ChangeOperation,
-    blocks: Vec<&'a ChangeBlock>,
+    first: &'a mut ChangeBlock,
+    rest: Vec<&'a mut ChangeBlock>,
     batch_id: String,
     payload_digest: String,
 }
 
 fn build_batches<'a>(
     plan_id: &str,
-    selection: &'a [ChangeBlock],
+    selection: &'a mut [ChangeBlock],
     options: &SyncOptions,
-) -> Vec<Batch<'a>> {
-    let mut groups: Vec<(String, ChangeOperation, Vec<&ChangeBlock>)> = Vec::new();
+) -> Result<Vec<Batch<'a>>, DataSyncError> {
+    options.validate()?;
+    let mut groups: Vec<(String, ChangeOperation, Vec<&mut ChangeBlock>)> = Vec::new();
     for block in selection {
         let key = format!(
             "{}/{}/{}",
@@ -58,35 +57,52 @@ fn build_batches<'a>(
     }
     let mut out = Vec::new();
     for (_, operation, blocks) in groups {
-        for (i, chunk) in blocks.chunks(options.batch_size as usize).enumerate() {
-            let relation = &chunk[0].relation;
-            let source_table = chunk[0].source_table.as_str();
+        let mut blocks = blocks.into_iter();
+        let mut i = 0;
+        while let Some(first) = blocks.next() {
+            let rest: Vec<_> = blocks
+                .by_ref()
+                .take(options.batch_size as usize - 1)
+                .collect();
             let batch_id = format!(
                 "{}:{}:{}:{}",
                 plan_id,
-                relation.table,
+                first.relation.table,
                 op_name(operation),
                 i
             );
             let mut hasher = Sha256::new();
             hasher.update(batch_id.as_bytes());
-            for block in chunk {
+            for block in std::iter::once(&first).chain(&rest) {
                 if let Ok(bytes) = serde_json::to_vec(block) {
                     hasher.update(bytes);
                 }
             }
             let payload_digest = format!("{:x}", hasher.finalize());
             out.push(Batch {
-                relation,
-                source_table,
-                operation,
-                blocks: chunk.to_vec(),
+                first,
+                rest,
                 batch_id,
                 payload_digest,
             });
+            i += 1;
         }
     }
-    out
+    Ok(out)
+}
+
+/// The accepted selection alone is mutable (the artifact remains immutable).
+/// Consume its values only after the corresponding before evidence is verified.
+fn take_row_parts(block: &mut ChangeBlock) -> (&RelationIdentity, &str, RowChange) {
+    let row = RowChange {
+        operation: block.operation,
+        key: std::mem::take(&mut block.key),
+        source_row: block.after.take(),
+        target_row: block.before.take(),
+        changed_columns: std::mem::take(&mut block.changed_columns),
+        selected: true,
+    };
+    (&block.relation, &block.source_table, row)
 }
 /// apply：重验 → 子集核验 → 权限 → 事务能力证明 → 逐批 begin/verify/execute/commit/boundary。
 impl DataSyncHandler {
@@ -247,7 +263,7 @@ impl DataSyncHandler {
             )));
         }
         // 4. 选中子集核验
-        let selection = host
+        let mut selection = host
             .selection(&spec.plan_id, spec.selection_revision)
             .await
             .map_err(|e| ApplyFailure::rejected(e))?;
@@ -268,14 +284,17 @@ impl DataSyncHandler {
             .target_executor(target, cancel)
             .await
             .map_err(|e| ApplyFailure::rejected(e))?;
-        let batches = build_batches(&spec.plan_id, &selection, &spec.options);
+        let selected_rows = selection.len() as u64;
+        let batches = build_batches(&spec.plan_id, &mut selection, &spec.options)
+            .map_err(ApplyFailure::rejected)?;
         let mut boundaries = Vec::new();
         let mut committed_rows = 0u64;
         let mut attempted = 0u64;
         let unknown_rows = 0u64;
         let mut statements_generated = 0u64;
 
-        for batch in &batches {
+        for batch in batches {
+            let batch_rows = (1 + batch.rest.len()) as u64;
             if cancel.is_cancelled() {
                 // 提交前取消：回滚当前批（若已 begin 则未 commit 的部分由 rollback 处理）
                 let _ = executor.rollback().await;
@@ -291,7 +310,7 @@ impl DataSyncHandler {
             }
             // before 证据重验
             let mut conflict: Option<String> = None;
-            for block in &batch.blocks {
+            for block in std::iter::once(&batch.first).chain(&batch.rest) {
                 match executor.read_by_key(&block.relation, &block.key).await {
                     Ok(None) if block.operation == ChangeOperation::Insert => {}
                     Ok(Some(current))
@@ -319,7 +338,7 @@ impl DataSyncHandler {
                         return Err(ApplyFailure::unknown(
                             boundaries,
                             committed_rows,
-                            batch.blocks.len() as u64,
+                            batch_rows,
                         ));
                     }
                     Err(e) => {
@@ -347,23 +366,16 @@ impl DataSyncHandler {
                 .await);
             }
             // 生成 SQL 并执行
-            let changes: Vec<RowChange> = batch
-                .blocks
-                .iter()
-                .map(|b| RowChange {
-                    operation: b.operation,
-                    key: b.key.clone(),
-                    source_row: b.after.clone(),
-                    target_row: b.before.clone(),
-                    changed_columns: b.changed_columns.clone(),
-                    selected: true,
-                })
+            let (relation, source_table, first) = take_row_parts(batch.first);
+            let operation = first.operation;
+            let changes = std::iter::once(first)
+                .chain(batch.rest.into_iter().map(|block| take_row_parts(block).2))
                 .collect();
             let statements = host
                 .generate_statements(
-                    batch.relation,
-                    batch.source_table,
-                    &batch.relation.table,
+                    relation,
+                    source_table,
+                    &relation.table,
                     changes,
                     &spec.options,
                 )
@@ -413,7 +425,7 @@ impl DataSyncHandler {
                             boundaries,
                             committed_rows,
                             unknown_rows,
-                            batch.blocks.len() as u64,
+                            batch_rows,
                         )
                         .await);
                     }
@@ -424,7 +436,7 @@ impl DataSyncHandler {
                 return Err(ApplyFailure::unknown(
                     boundaries,
                     committed_rows,
-                    batch.blocks.len() as u64,
+                    batch_rows,
                 ));
             }
             if let Some(reason) = batch_conflict {
@@ -434,7 +446,7 @@ impl DataSyncHandler {
                     boundaries,
                     committed_rows,
                     unknown_rows,
-                    batch.blocks.len() as u64,
+                    batch_rows,
                 )
                 .await);
             }
@@ -447,7 +459,7 @@ impl DataSyncHandler {
                     return Err(ApplyFailure::unknown(
                         boundaries,
                         committed_rows,
-                        batch.blocks.len() as u64,
+                        batch_rows,
                     ));
                 }
                 return Err(ApplyFailure::cancelled(boundaries, committed_rows));
@@ -455,18 +467,18 @@ impl DataSyncHandler {
             // commit
             match executor.commit().await {
                 Ok(()) => {
-                    committed_rows += batch.blocks.len() as u64;
+                    committed_rows += batch_rows;
                     let now = host.now();
                     boundaries.push(CommitBoundary {
                         stage_id: StageId::new("apply"),
                         stable_target_fingerprint: artifact.digest.clone(),
                         committed_at: Timestamp::new(now.clone()),
                         operation_id: None,
-                        batch_id: Some(batch.batch_id.clone()),
-                        payload_digest: Some(batch.payload_digest.clone()),
+                        batch_id: Some(batch.batch_id),
+                        payload_digest: Some(batch.payload_digest),
                         evidence: vec![
                             "target-batch-record".into(),
-                            format!("operation={}", op_name(batch.operation)),
+                            format!("operation={}", op_name(operation)),
                             format!("affected={}", statements.len()),
                         ],
                         verified_at: Some(Timestamp::new(now)),
@@ -477,7 +489,7 @@ impl DataSyncHandler {
                     return Err(ApplyFailure::unknown(
                         boundaries,
                         committed_rows,
-                        batch.blocks.len() as u64,
+                        batch_rows,
                     ));
                 }
                 Err(e) if matches!(e, DataSyncError::Cancelled(_)) => {
@@ -486,7 +498,7 @@ impl DataSyncHandler {
                         boundaries,
                         committed_rows,
                         unknown_rows,
-                        batch.blocks.len() as u64,
+                        batch_rows,
                     )
                     .await);
                 }
@@ -497,14 +509,14 @@ impl DataSyncHandler {
                         boundaries,
                         committed_rows,
                         unknown_rows,
-                        batch.blocks.len() as u64,
+                        batch_rows,
                     )
                     .await);
                 }
             }
         }
         let progress = JobProgress {
-            read: Counter::new(selection.len() as u64),
+            read: Counter::new(selected_rows),
             converted: Counter::new(statements_generated),
             attempted: Counter::new(attempted),
             committed: Counter::new(committed_rows),
