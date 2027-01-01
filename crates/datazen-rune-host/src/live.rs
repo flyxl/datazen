@@ -32,7 +32,7 @@ use datazen::table_editing::change_set::{
 use datazen::table_editing::ports::ArtifactChunkReader;
 use datazen::table_editing::{commit_changes, preview_changes, ConnectionFacts, TableColumnSource};
 use datazen::workflow::application::registry::WorkflowRegistry;
-use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowStep, WorkflowVisibility};
+use datazen::workflow::domain::model::WorkflowStep;
 use datazen_driver_api::filters::{FilterCondition, SortCondition};
 use datazen_driver_api::{ConnectionHandle, DatabaseDriver, Value as Cell};
 use datazen_driver_bundle::file as local_db;
@@ -43,7 +43,7 @@ use datazen_ui_api::{
     ConnectionProbeError, ConnectionProfile, DashboardWidget, DesktopAdapter,
     KeymapAction, KeymapPreset, NativeKeymapSettings, NativeQueryArtifact, NativeQueryPage,
     NativeQueryScriptPage, NativeTablePage, NativeTableRowCount, ProgressSnapshot,
-    QueryExecutionStats, Snippet, TablePage, TableStructure, ValueSearchHit, Workflow,
+    QueryExecutionStats, Snippet, TablePage, TableStructure, ValueSearchHit,
     WorkflowStepResult, DESKTOP_NOT_IMPLEMENTED,
 };
 use datazen_ui_api::{FavoriteSpec, ImportPreview, ImportedConnectionSpec, InboundRef};

@@ -316,7 +316,7 @@ fn native_dashboard_layout_reorders_resizes_and_rejects_stale_write() {
 }
 
 #[test]
-fn widget_ui_ids_are_stable_and_workflow_ids_slug_cleanly() {
+fn widget_ui_ids_are_stable() {
     assert_eq!(
         widget_ui_id("6f2c1b4a-9d3e-4f5a-8b7c-1d2e3f4a5b6c"),
         0x6f2c1b4a9d3e4f5a
@@ -326,14 +326,4 @@ fn widget_ui_ids_are_stable_and_workflow_ids_slug_cleanly() {
         0,
         "an id without 16 hex characters reads 0"
     );
-    assert_eq!(workflow_id_for("Nightly Backup", &[]), "nightly-backup");
-    // A name with no slug characters falls back to the hash spelling.
-    let hashed = workflow_id_for("  数据同步  ", &[]);
-    assert!(
-        hashed.starts_with("wf-"),
-        "the hashed id spells wf-…, got {hashed}"
-    );
-    // A slug another workflow owns gets the hash suffix.
-    let taken = vec!["nightly-backup".to_owned()];
-    assert_ne!(workflow_id_for("nightly backup", &taken), "nightly-backup");
 }

@@ -1,4 +1,5 @@
 use super::*;
+use datazen::workflow::domain::model::{WorkflowDefinition, WorkflowVisibility};
 
 #[test]
 fn saved_workflow_session_admission_rejects_the_same_profile_replacement() {

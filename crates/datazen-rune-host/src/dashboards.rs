@@ -109,59 +109,6 @@ pub(crate) fn widget_ui_id(id: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// A workflow id the registry accepts (alphanumeric, dash, underscore): the
-/// name's slug, or a hash when the name has no slug characters. A slug
-/// another workflow already owns gets the hash suffix — ids stay unique,
-/// names decide identity.
-pub(crate) fn workflow_id_for(name: &str, taken: &[String]) -> String {
-    let slug: String = name
-        .trim()
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let base = slug.trim_matches('-').to_owned();
-    let mut id = if base.is_empty() {
-        format!("wf-{:x}", fnv1a(name))
-    } else {
-        base
-    };
-    if taken.iter().any(|taken| taken == &id) {
-        id = format!("{id}-{:x}", fnv1a(name));
-    }
-    id
-}
-
-/// FNV-1a: a stable hash with no dependency.
-fn fnv1a(text: &str) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in text.as_bytes() {
-        hash ^= *byte as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
-/// One step as the UI's workflow editor shows it (N13): a query step is its
-/// SQL; every other kind names itself.
-pub(crate) fn step_text(step: &WorkflowStep) -> String {
-    match step {
-        WorkflowStep::Query { sql, .. } => sql.clone(),
-        WorkflowStep::Command { command, .. } => format!("[command] {command}"),
-        WorkflowStep::Ai { .. } => "[ai step]".into(),
-        WorkflowStep::Condition { .. } => "[condition]".into(),
-        WorkflowStep::ForEach { .. } => "[foreach]".into(),
-        WorkflowStep::Merge { .. } => "[merge]".into(),
-        WorkflowStep::Transform { .. } => "[transform]".into(),
-    }
-}
-
 /// The workflow store: a JSON array of definition records, written
 /// atomically. The registry use case reads and writes through the
 /// repository contract; this side only moves rows.
