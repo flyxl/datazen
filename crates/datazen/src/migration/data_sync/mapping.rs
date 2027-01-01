@@ -21,26 +21,18 @@ pub fn classify_tables(
         target_tables.iter().map(|t| (t.name.as_str(), t)).collect();
 
     let mut results = Vec::new();
-    let mut mapped_sources = HashSet::new();
-    let mut mapped_targets = HashSet::new();
-
-    let effective: Vec<TableMapping> = if mappings.is_empty() {
+    // Explicit mappings already own the filter and matching-column DTOs.
+    // Only automatic matching needs to construct a new list.
+    let auto = mappings.is_empty().then(|| {
         source_tables
             .iter()
             .filter(|t| matches!(t.table_type, TableType::Table))
             .filter(|t| target_by_name.contains_key(t.name.as_str()))
             .map(|t| TableMapping::auto(&t.name))
-            .collect()
-    } else {
-        mappings.to_vec()
-    };
+            .collect::<Vec<_>>()
+    });
 
-    for mapping in &effective {
-        mapped_sources.insert(mapping.source_table.clone());
-        if !mapping.target_table.is_empty() {
-            mapped_targets.insert(mapping.target_table.clone());
-        }
-
+    for mapping in auto.as_deref().unwrap_or(mappings) {
         if !mapping.enabled {
             results.push(TableResult::disabled(
                 &mapping.source_table,
@@ -140,14 +132,24 @@ pub fn classify_tables(
         }
     }
 
-    if mappings.is_empty() {
+    if let Some(auto) = &auto {
+        let mapped_sources: HashSet<_> = auto.iter().map(|m| m.source_table.as_str()).collect();
+        let mapped_targets: HashSet<_> = auto
+            .iter()
+            .map(|m| m.target_table.as_str())
+            .filter(|name| !name.is_empty())
+            .collect();
         for src in source_tables {
-            if matches!(src.table_type, TableType::Table) && !mapped_sources.contains(&src.name) {
+            if matches!(src.table_type, TableType::Table)
+                && !mapped_sources.contains(src.name.as_str())
+            {
                 results.push(TableResult::unmapped_source(&src.name));
             }
         }
         for tgt in target_tables {
-            if matches!(tgt.table_type, TableType::Table) && !mapped_targets.contains(&tgt.name) {
+            if matches!(tgt.table_type, TableType::Table)
+                && !mapped_targets.contains(tgt.name.as_str())
+            {
                 results.push(TableResult::unmapped_target(&tgt.name));
             }
         }

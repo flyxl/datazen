@@ -219,3 +219,109 @@ fn missing_schema_payload_is_incompatible() {
         .unwrap()
         .contains("source schema"));
 }
+
+#[test]
+fn explicit_mappings_preserve_order_and_do_not_append_unmapped_catalog_rows() {
+    use crate::migration::data_sync::filter::{SyncFilterLogic, SyncSourceFilter};
+    use crate::migration::data_sync::model::ColumnMapping;
+    use datazen_driver_api::filters::{FilterCondition, FilterOperator};
+    use datazen_driver_api::Value;
+
+    let source = vec![
+        table_info("customers", TableType::Table),
+        table_info("source_only", TableType::Table),
+    ];
+    let target = vec![
+        table_info("clients", TableType::Table),
+        table_info("target_only", TableType::Table),
+    ];
+    let mut renamed = TableMapping::mapped("customers", "clients");
+    renamed.matching_columns.push(ColumnMapping {
+        source_column: "id".into(),
+        target_column: "id".into(),
+    });
+    renamed.source_filter = Some(
+        SyncSourceFilter::new(
+            vec![FilterCondition {
+                column: "id".into(),
+                operator: FilterOperator::Gt,
+                value: Value::Integer(9007199254740993),
+                connector: None,
+            }],
+            SyncFilterLogic::And,
+        )
+        .unwrap(),
+    );
+    let mut disabled = TableMapping::mapped("unknown_source", "unknown_target");
+    disabled.enabled = false;
+    let missing = TableMapping::mapped("missing", "clients");
+    let mappings = [disabled, renamed.clone(), missing, renamed];
+    let before = serde_json::to_vec(&mappings).unwrap();
+
+    let results = classify_tables(
+        "mysql",
+        &source,
+        &target,
+        &mappings,
+        &HashMap::from([("customers".into(), schema("customers", users().columns))]),
+        &HashMap::from([("clients".into(), schema("clients", users().columns))]),
+    );
+
+    assert_eq!(
+        results
+            .iter()
+            .map(|r| (r.source_table.as_str(), r.target_table.as_str(), r.status))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "unknown_source",
+                "unknown_target",
+                TableMappingStatus::Disabled
+            ),
+            ("customers", "clients", TableMappingStatus::Matched),
+            ("missing", "clients", TableMappingStatus::Incompatible),
+            ("customers", "clients", TableMappingStatus::Matched),
+        ]
+    );
+    assert_eq!(
+        results[2].incompatible_reason.as_deref(),
+        Some("source table 'missing' not found")
+    );
+    assert_eq!(serde_json::to_vec(&mappings).unwrap(), before);
+}
+
+#[test]
+fn automatic_unmapped_classification_keeps_catalog_order_and_empty_target_rule() {
+    let source = vec![
+        table_info("users", TableType::Table),
+        table_info("", TableType::Table),
+        table_info("users", TableType::View),
+        table_info("source_only", TableType::Table),
+    ];
+    let target = vec![
+        table_info("users", TableType::Table),
+        table_info("", TableType::Table),
+        table_info("target_only", TableType::Table),
+    ];
+    let results = classify_tables(
+        "mysql",
+        &source,
+        &target,
+        &[],
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    assert_eq!(
+        results
+            .iter()
+            .map(|r| (r.source_table.as_str(), r.target_table.as_str(), r.status))
+            .collect::<Vec<_>>(),
+        [
+            ("users", "users", TableMappingStatus::Incompatible),
+            ("", "", TableMappingStatus::Incompatible),
+            ("source_only", "", TableMappingStatus::UnmappedSource),
+            ("", "", TableMappingStatus::UnmappedTarget),
+            ("", "target_only", TableMappingStatus::UnmappedTarget),
+        ]
+    );
+}
