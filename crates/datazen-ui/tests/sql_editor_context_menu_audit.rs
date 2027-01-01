@@ -1,330 +1,256 @@
-//! T155 audit: the `sqlEditorContextMenu` port, verified against the React
-//! source re-read line by line (`lib/sqlEditorContextMenu.ts` plus the
-//! driver-sdk contract it consumes, `types/menu.ts` /
-//! `nativeContextMenu.ts`) and the React test
-//! `__tests__/sqlEditorContextMenu.test.ts` (every case mirrored; the
-//! platform-dependent shortcut copy gets both macOS and Ctrl rows the
-//! React test cannot express in one environment).
-//!
-//! Tester-written: the coder's inline suites are treated as a black box;
-//! every expectation below is re-derived from the React files.
+//! T155 obligations now exercise the mounted Query canvas and the real
+//! scoped favorite action, not the retired React callback descriptor port.
+//! The registered editor input and formatter are the production owners.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
+use common::FavoritesHostAdapter;
+use datazen_ui::{app_key, app_poll, i18n::t, test_support::*};
+use datazen_ui_api::WorkspaceApi;
+use rune::{Key, KeyEvent, Mods};
 
-use datazen_ui::components::sql_editor::sql_editor_context_menu::{
-    build_sql_editor_context_menu_items, format_mod_key, native_edit_menu_items,
-    toggle_sql_line_comments, BuildSqlEditorContextMenuArgs, NativeMenuItemDef, Platform,
-    SqlEditorContextMenuHandlers, SqlEditorContextMenuLabels,
-};
+const PREFIX: &str = "query-document-context";
 
-fn labels() -> SqlEditorContextMenuLabels {
-    SqlEditorContextMenuLabels {
-        run: "Run".into(),
-        run_selection: "Run Selection".into(),
-        format: "Format".into(),
-        comment: "Comment/Uncomment".into(),
-        add_favorite: Some("Add to Favorites".into()),
+fn settle(rt: &mut Runtime<AppState>) {
+    rt.settle_all();
+    rt.frame(0.0);
+}
+
+fn click(rt: &mut Runtime<AppState>, key: &str) {
+    settle(rt);
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+    rt.pointer_move(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(rt);
+}
+
+fn mounted(doc: &str, favorite_owner: bool) -> Runtime<AppState> {
+    let mut rt = runtime();
+    rt.on_key = Some(app_key);
+    rt.poll = Some(app_poll);
+    rt.state.workspace.connect("local").unwrap();
+    if favorite_owner {
+        rt.state.desktop_connection = Some("local".into());
+        rt.state.desktop_catalog = Some(rt.state.workspace.catalog());
+        rt.state.navigator_value_search_session_generation = Some(7);
+        rt.state.desktop = Box::new(FavoritesHostAdapter {
+            favorites: Vec::new(),
+        });
     }
+    rt.state.open_query_tab("Query").unwrap();
+    rt.state.sql = datazen_ui::sql_editor::SqlEditor::from_doc(doc);
+    rt.frame(0.0);
+    click(&mut rt, "sql-editor-scroll");
+    rt
 }
 
-/// The `kinds()` helper from the React test: predefined names for edit
-/// items, the id for real items, the kind otherwise.
-fn kinds(items: &[NativeMenuItemDef]) -> Vec<&str> {
-    items.iter().map(NativeMenuItemDef::kind_token).collect()
+fn menu(rt: &mut Runtime<AppState>) {
+    let (x, y) = rt.find("sql-editor-scroll").expect("mounted query canvas");
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    settle(rt);
+    assert!(rt.find(&format!("{PREFIX}-menu")).is_some());
 }
 
-/// Find the item with `id` and return `(enabled, shortcut, action)`.
-fn item_by_id<'a>(
-    items: &'a [NativeMenuItemDef],
-    id: &'a str,
-) -> Option<(Option<bool>, Option<&'a str>, &'a Rc<dyn Fn()>)> {
-    match items.iter().find(|i| i.is_item_with_id(id))? {
-        NativeMenuItemDef::Item { enabled, shortcut, action, .. } => {
-            Some((*enabled, shortcut.as_deref(), action))
-        }
-        _ => None,
-    }
+fn item(rt: &Runtime<AppState>, index: usize) -> rune::ElementInfo {
+    let key = format!("{PREFIX}-item{index}");
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some(key.as_str()))
+        .unwrap_or_else(|| panic!("menu item {index}"))
 }
 
-// ---- toggleSqlLineComments ---------------------------------------------------
+fn item_shortcut(rt: &Runtime<AppState>, index: usize) -> Option<String> {
+    let path = item(rt, index).path + "/";
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.key.as_deref() == Some("shortcut") && e.path.starts_with(&path))
+        .and_then(|e| e.text)
+}
 
-/// React test 1: prefixes non-empty lines with `-- `.
+fn select_all(rt: &mut Runtime<AppState>) {
+    let len = rt.state.sql.doc().len();
+    rt.update(|state, _| state.sql.set_main_selection(0, len));
+    settle(rt);
+}
+
+fn comment_case(input: &str, expected: &str) {
+    let mut rt = mounted(input, false);
+    select_all(&mut rt);
+    menu(&mut rt);
+    assert_eq!(rt.state.sql.selected_text(), input);
+    click(&mut rt, &format!("{PREFIX}-item8"));
+    assert_eq!(rt.state.sql.doc(), expected);
+    assert!(rt.state.results.tabs.is_empty());
+    assert!(rt.find(&format!("{PREFIX}-menu")).is_none());
+    rt.key(KeyEvent {
+        key: Key::Command('z'),
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert_eq!(rt.state.sql.doc(), input);
+    assert!(rt.state.sql.focused());
+}
+
 #[test]
 fn toggle_prefixes_non_empty_lines() {
-    assert_eq!(toggle_sql_line_comments("SELECT 1\n\nSELECT 2"), "-- SELECT 1\n\n-- SELECT 2");
+    comment_case("SELECT 1\n\nSELECT 2", "-- SELECT 1\n\n-- SELECT 2");
 }
 
-/// React test 2: strips `-- ` when every non-empty line is commented
-/// (indent and at most one space are kept).
 #[test]
 fn toggle_strips_when_all_commented() {
-    assert_eq!(toggle_sql_line_comments("-- SELECT 1\n\n-- SELECT 2"), "SELECT 1\n\nSELECT 2");
-    assert_eq!(toggle_sql_line_comments("-- a\n\n  -- b"), "a\n\n  b");
-    // Mixed: still adds (React only strips when ALL non-empty lines match).
-    assert_eq!(toggle_sql_line_comments("-- a\nb"), "-- -- a\n-- b");
-    // A comment marker with no trailing space still strips.
-    assert_eq!(toggle_sql_line_comments("--a\n--b"), "a\nb");
+    for (input, expected) in [
+        ("-- SELECT 1\n\n-- SELECT 2", "SELECT 1\n\nSELECT 2"),
+        ("-- a\n\n  -- b", "a\n\n  b"),
+        ("-- a\nb", "-- -- a\n-- b"),
+        ("--a\n--b", "a\nb"),
+    ] {
+        comment_case(input, expected);
+    }
 }
 
-// ---- buildSqlEditorContextMenuItems ------------------------------------------
-
-/// React test 1: the full assembly order — OS edit block, separator, the
-/// four SQL actions, separator, the favorite — and the favorite's action
-/// receives the (trimmed) SQL.
 #[test]
 fn assembly_order_and_favorite_action() {
-    let added = Rc::new(RefCell::new(Vec::<String>::new()));
-    let ran = Rc::new(RefCell::new(0usize));
-    let handlers = SqlEditorContextMenuHandlers {
-        on_run: Some({
-            let ran = Rc::clone(&ran);
-            Rc::new(move || *ran.borrow_mut() += 1)
-        }),
-        // The React test binds every handler; the full order assertion
-        // needs them all present.
-        on_run_selection: Some(Rc::new(|| {})),
-        on_format: Some(Rc::new(|| {})),
-        on_comment: Some(Rc::new(|| {})),
-        on_add_favorite: Some({
-            let added = Rc::clone(&added);
-            Rc::new(move |sql: &str| added.borrow_mut().push(sql.to_string()))
-        }),
-        ..SqlEditorContextMenuHandlers::default()
-    };
-    let args = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "SELECT 1",
-        has_selection: true,
-        platform: Platform::Windows,
-    };
-    let items = build_sql_editor_context_menu_items(&args);
-
-    assert_eq!(
-        kinds(&items),
-        vec![
-            "Cut",
-            "Copy",
-            "Paste",
-            "SelectAll",
-            "separator",
-            "run",
-            "run-selection",
-            "format",
-            "comment",
-            "separator",
-            "add-favorite",
-        ]
-    );
-    // The React assertions: the favorite is enabled and its action runs
-    // with the trimmed SQL.
-    let (enabled, _, action) = item_by_id(&items, "add-favorite").expect("favorite present");
-    assert_eq!(enabled, Some(true));
-    action();
-    assert_eq!(*added.borrow(), vec!["SELECT 1".to_string()]);
-    // run-selection enabled with a selection.
-    let (enabled, _, _) = item_by_id(&items, "run-selection").expect("run-selection present");
-    assert_eq!(enabled, Some(true));
-    // The run handler is the bound one (the same Rc fires).
-    item_by_id(&items, "run").expect("run present").2();
-    assert_eq!(*ran.borrow(), 1);
+    let mut rt = mounted("SELECT 1", true);
+    select_all(&mut rt);
+    menu(&mut rt);
+    let labels = [
+        (0, "menu.cut"),
+        (1, "menu.copy"),
+        (2, "menu.paste"),
+        (3, "common.selectAll"),
+        (5, "query.run"),
+        (6, "query.runSelection"),
+        (7, "query.format"),
+        (8, "query.comment"),
+        (10, "common.addToFavorites"),
+    ];
+    let mut previous_y = -1.0;
+    for (index, label) in labels {
+        let row = item(&rt, index);
+        assert_eq!(
+            row.accessible_name.as_deref().or(row.label.as_deref()),
+            Some(t(label))
+        );
+        assert!(row.rect[1] > previous_y);
+        previous_y = row.rect[1];
+    }
+    assert!(!item(&rt, 6).disabled);
+    assert!(!item(&rt, 10).disabled);
+    click(&mut rt, &format!("{PREFIX}-item10"));
+    assert!(rt.find("query-favorite-dialog").is_some());
+    assert!(rt.state.host_favorites().is_empty());
+    click(&mut rt, "query-favorite-cancel");
+    assert!(rt.state.host_favorites().is_empty());
+    assert!(rt.state.results.tabs.is_empty());
 }
 
-/// React test 2: run / run-selection / comment / add-favorite carry the
-/// platform modifier shortcuts; format deliberately has none.
 #[test]
 fn shortcuts_are_attached() {
-    let handlers = SqlEditorContextMenuHandlers {
-        on_run: Some(Rc::new(|| {})),
-        on_run_selection: Some(Rc::new(|| {})),
-        on_format: Some(Rc::new(|| {})),
-        on_comment: Some(Rc::new(|| {})),
-        on_add_favorite: Some(Rc::new(|_: &str| {})),
+    let mut rt = mounted("SELECT 1", true);
+    menu(&mut rt);
+    let modifier = if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl"
     };
-    let args = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "SELECT 1",
-        has_selection: false,
-        platform: Platform::Linux,
-    };
-    let items = build_sql_editor_context_menu_items(&args);
-    assert_eq!(item_by_id(&items, "run").unwrap().1, Some("Ctrl+Enter"));
-    assert_eq!(item_by_id(&items, "run-selection").unwrap().1, Some("Ctrl+Enter"));
-    assert_eq!(item_by_id(&items, "comment").unwrap().1, Some("Ctrl+/"));
-    assert_eq!(item_by_id(&items, "add-favorite").unwrap().1, Some("Ctrl+S"));
-    assert_eq!(item_by_id(&items, "format").unwrap().1, None);
-    // macOS copy: formatModKey is ⌘ there, Ctrl everywhere else.
-    let mac = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "SELECT 1",
-        has_selection: false,
-        platform: Platform::Macos,
-    };
-    let mac_items = build_sql_editor_context_menu_items(&mac);
-    assert_eq!(item_by_id(&mac_items, "run").unwrap().1, Some("⌘+Enter"));
-    assert_eq!(format_mod_key(Platform::Macos), "⌘");
-    assert_eq!(format_mod_key(Platform::Windows), "Ctrl");
-    assert_eq!(format_mod_key(Platform::Linux), "Ctrl");
-    assert_eq!(format_mod_key(Platform::Unknown), "Ctrl");
+    assert_eq!(item_shortcut(&rt, 5), Some(format!("{modifier}+Enter")));
+    assert_eq!(item_shortcut(&rt, 6), Some(format!("{modifier}+Enter")));
+    assert_eq!(item_shortcut(&rt, 8), Some(format!("{modifier}+/")));
+    assert_eq!(item_shortcut(&rt, 10), Some(format!("{modifier}+S")));
+    assert_eq!(item_shortcut(&rt, 7), None);
+    // The live shared keymap owns the cross-platform label contract.
+    for (platform, label) in [
+        ("macos", "⌘"),
+        ("windows", "Ctrl"),
+        ("linux", "Ctrl"),
+        ("unknown", "Ctrl"),
+    ] {
+        assert_eq!(datazen_ui_api::format_mod_key(platform), label);
+    }
 }
 
-/// React test 3: run-selection disabled without a selection; run / format
-/// / comment / favorite disabled on blank SQL; the disabled favorite's
-/// action does not call the handler.
 #[test]
 fn disabled_states_and_no_fire_on_blank() {
-    let added = Rc::new(RefCell::new(0usize));
-    let handlers = SqlEditorContextMenuHandlers {
-        on_run: Some(Rc::new(|| {})),
-        on_run_selection: Some(Rc::new(|| {})),
-        on_format: Some(Rc::new(|| {})),
-        on_comment: Some(Rc::new(|| {})),
-        on_add_favorite: Some({
-            let added = Rc::clone(&added);
-            Rc::new(move |_: &str| *added.borrow_mut() += 1)
-        }),
-    };
-    let args = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "   ",
-        has_selection: false,
-        platform: Platform::Windows,
-    };
-    let items = build_sql_editor_context_menu_items(&args);
-    assert_eq!(item_by_id(&items, "run-selection").unwrap().0, Some(false));
-    assert_eq!(item_by_id(&items, "run").unwrap().0, Some(false));
-    assert_eq!(item_by_id(&items, "format").unwrap().0, Some(false));
-    // Comment stays enabled only through a selection; blank + no
-    // selection disables it too.
-    assert_eq!(item_by_id(&items, "comment").unwrap().0, Some(false));
-    let (enabled, _, action) = item_by_id(&items, "add-favorite").unwrap();
-    assert_eq!(enabled, Some(false));
-    action();
-    assert_eq!(*added.borrow(), 0, "disabled favorite must not fire");
-    // With a selection, comment is enabled even on blank SQL.
-    let sel = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "   ",
-        has_selection: true,
-        platform: Platform::Windows,
-    };
-    let sel_items = build_sql_editor_context_menu_items(&sel);
-    assert_eq!(item_by_id(&sel_items, "comment").unwrap().0, Some(true));
+    let mut rt = mounted("   ", true);
+    menu(&mut rt);
+    for index in [0, 1, 5, 6, 7, 8, 10] {
+        assert!(item(&rt, index).disabled, "blank menu item {index}");
+    }
+    click(&mut rt, &format!("{PREFIX}-item10"));
+    assert!(rt.find("query-favorite-dialog").is_none());
+    assert!(rt.state.host_favorites().is_empty());
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    select_all(&mut rt);
+    menu(&mut rt);
+    assert!(
+        !item(&rt, 8).disabled,
+        "selection can still toggle a comment"
+    );
+    assert!(item(&rt, 10).disabled, "blank SQL has no captured favorite");
 }
 
-/// React test 4: the favorite is omitted when its handler is missing —
-/// and, per the React `handlers.onAddFavorite && labels.addFavorite`
-/// guard, also when only the label is missing.
 #[test]
-fn favorite_omitted_without_handler_or_label() {
-    let handlers = SqlEditorContextMenuHandlers {
-        on_format: Some(Rc::new(|| {})),
-        ..SqlEditorContextMenuHandlers::default()
-    };
-    let args = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "SELECT 1",
-        has_selection: false,
-        platform: Platform::Windows,
-    };
-    let items = build_sql_editor_context_menu_items(&args);
-    assert!(!items.iter().any(|i| i.is_item_with_id("add-favorite")));
-    // No handler but a label: still omitted.
-    let no_handler = SqlEditorContextMenuHandlers::default();
-    let a2 = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &no_handler,
-        sql_text: "SELECT 1",
-        has_selection: false,
-        platform: Platform::Windows,
-    };
-    assert!(!build_sql_editor_context_menu_items(&a2)
-        .iter()
-        .any(|i| i.is_item_with_id("add-favorite")));
-    // Handler but no label: still omitted, and no orphan separator is
-    // left where the favorite block would have started (the separator is
-    // pushed only inside the favorite branch, after the React guard).
-    let mut bare = labels();
-    bare.add_favorite = None;
-    let handlers_with = SqlEditorContextMenuHandlers {
-        on_comment: Some(Rc::new(|| {})),
-        on_add_favorite: Some(Rc::new(|_: &str| {})),
-        ..SqlEditorContextMenuHandlers::default()
-    };
-    let a3 = BuildSqlEditorContextMenuArgs {
-        labels: &bare,
-        handlers: &handlers_with,
-        sql_text: "SELECT 1",
-        has_selection: false,
-        platform: Platform::Windows,
-    };
-    let items3 = build_sql_editor_context_menu_items(&a3);
-    assert!(!items3.iter().any(|i| i.is_item_with_id("add-favorite")));
-    assert_eq!(
-        kinds(&items3),
-        vec!["Cut", "Copy", "Paste", "SelectAll", "separator", "comment"]
-    );
-    // Every other handler absent: only the edit block + separator remain.
-    assert_eq!(
-        kinds(&items),
-        vec!["Cut", "Copy", "Paste", "SelectAll", "separator", "format"]
-    );
+fn favorite_omitted_without_an_authoritative_connected_owner() {
+    let mut rt = mounted("SELECT 1", false);
+    menu(&mut rt);
+    assert!(rt.find(&format!("{PREFIX}-item10")).is_none());
+    assert!(rt.find(&format!("{PREFIX}-sep9")).is_none());
+    assert!(!item(&rt, 5).disabled);
+    // A real Format port isn't installed here, so it remains mounted but inert.
+    assert!(item(&rt, 7).disabled);
+    assert!(item(&rt, 6).disabled);
 }
 
-/// React test 5: the SQL is trimmed before it reaches onAddFavorite.
 #[test]
 fn favorite_receives_trimmed_sql() {
-    let added = Rc::new(RefCell::new(Vec::<String>::new()));
-    let handlers = SqlEditorContextMenuHandlers {
-        on_add_favorite: Some({
-            let added = Rc::clone(&added);
-            Rc::new(move |sql: &str| added.borrow_mut().push(sql.to_string()))
-        }),
-        ..SqlEditorContextMenuHandlers::default()
-    };
-    let args = BuildSqlEditorContextMenuArgs {
-        labels: &labels(),
-        handlers: &handlers,
-        sql_text: "  SELECT 2  ",
-        has_selection: false,
-        platform: Platform::Windows,
-    };
-    let items = build_sql_editor_context_menu_items(&args);
-    let (_, _, action) = item_by_id(&items, "add-favorite").expect("favorite present");
-    action();
-    assert_eq!(*added.borrow(), vec!["SELECT 2".to_string()]);
+    let sql = "  SELECT 2  ";
+    let mut rt = mounted(sql, true);
+    select_all(&mut rt);
+    menu(&mut rt);
+    click(&mut rt, &format!("{PREFIX}-item10"));
+    assert!(rt.find("query-favorite-dialog").is_some());
+    assert!(
+        rt.state.host_favorites().is_empty(),
+        "name review has not written"
+    );
+    click(&mut rt, "query-favorite-title-input");
+    rt.paste("trimmed selection");
+    rt.frame(0.0);
+    click(&mut rt, "query-favorite-save");
+    let rows = rt.state.host_favorites();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].connection, "local");
+    assert_eq!(rows[0].sql, "SELECT 2");
+    assert_eq!(rt.state.sql.doc(), sql);
+    assert!(rt.state.results.tabs.is_empty());
 }
 
-/// The driver-sdk edit block itself: exactly the four predefined edit
-/// actions, in declaration order, with no text overrides.
 #[test]
 fn native_edit_block_is_cut_copy_paste_select_all() {
-    use datazen_ui::components::sql_editor::sql_editor_context_menu::NativeMenuPredefined;
-    assert_eq!(kinds(&native_edit_menu_items()), vec!["Cut", "Copy", "Paste", "SelectAll"]);
-    for item in native_edit_menu_items() {
-        match item {
-            NativeMenuItemDef::Predefined { text, .. } => assert!(text.is_none()),
-            _ => panic!("edit block entries are predefined only"),
-        }
+    let mut rt = mounted("SELECT 1", false);
+    menu(&mut rt);
+    for (index, label) in ["menu.cut", "menu.copy", "menu.paste", "common.selectAll"]
+        .into_iter()
+        .enumerate()
+    {
+        let row = item(&rt, index);
+        assert_eq!(
+            row.accessible_name.as_deref().or(row.label.as_deref()),
+            Some(t(label))
+        );
     }
-    // The predefined vocabulary carries all seven React kinds.
-    assert_eq!(
-        [
-            NativeMenuPredefined::Separator,
-            NativeMenuPredefined::Cut,
-            NativeMenuPredefined::Copy,
-            NativeMenuPredefined::Paste,
-            NativeMenuPredefined::SelectAll,
-            NativeMenuPredefined::Undo,
-            NativeMenuPredefined::Redo
-        ]
-        .len(),
-        7
-    );
+    assert!(item(&rt, 0).disabled);
+    assert!(item(&rt, 1).disabled);
+    click(&mut rt, &format!("{PREFIX}-item3"));
+    assert_eq!(rt.state.sql.selected_text(), "SELECT 1");
+    menu(&mut rt);
+    assert!(!item(&rt, 0).disabled);
+    assert!(!item(&rt, 1).disabled);
+    assert!(rt.state.results.tabs.is_empty());
 }

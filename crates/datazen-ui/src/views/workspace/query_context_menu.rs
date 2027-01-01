@@ -1,9 +1,6 @@
 //! The genuine Query canvas uses the same SQL actions as its toolbar and shortcuts.
 //! Right-click preserves the selected text; late callbacks may not retarget another draft.
 use crate::{
-    components::sql_editor::sql_editor_context_menu::{
-        native_edit_menu_items, NativeMenuItemDef, NativeMenuPredefined, SqlAction,
-    },
     i18n::t,
     query_editor_tabs::QueryEditorViewport,
     sql_editor::{reveal_query_byte, QUERY_EDITOR},
@@ -14,6 +11,35 @@ use crate::{
     AppState,
 };
 use rune::{El, Key, KeyEvent, Mods, Tx};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SqlAction {
+    Run,
+    RunSelection,
+    Format,
+    Comment,
+    AddFavorite,
+}
+
+impl SqlAction {
+    const ORDER: [Self; 5] = [
+        Self::Run,
+        Self::RunSelection,
+        Self::Format,
+        Self::Comment,
+        Self::AddFavorite,
+    ];
+
+    fn spec(self, has_sql: bool, selection: bool, modifier: &str) -> (bool, Option<String>) {
+        match self {
+            Self::Run => (has_sql, Some(format!("{modifier}+Enter"))),
+            Self::RunSelection => (selection, Some(format!("{modifier}+Enter"))),
+            Self::Format => (has_sql, None),
+            Self::Comment => (has_sql || selection, Some(format!("{modifier}+/"))),
+            Self::AddFavorite => (has_sql, Some(format!("{modifier}+S"))),
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Command {
@@ -109,22 +135,13 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     };
     let has_selection = !state.sql.selected_text().is_empty();
     let has_sql = !state.sql.doc().trim().is_empty();
-    for edit in native_edit_menu_items() {
-        let NativeMenuItemDef::Predefined { item: edit, .. } = edit else {
-            continue;
-        };
-        let (label, c, disabled) = match edit {
-            NativeMenuPredefined::Cut => ("menu.cut", 'x', !has_selection),
-            NativeMenuPredefined::Copy => ("menu.copy", 'c', !has_selection),
-            NativeMenuPredefined::Paste => ("menu.paste", 'v', false),
-            NativeMenuPredefined::SelectAll => ("common.selectAll", 'a', false),
-            NativeMenuPredefined::Undo => ("menu.undo", 'z', false),
-            NativeMenuPredefined::Redo => ("menu.redo", 'y', false),
-            NativeMenuPredefined::Separator => {
-                menu = menu.separator();
-                continue;
-            }
-        };
+    // These are the four actual editor actions, in the existing order.
+    for (label, c, disabled) in [
+        ("menu.cut", 'x', !has_selection),
+        ("menu.copy", 'c', !has_selection),
+        ("menu.paste", 'v', false),
+        ("common.selectAll", 'a', false),
+    ] {
         menu = menu.item(item(label, Command::Edit(c), disabled));
     }
     menu = menu.separator();
@@ -145,7 +162,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
             }
             SqlAction::AddFavorite => continue,
         };
-        let (_, enabled, mut shortcut) = cmd.spec(has_sql, has_selection, modifier);
+        let (enabled, mut shortcut) = cmd.spec(has_sql, has_selection, modifier);
         if matches!(cmd, SqlAction::Run | SqlAction::RunSelection)
             && state.uses_alternate_execute_shortcut()
         {

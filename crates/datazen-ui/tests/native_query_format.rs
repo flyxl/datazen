@@ -436,3 +436,30 @@ fn native_query_format_immediate_limit_and_unavailable_match_delivery_notices() 
         assert!(rt.state.results.tabs.is_empty());
     }
 }
+
+#[test]
+fn real_secondary_menu_format_dispatches_only_the_selected_owned_sql() {
+    let before = "select 1;\nselect 2;";
+    let (mut rt, wire, _) = mounted(before, json!({}), "Mod-Shift-f");
+    tap(&mut rt, "sql-editor-scroll");
+    let selected = "select 2;";
+    let from = before.find(selected).unwrap();
+    rt.update(|state, _| state.sql.set_main_selection(from, before.len()));
+    rt.frame(0.0);
+    let (x, y) = rt.find("sql-editor-scroll").unwrap();
+    rt.secondary_down(x, y);
+    rt.secondary_up(x, y);
+    rt.settle_all();
+    rt.frame(0.0);
+    assert!(rt.find("query-document-context-item7").is_some());
+    assert_eq!(rt.state.sql.selected_text(), selected);
+    tap(&mut rt, "query-document-context-item7");
+    rt.settle_all();
+    rt.frame(0.0);
+    assert_eq!(rt.state.sql.doc(), before, "worker has not returned");
+    let wire = wire.borrow();
+    assert_eq!(wire.requests.len(), 1);
+    assert_eq!(wire.requests[0].sql, selected);
+    assert_eq!(wire.requests[0].target.database, "main");
+    assert!(rt.state.results.tabs.is_empty());
+}

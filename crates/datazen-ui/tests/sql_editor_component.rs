@@ -183,19 +183,27 @@ fn a_workspace_comment_can_be_undone_without_executing_or_losing_focus() {
 
 #[test]
 fn toggle_sql_line_comment_rules() {
-    // Adds to non-empty lines only.
-    assert_eq!(
-        datazen_ui::components::sql_editor::toggle_sql_line_comments("a\n\nb"),
-        "-- a\n\n-- b"
-    );
-    // Strips when every non-empty line is commented.
-    assert_eq!(
-        datazen_ui::components::sql_editor::toggle_sql_line_comments("-- a\n\n  -- b"),
-        "a\n\n  b"
-    );
-    // Mixed: still adds (React only strips when ALL non-empty lines match).
-    assert_eq!(
-        datazen_ui::components::sql_editor::toggle_sql_line_comments("-- a\nb"),
-        "-- -- a\n-- b"
-    );
+    // The same real CodeMirror-style command now owns these former string
+    // helper vectors, including one undo, no execution and editor focus.
+    for (before, expected) in [
+        ("a\n\nb", "-- a\n\n-- b"),
+        ("-- a\n\n  -- b", "a\n\n  b"),
+        ("-- a\nb", "-- -- a\n-- b"),
+    ] {
+        with_query(before, (960.0, 640.0), false, move |rt| {
+            click(rt, "query-code-editor");
+            rt.update(|state, _| state.sql.set_main_selection(0, before.len()));
+            settle(rt);
+            for (key, text) in [('/', expected), ('z', before)] {
+                rt.key(KeyEvent {
+                    key: Key::Command(key),
+                    mods: Mods { cmd: true, ..Mods::default() },
+                });
+                settle(rt);
+                assert_eq!(rt.state.sql.doc(), text);
+                assert!(rt.state.sql.focused());
+                assert!(rt.state.results.tabs.is_empty());
+            }
+        });
+    }
 }
