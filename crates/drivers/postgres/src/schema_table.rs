@@ -1,17 +1,6 @@
 //! Complete table introspection on one borrowed physical connection.
 use super::*;
 impl PostgresDriver {
-    pub(super) async fn table_schema_on_connection(
-        &self,
-        conn: &mut sqlx::PgConnection,
-        table: &str,
-        schema: Option<&str>,
-    ) -> Result<TableSchema, DriverError> {
-        let (requested_schema, requested_table) = resolve_pg_table_schema(table, schema);
-        self.table_schema_exact_on_connection(conn, requested_table, requested_schema)
-            .await
-    }
-
     pub(crate) async fn table_schema_exact_on_connection(
         &self,
         conn: &mut sqlx::PgConnection,

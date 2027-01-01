@@ -206,7 +206,7 @@ impl PostgresDriver {
     ) -> Result<TableSchema, DriverError> {
         validate_schema_target(self, database, schema, SchemaScope::ExactSchema)?;
         let mut connection = crate::session_connection::for_session(self, handle, database).await?;
-        self.table_schema_on_connection(&mut connection, table, schema)
+        self.table_schema_exact_on_connection(&mut connection, table, schema)
             .await
     }
 

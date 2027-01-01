@@ -70,7 +70,6 @@ pub(crate) fn count_estimate_sql(
     schema: Option<&str>,
     quote_literal: &dyn Fn(&str) -> String,
 ) -> Option<String> {
-    let (schema, table) = resolve_pg_table_schema(table, schema);
     let table_literal = quote_literal(table);
     let schema_clause = match schema {
         Some(schema) => {
@@ -183,7 +182,10 @@ pub(crate) fn apply_select_limit(stmt: &str, limit: Option<u32>) -> (String, Opt
     };
 
     let trimmed = stmt.trim();
-    let is_select = matches!(leading_pg_word(trimmed).as_str(), "SELECT" | "WITH" | "TABLE" | "VALUES");
+    let is_select = matches!(
+        leading_pg_word(trimmed).as_str(),
+        "SELECT" | "WITH" | "TABLE" | "VALUES"
+    );
     if !is_select {
         return (stmt.to_string(), None);
     }
@@ -378,6 +380,14 @@ mod tests {
         assert!(sql.contains("c.relname = 'orders'"), "{sql}");
         assert!(sql.contains("n.nspname = 'public'"), "{sql}");
         assert!(sql.contains("reltuples"), "{sql}");
+    }
+
+    #[test]
+    fn count_estimate_sql_uses_the_literal_table_and_schema_names() {
+        let sql = count_estimate_sql("same.name", Some("exact.schema"), &quote_literal)
+            .expect("row estimate");
+        assert!(sql.contains("c.relname = 'same.name'"), "{sql}");
+        assert!(sql.contains("n.nspname = 'exact.schema'"), "{sql}");
     }
 
     #[test]

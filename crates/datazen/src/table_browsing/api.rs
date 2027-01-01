@@ -534,7 +534,9 @@ async fn fetch_table_schema(
             context,
             binding,
             "get_table_schema",
-            json!({"table": table, "database": database, "schema": schema}),
+            // A table selected from the catalog already has its namespace. A
+            // dot in its name is not a qualified identifier separator.
+            json!({"table": table, "database": database, "schema": schema, "tableIsLiteral": true}),
         )
         .await?;
     let definition = outputs

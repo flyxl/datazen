@@ -524,7 +524,9 @@ impl PostgresDriver {
         mut input: serde_json::Value,
     ) -> Result<CommandResult, DriverError> {
         if command == "get_object_ddl"
-            && input.get("kind").and_then(serde_json::Value::as_str)
+            && input
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
                 .and_then(datazen_driver_api::schema_objects::ObjectKind::parse)
                 == Some(datazen_driver_api::schema_objects::ObjectKind::Table)
         {
@@ -625,6 +627,32 @@ impl PostgresDriver {
                         ))
                     }
                 }
+            } else {
+                match input.get("tableIsLiteral").map(serde_json::Value::as_bool) {
+                    Some(Some(true)) => {}
+                    None | Some(Some(false)) => {
+                        // Only the legacy loose command allowed a prejoined
+                        // table name and a separate overriding schema. Decode
+                        // that shape once, before entering the typed driver path.
+                        let table = input["table"].as_str().ok_or_else(|| {
+                            DriverError::InvalidConfig("table is required".into())
+                        })?;
+                        let database = input["database"].as_str().ok_or_else(|| {
+                            DriverError::InvalidConfig("database is required".into())
+                        })?;
+                        let schema = input["schema"].as_str();
+                        validate_schema_target(self, database, schema, SchemaScope::ExactSchema)?;
+                        let (schema, table) = crate::sql::resolve_pg_table_schema(table, schema);
+                        let (schema, table) = (serde_json::json!(schema), serde_json::json!(table));
+                        input["schema"] = schema;
+                        input["table"] = table;
+                    }
+                    Some(None) => {
+                        return Err(DriverError::InvalidConfig(
+                            "tableIsLiteral must be boolean".into(),
+                        ))
+                    }
+                }
             }
         }
         let raw_relation_result = if command == "get_table_schema"
@@ -668,11 +696,6 @@ impl PostgresDriver {
                     .as_str()
                     .ok_or_else(|| DriverError::InvalidConfig("table is required".into()))?;
                 let schema = input.get("schema").and_then(serde_json::Value::as_str);
-                let (schema, table) = if input.get("relationSql").is_some() {
-                    (schema, table)
-                } else {
-                    crate::sql::resolve_pg_table_schema(table, schema)
-                };
                 let relation = crate::sql::pg_regclass_name(schema, table);
                 let pinned = self
                     .transactions
@@ -767,7 +790,8 @@ impl PostgresDriver {
                 actual
                     .iter()
                     .map(String::as_str)
-                    .collect::<std::collections::HashSet<_>>() == expected
+                    .collect::<std::collections::HashSet<_>>()
+                    == expected
             }) else {
                 return Err(DriverError::InvalidConfig(
                     "PostgreSQL primary key changed; reload the structure before applying this plan".into(),

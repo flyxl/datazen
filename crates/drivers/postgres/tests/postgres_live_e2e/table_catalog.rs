@@ -31,6 +31,10 @@ async fn table_ddl_and_catalog_introspection_use_exact_live_postgres_identity() 
       CREATE TABLE {unrelated} (decoy text PRIMARY KEY);
       INSERT INTO {unrelated} VALUES('ignore this row');
       CREATE TABLE {desired}.{quoted} (exact_catalog int DEFAULT 33);
+      INSERT INTO {desired}.{quoted} DEFAULT VALUES;
+      CREATE TABLE {desired}."case""table" (decoy int);
+      INSERT INTO {desired}."case""table" SELECT generate_series(1,7);
+      ANALYZE {desired}.{quoted}; ANALYZE {desired}."case""table";
       CREATE TABLE {desired}.identity_table (id integer GENERATED ALWAYS AS IDENTITY);
       CREATE VIEW {desired}.wrong_kind AS SELECT id FROM {chosen};
     "#))
@@ -198,6 +202,52 @@ async fn table_ddl_and_catalog_introspection_use_exact_live_postgres_identity() 
             "database":database,"catalog":Value::Null,"schema":desired,"table":r#"mixed.case"table"#,
             "path":[],"sessionScoped":false
         })
+    );
+    let literal = r#"mixed.case"table"#;
+    let exact_metadata = driver
+        .get_table_schema(&handle, literal, database, Some(&desired))
+        .await
+        .expect("typed table name must remain literal");
+    assert_eq!(exact_metadata.table_name, literal);
+    assert_eq!(exact_metadata.columns[0].name, "exact_catalog");
+    let metadata = |literal_names: bool| json!({"database":database, "schema":desired, "table":literal, "tableIsLiteral":literal_names});
+    let explicit = driver
+        .execute_command(&handle, "get_table_schema", metadata(true))
+        .await
+        .expect("exact command on the same retained session")
+        .data;
+    assert_eq!(explicit["resolvedTarget"], persistent["resolvedTarget"]);
+    let legacy = driver
+        .execute_command(&handle, "get_table_schema", metadata(false))
+        .await
+        .expect("legacy prequalified command still resolves the suffix")
+        .data;
+    assert_eq!(legacy["resolvedTarget"]["table"], r#"case"table"#);
+    assert_eq!(legacy["schema"]["columns"][0]["name"], "decoy");
+    let estimate = driver
+        .count_estimate_sql(database, Some(&desired), literal)
+        .expect("estimate");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(&estimate)
+            .fetch_one(&mut fixture.oracle)
+            .await
+            .unwrap(),
+        1
+    );
+    sqlx::raw_sql(&format!("DROP TABLE {desired}.{quoted}"))
+        .execute(&mut fixture.oracle)
+        .await
+        .expect("drop literal fixture, not its decoy");
+    assert!(driver
+        .execute_command(&handle, "get_table_schema", metadata(true))
+        .await
+        .is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(&format!(r#"SELECT COUNT(*) FROM {desired}."case""table""#))
+            .fetch_one(&mut fixture.oracle)
+            .await
+            .unwrap(),
+        7
     );
     let independent_temp: Option<String> =
         sqlx::query_scalar(r#"SELECT to_regclass('"Temp.WithDot"')::text"#)
