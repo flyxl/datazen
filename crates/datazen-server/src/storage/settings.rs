@@ -43,6 +43,8 @@ use datazen::settings::{
 
 use crate::storage::AdminStore;
 
+mod language;
+
 /// 宿主 blob（`read_app_settings` / `write_app_settings`）的 section 键。
 /// 不与 `SharedSettings` 的顶层 wire 键重叠。
 const APP_DOCUMENT_SECTION: &str = "app";

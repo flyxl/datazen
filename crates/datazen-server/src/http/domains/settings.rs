@@ -31,7 +31,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, put};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::Value;
 
@@ -40,6 +40,8 @@ use datazen::settings::{SettingsError, SettingsService, SharedSettings};
 
 use crate::http::router::{api_error_response, invalid_argument, SessionIdentity};
 use crate::storage::AdminStore;
+
+mod language;
 
 /// settings 域的装配状态：管理库句柄 + 每请求按会话组织装配 service。
 #[derive(Clone)]
@@ -66,6 +68,10 @@ pub fn settings_router(state: SettingsState) -> Router {
         .route(
             "/api/v1/settings",
             get(handler_get_settings).put(handler_put_settings),
+        )
+        .route(
+            "/api/v1/settings/language",
+            get(language::read).patch(language::write),
         )
         .with_state(state)
 }
