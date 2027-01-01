@@ -91,11 +91,50 @@ pub trait SqlWorkspacePort {
         fn delete_snippet(&mut self, _name: &str) -> Result<(), String>;
     }
 
+    /// Immutable current snippets, with the same authority and errors as
+    /// the existing owned port. Adapters that only implement `snippets`
+    /// continue to work; an owner with a shared inventory can reuse it.
+    fn snippets_snapshot(&self) -> Result<std::sync::Arc<Vec<Snippet>>, String> {
+        self.snippets().map(std::sync::Arc::new)
+    }
+
     fn begin_native_query_retention(
         &mut self,
         _owner: native_query_retention::Owner,
         _request: native_query_retention::Request,
     ) -> Result<(), native_query_retention::Error> {
         Err(native_query_retention::Error::Unsupported)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Legacy;
+    impl SqlWorkspacePort for Legacy {
+        fn snippets(&self) -> Result<Vec<Snippet>, String> {
+            Ok(vec![Snippet {
+                name: "literal".into(),
+                sql: "SELECT '中文'".into(),
+                metadata: Some(crate::SnippetMetadata {
+                    id: "id".into(),
+                    description: "description".into(),
+                }),
+            }])
+        }
+    }
+    struct Unavailable;
+    impl SqlWorkspacePort for Unavailable {}
+
+    #[test]
+    fn snapshot_default_preserves_the_exact_owned_legacy_contract_and_error() {
+        let old = Legacy.snippets().unwrap();
+        let shared = Legacy.snippets_snapshot().unwrap();
+        assert_eq!(shared.as_ref(), &old);
+        assert_eq!(
+            Unavailable.snippets_snapshot(),
+            Err(DESKTOP_NOT_IMPLEMENTED.into())
+        );
     }
 }

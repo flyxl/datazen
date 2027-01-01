@@ -75,6 +75,14 @@ impl AppState {
             .unwrap_or_else(|_| self.workspace.snippets())
     }
 
+    /// Same host authority as the owned compatibility path, without copying
+    /// every SQL string when the real owner already publishes a snapshot.
+    pub(crate) fn host_snippets_snapshot(&self) -> std::sync::Arc<Vec<Snippet>> {
+        self.desktop
+            .snippets_snapshot()
+            .unwrap_or_else(|_| std::sync::Arc::new(self.workspace.snippets()))
+    }
+
     pub(crate) fn native_editor_snippets(&self) -> Vec<Snippet> {
         self.native_snippet_add
             .legacy

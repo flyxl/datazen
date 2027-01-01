@@ -1,7 +1,7 @@
 //! Mount the reusable SnippetMenuButton on the active Native Query toolbar.
 //! The popup and callbacks share one owned snapshot of the existing store.
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use rune::{El, Tx};
 
@@ -48,7 +48,7 @@ pub(super) fn trigger(state: &AppState, dark: bool) -> El {
 
 fn saved_still_current(
     item: &datazen_ui_api::Snippet,
-    current: impl FnOnce() -> Vec<datazen_ui_api::Snippet>,
+    current: impl FnOnce() -> Arc<Vec<datazen_ui_api::Snippet>>,
 ) -> bool {
     !item.sql.is_empty()
         && current()
@@ -60,8 +60,8 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
     let Some(owner) = state.query_snippet_menu_owner() else {
         return;
     };
-    let saved = Rc::new(state.host_snippets());
-    let authorized = Rc::clone(&saved);
+    let saved = state.host_snippets_snapshot();
+    let authorized = Arc::clone(&saved);
     layer.push(snippet_menu_button::popup(
         &saved,
         Rc::new(move |state: &mut AppState, tx, choice| {
@@ -73,7 +73,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
                     let Some(item) = authorized.get(index) else {
                         return;
                     };
-                    if !saved_still_current(item, || state.host_snippets()) {
+                    if !saved_still_current(item, || state.host_snippets_snapshot()) {
                         return;
                     }
                     // Never parse saved SQL as a snippet template.
@@ -104,6 +104,7 @@ pub(super) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 mod tests {
     use super::saved_still_current;
     use datazen_ui_api::{Snippet, SnippetMetadata};
+    use std::sync::Arc;
 
     #[test]
     fn saved_menu_action_needs_the_same_original_name_and_sql_not_the_old_index() {
@@ -127,12 +128,14 @@ mod tests {
             }),
             ..original.clone()
         };
-        assert!(saved_still_current(&original, || vec![
+        assert!(saved_still_current(&original, || Arc::new(vec![
             other.clone(),
             metadata_only
-        ]));
-        assert!(!saved_still_current(&original, || vec![other, changed]));
-        assert!(!saved_still_current(&original, Vec::new));
+        ])));
+        assert!(!saved_still_current(&original, || Arc::new(vec![
+            other, changed
+        ])));
+        assert!(!saved_still_current(&original, || Arc::new(Vec::new())));
         let empty = Snippet {
             sql: String::new(),
             ..original

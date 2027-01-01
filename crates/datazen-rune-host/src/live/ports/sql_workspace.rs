@@ -195,6 +195,10 @@ impl datazen_ui_api::ports::SqlWorkspacePort for LiveAdapter {
         Ok(self.snippets.list())
     }
 
+    fn snippets_snapshot(&self) -> Result<std::sync::Arc<Vec<Snippet>>, String> {
+        Ok(self.snippets.snapshot())
+    }
+
     fn save_snippet(&mut self, name: &str, sql: &str) -> Result<(), String> {
         self.snippets.save(name, sql)
     }

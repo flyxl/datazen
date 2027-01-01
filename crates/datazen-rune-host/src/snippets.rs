@@ -4,7 +4,7 @@
 //! delete refuse an unknown one — so the two stores answer alike.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The file's row shape. The UI vocabulary type stays serde-free; the store
 /// owns its serialization and maps at the boundary.
@@ -43,7 +43,7 @@ impl From<&datazen_ui_api::Snippet> for SnippetRow {
 /// The snippet store: a JSON array of `{name, sql}`, insertion order on disk.
 pub struct FileSnippets {
     path: PathBuf,
-    state: Mutex<Vec<datazen_ui_api::Snippet>>,
+    state: Mutex<Arc<Vec<datazen_ui_api::Snippet>>>,
 }
 
 impl FileSnippets {
@@ -57,7 +57,7 @@ impl FileSnippets {
         };
         Ok(Self {
             path: path.to_owned(),
-            state: Mutex::new(rows.into_iter().map(Into::into).collect()),
+            state: Mutex::new(Arc::new(rows.into_iter().map(Into::into).collect())),
         })
     }
 
@@ -72,9 +72,15 @@ impl FileSnippets {
         Ok(())
     }
 
-    /// The snippets in insertion order.
+    /// The same authoritative insertion-ordered inventory for every read.
+    /// Writers replace this owner only after their existing persistence guard.
+    pub(crate) fn snapshot(&self) -> Arc<Vec<datazen_ui_api::Snippet>> {
+        Arc::clone(&self.state.lock().expect("the snippets lock"))
+    }
+
+    /// Compatibility for callers that need an independent owned inventory.
     pub fn list(&self) -> Vec<datazen_ui_api::Snippet> {
-        self.state.lock().expect("the snippets lock").clone()
+        self.snapshot().as_ref().clone()
     }
 
     /// Keep the same lock through validation, disk replacement, and
@@ -85,10 +91,10 @@ impl FileSnippets {
         propose: impl FnOnce(&mut Vec<datazen_ui_api::Snippet>) -> Result<(), String>,
     ) -> Result<(), String> {
         let mut current = self.state.lock().expect("the snippets lock");
-        let mut next = current.clone();
+        let mut next = current.as_ref().clone();
         propose(&mut next)?;
         self.persist(&next)?;
-        *current = next;
+        *current = Arc::new(next);
         Ok(())
     }
 
@@ -163,6 +169,7 @@ mod latest {
         io::{Read, Write},
         os::unix::fs::MetadataExt,
         path::Path,
+        sync::Arc,
     };
 
     const STALE: &str = "The saved snippet changed. Open it again before editing or deleting it.";
@@ -616,7 +623,7 @@ mod latest {
             if latest != revision {
                 return Err(STALE.into());
             }
-            *self.state.lock().map_err(|_| IO)? = current.clone();
+            *self.state.lock().map_err(|_| IO)? = Arc::new(current.clone());
             Ok(current)
         }
 
@@ -816,7 +823,7 @@ mod latest {
                 return Err(STALE.into());
             }
             if !changed {
-                *self.state.lock().map_err(|_| IO)? = current.clone();
+                *self.state.lock().map_err(|_| IO)? = Arc::new(current.clone());
                 return Ok((false, current));
             }
             let output_len = if write_original {
@@ -893,7 +900,7 @@ mod latest {
             *self
                 .state
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = next.clone();
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::new(next.clone());
             Ok((true, next))
         }
     }
