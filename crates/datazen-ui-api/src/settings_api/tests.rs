@@ -167,3 +167,57 @@ fn actual_editor_and_query_limits_keep_the_existing_public_defaults() {
         super::DEFAULT_QUERY_RESULT_LIMIT
     );
 }
+
+#[test]
+fn editor_preferences_match_first_valid_entry_and_distinct_defaults() {
+    use crate::{
+        ports::EditorPreferences, EditorFontFamily as Family,
+        NativeEditorCompletionQuotePolicy as Policy, SqlSyntaxTheme, DEFAULT_EDITOR_FONT_SIZE,
+    };
+    let defaults = EditorPreferences::default();
+    assert_eq!(defaults.font_size, DEFAULT_EDITOR_FONT_SIZE);
+    assert_eq!(defaults.font_family, Family::Bundled);
+    assert_eq!(defaults.syntax_theme, SqlSyntaxTheme::DEFAULT);
+    assert_eq!(defaults.quote_policy, Policy::Unquoted);
+    assert!(defaults.include_table_prefix);
+    assert_eq!(EditorPreferences::from_settings(&[]), defaults);
+
+    let theme = SqlSyntaxTheme::from_id(crate::SQL_SYNTAX_PRESETS[1].id).unwrap();
+    let entries = [
+        Setting::EditorFontSize { points: 0 },
+        Setting::EditorFontSize { points: 23 },
+        Setting::EditorFontSize { points: 18 },
+        Setting::EditorFontFamily {
+            family: Family::System,
+        },
+        Setting::EditorFontFamily {
+            family: Family::Bundled,
+        },
+        Setting::SqlSyntaxTheme { theme },
+        Setting::SqlSyntaxTheme {
+            theme: SqlSyntaxTheme::DEFAULT,
+        },
+        Setting::EditorCompletionQuotePolicy {
+            policy: Policy::Both,
+        },
+        Setting::EditorCompletionQuotePolicy {
+            policy: Policy::Always,
+        },
+        Setting::EditorCompletionIncludeTablePrefix { enabled: false },
+        Setting::EditorCompletionIncludeTablePrefix { enabled: true },
+        Setting::Layout {
+            key: "unrelated".into(),
+            value: 72,
+        },
+    ];
+    assert_eq!(
+        EditorPreferences::from_settings(&entries),
+        EditorPreferences {
+            font_size: 23,
+            font_family: Family::System,
+            syntax_theme: theme,
+            quote_policy: Policy::Both,
+            include_table_prefix: false,
+        }
+    );
+}

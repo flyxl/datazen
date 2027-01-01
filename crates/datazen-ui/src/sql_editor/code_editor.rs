@@ -153,11 +153,12 @@ fn key(state: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub(crate) fn query_panel(state: &AppState, ink: rune::Color, dark: bool) -> El {
     let editor = &state.sql;
-    let size = state.editor_font_size() as f32;
+    let preferences = state.editor_preferences();
+    let size = preferences.font_size as f32;
     let style = TextStyle::new(size, 400.0)
-        .family(super::query_font_family(state.editor_font_family()))
+        .family(super::query_font_family(preferences.font_family))
         .lh(size * QUERY_EDITOR_LINE_HEIGHT_SCALE);
-    let theme = state.sql_syntax_theme();
+    let theme = preferences.syntax_theme;
     let palette = super::SyntaxPalette::live(theme, dark);
     // CodeEditor owns its own copy. Only prepare a separate snapshot when
     // the command selection has not reached Rune's edit field yet.

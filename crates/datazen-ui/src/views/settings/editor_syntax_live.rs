@@ -1,7 +1,10 @@
 //! Built-in syntax themes for the actual native SQL workspace.
 use crate::ui::prelude::*;
 use crate::views::settings::settings_ui::plain_row;
-use datazen_ui_api::{EditorFontFamily, SqlSyntaxTheme, SQL_SYNTAX_PRESETS};
+use datazen_ui_api::{
+    ports::EditorPreferences, EditorFontFamily, NativeEditorCompletionQuotePolicy as Policy,
+    SqlSyntaxTheme, SQL_SYNTAX_PRESETS,
+};
 use rune::{Color, Span};
 
 use super::{
@@ -36,11 +39,16 @@ pub(super) fn editor_select(state: &AppState, which: SettingsSelect, field: Sele
         })
 }
 
-pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El>) -> El {
+pub(super) fn font_family_row(
+    state: &AppState,
+    family: EditorFontFamily,
+    kit: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
     let label = t("settings.fontFamily");
     let choices = EditorFontFamily::MODES.map(|family| (family.css_family(), font_label(family)));
     let field = Select::from_pairs("settings-editor-font-family", choices)
-        .current(Some(font_label(state.editor_font_family())))
+        .current(Some(font_label(family)))
         .label(label);
     let select = editor_select(state, SettingsSelect::EditorFontFamily, field).on_choose(
         |state: &mut AppState, value, _tx| {
@@ -55,17 +63,13 @@ pub(super) fn font_family_row(state: &AppState, kit: &Kit, overlays: &mut Vec<El
 
 pub(super) fn completion_quote_policy_row(
     state: &AppState,
+    policy: Policy,
     kit: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
-    use datazen_ui_api::NativeEditorCompletionQuotePolicy as Policy;
-
     let label = t("settings.editorCompletionQuotePolicy");
-    let field = settings_ui::quote_policy_select(
-        "settings-completion-quote-policy",
-        state.editor_completion_quote_policy(),
-    )
-    .label(label);
+    let field =
+        settings_ui::quote_policy_select("settings-completion-quote-policy", policy).label(label);
     let select = editor_select(state, SettingsSelect::QuotePolicy, field).on_choose(
         |state: &mut AppState, value, _tx| {
             if let Some(policy) = Policy::from_wire(value) {
@@ -94,14 +98,14 @@ pub(super) fn completion_quote_policy_row(
 }
 
 pub(super) fn completion_include_table_prefix_row(
-    state: &AppState,
+    enabled: bool,
     kit: &Kit,
     overlays: &mut Vec<El>,
 ) -> El {
     settings_ui::toggle_row(
         kit,
         overlays,
-        ToggleRow::table_prefix(state.editor_completion_include_table_prefix()),
+        ToggleRow::table_prefix(enabled),
         std::rc::Rc::new(AppState::save_editor_completion_include_table_prefix),
     )
 }
@@ -109,8 +113,14 @@ pub(super) fn completion_include_table_prefix_row(
 const THEME_SELECT: &str = "settings-sql-syntax-theme";
 const THEME_TRIGGER: &str = "settings-sql-syntax-theme-trigger";
 
-pub(super) fn row(state: &AppState, dark: bool, kit: &Kit, overlays: &mut Vec<El>) -> El {
-    let theme = state.sql_syntax_theme();
+pub(super) fn row(
+    state: &AppState,
+    preferences: EditorPreferences,
+    dark: bool,
+    kit: &Kit,
+    overlays: &mut Vec<El>,
+) -> El {
+    let theme = preferences.syntax_theme;
     let current = preset_for(theme.id());
     let label = t("settings.sqlSyntaxTheme");
     let open = state.settings_content.open_select == Some(SettingsSelect::SyntaxTheme);
@@ -135,7 +145,7 @@ pub(super) fn row(state: &AppState, dark: bool, kit: &Kit, overlays: &mut Vec<El
         col().w_full().gap(8.0).child(select).child(preview(
             SyntaxPalette::preview(theme, dark),
             *current.palette(dark),
-            state.editor_font_family(),
+            preferences.font_family,
             dark,
             kit,
         )),

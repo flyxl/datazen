@@ -78,3 +78,125 @@ fn parse_settings_section_rules() {
     assert_eq!(parse_settings_section(""), "general", "the fallback");
     assert_eq!(parse_settings_section("nonsense"), "general");
 }
+
+#[test]
+fn live_editor_builds_from_one_typed_projection_or_one_legacy_read() {
+    use datazen_ui_api::{
+        ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, EditorFontFamily as Family,
+        NativeEditorCompletionQuotePolicy as Policy, SqlSyntaxTheme, TablePage,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    struct Adapter {
+        snapshot: Option<EditorPreferences>,
+        entries: Option<Vec<Setting>>,
+        reads: Rc<Cell<(u32, u32)>>,
+    }
+    datazen_ui_api::default_desktop_ports!(Adapter, except PreferencesPort);
+    impl datazen_ui_api::ports::ConnectionPort for Adapter {
+        fn list_connections(&mut self) -> Result<Vec<ConnectionProfile>, String> {
+            Ok(vec![])
+        }
+    }
+    impl datazen_ui_api::ports::TablePort for Adapter {
+        fn read_table_page(
+            &mut self,
+            _: &str,
+            _: u32,
+            _: u32,
+            _: Option<&ColumnSort>,
+            _: Option<&ColumnFilter>,
+        ) -> Result<TablePage, String> {
+            panic!("editor paint must not read database")
+        }
+        fn commit_cells(&mut self, _: &str, _: &[(u32, String, String)]) -> Result<u32, String> {
+            panic!("editor paint must not write database")
+        }
+    }
+    impl datazen_ui_api::ports::PreferencesPort for Adapter {
+        fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
+            let (snapshot, legacy) = self.reads.get();
+            self.reads.set((snapshot + 1, legacy));
+            self.snapshot
+        }
+        fn read_ui_settings(&self) -> Result<Vec<Setting>, String> {
+            let (snapshot, legacy) = self.reads.get();
+            self.reads.set((snapshot, legacy + 1));
+            self.entries.clone().ok_or("unsupported".into())
+        }
+    }
+    impl DesktopAdapter for Adapter {}
+
+    let theme = SqlSyntaxTheme::from_id(datazen_ui_api::SQL_SYNTAX_PRESETS[1].id).unwrap();
+    let configured = EditorPreferences {
+        font_size: 22,
+        font_family: Family::System,
+        syntax_theme: theme,
+        quote_policy: Policy::Always,
+        include_table_prefix: false,
+    };
+    let entries = vec![
+        Setting::EditorFontSize {
+            points: configured.font_size,
+        },
+        Setting::EditorFontFamily {
+            family: configured.font_family,
+        },
+        Setting::SqlSyntaxTheme { theme },
+        Setting::EditorCompletionQuotePolicy {
+            policy: configured.quote_policy,
+        },
+        Setting::EditorCompletionIncludeTablePrefix { enabled: false },
+    ];
+
+    for (snapshot, legacy, expected) in [
+        (Some(configured), Some(vec![]), (1, 0)),
+        (None, Some(entries.clone()), (1, 1)),
+        (None, None, (1, 1)),
+    ] {
+        let reads = Rc::new(Cell::new((0, 0)));
+        let mut state = AppState::default();
+        for entry in &entries {
+            state.workspace.write_setting(entry.clone()).unwrap();
+        }
+        state.desktop = Box::new(Adapter {
+            snapshot,
+            entries: legacy,
+            reads: Rc::clone(&reads),
+        });
+        assert_eq!(state.editor_preferences(), configured);
+        assert_eq!(reads.replace((0, 0)), expected);
+
+        // Exercise the actual Settings and CodeEditor builders, not a test
+        // facsimile of their preference access.
+        state.active = crate::types::Section::Settings;
+        state.set_settings_section("editor");
+        reads.set((0, 0));
+        let _ = crate::views::settings::settings_page(
+            &state,
+            rune::tok::theme(false),
+            false,
+            &mut vec![],
+        );
+        assert_eq!(reads.replace((0, 0)), expected);
+        let _ = crate::sql_editor::query_panel(&state, rune::Color::BLACK, false);
+        assert_eq!(reads.get(), expected);
+    }
+
+    // Successful but empty authority must not silently revive the demo's
+    // local value. Only unsupported/error preserves the legacy memory path.
+    let mut state = AppState::default();
+    state
+        .workspace
+        .write_setting(Setting::EditorFontSize { points: 24 })
+        .unwrap();
+    state.desktop = Box::new(Adapter {
+        snapshot: Some(EditorPreferences::default()),
+        entries: None,
+        reads: Rc::new(Cell::new((0, 0))),
+    });
+    assert_eq!(
+        state.editor_font_size(),
+        datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE
+    );
+}

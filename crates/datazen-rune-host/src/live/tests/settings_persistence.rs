@@ -68,6 +68,105 @@ fn shell_appearance_projects_current_cache_without_writing_or_replacing_defaults
     assert_eq!(std::fs::read(&path).unwrap(), saved);
 }
 
+#[test]
+fn editor_preferences_project_same_entries_and_never_write() {
+    use datazen_ui_api::{
+        ports::EditorPreferences, EditorFontFamily as Family,
+        NativeEditorCompletionQuotePolicy as Policy, Setting, SqlSyntaxTheme,
+    };
+    use serde_json::json;
+
+    let profile = tempfile::tempdir().unwrap();
+    let path = profile.path().join("settings.json");
+    let initial =
+        br#"{"ui":{"layout":{"sidebar":240}},"contextDir":"private-fixture","unrelated":7}"#;
+    std::fs::write(&path, initial).unwrap();
+    let repository =
+        Arc::new(FileConnectionRepository::open(&profile.path().join("connections.json")).unwrap());
+    let mut live = LiveAdapter::with_data_dir(repository.clone(), profile.path());
+    let defaults = EditorPreferences::default();
+    let theme = SqlSyntaxTheme::from_id(datazen_ui_api::SQL_SYNTAX_PRESETS[1].id).unwrap();
+    let configured = EditorPreferences {
+        font_size: 21,
+        font_family: Family::System,
+        syntax_theme: theme,
+        quote_policy: Policy::Both,
+        include_table_prefix: false,
+    };
+    assert_eq!(live.read_ui_editor_preferences(), Some(defaults));
+    for setting in [
+        Setting::EditorFontSize { points: 21 },
+        Setting::EditorFontFamily {
+            family: Family::System,
+        },
+        Setting::SqlSyntaxTheme { theme },
+        Setting::EditorCompletionQuotePolicy {
+            policy: Policy::Both,
+        },
+        Setting::EditorCompletionIncludeTablePrefix { enabled: false },
+    ] {
+        live.write_ui_setting(setting).unwrap();
+    }
+    assert_eq!(live.read_ui_editor_preferences(), Some(configured));
+    let saved = std::fs::read(&path).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(stored["unrelated"], 7);
+    assert_eq!(stored["ui"]["layout"]["sidebar"], 240);
+    assert_eq!(
+        LiveAdapter::with_data_dir(repository, profile.path()).read_ui_editor_preferences(),
+        Some(configured)
+    );
+
+    let invalid = json!({
+        "editorFontSize": 0, "editorFontFamily": "arbitrary CSS",
+        "editorCompletionQuotePolicy": "future", "editorCompletionIncludeTablePrefix": "false",
+        "sqlSyntaxTheme": "future"
+    });
+    for (document, expected) in [
+        (json!({}), None),
+        (json!({"ui": false}), None),
+        (json!({"ui": {}}), Some(defaults)),
+        (json!({"contextDir": "", "ui": 7}), Some(defaults)),
+        (invalid.clone(), None),
+        (json!({"editorFontSize": 4294967296u64}), None),
+        (json!({"editorFontSize": 20.0}), None),
+        (
+            json!({"editorFontSize": 24}),
+            Some(EditorPreferences {
+                font_size: 24,
+                ..defaults
+            }),
+        ),
+        (
+            json!({"editorFontFamily": " monospace "}),
+            Some(EditorPreferences {
+                font_family: Family::System,
+                ..defaults
+            }),
+        ),
+        (
+            json!({"ui": {}, "editorFontSize": 0, "editorFontFamily": "future", "editorCompletionQuotePolicy": 4, "sqlSyntaxTheme": null}),
+            Some(defaults),
+        ),
+        (
+            json!({"editorFontSize": 21, "editorFontFamily": "monospace",
+            "editorCompletionQuotePolicy": "both", "editorCompletionIncludeTablePrefix": false,
+            "sqlSyntaxTheme": theme.id()}),
+            Some(configured),
+        ),
+    ] {
+        *live.settings_document.lock().unwrap() = document;
+        assert_eq!(live.read_ui_editor_preferences(), expected);
+        assert_eq!(
+            live.read_ui_settings()
+                .ok()
+                .map(|settings| EditorPreferences::from_settings(&settings)),
+            expected,
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn native_custom_locale_restores_verified_install_without_replacing_builtin() {

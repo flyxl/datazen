@@ -105,8 +105,9 @@ pub(crate) fn reveal_query_byte(state: &AppState, tx: &mut Tx, byte: usize, cent
             if let (Some([left, _, width, _]), Some(prefix)) =
                 (horizontal_bounds.get(), s.sql.doc().get(line.start..byte))
             {
-                let style = TextStyle::new(s.editor_font_size() as f32, 400.0)
-                    .family(super::query_font_family(s.editor_font_family()));
+                let preferences = s.editor_preferences();
+                let style = TextStyle::new(preferences.font_size as f32, 400.0)
+                    .family(super::query_font_family(preferences.font_family));
                 let caret_x = x + rune::text::advance(prefix, style);
                 let delta = reveal_delta(caret_x, 1.0, left, width);
                 if delta != 0.0 {

@@ -3,7 +3,7 @@
 use crate::constants::*;
 use crate::state_def::AppState;
 use crate::ui::theme::ThemeMode;
-use datazen_ui_api::{Setting, SettingsApi, DESKTOP_NOT_IMPLEMENTED};
+use datazen_ui_api::{ports::EditorPreferences, Setting, SettingsApi, DESKTOP_NOT_IMPLEMENTED};
 
 pub use crate::settings_catalog::{
     parse_settings_section, SettingsSectionDef, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS,
@@ -309,15 +309,15 @@ impl AppState {
         self.settings_error = result.err();
     }
 
+    pub(crate) fn editor_preferences(&self) -> EditorPreferences {
+        self.desktop
+            .read_ui_editor_preferences()
+            .unwrap_or_else(|| EditorPreferences::from_settings(&self.ui_settings()))
+    }
+
     /// The font size used by both the Settings slider and the mounted SQL editor.
     pub fn editor_font_size(&self) -> u32 {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::EditorFontSize { points } if setting.validate().is_ok() => Some(points),
-                _ => None,
-            })
-            .unwrap_or(datazen_ui_api::DEFAULT_EDITOR_FONT_SIZE)
+        self.editor_preferences().font_size
     }
 
     pub(crate) fn save_editor_font_size(&mut self, points: u32) {
@@ -348,16 +348,6 @@ impl AppState {
         }
     }
 
-    pub(crate) fn editor_font_family(&self) -> datazen_ui_api::EditorFontFamily {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::EditorFontFamily { family } => Some(family),
-                _ => None,
-            })
-            .unwrap_or_default()
-    }
-
     pub(crate) fn save_editor_font_family(&mut self, family: datazen_ui_api::EditorFontFamily) {
         if !self.in_settings_section("editor") {
             return;
@@ -373,13 +363,7 @@ impl AppState {
     pub(crate) fn editor_completion_quote_policy(
         &self,
     ) -> datazen_ui_api::NativeEditorCompletionQuotePolicy {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::EditorCompletionQuotePolicy { policy } => Some(policy),
-                _ => None,
-            })
-            .unwrap_or_default()
+        self.editor_preferences().quote_policy
     }
 
     pub(crate) fn save_editor_completion_quote_policy(
@@ -399,13 +383,7 @@ impl AppState {
     }
 
     pub(crate) fn editor_completion_include_table_prefix(&self) -> bool {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::EditorCompletionIncludeTablePrefix { enabled } => Some(enabled),
-                _ => None,
-            })
-            .unwrap_or(true)
+        self.editor_preferences().include_table_prefix
     }
 
     pub(crate) fn save_editor_completion_include_table_prefix(&mut self, enabled: bool) {
@@ -421,13 +399,7 @@ impl AppState {
     }
 
     pub(crate) fn sql_syntax_theme(&self) -> datazen_ui_api::SqlSyntaxTheme {
-        self.ui_settings()
-            .into_iter()
-            .find_map(|setting| match setting {
-                Setting::SqlSyntaxTheme { theme } => Some(theme),
-                _ => None,
-            })
-            .unwrap_or_default()
+        self.editor_preferences().syntax_theme
     }
 
     pub(crate) fn save_sql_syntax_theme(&mut self, theme: datazen_ui_api::SqlSyntaxTheme) {
@@ -470,7 +442,9 @@ impl AppState {
         self.desktop
             .read_ui_shell_appearance()
             .map(|appearance| appearance.theme)
-            .unwrap_or_else(|| stored_theme_mode(&self.desktop.read_ui_settings().unwrap_or_default()))
+            .unwrap_or_else(|| {
+                stored_theme_mode(&self.desktop.read_ui_settings().unwrap_or_default())
+            })
     }
 
     /// The active appearance: the persisted mode resolved to dark/light, or

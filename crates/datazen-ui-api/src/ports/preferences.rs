@@ -8,6 +8,67 @@ pub struct ShellAppearance {
     pub theme: crate::types::ThemePreferenceMode,
 }
 
+/// Effective preferences shared by the SQL editor and the Editor settings page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorPreferences {
+    pub font_size: u32,
+    pub font_family: EditorFontFamily,
+    pub syntax_theme: SqlSyntaxTheme,
+    pub quote_policy: NativeEditorCompletionQuotePolicy,
+    pub include_table_prefix: bool,
+}
+
+impl Default for EditorPreferences {
+    fn default() -> Self {
+        Self {
+            font_size: DEFAULT_EDITOR_FONT_SIZE,
+            font_family: EditorFontFamily::default(),
+            syntax_theme: SqlSyntaxTheme::default(),
+            quote_policy: NativeEditorCompletionQuotePolicy::default(),
+            include_table_prefix: true,
+        }
+    }
+}
+
+impl EditorPreferences {
+    /// First valid setting of each kind wins, just as the original scalar
+    /// readers did. The same defaults serve legacy and authoritative adapters.
+    pub fn from_settings<'a>(settings: impl IntoIterator<Item = &'a Setting>) -> Self {
+        let (mut size, mut family, mut theme, mut policy, mut prefix) =
+            (None, None, None, None, None);
+        for setting in settings {
+            match *setting {
+                Setting::EditorFontSize { points }
+                    if size.is_none() && setting.validate().is_ok() =>
+                {
+                    size = Some(points);
+                }
+                Setting::EditorFontFamily { family: value } if family.is_none() => {
+                    family = Some(value);
+                }
+                Setting::SqlSyntaxTheme { theme: value } if theme.is_none() => {
+                    theme = Some(value);
+                }
+                Setting::EditorCompletionQuotePolicy { policy: value } if policy.is_none() => {
+                    policy = Some(value);
+                }
+                Setting::EditorCompletionIncludeTablePrefix { enabled } if prefix.is_none() => {
+                    prefix = Some(enabled);
+                }
+                _ => {}
+            }
+        }
+        let defaults = Self::default();
+        Self {
+            font_size: size.unwrap_or(defaults.font_size),
+            font_family: family.unwrap_or(defaults.font_family),
+            syntax_theme: theme.unwrap_or(defaults.syntax_theme),
+            quote_policy: policy.unwrap_or(defaults.quote_policy),
+            include_table_prefix: prefix.unwrap_or(defaults.include_table_prefix),
+        }
+    }
+}
+
 /// State of an adapter-owned asynchronous language preference. Only the
 /// previously confirmed built-in value is exposed while loading/saving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +105,12 @@ pub trait PreferencesPort {
     /// complete setting list or caching a second copy. Adapters unable to
     /// answer preserve the legacy `read_ui_settings` path by returning `None`.
     fn read_ui_shell_appearance(&self) -> Option<ShellAppearance> {
+        None
+    }
+
+    /// Read the five effective editor preferences from the existing authority.
+    /// None retains the original legacy settings read and fallback.
+    fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
         None
     }
 

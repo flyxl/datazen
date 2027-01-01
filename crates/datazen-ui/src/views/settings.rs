@@ -336,7 +336,8 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     let k = crate::ui::kit::kit(dark);
     let mut overlays = Vec::new();
     let heading = settings_ui::plain_title(k, "settings-live-editor-title", t("settings.editor"));
-    let font_size = font_size_row(state, dark, k, &mut overlays);
+    let preferences = state.editor_preferences();
+    let font_size = font_size_row(preferences.font_size, dark, k, &mut overlays);
     let soft_wrap = state.native_editor_soft_wrap_policy().map(|checked| {
         settings_ui::toggle_row(
             k,
@@ -353,15 +354,27 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
     layout::stack("settings-section-editor", 20.0)
         .child(heading)
         .child(font_size)
-        .child(editor_syntax_live::font_family_row(state, k, &mut overlays))
-        .child(editor_syntax_live::row(state, dark, k, &mut overlays))
+        .child(editor_syntax_live::font_family_row(
+            state,
+            preferences.font_family,
+            k,
+            &mut overlays,
+        ))
+        .child(editor_syntax_live::row(
+            state,
+            preferences,
+            dark,
+            k,
+            &mut overlays,
+        ))
         .child(editor_syntax_live::completion_quote_policy_row(
             state,
+            preferences.quote_policy,
             k,
             &mut overlays,
         ))
         .child(editor_syntax_live::completion_include_table_prefix_row(
-            state,
+            preferences.include_table_prefix,
             k,
             &mut overlays,
         ))
@@ -391,11 +404,10 @@ fn editor_section(state: &AppState, theme: tok::Theme, dark: bool) -> El {
         .children(overlays)
 }
 
-fn font_size_row(state: &AppState, dark: bool, k: &rune_kit::Kit, overlays: &mut Vec<El>) -> El {
+fn font_size_row(size: u32, dark: bool, k: &rune_kit::Kit, overlays: &mut Vec<El>) -> El {
     use crate::ui::slider::Slider;
     use datazen_ui_api::{MAX_EDITOR_FONT_SIZE, MIN_EDITOR_FONT_SIZE};
 
-    let size = state.editor_font_size();
     let label = t("settings.fontSize");
     let slider = Slider::<AppState>::new("settings-font-size", f64::from(size))
         .min(f64::from(MIN_EDITOR_FONT_SIZE))

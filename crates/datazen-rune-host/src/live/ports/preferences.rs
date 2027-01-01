@@ -1,5 +1,9 @@
 use super::*;
-use datazen_ui_api::{ports::ShellAppearance, types::ThemePreferenceMode, BuiltinLanguage};
+use datazen_ui_api::{
+    ports::{EditorPreferences, ShellAppearance},
+    types::ThemePreferenceMode,
+    BuiltinLanguage, Setting,
+};
 
 fn shell_appearance_fields(
     ui: &serde_json::Map<String, serde_json::Value>,
@@ -11,6 +15,38 @@ fn shell_appearance_fields(
             .and_then(serde_json::Value::as_str)
             .and_then(BuiltinLanguage::from_code),
     )
+}
+
+/// The same typed entries feed the legacy complete list and the narrow
+/// read. Accepted entries carry no owned strings or heap allocations.
+fn editor_setting_entries(document: &serde_json::Value) -> [Option<Setting>; 5] {
+    [
+        document
+            .get("editorFontSize")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .map(|points| Setting::EditorFontSize { points })
+            .filter(|setting| setting.validate().is_ok()),
+        document
+            .get("editorFontFamily")
+            .and_then(serde_json::Value::as_str)
+            .and_then(datazen_ui_api::EditorFontFamily::from_css_family)
+            .map(|family| Setting::EditorFontFamily { family }),
+        document
+            .get("editorCompletionQuotePolicy")
+            .and_then(serde_json::Value::as_str)
+            .and_then(datazen_ui_api::NativeEditorCompletionQuotePolicy::from_wire)
+            .map(|policy| Setting::EditorCompletionQuotePolicy { policy }),
+        document
+            .get("editorCompletionIncludeTablePrefix")
+            .and_then(serde_json::Value::as_bool)
+            .map(|enabled| Setting::EditorCompletionIncludeTablePrefix { enabled }),
+        document
+            .get("sqlSyntaxTheme")
+            .and_then(serde_json::Value::as_str)
+            .and_then(datazen_ui_api::SqlSyntaxTheme::from_id)
+            .map(|theme| Setting::SqlSyntaxTheme { theme }),
+    ]
 }
 
 impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
@@ -130,6 +166,26 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
         })
     }
 
+    fn read_ui_editor_preferences(&self) -> Option<EditorPreferences> {
+        let document = self.settings_document.lock().expect("the settings lock");
+        let entries = editor_setting_entries(&document);
+        // Match the complete list's distinction between an authoritative
+        // empty UI object and no UI settings yet (legacy fallback).
+        if document
+            .get("ui")
+            .and_then(serde_json::Value::as_object)
+            .is_none()
+            && document
+                .get("contextDir")
+                .and_then(serde_json::Value::as_str)
+                .is_none()
+            && entries.iter().all(Option::is_none)
+        {
+            return None;
+        }
+        Some(EditorPreferences::from_settings(entries.iter().flatten()))
+    }
+
     fn read_ui_settings(&self) -> Result<Vec<datazen_ui_api::Setting>, String> {
         // The cached document answers. Absent keys are simply absent settings.
         let document = self.settings_document.lock().expect("the settings lock");
@@ -142,43 +198,7 @@ impl datazen_ui_api::ports::PreferencesPort for LiveAdapter {
                 path: path.to_owned(),
             });
         }
-        if let Some(points) = document
-            .get("editorFontSize")
-            .and_then(|value| value.as_u64())
-            .and_then(|value| u32::try_from(value).ok())
-        {
-            let entry = datazen_ui_api::Setting::EditorFontSize { points };
-            if entry.validate().is_ok() {
-                settings.push(entry);
-            }
-        }
-        if let Some(family) = document
-            .get("editorFontFamily")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::EditorFontFamily::from_css_family)
-        {
-            settings.push(datazen_ui_api::Setting::EditorFontFamily { family });
-        }
-        if let Some(policy) = document
-            .get("editorCompletionQuotePolicy")
-            .and_then(serde_json::Value::as_str)
-            .and_then(datazen_ui_api::NativeEditorCompletionQuotePolicy::from_wire)
-        {
-            settings.push(datazen_ui_api::Setting::EditorCompletionQuotePolicy { policy });
-        }
-        if let Some(enabled) = document
-            .get("editorCompletionIncludeTablePrefix")
-            .and_then(serde_json::Value::as_bool)
-        {
-            settings.push(datazen_ui_api::Setting::EditorCompletionIncludeTablePrefix { enabled });
-        }
-        if let Some(theme) = document
-            .get("sqlSyntaxTheme")
-            .and_then(|value| value.as_str())
-            .and_then(datazen_ui_api::SqlSyntaxTheme::from_id)
-        {
-            settings.push(datazen_ui_api::Setting::SqlSyntaxTheme { theme });
-        }
+        settings.extend(editor_setting_entries(&document).into_iter().flatten());
         let Some(ui) = document.get("ui").and_then(|ui| ui.as_object()) else {
             return if settings.is_empty() {
                 Err("no ui settings yet".into())
