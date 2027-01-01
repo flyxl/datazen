@@ -3088,13 +3088,30 @@ class OfflineJourneys:
         self.expect_rendered(active_query, text=expected, within="result-workspace")
         self.assertFalse(visible(active_query, key="table-workspace"))
 
-        close_query = [*switch_back, tap(13.5, "tab-close-2")]
-        closed = self.replay(close_query, until=14.9)
+        # The query contains unsaved SQL. Closing its tab must obtain the
+        # real user's discard decision rather than bypass the draft guard.
+        ask = [*switch_back, tap(13.5, "tab-close-2")]
+        pending = self.replay(ask, until=14.9)
+        for key_name in ("unsaved-query-dialog", "unsaved-query-cancel",
+                         "unsaved-query-discard", "unsaved-query-save", "tab-2"):
+            self.expect_rendered(pending, key=key_name)
+
+        cancel = [*ask, tap(15.1, "unsaved-query-cancel")]
+        cancelled = self.replay(cancel, until=16.3)
+        self.assertFalse(visible(cancelled, key="unsaved-query-dialog"))
+        self.expect_rendered(cancelled, key="tab-2")
+        self.expect_rendered(cancelled, text=expected, within="result-workspace")
+        with sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True) as db:
+            self.assertEqual(db.execute("SELECT * FROM customers ORDER BY id").fetchall(), original)
+
+        close_query = [*cancel, tap(16.5, "tab-close-2"), tap(17.5, "unsaved-query-discard")]
+        closed = self.replay(close_query, until=19.0)
+        self.assertFalse(visible(closed, key="unsaved-query-dialog"))
         self.assertFalse(visible(closed, key="tab-2"))
         self.expect_rendered(closed, key="tab-1")
         self.expect_rendered(closed, text="fixture-ada", within="table-workspace")
 
-        empty = self.replay([*close_query, tap(15.1, "tab-close-1")], until=16.3)
+        empty = self.replay([*close_query, tap(19.2, "tab-close-1")], until=20.4)
         # Closing the last tab returns to the per-connection home (React
         # UTB-005); its quick action is the query entry on that page.
         self.expect_rendered(empty, key="connection-workspace-home")
