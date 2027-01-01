@@ -5,6 +5,7 @@
 //! until the entire new session is ready to replace the old one.
 
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -16,6 +17,7 @@ use datazen::{
         runtime::driver_registry::DriverRegistry,
     },
 };
+use datazen_driver_api::{ConnectionConfig, DatabaseDriver};
 use datazen_driver_bundle::file as local_db;
 use datazen_ui_api::Catalog;
 
@@ -184,33 +186,10 @@ pub(super) async fn open_connection_config(
         database.as_deref(),
         &databases,
     );
-    let workspace_sql_file_services = if !config.read_only
+    let has_workspace_sql_file = !config.read_only
         && live_restore::restore_capability(registry, &config.database_type)
             .await
-            .is_some()
-    {
-        databases
-            .iter()
-            .filter_map(|database| {
-                let mut target = config.clone();
-                target.database = Some(database.clone());
-                target.schema = datazen::services::schema_scope::metadata_schema(
-                    driver.as_ref(),
-                    None,
-                    None,
-                    target.schema.as_deref(),
-                );
-                let identity = datazen::services::migration_endpoint::checked_identify(
-                    &target,
-                    driver.as_ref(),
-                )
-                .ok()?;
-                Some((database.clone(), identity.service_key))
-            })
-            .collect()
-    } else {
-        Default::default()
-    };
+            .is_some();
     #[cfg(all(target_os = "linux", feature = "native-legacy-dashboard-report"))]
     let retained_report_source = match database.as_deref() {
         Some(namespace) if config.read_only && driver.supports_retained_report() => driver
@@ -250,6 +229,12 @@ pub(super) async fn open_connection_config(
     } else {
         None
     };
+    let read_only = config.read_only;
+    let workspace_sql_file_services = if has_workspace_sql_file && !databases.is_empty() {
+        workspace_sql_file_service_keys(config, &databases, driver.as_ref())
+    } else {
+        HashMap::new()
+    };
     if let Some(runtime) = table_runtime {
         live_table_transaction::retire(runtime, session).await;
     }
@@ -271,7 +256,7 @@ pub(super) async fn open_connection_config(
                 query_databases,
                 table_targets,
                 connection: Some(id.to_owned()),
-                read_only: config.read_only,
+                read_only,
                 object_filter,
                 ..Default::default()
             },
@@ -279,6 +264,29 @@ pub(super) async fn open_connection_config(
         .await?;
     Ok(catalog)
 }
+
+/// The open profile will not be used again. Reuse its typed endpoint for
+/// every catalog database instead of copying the full connection per database.
+fn workspace_sql_file_service_keys(
+    mut target: ConnectionConfig,
+    databases: &[String],
+    driver: &dyn DatabaseDriver,
+) -> HashMap<String, String> {
+    use datazen::services::{migration_endpoint::checked_identify, schema_scope::metadata_schema};
+
+    target.schema = metadata_schema(driver, None, None, target.schema.as_deref());
+    databases
+        .iter()
+        .filter_map(|database| {
+            target.database.get_or_insert_default().clone_from(database);
+            let identity = checked_identify(&target, driver).ok()?;
+            Some((database.clone(), identity.service_key))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
 
 pub(super) fn dashboard_save_namespace_is_verified(
     configured: Option<&str>,
