@@ -97,10 +97,6 @@ pub(crate) struct Resource {
     /// An unsaved connection probe has a real physical owner and budget, but
     /// no profile, runtime epoch, logical session or catalog authorization.
     binding: Option<SessionBinding>,
-    revision: tokio::sync::Mutex<u64>,
-    last_context: tokio::sync::Mutex<rc::SessionContext>,
-    cancels: tokio::sync::Mutex<HashMap<String, String>>,
-    protocol_drained: std::sync::atomic::AtomicBool,
 }
 
 struct SessionBinding {
@@ -108,6 +104,10 @@ struct SessionBinding {
     /// Only explicit-target catalog commands get this scoped read binding.
     catalog_scope: Option<(Arc<dyn DatabaseDriver>, rc::NamespaceTarget)>,
     epoch: u64,
+    revision: tokio::sync::Mutex<u64>,
+    last_context: tokio::sync::Mutex<rc::SessionContext>,
+    cancels: tokio::sync::Mutex<HashMap<String, String>>,
+    protocol_drained: std::sync::atomic::AtomicBool,
 }
 
 impl Resource {
@@ -121,10 +121,6 @@ impl Resource {
             handle,
             lifecycle: Mutex::new(PhysicalLeaseLifecycle::default()),
             binding,
-            revision: tokio::sync::Mutex::new(0),
-            last_context: tokio::sync::Mutex::new(map::context(&ds::SessionContext::unobserved())),
-            cancels: tokio::sync::Mutex::new(HashMap::new()),
-            protocol_drained: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -322,6 +318,12 @@ impl ServerDriverExecBackend {
                 connection_id: request.connection_id.as_str().to_owned(),
                 catalog_scope,
                 epoch: request.runtime_epoch,
+                revision: tokio::sync::Mutex::new(0),
+                last_context: tokio::sync::Mutex::new(map::context(
+                    &ds::SessionContext::unobserved(),
+                )),
+                cancels: tokio::sync::Mutex::new(HashMap::new()),
+                protocol_drained: std::sync::atomic::AtomicBool::new(false),
             }),
         );
         let resource_id = self.register_resource(resource.clone());
@@ -358,8 +360,9 @@ impl ServerDriverExecBackend {
                 .precise_cancel
                 .accepts_precise_cancel(),
         };
-        *resource.last_context.lock().await = context;
-        resource.protocol_drained.store(
+        let binding = resource.session_binding()?;
+        *binding.last_context.lock().await = context;
+        binding.protocol_drained.store(
             observation.protocol_drained,
             std::sync::atomic::Ordering::Release,
         );
@@ -557,7 +560,7 @@ impl SessionBackend for ServerDriverExecBackend {
             .ok_or_else(|| rc::ProviderError::ProtocolError("publisher not installed".into()))?;
         let execution = QueryExecutionId::new(request.execution_id.as_str());
         let cancel_handle = uuid::Uuid::new_v4().to_string();
-        resource
+        binding
             .cancels
             .lock()
             .await
@@ -600,7 +603,7 @@ impl SessionBackend for ServerDriverExecBackend {
                 .await
                 .map(|completion| (Some(completion), None)),
         };
-        resource
+        binding
             .cancels
             .lock()
             .await
@@ -644,7 +647,7 @@ impl SessionBackend for ServerDriverExecBackend {
         let drained = completion.as_ref().is_some_and(|c| c.protocol_drained)
             || transaction.is_some()
             || observation.as_ref().is_ok_and(|o| o.protocol_drained);
-        resource
+        binding
             .protocol_drained
             .store(drained, std::sync::atomic::Ordering::Release);
         let observation = observation.map_err(map::error)?;
@@ -689,8 +692,8 @@ impl SessionBackend for ServerDriverExecBackend {
                 "driver handle bound to another resource".into(),
             ));
         }
-        let mut revision = resource.revision.lock().await;
-        let mut previous = resource.last_context.lock().await;
+        let mut revision = binding.revision.lock().await;
+        let mut previous = binding.last_context.lock().await;
         let observed_context = map::context(context_after);
         *revision = (*revision).max(request.expected_context_revision);
         if *previous != observed_context {
@@ -716,7 +719,8 @@ impl SessionBackend for ServerDriverExecBackend {
 
     async fn cancel(&self, request: CancelOnResource) -> Result<ResourceCancel, rc::ProviderError> {
         let resource = self.resource(&request.resource_id)?;
-        if resource
+        let binding = resource.session_binding()?;
+        if binding
             .cancels
             .lock()
             .await
@@ -804,7 +808,7 @@ impl SessionBackend for ServerDriverExecBackend {
                     Some(ds::EffectOutcome::Completed | ds::EffectOutcome::RolledBack)
                 )
             {
-                resource
+                binding
                     .protocol_drained
                     .store(true, std::sync::atomic::Ordering::Release);
             }
@@ -835,7 +839,7 @@ impl SessionBackend for ServerDriverExecBackend {
         request: CloseResource,
     ) -> Result<CloseResourceOutcome, rc::ProviderError> {
         let resource = self.raw_resource(&request.resource_id)?;
-        resource.session_binding()?;
+        let binding = resource.session_binding()?;
         if request.registered_handles != 0 {
             return Err(rc::ProviderError::CleanupFailed(
                 "registered handles remain".into(),
@@ -854,10 +858,10 @@ impl SessionBackend for ServerDriverExecBackend {
             .await
             .unwrap_or_else(|_| ds::SessionObservation::unobservable());
         if !(observation.protocol_drained
-            || resource
+            || binding
                 .protocol_drained
                 .load(std::sync::atomic::Ordering::Acquire))
-            || !resource.cancels.lock().await.is_empty()
+            || !binding.cancels.lock().await.is_empty()
             || observation.handles.iter().any(|handle| !handle.closed)
             || matches!(
                 observation.transaction.state,
