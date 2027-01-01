@@ -55,6 +55,14 @@ class ShellDialogJourneys:
                 self.expect_rendered(hidden, key="rail-workflows")
 
     def test_close_window_shortcut_keeps_a_query_that_cannot_stop(self):
+        self.assert_running_window_close({
+            **key(10.2, "w", cmd=True), "shift": True,
+        })
+
+    def test_system_close_request_keeps_a_query_that_cannot_stop(self):
+        self.assert_running_window_close({"t": 10.2, "close_request": True})
+
+    def assert_running_window_close(self, close_request):
         original = self.set_shell_fixture("dark")
         sql = (
             "WITH RECURSIVE work(n) AS (VALUES(0) UNION ALL "
@@ -64,8 +72,7 @@ class ShellDialogJourneys:
         query = query_steps(sql)
         query[-2] = {"t": 5.1, "type": "paste", "text": sql}
         opened = [
-            *query, tap(9.7, editor),
-            {**key(10.2, "w", cmd=True), "shift": True},
+            *query, tap(9.7, editor), close_request,
         ]
         dialog = "running-close-dialog"
         shown = self.replay(opened, until=11.1, size="960x640")
