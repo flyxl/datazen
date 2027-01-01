@@ -131,7 +131,7 @@ fn fixture() -> (AppState, Rc<RefCell<Worker>>, SchemaObject) {
         }],
     };
     state.desktop_catalog = Some(catalog.clone());
-    attach(&mut state, &catalog);
+    attach(&mut state);
     let trigger = SchemaObject {
         kind: SchemaKind::Trigger,
         signature: None,
