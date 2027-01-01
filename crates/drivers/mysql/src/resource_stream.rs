@@ -193,7 +193,7 @@ impl MysqlDriver {
                             truncated = true;
                             continue;
                         }
-                        let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
+                        let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row), false);
                         let cells = decoded.pop().unwrap_or_default();
                         let size = serde_json::to_vec(&cells)
                             .map_err(|_| {

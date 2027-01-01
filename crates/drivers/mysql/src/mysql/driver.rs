@@ -11,6 +11,11 @@ use async_trait::async_trait;
 
 #[async_trait]
 impl DatabaseDriver for MysqlDriver {
+    fn inline_table_query(&self) -> Option<&dyn browsing::InlineTableQuery> {
+        // MariaDB has a different JSON wire type and retains the legacy path.
+        (!self.is_mariadb).then_some(self)
+    }
+
     /// This driver's own dialect SQL for the shared schema-object commands.
     fn schema_object_sql(
         &self,
@@ -341,7 +346,7 @@ impl DatabaseDriver for MysqlDriver {
         sql: &str,
         limit: Option<u32>,
     ) -> Result<MultiQueryResult, DriverError> {
-        self.query_multi_inner(handle, sql, limit).await
+        self.query_multi_inner(handle, sql, limit, false).await
     }
 
     async fn query_stream(

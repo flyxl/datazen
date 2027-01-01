@@ -75,6 +75,8 @@ mod structure;
 mod sync;
 #[path = "mysql_live_e2e/values.rs"]
 mod values;
+#[path = "mysql_live_e2e/table_transport.rs"]
+mod table_transport;
 
 #[tokio::test]
 async fn mysql_dependency_catalog_status_matches_real_server_visibility() {

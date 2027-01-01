@@ -256,7 +256,7 @@ impl super::MysqlDriver {
                 if !batcher.started() {
                     batcher.start(Self::columns_of_row(&row));
                 }
-                let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row));
+                let (_, mut decoded) = Self::decode_rows(std::slice::from_ref(&row), false);
                 if !batcher.push(decoded.pop().unwrap_or_default()) {
                     break;
                 }

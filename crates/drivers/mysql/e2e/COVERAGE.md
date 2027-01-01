@@ -37,3 +37,20 @@ It exercises the MySQL target adapter against actual source catalog types,
 including unsupported ranges and lossless supported values. This report
 still counts only MySQL production source, and never replaces the standalone
 MySQL acceptance gate.
+
+## Native table transport regression
+
+Run against the stock Native executable and a real MySQL Community server
+using the [marked disposable MySQL fixture](../../../../e2e/rune/README.md):
+
+```sh
+python3 crates/drivers/mysql/e2e/native_table_transport.py   target/debug/datazen-native --mysql-config "$MYSQL_FIXTURE"
+```
+
+This journey checks that a numeric JSON array and a BLOB with the same bytes
+are displayed distinctly, and that the legacy zero date, exact decimal, and
+unsigned 64-bit values from the independent MySQL CLI are preserved. The
+driver's `table_transport` live cases also compare the old command wire and
+the typed path on pool and retained handles, including two catalogs with the
+same relation name and protocol NULL versus JSON null. This does not add
+coverage for MariaDB or replace the driver line-coverage gate.

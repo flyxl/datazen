@@ -23,7 +23,7 @@ impl MysqlDriver {
                     .await
                     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
                 let elapsed = start.elapsed().as_millis() as u64;
-                let (mut columns, result_rows) = Self::decode_rows(&rows);
+                let (mut columns, result_rows) = Self::decode_rows(&rows, false);
                 if rows.is_empty() {
                     columns = Self::describe_empty_result(&mut conn, sql).await?;
                 }
@@ -52,7 +52,7 @@ impl MysqlDriver {
             .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
         let elapsed = start.elapsed().as_millis() as u64;
 
-        let (mut columns, result_rows) = Self::decode_rows(&rows);
+        let (mut columns, result_rows) = Self::decode_rows(&rows, false);
         if rows.is_empty() {
             columns = Self::describe_empty_result(&mut conn, sql).await?;
         }
@@ -71,6 +71,7 @@ impl MysqlDriver {
         handle: &ConnectionHandle,
         sql: &str,
         limit: Option<u32>,
+        inline_table: bool,
     ) -> Result<MultiQueryResult, DriverError> {
         if let Some(state) = self.fixed_states.write().await.get_mut(&handle.id) {
             *state = datazen_driver_api::session::TransactionState::Unknown;
@@ -84,71 +85,10 @@ impl MysqlDriver {
         }
 
         let total_start = Instant::now();
-        let mut results = Vec::with_capacity(statements.len());
-
         let pinned = self.transactions.lock().await.get(&handle.id).cloned();
-
         if let Some(pinned) = pinned {
             let mut conn = pinned.lock().await;
-            for stmt in &statements {
-                let (effective_sql, applied_limit) = apply_mysql_select_limit(stmt, limit);
-                let is_query = is_mysql_result_query(&effective_sql);
-
-                let stmt_start = Instant::now();
-
-                if is_query {
-                    let rows = sqlx::query(effective_sql.as_str())
-                        .fetch_all(&mut **conn)
-                        .await
-                        .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
-                    let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
-                    let (mut columns, mut result_rows) = Self::decode_rows(&rows);
-                    if rows.is_empty() {
-                        columns = Self::describe_empty_result(&mut conn, &effective_sql).await?;
-                    }
-                    let truncated = if let Some(lim) = applied_limit {
-                        let fetched = result_rows.len() as u32;
-                        if fetched > lim {
-                            result_rows.truncate(lim as usize);
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    };
-                    let row_count = result_rows.len() as u64;
-
-                    results.push(StatementResult {
-                        sql: stmt.clone(),
-                        columns,
-                        rows: result_rows,
-                        rows_affected: Some(row_count),
-                        execution_time_ms: stmt_ms,
-                        truncated,
-                    });
-                } else {
-                    let result = Self::execute_text_on_conn(&mut *conn, effective_sql.as_str())
-                        .await
-                        .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
-                    let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
-                    results.push(StatementResult {
-                        sql: stmt.clone(),
-                        columns: Vec::new(),
-                        rows: Vec::new(),
-                        rows_affected: Some(result.rows_affected()),
-                        execution_time_ms: stmt_ms,
-                        truncated: false,
-                    });
-                }
-            }
-
-            return Ok(MultiQueryResult {
-                results,
-                total_time_ms: total_start.elapsed().as_millis() as u64,
-            });
+            return Self::query_batch(&mut conn, statements, limit, inline_table, total_start).await;
         }
 
         let pools = self.pools.read().await;
@@ -158,11 +98,20 @@ impl MysqlDriver {
             .await
             .map_err(|e| DriverError::ConnectionFailed(e.to_string()))?;
         self.apply_active_database(handle, &mut conn).await?;
+        Self::query_batch(&mut conn, statements, limit, inline_table, total_start).await
+    }
 
-        for stmt in &statements {
-            let (effective_sql, applied_limit) = apply_mysql_select_limit(stmt, limit);
+    async fn query_batch(
+        conn: &mut sqlx::MySqlConnection,
+        statements: Vec<String>,
+        limit: Option<u32>,
+        inline_table: bool,
+        total_start: Instant,
+    ) -> Result<MultiQueryResult, DriverError> {
+        let mut results = Vec::with_capacity(statements.len());
+        for stmt in statements {
+            let (effective_sql, applied_limit) = apply_mysql_select_limit(&stmt, limit);
             let is_query = is_mysql_result_query(&effective_sql);
-
             let stmt_start = Instant::now();
 
             if is_query {
@@ -171,26 +120,20 @@ impl MysqlDriver {
                     .await
                     .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
                 let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
-                let (mut columns, mut result_rows) = Self::decode_rows(&rows);
+                let (mut columns, mut result_rows) = Self::decode_rows(&rows, inline_table);
                 if rows.is_empty() {
-                    columns = Self::describe_empty_result(&mut conn, &effective_sql).await?;
+                    columns = Self::describe_empty_result(conn, &effective_sql).await?;
                 }
-                let truncated = if let Some(lim) = applied_limit {
-                    let fetched = result_rows.len() as u32;
-                    if fetched > lim {
-                        result_rows.truncate(lim as usize);
-                        true
-                    } else {
-                        false
+                let truncated = applied_limit.is_some_and(|limit| {
+                    let truncated = result_rows.len() as u32 > limit;
+                    if truncated {
+                        result_rows.truncate(limit as usize);
                     }
-                } else {
-                    false
-                };
+                    truncated
+                });
                 let row_count = result_rows.len() as u64;
-
                 results.push(StatementResult {
-                    sql: stmt.clone(),
+                    sql: stmt,
                     columns,
                     rows: result_rows,
                     rows_affected: Some(row_count),
@@ -198,22 +141,19 @@ impl MysqlDriver {
                     truncated,
                 });
             } else {
-                let result = Self::execute_text_on_conn(&mut conn, effective_sql.as_str())
+                let result = Self::execute_text_on_conn(conn, effective_sql.as_str())
                     .await
                     .map_err(|e| DriverError::QueryFailed(format!("[{}] {}", stmt, e)))?;
-                let stmt_ms = stmt_start.elapsed().as_millis() as u64;
-
                 results.push(StatementResult {
-                    sql: stmt.clone(),
+                    sql: stmt,
                     columns: Vec::new(),
                     rows: Vec::new(),
                     rows_affected: Some(result.rows_affected()),
-                    execution_time_ms: stmt_ms,
+                    execution_time_ms: stmt_start.elapsed().as_millis() as u64,
                     truncated: false,
                 });
             }
         }
-
         Ok(MultiQueryResult {
             results,
             total_time_ms: total_start.elapsed().as_millis() as u64,
@@ -364,7 +304,7 @@ impl MysqlDriver {
                     .await
                     .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
                 let elapsed = start.elapsed().as_millis() as u64;
-                let (mut columns, result_rows) = Self::decode_rows(&rows);
+                let (mut columns, result_rows) = Self::decode_rows(&rows, false);
                 if rows.is_empty() {
                     columns = Self::describe_empty_result(&mut conn, sql).await?;
                 }
@@ -393,7 +333,7 @@ impl MysqlDriver {
             .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
         let elapsed = start.elapsed().as_millis() as u64;
 
-        let (mut columns, result_rows) = Self::decode_rows(&rows);
+        let (mut columns, result_rows) = Self::decode_rows(&rows, false);
         if rows.is_empty() {
             columns = Self::describe_empty_result(&mut conn, sql).await?;
         }
@@ -485,5 +425,18 @@ impl MysqlDriver {
             .map_err(|e| DriverError::QueryFailed(e.to_string()))?;
 
         Ok(result.rows_affected())
+    }
+}
+
+#[async_trait::async_trait]
+impl browsing::InlineTableQuery for MysqlDriver {
+    async fn query_table_at(
+        &self,
+        handle: &ConnectionHandle,
+        sql: &str,
+        target: SqlTarget<'_>,
+    ) -> Result<MultiQueryResult, DriverError> {
+        let sql = self.qualified_sql(sql, target);
+        self.query_multi_inner(handle, &sql, None, true).await
     }
 }

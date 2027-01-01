@@ -2,7 +2,7 @@
 
 use datazen_driver_api::*;
 use sqlx::mysql::MySqlRow;
-use sqlx::{Column, MySql, Row};
+use sqlx::{error::UnexpectedNullError, Column, Decode, MySql, Row};
 
 const JS_MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
 const JS_MIN_SAFE_INT: i64 = -9_007_199_254_740_991;
@@ -118,6 +118,7 @@ impl super::MysqlDriver {
 
     pub(crate) fn decode_rows(
         rows: &[sqlx::mysql::MySqlRow],
+        inline_table: bool,
     ) -> (Vec<ColumnInfo>, Vec<Vec<Option<Value>>>) {
         let columns: Vec<ColumnInfo> = rows.first().map(Self::columns_of_row).unwrap_or_default();
 
@@ -128,6 +129,16 @@ impl super::MysqlDriver {
                     .iter()
                     .enumerate()
                     .map(|(i, col)| {
+                        // SQLx's is_null also marks zero dates as null. The
+                        // borrowed bytes decoder checks real protocol NULL only.
+                        if inline_table
+                            && row.try_get_raw(i).is_ok_and(|raw| {
+                                <&[u8] as Decode<'_, MySql>>::decode(raw)
+                                    .is_err_and(|error| error.is::<UnexpectedNullError>())
+                            })
+                        {
+                            return Some(Value::Null);
+                        }
                         let debug_name = format!("{:?}", col.type_info());
                         let display_name = col.type_info().to_string();
                         let upper = format!("{} {}", debug_name, display_name).to_uppercase();
