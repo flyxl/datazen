@@ -129,7 +129,7 @@ pub(super) fn reset(s: &mut Journey) {
 /// host's action/test/save/file ports. `layer` is the wizard root's listbox
 /// layer (the T103 convention).
 pub(super) fn step(s: &Journey, dark: bool, content_width: f32, layer: &mut Vec<El>) -> El {
-    ManualConnectionStep::<Journey>::new(s.manual_vm.clone(), s.manual_form.clone())
+    ManualConnectionStep::<Journey>::new(&s.manual_vm, &s.manual_form)
         .available_width(content_width)
         .on_step(|s: &mut Journey| &mut s.manual_vm)
         .on_form_vm(|s: &mut Journey| &mut s.manual_form)
@@ -145,12 +145,7 @@ pub(super) fn step(s: &Journey, dark: bool, content_width: f32, layer: &mut Vec<
 fn on_action(s: &mut Journey, action: FormAction) {
     match action {
         FormAction::DatabaseType(value) => change_type(s, &value),
-        FormAction::Group(value) => {
-            s.manual_form.group = value.clone();
-            s.manual_form.advanced.group = value;
-        }
         FormAction::ClearStoredCredentials(value) => s.manual_form.clear_stored_credentials = value,
-        FormAction::OpenSelect(which) => s.manual_form.open_select = which,
         FormAction::Advanced(action) => on_advanced(s, action),
     }
 }
@@ -293,10 +288,7 @@ fn on_advanced(s: &mut Journey, action: AdvancedAction) {
             adv.read_only = if adv.driver_read_only { true } else { value }
         }
         AdvancedAction::ColorTag(value) => adv.color_tag = value,
-        AdvancedAction::Group(value) => {
-            adv.group = value.clone();
-            s.manual_form.group = value;
-        }
+        AdvancedAction::Group(value) => adv.group = value,
         AdvancedAction::TunnelSource(TunnelSource::None) => {
             adv.tunnel_source = TunnelSource::None;
             adv.tunnel_id = None;

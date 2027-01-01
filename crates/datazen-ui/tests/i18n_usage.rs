@@ -109,7 +109,7 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
     let saved_advanced = include_str!("../src/views/saved_connection_advanced.rs");
     let shared_advanced =
         include_str!("../src/components/connection/connection_advanced_settings.rs");
-    let shared_form = include_str!("../src/components/connection/connection_form_body.rs");
+    let standard_fields = include_str!("../src/components/connection/standard_connection_fields.rs");
     let tunnel_editor = include_str!("../src/views/connection_ssh_preset.rs");
     let shared_ssh = include_str!("../src/components/connection/ssh_tunnel_fields.rs");
     // The live new form chooses its engine in the translated sidebar, not a
@@ -155,9 +155,9 @@ fn the_two_connection_views_still_ask_for_the_keys_they_took_over() {
             &["newConn.advanced", "newConn.tunnel"],
         ),
         (
-            "components/connection/connection_form_body.rs",
-            shared_form,
-            &["newConn.dbType"],
+            "components/connection/standard_connection_fields.rs",
+            standard_fields,
+            &["newConn.host", "newConn.port", "newConn.database", "newConn.username", "newConn.password"],
         ),
         (
             "views/connection_ssh_preset.rs",

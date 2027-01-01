@@ -63,9 +63,7 @@ impl Scene {
     fn apply_form(&mut self, a: FormAction) {
         match a {
             FormAction::DatabaseType(value) => self.form.database_type = value,
-            FormAction::Group(value) => self.form.group = value,
             FormAction::ClearStoredCredentials(on) => self.form.clear_stored_credentials = on,
-            FormAction::OpenSelect(which) => self.form.open_select = which,
             FormAction::Advanced(_) => {}
         }
     }
@@ -87,7 +85,7 @@ fn view(s: &Scene, _cx: &mut Cx<Scene>) -> El {
     let mut layer = Vec::new();
     // The step the wizard hands its two VMs, built per frame over the
     // host's seams — the production wiring shape.
-    let step = ManualConnectionStep::<Scene>::new(s.manual.clone(), s.form.clone())
+    let step = ManualConnectionStep::<Scene>::new(&s.manual, &s.form)
         .on_step(|s: &mut Scene| &mut s.manual)
         .on_form_vm(|s: &mut Scene| &mut s.form)
         .on_action(|s: &mut Scene, a| s.apply_form(a))
@@ -494,8 +492,12 @@ fn the_shared_form_body_mounts_in_its_window_variant() {
     // The window variant is the step's own pin (placeholders are drawing
     // hints, not text nodes — the T103 source-pin ruling).
     assert!(
-        STEP_SRC.contains("form.is_window = true;"),
-        "the step pins variant=\"window\" on the rendered snapshot"
+        STEP_SRC.contains("ConnectionFormBody::<S>::new(form).is_window(true)"),
+        "the step pins variant=\"window\" without cloning its form"
+    );
+    assert!(
+        include_str!("../src/app/native_onboarding/manual.rs").contains("ManualConnectionStep::<Journey>::new(&s.manual_vm, &s.manual_form)"),
+        "the actual wizard borrows both of its live state slices"
     );
     // The body scrolls inside its own area below the sidebar's search box.
     let form_area = maybe(&rt, "onboarding-step-s1-manual-form").expect("the form area");

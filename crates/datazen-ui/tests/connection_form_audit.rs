@@ -26,7 +26,7 @@ struct Owner {
 
 fn form_view(s: &Owner, _cx: &mut Cx<Owner>) -> El {
     let mut layer = Vec::new();
-    let page = ConnectionFormBody::<Owner>::new(s.form.clone())
+    let page = ConnectionFormBody::<Owner>::new(&s.form)
         .on_vm(|st: &mut Owner| &mut st.form)
         .on_action(|_st: &mut Owner, _a| {})
         .build(s.dark, &mut layer);
@@ -124,10 +124,10 @@ fn has_username_false_hides_username_but_keeps_password() {
 }
 
 #[test]
-fn show_db_type_select_false_hides_both_own_selects() {
+fn the_form_body_does_not_duplicate_the_driver_sidebar_or_group_control() {
     let rt = form_rt(true, FormBodyVm::default(), (960.0, 640.0));
-    assert!(!has(&rt, "new-conn-db-type-field-trigger"), "db type select hidden by default");
-    assert!(!has(&rt, "new-conn-group-field-trigger"), "group select hidden by default");
+    assert!(!has(&rt, "new-conn-db-type-field-trigger"), "driver selection belongs to the sidebar");
+    assert!(!has(&rt, "new-conn-group-field-trigger"), "no separate group selector in the form body");
     assert!(!has(&rt, "new-conn-type-group-row"), "type/group row not mounted");
 }
 
@@ -176,7 +176,6 @@ fn audit_geometry_stays_inside_both_windows_both_themes() {
     for dark in [true, false] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
             let mut form = FormBodyVm::default();
-            form.show_db_type_select = true;
             form.host_error = t("newConn.required").to_owned();
             form.port_error = t("newConn.required").to_owned();
             form.test_err = "a very long connection error string for the minimum window".to_owned();

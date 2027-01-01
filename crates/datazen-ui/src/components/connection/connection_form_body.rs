@@ -18,15 +18,10 @@
 //!   [`ConnectionFormBody::on_action`].
 //! - `getDriverConnectionForm` / driver-validator forms → always `None`, so the
 //!   built-in variants render on the `else` branch, exactly like React.
-//! - `DB_REGISTRY` → [`FormBodyVm::db_type_options`] (caller supplied, with a
-//!   small default list). Removal stage: when a Rust `DB_REGISTRY` port lands,
-//!   replace the default with the registry's `(value, label)` pairs.
-//! - `PRESET_GROUP_OPTIONS` → [`PRESET_GROUPS`] below. Removal stage: when
-//!   `lib/connectionGroups.ts` is ported, import its values instead.
-//! - `StandardConnectionFields` / `FileConnectionFields` /
-//!   `IndexConnectionFields` → the small field groups in this file. Removal
-//!   stage: when each sibling component is ported, call it from here.
-//! - `Input` → [`TextField`]; `Select` → [`Select`]; `Label` → [`Label`];
+//! - The actual driver sidebar owns engine selection; there is no second selector.
+//! - The real shared Standard/File connection fields and Advanced component
+//!   borrow the owner's form and route edits through its accessors.
+//! - `Input` → [`TextField`]; `Label` → [`Label`];
 //!   `CopyableError` → [`CopyableError`]. `autoFocus` (window variant) has no
 //!   Rune equivalent and is documented as such.
 //!
@@ -53,7 +48,6 @@ use crate::components::connection::standard_connection_fields::{
 use crate::ui::bind_action as press;
 use crate::ui::copyable::CopyableError;
 use crate::ui::label::Label;
-use crate::ui::select::Select;
 use crate::ui::toggle::Checkbox;
 
 crate::state_macros::named_enum! {
@@ -78,16 +72,7 @@ impl FormVariant {
     }
 }
 
-/// Minimal stand-in for `PRESET_GROUP_OPTIONS` (`lib/connectionGroups.ts`).
-/// Removal stage: import the ported `connectionGroups` constants instead.
-pub const PRESET_GROUPS: [(&str, &str); 3] = [
-    ("preset:production", "newConn.groupProd"),
-    ("preset:development", "newConn.groupDev"),
-    ("preset:testing", "newConn.groupTest"),
-];
-
-/// Minimal stand-in for `DB_REGISTRY` (`lib/databaseTypes.ts`) option labels.
-/// Removal stage: derive from the ported `DB_REGISTRY` instead.
+/// The explicit demo modal's fallback when no linked driver inventory exists.
 pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
     (DEFAULT_ENGINE, "PostgreSQL"),
     ("mysql", "MySQL"),
@@ -96,30 +81,15 @@ pub const DEFAULT_DB_TYPES: [(&str, &str); 5] = [
     ("mongodb", "MongoDB"),
 ];
 
-/// Which of this component's own selects owns the app's open state. The
-/// advanced settings selects keep their own `SelectKind` in their VM, so these
-/// stay local and never collide with that namespace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormSelect {
-    DbType,
-    Group,
-}
-
-/// The view model: a cloneable projection of React's `ConnectionFormState`
-/// plus the props of `ConnectionFormBodyProps`. The owner keeps the real values
-/// in its `S`; this snapshot drives one render.
+/// The owner's connection form state. Rendering borrows these real values
+/// and passes edit accessors back into the same owner.
 #[derive(Clone, Debug)]
 pub struct FormBodyVm {
     pub name: TextEdit,
     pub form_variant: FormVariant,
     /// React `variant === 'window'`.
     pub is_window: bool,
-    pub show_db_type_select: bool,
-    pub db_type_options: Vec<(String, String)>,
     pub database_type: String,
-    /// React's `groupOptions` prop (feeds the advanced settings group select).
-    pub group_options: Option<Vec<(String, String)>>,
-    pub group: String,
     /// Standard/file connection fields.
     pub host: TextEdit,
     pub port: TextEdit,
@@ -138,8 +108,6 @@ pub struct FormBodyVm {
     /// Test result area (`testResultRef` children).
     pub test_ok: String,
     pub test_err: String,
-    /// Own select open state (see [`FormSelect`]).
-    pub open_select: Option<FormSelect>,
     /// The advanced/tunnel accordion this body composes.
     pub advanced: AdvancedSettingsVm,
     /// T193's `FileConnectionFields` state (replaces the local stand-in below).
@@ -152,14 +120,7 @@ impl Default for FormBodyVm {
             name: TextEdit::new(String::new()),
             form_variant: FormVariant::Standard,
             is_window: false,
-            show_db_type_select: false,
-            db_type_options: DEFAULT_DB_TYPES
-                .iter()
-                .map(|(v, l)| ((*v).to_owned(), (*l).to_owned()))
-                .collect(),
             database_type: DEFAULT_ENGINE.to_owned(),
-            group_options: None,
-            group: "preset:development".to_owned(),
             host: TextEdit::new(DEFAULT_FORM.default_host),
             port: TextEdit::new(DEFAULT_FORM.default_port.to_string()),
             database: TextEdit::new(DEFAULT_FORM.default_database),
@@ -174,7 +135,6 @@ impl Default for FormBodyVm {
             clear_stored_credentials: false,
             test_ok: String::new(),
             test_err: String::new(),
-            open_select: None,
             advanced: AdvancedSettingsVm::default(),
             file_fields: FileFieldsState::default(),
         }
@@ -186,10 +146,8 @@ impl Default for FormBodyVm {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormAction {
     DatabaseType(String),
-    Group(String),
     ClearStoredCredentials(bool),
     /// `None` closes whichever of this component's selects is open.
-    OpenSelect(Option<FormSelect>),
     /// Forwarded to the composed advanced/tunnel accordion.
     Advanced(AdvancedAction),
 }
@@ -281,8 +239,9 @@ fn field_block(
 
 /// Builder for the ported component. The caller owns `S`; this struct holds a
 /// VM snapshot plus the two ports back into `S`.
-pub struct ConnectionFormBody<S: 'static> {
-    vm: FormBodyVm,
+pub struct ConnectionFormBody<'a, S: 'static> {
+    vm: &'a FormBodyVm,
+    is_window: bool,
     onboarding_width: Option<f32>,
     on_vm: Option<VmFn<S>>,
     on_action: Option<ActionFn<S>>,
@@ -290,10 +249,11 @@ pub struct ConnectionFormBody<S: 'static> {
     on_file_fields: Option<Rc<dyn Fn(&mut S, FileFieldsAction) + 'static>>,
 }
 
-impl<S: 'static> ConnectionFormBody<S> {
-    pub fn new(vm: FormBodyVm) -> Self {
+impl<'a, S: 'static> ConnectionFormBody<'a, S> {
+    pub fn new(vm: &'a FormBodyVm) -> Self {
         ConnectionFormBody {
             vm,
+            is_window: vm.is_window,
             onboarding_width: None,
             on_vm: None,
             on_action: None,
@@ -303,6 +263,7 @@ impl<S: 'static> ConnectionFormBody<S> {
 
     crate::ui::setters! {
         pub(crate) onboarding_width: Option<f32>;
+        pub(crate) is_window: bool;
     }
 
     crate::ui::callbacks! {
@@ -319,6 +280,7 @@ impl<S: 'static> ConnectionFormBody<S> {
     pub fn build(self, dark: bool, layer: &mut Vec<El>) -> El {
         let ConnectionFormBody {
             vm,
+            is_window,
             onboarding_width,
             on_vm,
             on_action,
@@ -362,64 +324,13 @@ impl<S: 'static> ConnectionFormBody<S> {
                 }),
         );
 
-        // React lines 47-75: database type + group selects when requested.
-        if vm.show_db_type_select {
-            let db_sel = super::shared::action_select(
-                Select::from_pairs("new-conn-db-type-field", vm.db_type_options.iter().cloned())
-                    .current(Some(&vm.database_type))
-                    .label(t("newConn.dbType")),
-                vm.open_select,
-                FormSelect::DbType,
-                &on_action,
-                FormAction::OpenSelect,
-                |value| Some(FormAction::DatabaseType(value.to_owned())),
-            );
-            let db_block = field_block(
-                "new-conn-db-type",
-                t("newConn.dbType"),
-                true,
-                db_sel.build(k, layer),
-                None,
-                dark,
-            );
-
-            // React builds `noGroup` + the three preset groups.
-            let groups = std::iter::once(("", t("newConn.noGroup")))
-                .chain(PRESET_GROUPS.iter().map(|(value, key)| (*value, t(key))));
-            let group_sel = super::shared::action_select(
-                Select::from_pairs("new-conn-group-field", groups)
-                    .current(Some(&vm.group))
-                    .label(t("newConn.group")),
-                vm.open_select,
-                FormSelect::Group,
-                &on_action,
-                FormAction::OpenSelect,
-                |value| Some(FormAction::Group(value.to_owned())),
-            );
-            let group_block = field_block(
-                "new-conn-group",
-                t("newConn.group"),
-                false,
-                group_sel.build(k, layer),
-                None,
-                dark,
-            );
-            grid = grid.child(
-                layout::full_row("new-conn-type-group-row")
-                    .gap(12.0)
-                    .flex_wrap()
-                    .child(db_block)
-                    .child(group_block),
-            );
-        }
-
         // React lines 77-94: the chosen form-variant fields.
-        let host_placeholder = if vm.is_window {
+        let host_placeholder = if is_window {
             "prod-db.example.com"
         } else {
             "127.0.0.1"
         };
-        let database_placeholder = if vm.is_window {
+        let database_placeholder = if is_window {
             Some("myapp_production")
         } else {
             None
@@ -530,13 +441,9 @@ impl<S: 'static> ConnectionFormBody<S> {
         }
 
         // React line 112: the advanced/tunnel accordion (reused verbatim).
-        let mut adv_vm = vm.advanced.clone();
-        if let Some(groups) = &vm.group_options {
-            adv_vm.group_options = Some(groups.clone());
-        }
         let mut advanced_layer: Vec<El> = Vec::new();
         let advanced_action = on_action.clone();
-        let advanced = ConnectionAdvancedSettings::<S>::new(adv_vm)
+        let advanced = ConnectionAdvancedSettings::<S>::new(&vm.advanced)
             .on_action(move |s: &mut S, a| {
                 if let Some(cb) = &advanced_action {
                     cb(s, FormAction::Advanced(a));

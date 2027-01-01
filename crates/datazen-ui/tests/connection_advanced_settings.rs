@@ -63,7 +63,7 @@ impl Probe {
 
 fn view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
-    let page = ConnectionAdvancedSettings::<Probe>::new(s.vm.clone())
+    let page = ConnectionAdvancedSettings::<Probe>::new(&s.vm)
         .key(PREFIX)
         .on_action(|st: &mut Probe, a| st.apply(a))
         .build(kit(s.vm.is_window), &mut layer);

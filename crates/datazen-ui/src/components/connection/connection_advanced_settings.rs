@@ -255,14 +255,14 @@ impl Default for AdvancedSettingsVm {
 type ActionFn<S> = Rc<dyn Fn(&mut S, AdvancedAction) + 'static>;
 
 /// Builder for the ported component.
-pub struct ConnectionAdvancedSettings<S: 'static> {
+pub struct ConnectionAdvancedSettings<'a, S: 'static> {
     key: String,
-    vm: AdvancedSettingsVm,
+    vm: &'a AdvancedSettingsVm,
     on_action: Option<ActionFn<S>>,
 }
 
-impl<S: 'static> ConnectionAdvancedSettings<S> {
-    pub fn new(vm: AdvancedSettingsVm) -> Self {
+impl<'a, S: 'static> ConnectionAdvancedSettings<'a, S> {
+    pub fn new(vm: &'a AdvancedSettingsVm) -> Self {
         ConnectionAdvancedSettings {
             key: "new-conn".to_owned(),
             vm,

@@ -10,7 +10,7 @@ use rune::{Cx, El, Env, Runtime};
 
 use datazen_ui::components::connection::connection_advanced_settings::{AdvancedAction, TunnelSource};
 use datazen_ui::components::connection::connection_form_body::{
-    FormAction, FormBodyVm, FormSelect, FormVariant, ConnectionFormBody,
+    FormAction, FormBodyVm, FormVariant, ConnectionFormBody,
 };
 use datazen_ui::components::connection::connection_import_fields::{
     BrowseKind, ConnectionImportFields, ImportAction, ImportVm, PasswordPolicy,
@@ -48,9 +48,7 @@ impl Probe {
     fn apply_form(&mut self, a: FormAction) {
         match a.clone() {
             FormAction::DatabaseType(v) => self.form.database_type = v,
-            FormAction::Group(v) => self.form.group = v,
             FormAction::ClearStoredCredentials(v) => self.form.clear_stored_credentials = v,
-            FormAction::OpenSelect(k) => self.form.open_select = k,
             FormAction::Advanced(adv) => apply_advanced(&mut self.form.advanced, &adv),
         }
         self.form_actions.push(a);
@@ -91,7 +89,7 @@ fn apply_advanced(vm: &mut datazen_ui::components::connection::connection_advanc
 
 fn form_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
-    let page = ConnectionFormBody::<Probe>::new(s.form.clone())
+    let page = ConnectionFormBody::<Probe>::new(&s.form)
         .on_vm(|st: &mut Probe| &mut st.form)
         .on_action(|st: &mut Probe, a| st.apply_form(a))
         .build(s.dark, &mut layer);
@@ -221,29 +219,21 @@ fn form_body_keeps_react_testids_labels_and_no_key_echo() {
 }
 
 #[test]
-fn form_body_renders_db_type_and_group_selects_and_writes_values() {
-    let mut vm = FormBodyVm::default();
-    vm.show_db_type_select = true;
-    let mut rt = form_runtime(true, vm, (960.0, 640.0));
-
-    assert!(has(&rt, "new-conn-db-type-field-trigger"), "db type select exists");
-    assert!(has(&rt, "new-conn-group-field-trigger"), "group select exists");
-    assert!(has(&rt, "new-conn-db-type-label"), "db type label is mounted");
-
-    // Pick MySQL (index 1 of DEFAULT_DB_TYPES) → the stored value, and close.
-    click(&mut rt, "new-conn-db-type-field-trigger");
-    assert_eq!(rt.state.form.open_select, Some(FormSelect::DbType));
-    assert!(has(&rt, "option1"), "listbox mounted");
-    click(&mut rt, "option1");
-    assert_eq!(rt.state.form.database_type, "mysql");
-    assert_eq!(rt.state.form.open_select, None);
-
-    // Pick the empty group option → group becomes "" and the select closes.
-    click(&mut rt, "new-conn-group-field-trigger");
-    assert_eq!(rt.state.form.open_select, Some(FormSelect::Group));
-    click(&mut rt, "option0");
-    assert_eq!(rt.state.form.group, "");
-    assert_eq!(rt.state.form.open_select, None);
+fn the_live_driver_sidebar_owns_type_choice_without_a_second_form_selector() {
+    let mut rt = datazen_ui::test_support::runtime();
+    rt.state.open_connection_dialog();
+    rt.frame(0.0);
+    assert!(rt.find("connection-dialog").is_some());
+    assert!(rt.find("connection-engine-option-mysql").is_some());
+    rt.try_click("connection-engine-option-mysql").unwrap();
+    rt.settle_all();
+    rt.frame(0.0);
+    assert_eq!(rt.state.connection_engine.text, "mysql");
+    assert_eq!(rt.state.connection_port.text, "3306");
+    assert!(rt.find("connection-address-input").is_some());
+    assert!(rt.find("connection-port-input").is_some());
+    assert!(rt.find("new-conn-db-type-field-trigger").is_none());
+    assert!(rt.find("new-conn-group-field-trigger").is_none());
 }
 
 #[test]
@@ -534,9 +524,8 @@ fn assert_inside<S>(rt: &Runtime<S>, w: f32, h: f32, label: &str) {
 fn both_components_fit_both_windows_in_dark_and_light() {
     for dark in [true, false] {
         for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
-            // Form: db-type/group + standard fields + validation + test result.
+            // Live form fields + validation + test result.
             let mut form = FormBodyVm::default();
-            form.show_db_type_select = true;
             form.host_error = t("newConn.required").to_owned();
             form.test_ok = "PostgreSQL 16".to_owned();
             let form_rt = form_runtime(dark, form, (w, h));
@@ -544,7 +533,6 @@ fn both_components_fit_both_windows_in_dark_and_light() {
 
             // Advanced section expanded (tunnel collapsed) still fits.
             let mut form = FormBodyVm::default();
-            form.show_db_type_select = true;
             form.advanced.show_advanced = true;
             let form_rt = form_runtime(dark, form, (w, h));
             assert_inside(&form_rt, w, h, &format!("form advanced dark={dark} {w}x{h}"));

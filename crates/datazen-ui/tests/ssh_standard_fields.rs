@@ -85,7 +85,7 @@ fn std_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
 
 fn form_view(s: &Probe, _cx: &mut Cx<Probe>) -> El {
     let mut layer = Vec::new();
-    let form = ConnectionFormBody::<Probe>::new(s.form.clone())
+    let form = ConnectionFormBody::<Probe>::new(&s.form)
         .on_vm(|st: &mut Probe| &mut st.form)
         .build(s.dark, &mut layer);
     root(col().w_full().h_full().child(form), layer)

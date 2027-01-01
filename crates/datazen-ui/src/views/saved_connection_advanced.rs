@@ -51,7 +51,7 @@ pub(super) fn view(state: &AppState, dark: bool, overlays: &mut Vec<El>) -> Opti
         ),
     ]);
     Some(
-        ConnectionAdvancedSettings::new(vm)
+        ConnectionAdvancedSettings::new(&vm)
             .key("connection")
             .on_action(apply)
             .build_advanced(kit(dark), overlays),

@@ -177,8 +177,8 @@ pub enum TestOutcome {
 
 /// The half of React's state this file itself owns (everything except the
 /// form machine): the driver search query, the available-driver list and
-/// the test footer's three flags. The host keeps this in its `S` and
-/// clones it per frame, exactly the T103 `FormBodyVm` discipline.
+/// the test footer's three flags. The host keeps this in its `S`; each
+/// frame borrows the same editable state.
 #[derive(Clone, Debug)]
 pub struct ManualStepVm {
     /// `driverQuery` — the sidebar search box's edit buffer.
@@ -239,15 +239,12 @@ impl ManualStepVm {
     /// ALL_DB_TYPES.filter((db) => availableDrivers.includes(db.value))`,
     /// then `filterDbTypesByQuery(available, driverQuery)`.
     pub fn db_types(&self) -> Vec<(&'static str, &'static str)> {
-        let available: Vec<(&'static str, &'static str)> = match &self.available_drivers {
-            None => all_db_types().to_vec(),
-            Some(drivers) => all_db_types()
-                .iter()
-                .copied()
-                .filter(|(value, _)| drivers.iter().any(|d| d.as_str() == *value))
-                .collect(),
-        };
-        filter_db_types_by_query(&available, &self.driver_query.text)
+        filter_db_types(
+            all_db_types().iter().copied().filter(|(value, _)| {
+                self.available_drivers.as_ref().is_none_or(|drivers| drivers.iter().any(|driver| driver.as_str() == *value))
+            }),
+            &self.driver_query.text,
+        )
     }
 }
 
@@ -314,15 +311,17 @@ pub fn filter_db_types_by_query<'a>(
     items: &[(&'a str, &'a str)],
     query: &str,
 ) -> Vec<(&'a str, &'a str)> {
+    filter_db_types(items.iter().copied(), query)
+}
+
+fn filter_db_types<'a>(
+    items: impl Iterator<Item = (&'a str, &'a str)>,
+    query: &str,
+) -> Vec<(&'a str, &'a str)> {
     let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return items.to_vec();
-    }
     items
-        .iter()
-        .copied()
         .filter(|(value, label)| {
-            label.to_lowercase().contains(&q) || value.to_lowercase().contains(&q)
+            q.is_empty() || label.to_lowercase().contains(&q) || value.to_lowercase().contains(&q)
         })
         .collect()
 }
@@ -359,12 +358,11 @@ fn split_b_tags(raw: &str) -> (String, Option<std::ops::Range<usize>>) {
 /// [`ManualStepVm`] and the form machine's [`FormBodyVm`] (T103) — with
 /// the action slots the host wires to its loads, dispatches and save/test
 /// flows.
-pub struct ManualConnectionStep<S: 'static> {
+pub struct ManualConnectionStep<'a, S: 'static> {
     /// The step-local half of React's state (this file's own `useState`s).
-    step: ManualStepVm,
-    /// The form machine's snapshot (the `useConnectionForm` return value,
-    /// T103's `FormBodyVm`).
-    form: FormBodyVm,
+    step: &'a ManualStepVm,
+    /// The form machine's actual draft (the `useConnectionForm` return value).
+    form: &'a FormBodyVm,
     available_width: Option<f32>,
     /// The step-local VM accessor in `S` (the search field's edits).
     on_step: Option<StepVmFn<S>>,
@@ -383,10 +381,10 @@ pub struct ManualConnectionStep<S: 'static> {
     on_save: Option<ActionFn<S>>,
 }
 
-impl<S: 'static> ManualConnectionStep<S> {
+impl<'a, S: 'static> ManualConnectionStep<'a, S> {
     /// React's mount on S1-manual: both VMs at their initial state, no
     /// seams wired until the host hands them over.
-    pub fn new(step: ManualStepVm, form: FormBodyVm) -> Self {
+    pub fn new(step: &'a ManualStepVm, form: &'a FormBodyVm) -> Self {
         ManualConnectionStep {
             step,
             form,
@@ -431,7 +429,7 @@ impl<S: 'static> ManualConnectionStep<S> {
         let k = kit(dark);
         let ManualConnectionStep {
             step,
-            mut form,
+            form,
             available_width,
             on_step,
             on_form_vm,
@@ -441,14 +439,6 @@ impl<S: 'static> ManualConnectionStep<S> {
             on_save,
         } = self;
 
-        // React pins the body's props here: `variant="window"`, no
-        // `showDbTypeSelect`, no `groupOptions` (the sidebar is the only
-        // db-type picker, and the advanced accordion's group select gets
-        // no options).
-        form.is_window = true;
-        form.show_db_type_select = false;
-        form.group_options = None;
-
         // The search field's edit accessor, derived from the step-VM one
         // (the T103 `field_edit` pinning pattern).
         let query_edit: Option<QueryEditFn<S>> = on_step.as_ref().map(|f| {
@@ -457,13 +447,14 @@ impl<S: 'static> ManualConnectionStep<S> {
         });
 
         // `form.databaseType` — the sidebar's selection branch reads the
-        // form machine's current type (captured before the snapshot moves
-        // into the body).
-        let selected_type = form.database_type.clone();
+        // form machine's current type is borrowed from the real draft.
+        let selected_type = form.database_type.as_str();
 
         // The right-hand form body, built over the same seams the dialog
         // uses (T103). The driver buttons share `on_action`.
-        let mut body = ConnectionFormBody::<S>::new(form).onboarding_width(available_width);
+        // React's manual step always uses the window variant. There is only
+        // one driver picker, the sidebar; the body borrows the same form.
+        let mut body = ConnectionFormBody::<S>::new(form).is_window(true).onboarding_width(available_width);
         if let Some(vm_fn) = on_form_vm {
             body = body.on_vm(move |s: &mut S| vm_fn(s));
         }
@@ -526,7 +517,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .shrink() // shrink-0
                     .px(12.0) // p-3
                     .py(12.0)
-                    .child(search_field(&step, query_edit.as_ref(), dark)),
+                    .child(search_field(step, query_edit.as_ref(), dark)),
             )
             .child(list);
 
@@ -547,7 +538,7 @@ impl<S: 'static> ManualConnectionStep<S> {
                     .scroll(ScrollSpec::default()) // overflow-y-auto
                     .child(body),
             )
-            .child(footer(k, &step, on_test, on_save, form_width));
+            .child(footer(k, step, on_test, on_save, form_width));
 
         col()
             .key("onboarding-step-s1-manual") // React data-testid, verbatim
