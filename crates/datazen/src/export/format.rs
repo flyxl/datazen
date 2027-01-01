@@ -148,13 +148,21 @@ pub fn json_value(value: Option<Value>) -> serde_json::Value {
 
 /// Build the SELECT SQL for a table export.
 pub fn build_select_sql(table: &str, columns: &[String], db_type: Option<&str>) -> String {
-    let qtable = fmt_ident(table, db_type);
+    select_with_quote(table, columns, |name| fmt_ident(name, db_type))
+}
+
+pub(super) fn select_with_quote(
+    table: &str,
+    columns: &[String],
+    quote: impl Fn(&str) -> String,
+) -> String {
+    let qtable = quote(table);
     if columns.is_empty() {
         return format!("SELECT * FROM {qtable}");
     }
     let cols = columns
         .iter()
-        .map(|c| fmt_ident(c, db_type))
+        .map(|c| quote(c))
         .collect::<Vec<_>>()
         .join(", ");
     format!("SELECT {cols} FROM {qtable}")

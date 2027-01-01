@@ -117,6 +117,14 @@ impl Default for TableDataSource {
 }
 
 impl TableDataSource {
+    /// Plan a whole-table read using the attached driver's identifier rules.
+    /// This is a single catalog name, not a database-qualified SQL fragment.
+    pub fn quoted_table(name: &str, driver: &dyn DatabaseDriver) -> Self {
+        Self::Sql {
+            sql: format::select_with_quote(name, &[], |name| driver.quote_ident(name)),
+        }
+    }
+
     /// Fail fast on a malformed source, before any file is planned or
     /// written. SQL emptiness is checked here; the full `sql_guard` check
     /// needs backend flags and runs at fetch time instead.
@@ -268,6 +276,7 @@ pub use path_validation::validate_export_format_extension;
 pub struct FileSink {
     writer: BufWriter<std::fs::File>,
     buffer: Vec<u8>,
+    write_error: Option<std::io::Error>,
 }
 
 impl FileSink {
@@ -276,6 +285,7 @@ impl FileSink {
         Ok(FileSink {
             writer: BufWriter::new(file),
             buffer: Vec::new(),
+            write_error: None,
         })
     }
 
@@ -284,22 +294,54 @@ impl FileSink {
     }
 
     pub fn append_bytes(&mut self, bytes: &[u8]) -> Result<(), CommandError> {
-        self.buffer.extend_from_slice(bytes);
-        if self.buffer.len() >= APPEND_FLUSH_BYTES {
-            self.flush()?;
+        if self.write_error.is_none() {
+            self.buffer.extend_from_slice(bytes);
+            if self.buffer.len() < APPEND_FLUSH_BYTES {
+                return Ok(());
+            }
         }
-        Ok(())
+        self.flush()
     }
 
     pub fn flush(&mut self) -> Result<(), CommandError> {
-        if !self.buffer.is_empty() {
-            self.writer
+        // Stream callbacks cannot return errors. A partial write can never
+        // turn back into success, even if a later OS write would succeed.
+        if self.write_error.is_none() {
+            self.write_error = self
+                .writer
                 .write_all(&self.buffer)
-                .map_err(CommandError::Io)?;
+                .and_then(|()| self.writer.flush())
+                .err();
             self.buffer.clear();
         }
-        self.writer.flush().map_err(CommandError::Io)
+        self.write_error.as_ref().map_or(Ok(()), |error| {
+            Err(CommandError::Io(std::io::Error::new(
+                error.kind(),
+                error.to_string(),
+            )))
+        })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn failed_stream_output_cannot_resume_or_finish() {
+    let temporary = tempfile::NamedTempFile::new().unwrap();
+    let mut output = FileSink {
+        writer: BufWriter::new(std::fs::File::open(temporary.path()).unwrap()),
+        buffer: Vec::new(),
+        write_error: None,
+    };
+    assert!(matches!(
+        output.append_bytes(&vec![0; APPEND_FLUSH_BYTES]),
+        Err(CommandError::Io(_))
+    ));
+    // Even a working file descriptor cannot rescue a partial export.
+    output.writer = BufWriter::new(temporary.reopen().unwrap());
+    assert!(matches!(output.append_str("tail"), Err(CommandError::Io(_))));
+    assert!(matches!(output.flush(), Err(CommandError::Io(_))));
+    assert!(output.buffer.is_empty());
+    assert_eq!(temporary.as_file().metadata().unwrap().len(), 0);
 }
 
 // ---------------------------------------------------------------------------
