@@ -50,7 +50,8 @@ class TableTransport(harness.NativeJourneys):
         self.expect_rendered(tree, text=expected_bytes, within="cell-0-2")
         self.expect_rendered(tree, text="literal", within="cell-0-3")
         self.expect_rendered(tree, text="1234567890123456789012.1200", within="cell-0-4")
-        self.expect_rendered(tree, key="grid-page-range", text="1–1 / 1")
+        self.expect_rendered(tree, key="grid-filter-count", text="1 rows")
+        self.expect_rendered(tree, key="grid-page-label", text="Page 1 / 1")
 
 
 if __name__ == "__main__":
