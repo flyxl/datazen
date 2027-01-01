@@ -107,16 +107,18 @@ pub(super) fn paint_row(
                 }
             });
         } else if slot == GridSlot::Table {
-            gutter = gutter.on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
-                state.grid.select_row_with_modifiers(
-                    row_index,
-                    tx.mods().cmd || tx.mods().ctrl,
-                    tx.mods().shift,
-                );
-                if !paint.catalog_view {
-                    tx.focus("data-grid-scroll", tx.by_keys());
-                }
-            });
+            gutter = gutter
+                .preserve_focus_on_press(crate::data_grid::detail::owns_bulk_input(state))
+                .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
+                    state.grid.select_row_with_modifiers(
+                        row_index,
+                        tx.mods().cmd || tx.mods().ctrl,
+                        tx.mods().shift,
+                    );
+                    if !paint.catalog_view {
+                        tx.focus("data-grid-scroll", tx.by_keys());
+                    }
+                });
         }
         line = line.child(paint.pin_gutter(gutter));
     }
@@ -394,6 +396,9 @@ fn cell(
             box_el = box_el.pointer_buttons([rune::PointerButton::Middle]);
         }
         box_el = box_el
+            // Defer focus loss until the actual cell/row selection callback.
+            // The old bulk input is then invalidated by its ownership epoch.
+            .preserve_focus_on_press(crate::data_grid::detail::owns_bulk_input(state))
             .on_press(move |state: &mut crate::AppState, tx: &mut rune::Tx| {
                 if tx.button() != rune::PointerButton::Primary {
                     return;

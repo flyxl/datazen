@@ -65,6 +65,11 @@ impl Checkbox {
         self
     }
 
+    pub fn on_toggle_tx<S: 'static>(mut self, f: impl Fn(&mut S, &mut rune::Tx) + 'static) -> Self {
+        self.acts.press_tx(f);
+        self
+    }
+
     pub fn build(self, k: &Kit) -> El {
         let active = self.checked || self.indeterminate;
         let c = &k.c;

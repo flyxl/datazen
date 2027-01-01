@@ -111,8 +111,15 @@ pub(super) fn select_all_checkbox(state: &AppState, dark: bool) -> El {
     crate::ui::toggle::Checkbox::new("table-data-select-all", grid.all_selected())
         .label(t("common.selectAll"))
         .disabled(grid.rows == 0 || grid.displayed_count() == 0)
-        .on_toggle(|state: &mut crate::AppState| state.grid.toggle_select_all())
+        .on_toggle_tx(|state: &mut crate::AppState, tx| {
+            let had_bulk_input = super::detail::owns_bulk_input(state);
+            state.grid.toggle_select_all();
+            if had_bulk_input {
+                tx.focus("table-data-select-all", tx.by_keys());
+            }
+        })
         .build(kit(dark))
+        .preserve_focus_on_press(super::detail::owns_bulk_input(state))
 }
 
 pub(super) fn status(state: &AppState, dark: bool) -> Vec<El> {

@@ -41,6 +41,15 @@ impl Slot {
     }
 }
 
+/// Pointer-down on a selection control must not commit to an old bulk
+/// membership before that control's pointer-up selection callback.
+pub(super) fn owns_bulk_input(state: &AppState) -> bool {
+    // This is a focus guard, never an authorization check. A stale ticket
+    // may conservatively retain focus until poll retires it. Avoid repeating
+    // ownership/desktop checks for every painted grid cell.
+    state.table_detail.inline.active.is_some() && state.grid.selected_row_count() > 1
+}
+
 pub(super) fn allowed(state: &AppState) -> bool {
     !state.table_detail.look.has_open() && state.desktop.read_native_safe_mode() == Ok(false)
 }

@@ -91,6 +91,10 @@ pub(crate) fn can_hint_space_when_focused(state: &AppState) -> bool {
         && state.table_detail.serial != u64::MAX
 }
 
+pub(super) fn owns_bulk_input(state: &AppState) -> bool {
+    inline::owns_bulk_input(state)
+}
+
 pub(crate) fn is_open(state: &AppState) -> bool {
     state.table_detail.lease.is_some() && state.table_detail.lease == eligible(state)
 }
