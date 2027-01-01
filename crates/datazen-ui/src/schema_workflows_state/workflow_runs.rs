@@ -97,9 +97,7 @@ impl AppState {
 
     pub(crate) fn start_workflow_run(
         &mut self,
-        panel: String,
-        name: String,
-        saved_id: Option<String>,
+        slot: usize,
         variables: BTreeMap<String, Value>,
     ) {
         let Some(generation) = self.workflow_runs.generation.checked_add(1) else {
@@ -107,8 +105,14 @@ impl AppState {
                 Some("No more workflows can run in this session.".into());
             return;
         };
+        let Some(WorkflowPanel::Run(run)) = self.workflow_panels.get_mut(slot) else {
+            return;
+        };
+        let panel = run.id.clone();
+        let name = &run.workflow_id;
+        let saved_id = run.saved_id.clone();
         let job = if let Some(id) = saved_id.as_ref() {
-            self.workflow_add_dashboard.forget_panel(&panel);
+            run.history_run_id = None;
             AdapterJob::RunNativeWorkflowById {
                 generation,
                 workflow_id: id.clone(),
@@ -136,9 +140,9 @@ impl AppState {
         let reply = if saved {
             WorkflowRunReply::Saved(Err("Could not start the saved workflow by ID.".into()))
         } else {
-            let result = match self.desktop.run_workflow(&name) {
+            let result = match self.desktop.run_workflow(name) {
                 Err(error) if error == DESKTOP_NOT_IMPLEMENTED => {
-                    self.workspace.run_workflow(&name)
+                    self.workspace.run_workflow(name)
                 }
                 other => other,
             };
@@ -173,7 +177,7 @@ impl AppState {
         let result = match reply {
             WorkflowRunReply::Saved(Ok(answer))
                 if saved_id.as_ref() == Some(&answer.workflow_id)
-                    && self.workflow_saved_panel_ids.get(&id) == saved_id.as_ref() =>
+                    && run.saved_id == saved_id =>
             {
                 Some((answer.report, Vec::new(), answer.history_run_id))
             }
@@ -193,17 +197,14 @@ impl AppState {
             )),
             WorkflowRunReply::Legacy(Err(_)) => None,
         };
+        run.history_run_id = None;
         let steps = result.map(|(report, summaries, run_id)| {
             let steps = report.steps.len();
-            self.workflow_add_dashboard
-                .set_run_provenance(id.clone(), run_id.filter(|_| report.success));
+            run.history_run_id = run_id.filter(|_| report.success);
             run.result = Some(Arc::clone(&report));
             self.workflow_runs.latest = Some((report, summaries));
             steps
         });
-        if steps.is_none() {
-            self.workflow_add_dashboard.forget_panel(&id);
-        }
         if self.workflow_active_panel.as_deref() == Some(id.as_str()) {
             self.retire_workflow_csv_picker();
             if let Some(steps) = steps {

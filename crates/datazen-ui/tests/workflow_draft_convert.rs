@@ -31,22 +31,22 @@ fn result() -> WorkflowExecutionResult {
 
 #[test]
 fn the_panel_guards_narrow_the_union_and_the_result_read() {
-    let run = WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-1".to_owned(),
-        workflow_id: "etl".to_owned(),
-        workflow_name: "nightly-etl".to_owned(),
-        started_at: "2026-01-02T10:30:00Z".to_owned(),
-        result: Some(result().into()),
-        variables: Vec::new(),
-    });
-    let run_pending = WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-2".to_owned(),
-        workflow_id: "etl".to_owned(),
-        workflow_name: "nightly-etl".to_owned(),
-        started_at: "2026-01-02T10:31:00Z".to_owned(),
-        result: None,
-        variables: Vec::new(),
-    });
+    let run = WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-1".to_owned(),
+        "etl".to_owned(),
+        "nightly-etl".to_owned(),
+        "2026-01-02T10:30:00Z".to_owned(),
+        Some(result().into()),
+        Vec::new(),
+    ));
+    let run_pending = WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-2".to_owned(),
+        "etl".to_owned(),
+        "nightly-etl".to_owned(),
+        "2026-01-02T10:31:00Z".to_owned(),
+        None,
+        Vec::new(),
+    ));
     let mut state = datazen_ui::AppState::default();
     state.open_workflow_edit_panel(Some("etl"));
     let edit = &state.workflow_panels[0];
@@ -102,14 +102,14 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
     assert_eq!(panel_tab_label(&state.workflow_panels[1], &labels), "Create");
 
     // The run/history arms: the name and the clock read.
-    let run = WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-1".to_owned(),
-        workflow_id: "etl".to_owned(),
-        workflow_name: "nightly-etl".to_owned(),
-        started_at: "2026-01-02T10:30:00Z".to_owned(),
-        result: None,
-        variables: Vec::new(),
-    });
+    let run = WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-1".to_owned(),
+        "etl".to_owned(),
+        "nightly-etl".to_owned(),
+        "2026-01-02T10:30:00Z".to_owned(),
+        None,
+        Vec::new(),
+    ));
     let label = panel_tab_label(&run, &labels);
     assert!(label.starts_with("nightly-etl "), "{label}");
     let clock = label.trim_start_matches("nightly-etl ");
@@ -122,14 +122,14 @@ fn the_tab_label_reads_the_labels_bag_the_draft_name_and_the_clocks() {
     );
 
     // An unparseable clock input stays verbatim.
-    let run_odd = WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-2".to_owned(),
-        workflow_id: "etl".to_owned(),
-        workflow_name: "nightly-etl".to_owned(),
-        started_at: "not-a-clock".to_owned(),
-        result: None,
-        variables: Vec::new(),
-    });
+    let run_odd = WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-2".to_owned(),
+        "etl".to_owned(),
+        "nightly-etl".to_owned(),
+        "not-a-clock".to_owned(),
+        None,
+        Vec::new(),
+    ));
     assert_eq!(
         panel_tab_label(&run_odd, &labels),
         "nightly-etl not-a-clock"

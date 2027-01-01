@@ -448,14 +448,14 @@ fn the_step_detail_table_and_chart_view_wiring() {
         total_time_ms: 4,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "weekly-report".to_owned(),
-        workflow_name: "weekly-report".to_owned(),
-        started_at: "2026-11-05T09:04:00+08:00".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "weekly-report".to_owned(),
+        "weekly-report".to_owned(),
+        "2026-11-05T09:04:00+08:00".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     // React's execute seeds `activeStepIndex` at the order's first step; the
     // direct seeding does the same (desc order, one step → index 0).
@@ -1192,14 +1192,14 @@ fn the_panel_tab_status_mark_the_spinner_and_the_label_reads() {
         }
     }
     rt.state.desktop = Box::new(HeldRun);
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "weekly-report".to_owned(),
-        workflow_name: "weekly-report".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: None,
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "weekly-report".to_owned(),
+        "weekly-report".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        None,
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -1576,14 +1576,14 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         total_time_ms: 15,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "weekly-report".to_owned(),
-        workflow_name: "weekly-report".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "weekly-report".to_owned(),
+        "weekly-report".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
@@ -1688,14 +1688,14 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         total_time_ms: 7,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "weekly-report".to_owned(),
-        workflow_name: "weekly-report".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "weekly-report".to_owned(),
+        "weekly-report".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
@@ -1855,14 +1855,14 @@ fn the_variable_default_seeds_and_the_ghost_panel_hides_the_row() {
 
     // The ghost panel: a run panel whose workflow left the list mounts no
     // variables row (React 910's `currentWorkflow` gate).
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "ghost".to_owned(),
-        workflow_name: "ghost".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: None,
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "ghost".to_owned(),
+        "ghost".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        None,
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -2012,14 +2012,14 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
         total_time_ms: 7,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(failed.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "audit".to_owned(),
+        "audit".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(failed.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.settle_all();
     rt.frame(0.0);
@@ -2244,14 +2244,14 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         total_time_ms: 16,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "audit".to_owned(),
+        "audit".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
@@ -2347,14 +2347,14 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         total_time_ms: 4,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "audit".to_owned(),
+        "audit".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
@@ -2449,14 +2449,14 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
         total_time_ms: 4,
         error: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-9".to_owned(),
-        workflow_id: "audit".to_owned(),
-        workflow_name: "audit".to_owned(),
-        started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result.into()),
-        variables: Vec::new(),
-    })];
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-9".to_owned(),
+        "audit".to_owned(),
+        "audit".to_owned(),
+        "2026-11-05T09:04:00Z".to_owned(),
+        Some(result.into()),
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-9".to_owned());
     rt.state.workflow_active_step = Some(0);
     rt.settle_all();
@@ -3007,13 +3007,12 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         connection_name: None,
         sql_executed: None,
     };
-    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel {
-        id: "wf-export".into(),
-        workflow_id: "fixture".into(),
-        workflow_name: "Fixture".into(),
-        started_at: String::new(),
-        variables: Vec::new(),
-        result: Some(
+    rt.state.workflow_panels = vec![WorkflowPanel::Run(WorkflowRunPanel::new(
+        "wf-export".into(),
+        "fixture".into(),
+        "Fixture".into(),
+        String::new(),
+        Some(
             WorkflowExecutionResult {
                 success: true,
                 final_output: String::new(),
@@ -3023,7 +3022,8 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
             }
             .into(),
         ),
-    })];
+        Vec::new(),
+    ))];
     rt.state.workflow_active_panel = Some("wf-export".into());
     rt.state.set_workflow_active_step(0);
     rt.settle_all();

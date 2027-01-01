@@ -2,7 +2,6 @@
 //! SQL or a draft. Bind the exact successful run already retained by the
 //! Workflow history store; no reruns and no copied row payload.
 use crate::ui::prelude::*;
-use std::collections::BTreeMap;
 
 use datazen_ui_api::{
     ChartConfig, NativeQueryArtifact, NativeWorkflowDashboardBindError,
@@ -61,23 +60,6 @@ pub(crate) struct AttachState {
     pub(crate) dialog: AddToDashboardState,
     run: Option<SuccessfulRun>,
     query: Option<QueryAttachment>,
-    // From the actual generation-gated native job, never inferred from
-    // the newest history record or from a possibly duplicate workflow name.
-    provenance: BTreeMap<String, String>,
-}
-
-impl AttachState {
-    pub(crate) fn set_run_provenance(&mut self, panel_id: String, run_id: Option<String>) {
-        if let Some(run_id) = run_id {
-            self.provenance.insert(panel_id, run_id);
-        } else {
-            self.provenance.remove(&panel_id);
-        }
-    }
-
-    pub(crate) fn forget_panel(&mut self, panel_id: &str) {
-        self.provenance.remove(panel_id);
-    }
 }
 
 impl AppState {
@@ -94,20 +76,15 @@ impl AppState {
         if !run.result.as_ref().is_some_and(|report| report.success) {
             return;
         }
-        let identity = self
-            .workflow_saved_panel_ids
-            .get(&run.id)
-            .cloned()
-            .zip(self.workflow_add_dashboard.provenance.get(&run.id).cloned());
-        let Some((workflow_id, run_id)) = identity else {
+        let Some((workflow_id, run_id)) = run.saved_id.as_ref().zip(run.history_run_id.as_ref()) else {
             self.begin_dashboard_attach();
             self.fail_dashboard_attach("dashboard.nativeAttachNoCapture");
             return;
         };
         self.workflow_add_dashboard.run = Some(SuccessfulRun {
             panel_id: run.id.clone(),
-            workflow_id,
-            run_id,
+            workflow_id: workflow_id.clone(),
+            run_id: run_id.clone(),
         });
         self.load_dashboard_attach_choices();
     }
@@ -206,8 +183,8 @@ impl AppState {
             self.active_workflow_run_panel().is_some_and(|run| {
                 run.id == captured.panel_id
                     && !self.workflow_panel_is_running(&run.id)
-                    && self.workflow_saved_panel_ids.get(&run.id) == Some(&captured.workflow_id)
-                    && self.workflow_add_dashboard.provenance.get(&run.id) == Some(&captured.run_id)
+                    && run.saved_id.as_ref() == Some(&captured.workflow_id)
+                    && run.history_run_id.as_ref() == Some(&captured.run_id)
                     && run.result.as_ref().is_some_and(|report| report.success)
             })
         }) else {
@@ -300,3 +277,7 @@ pub(crate) fn mount(state: &AppState, dark: bool, layer: &mut Vec<El>) {
 #[cfg(test)]
 #[path = "native_attach_focus_tests.rs"]
 mod focus_tests;
+
+#[cfg(test)]
+#[path = "native_attach_owner_tests.rs"]
+mod owner_tests;

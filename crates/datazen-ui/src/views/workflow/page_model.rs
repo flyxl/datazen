@@ -95,6 +95,33 @@ pub struct WorkflowRunPanel {
     pub started_at: String,
     pub result: Option<Arc<WorkflowExecutionResult>>,
     pub variables: Vec<(WorkflowVariableItem, TextEdit)>,
+    pub(crate) saved_id: Option<String>,
+    // From this panel's successful, generation-gated saved-ID run, never
+    // inferred from the newest history entry or a possibly duplicate name.
+    pub(crate) history_run_id: Option<String>,
+}
+
+impl WorkflowRunPanel {
+    /// An unbound panel; only the page can select a saved run target.
+    pub fn new(
+        id: String,
+        workflow_id: String,
+        workflow_name: String,
+        started_at: String,
+        result: Option<Arc<WorkflowExecutionResult>>,
+        variables: Vec<(WorkflowVariableItem, TextEdit)>,
+    ) -> Self {
+        Self {
+            id,
+            workflow_id,
+            workflow_name,
+            started_at,
+            result,
+            variables,
+            saved_id: None,
+            history_run_id: None,
+        }
+    }
 }
 
 /// One editable document. Its contents belong to the edit tab, not the rail.

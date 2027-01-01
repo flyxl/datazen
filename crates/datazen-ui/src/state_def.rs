@@ -550,7 +550,6 @@ crate::state_macros::state_with_defaults! {
         /// T145: the open panels (React `panels`) — run, edit, history and
         /// ai-create, in open order.
         pub workflow_panels: Vec<WorkflowPanel>,
-        pub(crate) workflow_saved_panel_ids: std::collections::BTreeMap<String, String>,
         /// T145: the active panel id (React `activePanelId`).
         pub workflow_active_panel: Option<String>,
         pub(crate) workflow_csv: crate::views::workflow_page::result_csv::WorkflowCsvState,

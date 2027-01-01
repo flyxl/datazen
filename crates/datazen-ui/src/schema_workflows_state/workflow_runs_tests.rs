@@ -31,15 +31,20 @@ fn report(saved_id: &str, steps: usize) -> NativeWorkflowRun {
     }
 }
 
-fn run(id: &str, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel {
-    WorkflowPanel::Run(WorkflowRunPanel {
-        id: id.into(),
-        workflow_id: "same fixture title".into(),
-        workflow_name: "same fixture title".into(),
-        started_at: String::new(),
+fn run(id: &str, saved_id: &str, result: Option<Arc<WorkflowExecutionResult>>) -> WorkflowPanel {
+    let mut run = WorkflowRunPanel::new(
+        id.into(),
+        "same fixture title".into(),
+        "same fixture title".into(),
+        String::new(),
         result,
-        variables: Vec::new(),
-    })
+        Vec::new(),
+    );
+    run.saved_id = Some(saved_id.into());
+    if run.result.is_some() {
+        run.history_run_id = Some("visible-original".into());
+    }
+    WorkflowPanel::Run(run)
 }
 
 fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
@@ -47,18 +52,12 @@ fn two_panels() -> (AppState, Arc<WorkflowExecutionResult>) {
     state.active = Section::Workflows;
     let visible = report("visible-saved", 1).report;
     state.workflow_panels = vec![
-        run("owner", None),
-        run("visible", Some(Arc::clone(&visible))),
+        run("owner", "owner-saved", None),
+        run("visible", "visible-saved", Some(Arc::clone(&visible))),
     ];
     state.workflow_active_panel = Some("visible".into());
     state.workflow_active_step = Some(0);
     state.workflow_runs.generation = 42;
-    state
-        .workflow_saved_panel_ids
-        .insert("owner".into(), "owner-saved".into());
-    state
-        .workflow_saved_panel_ids
-        .insert("visible".into(), "visible-saved".into());
     state.workflow_runs.pending = Some(InFlight {
         panel: Some("owner".into()),
         saved_id: Some("owner-saved".into()),
@@ -94,6 +93,9 @@ fn workflow_report_allocation_is_shared_by_its_owner_and_last_result() {
         panic!("the original owner is a live run panel");
     };
     assert!(!state.workflow_panel_is_running(&owner.id));
+    assert_eq!(owner.saved_id.as_deref(), Some("owner-saved"));
+    assert_eq!(owner.history_run_id.as_deref(), Some("history-owner"));
+    assert_eq!(state.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
     let accepted = owner.result.as_ref().unwrap();
     let (last, _) = state.workflow_runs.latest.as_ref().unwrap();
     assert!(Arc::ptr_eq(accepted, last));
@@ -145,6 +147,7 @@ fn closed_or_mismatched_run_cannot_adopt_the_visible_panels_result() {
         assert!(state.latest_workflow_summaries().is_empty());
         assert!(!state.workflow_run_is_pending());
         assert_eq!(state.workflow_active_step, Some(0));
+        assert_eq!(state.active_workflow_run_panel().unwrap().history_run_id.as_deref(), Some("visible-original"));
         assert!(Arc::ptr_eq(
             state
                 .active_workflow_run_panel()
@@ -215,6 +218,10 @@ fn retired_run_keeps_disconnect_busy_until_its_own_worker_settles() {
 #[test]
 fn accepted_legacy_summary_remains_a_report_without_inventing_step_data() {
     let (mut state, _) = two_panels();
+    let WorkflowPanel::Run(run) = &mut state.workflow_panels[0] else {
+        panic!("the pending fixture is a run tab");
+    };
+    run.saved_id = None;
     state.workflow_runs.pending.as_mut().unwrap().saved_id = None;
     state.deliver_host_job(AdapterDelivery::WorkflowRun {
         generation: 42,

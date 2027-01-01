@@ -177,11 +177,17 @@ impl AppState {
         format!("{prefix}-{}", self.workflow_panel_counter)
     }
 
-    /// The active panel (React's `activePanel` — the find by id, `None` when
-    /// the active id names no open panel).
-    pub fn active_workflow_panel(&self) -> Option<&WorkflowPanel> {
+    fn active_workflow_panel_slot(&self) -> Option<(usize, &WorkflowPanel)> {
         let id = self.workflow_active_panel.as_deref()?;
-        self.workflow_panels.iter().find(|panel| panel.id() == id)
+        self.workflow_panels
+            .iter()
+            .enumerate()
+            .find(|(_, panel)| panel.id() == id)
+    }
+
+    /// The active panel when its ID still names a live slot.
+    pub fn active_workflow_panel(&self) -> Option<&WorkflowPanel> {
+        self.active_workflow_panel_slot().map(|(_, panel)| panel)
     }
 
     /// The active run panel (React's `isWorkflowRunPanel(activePanel)` read).
@@ -198,38 +204,30 @@ impl AppState {
     fn open_workflow_run_panel(&mut self, workflow: &WorkflowListItem) {
         if let Some(existing) = self.workflow_panels.iter().find(|panel| {
             matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow.id
-                && self.workflow_saved_panel_ids.get(&run.id) == workflow.saved_id.as_ref())
+                && run.saved_id == workflow.saved_id)
         }) {
             self.activate_workflow_panel(Some(existing.id().to_owned()));
             return;
         }
         let id = self.next_workflow_panel_id("wf");
-        if let Some(saved_id) = workflow.saved_id.as_ref().filter(|id| !id.is_empty()) {
-            self.workflow_saved_panel_ids
-                .insert(id.clone(), saved_id.clone());
-        } else if workflow.saved_id.is_some() {
+        if workflow.saved_id.as_ref().is_some_and(String::is_empty) {
             // An invalid native identity is never converted to a demo/name job.
             self.workflow_operation_error = Some("The selected workflow has no saved ID.".into());
             return;
         }
-        self.workflow_panels
-            .push(WorkflowPanel::Run(WorkflowRunPanel {
-                workflow_id: workflow.id.clone(),
-                workflow_name: workflow.name.clone(),
-                // React's `new Date().toISOString()` at open time.
-                started_at: chrono::Local::now().to_rfc3339(),
-                result: None,
-                variables: workflow
-                    .variables
-                    .iter()
-                    .cloned()
-                    .map(|definition| {
-                        let initial = TextEdit::new(definition.default.clone().unwrap_or_default());
-                        (definition, initial)
-                    })
-                    .collect(),
-                id,
-            }));
+        let mut run = WorkflowRunPanel::new(
+            id,
+            workflow.id.clone(),
+            workflow.name.clone(),
+            chrono::Local::now().to_rfc3339(),
+            None,
+            workflow.variables.iter().cloned().map(|definition| {
+                let initial = TextEdit::new(definition.default.clone().unwrap_or_default());
+                (definition, initial)
+            }).collect(),
+        );
+        run.saved_id = workflow.saved_id.clone();
+        self.workflow_panels.push(WorkflowPanel::Run(run));
         let active = self
             .workflow_panels
             .last()
@@ -345,8 +343,6 @@ impl AppState {
         };
         let was_active = self.workflow_active_panel.as_deref() == Some(panel_id);
         self.workflow_panels.remove(index);
-        self.workflow_saved_panel_ids.remove(panel_id);
-        self.workflow_add_dashboard.forget_panel(panel_id);
         self.workflow_runs.retire_panel(panel_id);
         if was_active {
             // React: `next[Math.min(idx, next.length - 1)].id`, else `null`.
@@ -394,13 +390,10 @@ impl AppState {
         if self.workflow_run_is_pending() {
             return;
         }
-        let Some(run) = self.active_workflow_run_panel() else {
+        let Some((slot, WorkflowPanel::Run(run))) = self.active_workflow_panel_slot() else {
             return;
         };
-        let panel_id = run.id.clone();
-        let workflow_id = run.workflow_id.clone();
-        let saved_id = self.workflow_saved_panel_ids.get(&panel_id).cloned();
-        if saved_id.is_none()
+        if run.saved_id.is_none()
             && !matches!(self.desktop.native_workflow_list(),
             Err(error) if error == datazen_ui_api::DESKTOP_NOT_IMPLEMENTED)
         {
@@ -427,7 +420,7 @@ impl AppState {
             };
             variables.insert(definition.name.clone(), value);
         }
-        self.start_workflow_run(panel_id, workflow_id, saved_id, variables);
+        self.start_workflow_run(slot, variables);
     }
 
     pub fn workflow_variable(&self, name: &str) -> Option<&str> {
@@ -606,23 +599,15 @@ impl AppState {
 
     /// The confirmed workflow's run panels close and the list reloads.
     pub fn workflow_deleted(&mut self, workflow_id: &str) {
-        let active_id = self.workflow_active_panel.clone();
-        let retired: Vec<_> = self
-            .workflow_panels
-            .iter()
-            .filter_map(|panel| match panel {
-                WorkflowPanel::Run(run) if run.workflow_id == workflow_id => Some(run.id.clone()),
-                _ => None,
-            })
-            .collect();
-        self.workflow_panels
-            .retain(|panel| !retired.iter().any(|id| id == panel.id()));
-        for id in retired {
-            self.workflow_saved_panel_ids.remove(&id);
-            self.workflow_add_dashboard.forget_panel(&id);
-            self.workflow_runs.retire_panel(&id);
-        }
-        if active_id
+        let runs = &mut self.workflow_runs;
+        self.workflow_panels.retain(|panel| {
+            let keep = !matches!(panel, WorkflowPanel::Run(run) if run.workflow_id == workflow_id);
+            if !keep {
+                runs.retire_panel(panel.id());
+            }
+            keep
+        });
+        if self.workflow_active_panel
             .as_deref()
             .is_some_and(|id| self.workflow_panels.iter().all(|panel| panel.id() != id))
         {
