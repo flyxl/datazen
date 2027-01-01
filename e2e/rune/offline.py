@@ -1421,6 +1421,23 @@ class OfflineJourneys:
                 row["payload"] = bytes.fromhex(payload["value"])
         self.assertCountEqual(actual, expected)
 
+    def test_settings_export_of_empty_sqlite_table_preserves_zero_rows(self):
+        fixture(self.store, self.db)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DELETE FROM customers")
+        for format_name, expected in (("csv", b""), ("json", b"[]")):
+            with self.subTest(format=format_name):
+                destination = self.root / f"empty.{format_name}"
+                switch = [tap(6.4, "export-format")] if format_name == "json" else []
+                self.replay([
+                    *OPEN, tap(4.4, "rail-settings"), tap(5.2, "settings-nav-dataBrowsing"),
+                    scroll_settings(5.8), *switch, tap(7.1, "export-start"),
+                    {"t": 7.8, "type": "file-dialog", "path": str(destination)},
+                ], until=10.5)
+                self.assertEqual(destination.read_bytes(), expected)
+        with closing(sqlite3.connect(f"{self.db.as_uri()}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM customers").fetchone(), (0,))
+
     def test_sqlite_backup_restores_in_an_independent_database(self):
         fixture(self.store, self.db)
         (self.root / "settings.json").write_text(

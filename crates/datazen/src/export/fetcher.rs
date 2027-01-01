@@ -1198,6 +1198,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn write_data_file_empty_json_without_columns_is_a_valid_array() {
+        let source = StubSource::new(true, true, Vec::new(), Vec::new());
+        let request = request(
+            ExportMode::DataOnly,
+            DataFormat::Json,
+            vec![table_item("users", TableDataSource::Table)],
+        );
+        let staging = tempfile::tempdir().unwrap();
+        let path = staging.path().join("empty.json");
+        let (plans, _) = prepare_export(&request).unwrap();
+        let count = crate::export::run_single_export(
+            &NoopEvents,
+            &source,
+            &request,
+            &plans,
+            &path,
+            &CancelToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(std::fs::read(path).unwrap(), b"[]");
+    }
+
+    #[tokio::test]
     async fn write_data_file_json_renders_all_value_kinds() {
         // Every json_value arm: bool / float / bytes marker / timestamp /
         // bytes-typed JSON marker / plain JSON, plus a null row.

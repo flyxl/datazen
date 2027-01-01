@@ -619,20 +619,25 @@ pub async fn write_data_file(
         sink.append_str(prefix)?;
         sink.append_str("\n\n")?;
     }
+    let mut formatter = StreamFormatter::new(
+        format,
+        table.table_name.clone(),
+        request.database_type.clone(),
+        driver,
+    )
+    .with_primary_key(table.primary_key.clone());
+    // Drivers can report no columns for an empty result. JSON still needs
+    // its opening bracket; unlike other headers it never depends on columns.
+    let header_written = format == DataFormat::Json;
+    if header_written {
+        sink.append_str(&formatter.header(&[]))?;
+    }
     sink.flush()?;
     let sink = Arc::new(Mutex::new(sink));
-    let formatter = Arc::new(Mutex::new(
-        StreamFormatter::new(
-            format,
-            table.table_name.clone(),
-            request.database_type.clone(),
-            driver.clone(),
-        )
-        .with_primary_key(table.primary_key.clone()),
-    ));
+    let formatter = Arc::new(Mutex::new(formatter));
 
     let columns = Arc::new(Mutex::new(table.columns.clone()));
-    let header_done = Arc::new(Mutex::new(false));
+    let header_done = Arc::new(Mutex::new(header_written));
     let rows_written = Arc::new(AtomicU64::new(0));
     let tail_stated = Arc::new(AtomicU64::new(0));
     let last_emit_rows = Arc::new(AtomicU64::new(0));
