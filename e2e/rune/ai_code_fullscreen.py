@@ -1,7 +1,9 @@
 """Fullscreen transcript code backed by a loopback-only model fixture."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import closing
 import json
 import os
+import sqlite3
 from threading import Thread
 
 from offline import key
@@ -179,6 +181,104 @@ class AiCodeFullscreenJourney:
         # SE-AI-ERR-030/031/032: sensitive literals never reach the draft.
         self.assertIn("[REDACTED]", draft)
         self.assertNotIn("fixture-secret", draft)
+
+    def test_failed_query_explain_after_relaunch_applies_without_running(self):
+        for name in ("HOME", "TMPDIR"):
+            home = self.root / name
+            home.mkdir(mode=0o700)
+            self.env[name] = str(home)
+        fixture(self.store, self.db)
+        # A read-only real SQLite profile removes unrelated WAL header changes
+        # from the exact source-file witness (as existing AI E2E fixtures do).
+        profile = json.loads(self.store.read_text())
+        profile["connections"][0]["readOnly"] = True
+        self.store.write_text(json.dumps(profile))
+        before = self.db.read_bytes()
+        SUGGESTION = "SELECT customer_name FROM customers;"
+        EXPLANATION = "Use the available customers table for the requested names."
+        CHANGE = "Replace the missing table with customers."
+        received = []
+        class Provider(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                received.append((self.path, self.headers.get("Authorization"), json.loads(body)))
+                diagnosis = json.dumps({"explanation": EXPLANATION, "suggestedSql": SUGGESTION,
+                                        "changes": [CHANGE]})
+                payload = json.dumps({"id": "diagnosis-fixture", "object": "chat.completion",
+                                      "model": "fixture", "choices": [{"index": 0,
+                                      "message": {"role": "assistant", "content": diagnosis},
+                                      "finish_reason": "stop"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            def do_GET(self):
+                received.append((self.path, self.headers.get("Authorization"), None))
+                self.send_error(403)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        self.addCleanup(server.server_close)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1"
+        (self.root / "settings.json").write_text('{"ui":{"language":"en","themeMode":"light"}}')
+        saved_profile = self.replay(profile_steps(endpoint), until=9.5)
+        self.expect_rendered(saved_profile, key="ai-models-list")
+        self.expect_rendered(saved_profile, text="Offline transcript fixture")
+        self.assertEqual(received, [], "saving a model does not invoke it")
+        history = self.root / "query-history.json"
+        recorded = []
+        def capture_history():
+            recorded.append(history.read_bytes() if history.exists() else None)
+        actions = [tap(.5, "conn-open-e2e-sqlite"), tap(3, "home-quick-new-query"),
+                   tap(4, "sql-editor-scroll"), key(4.4, "a", cmd=True),
+                   {"t": 4.8,"type": "paste", "text": DRAFT_SQL}, tap(5.6, "sql-run"),
+                   tap(8.2, "query-explain-error"),
+                   {"t": 11.7, "type": "mark", "name": "before-apply"},
+                   tap(12.5, "diagnosis-panel-apply")]
+        # Every replay restarts the app. Do not revisit Settings or chat:
+        # explicit Explain must resolve the saved model in this fresh instance.
+        final = self.replay(actions, until=14.5, size="1440x900", theme="light",
+                            checkpoints=(7.6, 11.5), marker_callbacks={"before-apply": capture_history})
+        if self.artifacts:
+            for index in range(2):
+                (self.artifacts / f"{self._testMethodName}-checkpoint-{index}.tree.json").write_bytes(
+                    (self.root / f"tree.{index}.json").read_bytes(),
+                )
+        failure = json.loads((self.root / "tree.0.json").read_bytes())
+        proposed = json.loads((self.root / "tree.1.json").read_bytes())
+        self.expect_rendered(failure, key="query-error-message")
+        self.expect_rendered(failure, key="query-explain-error")
+        self.expect_rendered(proposed, key="diagnosis-panel-explanation-text", text=EXPLANATION)
+        self.expect_rendered(proposed, key="diagnosis-panel-suggested-sql", text=SUGGESTION)
+        self.expect_rendered(proposed, key="diagnosis-panel-apply")
+        self.expect_rendered(proposed, text=DRAFT_SQL, within="sql-editor-scroll")
+        self.expect_rendered(final, text=SUGGESTION, within="sql-editor-scroll")
+        self.assertFalse(visible(final, key="diagnosis-panel"), "Apply closes diagnosis")
+        self.expect_rendered(final, key="query-error-message")
+        self.assertFalse(visible(final, text="fixture-ada", within="result-cell-0-0"),
+                         "Apply does not run the SELECT or publish results")
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(history.read_bytes() if history.exists() else None, recorded[0],
+                         "Apply adds no query-history receipt")
+        self.assertEqual(len(received), 1, "only explicit Explain sends one provider request")
+        path, authorization, body = received[0]
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(authorization, "Bearer offline-chat-fixture")
+        self.assertFalse(body.get("tools"), "diagnosis does not dispatch tools")
+        wire = json.dumps(body, ensure_ascii=False)
+        self.assertIn("missing_tbl", wire)
+        self.assertIn("customers", wire)
+        self.assertIn("[REDACTED]", wire)
+        self.assertNotIn("fixture-secret", wire)
+        self.assertNotIn("offline-chat-fixture", wire)
+        self.assertNotIn(str(self.db), wire)
+        with closing(sqlite3.connect(f"file:{self.db}?mode=ro", uri=True)) as db:
+            self.assertEqual(db.execute("SELECT customer_name FROM customers ORDER BY id").fetchall(),
+                             [("fixture-ada",), ("fixture-lin",)])
+        self.assertEqual(self.db.read_bytes(), before)
 
     def test_ai_transcript_code_fullscreen_uses_window_and_returns_focus(self):
         fixture(self.store, self.db)
