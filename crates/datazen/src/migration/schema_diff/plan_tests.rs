@@ -1,4 +1,6 @@
 use super::*;
+use super::super::types::ColumnSnapshot;
+use super::table::is_type_narrowing;
 use datazen_driver_api::ColumnSchema;
 
 fn col(name: &str, ty: &str) -> ColumnSchema {
