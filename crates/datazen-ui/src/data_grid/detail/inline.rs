@@ -112,7 +112,7 @@ fn finish(state: &mut AppState, token: Token) {
         // draft visible so the user can correct it rather than lose text.
         return;
     }
-    let Some(editor) = state.table_detail.inline.active.take() else {
+    let Some(mut editor) = state.table_detail.inline.active.take() else {
         return;
     };
     let field = token.field;
@@ -122,7 +122,7 @@ fn finish(state: &mut AppState, token: Token) {
         field.raw,
         &editor.name,
         editor.original.as_deref(),
-        editor.input.text,
+        std::mem::take(&mut editor.input.text),
     );
 }
 
