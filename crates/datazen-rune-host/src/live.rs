@@ -118,6 +118,7 @@ mod job_admission;
 #[path = "live/navigator_objects.rs"]
 mod navigator_objects;
 mod navigator_values;
+mod sql_admission;
 mod sql_jobs;
 mod table_filters;
 mod table_schema_receipt;
@@ -126,6 +127,7 @@ mod toolbar_archive;
 mod toolbar_clear;
 mod worker_startup;
 use live_table_targets::LiveTableTargets;
+use sql_admission::{QueuedSqlAdmission, QueuedSqlOwner};
 use table_filters::structured_conditions;
 #[cfg(test)]
 #[path = "live/data_browsing_settings_tests.rs"]
@@ -764,17 +766,6 @@ fn dashboard_save_namespace_is_verified(
         || matches!(catalog, [only] if only == active)
 }
 
-/// Snapshot the SQL session at host dispatch. Include the driver handle
-/// identity as well as generation so a same-ID successor is not conflated
-/// with the original pool.
-#[derive(Debug, PartialEq, Eq)]
-struct QueuedSqlOwner {
-    connection: String,
-    generation: u32,
-    handle_id: String,
-    pool_id: String,
-}
-
 struct BasicDashboardSqlPreflight {
     lease: datazen_ui_api::native_dashboard_widget_edit::LeaseId,
     board: crate::dashboards::stock_sql_add::BoardLease,
@@ -824,91 +815,6 @@ struct NativePendingQueryDraft {
     owner: QueuedSqlOwner,
     main: String,
     profile: [u8; 32],
-}
-
-enum QueuedSqlAdmission {
-    Legacy,
-    ExactSql(Option<QueuedSqlOwner>),
-    ExactAsk {
-        owner: QueuedSqlOwner,
-        default_database: String,
-    },
-    Unavailable,
-}
-
-impl QueuedSqlAdmission {
-    fn snapshot(session: &LiveSession) -> Option<QueuedSqlOwner> {
-        if session.kv_epoch.is_some()
-            || session.driver.as_ref()?.driver_category() != datazen_driver_api::DriverCategory::Sql
-        {
-            return None;
-        }
-        let handle = session.handle.as_ref()?;
-        Some(QueuedSqlOwner {
-            connection: session.connection.clone()?,
-            generation: session.generation,
-            handle_id: handle.id.clone(),
-            pool_id: handle.pool_id.clone(),
-        })
-    }
-
-    fn capture(live: &Mutex<LiveSession>) -> Self {
-        match live.lock() {
-            Ok(session) => Self::ExactSql(Self::snapshot(&session)),
-            Err(_) => Self::Unavailable,
-        }
-    }
-
-    fn attachment_digest(&self, domain: &[u8]) -> Option<String> {
-        use sha2::{Digest, Sha256};
-
-        let Self::ExactSql(Some(owner)) = self else {
-            return None;
-        };
-        let mut digest = Sha256::new();
-        digest.update(domain);
-        digest.update(owner.generation.to_be_bytes());
-        for field in [&owner.connection, &owner.handle_id, &owner.pool_id] {
-            digest.update((field.len() as u64).to_be_bytes());
-            digest.update(field.as_bytes());
-        }
-        Some(format!("{:x}", digest.finalize()))
-    }
-
-    fn edit_review_prefix(&self) -> Result<String, String> {
-        // No profile, handle, or pool name leaves the worker. The existing
-        // opaque fingerprint carries only its digest and the plan digest.
-        self.attachment_digest(b"datazen-native-cell-edit-review-owner-v1")
-            .map(|digest| format!("native-review-v1:{digest}:"))
-            .ok_or_else(|| "Open the SQL connection and preview the changes again.".into())
-    }
-
-    fn allows(&self, live: &Mutex<LiveSession>) -> bool {
-        match self {
-            Self::Legacy => true,
-            Self::Unavailable => false,
-            _ => live
-                .lock()
-                .is_ok_and(|session| self.matches_session(&session)),
-        }
-    }
-
-    /// Check the already locked session. Callers must not release the lock
-    /// between this check and obtaining the driver handle for that session.
-    fn matches_session(&self, session: &LiveSession) -> bool {
-        match self {
-            Self::Legacy => true,
-            Self::Unavailable => false,
-            Self::ExactSql(expected) => &Self::snapshot(session) == expected,
-            Self::ExactAsk {
-                owner,
-                default_database,
-            } => {
-                Self::snapshot(session).as_ref() == Some(owner)
-                    && session.database.as_ref() == Some(default_database)
-            }
-        }
-    }
 }
 
 /// An ordinary query explicitly targeted by the live editor. Carry the
@@ -1669,9 +1575,7 @@ impl LiveAdapter {
         let worker_native_mcp_clients =
             Arc::new(crate::native_mcp_client::NativeMcpClientManager::new());
         let native_mcp_clients = Arc::clone(&worker_native_mcp_clients);
-        // The use case is stateless over the repository: the adapter and the
-        // worker each hold their own service over the one store.
-        let service = Arc::new(ConnectionService::new(repository.clone()));
+        let service = Arc::new(ConnectionService::new(Arc::clone(&repository)));
         // N8: the settings use case over the settings file, with the
         // document cached for memory-speed reads.
         let settings_repository = Arc::new(crate::settings::FileSettingsRepository::open(
@@ -1790,8 +1694,8 @@ impl LiveAdapter {
             .expect("the adapter's sync runtime starts");
         let schemas = Arc::new(Mutex::new(std::collections::HashMap::new()));
         let worker_schemas = Arc::clone(&schemas);
-        let worker_repository = Arc::clone(&repository);
-        let worker_service = Arc::new(ConnectionService::new(repository));
+        let worker_repository = repository;
+        let worker_service = Arc::clone(&service);
         let session = Arc::new(Mutex::new(LiveSession::default()));
         let worker_session = Arc::clone(&session);
         let editor_transactions = Arc::new(editor_transactions::Transactions::default());
@@ -1800,7 +1704,6 @@ impl LiveAdapter {
         let worker_backend = Arc::clone(&backend);
         let worker_profiles = Arc::clone(&profiles);
         let worker_settings = Arc::clone(&settings_document);
-        let worker_registry = Arc::clone(&registry);
         let worker_workflows = Arc::clone(&workflows);
         #[cfg(all(target_os = "linux", feature = "native-workflow-widget-run"))]
         let worker_workflow_store = Arc::clone(&workflow_store);
@@ -2167,12 +2070,12 @@ impl LiveAdapter {
                             continue;
                         }
                         HostJob::DetachedSync(job) => {
-                            runtime.block_on(job.run(&worker_service, &worker_registry, &worker_history, &worker_data_dir, Some(&migration_ports)));
+                            runtime.block_on(job.run(&worker_service, &registry, &worker_history, &worker_data_dir, Some(&migration_ports)));
                             continue;
                         }
                         HostJob::NativePrompts { epoch, request } => Deliver(AdapterDelivery::NativePrompts {
                             epoch,
-                            result: runtime.block_on(live_prompts::run(&worker_data_dir, &worker_registry, request)),
+                            result: runtime.block_on(live_prompts::run(&worker_data_dir, &registry, request)),
                         }),
                         HostJob::CloseSql { request, reply } => {
                             #[cfg(all(target_os = "linux", feature = "native-retained-table-time-display"))]
@@ -2730,7 +2633,7 @@ impl LiveAdapter {
                                 }
                             } else {
                                 runtime.block_on(result_leases.commit(
-                                    &worker_runtime, &worker_profiles, &worker_registry, &worker_session, request,
+                                    &worker_runtime, &worker_profiles, &registry, &worker_session, request,
                                 ))
                             };
                             Deliver(AdapterDelivery::NativeQueryEditsCommitted { result_id, outcome })
@@ -2826,18 +2729,18 @@ impl LiveAdapter {
                         }
                         HostJob::ReadFileSchemaCatalog { epoch, side, choice, expected_file } => {
                             let result = runtime.block_on(live_transfer::schema_catalog(
-                                &worker_service, &worker_registry, choice, expected_file.as_deref(),
+                                &worker_service, &registry, choice, expected_file.as_deref(),
                             ));
                             Deliver(AdapterDelivery::FileSchemaCatalogRead { epoch, side, result })
                         }
                         HostJob::ReadNamedFileTransferTable { epoch, side, choice, expected_identity } => {
                             let result = runtime.block_on(live_transfer::named_file_catalog(
-                                &worker_service, &worker_registry, choice, &expected_identity,
+                                &worker_service, &registry, choice, &expected_identity,
                             ));
                             Deliver(AdapterDelivery::NativeTransferRead { epoch, side, result })
                         }
                         HostJob::ReadNativeTransfer { epoch, side, choice, allow_sql } => {
-                            let result = runtime.block_on(live_transfer::catalog(&worker_service, &worker_registry, choice, allow_sql, side, live_sql_transfer::TargetScope::Database));
+                            let result = runtime.block_on(live_transfer::catalog(&worker_service, &registry, choice, allow_sql, side, live_sql_transfer::TargetScope::Database));
                             Deliver(AdapterDelivery::NativeTransferRead { epoch, side, result })
                         }
                         HostJob::ReviewNativeCsv { epoch, choice } => {
@@ -2853,15 +2756,15 @@ impl LiveAdapter {
                             Deliver(AdapterDelivery::NativeCsvAppended { epoch, result })
                         }
                         HostJob::PreviewNativeSync { epoch, request } => {
-                            let result = runtime.block_on(live_sync::preview(&worker_service, &worker_registry, request));
+                            let result = runtime.block_on(live_sync::preview(&worker_service, &registry, request));
                             Deliver(AdapterDelivery::NativeSyncPreviewed { epoch, result })
                         }
                         HostJob::CompareNativeSchema { epoch, request } => {
-                            let result = runtime.block_on(live_transfer::compare_schema(&worker_service, &worker_registry, request));
+                            let result = runtime.block_on(live_transfer::compare_schema(&worker_service, &registry, request));
                             Deliver(AdapterDelivery::NativeSchemaCompared { epoch, result })
                         }
                         HostJob::ReviewNativeTransfer { epoch, request } => {
-                            let result = runtime.block_on(live_transfer::review(&worker_service, &worker_registry, request));
+                            let result = runtime.block_on(live_transfer::review(&worker_service, &registry, request));
                             Deliver(AdapterDelivery::NativeTransferReviewed { epoch, result })
                         }
                         HostJob::ReadNativeMigrationHistory { epoch, operation } => {
@@ -2876,12 +2779,12 @@ impl LiveAdapter {
                         }
                         HostJob::RecoverNativeSyncHistory { epoch, run } => {
                             let result = runtime.block_on(live_sync_recovery::prepare(
-                                &worker_history, &worker_service, &worker_registry, &worker_data_dir, run, None,
+                                &worker_history, &worker_service, &registry, &worker_data_dir, run, None,
                             ));
                             Deliver(AdapterDelivery::NativeSyncHistoryRecovered { epoch, result })
                         }
                         HostJob::RunNativeTransfer { epoch, request } => {
-                            let result = runtime.block_on(live_transfer::run(&worker_service, &worker_registry, &worker_history, request));
+                            let result = runtime.block_on(live_transfer::run(&worker_service, &registry, &worker_history, request));
                             Deliver(AdapterDelivery::NativeTransferFinished { epoch, result })
                         }
                         HostJob::ExplainQuery { generation, sql, stop, target, session } => {

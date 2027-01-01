@@ -84,7 +84,7 @@ fn history_database(
         .filter(|scope| scope.connection == requested_connection)
         .ok_or(SessionChanged)?;
     let session = live.lock().map_err(|_| SessionChanged)?;
-    if QueuedSqlAdmission::snapshot(&session).as_ref() != Some(owner) {
+    if !owner.matches(&session) {
         return Err(SessionChanged);
     }
     Ok(session.database.clone())
