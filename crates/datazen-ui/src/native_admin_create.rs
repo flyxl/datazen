@@ -251,6 +251,30 @@ mod closed_dialog_tests {
     }
 
     #[test]
+    fn actual_database_and_schema_configs_pin_their_real_commands_and_words() {
+        let db = config("profile-db", CREATE_DATABASE, None);
+        assert_eq!(db.db_session_id, "profile-db");
+        assert_eq!(db.command, CREATE_DATABASE);
+        assert_eq!(db.title_key, "common.createDatabase");
+        assert_eq!(db.name_label_key, "createDb.name");
+        assert_eq!(db.name_placeholder, "my_database");
+        assert_eq!(db.label_key_override("encoding"), Some("createDb.encoding"));
+        assert_eq!(db.label_key_override("owner"), Some("createDb.owner"));
+        assert!(db.database.is_none());
+        assert!(db.keep_open_while_running);
+        let schema = config("profile-schema", CREATE_SCHEMA, Some("exact_db"));
+        assert_eq!(schema.db_session_id, "profile-schema");
+        assert_eq!(schema.command, CREATE_SCHEMA);
+        assert_eq!(schema.title_key, "common.createSchema");
+        assert_eq!(schema.name_label_key, "createSchema.name");
+        assert_eq!(schema.name_placeholder, "my_schema");
+        assert_eq!(schema.label_key_override("owner"), Some("createSchema.owner"));
+        assert_eq!(schema.database.as_deref(), Some("exact_db"));
+        assert!(schema.keep_open_while_running);
+        assert_ne!(crate::i18n::t(&schema.title_key), schema.title_key.as_str());
+    }
+
+    #[test]
     fn closing_admin_dialog_releases_the_definition_in_the_same_frame() {
         let mut state = AppState::default();
         let (send, pending) = mpsc::channel();

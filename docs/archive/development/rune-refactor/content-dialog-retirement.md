@@ -54,3 +54,38 @@ deletion.
 - No new Native/WASM compile, mounted unit tests, or full screenshot parity
   inference in this source-only donor. Use the root's next isolated integrated
   build and existing real runtime journeys.
+
+
+## Follow-up: database/schema wrappers
+
+After retiring T223, the only remaining Rust consumers of
+`views/create_database_dialog.rs` and `views/create_schema_dialog.rs` were
+their parallel isolated wrapper tests. Real Native create calls always use
+`native_admin_create::config` and the common `AdminCreateDialog`. Deleting
+these wrappers removes another 259 production lines (591 → 332 in the changed
+files), not test movement.
+
+The meaningful old assertions now live on the real implementation:
+
+- real native command, profile/database pin, translated title/name label,
+  literal placeholder, field labels and no-close-while-running configuration:
+  `native_admin_create::closed_dialog_tests::actual_database_and_schema_configs_pin_their_real_commands_and_words`;
+- blank/retry error preservation, successful/failed result, reset and no
+  invented creation: the primary common form state tests and
+  `actual_shared_form_rejects_blank_retry_without_erasing_the_existing_error`;
+- Enter and exact trimmed request/target, disabled in-flight button and
+  success-only closure: `actual_shared_name_enter_submits_trimmed_target_and_never_fakes_creation`;
+- cancel/header close, copyable error, focus, footers, both command variants
+  in 960×640 and 1440×816 and both palettes:
+  `admin_create_dialog.rs` and `actual_db_and_schema_dialog_visible_geometry_fits_both_windows_and_palettes`.
+  The original fake wrapper-specific keys are intentionally not reintroduced.
+- Real mounted PostgreSQL create/database and create/schema lifecycle tests
+  remain unchanged. The UI/host integration and real journeys must run
+  on the next integrated product, rather than treating source audit as pass.
+
+Future work, only after the above safety and real journey gates: reuse common
+single/batch export state and terminal publication without erasing distinct
+selection/format/capability contracts; keep the real shared admin form and
+preserve create-user's multi-stage authorization/grants; share only common
+file-picker/confirmation/feedback mechanics between import and execute SQL
+file (do not conflate their business actions or command/result DTOs).

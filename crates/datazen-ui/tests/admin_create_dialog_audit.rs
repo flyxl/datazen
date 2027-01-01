@@ -762,3 +762,83 @@ fn audit_running_light_theme_shows_spinner_and_blocks_second_submit() {
     assert!(rt.state.dialog.running());
     assert_no_horizontal_overflow(&rt, 1440.0, "running light 1440x816");
 }
+
+
+#[test]
+fn actual_shared_form_rejects_blank_retry_without_erasing_the_existing_error() {
+    for config in [db_config(), schema_config()] {
+        let mut dialog = AdminCreateDialogState::new(config);
+        dialog.open_dialog();
+        dialog.set_name("  valid_name  ");
+        dialog.create();
+        dialog.execute_failed("already exists");
+        assert_eq!(dialog.name_text(), "  valid_name  ");
+        assert!(!dialog.running());
+        assert!(dialog.created_names().is_empty());
+        dialog.set_name("   ");
+        dialog.create();
+        assert_eq!(dialog.execute_requests().len(), 1);
+        assert_eq!(dialog.error(), Some("already exists"));
+        assert!(!dialog.running());
+        dialog.close();
+        assert!(!dialog.is_open());
+        assert_eq!(dialog.name_text(), "");
+        assert_eq!(dialog.error(), None);
+    }
+}
+
+#[test]
+fn actual_shared_name_enter_submits_trimmed_target_and_never_fakes_creation() {
+    for config in [db_config(), schema_config()] {
+        let mut probe = Probe::new(config.clone());
+        probe.dialog.open_dialog();
+        let mut rt = runtime(probe, 1440.0, 816.0);
+        click(&mut rt, "admin-create-name-input");
+        rt.paste("  analytics  ");
+        rt.settle_all();
+        rt.frame(0.0);
+        press(&mut rt, Key::Enter);
+        let requests = rt.state.dialog.execute_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].command, config.command);
+        assert_eq!(requests[0].database, config.database);
+        assert_eq!(requests[0].input, vec![("name".to_owned(), "analytics".to_owned())]);
+        assert!(rt.state.dialog.running());
+        assert!(rt.state.dialog.created_names().is_empty());
+        assert!(!element(&rt, "admin-create-submit").focusable);
+        rt.state.dialog.execute_succeeded();
+        assert_eq!(rt.state.dialog.created_names(), ["analytics"]);
+        assert!(!rt.state.dialog.is_open());
+    }
+}
+
+#[test]
+fn actual_db_and_schema_dialog_visible_geometry_fits_both_windows_and_palettes() {
+    for config in [db_config(), schema_config()] {
+        for (w, h) in [(960.0, 640.0), (1440.0, 816.0)] {
+            for dark in [false, true] {
+                let mut probe = Probe::new(config.clone());
+                probe.dark = dark;
+                probe.dialog.set_definition(vec![AdminSchemaField::string_field("owner")]);
+                probe.dialog.open_dialog();
+                probe.dialog.set_name("a".repeat(200));
+                probe.dialog.create();
+                probe.dialog.execute_failed("a long failure message that wraps across the dialog body");
+                let rt = runtime(probe, w, h);
+                let window = [0.0, 0.0, w, h];
+                let panel = element(&rt, "admin-create-dialog").rect;
+                assert!(rect_contains(window, panel));
+                assert!(has_key(&rt, "admin-create-error"));
+                for key in ["admin-create-cancel", "admin-create-submit"] {
+                    assert!(rect_contains(panel, element(&rt, key).rect));
+                    assert!(rect_contains(window, element(&rt, key).rect));
+                }
+                for node in rt.elements().into_iter().filter(|node| !node.exiting) {
+                    assert!(rect_contains(window, node.visible),
+                        "{} dark={dark} {w}x{h}: {} {:?} outside window",
+                        config.command, node.path, node.visible);
+                }
+            }
+        }
+    }
+}

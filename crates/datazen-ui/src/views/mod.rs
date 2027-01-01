@@ -14,8 +14,6 @@ pub mod content_toolbar;
 pub mod content_view;
 pub mod content_view_drawers;
 mod context_path;
-pub mod create_database_dialog;
-pub mod create_schema_dialog;
 pub mod create_user_dialog;
 pub mod database_object_view;
 pub mod ddl_view;
