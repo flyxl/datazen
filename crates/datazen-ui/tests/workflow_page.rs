@@ -9,6 +9,8 @@
 //! pipeline, the confirm dialog's pending/resolve transitions and the
 //! context-menu seam's trigger.
 
+use std::sync::Arc;
+
 use serde_json::json;
 
 use datazen_ui::i18n::t;
@@ -31,6 +33,15 @@ fn click(rt: &mut rune::Runtime<datazen_ui::AppState>, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0);
+}
+
+// Only these hand-built fixtures have one owner. Real run results are shared
+// and replaced as a unit; the tests never copy on write.
+fn unique_run_fixture(run: &mut WorkflowRunPanel) -> &mut WorkflowExecutionResult {
+    run.result
+        .as_mut()
+        .and_then(Arc::get_mut)
+        .expect("an unshared test report")
 }
 
 /// The page's main structure, tree-observed after the lite editor swap: the
@@ -324,10 +335,10 @@ fn the_run_panel_runs_and_mounts_the_result_panel() {
 
     click(&mut rt, "workflow-execute-button");
     assert!(
-        rt.state.workflow_execution.is_some(),
+        rt.state.latest_workflow_report().is_some(),
         "the run filled the VM"
     );
-    // The panel's own copy of the answer + the executing mark cleared.
+    // The panel shares the retained answer and clears its executing mark.
     let panel = rt.state.workflow_panels.first().cloned();
     let (is_executing, has_result) = match panel {
         Some(WorkflowPanel::Run(run)) => (run.is_executing, run.result.is_some()),
@@ -439,7 +450,7 @@ fn the_step_detail_table_and_chart_view_wiring() {
         workflow_id: "weekly-report".to_owned(),
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00+08:00".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -1534,7 +1545,7 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
         workflow_id: "weekly-report".to_owned(),
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -1580,7 +1591,7 @@ fn the_step_detail_header_reads_and_the_ai_and_no_result_arms() {
 
     // The null arm: a null result keeps the block away.
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
-        if let Some(step) = run.result.as_mut().and_then(|r| r.steps.get_mut(1)) {
+        if let Some(step) = unique_run_fixture(run).steps.get_mut(1) {
             step.result = Some(json!({"result": null}));
         }
     }
@@ -1647,7 +1658,7 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
         workflow_id: "weekly-report".to_owned(),
         workflow_name: "weekly-report".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -1675,7 +1686,7 @@ fn the_chart_mode_warns_only_past_the_thousandth_row() {
     // The boundary's inside: the thousandth row itself stays quiet.
     click(&mut rt, "workflow-view-table");
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
-        if let Some(step) = run.result.as_mut().and_then(|r| r.steps.get_mut(0)) {
+        if let Some(step) = unique_run_fixture(run).steps.get_mut(0) {
             if let Some(result) = step.result.as_mut() {
                 let rows = result["rows"].as_array_mut().expect("fixture rows");
                 rows.truncate(1_000);
@@ -1973,7 +1984,7 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
         workflow_id: "audit".to_owned(),
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(failed),
+        result: Some(failed.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -1999,7 +2010,7 @@ fn the_run_status_reads_the_total_and_gates_the_dashboard_press() {
         error: None,
     };
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
-        run.result = Some(ok);
+        run.result = Some(ok.into());
     }
     rt.settle_all();
     rt.frame(0.0);
@@ -2206,7 +2217,7 @@ fn the_step_detail_gates_the_toggle_the_sentence_and_the_sql() {
         workflow_id: "audit".to_owned(),
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -2310,7 +2321,7 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
         workflow_id: "audit".to_owned(),
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -2351,7 +2362,7 @@ fn the_rows_count_prefers_the_declared_count_and_gates_on_zero() {
     // A declared zero keeps the count line away even while rows exist
     // (React 1183's `rowsCount > 0` gate).
     if let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() {
-        if let Some(step) = run.result.as_mut().and_then(|r| r.steps.get_mut(0)) {
+        if let Some(step) = unique_run_fixture(run).steps.get_mut(0) {
             step.result = Some(json!({
                 "columns": [
                     {"name": "label", "dataType": "text"},
@@ -2413,7 +2424,7 @@ fn the_status_ladder_keeps_the_icon_arms_and_the_type_chip() {
         workflow_id: "audit".to_owned(),
         workflow_name: "audit".to_owned(),
         started_at: "2026-11-05T09:04:00Z".to_owned(),
-        result: Some(result),
+        result: Some(result.into()),
         is_executing: false,
         variables: Vec::new(),
     })];
@@ -2964,13 +2975,16 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
         started_at: String::new(),
         is_executing: false,
         variables: Vec::new(),
-        result: Some(WorkflowExecutionResult {
-            success: true,
-            final_output: String::new(),
-            total_time_ms: 8,
-            error: None,
-            steps: vec![step("one", "测,试"), step("another", "not the original")],
-        }),
+        result: Some(
+            WorkflowExecutionResult {
+                success: true,
+                final_output: String::new(),
+                total_time_ms: 8,
+                error: None,
+                steps: vec![step("one", "测,试"), step("another", "not the original")],
+            }
+            .into(),
+        ),
     })];
     rt.state.workflow_active_panel = Some("wf-export".into());
     rt.state.set_workflow_active_step(0);
@@ -3008,7 +3022,7 @@ fn retained_workflow_csv_requires_a_current_confirmed_native_save_picker() {
     let Some(WorkflowPanel::Run(run)) = rt.state.workflow_panels.first_mut() else {
         panic!("fixture")
     };
-    run.result.as_mut().unwrap().steps[0] = step("one", "changed same ID");
+    unique_run_fixture(run).steps[0] = step("one", "changed same ID");
     rt.resolve_file_dialog(Some(target.clone())).unwrap();
     rt.frame(1.0);
     assert!(

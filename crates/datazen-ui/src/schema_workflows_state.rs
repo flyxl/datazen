@@ -2,13 +2,14 @@
 
 use crate::state_def::AppState;
 use crate::types::Section;
-use crate::views::WorkflowExecutionResult;
 use crate::views::WorkflowFormSlots;
 use datazen_ui_api::{
-    ColumnDraft, DashboardWidget, TabKind, Workflow, WorkflowStepResult, WorkspaceApi,
-    DESKTOP_NOT_IMPLEMENTED,
+    ColumnDraft, DashboardWidget, TabKind, Workflow, WorkspaceApi, DESKTOP_NOT_IMPLEMENTED,
 };
 use rune::{TextEdit, Tx};
+
+mod workflow_runs;
+pub(crate) use workflow_runs::WorkflowRunResults;
 
 #[derive(PartialEq, Eq)]
 enum ErTabOwner {
@@ -657,97 +658,9 @@ impl AppState {
             self.close_workflow_panel(&id);
         }
         self.reset_workflow_form_caches();
-        self.workflow_results.clear();
-        self.workflow_execution = None;
+        self.workflow_run_results.clear();
         self.workflow_step_expanded.clear();
         self.workflow_step_chart.clear();
-    }
-
-    /// T019: one run's answers land together — the lite step report the
-    /// summary rows read, and the projection the execution-result panel
-    /// renders from. T145: the page's executing run panel takes the answer
-    /// too (React's `setPanels` in `runWorkflowInPanel`) and re-seeds the
-    /// step view at the order's first shown step.
-    pub fn set_workflow_results(&mut self, results: Vec<WorkflowStepResult>) {
-        let report = WorkflowExecutionResult::from_step_results(&results);
-        self.set_workflow_report(results, report, None);
-    }
-
-    pub(crate) fn set_native_workflow_report(&mut self, result: datazen_ui_api::NativeWorkflowRun) {
-        let Some((panel_id, saved_id)) = self.workflow_pending_native_run.take() else {
-            return; // canceled/closed pane, never deliver to a new or legacy pane
-        };
-        if saved_id != result.workflow_id
-            || self.workflow_saved_panel_ids.get(&panel_id) != Some(&saved_id)
-        {
-            self.clear_workflow_results();
-            self.workflow_operation_error =
-                Some("The workflow result did not match the saved ID.".into());
-            return;
-        }
-        let report = WorkflowExecutionResult::from_native_report(result.report);
-        self.set_workflow_report(
-            result.summaries,
-            report,
-            Some((panel_id, result.history_run_id)),
-        );
-    }
-
-    fn set_workflow_report(
-        &mut self,
-        results: Vec<WorkflowStepResult>,
-        report: WorkflowExecutionResult,
-        delivery: Option<(String, Option<String>)>,
-    ) {
-        self.retire_workflow_csv_picker();
-        self.workflow_execution = Some(report);
-        self.workflow_results = results;
-        let order = self.workflow_step_order();
-        let answer = self.workflow_execution.clone();
-        if let Some(panel) = self
-            .workflow_panels
-            .iter_mut()
-            .find_map(|panel| match panel {
-                crate::views::workflow_page::WorkflowPanel::Run(run)
-                    if run.is_executing
-                        && delivery
-                            .as_ref()
-                            .is_none_or(|(panel_id, _)| panel_id == &run.id) =>
-                {
-                    Some(run)
-                }
-                _ => None,
-            })
-        {
-            let run_id = delivery
-                .and_then(|(_, run_id)| run_id)
-                .filter(|_| answer.as_ref().is_some_and(|report| report.success));
-            self.workflow_add_dashboard
-                .set_run_provenance(panel.id.clone(), run_id);
-            panel.is_executing = false;
-            panel.result = answer;
-            self.workflow_active_step = self.workflow_execution.as_ref().and_then(|result| {
-                crate::views::workflow_page::first_shown_index(result.steps.len(), order)
-            });
-        }
-    }
-
-    /// T019: a failed run reports nothing; both reads of it go together.
-    /// T145: the catch branch resets the executing panel (React's
-    /// `isExecuting: false`).
-    pub fn clear_workflow_results(&mut self) {
-        self.retire_workflow_csv_picker();
-        self.workflow_pending_native_run = None;
-        self.workflow_results.clear();
-        self.workflow_execution = None;
-        for panel in &mut self.workflow_panels {
-            if let crate::views::workflow_page::WorkflowPanel::Run(run) = panel {
-                if run.is_executing {
-                    self.workflow_add_dashboard.forget_panel(&run.id);
-                }
-                run.is_executing = false;
-            }
-        }
     }
 
     /// T019: the execution-result panel's per-row expansion state.

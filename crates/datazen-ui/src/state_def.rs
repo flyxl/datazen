@@ -10,7 +10,6 @@ use crate::views::workflow_page::{
 };
 use crate::views::ConnectionHomeSlotVm;
 use crate::views::HistoryListItem;
-use crate::views::WorkflowExecutionResult;
 use crate::views::{
     InstallWappStep, RunningExecutionCloseRequest, WappFilter, WappPackagePreview,
     WappRemoveRequest, WappSummaryVm,
@@ -22,7 +21,7 @@ use std::cell::Cell;
 
 use datazen_ui_api::{
     ColumnDraft, ColumnFilter, ColumnSort, ConnectionProfile, DesktopAdapter, MemoryWorkspace,
-    ProgressSnapshot, Tabs, UnimplementedAdapter, WorkflowStepResult,
+    ProgressSnapshot, Tabs, UnimplementedAdapter,
 };
 use rune::TextEdit;
 
@@ -549,12 +548,7 @@ crate::state_macros::state_with_defaults! {
         /// Dormant editor documents, keyed by the live workflow panel id.
         pub(crate) workflow_edit_snapshots:
             std::collections::BTreeMap<String, crate::workflow_page_state::WorkflowEditSnapshot>,
-        /// The last workflow run's results.
-        pub workflow_results: Vec<WorkflowStepResult>,
-        /// T019: the same run as the ported execution-result panel's view model
-        /// (the honest projection of `workflow_results`; see
-        /// `WorkflowExecutionResult::from_step_results`).
-        pub workflow_execution: Option<WorkflowExecutionResult>,
+        pub(crate) workflow_run_results: crate::schema_workflows_state::WorkflowRunResults,
         /// T019: the panel's per-step interaction state — step ids whose rows are
         /// expanded, and step ids currently showing the chart view.
         pub workflow_step_expanded: std::collections::BTreeSet<String>,

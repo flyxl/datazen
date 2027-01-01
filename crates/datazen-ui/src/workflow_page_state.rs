@@ -295,8 +295,7 @@ impl AppState {
         self.workflow_active_step = None;
         // React's `clearWorkflowResult()` — the store's slot (the page's other
         // panels keep their own results).
-        self.workflow_results.clear();
-        self.workflow_execution = None;
+        self.workflow_run_results.clear();
     }
 
     /// Each run tab keeps its own input state when another tab is selected.
@@ -744,8 +743,7 @@ impl AppState {
         }
         self.workflow_active_step = None;
         // React's `clearWorkflowResult()` before the run.
-        self.workflow_results.clear();
-        self.workflow_execution = None;
+        self.workflow_run_results.clear();
         if let Some(saved_id) = saved_id {
             self.workflow_add_dashboard.forget_panel(&panel_id);
             let generation = self.next_workflow_generation();

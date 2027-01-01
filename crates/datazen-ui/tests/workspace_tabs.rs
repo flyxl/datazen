@@ -101,7 +101,7 @@ fn the_widget_and_workflow_forms_save_through_the_host() {
         "the host ran the workflow"
     );
     assert_eq!(
-        runtime.state.workflow_results,
+        runtime.state.latest_workflow_summaries(),
         vec![datazen_ui_api::WorkflowStepResult {
             step: "SELECT count(*) FROM users".to_owned(),
             ok: true,
@@ -256,7 +256,7 @@ fn workflow_run_results_separate_failures_from_successes() {
     assert!(runtime.find("workflow-step-compare structures").is_some());
     assert!(runtime.find("workflow-step-detail").is_some());
     assert!(runtime.find("workflow-execution-result").is_none());
-    let results = &runtime.state.workflow_results;
+    let results = runtime.state.latest_workflow_summaries();
     assert_eq!(results[0].summary, "ok: 12 rows");
     assert_eq!(results[1].summary, "the replica refused the plan");
 }

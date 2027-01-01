@@ -1,4 +1,6 @@
 //! Workflow list, panel identity and conversions used by the page and the workspace state.
+use std::sync::Arc;
+
 use crate::views::workflow::step_result_utils::WorkflowExecutionResult;
 use crate::views::workflow::workflow_form::{
     connection_allows_multi_db, WorkflowConnectionOption, WorkflowDraft, WorkflowStepDraft,
@@ -90,7 +92,7 @@ pub struct WorkflowRunPanel {
     pub workflow_name: String,
     /// `new Date().toISOString()` at open time — the tab label's clock read.
     pub started_at: String,
-    pub result: Option<WorkflowExecutionResult>,
+    pub result: Option<Arc<WorkflowExecutionResult>>,
     pub is_executing: bool,
     pub variables: Vec<(WorkflowVariableItem, TextEdit)>,
 }
@@ -139,7 +141,7 @@ impl WorkflowPanel {
 
     pub fn execution_result(&self) -> Option<&WorkflowExecutionResult> {
         match self {
-            Self::Run(run) => run.result.as_ref(),
+            Self::Run(run) => run.result.as_deref(),
             Self::History(history) => Some(&history.result),
             Self::Edit(_) | Self::AiCreate { .. } => None,
         }

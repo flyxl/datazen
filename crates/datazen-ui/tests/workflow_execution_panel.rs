@@ -822,7 +822,7 @@ fn the_workflows_page_shows_only_the_active_failed_step() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     rt.frame(1.0);
-    assert!(rt.state.workflow_execution.is_some(), "the run filled the VM");
+    assert!(rt.state.latest_workflow_report().is_some(), "the run filled the VM");
 
     let nodes = rt.elements();
     let label = |key: &str| {
@@ -850,7 +850,7 @@ fn closing_the_run_panel_clears_the_panel_state() {
     rt.state.execute_active_workflow();
     rt.state.toggle_workflow_step_expanded("apply plan");
     assert!(rt.state.workflow_step_expanded.contains("apply plan"));
-    assert!(rt.state.workflow_execution.is_some());
+    assert!(rt.state.latest_workflow_report().is_some());
     let active = rt
         .state
         .workflow_active_panel
@@ -858,7 +858,7 @@ fn closing_the_run_panel_clears_the_panel_state() {
         .expect("the run panel is open");
     rt.state.close_workflow_panel(&active);
     assert!(rt.state.workflow_panels.is_empty());
-    assert!(rt.state.workflow_execution.is_some(), "the store slot survives");
+    assert!(rt.state.latest_workflow_report().is_some(), "the store slot survives");
     assert!(rt.state.workflow_step_expanded.is_empty());
     assert!(rt.state.workflow_step_chart.is_empty());
 }

@@ -36,7 +36,7 @@ fn the_panel_guards_narrow_the_union_and_the_result_read() {
         workflow_id: "etl".to_owned(),
         workflow_name: "nightly-etl".to_owned(),
         started_at: "2026-01-02T10:30:00Z".to_owned(),
-        result: Some(result()),
+        result: Some(result().into()),
         is_executing: false,
         variables: Vec::new(),
     });

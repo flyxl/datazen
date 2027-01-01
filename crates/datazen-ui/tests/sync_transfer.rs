@@ -44,15 +44,15 @@ use rune::{Env, Runtime};
             runtime.state.workflow_loading.is_some(),
             "the engine job is in flight"
         );
-        assert!(runtime.state.workflow_results.is_empty(), "no results yet");
+        assert!(runtime.state.latest_workflow_summaries().is_empty(), "no results yet");
 
         runtime.settle_all();
         runtime.frame(0.0);
         runtime.frame(0.0);
         assert!(runtime.state.workflow_loading.is_none(), "the delivery landed");
-        assert_eq!(runtime.state.workflow_results.len(), 1, "the step report is up");
-        assert_eq!(runtime.state.workflow_results[0].step, "SELECT 1");
-        assert!(runtime.state.workflow_results[0].ok);
+        assert_eq!(runtime.state.latest_workflow_summaries().len(), 1, "the step report is up");
+        assert_eq!(runtime.state.latest_workflow_summaries()[0].step, "SELECT 1");
+        assert!(runtime.state.latest_workflow_summaries()[0].ok);
     }
 
     #[test]

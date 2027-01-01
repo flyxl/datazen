@@ -496,19 +496,19 @@ fn the_compact_variant_boxes_in_p3_and_gates_its_save() {
         .expect("the registry saved the draft");
     assert_eq!(saved.steps, vec!["step1".to_owned()]);
 
-    // The compact Cancel routes through the real slot wiring too.
-    rt.state
-        .workflow_results
-        .push(datazen_ui_api::WorkflowStepResult {
-            step: "SELECT 1".to_owned(),
-            ok: true,
-            summary: "ok".to_owned(),
-        });
+    // Seed the last result through a real demo run, then Cancel the edit.
+    rt.state.fetch_workflow_list();
+    let workflow = rt.state.workflow_list[0].clone();
+    rt.state.select_workflow_list_item(&workflow);
+    rt.state.execute_active_workflow();
+    assert!(!rt.state.latest_workflow_summaries().is_empty());
+    rt.state.open_workflow_edit_panel(None);
+    assert!(!rt.state.latest_workflow_summaries().is_empty());
     rt.settle_all();
     rt.frame(0.0);
     click(&mut rt, "workflow-form-cancel");
     assert!(
-        rt.state.workflow_results.is_empty(),
+        rt.state.latest_workflow_summaries().is_empty(),
         "on_cancel ran close_workflow_editor over the real state"
     );
 
