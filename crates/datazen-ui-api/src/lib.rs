@@ -129,7 +129,6 @@ mod data_sync_bars;
 mod data_sync_run_state;
 mod data_table_bits;
 mod database_types;
-mod diff_detail;
 mod dismiss_prefs;
 mod driver_capabilities;
 mod epoch_time;
@@ -307,13 +306,7 @@ pub use connection_views::{
     NodeContextMenuPayload, ObjectKind, TableContextInput, TableSqlActionKind,
 };
 pub use context_items::{split_context_items, ContextItem, ContextKind, SplitContextItems};
-pub use diff_detail::{
-    cell_view, clear_all_op, diff_rows, footer_visible, format_cell, is_changed, is_empty_state,
-    key_label, max_cols, next_disabled, operation_allowed, operation_badge_class, page_count,
-    page_rows, prev_disabled, row_key_string, row_selectable, safe_page, select_all_op,
-    server_paged, toggle_row, CellView, DataSyncOperation, DataSyncRowChange, DataSyncTableResult,
-    SyncOptions, DIFF_DETAIL_DOM_GAP, PAGE_SIZE,
-};
+pub use native_data_sync::{DataSyncOperation, DataSyncRowChange, PAGE_SIZE};
 pub use epoch_time::iso_from_epoch_ms;
 pub use mcp_types::{
     mcp_qualified_name, McpHttpResponse, WebMcpConnectedServer, WebMcpServerConfig, WebMcpToolInfo,

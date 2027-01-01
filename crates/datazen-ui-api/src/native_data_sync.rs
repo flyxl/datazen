@@ -1,13 +1,37 @@
 //! Window-local Data Sync review. Row IDs refer to immutable host-owned changes.
 
-pub use crate::DataSyncOperation as Operation;
-
 use std::collections::BTreeMap;
+
+use serde_json::Value;
 
 use crate::{
     native_migration_profiles::SyncOptions, native_transfer::TransferEndpoint,
-    native_transfer_scope::SourceSelection, DataSyncRowChange,
+    native_transfer_scope::SourceSelection,
 };
+
+// The real native review's operation and row contracts; the old root paths
+// remain available to Host and shared Rune consumers.
+wire_enum! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DataSyncOperation {
+        Insert => "INSERT",
+        Update => "UPDATE",
+        Delete => "DELETE",
+        Unchanged => "UNCHANGED",
+    }
+}
+
+pub use DataSyncOperation as Operation;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DataSyncRowChange {
+    pub operation: DataSyncOperation,
+    pub key: Vec<Value>,
+    pub source_row: Option<Vec<Option<Value>>>,
+    pub target_row: Option<Vec<Option<Value>>>,
+    pub changed_columns: Vec<String>,
+    pub selected: bool,
+}
 
 pub const PAGE_SIZE: usize = 500;
 
@@ -143,3 +167,6 @@ pub struct ApplyJobReceipt {
     pub committed: u64,
     pub cancel_requested: bool,
 }
+
+#[cfg(test)]
+mod tests;
