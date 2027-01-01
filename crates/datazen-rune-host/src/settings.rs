@@ -147,7 +147,7 @@ impl FileSettingsRepository {
     /// settings), the parsed file otherwise. A file that exists but does not
     /// parse is an error — never silently replaced.
     fn document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
-        self.read_document(true)
+        self.startup_document().map(|(document, _)| document)
     }
 
     /// Read the authoritative flat app setting while the writer is idle.
@@ -159,23 +159,35 @@ impl FileSettingsRepository {
     }
 
     pub(crate) fn strict_document(&self) -> Result<serde_json::Value, SettingsRepositoryError> {
-        self.read_document(false)
+        self.read_document(false).map(|(document, _)| document)
+    }
+
+    /// One boot snapshot supplies both settings display and consumers that
+    /// require the strict reader's acceptance. An existing blank file is
+    /// still accepted only by the ordinary reader; missing defaults to an
+    /// empty object for both routes.
+    pub(crate) fn startup_document(
+        &self,
+    ) -> Result<(serde_json::Value, bool), SettingsRepositoryError> {
+        self.read_document(true)
     }
 
     fn read_document(
         &self,
         allow_blank: bool,
-    ) -> Result<serde_json::Value, SettingsRepositoryError> {
+    ) -> Result<(serde_json::Value, bool), SettingsRepositoryError> {
         match std::fs::read_to_string(&self.path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((serde_json::json!({}), true)),
             Err(error) => Err(Self::io_error(error)),
-            Ok(text) if allow_blank && text.trim().is_empty() => Ok(serde_json::json!({})),
-            Ok(text) => serde_json::from_str(&text).map_err(|error| {
-                SettingsRepositoryError::BackendUnavailable(format!(
-                    "parse {}: {error}",
-                    self.path.display()
-                ))
-            }),
+            Ok(text) if allow_blank && text.trim().is_empty() => Ok((serde_json::json!({}), false)),
+            Ok(text) => serde_json::from_str(&text)
+                .map(|document| (document, true))
+                .map_err(|error| {
+                    SettingsRepositoryError::BackendUnavailable(format!(
+                        "parse {}: {error}",
+                        self.path.display()
+                    ))
+                }),
         }
     }
 

@@ -72,3 +72,6 @@ impl LiveAdapter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

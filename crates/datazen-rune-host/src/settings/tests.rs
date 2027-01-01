@@ -193,3 +193,68 @@ fn a_corrupt_file_refuses_to_read() {
         "the failure carries a sentence"
     );
 }
+
+#[test]
+fn startup_document_preserves_the_former_strict_and_ordinary_read_boundaries() {
+    use serde_json::Value;
+
+    fn previous(path: &Path, allow_blank: bool) -> Result<Value, String> {
+        let read = match std::fs::read_to_string(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({})),
+            Err(error) => SettingsRepositoryError::BackendUnavailable(error.to_string()),
+            Ok(text) if allow_blank && text.trim().is_empty() => return Ok(serde_json::json!({})),
+            Ok(text) => return serde_json::from_str(&text)
+                .map_err(|error| SettingsRepositoryError::BackendUnavailable(format!("parse {}: {error}", path.display())).to_string()),
+        };
+        Err(read.to_string())
+    }
+
+    fn equivalent(path: &Path) {
+        let repo = FileSettingsRepository::open(path);
+        let prior_normal = previous(path, true);
+        let prior_strict = previous(path, false);
+        let current = repo.startup_document().map_err(|error| error.to_string());
+        assert_eq!(repo.document().map_err(|error| error.to_string()), prior_normal);
+        assert_eq!(repo.strict_document().map_err(|error| error.to_string()), prior_strict);
+        match (current, prior_normal) {
+            (Ok((document, strict)), Ok(expected)) => {
+                assert_eq!(document, expected);
+                assert_eq!(strict, prior_strict.is_ok());
+            }
+            (Err(actual), Err(expected)) => assert_eq!(actual, expected),
+            other => panic!("the startup snapshot changes file admission: {other:?}"),
+        }
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("settings.json");
+    equivalent(&path); // Absent means default settings for both use cases.
+    for bytes in [
+        &b""[..],
+        b"  \r\n\t",
+        "\u{2003}".as_bytes(),
+        b"null",
+        b"[1, 2]",
+        b"{",
+        b"{\"enableFkPrediction\":\"true\"}",
+        b"{\"enableFkPrediction\":true,\"unknown\":{\"n\":9007199254740993,\"empty\":[]}}",
+        b"{\"future\":2, \"future\":3}",
+        &[0xff, 0xfe],
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        equivalent(&path);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&path, b"{}").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        equivalent(&path); // Actual denial unprivileged, equivalent read as root.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    equivalent(&path); // Deterministic non-NotFound I/O error, even as root.
+}

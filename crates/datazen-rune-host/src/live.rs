@@ -1578,15 +1578,16 @@ impl LiveAdapter {
         let service = Arc::new(ConnectionService::new(Arc::clone(&repository)));
         // N8: the settings use case over the settings file, with the
         // document cached for memory-speed reads.
-        let settings_repository = Arc::new(crate::settings::FileSettingsRepository::open(
+        let loaded_settings = crate::settings::FileSettingsRepository::open(
             &crate::settings::settings_path(data_dir),
-        ));
-        let fk_prediction = settings_repository
-            .strict_document()
+        )
+        .startup_document();
+        let fk_prediction = loaded_settings
+            .as_ref()
             .ok()
-            .and_then(|doc| fk_prediction::snapshot(&doc));
-        let settings = datazen::settings::application::SettingsService::new(settings_repository);
-        let loaded_settings = futures_executor::block_on(settings.read_app_settings());
+            .filter(|(_, accepted_strictly)| *accepted_strictly)
+            .and_then(|(document, _)| fk_prediction::snapshot(document));
+        let loaded_settings = loaded_settings.map(|(document, _)| document);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let active_custom_language = loaded_settings
             .as_ref()
@@ -1595,20 +1596,14 @@ impl LiveAdapter {
             .and_then(|code| crate::installed_language_packs::read_messages(data_dir, code).ok())
             .map(Arc::new);
         #[cfg(feature = "native-sql-formatter")]
-        let native_sql_formatter = if loaded_settings
-            .as_ref()
-            .is_ok_and(serde_json::Value::is_object)
-        {
-            live_sql_format::LiveSqlFormatter::launch()
-        } else {
-            // Don't expose a formatter built on synthetic defaults after a
-            // failed authoritative settings read. Normal host UI can still load.
-            None
-        };
-        #[cfg(feature = "native-sql-formatter")]
-        let workflow_format_settings_valid = loaded_settings
+        let format_settings_valid = loaded_settings
             .as_ref()
             .is_ok_and(serde_json::Value::is_object);
+        #[cfg(feature = "native-sql-formatter")]
+        // Don't start a formatter from the fallback for unreadable settings.
+        let native_sql_formatter = format_settings_valid
+            .then(live_sql_format::LiveSqlFormatter::launch)
+            .flatten();
         let settings_document = Arc::new(Mutex::new(
             loaded_settings.unwrap_or_else(|_| serde_json::json!({})),
         ));
@@ -1616,7 +1611,7 @@ impl LiveAdapter {
         #[cfg(feature = "native-sql-formatter")]
         let workflow_format = file_repository
             .clone()
-            .filter(|_| workflow_format_settings_valid)
+            .filter(|_| format_settings_valid)
             .and_then(|repository| {
                 crate::native_sql_format::workflow_port::WorkflowFormatPort::launch(
                     repository,
