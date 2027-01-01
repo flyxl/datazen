@@ -91,7 +91,6 @@ mod tools_sync;
 mod wapps;
 mod workflow;
 pub(crate) use workflow::command_sql_input;
-pub(crate) use workflow::native_command_catalog;
 pub(crate) use workflow::native_edit_step;
 pub(crate) mod workspace;
 

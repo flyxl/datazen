@@ -13,7 +13,8 @@
 use std::collections::BTreeMap;
 
 use rune::{Cx, El, Env, Runtime, TextEdit};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+use datazen_ui_api::{CommandAccessLevel, CommandCategory};
 
 use datazen_ui::i18n::t;
 use datazen_ui::views::{
@@ -159,12 +160,27 @@ fn command_def(
         name: name.to_owned(),
         description: Some("检查连接是否可用".to_owned()),
         input_schema: json!({}),
-        metadata: WorkflowCommandMetadata {
-            category: None,
-            risk: None,
-            workflow,
-            deprecated,
-        },
+        output_schema: None,
+        permissions: Vec::new(),
+        metadata: metadata(CommandCategory::Query, None, workflow, deprecated),
+    }
+}
+
+fn metadata(
+    category: CommandCategory,
+    risk: Option<CommandAccessLevel>,
+    workflow: bool,
+    deprecated: bool,
+) -> WorkflowCommandMetadata {
+    WorkflowCommandMetadata {
+        category,
+        risk,
+        workflow,
+        ui: true,
+        deprecated,
+        replaced_by: None,
+        requires_connection: true,
+        save_dialog: None,
     }
 }
 
@@ -184,12 +200,14 @@ fn ping_definition() -> WorkflowCommandDefinition {
             },
             "required": ["sql"],
         }),
-        metadata: WorkflowCommandMetadata {
-            category: None,
-            risk: Some("highRisk".to_owned()),
-            workflow: true,
-            deprecated: false,
-        },
+        output_schema: None,
+        permissions: Vec::new(),
+        metadata: metadata(
+            CommandCategory::Observe,
+            Some(CommandAccessLevel::HighRisk),
+            true,
+            false,
+        ),
     }
 }
 
@@ -203,7 +221,7 @@ fn command_state() -> AppState {
     *state.workflow_draft_mut() = draft;
     state.workflow_form_commands.insert(
         "c1".to_owned(),
-        vec![ping_definition(), command_def("drop", "Drop", true, true)],
+        vec![ping_definition(), command_def("drop", "Drop", true, true)].into(),
     );
     state
 }
@@ -887,26 +905,23 @@ fn the_exported_rules_pin_react_semantics() {
         name: "Backup".to_owned(),
         description: None,
         input_schema: json!({}),
-        metadata: WorkflowCommandMetadata {
-            category: Some("维护".to_owned()),
-            risk: None,
-            workflow: true,
-            deprecated: true,
-        },
+        output_schema: None,
+        permissions: Vec::new(),
+        metadata: metadata(CommandCategory::Admin, None, true, true),
     };
-    assert_eq!(command_option_label(&backup), "Backup · 维护 (deprecated)");
+    assert_eq!(command_option_label(&backup), "Backup · admin (deprecated)");
     let defs = vec![
         ping_definition(),
         command_def("internal", "Internal", false, false),
         backup,
     ];
     assert_eq!(
-        workflow_definitions(&defs, None).len(),
+        workflow_definitions(&defs, None).count(),
         1,
         "workflow !== false, and not deprecated"
     );
     assert_eq!(
-        workflow_definitions(&defs, Some("backup")).len(),
+        workflow_definitions(&defs, Some("backup")).count(),
         2,
         "a deprecated command stays while it is the chosen one"
     );

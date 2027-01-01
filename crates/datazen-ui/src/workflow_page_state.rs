@@ -8,7 +8,7 @@
 //! The view halves read these through `AppState` directly; the React → Rune
 //! state mapping is the table in `workflow_page.rs`'s module docs.
 
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 use crate::i18n::t;
 use crate::state_def::AppState;
@@ -142,23 +142,30 @@ impl AppState {
     }
 
     fn replace_workflow_connection_options(&mut self, options: Vec<WorkflowConnectionOption>) {
-        self.workflow_form_connections = options;
-        self.workflow_form_commands.clear();
-        self.workflow_form_commands_loading.clear();
-        let mut definitions_by_driver = std::collections::BTreeMap::new();
-        for connection in &self.workflow_form_connections {
-            let definitions = definitions_by_driver
-                .entry(connection.database_type.clone())
-                .or_insert_with(|| {
+        let mut by_driver = std::collections::BTreeMap::new();
+        self.workflow_form_commands = options
+            .iter()
+            .map(|connection| {
+                let driver = connection.database_type.as_str();
+                let catalog = by_driver.entry(driver).or_insert_with(|| {
                     self.desktop
-                        .workflow_driver_command_definitions(&connection.database_type)
-                        .map(crate::views::native_command_catalog::from_driver_catalog)
+                        .workflow_driver_command_definitions(driver)
                         .unwrap_or_default()
-                })
-                .clone();
-            self.workflow_form_commands
-                .insert(connection.id.clone(), definitions);
-        }
+                        .into()
+                });
+                (connection.id.clone(), Rc::clone(catalog))
+            })
+            .collect();
+        self.workflow_form_connections = options;
+    }
+
+    pub(crate) fn workflow_command_definitions(
+        &self,
+        connection_id: &str,
+    ) -> &[datazen_ui_api::DriverCommandDefinition] {
+        self.workflow_form_commands
+            .get(connection_id)
+            .map_or(&[], |catalog| catalog.as_ref())
     }
 
     /// React's `handleReload` press: `workflowReload()` (the host's dir

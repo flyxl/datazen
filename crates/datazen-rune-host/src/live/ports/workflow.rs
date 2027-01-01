@@ -1,5 +1,55 @@
 use super::*;
 
+/// Move the registry DTO into the UI's existing typed contract. The driver
+/// and presentation crates are independent; their public JSON encodings
+/// remain unchanged and are not a transport inside this process.
+fn workflow_command_definition(
+    definition: datazen_driver_api::DriverCommandDefinition,
+) -> datazen_ui_api::DriverCommandDefinition {
+    use datazen_driver_api::{CommandAccessLevel as Risk, CommandCategory as Kind};
+    use datazen_ui_api::{
+        CommandAccessLevel, CommandCategory, DriverCommandDefinition, DriverCommandMetadata,
+        DriverSaveDialogSpec,
+    };
+    let metadata = definition.metadata;
+    DriverCommandDefinition {
+        id: definition.id,
+        name: definition.name,
+        description: definition.description,
+        input_schema: definition.input_schema,
+        output_schema: definition.output_schema,
+        permissions: definition.permissions,
+        metadata: DriverCommandMetadata {
+            category: match metadata.category {
+                Kind::Query => CommandCategory::Query,
+                Kind::Mutate => CommandCategory::Mutate,
+                Kind::Admin => CommandCategory::Admin,
+                Kind::Observe => CommandCategory::Observe,
+                Kind::PubSub => CommandCategory::PubSub,
+                Kind::Stream => CommandCategory::Stream,
+                Kind::Io => CommandCategory::Io,
+            },
+            risk: metadata.risk.map(|risk| match risk {
+                Risk::Read => CommandAccessLevel::Read,
+                Risk::Write => CommandAccessLevel::Write,
+                Risk::HighRisk => CommandAccessLevel::HighRisk,
+            }),
+            workflow: metadata.workflow,
+            ui: metadata.ui,
+            deprecated: metadata.deprecated,
+            replaced_by: metadata.replaced_by,
+            requires_connection: metadata.requires_connection,
+            save_dialog: metadata.save_dialog.map(|dialog| DriverSaveDialogSpec {
+                file_name_field: dialog.file_name_field,
+                data_base64_field: dialog.data_base64_field,
+                filter_name: dialog.filter_name,
+                extensions: dialog.extensions,
+                result_path_field: dialog.result_path_field,
+            }),
+        },
+    }
+}
+
 impl datazen_ui_api::ports::WorkflowPort for LiveAdapter {
     fn workflow_driver_command_definitions(
         &self,
@@ -10,12 +60,12 @@ impl datazen_ui_api::ports::WorkflowPort for LiveAdapter {
             .sync_runtime
             .block_on(self.registry.get(&driver_type))
             .ok_or_else(|| format!("Driver '{driver_type}' is unavailable."))?;
-        let definitions =
-            datazen::execution::application::command_policy::discovery_definitions(driver.as_ref());
-        let wire = serde_json::to_value(definitions)
-            .map_err(|_| "Driver command definitions are unavailable.".to_owned())?;
-        serde_json::from_value(wire)
-            .map_err(|_| "Driver command definitions use an unsupported contract.".to_owned())
+        Ok(datazen::execution::application::command_policy::discovery_definitions(
+            driver.as_ref(),
+        )
+        .into_iter()
+        .map(workflow_command_definition)
+        .collect())
     }
 
     fn supports_workflow_csv(&self) -> bool {
@@ -204,3 +254,6 @@ impl datazen_ui_api::ports::WorkflowPort for LiveAdapter {
             })
     }
 }
+
+#[cfg(test)]
+mod tests;

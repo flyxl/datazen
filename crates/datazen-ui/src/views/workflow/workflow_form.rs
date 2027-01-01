@@ -167,10 +167,8 @@ pub struct WorkflowFormSlots<S: 'static> {
     /// The same map's read side: the render seeds each text area from the
     /// entry it finds (the build only holds `&S`).
     pub input_edits_read: fn(&S) -> &BTreeMap<String, TextEdit>,
-    /// React's `commandsByConnection` / `loadingCommands` (the loaded
-    /// command lists — the loader itself is a host-side seam).
-    pub commands: fn(&S) -> &BTreeMap<String, Vec<WorkflowCommandDefinition>>,
-    pub commands_loading: fn(&S) -> &BTreeSet<String>,
+    /// Borrow the current catalog for the connection, without copying schemas.
+    pub commands: for<'a> fn(&'a S, &str) -> &'a [WorkflowCommandDefinition],
     /// React's `databasesByConn` / `loadingDatabases`.
     pub databases: fn(&S) -> &BTreeMap<String, Vec<String>>,
     pub databases_loading: fn(&S) -> &BTreeSet<String>,

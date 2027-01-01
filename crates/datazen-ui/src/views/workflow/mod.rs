@@ -39,7 +39,6 @@ pub mod step_result_utils;
 // form, the history list and the action bar as its production consumer (the
 // section swap in `views/workspace.rs` routes here).
 pub(crate) mod command_sql_input;
-pub(crate) mod native_command_catalog;
 pub(crate) mod native_edit_step;
 pub(crate) mod page_model;
 pub(crate) mod query_format;

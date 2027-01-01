@@ -429,7 +429,7 @@ fn step_card<S: 'static>(
 
         // database select, `flex-1` (multi-db connections only).
         if needs_database && !form.native_create {
-            let databases = slots.database_names(s, &conn_id);
+            let databases = slots.database_names(s, conn_id);
             if !databases.is_empty() {
                 let empty = if draft.database.is_some() {
                     t("workflows.form.databaseInherit")
@@ -459,7 +459,7 @@ fn step_card<S: 'static>(
                     .build(k, layer)
                     .grow(1.0),
                 );
-            } else if (slots.databases_loading)(s).contains(&conn_id) {
+            } else if (slots.databases_loading)(s).contains(conn_id) {
                 head = head.child(
                     k.muted_text(
                         t("workflows.form.databaseLoading").to_owned(),

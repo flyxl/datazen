@@ -526,12 +526,9 @@ crate::state_macros::state_with_defaults! {
         /// the page's `savedConnections`), filled by the page's
         /// `reload_workflow_connections` (T145) and the form's probes.
         pub workflow_form_connections: Vec<WorkflowConnectionOption>,
-        /// T070: the loaded command definitions per connection (React's
-        /// `commandsByConnection` — the loader itself is a host-side seam).
-        pub workflow_form_commands: std::collections::BTreeMap<String, Vec<WorkflowCommandDefinition>>,
-        /// T070: the connections whose command list is in flight (React's
-        /// `loadingCommands`).
-        pub workflow_form_commands_loading: std::collections::BTreeSet<String>,
+        /// Connection handles to immutable, shared driver command catalogs.
+        pub workflow_form_commands:
+            std::collections::BTreeMap<String, std::rc::Rc<[WorkflowCommandDefinition]>>,
         /// T070: the loaded database lists per multi-db connection (React's
         /// `databasesByConn`; the `listDatabasesDedicated` loader is T467's).
         pub workflow_form_databases: std::collections::BTreeMap<String, Vec<String>>,

@@ -640,8 +640,7 @@ impl AppState {
             set_open: |s: &mut AppState, which| s.workflow_form_open = which,
             input_edits: |s: &mut AppState| &mut s.workflow_form_input_edits,
             input_edits_read: |s: &AppState| &s.workflow_form_input_edits,
-            commands: |s: &AppState| &s.workflow_form_commands,
-            commands_loading: |s: &AppState| &s.workflow_form_commands_loading,
+            commands: AppState::workflow_command_definitions,
             databases: |s: &AppState| &s.workflow_form_databases,
             databases_loading: |s: &AppState| &s.workflow_form_databases_loading,
         }

@@ -5,19 +5,6 @@ use crate::ui::typography::KitText;
 use rune_kit::TextArea;
 use serde_json::Value;
 
-fn definitions<'a, S: 'static>(
-    slots: WorkflowFormSlots<S>,
-    s: &'a S,
-    connection: &str,
-    chosen: Option<&str>,
-) -> Vec<&'a WorkflowCommandDefinition> {
-    let all = (slots.commands)(s)
-        .get(connection)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    workflow_definitions(all, chosen)
-}
-
 pub(super) fn command_fields<S: 'static>(
     card: El,
     slots: WorkflowFormSlots<S>,
@@ -33,19 +20,16 @@ pub(super) fn command_fields<S: 'static>(
     };
     let key = format!("workflow-form-step-{i}-command");
     let conn_id = effective_connection(draft, step);
-    let available = definitions(slots, s, &conn_id, step.command.as_deref());
+    let available = workflow_definitions((slots.commands)(s, conn_id), step.command.as_deref());
     let definition = available
-        .iter()
-        .copied()
+        .clone()
         .find(|d| Some(d.id.as_str()) == step.command.as_deref());
-    let empty = if (slots.commands_loading)(s).contains(&conn_id) {
-        "Loading commands…"
-    } else if conn_id.is_empty() {
+    let empty = if conn_id.is_empty() {
         "Select a connection first"
     } else {
         "Select command"
     };
-    let choices = available.iter().map(|d| (&d.id, command_option_label(d)));
+    let choices = available.map(|d| (&d.id, command_option_label(d)));
     let mut select_col = col().gap(4.0).child(muted_label(k, "Command"));
     select_col = select_col.child(
         Select::with_choices(&key, empty, choices, step.command.as_deref())
@@ -60,9 +44,11 @@ pub(super) fn command_fields<S: 'static>(
                     let draft = (slots.draft)(s);
                     if let Some(step) = draft.steps.get(i) {
                         let connection = effective_connection(draft, step);
-                        let chosen = definitions(slots, s, &connection, step.command.as_deref())
-                            .into_iter()
-                            .find(|d| d.id == value);
+                        let chosen = workflow_definitions(
+                            (slots.commands)(s, connection),
+                            step.command.as_deref(),
+                        )
+                        .find(|d| d.id == value);
                         let input = default_input(chosen);
                         if let Some(step) = (slots.draft_mut)(s).steps.get_mut(i) {
                             step.command = (!value.is_empty()).then(|| value.to_owned());
@@ -82,8 +68,7 @@ pub(super) fn command_fields<S: 'static>(
             let risk = definition
                 .metadata
                 .risk
-                .as_deref()
-                .map(|r| format!(" · {r}"))
+                .map(|r| format!(" · {}", r.as_str()))
                 .unwrap_or_default();
             select_col = select_col.child(
                 k.muted_text(format!("{description}{risk}"), hint_style(k))

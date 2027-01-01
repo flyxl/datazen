@@ -195,29 +195,10 @@ pub struct WorkflowConnectionOption {
     pub database: Option<String>,
 }
 
-/// The slice of `DriverCommandMetadata` the form reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkflowCommandMetadata {
-    pub category: Option<String>,
-    /// `'read' | 'write' | 'highRisk'` when present.
-    pub risk: Option<String>,
-    /// React filters `d.metadata?.workflow !== false`.
-    pub workflow: bool,
-    pub deprecated: bool,
-}
-
-/// The slice of `DriverCommandDefinition` the form consumes. The full
-/// contract lives in `packages/backend-client` (its Rust twin lands with the
-/// commands domain); the form only labels, describes and schema-edits.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WorkflowCommandDefinition {
-    pub id: String,
-    pub name: String,
-    pub description: Option<String>,
-    /// The JSON-schema `inputSchema` object.
-    pub input_schema: Value,
-    pub metadata: WorkflowCommandMetadata,
-}
+pub use datazen_ui_api::{
+    DriverCommandDefinition as WorkflowCommandDefinition,
+    DriverCommandMetadata as WorkflowCommandMetadata,
+};
 
 // ── pure helpers (React's exported/derived rules) ──────────────────────────
 
@@ -241,10 +222,10 @@ pub fn connection_allows_multi_db(conn: Option<&WorkflowConnectionOption>) -> bo
 
 /// `step.connection || draft.connection || ''` — the connection a step acts
 /// through (React's `effectiveConnection`).
-pub fn effective_connection(draft: &WorkflowDraft, step: &WorkflowStepDraft) -> String {
+pub fn effective_connection<'a>(draft: &'a WorkflowDraft, step: &'a WorkflowStepDraft) -> &'a str {
     step.connection
-        .clone()
-        .or_else(|| draft.connection.clone())
+        .as_deref()
+        .or(draft.connection.as_deref())
         .unwrap_or_default()
 }
 
@@ -271,7 +252,7 @@ pub fn multi_db_connections(
             step.kind,
             WorkflowStepKind::Query | WorkflowStepKind::Command
         ) {
-            push(&effective_connection(draft, step));
+            push(effective_connection(draft, step));
         }
     }
     out
@@ -318,18 +299,13 @@ pub fn auto_fill_single_databases(
 
 /// React's `commandOptionLabel`: `name` + ` · category` + ` (deprecated)`.
 pub fn command_option_label(def: &WorkflowCommandDefinition) -> String {
-    let category = def
-        .metadata
-        .category
-        .as_deref()
-        .map(|c| format!(" · {c}"))
-        .unwrap_or_default();
+    let category = def.metadata.category.as_str();
     let deprecated = if def.metadata.deprecated {
         " (deprecated)"
     } else {
         ""
     };
-    format!("{}{category}{deprecated}", def.name)
+    format!("{} · {category}{deprecated}", def.name)
 }
 
 /// One property of the command's input schema (React's `schemaProperties`).
@@ -391,13 +367,11 @@ pub fn default_input(def: Option<&WorkflowCommandDefinition>) -> Map<String, Val
 /// command stays only while it is the chosen one.
 pub fn workflow_definitions<'a>(
     defs: &'a [WorkflowCommandDefinition],
-    chosen: Option<&str>,
-) -> Vec<&'a WorkflowCommandDefinition> {
-    defs.iter()
-        .filter(|d| {
-            d.metadata.workflow && (!d.metadata.deprecated || Some(d.id.as_str()) == chosen)
-        })
-        .collect()
+    chosen: Option<&'a str>,
+) -> impl Iterator<Item = &'a WorkflowCommandDefinition> + Clone {
+    defs.iter().filter(move |d| {
+        d.metadata.workflow && (!d.metadata.deprecated || Some(d.id.as_str()) == chosen)
+    })
 }
 
 /// The command-input value a JSON text area seeds from: a string passes
