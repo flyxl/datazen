@@ -11,7 +11,7 @@ import {
   type ProfileView,
   type SessionView,
 } from '@datazen/backend-client';
-import { waitForRuneQuery } from './rune-execution-events';
+import { waitForRuneExecution } from './rune-execution-events';
 import {
   createConnection,
   loadConnectionRename,
@@ -89,18 +89,6 @@ function readyForQuery(session: SessionView, database: string): boolean {
 
 type RawTableRead = (request: string) => Promise<string>;
 
-async function waitForExecution(client: BackendClient, id: ExecutionView['executionId']) {
-  const deadline = performance.now() + EXECUTION_TIMEOUT_MS;
-  do {
-    const view = await client.getExecution(id);
-    if (view.executionId !== id) throw new Error('Execution identity mismatch.');
-    if (view.state === 'succeeded' || view.state === 'failed' || view.state === 'cancelled')
-      return view;
-    await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  } while (performance.now() < deadline);
-  throw new Error('The server did not confirm a query result within 60 seconds.');
-}
-
 async function* readChunks(client: BackendClient, execution: ExecutionView) {
   for (const artifactId of execution.artifactIds) {
     let count = 1;
@@ -142,7 +130,12 @@ async function readCatalogCommand(
     },
     token,
   );
-  const execution = await waitForExecution(client, receipt.executionId);
+  const execution = await waitForRuneExecution(
+    client,
+    receipt,
+    { connectionId: profile.connectionId, configRevision: profile.configRevision, namespace },
+    EXECUTION_TIMEOUT_MS,
+  );
   if (execution.state !== 'succeeded') throw new Error('The database catalog could not be read.');
   if (execution.resultCompleteness === 'truncated')
     throw new Error('The database catalog was incomplete.');
@@ -340,7 +333,7 @@ export function createRuneDispatch(
         )
         .then((receipt) => ({ receipt, session: current }));
       const { receipt } = await query.submission;
-      const execution = await waitForRuneQuery(client, receipt, current, EXECUTION_TIMEOUT_MS);
+      const execution = await waitForRuneExecution(client, receipt, current, EXECUTION_TIMEOUT_MS);
       if (active !== workspace) throw new Error(STALE_QUERY);
       if (execution.state !== 'succeeded') return { state: execution.state };
       const chunks: Uint8Array[] = [];

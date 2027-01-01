@@ -9,6 +9,7 @@ import {
   type EventEnvelope,
   type ExecutionReceipt,
   type ExecutionView,
+  type NamespaceTarget,
   type SessionHandle,
   type SessionView,
 } from '@datazen/backend-client';
@@ -17,22 +18,58 @@ function terminal(view: ExecutionView): boolean {
   return view.state === 'succeeded' || view.state === 'failed' || view.state === 'cancelled';
 }
 
-function sameHandle(value: SessionHandle | null, scope: SessionView): boolean {
-  return (
-    value?.dbSessionId === scope.handle.dbSessionId &&
-    value.runtimeEpoch === scope.handle.runtimeEpoch
-  );
+function sameHandle(value: SessionHandle | null, handle: SessionHandle): boolean {
+  return value?.dbSessionId === handle.dbSessionId && value.runtimeEpoch === handle.runtimeEpoch;
 }
 
-function matchesView(view: ExecutionView, receipt: ExecutionReceipt, scope: SessionView): boolean {
+function validHandle(handle: SessionHandle | null | undefined): handle is SessionHandle {
+  return !!toId(handle?.dbSessionId) && !!toId(handle?.runtimeEpoch);
+}
+
+type ExecutionScope =
+  | SessionView
+  | (Pick<SessionView, 'connectionId' | 'configRevision'> & {
+      namespace: NamespaceTarget;
+    });
+
+function matchesView(
+  view: ExecutionView,
+  receipt: ExecutionReceipt,
+  scope: ExecutionScope,
+  handle: SessionHandle | null,
+): boolean {
+  const binding = view.runtimeBinding;
+  const provenance = view.provenance;
+  if (
+    view.executionId !== receipt.executionId ||
+    (binding &&
+      (binding.executionId !== receipt.executionId ||
+        !validHandle(binding.handle) ||
+        (handle && !sameHandle(binding.handle, handle)))) ||
+    (provenance &&
+      (provenance.connectionId !== scope.connectionId ||
+        String(provenance.configRevision) !== String(scope.configRevision)))
+  )
+    return false;
+  if ('handle' in scope) return true;
+
+  // An explicit-target catalog execution has no editor lease in its receipt.
+  // The authorized exact GET must prove the target even after its short-lived
+  // physical binding has been closed.
+  const target = provenance?.requestedTarget;
+  const actual = target?.namespace;
+  const wanted = scope.namespace;
   return (
-    view.executionId === receipt.executionId &&
-    (!view.runtimeBinding ||
-      (view.runtimeBinding.executionId === receipt.executionId &&
-        sameHandle(view.runtimeBinding.handle, scope))) &&
-    (!view.provenance ||
-      (view.provenance.connectionId === scope.connectionId &&
-        String(view.provenance.configRevision) === String(scope.configRevision)))
+    !!target &&
+    !!actual &&
+    target.connectionId === scope.connectionId &&
+    target.object === null &&
+    actual.database === wanted.database &&
+    actual.catalog === wanted.catalog &&
+    actual.schema === wanted.schema &&
+    Array.isArray(actual.path) &&
+    actual.path.length === wanted.path.length &&
+    actual.path.every((part, index) => part === wanted.path[index])
   );
 }
 
@@ -56,16 +93,19 @@ async function nextBefore(
 }
 
 /** Wait on the authorized execution stream; snapshots, not events, supply the result. */
-export async function waitForRuneQuery(
+export async function waitForRuneExecution(
   client: BackendClient,
   receipt: ExecutionReceipt,
-  scope: SessionView,
+  scope: ExecutionScope,
   timeoutMs: number,
 ): Promise<ExecutionView> {
   const deadline = performance.now() + timeoutMs;
+  let handle = 'handle' in scope ? scope.handle : null;
+  let contextRevision = 'handle' in scope ? scope.contextRevision : null;
   const readView = async (): Promise<ExecutionView> => {
     const view = await client.getExecution(receipt.executionId);
-    if (!matchesView(view, receipt, scope)) throw new Error('Execution ownership changed.');
+    if (!matchesView(view, receipt, scope, handle)) throw new Error('Execution ownership changed.');
+    handle ??= view.runtimeBinding?.handle ?? null;
     return view;
   };
   let view = await readView();
@@ -102,18 +142,19 @@ export async function waitForRuneQuery(
           retry = true;
           break;
         }
-        if (
-          frame.runtimeEpoch !== scope.handle.runtimeEpoch ||
-          !sameHandle(frame.sessionHandle, scope) ||
-          (frame.executionId != null && frame.executionId !== receipt.executionId) ||
-          (frame.contextRevision != null &&
-            String(frame.contextRevision) !== String(scope.contextRevision))
-        )
-          continue;
+        const candidate = frame.sessionHandle;
         const payload = frame.payload;
         if (
+          !validHandle(candidate) ||
+          frame.runtimeEpoch !== candidate.runtimeEpoch ||
+          (handle && !sameHandle(candidate, handle)) ||
+          (!handle && payload.kind !== 'executionChanged') ||
+          (frame.executionId != null && frame.executionId !== receipt.executionId) ||
+          (contextRevision != null &&
+            frame.contextRevision != null &&
+            String(frame.contextRevision) !== String(contextRevision)) ||
           (payload.kind === 'executionChanged' &&
-            !matchesView(payload.execution, receipt, scope)) ||
+            !matchesView(payload.execution, receipt, scope, candidate)) ||
           (payload.kind === 'resultChunk' && payload.source.executionId !== receipt.executionId)
         )
           continue;
@@ -124,6 +165,11 @@ export async function waitForRuneQuery(
           retry = true;
           break;
         }
+        // A queued target replay may be the first frame before runtimeBinding
+        // exists. Only the accepted execution's proven provenance and sequence
+        // can establish its actual ephemeral handle; later frames cannot rebind it.
+        handle ??= candidate;
+        contextRevision ??= frame.contextRevision;
         attached = true;
         cursor = sequence;
         if (payload.kind === 'executionChanged' && terminal(payload.execution)) {

@@ -59,6 +59,7 @@ function setup(
   });
   const commands: string[] = [];
   const sessions = new Map<string, typeof session>();
+  const targets = new Map<string, unknown>();
   const opens: (typeof session)[] = [];
   const executes: string[] = [];
   const closes: string[] = [];
@@ -137,6 +138,7 @@ function setup(
       }
       const id =
         command === 'list_catalog' && body.call.input.database === 'archive' ? 'archive' : command;
+      if (path === '/executions') targets.set(id, body.target);
       return Response.json({ executionId: id, state: 'queued' }, { status: 202 });
     }
     if (path === '/executions/query/cancel') {
@@ -160,6 +162,15 @@ function setup(
             : 'succeeded',
         artifactIds: [executionId],
         resultCompleteness: 'complete',
+        ...(targets.has(executionId)
+          ? {
+              provenance: {
+                connectionId: profile.connectionId,
+                configRevision: '22',
+                requestedTarget: targets.get(executionId),
+              },
+            }
+          : {}),
       });
     }
     if (path.startsWith('/artifacts/')) {
