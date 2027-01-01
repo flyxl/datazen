@@ -73,7 +73,7 @@ cargo build --release -p datazen-rune-host
 - **结构**：DDL/列/索引/外键四读一作业（E1：结构页与 ER 画布只读缓存，开表/切视图/DDL 应用重取，代次作废）
 - **外键导航**（T5/E3）：出站 FK 从结构缓存按键导航；入站"被引用"清单（`list_inbound_foreign_keys`）经 `InboundRefs` 作业投递（代次+表名双守卫）开引用表带过滤
 - **部件条**（E2）：柱状图只读缓存，进页/保存部件/手动刷新带代次发作业；宿主同步 bars 路径封死
-- **工具**：导出 CSV、备份、两连接间单表同步、结构对比、传输（作业化进度）、值搜索（T4：逐表逐列 `search_table_values`，命中清单定位开表带过滤）
+- **工具**：真实 Data Sync、Schema Diff、Data Transfer 由各自窗口端口调用 Core，SQLite 比较不写库，SQLite 写入通过经确认的数据传输；另有 CSV 导出、备份和值搜索（T4：逐表逐列 `search_table_values`，命中清单定位开表带过滤）
 - **设置**：主题/页大小/最大行数持久化
 - **片段**：增改删经宿主文件存储持久化（T3），内存端口仅作演示回退
 - **收藏**（T6）：保存当前查询/列表/打开/改名/删除，桌面同格式 `.sql` 文件（front-matter 元数据+语句），改名不改文件，删除进 `.trash/`
@@ -92,4 +92,3 @@ cargo build --release -p datazen-rune-host
 - **真机端到端冒烟**（E6 环境差距）：postgres/mysql 的真实服务浏览、编辑和查询仍待补验；Redis 真服务覆盖范围与尚存限制以 Redis E2E 文档为准。
 - **同名表的限定范围读取**：Navigator 按所选数据库和 Schema 打开同名表的只读标签，刷新目录会重新核对并保留仍存在的目标。PostgreSQL 与 MySQL 实例已验证同名表没有串读。普通表保留原有编辑入口。
 - **隧道与 TLS**：macOS 和 Linux 的 Native 网络 SQL 连接可以绑定保存在 `tunnels.json` 中的 SSH、HTTP CONNECT 或 WebSocket 预设。连接表单可将当前 SSH 参数另存为预设，或选择已有预设。设置页可编辑、探测和复制这三种预设，并在确认列出的引用后移除定义。复制使用新 ID，保留加密字段和原预设的绑定。WebSocket 支持 DataZen v1 帧协议与 Raw Binary。中继令牌在磁盘上加密，更改中继地址需重新输入或清除旧令牌。打开目录、测试连接和运行 SQL 时，分别由对应会话或操作持有转发。数据库 TLS 主机名验证仍待接入。
-- **D 系列工具页 UI 接活宿主**（N12 的 `sync_table`/`compare_table` 尚无 UI 接线）：与驱动接入正交，另立任务。
