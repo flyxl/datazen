@@ -201,7 +201,7 @@ async fn mark_restart_candidates_marks_running_jobs_for_verification_without_rep
     );
 }
 
-struct CountingVerifier(Arc<AtomicUsize>);
+struct CountingVerifier(Arc<AtomicUsize>, bool);
 
 #[async_trait::async_trait]
 impl datazen::jobs::domain::recovery::JobRecoveryVerifier for CountingVerifier {
@@ -216,6 +216,11 @@ impl datazen::jobs::domain::recovery::JobRecoveryVerifier for CountingVerifier {
     ) -> Result<datazen::jobs::domain::job::JobRecoveryVerification, PortError> {
         use datazen::jobs::domain::job::{JobRecoveryResult, JobRecoveryVerification};
         self.0.fetch_add(1, Ordering::SeqCst);
+        if self.1 {
+            return Err(PortError::BackendUnavailable(
+                "fixture verifier unavailable".into(),
+            ));
+        }
         Ok(JobRecoveryVerification {
             result: JobRecoveryResult {
                 verdict: JobRecoveryVerdict::RequireManualReview,
@@ -255,7 +260,7 @@ async fn selected_recovery_version_rejects_stale_receipt_before_verifier_and_can
         .unwrap();
     let pending = host.details(&ctx, id.clone()).await.unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
-    let verifier = || Arc::new(CountingVerifier(calls.clone()));
+    let verifier = || Arc::new(CountingVerifier(calls.clone(), false));
     let stale = JobStateVersion::new(pending.state_version.get() + 1);
     assert!(matches!(
         host.verify_recovery_at(&ctx, id.clone(), stale, verifier())
@@ -288,4 +293,54 @@ async fn selected_recovery_version_rejects_stale_receipt_before_verifier_and_can
         Err(PortError::CasConflict { .. })
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn exact_recovery_version_preserves_unavailable_verifier_reason_without_claiming_effects() {
+    let clock = Arc::new(SharedClock::at("2026-01-01T00:00:00Z"));
+    let repo = Arc::new(InMemoryJobRepository::new(clock.clone(), 300));
+    let ctx = ctx();
+    let id = JobId::new("unavailable-recovery");
+    let host = JobHost::new(
+        repo.clone(),
+        Arc::new(Mutex::new(BudgetLedger::new(BudgetConfig::team_default()))),
+        clock,
+    );
+    host.accept(
+        &ctx,
+        definition(id.as_str()),
+        &IdempotencyKey::new(id.as_str()),
+    )
+    .await
+    .unwrap();
+    repo.claim(&ctx, id.clone(), WorkerId::new("interrupted"))
+        .await
+        .unwrap();
+    host.mark_restart_candidates_for_verification(&ctx, Default::default())
+        .await
+        .unwrap();
+    let pending = host.details(&ctx, id.clone()).await.unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let verified = host
+        .verify_recovery_at(
+            &ctx,
+            id.clone(),
+            pending.state_version,
+            Arc::new(CountingVerifier(calls.clone(), true)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let result = verified.recovery.as_ref().unwrap();
+    assert_eq!(result.verdict, JobRecoveryVerdict::RequireManualReview);
+    assert_eq!(
+        result.reason_code.as_deref(),
+        Some("verificationUnavailable")
+    );
+    assert_eq!(result.resume_through, None);
+    assert_eq!(verified.job.effect_outcome, Some(EffectOutcome::Unknown));
+    assert_eq!(verified.job.progress, pending.job.progress);
+    assert_eq!(verified.commit_boundaries, pending.commit_boundaries);
+    assert_eq!(verified.domain_results, pending.domain_results);
+    assert_eq!(host.details(&ctx, id).await.unwrap(), verified);
 }

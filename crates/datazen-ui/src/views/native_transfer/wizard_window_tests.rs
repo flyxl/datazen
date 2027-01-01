@@ -398,7 +398,7 @@ fn sync_delete_requires_explicit_approval_after_cancelling_and_reopening() {
 #[test]
 fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_retires_review() {
     use datazen_ui_api::{
-        native_data_sync::{ApplyJobReceipt, JobRecoveryVerdict, RecoveryEndpoint, Request, Response},
+        native_data_sync::{ApplyJobReceipt, JobRecoveryVerdict, RecoveryEndpoint, RecoveryEvidence, Request, Response},
         AdapterDelivery, JobState,
     };
     let mut s = reviewed_sync(Preview);
@@ -413,6 +413,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
         committed: 9_007_199_254_740_993, cancel_requested: false,
         state_version: Some(9_007_199_254_740_995),
         recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
+        recovery_evidence: None,
     };
     let mut not_executed = receipt.clone();
     not_executed.id = "queued-before-restart".into();
@@ -442,6 +443,7 @@ fn sync_recovery_button_uses_exact_receipt_version_and_selected_namespace_then_r
     let mut verified = receipt.clone();
     verified.state_version = Some(receipt.state_version.unwrap() + 1);
     verified.recovery_verdict = Some(JobRecoveryVerdict::RequireManualReview);
+    verified.recovery_evidence = Some(RecoveryEvidence::ScopeReauthorized);
     rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
         epoch: epoch.wrapping_sub(1), result: Ok(Response::RecoveryVerified(verified.clone())),
     });
@@ -483,6 +485,7 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
         id: "missing-endpoints".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
         committed: 0, cancel_requested: false, state_version: Some(2),
         recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
+        recovery_evidence: None,
     }])));
     let mut rt = mount(s, MINIMUM, false);
     click(&mut rt, "data-sync-verify-recovery-missing-endpoints");
@@ -490,4 +493,46 @@ fn sync_recovery_without_selected_endpoints_never_enqueues_a_request() {
     assert_eq!(rt.state.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
         t("migrationJob.recoverySelectEndpoints"));
     assert!(!rt.state.native_transfer.formal_sync.busy());
+}
+
+#[test]
+fn sync_manual_review_after_verification_unavailable_is_not_reported_as_scope_evidence() {
+    use datazen_ui_api::{
+        native_data_sync::{ApplyJobReceipt, JobRecoveryVerdict, RecoveryEvidence, Request, Response},
+        AdapterDelivery, JobState,
+    };
+    let mut s = reviewed_sync(Preview);
+    let requests = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    s.desktop = Box::new(WindowAdapter { recovery_jobs: Some(requests.clone()) });
+    let mut receipt = ApplyJobReceipt {
+        id: "verification-unavailable".into(), kind: "dataSyncApply".into(), state: JobState::Failed,
+        committed: 0, cancel_requested: false, state_version: Some(8),
+        recovery_verdict: Some(JobRecoveryVerdict::PendingVerification),
+        recovery_evidence: None,
+    };
+    s.deliver_host_job(AdapterDelivery::NativeDataSyncJobsRead(Ok(vec![receipt.clone()])));
+    let mut rt = mount(s, MINIMUM, false);
+    click(&mut rt, "data-sync-verify-recovery-verification-unavailable");
+    let epoch = match requests.borrow().as_slice() {
+        [AdapterJob::NativeDataSync { epoch, request: Request::VerifyRecovery { .. } }] => *epoch,
+        _ => panic!("missing recovery request"),
+    };
+    receipt.state_version = Some(9);
+    receipt.recovery_verdict = Some(JobRecoveryVerdict::RequireManualReview);
+    receipt.recovery_evidence = Some(RecoveryEvidence::Unavailable);
+    rt.state.deliver_host_job(AdapterDelivery::NativeDataSync {
+        epoch, result: Ok(Response::RecoveryVerified(receipt.clone())),
+    });
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state.native_transfer.sync_jobs[0], receipt);
+    assert!(!rt.state.native_transfer.formal_sync.recovery_notice);
+    assert!(rt.state.native_transfer.formal_sync.comparison.is_none());
+    assert!(rt.state.native_transfer.step == Objects);
+    assert!(!has_text(&rt, t("migrationJob.recoveryManualReview")));
+    node(&rt, "data-sync-error-dialog");
+    assert_eq!(
+        rt.state.native_transfer.formal_sync.operation_error.as_ref().unwrap().message,
+        "Data Sync recovery verification is unavailable. Compare current data before applying anything."
+    );
+    assert_eq!(requests.borrow().len(), 1);
 }

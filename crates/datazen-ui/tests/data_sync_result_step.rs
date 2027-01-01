@@ -39,6 +39,7 @@ fn execution(outcome: DataSyncExecutionOutcome, cancelled: bool) -> DataSyncExec
             cancel_requested: true,
             state_version: None,
             recovery_verdict: None,
+            recovery_evidence: None,
         }),
         remaining: None,
     }

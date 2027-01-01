@@ -615,6 +615,20 @@ pub(super) fn terminal_receipt(details: &JobDetails) -> Option<ApplyJobReceipt> 
             Core::RequireManualReview => Ui::RequireManualReview,
         }
     });
+    receipt.recovery_evidence = details
+        .recovery
+        .as_ref()
+        .filter(|recovery| {
+            recovery.verdict == datazen::jobs::job::JobRecoveryVerdict::RequireManualReview
+        })
+        .map(|recovery| {
+            use datazen_ui_api::native_data_sync::RecoveryEvidence;
+            if recovery.reason_code.as_deref() == Some(super::recovery::REAUTHORIZED_REASON) {
+                RecoveryEvidence::ScopeReauthorized
+            } else {
+                RecoveryEvidence::Unavailable
+            }
+        });
     if let Some(counter) = details
         .domain_results
         .iter()
@@ -643,6 +657,7 @@ pub(super) fn job_receipt(job: &datazen::jobs::domain::job::JobView) -> ApplyJob
         cancel_requested: job.cancel_requested,
         state_version: None,
         recovery_verdict: None,
+        recovery_evidence: None,
     }
 }
 

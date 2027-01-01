@@ -452,12 +452,13 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         .iter()
         .find(|rec| rec.id == ui_id.as_str())
         .unwrap();
-    use datazen_ui_api::native_data_sync::JobRecoveryVerdict as UiVerdict;
+    use datazen_ui_api::native_data_sync::{JobRecoveryVerdict as UiVerdict, RecoveryEvidence};
     assert_eq!(receipt.state_version, Some(ui_pending.state_version.get()));
     assert_eq!(
         receipt.recovery_verdict,
         Some(UiVerdict::PendingVerification)
     );
+    assert_eq!(receipt.recovery_evidence, None);
 
     // A real read-only comparison creates a plan before the recovery request.
     assert!(sync.begin_job(AdapterJob::NativeDataSync {
@@ -507,6 +508,10 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         receipt.recovery_verdict,
         Some(UiVerdict::RequireManualReview)
     );
+    assert_eq!(
+        receipt.recovery_evidence,
+        Some(RecoveryEvidence::ScopeReauthorized)
+    );
     assert!(receipt.state_version.unwrap() > ui_pending.state_version.get());
     // Recovery cannot resurrect a review minted before acknowledgement.
     assert!(sync.begin_job(AdapterJob::NativeDataSync {
@@ -536,6 +541,14 @@ async fn restart_recovers_only_authorized_real_sqlite_scope_read_only_without_re
         JobRecoveryVerdict::RequireManualReview
     );
     assert_eq!(Some(verified.state_version.get()), receipt.state_version);
+    let mut unavailable = verified.clone();
+    unavailable.recovery.as_mut().unwrap().reason_code = Some("verificationUnavailable".into());
+    assert_eq!(
+        super::super::apply::terminal_receipt(&unavailable)
+            .unwrap()
+            .recovery_evidence,
+        Some(RecoveryEvidence::Unavailable)
+    );
     let records = reopened
         .list(
             ctx,

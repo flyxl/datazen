@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use datazen_ui_api::{
     native_data_sync::{
         ApplyJobReceipt, ApplyResult, Comparison, JobRecoveryVerdict, MappingInspection, Operation,
-        Page, Preview, RecoveryEndpoint, Request, Response, TableEditorMetadata, TablePair,
-        PAGE_SIZE,
+        Page, Preview, RecoveryEndpoint, RecoveryEvidence, Request, Response, TableEditorMetadata,
+        TablePair, PAGE_SIZE,
     },
     native_transfer_scope::SourceSelection,
     AdapterJob, DataSyncExecutionOutcome,
@@ -787,7 +787,19 @@ impl AppState {
                     ) {
                         native.step = MigrationStep::Objects;
                     }
-                    form.recovery_notice = true;
+                    form.recovery_notice =
+                        job.recovery_evidence == Some(RecoveryEvidence::ScopeReauthorized);
+                    if !form.recovery_notice {
+                        let focus = if native.step == MigrationStep::Objects {
+                            "native-sync-compare"
+                        } else {
+                            "data-sync-next"
+                        };
+                        form.show_error(
+                            "Data Sync recovery verification is unavailable. Compare current data before applying anything.".into(),
+                            focus,
+                        );
+                    }
                 } else {
                     form.show_error(
                         "The Data Sync recovery candidate is unavailable or has changed.".into(),

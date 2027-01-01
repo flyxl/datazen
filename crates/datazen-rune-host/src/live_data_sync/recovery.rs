@@ -34,6 +34,7 @@ const UNAVAILABLE: &str = "The Data Sync recovery candidate is unavailable or ha
 const SCOPE_MISMATCH: &str = "Select the original source and target scopes for Data Sync recovery.";
 const LEGACY_SCOPE: &str =
     "This older Data Sync receipt cannot prove its original database identities. Compare again.";
+pub(super) const REAUTHORIZED_REASON: &str = "syncEffectsRequireFreshComparison";
 
 /// Retain the existing namespace fingerprint for budget admission, and record
 /// a second digest of the driver's credential-free physical identity for
@@ -229,7 +230,7 @@ impl JobRecoveryVerifier for VerifiedEndpoints {
             result: JobRecoveryResult {
                 verdict: JobRecoveryVerdict::RequireManualReview,
                 resume_through: None,
-                reason_code: Some("syncEffectsRequireFreshComparison".into()),
+                reason_code: Some(REAUTHORIZED_REASON.into()),
             },
             confirmed_boundaries: Vec::new(),
             domain_results: Vec::new(),

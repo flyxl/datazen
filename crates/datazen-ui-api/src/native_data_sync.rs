@@ -264,6 +264,14 @@ impl JobRecoveryVerdict {
     }
 }
 
+/// A manual-review verdict may record a fresh endpoint check or a failed
+/// verification. Neither establishes whether the earlier row effects occurred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryEvidence {
+    ScopeReauthorized,
+    Unavailable,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplyJobReceipt {
     pub id: String,
@@ -275,6 +283,7 @@ pub struct ApplyJobReceipt {
     /// alone does not claim a recovery snapshot.
     pub state_version: Option<u64>,
     pub recovery_verdict: Option<JobRecoveryVerdict>,
+    pub recovery_evidence: Option<RecoveryEvidence>,
 }
 
 #[cfg(test)]
