@@ -432,3 +432,84 @@ class DataSyncJourneys:
                 db.execute("SELECT id, payload FROM z_items ORDER BY id").fetchall(),
                 [(1, "a"), (2, "B-old"), (3, "c"), (6, "extra")],
             )
+
+    def test_sqlite_sync_compare_filters_real_renamed_unicode_pair_without_writes(self):
+        """Actual detached Compare list: full-result counters, Unicode search and opaque pair identity."""
+        target = self.root / "sync-compare-filter-target.sqlite"
+        with closing(sqlite3.connect(self.db)) as db:
+            db.executescript("""
+                CREATE TABLE "a_legacy_Σigma" (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO "a_legacy_Σigma" VALUES (1, 'same'), (2, 'inserted');
+                CREATE TABLE b_updates (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO b_updates VALUES (1, 'source');
+                CREATE TABLE c_deletes (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO c_deletes VALUES (1, 'same');
+                CREATE TABLE d_unchanged (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO d_unchanged VALUES (1, 'same');
+                CREATE TABLE e_drift (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO e_drift VALUES (1, 'text');
+            """)
+        with closing(sqlite3.connect(target)) as db:
+            db.executescript("""
+                CREATE TABLE a_MODERN (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO a_MODERN VALUES (1, 'same');
+                CREATE TABLE b_updates (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO b_updates VALUES (1, 'before');
+                CREATE TABLE c_deletes (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO c_deletes VALUES (1, 'same'), (2, 'target only');
+                CREATE TABLE d_unchanged (id INTEGER PRIMARY KEY, payload TEXT);
+                INSERT INTO d_unchanged VALUES (1, 'same');
+                CREATE TABLE e_drift (id INTEGER PRIMARY KEY, payload INTEGER);
+                INSERT INTO e_drift VALUES (1, 42);
+            """)
+        self.sync_wizard_profiles(target)
+        originals = {path: path.read_bytes() for path in (self.db, target)}
+
+        # The genuine catalog returns sorted tables; these are the initial
+        # explicit anchor pair, plus exact-name matches in the same namespace.
+        renamed = "a_legacy_Σigma"
+        tables = [renamed, "b_updates", "c_deletes", "d_unchanged", "e_drift"]
+        actions = [
+            *self.sync_wizard_start(),
+            tap(10.0, "data-sync-next"),
+            tap(18.5, "native-sync-compare"),
+        ]
+        checkpoints = [25.5]
+        for index, name in enumerate(["insert", "update", "delete", "unchanged", "incompatible", "all"]):
+            at = 27.0 + 2.0 * index
+            actions.append(tap(at, f"data-sync-table-filter-{name}"))
+            checkpoints.append(at + 1.2)
+        actions.extend([
+            tap(39.5, "data-sync-table-search"),
+            {"t": 40.2, "type": "ime", "commit": "  ΣIGMA → A_MODERN  "},
+            tap(43.0, "data-sync-table-filter-update"),
+        ])
+        checkpoints.append(42.0)
+        final = self.sync_wizard_replay(actions, until=44.5, checkpoints=checkpoints)
+        frames = [
+            json.loads((self.root / f"tree.{index}.json").read_bytes())
+            for index in range(len(checkpoints))
+        ]
+
+        def shown(tree, expected):
+            names = [name for name in tables if visible(tree, key=f"data-sync-compare-table-{name}")]
+            self.assertEqual(names, expected)
+
+        shown(frames[0], tables)
+        self.expect_rendered(frames[0], key="data-sync-compare-table-a_legacy_Σigma")
+        self.expect_rendered(frames[0], text="a_legacy_Σigma → a_MODERN")
+        for key, value in [
+            ("data-sync-summary-inserts", "+1 inserts"),
+            ("data-sync-summary-updates", "~1 updates"),
+            ("data-sync-summary-deletes", "−1 deletes"),
+        ]:
+            self.expect_rendered(frames[0], key=key, text=value)
+        self.expect_rendered(frames[0], text="1 unchanged tables")
+        self.expect_rendered(frames[0], text="1 incompatible")
+        for frame, expected in zip(frames[1:7], [
+            [renamed], ["b_updates"], ["c_deletes"], ["d_unchanged"], ["e_drift"], tables,
+        ]):
+            shown(frame, expected)
+        shown(frames[7], [renamed])
+        shown(final, [])
+        self.expect_sync_files_unchanged(originals)
