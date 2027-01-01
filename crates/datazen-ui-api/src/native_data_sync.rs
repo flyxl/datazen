@@ -66,19 +66,7 @@ pub fn format_cell(value: Option<&Value>) -> String {
 
 pub const PAGE_SIZE: usize = 500;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TablePair {
-    pub source_table: String,
-    pub target_table: String,
-}
-
-/// The mapping-list verdict. Column metadata belongs to the selected
-/// table's separately requested TableEditorMetadata, not every list row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MappingInspection {
-    pub table: TablePair,
-    pub incompatible_reason: Option<String>,
-}
+pub use datazen_sql::sync::{MappingInspection, TableMappingStatus, TablePair};
 
 /// A user-selected namespace for read-only recovery. Unlike a table
 /// transfer, recovery does not invent or require a selected table.
@@ -118,6 +106,7 @@ pub enum Request {
         source: TransferEndpoint,
         target: TransferEndpoint,
         tables: Vec<TablePair>,
+        include_unmapped: bool,
     },
     InspectTable {
         source: TransferEndpoint,

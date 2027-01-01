@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use datazen_ui_api::{
     native_data_sync::{
         ApplyJobReceipt, ApplyResult, Comparison, MappingInspection, Operation, Page, Preview,
-        Request, Response, TableEditorMetadata, TablePair, PAGE_SIZE,
+        Request, Response, TableEditorMetadata, TableMappingStatus, TablePair, PAGE_SIZE,
     },
     native_transfer_scope::SourceSelection,
     AdapterJob, DataSyncExecutionOutcome,
@@ -21,6 +21,7 @@ mod recovery;
 pub(crate) struct FormalSync {
     pub comparison: Option<Comparison>,
     pub mapping_inspections: Option<Vec<MappingInspection>>,
+    pub(crate) mapping_includes_unmapped: bool,
     pub page: Option<Page>,
     pub preview: Option<Preview>,
     pub result: Option<ApplyResult>,
@@ -199,11 +200,21 @@ impl AppState {
         {
             return;
         }
+        let include_unmapped = self.native_transfer.sync_profile_pairs.is_none();
         let form = &self.native_transfer.formal_sync;
-        if form
-            .mapping_inspections
-            .as_ref()
-            .is_some_and(|mappings| mappings.iter().map(|mapping| &mapping.table).eq(&tables))
+        if form.mapping_includes_unmapped == include_unmapped
+            && form.mapping_inspections.as_ref().is_some_and(|mappings| {
+                mappings
+                    .iter()
+                    .filter(|row| {
+                        !matches!(
+                            row.status,
+                            TableMappingStatus::UnmappedSource | TableMappingStatus::UnmappedTarget
+                        )
+                    })
+                    .map(|mapping| &mapping.table)
+                    .eq(&tables)
+            })
         {
             return;
         }
@@ -216,10 +227,12 @@ impl AppState {
             return;
         };
         self.native_transfer.formal_sync.mapping_inspections = None;
+        self.native_transfer.formal_sync.mapping_includes_unmapped = include_unmapped;
         self.request_formal_sync(Request::InspectMappings {
             source,
             target,
             tables,
+            include_unmapped,
         });
     }
 
@@ -290,8 +303,10 @@ impl AppState {
         // The new comparison still uses the same inspected mapping, including
         // when source validation fails. Move it through the normal reset.
         let mapping_inspections = self.native_transfer.formal_sync.mapping_inspections.take();
+        let mapping_includes_unmapped = self.native_transfer.formal_sync.mapping_includes_unmapped;
         self.reset_formal_sync();
         self.native_transfer.formal_sync.mapping_inspections = mapping_inspections;
+        self.native_transfer.formal_sync.mapping_includes_unmapped = mapping_includes_unmapped;
         let scopes = match scopes {
             Ok(scopes) => scopes,
             Err(error) => {
@@ -627,10 +642,11 @@ impl AppState {
                 form.selected = comparison.default_rows.iter().copied().collect();
                 let mut comparison = comparison;
                 if let Some(inspections) = &form.mapping_inspections {
-                    for inspection in inspections
-                        .iter()
-                        .filter(|row| row.incompatible_reason.is_some())
-                    {
+                    for inspection in inspections.iter().filter(|row| {
+                        row.status == TableMappingStatus::Incompatible
+                            && !row.table.source_table.is_empty()
+                            && !row.table.target_table.is_empty()
+                    }) {
                         if !comparison.incompatible.contains(&inspection.table) {
                             comparison.incompatible.push(inspection.table.clone());
                         }

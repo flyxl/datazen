@@ -3,6 +3,7 @@ use crate::{live::LiveAdapter, store::FileConnectionRepository};
 use datazen_driver_api::ConnectionConfig;
 use datazen_ui_api::ports::TransferPort;
 use datazen_ui_api::{
+    native_data_sync::TableMappingStatus,
     native_transfer::{NativeSqlScope, TransferChoice, TransferEndpoint, TransferSide},
     AdapterDelivery, AdapterJob, DesktopAdapter,
 };
@@ -114,6 +115,18 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
                 .execute(&handle, "CREATE TABLE blocked (id INTEGER, note TEXT)")
                 .await
                 .unwrap();
+            let only = if id == "source" {
+                "source_only"
+            } else {
+                "target_only"
+            };
+            driver
+                .execute(
+                    &handle,
+                    &format!("CREATE TABLE {only} (id INTEGER PRIMARY KEY)"),
+                )
+                .await
+                .unwrap();
             driver.disconnect(handle).await.unwrap();
             config.read_only = true;
             service
@@ -151,6 +164,7 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
             source: source.clone(),
             target: target.clone(),
             tables: tables.clone(),
+            include_unmapped: false,
         },
     )
     .unwrap() else {
@@ -160,21 +174,68 @@ fn formal_detached_sync_compares_exact_rows_and_previews_selected_changes_read_o
         inspected.iter().map(|row| &row.table).collect::<Vec<_>>(),
         tables.iter().collect::<Vec<_>>()
     );
+    assert_eq!(inspected[0].status, TableMappingStatus::Matched);
+    assert_eq!(inspected[1].status, TableMappingStatus::Incompatible);
     assert!(inspected[0].incompatible_reason.is_none());
     assert!(inspected[1]
         .incompatible_reason
         .as_deref()
         .is_some_and(|reason| reason.contains("PRIMARY KEY")));
-    assert!(request(
+    let Response::InspectedMappings(automatic) = request(
         port.as_mut(),
         Request::InspectMappings {
             source: source.clone(),
             target: target.clone(),
-            tables: vec![tables[0].clone(); 2],
+            tables: tables.clone(),
+            include_unmapped: true,
         },
     )
-    .unwrap_err()
-    .contains("distinct table pairs"));
+    .unwrap() else {
+        panic!("expected automatic catalog verdicts")
+    };
+    assert_eq!(&automatic[..2], inspected.as_slice());
+    assert_eq!(
+        automatic[2..]
+            .iter()
+            .map(|row| (
+                row.table.source_table.as_str(),
+                row.table.target_table.as_str(),
+                row.status
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("source_only", "", TableMappingStatus::UnmappedSource),
+            ("", "target_only", TableMappingStatus::UnmappedTarget),
+        ]
+    );
+    for invalid in [
+        vec![],
+        vec![tables[0].clone(); 2],
+        vec![tables[0].clone(); 129],
+        vec![automatic[2].table.clone()],
+        vec![automatic[3].table.clone()],
+    ] {
+        assert!(request(
+            port.as_mut(),
+            Request::InspectMappings {
+                source: source.clone(),
+                target: target.clone(),
+                tables: invalid,
+                include_unmapped: true,
+            },
+        )
+        .unwrap_err()
+        .contains("distinct table pairs"));
+    }
+    assert!(request(
+        port.as_mut(),
+        Request::InspectTable {
+            source: source.clone(),
+            target: target.clone(),
+            table: automatic[2].table.clone(),
+        },
+    )
+    .is_err());
     let compare = Request::Compare {
         source: source.clone(),
         target,
@@ -556,6 +617,7 @@ fn postgres_scope_case(only_insert: bool) {
                 source: source.clone(),
                 target: target.clone(),
                 tables: vec![table.clone()],
+                include_unmapped: false,
             },
         )
         .unwrap() else {
@@ -563,6 +625,7 @@ fn postgres_scope_case(only_insert: bool) {
         };
         assert_eq!(inspected.len(), 1);
         assert_eq!(inspected[0].table, table);
+        assert_eq!(inspected[0].status, TableMappingStatus::Matched);
         assert!(inspected[0].incompatible_reason.is_none());
         let Response::Inspected(metadata) = request(
             port,

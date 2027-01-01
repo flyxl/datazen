@@ -1,10 +1,12 @@
 //! Table mapping + per-table gate → TableResult (no row compare yet).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use datazen_driver_api::{TableInfo, TableSchema, TableType};
 
-use super::gate::{check_base_table, check_table_gate, GateVerdict};
+pub use datazen_sql::sync::{unmapped_tables, UnmappedTable};
+
+use super::gate::{check_base_table, check_table_gate};
 use super::model::{TableMapping, TableMappingStatus, TableResult};
 
 pub fn classify_tables(
@@ -110,49 +112,44 @@ pub fn classify_tables(
             continue;
         };
 
-        match check_table_gate(family, src_schema, tgt_schema) {
-            GateVerdict::Compatible { .. } => {
-                results.push(TableResult::matched(
-                    &mapping.source_table,
-                    &mapping.target_table,
-                    vec![],
-                ));
-            }
-            GateVerdict::Incompatible { issues } => {
-                results.push(TableResult::incompatible(
-                    &mapping.source_table,
-                    &mapping.target_table,
-                    issues
-                        .into_iter()
-                        .map(|i| i.message)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                ));
-            }
+        if let Some(reason) =
+            check_table_gate(family, src_schema, tgt_schema).into_incompatible_reason()
+        {
+            results.push(TableResult::incompatible(
+                &mapping.source_table,
+                &mapping.target_table,
+                reason,
+            ));
+        } else {
+            results.push(TableResult::matched(
+                &mapping.source_table,
+                &mapping.target_table,
+                vec![],
+            ));
         }
     }
 
     if let Some(auto) = &auto {
-        let mapped_sources: HashSet<_> = auto.iter().map(|m| m.source_table.as_str()).collect();
-        let mapped_targets: HashSet<_> = auto
-            .iter()
-            .map(|m| m.target_table.as_str())
-            .filter(|name| !name.is_empty())
-            .collect();
-        for src in source_tables {
-            if matches!(src.table_type, TableType::Table)
-                && !mapped_sources.contains(src.name.as_str())
-            {
-                results.push(TableResult::unmapped_source(&src.name));
-            }
-        }
-        for tgt in target_tables {
-            if matches!(tgt.table_type, TableType::Table)
-                && !mapped_targets.contains(tgt.name.as_str())
-            {
-                results.push(TableResult::unmapped_target(&tgt.name));
-            }
-        }
+        let names = |table: &TableInfo| matches!(table.table_type, TableType::Table);
+        results.extend(
+            unmapped_tables(
+                source_tables
+                    .iter()
+                    .filter(|table| names(table))
+                    .map(|table| table.name.as_str()),
+                target_tables
+                    .iter()
+                    .filter(|table| names(table))
+                    .map(|table| table.name.as_str()),
+                auto.iter()
+                    .map(|mapping| (mapping.source_table.as_str(), mapping.target_table.as_str())),
+            )
+            .into_iter()
+            .map(|name| match name {
+                UnmappedTable::Source(name) => TableResult::unmapped_source(name),
+                UnmappedTable::Target(name) => TableResult::unmapped_target(name),
+            }),
+        );
     }
 
     results

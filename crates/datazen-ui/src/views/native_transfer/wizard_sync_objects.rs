@@ -5,7 +5,7 @@ use crate::ui::typography::styled_text;
 use std::collections::BTreeSet;
 
 use datazen_ui_api::{
-    native_data_sync::TablePair,
+    native_data_sync::{MappingInspection, TablePair},
     native_transfer::{TransferChoice, TransferEndpoint, TransferSide},
 };
 use rune::{col, El, ScrollSpec, Tx};
@@ -37,19 +37,38 @@ pub(super) fn selected_tables(state: &AppState) -> Vec<TablePair> {
     };
     let mut mappings = mapping_candidates(state, &anchor);
     if state.using_formal_sync() && draft.sync_recovery_scope.is_none() {
-        let Some(inspections) = draft.formal_sync.mapping_inspections.as_ref() else {
+        let Some(rows) = inspected_mappings(state) else {
             return Vec::new();
         };
-        mappings.retain(|table| {
-            inspections.iter().any(|inspection| {
-                inspection.table == *table && inspection.incompatible_reason.is_none()
-            })
-        });
+        mappings.retain(|table| matched_mapping(rows, table));
     }
     mappings
         .into_iter()
         .filter(|pair| !draft.sync_excluded_tables.contains(&pair.source_table))
         .collect()
+}
+
+fn inspected_mappings(state: &AppState) -> Option<&[MappingInspection]> {
+    let draft = &state.native_transfer;
+    if draft.formal_sync.mapping_includes_unmapped == draft.sync_profile_pairs.is_none() {
+        draft.formal_sync.mapping_inspections.as_deref()
+    } else {
+        None
+    }
+}
+
+fn matched_mapping(rows: &[MappingInspection], table: &TablePair) -> bool {
+    rows.iter().any(|row| {
+        row.table == *table
+            && row.status == DataSyncMappingStatus::Matched
+            && row.incompatible_reason.is_none()
+    })
+}
+
+fn can_use_mapping(state: &AppState, table: &TablePair) -> bool {
+    !state.using_formal_sync()
+        || state.native_transfer.sync_recovery_scope.is_some()
+        || inspected_mappings(state).is_some_and(|rows| matched_mapping(rows, table))
 }
 
 pub(crate) fn sync_tables_for_profile(
@@ -155,40 +174,60 @@ pub(super) fn selected_mapping_candidates(state: &AppState) -> Vec<TablePair> {
 
 pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
     let draft = &state.native_transfer;
-    let mapping_inspecting = state.using_formal_sync()
-        && draft.sync_recovery_scope.is_none()
-        && (draft.formal_sync.inspecting_mappings()
-            || draft.formal_sync.mapping_inspections.is_none());
+    let formal = state.using_formal_sync() && draft.sync_recovery_scope.is_none();
+    let inspections = formal.then(|| inspected_mappings(state)).flatten();
+    let mapping_inspecting =
+        formal && (draft.formal_sync.inspecting_mappings() || inspections.is_none());
     let reading = draft.source.loading || draft.target.loading || mapping_inspecting;
     let pair = selected_pair(state);
     let candidates = pair
         .as_ref()
         .map(|anchor| mapping_candidates(state, anchor))
         .unwrap_or_default();
-    let rows = candidates
+    let to_row = |table: &TablePair, inspected: Option<&MappingInspection>| {
+        let status = inspected.map_or(DataSyncMappingStatus::Matched, |row| row.status);
+        DataSyncTableResult {
+            source_table: table.source_table.clone(),
+            target_table: table.target_table.clone(),
+            status: if status == DataSyncMappingStatus::Matched
+                && draft.sync_excluded_tables.contains(&table.source_table)
+            {
+                DataSyncMappingStatus::Disabled
+            } else {
+                status
+            },
+            incompatible_reason: inspected.and_then(|row| row.incompatible_reason.clone()),
+            ..Default::default()
+        }
+    };
+    let mut rows: Vec<_> = candidates
         .iter()
-        .map(|mapping| {
-            let inspected = (state.using_formal_sync() && draft.sync_recovery_scope.is_none())
-                .then(|| draft.formal_sync.mapping_inspections.as_ref())
-                .flatten()
-                .and_then(|inspections| {
-                    inspections
-                        .iter()
-                        .find(|inspection| inspection.table == *mapping)
-                });
-            DataSyncTableResult {
-                source_table: mapping.source_table.clone(),
-                target_table: mapping.target_table.clone(),
-                status: if inspected.is_some_and(|row| row.incompatible_reason.is_some()) {
-                    DataSyncMappingStatus::Incompatible
-                } else {
-                    DataSyncMappingStatus::Matched
-                },
-                incompatible_reason: inspected.and_then(|row| row.incompatible_reason.clone()),
-                ..Default::default()
-            }
+        .filter_map(|mapping| {
+            let inspected = if formal {
+                Some(inspections?.iter().find(|row| row.table == *mapping)?)
+            } else {
+                None
+            };
+            Some(to_row(mapping, inspected))
         })
         .collect();
+    if pair.is_some() && draft.sync_profile_pairs.is_none() && formal {
+        rows.extend(
+            inspections
+                .into_iter()
+                .flatten()
+                .filter(|row| match row.status {
+                    DataSyncMappingStatus::UnmappedSource => {
+                        !row.table.source_table.is_empty() && row.table.target_table.is_empty()
+                    }
+                    DataSyncMappingStatus::UnmappedTarget => {
+                        row.table.source_table.is_empty() && !row.table.target_table.is_empty()
+                    }
+                    _ => false,
+                })
+                .map(|row| to_row(&row.table, Some(row))),
+        );
+    }
     let mut step = DataSyncObjectsStep::<AppState>::new(
         reading,
         rows,
@@ -204,7 +243,7 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             || pair != selected_pair(state)
             || !mapping_candidates(state, anchor)
                 .iter()
-                .any(|row| row.source_table == table)
+                .any(|row| row.source_table == table && can_use_mapping(state, row))
         {
             return;
         }
@@ -218,7 +257,11 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
             .formal_sync
             .scope_table
             .as_ref()
-            .filter(|table| candidates.contains(table))
+            .filter(|table| {
+                candidates.contains(table)
+                    && matched_mapping(inspections.unwrap_or_default(), table)
+                    && !draft.sync_excluded_tables.contains(&table.source_table)
+            })
             .map(|table| {
                 (
                     table.source_table.clone(),
@@ -238,9 +281,12 @@ pub(super) fn view(state: &AppState, dark: bool, layer: &mut Vec<El>) -> El {
                     return;
                 };
                 if endpoints == selected_pair(state) {
+                    if state.native_transfer.sync_excluded_tables.contains(&table) {
+                        return;
+                    }
                     if let Some(pair) = mapping_candidates(state, anchor)
                         .into_iter()
-                        .find(|pair| pair.source_table == table)
+                        .find(|pair| pair.source_table == table && can_use_mapping(state, pair))
                     {
                         state.toggle_formal_sync_scope(pair);
                     }

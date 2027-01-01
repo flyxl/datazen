@@ -171,15 +171,7 @@ impl TableMapping {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum TableMappingStatus {
-    Matched,
-    UnmappedSource,
-    UnmappedTarget,
-    Disabled,
-    Incompatible,
-}
+pub use datazen_sql::sync::TableMappingStatus;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

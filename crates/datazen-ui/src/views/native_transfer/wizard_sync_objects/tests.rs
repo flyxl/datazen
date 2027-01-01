@@ -161,12 +161,14 @@ fn multiple_tables() -> AppState {
         .map(str::to_owned),
     );
     let anchor = selected_pair(&state).expect("formal test fixture has a selected pair");
+    state.native_transfer.formal_sync.mapping_includes_unmapped = true;
     state.native_transfer.formal_sync.mapping_inspections = Some(
         mapping_candidates(&state, &anchor)
             .into_iter()
             .map(
                 |table| datazen_ui_api::native_data_sync::MappingInspection {
                     table,
+                    status: DataSyncMappingStatus::Matched,
                     incompatible_reason: None,
                 },
             )
@@ -547,15 +549,16 @@ fn mounted_scope_uses_the_selected_table_metadata_not_the_mapping_verdict() {
     let jobs = Rc::new(RefCell::new(Vec::new()));
     let mut state = multiple_tables();
     state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
-    state
+    let incompatible = state
         .native_transfer
         .formal_sync
         .mapping_inspections
         .as_mut()
         .unwrap()
         .last_mut()
-        .unwrap()
-        .incompatible_reason = Some("fixture incompatible".to_owned());
+        .unwrap();
+    incompatible.status = DataSyncMappingStatus::Incompatible;
+    incompatible.incompatible_reason = Some("fixture incompatible".to_owned());
     let mut rt = Runtime::new(state, render, (960.0, 640.0), Env::new(false, 1.0));
     rt.frame(0.0);
     assert_eq!(
@@ -841,4 +844,155 @@ fn mapping_navigation_uses_existing_embedded_route_without_detached_port() {
     open_migration_tool(&mut state, &mut tx, NativeTool::Transfer);
     assert!(state.native_transfer.tool == NativeTool::Transfer);
     assert!(opened.borrow().is_empty());
+}
+
+#[test]
+fn automatic_mapping_displays_authoritative_single_sides_but_never_selects_them() {
+    use datazen_ui_api::native_data_sync::{Request, Response};
+
+    let jobs = Rc::new(RefCell::new(Vec::new()));
+    let mut state = multiple_tables();
+    state.desktop = Box::new(CaptureAdapter(jobs.clone(), Rc::default()));
+    let mappings = state
+        .native_transfer
+        .formal_sync
+        .mapping_inspections
+        .as_mut()
+        .unwrap();
+    mappings[2].status = DataSyncMappingStatus::Incompatible;
+    mappings[2].incompatible_reason = Some("fixture incompatible".into());
+    mappings.extend([
+        MappingInspection {
+            table: pair("source_only", ""),
+            status: DataSyncMappingStatus::UnmappedSource,
+            incompatible_reason: None,
+        },
+        MappingInspection {
+            table: pair("", "target_only"),
+            status: DataSyncMappingStatus::UnmappedTarget,
+            incompatible_reason: None,
+        },
+    ]);
+    let candidates = selected_mapping_candidates(&state);
+    state.inspect_formal_sync_mappings(candidates.clone());
+    assert!(
+        jobs.borrow().is_empty(),
+        "one-sided findings do not invalidate the inspected complete pairs"
+    );
+
+    let mut rt = Runtime::new(state, mounted, (960.0, 640.0), Env::new(false, 1.0));
+    rt.frame(0.0);
+    for (key, label) in [
+        (
+            "data-sync-mapping-row-source_only->",
+            "sync.mappingUnmappedSource",
+        ),
+        (
+            "data-sync-mapping-row-->target_only",
+            "sync.mappingUnmappedTarget",
+        ),
+    ] {
+        assert!(rt.find(key).is_some());
+        let status_key = format!("{key}-status");
+        assert!(
+            rt.elements().iter().any(|element| !element.exiting
+                && element.key.as_deref() == Some(status_key.as_str())
+                && element.text.as_deref() == Some(t(label))),
+            "classified row {key}"
+        );
+        for suffix in [
+            "data-sync-source-filter",
+            "data-sync-recordset",
+            "schema-diff",
+            "data-transfer",
+        ] {
+            assert!(rt.find(&format!("{key}-{suffix}")).is_none());
+        }
+    }
+    assert_eq!(
+        selected_tables(&rt.state),
+        vec![
+            pair("source_table", "target_table"),
+            pair("people", "people")
+        ]
+    );
+    press(&mut rt, Key::Tab);
+    press(&mut rt, Key::Text(" ".into()));
+    rt.frame(0.0);
+    assert_eq!(selected_tables(&rt.state), vec![pair("people", "people")]);
+    assert!(rt.find(&format!("{ROW}-data-sync-recordset")).is_none());
+    let status_key = format!("{ROW}-status");
+    assert!(rt.elements().iter().any(|element| !element.exiting
+        && element.key.as_deref() == Some(status_key.as_str())
+        && element.text.as_deref() == Some(t("sync.mappingDisabled"))));
+    press(&mut rt, Key::Text(" ".into()));
+    rt.frame(0.0);
+    assert_eq!(
+        selected_tables(&rt.state),
+        vec![
+            pair("source_table", "target_table"),
+            pair("people", "people")
+        ]
+    );
+    assert!(
+        jobs.borrow().is_empty(),
+        "display and selection never dispatch a data read"
+    );
+
+    // Same pair list, explicit mode must request a new inspection.
+    rt.state.native_transfer.sync_profile_pairs = Some(candidates.clone());
+    rt.state.inspect_formal_sync_mappings(candidates);
+    let epoch = match jobs.borrow().last().unwrap() {
+        AdapterJob::NativeDataSync {
+            epoch,
+            request:
+                Request::InspectMappings {
+                    tables,
+                    include_unmapped: false,
+                    ..
+                },
+        } => {
+            assert_eq!(tables.len(), 3);
+            *epoch
+        }
+        _ => panic!("expected explicit inspection"),
+    };
+    let selected = [
+        (
+            pair("source_table", "target_table"),
+            DataSyncMappingStatus::Matched,
+            None,
+        ),
+        (
+            pair("people", "people"),
+            DataSyncMappingStatus::Matched,
+            None,
+        ),
+        (
+            pair("purchases", "purchases"),
+            DataSyncMappingStatus::Incompatible,
+            Some("fixture incompatible".into()),
+        ),
+    ]
+    .into_iter()
+    .map(|(table, status, incompatible_reason)| MappingInspection {
+        table,
+        status,
+        incompatible_reason,
+    })
+    .collect();
+    rt.state
+        .finish_formal_sync(epoch, Ok(Response::InspectedMappings(selected)));
+    rt.invalidate();
+    rt.frame(0.0);
+    assert!(rt.find("data-sync-mapping-row-source_only->").is_none());
+    assert!(rt.find("data-sync-mapping-row-->target_only").is_none());
+    rt.state.native_transfer.sync_recovery_scope = Some(SyncRecoveryScope::Reviewed);
+    rt.invalidate();
+    rt.frame(0.0);
+    assert_eq!(
+        selected_tables(&rt.state),
+        vec![pair("source_table", "target_table")]
+    );
+    assert!(rt.find("data-sync-mapping-row-source_only->").is_none());
 }

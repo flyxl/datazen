@@ -19,6 +19,7 @@ use datazen::{
                 resolve_key_contracts, validate_filter_endpoints, validate_filter_schemas,
             },
             keyset_source::DriverKeysetSource,
+            mapping::{unmapped_tables, UnmappedTable},
             require_data_sync_family, ChangeOperation, DataSyncError, Row, RowChange,
             RowChangeSink, RowPageSource, SyncOptions, SyncSourceFilter,
         },
@@ -30,7 +31,7 @@ use datazen_driver_api::{
     ConnectionConfig, DatabaseDriver, SyncKeyValue, SyncSourceAdapter, TableSchema, Value,
 };
 use datazen_ui_api::{
-    native_data_sync::{MappingInspection, TableEditorMetadata, TablePair},
+    native_data_sync::{MappingInspection, TableEditorMetadata, TableMappingStatus, TablePair},
     native_transfer::{
         NativeSqlScope, TransferCatalog, TransferChoice, TransferEndpoint, NATIVE_SYNC_ROW_LIMIT,
     },
@@ -158,6 +159,7 @@ pub(super) async fn inspect_mappings(
     source_endpoint: &TransferEndpoint,
     target_endpoint: &TransferEndpoint,
     tables: Vec<TablePair>,
+    include_unmapped: bool,
 ) -> Result<Vec<MappingInspection>, String> {
     let mut sources = HashSet::new();
     let mut targets = HashSet::new();
@@ -187,12 +189,53 @@ pub(super) async fn inspect_mappings(
                     require_table_pair(&source_names, &target_names, &table)?;
                     let source_schema = source.table_schema(&table.source_table).await?;
                     let target_schema = target.table_schema(&table.target_table).await?;
-                    let verdict = check_table_gate(&family, &source_schema, &target_schema);
+                    let incompatible_reason =
+                        check_table_gate(&family, &source_schema, &target_schema)
+                            .into_incompatible_reason();
                     inspections.push(MappingInspection {
                         table,
-                        incompatible_reason: (!verdict.is_compatible())
-                            .then(|| verdict.reason_text()),
+                        status: if incompatible_reason.is_some() {
+                            TableMappingStatus::Incompatible
+                        } else {
+                            TableMappingStatus::Matched
+                        },
+                        incompatible_reason,
                     });
+                }
+                if include_unmapped {
+                    fn sorted(names: &HashSet<String>) -> Vec<&str> {
+                        let mut names = names.iter().map(String::as_str).collect::<Vec<_>>();
+                        names.sort_unstable();
+                        names
+                    }
+                    let unmatched = unmapped_tables(
+                        sorted(&source_names),
+                        sorted(&target_names),
+                        inspections.iter().map(|row| {
+                            (
+                                row.table.source_table.as_str(),
+                                row.table.target_table.as_str(),
+                            )
+                        }),
+                    );
+                    inspections.extend(unmatched.into_iter().map(|name| {
+                        let (source, target, status) = match name {
+                            UnmappedTable::Source(name) => {
+                                (name, "", TableMappingStatus::UnmappedSource)
+                            }
+                            UnmappedTable::Target(name) => {
+                                ("", name, TableMappingStatus::UnmappedTarget)
+                            }
+                        };
+                        MappingInspection {
+                            table: TablePair {
+                                source_table: source.to_owned(),
+                                target_table: target.to_owned(),
+                            },
+                            status,
+                            incompatible_reason: None,
+                        }
+                    }));
                 }
                 Ok(inspections)
             }

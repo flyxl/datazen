@@ -6,17 +6,7 @@ pub use datazen_ui_api::native_migration_profiles::{
 };
 pub use datazen_ui_api::{DataSyncOperation, DataSyncRowChange};
 
-/// React `DataSyncMappingStatus` (`backend-client/types/dataSync.ts:36-41`):
-/// the table-pair classification of one inspection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum DataSyncMappingStatus {
-    #[default]
-    Matched,
-    UnmappedSource,
-    UnmappedTarget,
-    Disabled,
-    Incompatible,
-}
+pub use datazen_ui_api::native_data_sync::TableMappingStatus as DataSyncMappingStatus;
 
 /// React `TableResult` (`backend-client/types/dataSync.ts:233-261`),
 /// aliased `DataSyncTableResult` in `commands/sync.ts:59`.

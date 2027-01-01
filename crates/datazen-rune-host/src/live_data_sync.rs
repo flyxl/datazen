@@ -139,6 +139,7 @@ impl Session {
                 source,
                 target,
                 tables,
+                include_unmapped,
             } => {
                 let mappings = compare::inspect_mappings(
                     ports.connections,
@@ -146,6 +147,7 @@ impl Session {
                     &source,
                     &target,
                     tables,
+                    include_unmapped,
                 )
                 .await?;
                 if cancelled.load(Ordering::Acquire) {

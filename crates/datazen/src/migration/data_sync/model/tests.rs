@@ -280,3 +280,25 @@ fn row_change_serde_keeps_operation() {
     assert_eq!(back.operation, ChangeOperation::Insert);
     assert_eq!(back.key.len(), 1);
 }
+
+#[test]
+fn all_mapping_statuses_keep_original_wire_and_discriminants() {
+    let statuses = [
+        (TableMappingStatus::Matched, "MATCHED"),
+        (TableMappingStatus::UnmappedSource, "UNMAPPED_SOURCE"),
+        (TableMappingStatus::UnmappedTarget, "UNMAPPED_TARGET"),
+        (TableMappingStatus::Disabled, "DISABLED"),
+        (TableMappingStatus::Incompatible, "INCOMPATIBLE"),
+    ];
+    assert_eq!(TableMappingStatus::default(), TableMappingStatus::Matched);
+    for (index, (status, wire)) in statuses.into_iter().enumerate() {
+        let json = format!("\"{wire}\"");
+        assert_eq!(status as usize, index);
+        assert_eq!(serde_json::to_string(&status).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<TableMappingStatus>(&json).unwrap(),
+            status
+        );
+    }
+    assert!(serde_json::from_str::<TableMappingStatus>("\"UNKNOWN\"").is_err());
+}

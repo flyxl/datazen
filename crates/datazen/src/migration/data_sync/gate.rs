@@ -44,10 +44,15 @@ impl GateVerdict {
             Self::Compatible { .. } => String::new(),
             Self::Incompatible { issues } => issues
                 .iter()
-                .map(|i| i.message.clone())
+                .map(|i| i.message.as_str())
                 .collect::<Vec<_>>()
                 .join("; "),
         }
+    }
+
+    /// Shared structural classification for Core and native mapping inspection.
+    pub fn into_incompatible_reason(self) -> Option<String> {
+        (!self.is_compatible()).then(|| self.reason_text())
     }
 
     pub fn into_result(self) -> Result<Vec<String>, DataSyncError> {
