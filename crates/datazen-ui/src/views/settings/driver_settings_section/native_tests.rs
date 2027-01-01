@@ -102,7 +102,7 @@ fn toggle_view(state: &ToggleState, _: &mut rune::Cx<ToggleState>) -> El {
             label: "Redis",
             entries: FIELDS,
         }];
-    let values = vec![("redis".into(), "allowFlush".into(), json!(state.enabled))];
+    let values = vec![("redis", "allowFlush", json!(state.enabled))];
     let mut layer = Vec::new();
     crate::i18n::with_language(BuiltinLanguage::English, || {
         native_capabilities::<ToggleState>(
@@ -189,7 +189,7 @@ fn choice_view(state: &ChoiceState, _: &mut rune::Cx<ChoiceState>) -> El {
             label: "Redis",
             entries: FIELDS,
         }];
-    let values = vec![("redis".into(), "clusterRouting".into(), json!(state.value))];
+    let values = vec![("redis", "clusterRouting", json!(state.value))];
     let mut layer = Vec::new();
     let body = crate::i18n::with_language(BuiltinLanguage::English, || {
         native_capabilities::<ChoiceState>(
